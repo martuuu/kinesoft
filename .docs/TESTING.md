@@ -948,6 +948,24 @@ su alcance queda vacío (anti falso verde).
 - **E2E con texto que nombra otra opción:** un hint que dice «elegí «Un profesional»» entra en el nombre accesible del
   radio vecino; los selectores por rol van anclados (`/^Un profesional/`, `[CZ-ZG1]`).
 
+### Precheck de prod después del push del 16-nov (CF6a, Paso 0)
+
+Prod tiene **63 migraciones**: M25…M35 y M33b se aplicaron el 16-nov con el push único (`origin/main` = `f843f84`). El
+Paso 0 de CF6a (contratos C-P0-1..4 de `wip-20/cf6-design-a.md` §A.1) deja `scripts/lib/prod-precheck-core.ts` así:
+
+- **Listas.** Las 11 pasan a `APPLIED_MIGRATIONS` con su sha256; `PENDING_MIGRATIONS` queda `[]` con tipo explícito
+  (`readonly { key: string; name: string; sha256: string }[]`: un `[] as const` rompe los `.find`). Todo
+  `PENDING_MIGRATIONS.find(k)!.name` pasa a `migrationName(key)` sobre `TRACKED_MIGRATIONS`: con la lista vacía, el `!`
+  revienta en runtime y `tsc` no lo ve.
+- **Gates `pre.*` podados, no en SKIP.** Se borran `pre.M25.*` … `pre.M33b.*` y, con ellos, los bloques `--pre` forzados
+  de los tests de migración (`inf-prod-precheck`, `cz-mig`, `arc-mig`, `aus-mig`, `hcr-mig`, `imp-mig`, `ej-m31`). Los
+  tests que buscaban en `PENDING` (`[ARC-PRE1]`, «M33b es la última») buscan en `APPLIED` o en `TRACKED`.
+- **`post.*`.** Los estructurales siguen igual. `post.M32.backfill` y `post.M33.f2Backfill` dan SKIP: comparan contra
+  «lo que existía al aplicar» y con prod viva darían un FAIL falso. Sus funciones exportadas siguen probadas con ROLLBACK.
+  El flag `--f2-deferred` se fue.
+- **CF6.** M36…M39 entran a `PENDING_MIGRATIONS` con sus propios gates. Los que tienen que dar 0 o PASS antes del push
+  están en el §36.5 del plan: `pre.M36.undoneOpen`, `pre.M38.depositDrift` y `pre.M38.md5`, más `pre.LEG.portalTerms`.
+
 ### Build local (`next build`) — siempre con el env local explícito
 
 Dos problemas. `.env.local` define `NODE_ENV`, y `next build` con ese valor falla en el prerender: el build local va

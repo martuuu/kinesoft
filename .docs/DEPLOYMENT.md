@@ -95,7 +95,7 @@ frena el deploy). Hasta A0b cada Preview migraba también y compartía la base d
 
 ### Estado de las migraciones
 
-54 en el repo. Las 15 de base (aplicadas en prod desde el principio):
+63 en el repo, las 63 en prod. Las 15 de base (aplicadas en prod desde el principio):
 
 | # | Migración |
 | --- | --- |
@@ -115,10 +115,11 @@ frena el deploy). Hasta A0b cada Preview migraba también y compartía la base d
 | 14 | `20260725120000_rls_policies` |
 | 15 | `20260730120000_service_max_concurrent` |
 
-Las 39 siguientes, con qué hace cada una y su estado en prod: [MIGRACIONES-RUNBOOK §2 «Tabla de migraciones»](MIGRACIONES-RUNBOOK.md).
-Prod tiene **52** (47 desde el reset del 29/30-oct, M20 + M21 el 02-nov, M22-M24 el 05-nov); **pendientes: M25** (CF4) y
-**M26** (CF5a), cada una antes del push de su tanda ([RUNBOOK «M25 en prod» y «M26 en prod»](MIGRACIONES-RUNBOOK.md)).
-Local: 54.
+Las 48 siguientes, con qué hace cada una y su estado en prod: [MIGRACIONES-RUNBOOK §2 «Tabla de migraciones»](MIGRACIONES-RUNBOOK.md).
+Prod tiene **63** (47 desde el reset del 29/30-oct, M20 + M21 el 02-nov, M22-M24 el 05-nov y M25 → M35 + M33b el 16-nov,
+con el push único del Bloque C: `origin/main` = `f843f84`); **sin pendientes**. Local: 63. Lo que sigue es **CF6** (plan
+§36): cuatro migraciones aditivas **M36 → M39**, todavía por escribir, que salen juntas en un solo push al final de CF6c
+([RUNBOOK «Estado y orden vigente»](MIGRACIONES-RUNBOOK.md)).
 
 ## Variables de entorno
 

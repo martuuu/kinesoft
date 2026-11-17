@@ -1606,6 +1606,8 @@ See §Agenda profesional y catálogo (B-pre). Adjusts the plan's §11.3.
 
 ### ADR-025 — Fichas clínicas (status: ACCEPTED, T4, 19-oct-2026)
 
+> En prod desde el reset del 29/30-oct (historico/RESET-PROD).
+
 Plan §24 (brief `wip-20/brief-t4.md`, contratos C-FC1..C-FC11, defaults FC-D22..D32 y FC-UI-D1..D11); commits
 `5d07636`..`a2d1dcd` (FC-0 = `fc97be9`), **local, sin push**. M14 `20261021120000_fichas_clinicas` solo en el Docker
 local ([RUNBOOK «M14 en prod»](MIGRACIONES-RUNBOOK.md)). Extiende ADR-020 (ver su enmienda T4). «Preservar»: AUDIT
@@ -1692,6 +1694,8 @@ local ([RUNBOOK «M14 en prod»](MIGRACIONES-RUNBOOK.md)). Extiende ADR-020 (ver
   La cola serial de render y la subida firmada se miden recién con Vercel/Supabase reales.
 
 ### ADR-026 — Cobros online con la cuenta del vendedor (status: ACCEPTED, T5, 22-oct-2026)
+
+> En prod desde el reset del 29/30-oct (historico/RESET-PROD).
 
 Plan §25 (brief `wip-20/brief-t5.md`, contratos C-TP1..C-TP14, defaults TP-D22..D30 y TP-UI-D1..D12, enmiendas de Martin
 del 22-oct); commits `a31337c`..`92c600c` (TP-M = `0a8e551`), **local, sin push**. M18 `20261022120000_turnero_cobros_mp`
@@ -1792,6 +1796,8 @@ La suscripción del consultorio con Mercado Pago (MPS, T6) es **ADR-027**; Whats
   Plataforma → Sistema lista los que llevan más de 7 días (`lib/platform-system-logic.ts:98`).
 
 ## T6 y T7 (22/23-oct-2026): TV, WhatsApp y suscripción con Mercado Pago
+
+> En prod desde el reset del 29/30-oct (historico/RESET-PROD).
 
 Plan §26 (brief `wip-20/brief-t6t7.md`; olas X0-X9, contratos C-TV, C-WA1..9 y C-MPS2..12). Commits `b019d7c`
 (MIG) .. `609da3c` (ZF3), **local, sin push**. Migraciones solo en el Docker local, en orden de timestamp:
@@ -1997,6 +2003,8 @@ locales: nada contra Meta, Mercado Pago ni una TV reales. «Preservar»: AUDIT �
 
 ## PV (27-oct-2026): antes de vender
 
+> En prod desde el reset del 29/30-oct (historico/RESET-PROD).
+
 Plan §27 (brief `wip-20/brief-pv.md`; olas Q0..Q5 y Z). Commits `f9099b1` (Q0, M19) .. `dcec562` (ZF2), **local, sin
 push**. Una migración: **M19** `20261027120000_support_tickets`, aditiva y **antes** del deploy, última del orden M12 →
 M14 → M18 → M17 → M15 → M16 → M19 ([PUSH-DIA](historico/PUSH-DIA.md), [RUNBOOK «M19 en prod»](MIGRACIONES-RUNBOOK.md)).
@@ -2109,6 +2117,8 @@ está el cierre explícito y la sesión persistente apagada.
 | `lib/brand.ts` · `app/{icon.svg,apple-icon.tsx,opengraph-image.tsx,manifest.ts}` | Marca |
 
 ## CF (30-oct-2026): feedback del primer cliente en producción
+
+> En prod desde el 02-nov (push de `c288e5d`, con M20).
 
 Plan §28 (brief `wip-20/brief-cf.md`; olas CF-0..CF-5 y Z). **En `develop`, sin commitear y sin push.** Una migración:
 **M20** `20261030120000_cf_agenda_rules`, aditiva y **antes** del deploy ([RUNBOOK «M20 en prod»](MIGRACIONES-RUNBOOK.md)).
@@ -2360,6 +2370,8 @@ la campana alcanza); el nombre del paciente en el push.
 | `components/dashboard/notifications-panel.tsx` · `components/ui/confirm-dialog-panel.tsx` · `components/ui/icon-wallet.tsx` | Chunks diferidos para el first-load (ZF4) |
 
 ## CF3 (04-nov-2026) y CF3b (05-nov): precio por profesional, autoconfiguración, compartir, sede digital, co-titular y foto
+
+> En prod desde el 05-nov (push de CF3 + CF3b, con M22-M24).
 
 Plan §30 (brief `wip-20/brief-cf3.md`; olas W0..W5 y Z) + CF3b (decisiones de Martin del 05-nov, `wip-20/cf3-handoffs.md`).
 **En `develop` sobre `c288e5d`, commiteadas juntas por el agente a pedido de Martin, sin push.** Tres migraciones, aditivas
@@ -2658,6 +2670,8 @@ arma la URL a mano. Una paleta de marca nueva = su key en `BRAND_PALETTES`, su b
 
 ## CF4 (09-nov-2026): bug del guardado, riesgos medios, Mercado Pago listo, avisos push y roles de base
 
+> En prod desde el 16-nov (push único M25…M33b).
+
 Plan §31, hallazgos en AUDIT [«Ronda CF4»](AUDIT.md#ronda-cf4). Migración **M25** `cf4_version_servicios_avisos`
 (`Service.updatedAt` para el lock optimista de servicios y `UserPreferences.notificationPrefs`). Decisiones con default
 D-CF4-1..11 (plan §31.12).
@@ -2770,6 +2784,8 @@ cupo, y un bloqueo nuevo anula las reservas que se están pagando (`slot_blocked
 | `prisma/roles.local.sql` (+`kinesoft_service`) · `scripts/prod-precheck` `--roles` · tarjeta «Base de datos» de Sistema | Roles de base ([DEPLOYMENT §1](DEPLOYMENT.md)) |
 
 ## CF5 (10-nov-2026): guardado que responde, Mercado Pago sin huecos (CF5a) y Mes con Turnos y Carga (CF5c)
+
+> En prod desde el 16-nov (push único M25…M33b).
 
 Plan §32, hallazgos en AUDIT [«Ronda CF5»](AUDIT.md#ronda-cf5). Migración **M26** `cf5_cobros_imputacion` (imputación de
 cobros online y motivo `slot_blocked`). Decisiones con default D-CF5-1..16 (`wip-20/cf5-design-mon.md` §1). Enmienda
@@ -2990,6 +3006,8 @@ del mapa de calor con overrides por paleta (violet/coral) en el Mes y en Ocupaci
 
 ## MB2 (10/11-nov-2026): mobile completo
 
+> En prod desde el 16-nov (push único M25…M33b).
+
 Plan §33a (tanda 33a del plan §33 «MB2 + PP»), hallazgos en AUDIT [«Ronda MB2+PP»](AUDIT.md#ronda-mb2-pp). **Sin
 migración.** Commits `58ad790`/`00ae0d5` (Ola 0) → `7fd8342` (W1) → `737d9b9` (W2) → `bb07cf6` (W3) → `572d0dd` (Z), sin
 push. Contratos C-MB2-* y C-CAL (plan §4.1 y §1b); decisiones D-MB2-1..17 confirmadas en el gate del 10-nov, con
@@ -3191,6 +3209,8 @@ MB2+PP).
 
 
 ## PP (11/12-nov-2026): portal del paciente
+
+> En prod desde el 16-nov (push único M25…M33b).
 
 Plan §33b (tanda 33b del plan §33 «MB2 + PP»; copia en `wip-20/plan-33-mb2-pp.md` §5), hallazgos en AUDIT
 [«PP ✅»](AUDIT.md#pp-cierre). **Migraciones M27 `pp_portal_paciente` y M28 `pp_cobro_plan`.** Commits `9128c60` (W0a) →
@@ -3437,6 +3457,8 @@ que exige un Actor del staff.
 
 ## BC1 (12/13-nov-2026): Importar pacientes y Reportes base
 
+> En prod desde el 16-nov (push único M25…M33b).
+
 Bloque C, tanda BC1 (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §34.4; resumen y numeración vigente
 en el §34 del plan maestro). Rama `dev-bloque-c`: `20938e4` (W0, **M30** `bc_import_pacientes`) → `9b7125a` (W1) →
 `38e7ff6` (W2) → `05bd2d7` (W3) → `13ab07b` (W4 + Z: E2E, fixers, gate y docs), **sin push**. Diseños con
@@ -3592,6 +3614,8 @@ reportes (D-REP-3 enmendado por BC4, D-ARC-23). La Secretaria baja el Excel sin 
 
 ## F1 (13-nov-2026): ejercicios con imágenes 4:5, galería y compartir
 
+> En prod desde el 16-nov (push único M25…M33b).
+
 Pedido de Martin del 12-nov (`wip-20/feedback-12nov.md` §F1): fotos 4:5 prolijas, carrusel con buen movimiento y
 compartir de varias maneras. Rama `dev-bloque-c`: `6378c44` (W0, **M31** `bc_ejercicios`) → `e1be006` (W1) → `829fbda`
 (W2) → `1594162` (W3/Z: E2E, revisores, fixers, gate y docs) + la ola **DEC** (13-nov, decisiones de Martin, sin migración),
@@ -3695,6 +3719,8 @@ el export del consultorio.
 
 
 ## BC2 (13/14-nov-2026): HC por registro
+
+> En prod desde el 16-nov (push único M25…M33b).
 
 Bloque C, tanda BC2 (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §34.2 decisiones 1 y 7-10, §34.5).
 Rama `dev-bloque-c`: `192146c` (W0, **M32** `bc_hc_por_registro`) → `55efc3a` (W1, núcleo) → `c6045c4` (W2, lecturas por
@@ -3877,6 +3903,8 @@ confirma**. Cierra EV2-D7 (visibilidad por registro) y a6 (atender un paciente a
 | `tests/integration/hcr-matrix-harness.ts` · `hcr-*.test.ts` · `tests/e2e/hcr-registro.spec.ts` | Matriz de 15 actores con centinelas, M32, grants, áreas y E2E |
 
 ## BC3 (14-nov-2026): cargos por ausencia, plazos y seña por profesional, regla del portal, Reportes+ y 4B
+
+> En prod desde el 16-nov (push único M25…M33b).
 
 Bloque C, tanda BC3 (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §34.2, decisiones 15-18, 29 y 31-34,
 y §34.6). Rama `dev-bloque-c`: `31e1275` (W0, **M33** `bc_cargos_ausencia`) → `a4c109c` (W1, núcleo) → `61cd1c6` (W2,
@@ -4163,6 +4191,8 @@ ofrecía «Avisar que no puedo ir» fuera de plazo sin ninguna consecuencia. Mar
 | `tests/integration/aus-*.test.ts` · `tests/e2e/aus-{staff,portal,4b}.spec.ts` | M33, núcleo, plata, carreras, portal, MP, 4B, Reportes+, ZA y E2E |
 
 ## BC4 (14-nov-2026): Archivados («en la app nada se borra en duro»)
+
+> En prod desde el 16-nov (push único M25…M33b).
 
 Bloque C, tanda BC4 (plan §34.8 y §34.9, `wip-20/anexo-bloque-c-archivados.md`). Rama `dev-bloque-c`: `b1ca7f9` (W0,
 **M34** `bc_archivados` + **M35** `bc_archivados_unicos`) → `3e7429e` (W1, núcleo) → `b0daf16` (W2, server por área) →

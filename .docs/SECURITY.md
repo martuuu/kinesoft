@@ -1173,6 +1173,8 @@ hallazgos en [AUDIT.md «DIR y MB (16-oct)»](AUDIT.md). Por default **apagado**
 
 ## 23. Fichas clínicas y documentos compartidos (T4, 19-oct-2026; local, sin push)
 
+> En prod desde el reset del 29/30-oct (historico/RESET-PROD).
+
 Diseño en [ARCHITECTURE.md ADR-025](ARCHITECTURE.md) (+ enmienda T4 de ADR-020); «preservar» en AUDIT §5.56-61;
 hallazgos en [AUDIT «Ronda T4»](AUDIT.md); M14 en [RUNBOOK «M14 en prod»](MIGRACIONES-RUNBOOK.md). Leer y escribir fichas
 sigue pasando por el gate único de §21 (`clinicalNoteGateInTx`); desde BC2 «`canRead` sobre el paciente» abre solo las
@@ -1218,6 +1220,8 @@ portal 30/10 min por IP.
   bajo carga; se mide en Vercel al final (AUDIT B-5).
 
 ## 24. Cobros online con la cuenta del vendedor (T5, 22-oct-2026; local, sin push)
+
+> En prod desde el reset del 29/30-oct (historico/RESET-PROD).
 
 Diseño en [ARCHITECTURE.md ADR-026](ARCHITECTURE.md); «preservar» en AUDIT §5.62-68 (+ §5.4 enmendado); hallazgos en
 [AUDIT «Ronda T5»](AUDIT.md); M18 en [RUNBOOK «M18 en prod»](MIGRACIONES-RUNBOOK.md); consola en
@@ -1271,6 +1275,8 @@ actor sea su dueño (también para el Titular). Lecturas de cobros con el mismo 
 
 
 ## 25. TV, WhatsApp y suscripción con Mercado Pago (T6/T7, 22/23-oct-2026; local, sin push)
+
+> En prod desde el reset del 29/30-oct (historico/RESET-PROD).
 
 Diseño en [ARCHITECTURE.md ADR-027/028/029](ARCHITECTURE.md); «preservar» en AUDIT §5.69-81 (+ §5.4 enmendado);
 hallazgos en [AUDIT «Ronda T6/T7»](AUDIT.md). Todo se probó contra simuladores: nada contra Meta, Mercado Pago ni prod.
@@ -1335,6 +1341,8 @@ simuladores prendidos (`scripts/dev-mp-fake.mjs:8-12`).
 
 ## 26. Antes de vender (PV, 27-oct-2026; local, sin push)
 
+> En prod desde el reset del 29/30-oct (historico/RESET-PROD).
+
 Diseño en [ARCHITECTURE.md ADR-030 / ADR-031 y «Legales y renombre»](ARCHITECTURE.md); hallazgos en
 [AUDIT «Ronda PV»](AUDIT.md#ronda-pv). El relevamiento (§27.0 del plan) no encontró críticos ni altos en el código.
 
@@ -1382,6 +1390,8 @@ códigos de vínculo y sesiones.
 
 ## 27. Feedback del cliente (CF, 30-oct-2026; commiteada en `476bdf5`, sin push)
 
+> En prod desde el 02-nov (push de `c288e5d`, con M20).
+
 Diseño en [ARCHITECTURE ADR-032 y «Realtime»](ARCHITECTURE.md); hallazgos en [AUDIT «Ronda CF»](AUDIT.md#ronda-cf).
 - **Superficies clínicas por capability.** Planes, Diagnóstico, Seguimiento, Ejercicios y Terapia manual piden
   `clinical.read` en el menú (`lib/nav.ts:87-123`), en ⌘K (`shortcutsFor`) y en el **server**: cada `layout.tsx`
@@ -1399,6 +1409,8 @@ Diseño en [ARCHITECTURE ADR-032 y «Realtime»](ARCHITECTURE.md); hallazgos en 
   es el del portal, nunca un magic link.
 
 ## 28. Caja, reparto y avisos al profesional (CF2, 02-nov-2026; en develop, sin push)
+
+> En prod desde el 02-nov (push de `c288e5d`, con M21).
 
 Diseño en [ARCHITECTURE ADR-033 y ADR-034](ARCHITECTURE.md); hallazgos en [AUDIT «Ronda CF2»](AUDIT.md#ronda-cf2).
 - **Caja por scope** (`cajaScopeFor`, `lib/caja-logic.ts:50`): `tenant` (`billing.manage`), `desk` (Secretaria: hoy,
@@ -1420,6 +1432,8 @@ Diseño en [ARCHITECTURE ADR-033 y ADR-034](ARCHITECTURE.md); hallazgos en [AUDI
   `booking.pro_notify` lleva solo ids y outcomes.
 
 ## 29. Mobile completo (MB2, 10/11-nov-2026; en develop, sin push)
+
+> En prod desde el 16-nov (push único M25…M33b).
 
 Diseño en [ARCHITECTURE ADR-042, ADR-045 y C-CAL](ARCHITECTURE.md); hallazgos en [AUDIT «Ronda MB2+PP»](AUDIT.md#ronda-mb2-pp).
 MB2 no tiene migración ni actions nuevas: la única pieza de server es una route de lectura.
@@ -1456,6 +1470,8 @@ MB2 no tiene migración ni actions nuevas: la única pieza de server es una rout
   portal: sin framer ni providers, guard `tests/unit/mb2-install-guide-public.test.ts`.
 
 ## 30. Portal del paciente (PP, 11/12-nov-2026; en develop, sin push) y F2
+
+> En prod desde el 16-nov (push único M25…M33b).
 
 Diseño en [ARCHITECTURE ADR-043, ADR-044 y ADR-045](ARCHITECTURE.md) (parte de PP); hallazgos y estado de C-PP1..6 en
 [AUDIT «PP ✅»](AUDIT.md#pp-cierre). Tablas nuevas de M27: `PatientUserProfile`, `PatientUserAddress` y
@@ -1528,6 +1544,8 @@ duro (guard `BEFORE DELETE`, D-PP-20).
 
 ## 31. Archivados: en la app nada se borra en duro (BC4, 14-nov-2026; en `dev-bloque-c`, sin push)
 
+> En prod desde el 16-nov (push único M25…M33b).
+
 Diseño en [ARCHITECTURE ADR-050](ARCHITECTURE.md); hallazgos y decisiones en [AUDIT «Ronda BC4»](AUDIT.md#ronda-bc4).
 **Cambia el modelo de borrado y de retención:** desde BC4 ninguna acción de usuario borra en duro un turno, archivo,
 servicio, obra social, diagnóstico propio, plantilla, ejercicio propio, excepción, bloqueo, miembro del equipo ni la cuenta
@@ -1564,6 +1582,8 @@ del paciente. Se **archivan** (`archivedAt` / `archivedByUserId`) y se restauran
   con un vivo repetido da copy (nunca 500) y la base sigue siendo la barrera (prod conecta con BYPASSRLS).
 
 ## 32. Cierre del Bloque C (CZ, 15-nov-2026; en `dev-bloque-c`, sin push)
+
+> En prod desde el 16-nov (push único M25…M33b).
 
 Decisiones de Martin del 15-nov; hallazgos en [AUDIT «Ronda CZ»](AUDIT.md#ronda-cz).
 

@@ -36,10 +36,10 @@
  *   [IMP-MIG11] Objetos con su definición exacta: columnas (sin reescribir Patient: DEFAULT constante = catálogo), CHECKs,
  *               FKs, índices (expresión y parciales), funciones (IMMUTABLE la del DNI; INVOKER + search_path las del
  *               trigger), triggers, RLS + FORCE + policies y 0 GRANT a anon/authenticated.
- *   [IMP-MIG12] Precheck de prod: `--post` da PASS en cada `post.M30.*`; `--pre` con `evaluateApplied` corre su SQL y da
- *               el veredicto real sobre la ya aplicada; `pre.M30.dniDuplicates` encuentra un grupo forzado (en una tx con
- *               ROLLBACK, sin el índice). La lista de pendientes de `inf-prod-precheck.test.ts` es handoff (no es de esta
- *               sesión).
+ *   [IMP-MIG12] Precheck de prod: `--post` da PASS en cada `post.M30.*`; el `--pre` exige M30 aplicada (`pre.state.M30` +
+ *               `pre.M30.present`). El `--pre` forzado, los `pre.M30.*` (absent, targets, contactKeys, dniDuplicates) y el
+ *               caso del DNI repetido forzado (`m30DniDuplicatesCheck`) se podaron en CF6a Paso 0 (C-P0-2/C-P0-4): M30 está
+ *               en prod desde el push del 16-nov.
  * Todo en txs con ROLLBACK (`inTx`) y SAVEPOINTs (`attempt`). Consultorios, profesionales y el lote de los fixtures se
  * crean comiteados y se van en el afterAll (el lote antes que el consultorio: su FK al profesional es RESTRICT).
  */
@@ -66,7 +66,7 @@ import {
   uniqueSuffix,
   type EphemeralTenant,
 } from "@/tests/helpers/tenant-factory";
-import { m30DniDuplicatesCheck, runProdPrecheck } from "@/scripts/lib/prod-precheck-core";
+import { runProdPrecheck } from "@/scripts/lib/prod-precheck-core";
 
 const RUN = process.env.INTEGRATION === "1";
 type Tx = Prisma.TransactionClient;
@@ -928,7 +928,7 @@ describe.skipIf(!RUN)("M30 bc_import_pacientes", () => {
   // ═══════════════════════════════════════════════════════════════════
   // [IMP-MIG12] Precheck de prod (--pre / --post de M30)
   // ═══════════════════════════════════════════════════════════════════
-  it("[IMP-MIG12] --post de M30 en PASS; --pre forzado corre su SQL; dniDuplicates encuentra un grupo forzado", async () => {
+  it("[IMP-MIG12] --post de M30 en PASS; el --pre exige M30 aplicada", async () => {
     const opts = { db, migrationsDir: MIGRATIONS_DIR, pgDumpVersion: "pg_dump (PostgreSQL) 17.2" } as const;
     const post = await runProdPrecheck({ ...opts, mode: "post" });
     const m30 = post.rows.filter((r) => r.group === "M30");
@@ -947,41 +947,11 @@ describe.skipIf(!RUN)("M30 bc_import_pacientes", () => {
     for (const r of m30) expect(r.status, `${r.id}: ${r.detail}`).toBe("PASS");
 
     const pre = await runProdPrecheck({ ...opts, mode: "pre" });
-    // En el Docker M30 ya está aplicada: «ya aplicada» y sus prechecks SKIP.
-    expect(pre.rows.find((r) => r.id === "pre.state.M30")?.status).toBe("WARN");
-    const pre30 = pre.rows.filter((r) => r.group === "M30" && r.id !== "pre.state.M30");
-    expect(pre30.map((r) => r.id)).toEqual([
-      "pre.M30.absent",
-      "pre.M30.lastMigration",
-      "pre.M30.targets",
-      "pre.M30.contactKeys",
-      "pre.M30.dniDuplicates",
-    ]);
-    for (const r of pre30) expect(r.status, r.id).toBe("SKIP");
-
-    const forced = await runProdPrecheck({ ...opts, mode: "pre", evaluateApplied: true });
-    expect(forced.rows.filter((r) => /la consulta falló/.test(r.detail))).toEqual([]);
-    const byId = Object.fromEntries(forced.rows.map((r) => [r.id, r]));
-    expect(byId["pre.M30.absent"].status).toBe("FAIL");
-    for (const o of ["tabla PatientImportBatch", "tabla PatientImportRow", "columna Patient.importBatchId", "función patient_dni_norm"]) {
-      expect(byId["pre.M30.absent"].detail).toContain(o);
-    }
-    expect(byId["pre.M30.targets"]).toMatchObject({ status: "PASS" });
-    // Los 2 únicos ya no existen en el Docker (en prod, antes del deploy, tienen que estar: el DROP no lleva IF EXISTS).
-    expect(byId["pre.M30.contactKeys"].status).toBe("FAIL");
-    expect(byId["pre.M30.contactKeys"].detail).toContain("Patient_tenantId_email_key");
-    expect(byId["pre.M30.dniDuplicates"]).toMatchObject({ status: "PASS", detail: "0 grupos: el único normalizado se puede crear" });
-
-    // Un grupo de DNI repetido (normalizado) entre vivos: FAIL con ids de consultorio y conteos, sin el DNI (PHI).
-    const v = await inTx(db, async (tx) => {
-      await tx.$executeRawUnsafe(`DROP INDEX "Patient_tenantId_documentIdNorm_key"`);
-      await insertPatient(tx, { documentId: "20.111.222" });
-      await insertPatient(tx, { documentId: "20111222" });
-      return m30DniDuplicatesCheck(tx);
-    });
-    expect(v.status).toBe("FAIL");
-    expect(v.detail).toContain(A.tenantId);
-    expect(v.detail).not.toContain("20111222");
-    expect(v.detail).not.toContain("20.111.222");
+    // Desde CF6a Paso 0 M30 está en APPLIED: el --pre la exige aplicada con su checksum y sus objetos. El `--pre` forzado
+    // y el grupo de DNI repetido forzado (`m30DniDuplicatesCheck`) se borraron con esos gates (C-P0-4).
+    expect(pre.rows.filter((r) => /la consulta falló/.test(r.detail))).toEqual([]);
+    const pre30 = pre.rows.filter((r) => r.group === "M30");
+    expect(pre30.map((r) => r.id).sort()).toEqual(["pre.M30.present", "pre.state.M30"]);
+    for (const r of pre30) expect(r.status, `${r.id}: ${r.detail}`).toBe("PASS");
   });
 });

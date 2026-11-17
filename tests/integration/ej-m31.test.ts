@@ -26,8 +26,9 @@
  *              un INSERT sin la columna la toma) y los defaults de peso/descanso con los mismos rangos.
  *   [EJ-MIG9]  Objetos con su definición exacta: columnas, CHECKs, FKs, índices (el único DEFERRABLE, el (id, tenantId)
  *              de Exercise, el de publicCode), RLS + FORCE + policy, GRANT a la app y al service y 0 a anon/authenticated.
- *   [EJ-MIG10] Precheck de prod: `--post` da PASS en cada `post.M31.*`; `--pre` con `evaluateApplied` corre su SQL y da
- *              el veredicto real sobre la ya aplicada.
+ *   [EJ-MIG10] Precheck de prod: `--post` da PASS en cada `post.M31.*`; el `--pre` exige M31 aplicada (`pre.state.M31` +
+ *              `pre.M31.present`). El `--pre` forzado y los `pre.M31.*` (absent, targets, storage, counts) se podaron en
+ *              CF6a Paso 0 (C-P0-2/C-P0-4): M31 está en prod desde el push del 16-nov.
  * Todo en txs con ROLLBACK (`inTx`) y SAVEPOINTs (`attempt`), salvo [EJ-MIG3], que necesita COMMIT de verdad (borra lo
  * suyo al final). Consultorios, fichas y ejercicios de los fixtures se crean comiteados y se van en el afterAll.
  */
@@ -656,7 +657,7 @@ describe.skipIf(!RUN)("M31 bc_ejercicios", () => {
   // ═══════════════════════════════════════════════════════════════════
   // [EJ-MIG10] Precheck de prod (--pre / --post de M31)
   // ═══════════════════════════════════════════════════════════════════
-  it("[EJ-MIG10] --post de M31 en PASS; --pre forzado corre su SQL y da el veredicto real", async () => {
+  it("[EJ-MIG10] --post de M31 en PASS; el --pre exige M31 aplicada", async () => {
     const opts = { db, migrationsDir: MIGRATIONS_DIR, pgDumpVersion: "pg_dump (PostgreSQL) 17.2" } as const;
     const post = await runProdPrecheck({ ...opts, mode: "post" });
     const m31 = post.rows.filter((r) => r.group === "M31");
@@ -674,35 +675,16 @@ describe.skipIf(!RUN)("M31 bc_ejercicios", () => {
     expect(post.rows.find((r) => r.id === "post.M31.indexes")?.detail).toMatch(/DEFERRABLE INITIALLY DEFERRED/);
 
     const pre = await runProdPrecheck({ ...opts, mode: "pre" });
-    // En el Docker M31 ya está aplicada: «ya aplicada» y sus prechecks SKIP.
-    expect(pre.rows.find((r) => r.id === "pre.state.M31")?.status).toBe("WARN");
-    const pre31 = pre.rows.filter((r) => r.group === "M31" && r.id !== "pre.state.M31");
-    expect(pre31.map((r) => r.id)).toEqual([
-      "pre.M31.absent",
-      "pre.M31.lastMigration",
-      "pre.M31.targets",
-      "pre.M31.storage",
-      "pre.M31.counts",
-    ]);
-    for (const r of pre31) expect(r.status, r.id).toBe("SKIP");
-
-    const forced = await runProdPrecheck({ ...opts, mode: "pre", evaluateApplied: true });
-    expect(forced.rows.filter((r) => /la consulta falló/.test(r.detail))).toEqual([]);
-    const byId = Object.fromEntries(forced.rows.map((r) => [r.id, r]));
-    expect(byId["pre.M31.absent"].status).toBe("FAIL");
-    for (const o of ["tabla ExerciseImage", "columna Exercise.updatedAt", "columna PatientExerciseShare.publicCode"]) {
-      expect(byId["pre.M31.absent"].detail).toContain(o);
-    }
-    // M27 aplicada en el Docker: el guard tiene el md5 de M27 (en prod, antes del deploy, lo mismo o M27 en el mismo).
-    expect(byId["pre.M31.targets"]).toMatchObject({ status: "PASS" });
-    // Sin schema `storage` (no es Supabase): SKIP.
-    expect(byId["pre.M31.storage"].status).toBe("SKIP");
-    // §B: conteos de Exercise y PatientExerciseShare antes del deploy; el --post da los mismos totales (W0-REV).
-    expect(byId["pre.M31.counts"]).toMatchObject({ status: "PASS" });
-    expect(byId["pre.M31.counts"].detail).toMatch(/^\d+ ejercicios \(\d+ propios\) · \d+ compartidos$/);
+    // Desde CF6a Paso 0 M31 está en APPLIED: el --pre la exige aplicada con su checksum y sus objetos. El `--pre` forzado
+    // (`pre.M31.absent` / `targets` / `storage` / `counts`) se borró con esos gates (C-P0-4); el bucket `exercise-media`
+    // que miraba `pre.M31.storage` lo revisa ahora `BUCKETS` (handoff de P0-DOC2).
+    expect(pre.rows.filter((r) => /la consulta falló/.test(r.detail))).toEqual([]);
+    const pre31 = pre.rows.filter((r) => r.group === "M31");
+    expect(pre31.map((r) => r.id).sort()).toEqual(["pre.M31.present", "pre.state.M31"]);
+    for (const r of pre31) expect(r.status, `${r.id}: ${r.detail}`).toBe("PASS");
     expect(post.rows.find((r) => r.id === "post.M31.rows")?.detail).toMatch(/^\d+ ejercicios · \d+ compartidos · \d+ imágenes/);
-    // El ramal de constraints/índices de pre.M31.absent: su SQL, contra el Docker, encuentra los 3 CHECK y los 2 índices
-    // sobre tablas que ya existen.
+    // Los 3 CHECK y los 2 índices de M31 sobre tablas que ya existían (los que miraba el ramal de `pre.M31.absent`,
+    // podado) están en el Docker.
     const objs = await db.$queryRawUnsafe<{ n: string }[]>(
       `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[])
        UNION ALL SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($2::text[]) ORDER BY 1`,

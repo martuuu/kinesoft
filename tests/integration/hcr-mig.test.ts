@@ -37,8 +37,10 @@
  *               el guard de M27 intacto: congela lo revocado) + `Booking_hcr_mine_idx` parcial exacto.
  *   [HCR-MIG13] Objetos con su definición exacta: columnas, CHECKs, FKs, índices (parciales), funciones (INVOKER +
  *               search_path + md5), triggers, RLS + FORCE + policy, GRANT a la app y al service y 0 a anon/authenticated.
- *   [HCR-MIG14] Precheck de prod: `--post` da PASS en cada `post.M32.*`; `--pre` con `evaluateApplied` corre su SQL (R1-R9,
- *               revokedWithCode, summaryLengths) sin que ninguna consulta tire.
+ *   [HCR-MIG14] Precheck de prod: `--post` da PASS en cada `post.M32.*` estructural; `post.M32.backfill` queda en SKIP con el
+ *               sello `BACKFILL_SEAL` (de un solo uso, A.0 hallazgo 3 de CF6) y `m32BackfillCheck`, en ROLLBACK, puede dar
+ *               FAIL. El `--pre` exige M32 aplicada (`pre.state.M32` + `pre.M32.present`); el `--pre` forzado y los
+ *               `pre.M32.*` (R1-R9, revokedWithCode, summaryLengths…) se podaron en CF6a Paso 0 (C-P0-2/C-P0-4).
  *   [HCR-MIG15] `deleteTenantDeep` limpia un consultorio con grants (que no se borran nunca: modo réplica), resúmenes,
  *               archivos con autor y sesiones con autor.
  * Todo en txs con ROLLBACK (`inTx`) y SAVEPOINTs (`attempt`), salvo [HCR-MIG15]. Consultorios, profesionales, fichas y planes
@@ -61,7 +63,13 @@ import {
   type EphemeralTenant,
 } from "@/tests/helpers/tenant-factory";
 import { createPlan } from "@/tests/helpers/plan-factory";
-import { m32BackfillActual, m32BackfillCheck, m32BackfillExpected, runProdPrecheck } from "@/scripts/lib/prod-precheck-core";
+import {
+  BACKFILL_SEAL,
+  m32BackfillActual,
+  m32BackfillCheck,
+  m32BackfillExpected,
+  runProdPrecheck,
+} from "@/scripts/lib/prod-precheck-core";
 
 const RUN = process.env.INTEGRATION === "1";
 type Tx = Prisma.TransactionClient;
@@ -1214,7 +1222,7 @@ describe.skipIf(!RUN)("M32 bc_hc_por_registro", () => {
   // ═══════════════════════════════════════════════════════════════════
   // [HCR-MIG14] Precheck de prod
   // ═══════════════════════════════════════════════════════════════════
-  it("[HCR-MIG14] --post de M32 en PASS; --pre forzado corre su SQL (R1-R9, gates) y da el veredicto real", async () => {
+  it("[HCR-MIG14] --post de M32 en PASS (backfill en SKIP con el sello); el --pre exige M32 aplicada", async () => {
     const opts = { db, migrationsDir: MIGRATIONS_DIR, pgDumpVersion: "pg_dump (PostgreSQL) 17.2" } as const;
     const post = await runProdPrecheck({ ...opts, mode: "post" });
     const m32 = post.rows.filter((r) => r.group === "M32");
@@ -1230,39 +1238,22 @@ describe.skipIf(!RUN)("M32 bc_hc_por_registro", () => {
       "post.M32.rls",
       "post.M32.triggers",
     ]);
-    for (const r of m32) expect(r.status, `${r.id}: ${r.detail}`).toBe("PASS");
+    // `post.M32.backfill` compara contra lo que existía al aplicar M32: con prod viva derivaría y daría FAIL falso, así que
+    // desde CF6a Paso 0 es SKIP con el sello (C-P0-3). `m32BackfillCheck` sigue probada en ROLLBACK (el caso de abajo).
+    for (const r of m32) {
+      if (r.id === "post.M32.backfill") expect(r, r.detail).toMatchObject({ status: "SKIP", detail: BACKFILL_SEAL });
+      else expect(r.status, `${r.id}: ${r.detail}`).toBe("PASS");
+    }
 
     const pre = await runProdPrecheck({ ...opts, mode: "pre" });
-    expect(pre.rows.find((r) => r.id === "pre.state.M32")?.status).toBe("WARN");
-    const pre32 = pre.rows.filter((r) => r.group === "M32" && r.id !== "pre.state.M32");
-    expect(pre32.map((r) => r.id)).toEqual([
-      "pre.M32.absent",
-      "pre.M32.lastMigration",
-      "pre.M32.targets",
-      "pre.M32.revokedWithCode",
-      "pre.M32.summaryLengths",
-      "pre.M32.sessionTenant",
-      "pre.M32.R1.shares",
-      "pre.M32.R2.lostRoots",
-      "pre.M32.R3.sharedView",
-      "pre.M32.R4.files",
-      "pre.M32.R5.summaries",
-      "pre.M32.R6.legacyPlans",
-      "pre.M32.R7.substitutes",
-      "pre.M32.R8.foreignDiagnosis",
-      "pre.M32.R9.departed",
-    ]);
-    for (const r of pre32) expect(r.status, r.id).toBe("SKIP");
-
-    const forced = await runProdPrecheck({ ...opts, mode: "pre", evaluateApplied: true });
-    expect(forced.rows.filter((r) => /la consulta falló/.test(r.detail))).toEqual([]);
-    const byId = Object.fromEntries(forced.rows.map((r) => [r.id, r]));
-    expect(byId["pre.M32.absent"].status).toBe("FAIL");
-    for (const o of ["tabla ClinicalAccessGrant", "tabla PatientClinicalSummary", "columna PatientFile.authorPractitionerId", "función session_clinical_guard"]) {
-      expect(byId["pre.M32.absent"].detail).toContain(o);
-    }
-    // El ramal de constraints/índices de pre.M32.absent (allOf corta en el primer FAIL): su SQL, contra el Docker, encuentra
-    // los 3 CHECK, las 3 FK y los 5 índices sobre tablas que ya existen.
+    // Desde CF6a Paso 0 M32 está en APPLIED: el --pre la exige aplicada con su checksum y sus objetos. El `--pre` forzado
+    // (`pre.M32.absent` / `targets` / `revokedWithCode` / `summaryLengths` / `R1..R9`) se borró con esos gates (C-P0-4).
+    expect(pre.rows.filter((r) => /la consulta falló/.test(r.detail))).toEqual([]);
+    const pre32 = pre.rows.filter((r) => r.group === "M32");
+    expect(pre32.map((r) => r.id).sort()).toEqual(["pre.M32.present", "pre.state.M32"]);
+    for (const r of pre32) expect(r.status, `${r.id}: ${r.detail}`).toBe("PASS");
+    // Los 3 CHECK, las 3 FK y los 5 índices de M32 sobre tablas que ya existían (los que miraba el ramal de
+    // `pre.M32.absent`, podado) están en el Docker.
     const objs = await db.$queryRawUnsafe<{ n: string }[]>(
       `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[])
        UNION ALL SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($2::text[]) ORDER BY 1`,
@@ -1283,28 +1274,8 @@ describe.skipIf(!RUN)("M32 bc_hc_por_registro", () => {
       ]
     );
     expect(objs).toHaveLength(11);
-    // Los destinos de las FKs, las funciones que M32 usa y el guard de M27 sin parches están en el Docker.
-    expect(byId["pre.M32.targets"]).toMatchObject({ status: "PASS" });
-    // Los 2 gates de datos dan 0 en el Docker (la CHECK de F1 ya está aplicada: no puede haber ninguno).
-    expect(byId["pre.M32.revokedWithCode"]).toMatchObject({ status: "PASS" });
-    expect(byId["pre.M32.summaryLengths"]).toMatchObject({ status: "PASS" });
-    for (const id of [
-      "pre.M32.R1.shares",
-      "pre.M32.R2.lostRoots",
-      "pre.M32.R3.sharedView",
-      "pre.M32.R4.files",
-      "pre.M32.R5.summaries",
-      "pre.M32.R6.legacyPlans",
-      "pre.M32.R7.substitutes",
-      "pre.M32.R8.foreignDiagnosis",
-      "pre.M32.R9.departed",
-    ]) {
-      expect(byId[id].status, `${id}: ${byId[id].detail}`).toBe("PASS");
-    }
-    expect(byId["pre.M32.R1.shares"].detail).toMatch(/^\d+ PatientShare → \d+ grants AUTHOR esperados/);
-    expect(byId["pre.M32.R2.lostRoots"].detail).toMatch(/^\d+ raíces vivas ajenas dejan de verse/);
     // Sin PHI en ninguna fila del precheck: solo ids y conteos.
-    expect(JSON.stringify(forced.rows)).not.toMatch(/HCR-SENTINEL/);
+    expect(JSON.stringify([...post.rows, ...pre.rows])).not.toMatch(/HCR-SENTINEL/);
   });
 
   it("[HCR-MIG14] post.M32.backfill puede dar FAIL: filas «de antes de M32» sin lo que el backfill tenía que escribir", async () => {

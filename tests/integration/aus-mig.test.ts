@@ -35,8 +35,10 @@
  *               CHECK; el canal service ve todo. CHECKs de PractitionerBookingPolicy (plazos, seña todo o nada).
  *   [AUS-MIG12] Objetos con su definición exacta: columnas, CHECKs, FKs (compuestas), índices (parciales), funciones (INVOKER
  *               + search_path + md5), triggers (Booking: exactamente 2), RLS + FORCE + policy, GRANTs.
- *   [AUS-MIG13] Precheck de prod: `--post` da PASS en cada `post.M33.*`; `--pre` forzado corre su SQL; `pre.M33.md5` da el
- *               veredicto real; `post.M33.f2Backfill` puede dar FAIL.
+ *   [AUS-MIG13] Precheck de prod: `--post` da PASS en cada `post.M33.*` estructural; `post.M33.f2Backfill` queda en SKIP con
+ *               el sello `BACKFILL_SEAL` (de un solo uso, A.0 hallazgo 3 de CF6) y su función, en ROLLBACK, puede dar FAIL.
+ *               El `--pre` exige M33 aplicada (`pre.state.M33` + `pre.M33.present`); el `--pre` forzado y los `pre.M33.*`
+ *               (absent, md5, bookingTriggers, liveHolds, f2Deferred, closedRows…) se podaron en CF6a Paso 0 (C-P0-2/C-P0-4).
  *   [AUS-MIG14] `deleteTenantDeep` limpia un consultorio con reglas, cargos (que no se borran nunca), políticas y links de cargo.
  * Todo en txs con ROLLBACK (`inTx`) y SAVEPOINTs (`attempt`), salvo [AUS-MIG14]. Datos sintéticos, solo ids y centavos.
  */
@@ -57,8 +59,8 @@ import {
 } from "@/tests/helpers/tenant-factory";
 import { createPlan } from "@/tests/helpers/plan-factory";
 import {
+  BACKFILL_SEAL,
   EXPECTED_MD5,
-  M28_MD5,
   M33_CHECK_DEFS,
   M33_FK_DEFS,
   M33_INDEX_DEFS,
@@ -77,6 +79,11 @@ const MIGRATIONS_DIR = path.join(process.cwd(), "prisma", "migrations");
 const MIGRATION_NAME = "20261115120000_bc_cargos_ausencia";
 const MIGRATION = path.join(MIGRATIONS_DIR, MIGRATION_NAME, "migration.sql");
 const M28_MIGRATION = path.join(MIGRATIONS_DIR, "20261111130000_pp_cobro_plan", "migration.sql");
+/**
+ * md5(prosrc) de `online_charge_guard()` de M28 (el que M33 reemplazó). Era `M28_MD5` del precheck, que se podó en CF6a
+ * Paso 0 junto con `pre.M33.md5` (M33 ya está en prod): queda literal acá para seguir probando que M33 = M28 + feeId.
+ */
+const M28_ONLINE_CHARGE_GUARD_MD5 = "ddcd83cd52ae33d928347750557def83";
 
 /** El backfill 4B tal cual está en el archivo (sin comentarios): B0 (tabla temporal) y el UPDATE de Booking. */
 const SQL_NO_COMMENTS = RUN ? readFileSync(MIGRATION, "utf8").replace(/--[^\n]*/g, "") : "";
@@ -907,7 +914,7 @@ describe.skipIf(!RUN)("M33 bc_cargos_ausencia", () => {
     };
     const m28 = fn(readFileSync(M28_MIGRATION, "utf8"));
     const m33 = fn(readFileSync(MIGRATION, "utf8"));
-    // Sacando lo que suma M33, queda EXACTAMENTE el de M28 (y su md5 = el que exigía el precheck antes del cambio).
+    // Sacando lo que suma M33, queda EXACTAMENTE el de M28 (y su md5 = el que exigía `pre.M33.md5` antes del push).
     const stripped = m33
       .replace(/    -- M33 \(C-AUS8\)[\s\S]*?\n    END IF;\n(?=    RETURN NEW;\n  END IF;\n\n  -- TG_OP = 'UPDATE')/, "")
       .replace(" M33: \"feeId\" igual.", "")
@@ -916,12 +923,12 @@ describe.skipIf(!RUN)("M33 bc_cargos_ausencia", () => {
       .replace(/      -- M33 \(C-AUS2, «fee-applied»\)[\s\S]*?fee-applied\)[^\n]*\n      END IF;\n/, "");
     expect(stripped).toBe(m28);
     const { createHash } = await import("node:crypto");
-    expect(createHash("md5").update(m28).digest("hex")).toBe(M28_MD5.online_charge_guard);
+    expect(createHash("md5").update(m28).digest("hex")).toBe(M28_ONLINE_CHARGE_GUARD_MD5);
     const [live] = await db.$queryRaw<{ md5: string; src: string }[]>`
       SELECT md5(prosrc) AS md5, prosrc AS src FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'online_charge_guard'`;
     expect(live.src).toBe(m33);
     expect(live.md5).toBe(EXPECTED_MD5.online_charge_guard);
-    expect(live.md5).not.toBe(M28_MD5.online_charge_guard);
+    expect(live.md5).not.toBe(M28_ONLINE_CHARGE_GUARD_MD5);
     // Sin FOR SHARE/UPDATE en el guard (con RLS exigiría policy de UPDATE: cabecera de M18).
     expect(live.src.replace(/--[^\n]*/g, "")).not.toMatch(/FOR (SHARE|UPDATE)/);
   });
@@ -1358,7 +1365,7 @@ describe.skipIf(!RUN)("M33 bc_cargos_ausencia", () => {
   // ═══════════════════════════════════════════════════════════════════
   // [AUS-MIG13] Precheck de prod
   // ═══════════════════════════════════════════════════════════════════
-  it("[AUS-MIG13] --post de M33 en PASS; --pre forzado corre su SQL y da el veredicto real", async () => {
+  it("[AUS-MIG13] --post de M33 en PASS (f2Backfill en SKIP con el sello); el --pre exige M33 aplicada", async () => {
     const opts = { db, migrationsDir: MIGRATIONS_DIR, pgDumpVersion: "pg_dump (PostgreSQL) 17.2" } as const;
     const post = await runProdPrecheck({ ...opts, mode: "post" });
     const m33 = post.rows.filter((r) => r.group === "M33" && r.id.startsWith("post.M33."));
@@ -1376,44 +1383,23 @@ describe.skipIf(!RUN)("M33 bc_cargos_ausencia", () => {
       "post.M33.rls",
       "post.M33.triggers",
     ]);
-    for (const r of m33) expect(r.status, `${r.id}: ${r.detail}`).toBe("PASS");
+    // `post.M33.f2Backfill` compara contra lo que existía al aplicar M33: con prod viva derivaría y daría FAIL falso, así que
+    // desde CF6a Paso 0 es SKIP con el sello (C-P0-3). Su función sigue probada en ROLLBACK (el caso de abajo).
+    for (const r of m33) {
+      if (r.id === "post.M33.f2Backfill") expect(r, r.detail).toMatchObject({ status: "SKIP", detail: BACKFILL_SEAL });
+      else expect(r.status, `${r.id}: ${r.detail}`).toBe("PASS");
+    }
     expect(post.rows.find((r) => r.id === "post.md5.online_charge_guard")).toMatchObject({ status: "PASS", group: "M33" });
 
+    // Desde CF6a Paso 0 M33 está en APPLIED: el --pre la exige aplicada con su checksum y sus objetos. El `--pre` forzado
+    // (`pre.M33.absent` / `md5` / `bookingTriggers` / `targets` / `liveHolds` / `f2Deferred` / `closedRows`) se borró con
+    // esos gates (C-P0-4).
     const pre = await runProdPrecheck({ ...opts, mode: "pre" });
-    expect(pre.rows.find((r) => r.id === "pre.state.M33")?.status).toBe("WARN");
-    const pre33 = pre.rows.filter((r) => r.group === "M33" && r.id !== "pre.state.M33");
-    expect(pre33.map((r) => r.id)).toEqual([
-      "pre.M33.absent",
-      "pre.M33.lastMigration",
-      "pre.M33.md5",
-      "pre.M33.bookingTriggers",
-      "pre.M33.targets",
-      "pre.M33.liveHolds",
-      "pre.M33.f2Deferred",
-      "pre.M33.closedRows",
-    ]);
-    for (const r of pre33) expect(r.status, r.id).toBe("SKIP");
-
-    const forced = await runProdPrecheck({ ...opts, mode: "pre", evaluateApplied: true });
-    expect(forced.rows.filter((r) => /la consulta falló/.test(r.detail))).toEqual([]);
-    const byId = Object.fromEntries(forced.rows.map((r) => [r.id, r]));
-    expect(byId["pre.M33.absent"].status).toBe("FAIL");
-    // 3 tablas + 10 columnas + 3 funciones = 16 (la lista corta en 12: «(+4)»).
-    for (const o of ["tabla BookingFee", "tabla AbsenceFeeRule", "tabla PractitionerBookingPolicy", "columna Booking.cancelledAt", "(+4)"]) {
-      expect(byId["pre.M33.absent"].detail).toContain(o);
-    }
-    // En el Docker el guard ya es el de M33: el md5 de M28 ya no está (en prod, antes del deploy, tiene que dar PASS).
-    expect(byId["pre.M33.md5"].status).toBe("FAIL");
-    expect(byId["pre.M33.md5"].detail).toContain(`online_charge_guard() md5 ${EXPECTED_MD5.online_charge_guard} (≠ ${M28_MD5.online_charge_guard} de M28)`);
-    // Booking ya tiene los 2 triggers: el pre esperaba 1.
-    expect(byId["pre.M33.bookingTriggers"].status).toBe("FAIL");
-    expect(byId["pre.M33.bookingTriggers"].detail).toContain("Booking_close_stamp");
-    expect(byId["pre.M33.targets"]).toMatchObject({ status: "PASS" });
-    expect(["PASS", "WARN"]).toContain(byId["pre.M33.liveHolds"].status);
-    expect(byId["pre.M33.f2Deferred"]).toMatchObject({ status: "PASS" });
-    expect(byId["pre.M33.f2Deferred"].detail).toMatch(/^\d+ turnos «A cargo de la OS» por el audit de 3A/);
-    expect(byId["pre.M33.closedRows"]).toMatchObject({ status: "PASS" });
-    // El ramal de constraints/índices/trigger de pre.M33.absent: su SQL, contra el Docker, los encuentra.
+    expect(pre.rows.filter((r) => /la consulta falló/.test(r.detail))).toEqual([]);
+    const pre33 = pre.rows.filter((r) => r.group === "M33");
+    expect(pre33.map((r) => r.id).sort()).toEqual(["pre.M33.present", "pre.state.M33"]);
+    for (const r of pre33) expect(r.status, `${r.id}: ${r.detail}`).toBe("PASS");
+    // Los constraints, índices y el trigger de M33 (los que miraba el ramal de `pre.M33.absent`, podado): existen en el Docker.
     const objs = await db.$queryRawUnsafe<{ n: string }[]>(
       `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[])
        UNION ALL SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($2::text[])

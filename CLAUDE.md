@@ -316,13 +316,42 @@
       - **IDs de test.** `[CZ-MIG*]`, `[CZ-EXP*]` / `[CZ-EXP-U*]`, `[CZ-SEC*]`, `[CZ-HC*]`, `[CZ-HCU*]`, `[CZ-$*]`,
         `[CZ-$U*]`, `[CZ-BK*]`, `[CZ-T*]`, `[CZ-ZA*]`, `[CZ-ZG1]` y `[CZ-SA1..3]` (superadmin → `/plataforma` desde la PWA,
         después de Z). Con `-t`, el `$` se escapa.
-      - **«CF6»** = la tanda siguiente al push (seña y multa propias del plan, historial de la multa y cargos por
-        profesional en Reportes, supresión real a pedido del paciente, ejercicios por profesional, «Restaurar miembro» en
-        Plataforma, `PatientFile_no_hard_delete`, inventario de configuraciones, datos de la cuenta del paciente con el
-        abogado, precios con Reportes); **se planifica a pedido**. No es CF..CF5 ni las CF-D* / D-CF2-* / D-CF3-*.
+      - **«CF6»** = la tanda siguiente al push del 16-nov; **planificada el 17-nov en el §36 del plan** (IDs en el bullet
+        «§36», abajo): seña y multa propias del plan, historial de la multa y cargos por profesional en Reportes,
+        supresión real a pedido del paciente, ejercicios por profesional, «Restaurar miembro» en Plataforma,
+        `PatientFile_no_hard_delete`, legales con el abogado y Reportes en la lista de funciones de los planes, más los
+        pendientes de CZ. El ítem 7 (inventario de configuraciones) va en una sesión aparte al cerrar CF6. No es CF..CF5
+        ni las CF-D* / D-CF2-* / D-CF3-*.
     - «Import deshecho» = `Patient.archivedReason = 'import_undo'` (archivado por el deshacer, restaurable): no es un
       paciente borrado ni la pestaña «Archivados» de BC4. «Consultorio común» = paciente sin profesional asignado.
       «Falta DNI» = DNI NULL o vacío (filtro `?dni=falta`).
+  - **§36 del plan (17-nov; «CF6»; plan `necesito-que-asumas-el-prancy-rossum.md` §36, resumen en el §36 del plan
+    maestro)**: seña y multa del plan, ejercicios por profesional, supresión y legales, más los pendientes de CZ (brief `wip-20/brief-cf6.md`; anexos `wip-20/cf6-design-a.md`, `cf6-design-psm.md` y
+    `cf6-design-sup-leg.md`):
+    - **Tandas.** «CF6a» (guardas, pendientes de CZ, ejercicios, Plataforma, historial de la multa y Reportes; M36 y
+      M37), «CF6b» (seña y multa del plan; M38) y «CF6c» (supresión y legales; M39). Commit local por ola y **un solo
+      push** al final (M36 → M39); legales suma después dos pushes chicos con el OK del abogado (push A «publicación» y
+      push B «vigencia»). Olas «Paso 0», «W0» (en CF6a, «W0a» = M36 y «W0b» = M37), «W1..W4» y «Z», cada una con su
+      «W<n>-REV» e «INT-W<n>». El cierre «ZA/ZB/ZF1/ZF2/ZG/DOC» de cada tanda **no** es el de BC1-BC4, F1, PP, CZ ni el de
+      las otras tandas de CF6.
+    - **Sesiones.** «P0-*» (Paso 0 de CF6a: P0-PRE, P0-DOC1..3, P0-MIGT), «GD-*» (guardas, M36), «CZP-*» (pendientes de
+      CZ), «EJP-*» (ejercicios por profesional, M37), «RM-*» («Restaurar miembro»), «MH-*» (historial de la multa),
+      «RC-*» (cargos por profesional en Reportes), «REPM» (Reportes en la lista de funciones de los planes), «PSM-*»
+      (seña y multa del plan, M38), «SUP-*» (supresión, M39) y «LEG-*» (legales). **No** son las «EJ-*» de F1, las
+      «LG-*» de PV, las olas P0-P4 de Planes ni los pasos P0..P6 del push.
+    - **Contratos y defaults.** «C-P0-1..5», «C-GD», «C-CZP», «C-EJP», «C-RM», «C-MH», «C-RC», «C-REPM1», «C-PSM1..16»,
+      «C-SUP1..12» y «C-LEG1..8» (no son los C1-C14 de Planes ni los C-* de otras tandas). Defaults «D-CF6-A<n>»,
+      «D-CF6-B<n>» y «D-CF6-C<n>» (anexos A, B y C): no son las CF-D* ni las D-CF2-* / D-CF3-* / D-CF4-*. Hallazgos del
+      Paso 0: «P0-<X>-Hn» (`wip-20/cf6a-hallazgos.md`), no los H1-H6.
+    - **IDs de test.** `[CF6-<SESIÓN><n>]` (ej. `[CF6-RM-S9]`, `[CF6-MH-S1]`); los de migración, `[CF6-GD-MIG*]` (M36),
+      `[CF6-EJP-MIG*]` (M37), `[CF6-MIG38-*]` y `[CF6-MIG39-*]`.
+    - **Migraciones y ADR.** «M36» = `cf6_guardas`, «M37» = `cf6_ejercicios_autor`, «M38» = `cf6_plan_sena_multa`,
+      «M39» = `cf6_supresion`; M29 sigue reservada. ADR-052 = seña y multa del plan, ADR-053 = ejercicios por
+      profesional, ADR-054 = supresión a pedido.
+    - **Vocabulario.** «Solo yo» / «Todo el consultorio» = `Exercise.audience` (`AUTHOR` / `TENANT`, M37). La regla del
+      plan es `PlanPolicyRule` (seña y multa juntas, versionada como `AbsenceFeeRule`); la «seña del plan» (pago único al
+      empezar el plan) no es la seña por turno de T5 / BC3. «Supresión» es borrado real a pedido del paciente
+      (`PatientErasureRequest`): no es «archivar» de BC4. El «push único» de CF6 no es el del 16-nov.
   - «Plan» choca en tres sentidos: plan de tratamiento, plan SaaS del tenant y plan de la obra social.
   - «Vertical» (`Tenant.vertical`: General / Kinesiología) es el tipo de consultorio: no es la «disciplina» de un
     servicio o plan (Kine / Osteo) ni el plan SaaS (`Tenant.plan`). «Kine PRO» = vertical Kinesiología + plan PRO.

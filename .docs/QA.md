@@ -4,9 +4,14 @@
 > T6+T7): las rondas viejas (Ronda 1 a Tanda B, 874 ítems) están **textuales** en [QA-HISTORICO.md](QA-HISTORICO.md);
 > lo crítico que sigue valiendo de ellas está resumido en el §2.
 >
-> **Orden:** §1 QA de producción por plan (después del push) → §2 P0 (lo que no puede fallar) → §3 lo vigente de T3 a
-> PP, F2, BC1, F1, DEC, HCR (BC2), BC3, BC4 y CZ (la lista del push único). Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct **prod tiene un cliente
-> vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en el del cliente.
+> **Orden:** §1 QA de producción por plan → §2 P0 (lo que no puede fallar) → §3 lo vigente de T3 a PP, F2, BC1, F1, DEC,
+> HCR (BC2), BC3, BC4 y CZ. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct
+> **prod tiene un cliente vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en
+> el del cliente.
+>
+> **Estado (17-nov):** todo hasta CZ está **en prod desde el 16-nov** (push único M25…M33b, 63 migraciones). Falta el
+> humo post-push de «CZ» (abajo) y las listas de MB2 a BC4 en prod, en el consultorio de QA. Lo que sigue es **CF6**
+> (§36 del plan maestro, tres tandas con M36 → M39 y un solo push al final): su QA «CF6» se suma al cerrar cada tanda.
 
 ## Cómo se corre
 
@@ -2046,6 +2051,8 @@ Roles:
   Archivados»). El panel de «Import deshecho» dice que se restaura desde Archivados (INT-W2-H1, corregido).
 
 ## CZ · Cierre del Bloque C y push único (15-nov-2026)
+
+> En prod desde el 16-nov (push único M25…M33b).
 
 **Con migración M33b** (`bc_guardas_import_autor`, aditiva, última del push único M25 → M35 + M33b). El orden y los
 mensajes a TMP están en [RUNBOOK «Push único del Bloque C»](MIGRACIONES-RUNBOOK.md); hallazgos y decisiones en

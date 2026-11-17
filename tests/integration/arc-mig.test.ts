@@ -34,9 +34,12 @@
  *   [ARC-MIG12] El código viejo (SQL sin las columnas nuevas) inserta, actualiza, cancela, reactiva, deshabilita y borra
  *               igual que antes (C-ARC12: compatible con el código de prod previo al push).
  *   [ARC-MIG13] Los archivos: M34 sin DROP / SET NOT NULL / triggers / tablas; M35 con exactamente los 4 DROP INDEX, cada uno
- *               DESPUÉS de crear su reemplazo, el VALIDATE de Booking primero y lock_timeout; sha256 = PENDING_MIGRATIONS.
- *   [ARC-MIG14] Los precheck de M34/M35 (pre forzado y post) corren contra el Docker: `post.M34.*` / `post.M35.*` en PASS;
- *               `pre.M35.collisions` da el número real y FAIL con un choque forzado (ROLLBACK). [ARC-PRE*] fija la lista.
+ *               DESPUÉS de crear su reemplazo, el VALIDATE de Booking primero y lock_timeout; sha256 = el de
+ *               TRACKED_MIGRATIONS (en prod desde el push del 16-nov: CF6a Paso 0 las pasó de PENDING a APPLIED).
+ *   [ARC-MIG14] Los precheck de M34/M35 corren contra el Docker: `post.M34.*` / `post.M35.*` en PASS; el `--pre` las exige
+ *               aplicadas (`pre.state.*` y `pre.<key>.present`); `m35CollisionsCheck` da FAIL con un choque forzado
+ *               (ROLLBACK). El `--pre` forzado (`pre.M34.*` / `pre.M35.*`) se podó en CF6a Paso 0 (C-P0-2/C-P0-4).
+ *               [ARC-PRE*] fija la lista.
  * Todo en txs con ROLLBACK (`inTx`) y SAVEPOINTs (`attempt`). Datos sintéticos, solo ids.
  */
 import { createHash, randomUUID } from "node:crypto";
@@ -56,7 +59,7 @@ import {
   M34_CHECK_DEFS,
   M35_DROPPED,
   M35_NEW_UNIQUES,
-  PENDING_MIGRATIONS,
+  TRACKED_MIGRATIONS,
   m35CollisionsCheck,
   runProdPrecheck,
 } from "@/scripts/lib/prod-precheck-core";
@@ -752,14 +755,14 @@ describe.skipIf(!RUN)("M34 bc_archivados + M35 bc_archivados_unicos", () => {
     expect(m35.indexOf(`"Patient"(`)).toBeLessThan(m35.indexOf(`"Insurer"(`));
     expect(m35.indexOf(`"Insurer"(`)).toBeLessThan(m35.indexOf(`"ScheduleException"(`));
     const sha = (n: string) => createHash("sha256").update(readFileSync(path.join(MIGRATIONS_DIR, n, "migration.sql"))).digest("hex");
-    expect(PENDING_MIGRATIONS.find((m) => m.key === "M34")).toEqual({ key: "M34", name: M34_NAME, sha256: sha(M34_NAME) });
-    expect(PENDING_MIGRATIONS.find((m) => m.key === "M35")).toEqual({ key: "M35", name: M35_NAME, sha256: sha(M35_NAME) });
+    expect(TRACKED_MIGRATIONS.find((m) => m.key === "M34")).toEqual({ key: "M34", name: M34_NAME, sha256: sha(M34_NAME) });
+    expect(TRACKED_MIGRATIONS.find((m) => m.key === "M35")).toEqual({ key: "M35", name: M35_NAME, sha256: sha(M35_NAME) });
   });
 
   // ═══════════════════════════════════════════════════════════════════
   // [ARC-MIG14] Precheck de prod contra el Docker
   // ═══════════════════════════════════════════════════════════════════
-  it("[ARC-MIG14] --post de M34/M35 en PASS; --pre forzado corre su SQL; pre.M35.collisions encuentra un choque forzado", async () => {
+  it("[ARC-MIG14] --post de M34/M35 en PASS; el --pre las exige aplicadas; m35CollisionsCheck encuentra un choque forzado", async () => {
     const opts = { db, migrationsDir: MIGRATIONS_DIR, pgDumpVersion: "pg_dump (PostgreSQL) 17.2" } as const;
     const post = await runProdPrecheck({ ...opts, mode: "post" });
     const rows = post.rows.filter((r) => r.group === "M34" || r.group === "M35");
@@ -775,16 +778,13 @@ describe.skipIf(!RUN)("M34 bc_archivados + M35 bc_archivados_unicos", () => {
     ]);
     for (const r of rows) expect(r.status, `${r.id}: ${r.detail}`).toBe("PASS");
 
-    const forced = await runProdPrecheck({ ...opts, mode: "pre", evaluateApplied: true });
-    expect(forced.rows.filter((r) => /la consulta falló/.test(r.detail))).toEqual([]);
-    const byId = Object.fromEntries(forced.rows.map((r) => [r.id, r]));
-    // En el Docker ya están aplicadas: los «no existe» dan FAIL nombrando lo que encontraron.
-    expect(byId["pre.M34.absent"].status).toBe("FAIL");
-    expect(byId["pre.M34.absent"].detail).toContain("columna Booking.archivedAt");
-    expect(byId["pre.M35.oldUniques"].status).toBe("FAIL");
-    expect(byId["pre.M35.oldUniques"].detail).toContain("Patient_tenantId_documentId_key");
-    expect(byId["pre.M35.collisions"]).toMatchObject({ status: "PASS", detail: "0 choques en los 4 únicos nuevos" });
-    expect(byId["pre.M34.info"].status).toBe("PASS");
+    // El `--pre` forzado (`pre.M34.absent` / `pre.M35.oldUniques` / `pre.M35.collisions` / `pre.M34.info`) se borró en CF6a
+    // Paso 0 (C-P0-4): M34/M35 están en prod y sus gates se podaron. Ahora el `--pre` las exige aplicadas con sus objetos.
+    const pre = await runProdPrecheck({ ...opts, mode: "pre" });
+    expect(pre.rows.filter((r) => /la consulta falló/.test(r.detail))).toEqual([]);
+    const preRows = pre.rows.filter((r) => r.group === "M34" || r.group === "M35");
+    expect(preRows.map((r) => r.id).sort()).toEqual(["pre.M34.present", "pre.M35.present", "pre.state.M34", "pre.state.M35"]);
+    for (const r of preRows) expect(r.status, `${r.id}: ${r.detail}`).toBe("PASS");
 
     // Un choque forzado (dos vivos con el mismo DNI crudo) sin el parcial: el chequeo lo cuenta. En ROLLBACK.
     const forcedCollision = await inTx(db, async (tx) => {

@@ -13,34 +13,33 @@
 
 Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 
-> **Estado al 15-nov-2026.** Prod viva con un cliente desde el reset del 29/30-oct ([historico/RESET-PROD](historico/RESET-PROD.md)):
-> ya están hechos el dominio, Resend con `EMAIL_FROM` (el build de Production los exige desde HD-6), la URL Configuration
-> de Supabase, los buckets privados, la Data API, `CRON_SECRET` (desde el 16-oct; obligatorio desde CF4), `SECRET_BOX_KEYS`,
-> el realtime (`REALTIME_DRIVER=supabase`), el catálogo y el superadmin. **Pendiente de Martin, en este orden:**
-> 0. **Antes del push único del Bloque C** (P0 de [RUNBOOK «Push único del Bloque C»](MIGRACIONES-RUNBOOK.md)): **Node
->    22.x** en Vercel (`package.json` ya tiene `"engines": { "node": "22.x" }`; no `>=22`, porque con `>=` Vercel salta
->    solo a la próxima major), las **VAPID** (abajo), el bucket `exercise-media` (§0.21), `NEXT_PUBLIC_APP_URL`, `pg_dump`
->    17 y el `.env.prod.local`.
-> 1. Claves **VAPID** (§0.17): **NECESARIAS** desde el 15-nov. Sin ellas no sale ningún push: ni el aviso al paciente
->    cuando se archiva su turno (decisión 13 de Martin: archivar avisa, también por push; sin VAPID le llega solo el
->    mail), ni los de turnos online (CF2), ni los **4 eventos de CF4**.
-> 2. **Roles de base** (§3 y [DEPLOYMENT «Setup de prod» §1](DEPLOYMENT.md)), después del push.
-> 3. **Mercado Pago Connect** sandbox → `live` (§0.12).
-> 4. Sentry (§5) → Google OAuth (§8) → `SAAS_BILLING_MODE=manual` cuando quiera cobrar (§0.14) → WhatsApp (§0.13,
+> **Estado al 17-nov-2026.** Prod viva con un cliente desde el reset del 29/30-oct ([historico/RESET-PROD](historico/RESET-PROD.md));
+> el Bloque C está en prod desde el 16-nov (push único M25…M33b, `origin/main` = `f843f84`). Ya están hechos el dominio,
+> Resend con `EMAIL_FROM` (el build de Production los exige desde HD-6), la URL Configuration de Supabase, los buckets
+> privados, la Data API, `CRON_SECRET` en Vercel (desde el 16-oct; obligatorio desde CF4), `SECRET_BOX_KEYS`, el realtime
+> (`REALTIME_DRIVER=supabase`), el catálogo y el superadmin. Con el P0 del push del 16-nov quedaron hechos también
+> **Node 22.x** en Vercel, las **VAPID** (§0.17) y el bucket `exercise-media` (privado, `image/jpeg` e `image/png`, 2 MB;
+> §0.21). **Pendiente de Martin, en este orden:**
+> 0. **`CRON_SECRET` + `CRON_HOURLY_URL` en GitHub Actions** (§0.20): es el P6 del push del 16-nov. Sin los dos, el aviso
+>    del mismo día del portal no sale (el resto anda).
+> 1. **Roles de base** (§3 y [DEPLOYMENT «Setup de prod» §1](DEPLOYMENT.md)): el código ya está en prod; falta el cambio
+>    de consola.
+> 2. **Mercado Pago Connect** sandbox → `live` (§0.12).
+> 3. Sentry (§5) → Google OAuth (§8) → `SAAS_BILLING_MODE=manual` cuando quiera cobrar (§0.14) → WhatsApp (§0.13,
 >    diferido) → TV real (§0.15). **Upstash (§4) diferido por Martin (09-nov)** hasta el final.
-> 5. **MB2** (§0.19) y **F2**: nada nuevo en consolas. Van en el push único: confirmar `NEXT_PUBLIC_APP_URL` y hacer el QA
->    en dispositivos reales.
-> 6. **PP** (§0.20): M27 + M28 con su runbook, después `CRON_SECRET` + `CRON_HOURLY_URL` en GitHub Actions; antes de
->    prender el código del portal (`PORTAL_AUTH_MODE=otp`): **Node 22 en Vercel**, «Email OTP Length» = 8 y el rate limit
->    de «token verifications» en Supabase, Google y Meta, y `diagnose-auth` S13-S19 en verde.
-> 7. **Bloque C** (rama `dev-bloque-c`): BC1 no pide nada en consolas; **F1** (§0.21) pide el bucket `exercise-media`
->    privado, con `image/jpeg` y ≥ 1,5 MB, **antes** de su push (lo frena `pre.M31.storage`). **BC2** y **BC3** no piden
->    nada en consolas.
+> 4. **MB2** (§0.19), **F2**, **F1** (§0.21) y **Bloque C**: en prod desde el 16-nov; nada nuevo en consolas. Falta el QA en
+>    dispositivos reales y confirmar `NEXT_PUBLIC_APP_URL` y el 308 de `kinesoft.vercel.app` si no quedaron hechos en el P0.
 >    - El link del cargo por ausencia de BC3 usa la conexión de Mercado Pago que ya existe (§0.12). Es un LINK FREE con
 >      `feeId`, con la cuenta del profesional o la del consultorio, y el mismo webhook.
 >    - El mail del cargo (`booking_fee_patient`) sale por Resend como los demás (§0.4).
 >    - Con `MP_CONNECT_MODE=off` el cargo existe igual y se cobra a mano en Recepción.
->    - **BC4** y **CZ** no piden nada nuevo en consolas, salvo las VAPID para el push al archivar un turno.
+> 5. **PP** (§0.20): antes de prender el código del portal (`PORTAL_AUTH_MODE=otp`), «Email OTP Length» = 8 y el rate
+>    limit de «token verifications» en Supabase, Google y Meta, y `diagnose-auth` S13-S19 en verde (Node 22 ya está).
+> 6. **CF6** (plan §36, por ejecutar: tres tandas y un solo push con M36 → M39): no pide nada nuevo obligatorio en
+>    consolas antes de su push. Durante CF6c, los datos de `LEGAL_ENTITY` (razón social o nombre, CUIT, domicilio legal,
+>    jurisdicción, inscripción en la AAIP si existe, retención de backups) y mandarle al abogado
+>    `.docs/LEGALES-ABOGADO.md` con las preguntas A1-A13. Subir `LEGAL_VERSION` y prender el borrado de fichas va
+>    después, con el OK del abogado, en dos pushes chicos aparte.
 >
 > Las guías viejas del día del push (T3-T7) y del reset quedaron en [historico/](historico/PUSH-DIA.md).
 
@@ -266,7 +265,7 @@ Tanda A»](AUDIT.md), [SECURITY §17 y §20.1](SECURITY.md); QA en [QA «Tanda A
 | `SUPERADMIN_2FA_BYPASS` | Vercel → Production | Formato `<tu userId>@AAAA-MM-DD` (fecha de vencimiento, inclusive, hora AR; **≤ 30 días**, recomendado 14). El userId es el de Supabase → Authentication → Users. Una entrada mal escrita o a más de 30 días se ignora (log `2fa.bypass_ignored`) y la 2FA sigue pidiéndose. No aplica con `PLATFORM_MFA_ENFORCEMENT=enforce`. Mientras dure, **con tu contraseña sola se opera Plataforma entera**: contraseña única. Cambiar o apagar la 2FA y sumar un factor siguen pidiendo el código. Al terminar, borrarla y redeploy (o dejar que venza: la banda desaparece sola) |
 | `SUPABASE_JWT_SECRET` | Vercel → Production | Ya re-pegado por Martin el 18-oct sin Enter al final (H-RT1). Verificar: `/plataforma/sistema` → huella del secreto = la que imprime `scripts/realtime-verify.ts` en local, y «espacios o saltos de línea al borde: no» |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Vercel → Production | Revisar que no tenga salto de línea al final: el server la recorta, pero la copia que el build inlinea en el navegador **no** (se usa como `apikey` del socket). Si se re-pega, redeploy |
-| Node 22 en Vercel | Vercel → Settings → General → Node.js Version | **Obligatorio antes de prender el código del portal (PP, §0.20):** con Node 20 el canje del código falla en silencio. Además, «Probar desde el servidor» de `/plataforma/sistema` necesita el `WebSocket` global de Node 22 (en Node 20 dice «no disponible en este runtime»). Probarlo primero en un Preview, que hoy comparte la DB de prod: solo deploy, sin QA de escritura |
+| Node 22 en Vercel | Vercel → Settings → General → Node.js Version | 🟢 **Hecho** (P0 del push del 16-nov; queda como referencia). **Obligatorio antes de prender el código del portal (PP, §0.20):** con Node 20 el canje del código falla en silencio. Además, «Probar desde el servidor» de `/plataforma/sistema` necesita el `WebSocket` global de Node 22 (en Node 20 dice «no disponible en este runtime»). Probarlo primero en un Preview, que hoy comparte la DB de prod: solo deploy, sin QA de escritura |
 | Skew Protection | Vercel → Settings → Advanced | Opcional, si el plan lo permite: evita el «Hay una versión nueva · Recargá» en pestañas y PWA abiertas durante un deploy |
 
 **Query de holds trabados (solo lectura):**
@@ -583,7 +582,7 @@ lo que queda son las consolas, que muestran el nombre que tengan cargado:
    `kinesoft:*` (locks, HMAC, secret-box), roles `kinesoft_*`, envs `KINESOFT_*`, dominio `kinesoft.app`, plantillas de
    WhatsApp y migraciones. No hay nada que renombrar en Supabase ni en Vercel.
 
-### <a id="push-cf2"></a>0.17 CF2 + CF4 + CZ — Web Push de los avisos (02-nov / 09-nov / 15-nov-2026) 🔴 NECESARIA antes del push
+### <a id="push-cf2"></a>0.17 CF2 + CF4 + CZ — Web Push de los avisos (02-nov / 09-nov / 15-nov-2026) 🟢 cargadas (P0 del push del 16-nov)
 
 > **CF4 (09-nov) suma 4 eventos por persona** (ADR-039): turno nuevo para vos, turno cancelado o movido, llegó tu
 > paciente y paciente nuevo. Usan **las mismas tres variables**: no hay nada nuevo que cargar. Los activa cada persona en
@@ -593,7 +592,8 @@ lo que queda son las consolas, que muestran el nombre que tengan cargado:
 
 > **CZ (15-nov):** Martin pidió que archivar un turno le avise al paciente también por push (decisión 13). El código ya
 > lo hace (`lib/patient-push-events-internal.ts:645-728`): push si el paciente tiene un dispositivo registrado y, si no,
-> mail. **Por eso las VAPID pasan de opcionales a necesarias**: van en el P0 del push único, con redeploy.
+> mail. **Por eso las VAPID pasaron de opcionales a necesarias**: quedaron cargadas en el P0 del push único del 16-nov.
+> Los pasos de abajo quedan como referencia (rotación o un proyecto nuevo).
 
 M21 y M25 ya no piden consola. Diseño en ARCHITECTURE ADR-034 y ADR-039. **Sin estas tres variables el push queda
 apagado** (en Configuración → «Avisos» no aparece «Activar en este dispositivo») y el resto anda: los avisos por mail
@@ -656,18 +656,18 @@ Martin, 11-nov). Lo que queda de Martin:
 | Navegador de las PCs de los consultorios | Consultorios | Chrome/Edge ≥ 105 o Safari ≥ 16: el modo tablet y las hojas usan `:where()` y `:has()` (plan §33.7) |
 | QA en dispositivos reales | iPhone, Android, PC a 1024×768 y 1280×1024 con modo tablet, Mac Safari | [QA «MB2»](QA.md): instalar, barra con el teclado, pie de «Nuevo turno», «Agregar a mi calendario» de Apple con la app instalada (fila 30), riel con «Más» a 1024×625 forzado, ficha rápida, sugerencia de tablet y guía de instalación. Con el push |
 
-### <a id="pp"></a>0.20 PP — Portal del paciente (11/12-nov-2026) 🔴 pendiente de Martin
+### <a id="pp"></a>0.20 PP — Portal del paciente (11/12-nov-2026) 🟡 en prod desde el 16-nov; falta lo de Martin
 
-PP trae **dos migraciones** (M27 + M28, [RUNBOOK](MIGRACIONES-RUNBOOK.md): `--pre` → backup → `db:prod:deploy` →
-`--post`, **antes** del deploy de código) y sale **con todo apagado**: `PORTAL_AUTH_MODE` sin setear (= `link`, el link
+PP trajo **dos migraciones** (M27 + M28, [RUNBOOK](MIGRACIONES-RUNBOOK.md)), en prod desde el 16-nov (push único M25…M33b), y
+salió **con todo apagado**: `PORTAL_AUTH_MODE` sin setear (= `link`, el link
 mágico de siempre), plazos del portal en NULL («Escribile al consultorio») y `planPaymentMode = PER_BOOKING` (sin «Pagar
 el plan» en el portal). El pago desde el portal anda solo con `MP_CONNECT_MODE` en `sandbox` o `live`. Lo que queda de
 Martin, en este orden:
 
 | Qué | Dónde | Cuándo / cómo |
 |---|---|---|
-| `CRON_SECRET` + `CRON_HOURLY_URL` | GitHub → el repo → Settings → Secrets and variables → Actions | Después del push. Secret `CRON_SECRET` = **el mismo valor** que el de Vercel Production; secret o variable `CRON_HOURLY_URL` = `https://www.consultorio-online.com/api/cron/hourly`. Lo usa `.github/workflows/cron-hourly.yml` (`"7 9-15 * * *"` UTC = 06:07-12:07 AR, solo desde `main`) para el aviso del mismo día (D-PP-26: en Vercel Hobby los crons corren una vez por día a hora inexacta). Sin los dos, el workflow falla con «Faltan CRON_SECRET o CRON_HOURLY_URL» y el aviso no sale (el resto del portal anda). Verificar: Actions → «cron-hourly» → Run workflow → verde |
-| **Node 22.x** | Vercel → Settings → General → Node.js Version | **Antes del push único** (P0: `engines` lo pide) y, en todo caso, antes de `PORTAL_AUTH_MODE=otp` (AUDIT fila 143). Con Node 20 supabase-js tira al crear el cliente del canje («Node.js 20 detected without native WebSocket support») y el ingreso por código **falla en silencio** en el server. `package.json` ya fija `"engines": { "node": "22.x" }` (Paso 0 de CZ, `e2644d2`): **`22.x` y no `>=22`**, porque con `>=` Vercel salta solo a la próxima major. Probar primero en un Preview (comparte la DB de prod: solo deploy, sin QA de escritura) |
+| `CRON_SECRET` + `CRON_HOURLY_URL` | GitHub → el repo → Settings → Secrets and variables → Actions | 🔴 **Pendiente** (P6 del push del 16-nov). Secret `CRON_SECRET` = **el mismo valor** que el de Vercel Production; secret o variable `CRON_HOURLY_URL` = `https://www.consultorio-online.com/api/cron/hourly`. Lo usa `.github/workflows/cron-hourly.yml` (`"7 9-15 * * *"` UTC = 06:07-12:07 AR, solo desde `main`) para el aviso del mismo día (D-PP-26: en Vercel Hobby los crons corren una vez por día a hora inexacta). Sin los dos, el workflow falla con «Faltan CRON_SECRET o CRON_HOURLY_URL» y el aviso no sale (el resto del portal anda). Verificar: Actions → «cron-hourly» → Run workflow → verde |
+| **Node 22.x** | Vercel → Settings → General → Node.js Version | 🟢 **Hecho** (P0 del push del 16-nov). Lo pide `engines` y es condición de `PORTAL_AUTH_MODE=otp` (AUDIT fila 143). Con Node 20 supabase-js tira al crear el cliente del canje («Node.js 20 detected without native WebSocket support») y el ingreso por código **falla en silencio** en el server. `package.json` ya fija `"engines": { "node": "22.x" }` (Paso 0 de CZ, `e2644d2`): **`22.x` y no `>=22`**, porque con `>=` Vercel salta solo a la próxima major. Probar primero en un Preview (comparte la DB de prod: solo deploy, sin QA de escritura) |
 | «Email OTP Length» = **8** | Supabase → Authentication → Providers → Email | Antes de `otp`. La app admite 6 a 8 (PP-ZF1); 9 y 10 no (el puerto lo trata como `config` y no manda nada). **No tocar «Email OTP Expiration»** (3600 s): la comparten las invitaciones y los links del staff; los 10 min del portal los pone la app |
 | Rate limit de «token verifications» | Supabase → Authentication → Rate limits | Bajarlo (canjes de `/verify` por IP). **El tope de 5 intentos y los 10 min son de la app** (`PortalOtpChallenge`) y **no cubren** el canje directo contra GoTrue con la anon key, que es pública: contra eso solo quedan el largo del código y este rate limit (ZA-1, SECURITY §30) |
 | Google (portal) | Google Cloud + Supabase (§8) | Consentimiento «Consultorio Online», redirect `https://<ref>.supabase.co/auth/v1/callback` y `/auth/callback**` en Redirect URLs. El mismo provider sirve al staff y al portal |
@@ -676,18 +676,17 @@ Martin, en este orden:
 | `PORTAL_AUTH_MODE=otp` | Vercel → Production + redeploy | Recién con todo lo de arriba en verde y el QA «PP» en un iPhone real ([QA «PP»](QA.md)) |
 | `NEXT_PUBLIC_APP_URL` = `https://www.consultorio-online.com` | Vercel → Production (verificar) | Los links de los mails del paciente (gestión, reclamo, `.ics`), la URL del cron y la guía de instalación salen de ahí (§0.19) |
 | Plazos y cobro de planes de TMP | Configuración › General › «Portal del paciente» y «Cobros online» (el Titular) | Después del deploy: TMP elige sus plazos (propuesta: 24 h cancelar, 12 h reprogramar) y su modo de cobro de planes (R10). Los demás consultorios ven el aviso «Configurá los plazos del portal» en Inicio |
-| `LEGAL_VERSION` | `lib/legal.ts:12` | **No se sube** (decisión 14 de Martin, 15-nov). Los datos de la cuenta del paciente en `/privacidad` (y las cookies `ks_bm` / `ks_claim`) quedan diferidos, con el abogado (CF6 ítem 8) |
+| `LEGAL_VERSION` | `lib/legal.ts:12` | **No se sube** (decisión 14 de Martin, 15-nov). Los datos de la cuenta del paciente en `/privacidad` (y las cookies `ks_bm` / `ks_claim`) quedan diferidos, con el abogado (CF6 ítem 8: se sube en un push aparte, con su OK; plan §36.5) |
 
-### <a id="f1"></a>0.21 F1 — Fotos de ejercicios y link público (13-nov-2026) 🔴 pendiente de Martin
+### <a id="f1"></a>0.21 F1 — Fotos de ejercicios y link público (13-nov-2026) 🟢 bucket listo (P0 del 16-nov); falta el QA
 
-F1 trae **M31** ([RUNBOOK «M31 en prod»](MIGRACIONES-RUNBOOK.md): después de M30, `--pre` → backup → `db:prod:deploy` →
-`--post` → push) y sube las fotos de los ejercicios propios al bucket `exercise-media` con el prefijo
+F1 trajo **M31** ([RUNBOOK «M31 en prod»](MIGRACIONES-RUNBOOK.md)), en prod desde el 16-nov (push único M25…M33b), y sube las fotos de los ejercicios propios al bucket `exercise-media` con el prefijo
 `tenants/<tenantId>/exercises/<exerciseId>/<imageId>.jpg`. No hay variables ni flags nuevos: el link `/e/<code>` usa
 `NEXT_PUBLIC_APP_URL` para la URL absoluta de la vista previa (`metadataBase`).
 
 | Qué | Dónde | Cuándo / cómo |
 |---|---|---|
-| Bucket `exercise-media` **privado** | Supabase → Storage → Buckets | **Antes del push de F1.** Si no existe, crearlo privado (sin «Public bucket»). Si tiene «Allowed MIME types», que incluya `image/jpeg` (y `image/png` para el catálogo); si tiene «File size limit», **≥ 1,5 MB** (el tope del server para una foto; el catálogo de Plataforma sube hasta 50 MB, así que conviene dejarlo en 50 MB o sin límite). Verificar con `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre`: `pre.M31.storage` PASS (privado, acepta JPEG, límite ≥ 1,5 MB, 0 objetos `tenants/%`). Con FAIL frena el `--pre` entero (también M25..M30 si van juntas) |
+| Bucket `exercise-media` **privado** | Supabase → Storage → Buckets | 🟢 **Hecho** (P0 del 16-nov): privado, «Allowed MIME types» `image/jpeg` e `image/png`, «File size limit» 2 MB; el `--pre` del 16-nov lo dio PASS (antes tenía los tipos sin `image/`). ⚠️ Con ese límite y esos tipos, la media del catálogo de Plataforma que no sea JPEG/PNG de ≤ 2 MB (videos, GIF, WebP, hasta 50 MB) no sube y la action devuelve «No pudimos subir el archivo.» (hallazgo P0-DOC2-H1 de CF6a: decide Martin si se amplía). Para rehacerlo: si no existe, crearlo privado (sin «Public bucket»). Si tiene «Allowed MIME types», que incluya `image/jpeg` (y `image/png` para el catálogo); si tiene «File size limit», **≥ 1,5 MB** (el tope del server para una foto; el catálogo de Plataforma sube hasta 50 MB, así que conviene dejarlo en 50 MB o sin límite). Verificar con `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre`: `storage.buckets` PASS (existe y es privado). El MIME y el límite ya no los mira el precheck (el gate `pre.M31.storage` se podó en CF6a, con M31 aplicada): se revisan a mano en la consola |
 | `NEXT_PUBLIC_APP_URL` | Vercel → Production (verificar) | Mismo valor que §0.19. Si apunta a otro host, la imagen de la vista previa de WhatsApp sale con una URL que no abre |
 | QA en dispositivos reales | iPhone (Safari), Android, Mac (Safari y Firefox) | [QA «F1»](QA.md): fotos desde el celular, «Compartir…», impresión automática en iOS, fotos laterales impresas y la vista previa en WhatsApp. Con el push |
 
@@ -748,8 +747,8 @@ F1 trae **M31** ([RUNBOOK «M31 en prod»](MIGRACIONES-RUNBOOK.md): después de 
 - **Bloquea:** RLS real en prod (residual de la Ola 2.2 / Ronda 4), escritura del catálogo global
   desde Plataforma, subida de media de ejercicios, corte E1 #14, `password-policy`.
 - **Responsable:** dueño (roles/buckets/policy) + ejecutor técnico (cambio de connection strings).
-- **Estado:** 🟡 (DB productiva activa; roles, `DATABASE_URL_SERVICE`, bucket `exercise-media` y
-  verificación de `patient-files` pendientes).
+- **Estado:** 🟡 (DB productiva activa; bucket `exercise-media` creado y privado desde el 16-nov; roles,
+  `DATABASE_URL_SERVICE` y verificación de `patient-files` pendientes).
 - **Gate de activación:** `DATABASE_URL` → `kinesoft_app`; `DATABASE_URL_SERVICE` → `kinesoft_service`;
   buckets `patient-files` y `exercise-media` creados y privados.
 
@@ -891,7 +890,8 @@ prod `supabase` + redeploy. Volver atrás = `REALTIME_DRIVER=off` + redeploy.
   `VERCEL_ENV=production` (§0.16): sin ellas el build falla. Con las dos pero el dominio sin verificar, Resend rechaza y
   la UI de invitaciones ofrece copiar el link.
 - **Responsable:** dueño.
-- **Estado:** 🔴 (dominio + Resend pendientes; las variables, antes del push).
+- **Estado:** 🟢 dominio y Resend con `EMAIL_FROM` hechos (ver «Estado al 17-nov» arriba; el build de Production los
+  exige desde HD-6).
 - **Gate de activación:** `RESEND_API_KEY` + `EMAIL_FROM` en Vercel (Production) con el dominio verificado.
 - **Si Resend rechaza:** `scripts/diagnose-email.ts --from-name "" --expect-domain <dominio>` y la tarjeta «Últimos
   mails que no salieron» de `/plataforma/sistema` (**§0.9**).

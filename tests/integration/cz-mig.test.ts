@@ -8,7 +8,8 @@
  * de escritura se repite como owner —lo que corre en prod con BYPASSRLS—, como `kinesoft_app` con `asApp` —RLS aplicado— y
  * como `kinesoft_service`). SQL crudo con columnas explícitas: el test prueba la BASE, no el schema de Prisma.
  *   [CZ-MIG1]  El archivo: aditivo (sin DROP / SET NOT NULL / ALTER COLUMN / UPDATE), BEGIN + lock_timeout + COMMIT, los
- *              cuerpos de §H-1 y §H-2 tal cual, timestamp posterior a M35, ÚLTIMA en PENDING_MIGRATIONS y su sha256.
+ *              cuerpos de §H-1 y §H-2 tal cual, timestamp posterior a M35, ÚLTIMA en APPLIED_MIGRATIONS y su sha256
+ *              (en prod desde el push del 16-nov; CF6a Paso 0 la pasó de PENDING a APPLIED).
  *   [CZ-MIG2]  Objetos: el índice exacto y válido; las 2 funciones INVOKER con search_path fijo y su md5 (= EXPECTED_MD5);
  *              los 3 triggers con su definición exacta (WHEN incluido) y habilitados; Booking con EXACTAMENTE 3 triggers.
  *   [CZ-MIG3]  Booking: INSERT y UPDATE de `patientId` hacia un «Import deshecho» → P0001 «import-undone» (HINT
@@ -19,13 +20,14 @@
  *   [CZ-MIG5]  RLS intacta: Booking, PatientFile, PatientClinicalSummary y PatientImportRow con ENABLE + FORCE y la misma
  *              policy de tenant; sin GRANTs a la Data API.
  *   [CZ-MIG6]  Re-aplicar es un no-op: una sola fila en _prisma_migrations, terminada, con el checksum del archivo; el
- *              `--pre` la ve «ya aplicada» (nada que aplicar) y 0 pendientes.
+ *              `--pre` la exige aplicada (`pre.state.M33b` y `pre.M33b.present` en PASS) y 0 pendientes.
  *   [CZ-MIG7]  Mapeo: el error REAL que atraviesa Prisma → `importUndoneDbRejection` = { kind: "import-undone" } y
  *              `bookingRefsError` da el copy del contrato; otro P0001 (el guard del autor) o un error cualquiera → null.
  *   [CZ-MIG8]  Planes (el camino que la app no miraba): `createPlan` para un «Import deshecho» → rechazo con el copy, sin
  *              plan ni turnos.
  *   [CZ-MIG9]  Precheck contra el Docker: `post.M33b.*` en PASS; `post.M33.bookingTriggers` / `post.M34.bookingTriggers`
- *              con la lista ACUMULADA (3); `--pre` forzado corre su SQL sin errores y da FAIL nombrando lo que encontró.
+ *              con la lista ACUMULADA (3). El `--pre` forzado y los gates `pre.M33b.*` se podaron en CF6a Paso 0 (C-P0-2/C-P0-4
+ *              de `wip-20/cf6-design-a.md`): M33b ya está en prod; el `--pre` ahora solo exige sus objetos presentes ([CZ-MIG6]).
  * Todo en txs con ROLLBACK (`inTx`) y SAVEPOINTs (`attempt`), salvo [CZ-MIG8] (la action real comitea; tenant efímero).
  */
 import { createHash, randomUUID } from "node:crypto";
@@ -45,9 +47,7 @@ import {
   M33B_INDEX_DEFS,
   M33B_PROCS,
   M33B_TRIGGER_DEFS,
-  PENDING_MIGRATIONS,
-  m33bAbsentCheck,
-  m33bBookingTriggersCheck,
+  APPLIED_MIGRATIONS,
   runProdPrecheck,
 } from "@/scripts/lib/prod-precheck-core";
 
@@ -140,7 +140,7 @@ describe.skipIf(!RUN)("[CZ-MIG] M33b: guardas del «Import deshecho» y del auto
   // ═══════════════════════════════════════════════════════════════════
   // [CZ-MIG1] El archivo
   // ═══════════════════════════════════════════════════════════════════
-  it("[CZ-MIG1] aditiva, en una tx con lock_timeout, los bloques §H-1 y §H-2 literales, después de M35 y ÚLTIMA; sha256 = PENDING", () => {
+  it("[CZ-MIG1] aditiva, en una tx con lock_timeout, los bloques §H-1 y §H-2 literales, después de M35 y ÚLTIMA; sha256 = APPLIED", () => {
     const raw = readFileSync(path.join(MIGRATIONS_DIR, M33B_NAME, "migration.sql"), "utf8");
     const sql = raw.replace(/--[^\n]*/g, "");
     expect(sql).toMatch(/^\s*BEGIN;\s*SET LOCAL lock_timeout = '5s';/);
@@ -181,10 +181,10 @@ describe.skipIf(!RUN)("[CZ-MIG] M33b: guardas del «Import deshecho» y del auto
     for (const s of ["ADITIVA", "TERCER trigger de Booking", "NO borrar si `migrate diff` / `migrate dev` lo propone", "Por qué"]) {
       expect(raw, s).toContain(s);
     }
-    // Posterior a M35 (M33 no se edita) y ÚLTIMA de la cadena.
+    // Posterior a M35 (M33 no se edita) y ÚLTIMA de la cadena (desde el push del 16-nov, la última de APPLIED).
     expect(M33B_NAME > M35_NAME).toBe(true);
     const sha = createHash("sha256").update(readFileSync(path.join(MIGRATIONS_DIR, M33B_NAME, "migration.sql"))).digest("hex");
-    expect(PENDING_MIGRATIONS[PENDING_MIGRATIONS.length - 1]).toEqual({ key: "M33b", name: M33B_NAME, sha256: sha });
+    expect(APPLIED_MIGRATIONS[APPLIED_MIGRATIONS.length - 1]).toEqual({ key: "M33b", name: M33B_NAME, sha256: sha });
   });
 
   // ═══════════════════════════════════════════════════════════════════
@@ -356,19 +356,21 @@ describe.skipIf(!RUN)("[CZ-MIG] M33b: guardas del «Import deshecho» y del auto
   // ═══════════════════════════════════════════════════════════════════
   // [CZ-MIG6] Re-aplicar es un no-op
   // ═══════════════════════════════════════════════════════════════════
-  it("[CZ-MIG6] una sola fila en _prisma_migrations con el checksum del archivo; el --pre la da «ya aplicada» y 0 pendientes", async () => {
+  it("[CZ-MIG6] una sola fila en _prisma_migrations con el checksum del archivo; el --pre la exige aplicada (state + present) y 0 pendientes", async () => {
     const rows = await db.$queryRaw<{ c: string; done: boolean; rb: boolean }[]>`
       SELECT checksum AS c, finished_at IS NOT NULL AS done, rolled_back_at IS NOT NULL AS rb
         FROM _prisma_migrations WHERE migration_name = ${M33B_NAME}`;
-    expect(rows).toEqual([{ c: PENDING_MIGRATIONS.find((m) => m.key === "M33b")!.sha256, done: true, rb: false }]);
+    expect(rows).toEqual([{ c: APPLIED_MIGRATIONS.find((m) => m.key === "M33b")!.sha256, done: true, rb: false }]);
     const pre = await runProdPrecheck({ db, mode: "pre", migrationsDir: MIGRATIONS_DIR, pgDumpVersion: "pg_dump (PostgreSQL) 17.2" });
-    expect(pre.rows.find((r) => r.id === "pre.state.M33b")).toMatchObject({ status: "WARN" });
-    expect(pre.rows.find((r) => r.id === "pre.state.M33b")?.detail).toMatch(/^ya aplicada .*no hay nada que aplicar/);
+    // Desde CF6a Paso 0 M33b está en APPLIED: el --pre la exige aplicada con su checksum y con sus objetos (antes la veía
+    // «ya aplicada» como WARN de una pendiente y salteaba sus gates).
+    expect(pre.rows.find((r) => r.id === "pre.state.M33b")).toMatchObject({ status: "PASS" });
+    expect(pre.rows.find((r) => r.id === "pre.state.M33b")?.detail).toMatch(/^ya aplicada .*con el checksum verificado/);
+    expect(pre.rows.find((r) => r.id === "pre.M33b.present")?.status, pre.rows.find((r) => r.id === "pre.M33b.present")?.detail).toBe("PASS");
     expect(pre.rows.find((r) => r.id === "pre.migrations.pending")).toMatchObject({ status: "PASS" });
     expect(pre.rows.find((r) => r.id === "pre.migrations.pending")?.detail).toMatch(/^0 pendientes/);
-    for (const id of ["pre.M33b.absent", "pre.M33b.lastMigration", "pre.M33b.bookingTriggers"]) {
-      expect(pre.rows.find((r) => r.id === id)?.status, id).toBe("SKIP");
-    }
+    // Los gates de aplicación de M33b se podaron (C-P0-2): ni en SKIP quedan.
+    expect(pre.rows.filter((r) => r.group === "M33b").map((r) => r.id).sort()).toEqual(["pre.M33b.present", "pre.state.M33b"]);
   });
 
   // ═══════════════════════════════════════════════════════════════════
@@ -463,7 +465,7 @@ describe.skipIf(!RUN)("[CZ-MIG] M33b: guardas del «Import deshecho» y del auto
   // ═══════════════════════════════════════════════════════════════════
   // [CZ-MIG9] Precheck contra el Docker
   // ═══════════════════════════════════════════════════════════════════
-  it("[CZ-MIG9] --post: post.M33b.* en PASS y los bookingTriggers de M33/M34 con la lista acumulada; --pre forzado da su veredicto real", async () => {
+  it("[CZ-MIG9] --post: post.M33b.* en PASS y los bookingTriggers de M33/M34 con la lista acumulada", async () => {
     const opts = { db, migrationsDir: MIGRATIONS_DIR, pgDumpVersion: "pg_dump (PostgreSQL) 17.2" } as const;
     const post = await runProdPrecheck({ ...opts, mode: "post" });
     const by = Object.fromEntries(post.rows.map((r) => [r.id, r]));
@@ -486,60 +488,7 @@ describe.skipIf(!RUN)("[CZ-MIG] M33b: guardas del «Import deshecho» y del auto
     const three = "Booking: Booking_close_stamp, Booking_import_autoassign, Booking_reject_import_undone";
     expect(by["post.M34.bookingTriggers"].detail).toBe(three);
     expect(by["post.M33.bookingTriggers"].detail).toMatch(new RegExp(`^${three} · `));
-
-    const forced = await runProdPrecheck({ ...opts, mode: "pre", evaluateApplied: true });
-    expect(forced.rows.filter((r) => /la consulta falló/.test(r.detail))).toEqual([]);
-    const f = Object.fromEntries(forced.rows.map((r) => [r.id, r]));
-    // En el Docker ya está aplicada: los «no existe» dan FAIL nombrando lo que encontraron.
-    expect(f["pre.M33b.absent"].status).toBe("FAIL");
-    for (const n of [
-      "función booking_reject_import_undone",
-      "función clinical_author_immutable_guard",
-      "PatientImportRow_batchId_resultPatientId_idx",
-      "Booking_reject_import_undone",
-      "PatientFile_author_guard",
-      "PatientClinicalSummary_author_guard",
-    ]) {
-      expect(f["pre.M33b.absent"].detail).toContain(n);
-    }
-    // La última aplicada es M33b (en prod, antes del deploy, M24): FAIL contra M35.
-    expect(f["pre.M33b.lastMigration"]).toMatchObject({ status: "FAIL" });
-    expect(f["pre.M33b.lastMigration"].detail).toContain(`última = ${M33B_NAME} (≠ ${M35_NAME})`);
-    // Booking ya tiene el tercero: «exactamente los 2 de M33» da FAIL nombrando los 3.
-    expect(f["pre.M33b.bookingTriggers"]).toMatchObject({ status: "FAIL" });
-    expect(f["pre.M33b.bookingTriggers"].detail).toContain(
-      "Booking tiene [Booking_close_stamp, Booking_import_autoassign, Booking_reject_import_undone] (≠ [Booking_close_stamp, Booking_import_autoassign])"
-    );
-  });
-
-  it("[CZ-MIG9] pre.M33b.absent / bookingTriggers dan PASS con el estado de antes de M33b y FAIL con un trigger de más (ROLLBACK)", async () => {
-    const out = await inTx(db, async (tx) => {
-      // El estado de prod en la ventana, justo antes de M33b (M30 y M33 ya aplicadas por el mismo deploy).
-      await tx.$executeRawUnsafe(`DROP TRIGGER "Booking_reject_import_undone" ON "Booking"`);
-      await tx.$executeRawUnsafe(`DROP TRIGGER "PatientFile_author_guard" ON "PatientFile"`);
-      await tx.$executeRawUnsafe(`DROP TRIGGER "PatientClinicalSummary_author_guard" ON "PatientClinicalSummary"`);
-      await tx.$executeRawUnsafe(`DROP FUNCTION booking_reject_import_undone()`);
-      await tx.$executeRawUnsafe(`DROP FUNCTION clinical_author_immutable_guard()`);
-      await tx.$executeRawUnsafe(`DROP INDEX "PatientImportRow_batchId_resultPatientId_idx"`);
-      const absentBefore = await m33bAbsentCheck(tx);
-      const triggersBefore = await m33bBookingTriggersCheck(tx, { m30Pending: false, m33Pending: false });
-      // Prod hoy (M30 y M33 pendientes en el mismo deploy): Booking sin triggers. Con los de M30/M33 presentes, FAIL.
-      const triggersAllPendingWrong = await m33bBookingTriggersCheck(tx, { m30Pending: true, m33Pending: true });
-      // Un trigger a mano en Booking → FAIL nombrándolo.
-      await tx.$executeRawUnsafe(
-        `CREATE TRIGGER "Booking_a_mano" BEFORE UPDATE OF notes ON "Booking" FOR EACH ROW EXECUTE FUNCTION booking_close_stamp()`
-      );
-      const triggersExtra = await m33bBookingTriggersCheck(tx, { m30Pending: false, m33Pending: false });
-      return { absentBefore, triggersBefore, triggersAllPendingWrong, triggersExtra };
-    });
-    expect(out.absentBefore).toEqual({
-      status: "PASS",
-      detail: "ninguno de los 6 objetos existe todavía (2 funciones, el índice y los 3 triggers)",
-    });
-    expect(out.triggersBefore).toEqual({ status: "PASS", detail: "solo Booking_close_stamp, Booking_import_autoassign" });
-    expect(out.triggersAllPendingWrong.status).toBe("FAIL");
-    expect(out.triggersAllPendingWrong.detail).toContain("(≠ [ninguno])");
-    expect(out.triggersExtra.status).toBe("FAIL");
-    expect(out.triggersExtra.detail).toContain("Booking_a_mano");
+    // El `--pre` forzado (`pre.M33b.absent` / `lastMigration` / `bookingTriggers`) y su caso con el estado de antes de M33b
+    // (ROLLBACK) se borraron en CF6a Paso 0 (C-P0-4): M33b está en prod y esos gates se podaron con sus helpers.
   });
 });

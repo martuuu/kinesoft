@@ -1,20 +1,20 @@
 /**
  * INF-S · núcleo de `scripts/prod-precheck.ts` (plan §26.7, decisión 1 de Martin del 22-oct): prechecks y postchecks
- * de SOLO LECTURA del día del push. Nació para las 7 de T3..PV (M12 → M14 → M18 → M17 → M15 → M16 → M19); desde el
- * reset de prod (29/30-oct) esas 7 ya están aplicadas allá, M20 (CF) y M21 (CF2) se aplicaron el 02-nov con el push de
- * `c288e5d`, M22..M24 (CF3 + CF3b) con el push de CF3 (05-nov), y las pendientes son **M25** (CF4,
- * `cf4_version_servicios_avisos`, 09-nov, sin push todavía), **M26** (CF5, `cf5_cobros_imputacion`, 10-nov), **M27**
- * (PP, `pp_portal_paciente`, 11-nov), **M28** (PP, `pp_cobro_plan`, 11-nov), **M30** (BC1, `bc_import_pacientes`,
- * 12-nov; M29 reservada), **M31** (F1, `bc_ejercicios`, 13-nov), **M32** (BC2, `bc_hc_por_registro`, 14-nov: HC por
- * registro, con backfills) y **M33** (BC3, `bc_cargos_ausencia`, 15-nov: cargos por ausencia, rastro de cierre en Booking,
- * plazos y seña por profesional y 4B de F2, con el backfill 4B), **M34** (BC4, `bc_archivados`, 16-nov: Archivados, aditiva),
- * **M35** (BC4, `bc_archivados_unicos`, 16-nov: los 4 únicos totales pasan a parciales de vivos + el VALIDATE del CHECK de
- * Booking) y **M33b** (CZ, `bc_guardas_import_autor`, 15-nov, timestamp 17-nov: el tercer trigger de Booking que rechaza
- * turnos para un «Import deshecho» + el guard del autor clínico de PatientFile y PatientClinicalSummary; aditiva, va
- * ÚLTIMA): el `--pre` exige que M12..M24 estén PRESENTES (aplicadas con su checksum y con sus objetos) y corre los
- * prechecks de M25, M26, M27, M28, M30, M31, M32, M33, M34, M35 y M33b (cada uno se saltea si su migración ya está
- * aplicada; los de M32 traen además los números R1-R9 del mensaje a TMP; los de M35, los choques de cada único nuevo = 0);
- * el `--post` verifica las 23 objeto por objeto (y los backfills de M32 y M33 fila por fila).
+ * de SOLO LECTURA del día del push. Nació para las 7 de T3..PV (M12 → M14 → M18 → M17 → M15 → M16 → M19).
+ *
+ * Estado (CF6a Paso 0, 17-nov): prod tiene las 63 migraciones del repo. M12..M19 desde el reset del 29/30-oct, M20 y M21
+ * con el push de CF2 (02-nov), M22..M24 con el de CF3 + CF3b (05-nov) y M25 → M26 → M27 → M28 → M30 → M31 → M32 → M33 →
+ * M34 → M35 → M33b con el push único del Bloque C del 16-nov (`f843f84`, `--post` 147 PASS). Las 23 que el precheck
+ * conoce están en `APPLIED_MIGRATIONS` y `PENDING_MIGRATIONS` está vacía hasta la próxima migración (M36, CF6a W0a):
+ *  - el `--pre` exige las 23 PRESENTES (aplicadas con su checksum y con sus objetos: `pre.state.*` y `pre.<key>.present`)
+ *    y corre lo que no depende de una migración (`pre.M22.reservedSlugs`, actividad, `pg_dump`, Storage). Los gates de
+ *    aplicación de M25..M33b (`pre.M25.absent` … `pre.M33b.bookingTriggers`, los R1..R9 de M32, liveHolds, depositDrift,
+ *    dniDuplicates, collisions, oldUniques, f2Deferred, closedRows) se PODARON, como los de M20..M24 en CF3/CF4: con la
+ *    migración aplicada no queda nada que aplicar. `gate()` / `run()` / `lastMigrationGate()` quedan para la próxima;
+ *  - el `--post` verifica las 23 objeto por objeto. Los backfills de M32 y M33 (`post.M32.backfill`,
+ *    `post.M33.f2Backfill`) eran de UN solo uso (comparan contra lo que existía en el instante del deploy): con prod viva
+ *    derivan y darían FAIL falso, así que quedan en SKIP con el sello del 16-nov (sus funciones siguen exportadas para los
+ *    tests con ROLLBACK).
  *
  * Por qué existe: hasta T5 cada migración tenía su bloque de SQL suelto en el RUNBOOK y Martin lo copiaba a mano en el
  * SQL editor de Supabase, uno por uno, comparando a ojo contra el comentario («-- 0 filas», «-- = el md5 de M9»). Con
@@ -59,6 +59,9 @@ export type PrecheckMode = "pre" | "post" | "roles";
  * CF4 (09-nov): M22, M23 y M24 también (push de CF3 + CF3b del 05-nov); sus `pre.M2x.absent` se borraron por lo mismo.
  * `pre.M22.reservedSlugs` queda: no mira la migración sino si algún consultorio quedó con un slug que la app ya
  * reserva (su sede y su turnero no se verían), y eso sigue siendo cierto después del push.
+ * CF6a Paso 0 (17-nov): M25..M35 y M33b también (push único del Bloque C del 16-nov, `f843f84`), en el orden en que las
+ * aplicó ese `db:prod:deploy` (timestamp: M33b, con fecha 17-nov, va última) y con el mismo sha256 que tenían en
+ * `PENDING_MIGRATIONS`. Sus gates de aplicación se podaron (C-P0-2 de `wip-20/cf6-design-a.md`).
  */
 export const APPLIED_MIGRATIONS = [
   { key: "M12", name: "20261020120000_agenda_secretaria_config", sha256: "a0849c4d28c7154acb3b9a0cf47075bbbde608161d32d126d7ae9d85f9fd7485" },
@@ -75,40 +78,7 @@ export const APPLIED_MIGRATIONS = [
   { key: "M22", name: "20261104120000_cf3_precios_sede", sha256: "82ac0f6fdc7d8998264720f1b0347b4a69c77a5dcb4c995032f2bd557fb2c238" },
   { key: "M23", name: "20261105120000_cf3_co_titular", sha256: "35ddd0dc4e658a72bdf1a4f617f93f367e492edde6ce6067e9e765eb2c41efa6" },
   { key: "M24", name: "20261105130000_cf3_practitioner_photo", sha256: "cbb3d8383ff96e0d1afdf8c957aa3bded28fc8ba2cfb0d11f73b7fbb6ffd0e30" },
-] as const;
-/** La última que el `--pre` de esta salida espera aplicada en prod (`pre.M25.lastMigration`). */
-export const LAST_APPLIED_BEFORE_PENDING = "20261105130000_cf3_practitioner_photo";
-/**
- * Las pendientes en prod de esta salida, en orden de aplicación. sha256 verificado en local (`migrate deploy` sobre el
- * Docker; = `_prisma_migrations.checksum`).
- *  - M25 (CF4, 09-nov, versión de Service y avisos por persona): si CF4 se pushea antes que CF5, va sola en su
- *    `db:prod:deploy` y acá queda «ya aplicada».
- *  - M26 (CF5, 10-nov, imputación de cobros online + `slot_blocked`): MIG de CF5. Si M25 sigue pendiente, las dos van en
- *    el mismo `db:prod:deploy` (M25 primero, por timestamp).
- *  - M27 (PP, 11-nov, portal del paciente): MIG de PP-W0a. Las que sigan pendientes antes que ella van en el mismo
- *    `db:prod:deploy`, en orden (M25 → M26 → M27).
- *  - M28 (PP, 11-nov, cobro por plan): MIG2 de PP-W0b. Va en el mismo push de PP, después de M27 (M25 → M26 → M27 →
- *    M28). M29 queda reservada (reintegro parcial del plan) y el Bloque C arranca en M30.
- *  - M30 (BC1, 12-nov, importar pacientes): IMP-MIG de BC1-W0, rama `dev-bloque-c`. Si develop (M25..M28) se pushea
- *    antes, va sola en su `db:prod:deploy`; si no, después de M28 en el mismo (M25 → … → M28 → M30).
- *  - M31 (F1, 13-nov, ejercicios con imágenes y link público): EJ-MIG de F1-W0, rama `dev-bloque-c`. Después de M30, en
- *    el mismo `db:prod:deploy` que las que sigan pendientes (… → M30 → M31).
- *  - M32 (BC2, 14-nov, HC por registro; ADR-046): HCR-MIG de BC2-W0, rama `dev-bloque-c`. Después de M31, en el mismo
- *    `db:prod:deploy` que las que sigan pendientes (… → M31 → M32), fuera del horario del turnero y con el mensaje a TMP
- *    (R2 del `--pre`) mandado ANTES (RUNBOOK «M32 en prod»).
- *  - M33 (BC3, 15-nov, cargos por ausencia + 4B de F2; ADR-048): AUS-MIG de BC3-W0, rama `dev-bloque-c`. Después de M32, en
- *    el mismo `db:prod:deploy` que las que sigan pendientes (… → M32 → M33), fuera del horario del turnero (ACCESS EXCLUSIVE
- *    sobre Booking y OnlineCharge) y con `pre.M33.liveHolds` = 0 (RUNBOOK «M33 en prod»).
- *  - M34 + M35 (BC4, 16-nov, Archivados; ADR-050): ARC-MIG de BC4-W0, rama `dev-bloque-c`. Después de M33, en el mismo
- *    `db:prod:deploy` (… → M33 → M34 → M35), fuera del horario del turnero, con `pre.M35.oldUniques` PASS y
- *    `pre.M35.collisions` = 0 (RUNBOOK «M34+M35 en prod»). M35 va aparte a propósito (§G-1): si cae por lock_timeout
- *    (55P03) o deadlock (40P01), M34 queda aplicada y se reintenta SOLO M35 (`migrate resolve --rolled-back`).
- *  - M33b (CZ, 15-nov, decisión 1 de Martin: §H-1 y §H-2 de BC3; ADR-048 / ADR-046): CZ-MIG de CZ-W0, rama `dev-bloque-c`.
- *    Timestamp 20261117 (posterior a M35: M33 no se edita), así que va ÚLTIMA en el mismo `db:prod:deploy` (… → M34 → M35 →
- *    M33b), con `pre.M33b.bookingTriggers` PASS (RUNBOOK «M33b en prod»). Aditiva: si cae por lock, las anteriores quedan y
- *    se reintenta solo M33b.
- */
-export const PENDING_MIGRATIONS = [
+  // Bloque C (push único del 16-nov): las 11 en el mismo `db:prod:deploy` (CF4, CF5, PP, BC1, F1, BC2, BC3, BC4 y CZ).
   { key: "M25", name: "20261109120000_cf4_version_servicios_avisos", sha256: "b1e8d1d3059ec89e75cc4cfe8a766bbea9d552b244aad3dfec01f924ef620fb2" },
   { key: "M26", name: "20261110120000_cf5_cobros_imputacion", sha256: "2a797e448d1fb555cf0a6c7f8b9580c57d4a7574e5debfcd8f78c8a0016383fa" },
   { key: "M27", name: "20261111120000_pp_portal_paciente", sha256: "a2955502a41326a60c4becf2c15d5a51ff8a940657adde8d013ff7111ca27316" },
@@ -121,19 +91,39 @@ export const PENDING_MIGRATIONS = [
   { key: "M35", name: "20261116130000_bc_archivados_unicos", sha256: "dc31f08401b5808006b6645fe485a15a8ff77d4d21623cdc35e0b0d48e3701f7" },
   { key: "M33b", name: "20261117120000_bc_guardas_import_autor", sha256: "f11bfff999613d0f51311325991784adb214a51aade5790ec0b7e65abd874546" },
 ] as const;
+/** La última que el `--pre` de la próxima salida espera aplicada en prod (`lastMigrationGate` de la primera pendiente). */
+export const LAST_APPLIED_BEFORE_PENDING = "20261117120000_bc_guardas_import_autor";
+/**
+ * Las pendientes en prod de la próxima salida, en orden de aplicación (sha256 verificado en local: `migrate deploy` sobre
+ * el Docker = `_prisma_migrations.checksum`). VACÍA desde el push del 16-nov: la próxima la suma su sesión de MIG (M36,
+ * CF6a W0a). Tipo explícito, no `[] as const`: con la tupla vacía `key` sería `never` y todo `.find` / `gate()` se rompe.
+ */
+export const PENDING_MIGRATIONS: readonly { key: string; name: string; sha256: string }[] = [];
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
 type MigKey = (typeof TRACKED_MIGRATIONS)[number]["key"];
 type AppliedKey = (typeof APPLIED_MIGRATIONS)[number]["key"];
 type PendingKey = (typeof PENDING_MIGRATIONS)[number]["key"];
 
+/**
+ * El nombre de carpeta de una migración conocida, por su clave. Reemplaza a los `PENDING_MIGRATIONS.find(k)!.name` (A.0
+ * hallazgo 2 de CF6: al pasar M25..M33b a `APPLIED`, ese `!` reventaba en RUNTIME —`tsc` no lo ve— en `m32BackfillCheck`,
+ * `m33F2BackfillCheck` y `bookingTriggersExpected`). Una clave desconocida tira con su nombre, no con un `undefined.name`.
+ */
+export function migrationName(key: MigKey): string {
+  const m = TRACKED_MIGRATIONS.find((x) => x.key === key);
+  if (!m) throw new Error(`migración desconocida para el precheck: ${key}`);
+  return m.name;
+}
+
 /** md5(prosrc) esperados después del deploy. `clinical_note_guard` = el de M14 (RUNBOOK «M14 en prod»). */
 export const EXPECTED_MD5 = {
   clinical_note_guard: "d0164760670b55036a575042e945adcf",
   patient_document_guard: "677758023a72e44e21c8af18aa2c952b",
   // BC3 M33: online_charge_guard reemplazada OTRA vez (cuerpo de M28 LITERAL + "feeId" en la identidad, la validación del
-  // cargo al INSERT y «fee-applied» en la imputación). md5 del Docker local tras `migrate deploy` (14-nov). La de M28 queda
-  // en `M28_MD5` para el `pre.M33.md5` (las de M26 en `M26_MD5` y las de M18 en `M18_MD5`).
+  // cargo al INSERT y «fee-applied» en la imputación). md5 del Docker local tras `migrate deploy` (14-nov). Los md5 de
+  // ANTES (M18_MD5, M26_MD5, M28_MD5, que exigían los `pre.M26/M28/M33.md5`) se podaron en CF6a Paso 0: ya no hay nada
+  // que reemplazar.
   online_charge_guard: "f2e373694617d993bb31824a7f1f3b72",
   // PP M28: online_charge_sync_booking reemplazada con CREATE OR REPLACE (la seña sale de booking_online_deposit_total, que
   // suma las asignaciones del plan). md5 del Docker local tras `migrate deploy` (11-nov). M33 no la toca.
@@ -174,35 +164,6 @@ export const EXPECTED_MD5 = {
   clinical_author_immutable_guard: "b465564faf5935214f4ec743de90b2d0",
 } as const;
 
-/**
- * md5(prosrc) de las funciones de M18 que M26 reemplaza (los que había en `EXPECTED_MD5` hasta CF4). El `pre.M26.md5`
- * exige estos en prod ANTES del deploy: si alguien las parchó a mano, el `CREATE OR REPLACE` de M26 pisaría ese parche
- * sin que nadie lo vea.
- */
-export const M18_MD5 = {
-  online_charge_guard: "202110977dac927eb5957aa67f3de345",
-  online_charge_sync_booking: "f98cc831211d6d5aa559900d3b82bccc",
-} as const;
-
-/**
- * md5(prosrc) de las funciones de M26 que M28 reemplaza (los de `EXPECTED_MD5` hasta PP-W0a). El `pre.M28.md5` los exige
- * en prod antes del deploy si M26 ya está aplicada (si M26 va en el mismo deploy, exige los de M18): un parche a mano lo
- * pisaría el CREATE OR REPLACE de M28 sin que nadie lo vea.
- */
-export const M26_MD5 = {
-  online_charge_guard: "75f2a64ac6a42cda92de5c9ddd71af9f",
-  online_charge_sync_booking: "e9ef8ace78937504923b8414b19ee0cc",
-} as const;
-
-/**
- * md5(prosrc) del guard de M28 que M33 reemplaza (el de `EXPECTED_MD5` hasta BC3-W0; Docker local 11-nov y de nuevo 14-nov
- * antes de aplicar M33). El `pre.M33.md5` lo exige en prod antes del deploy si M28 ya está aplicada (si M28 va en el mismo
- * deploy, el de M26; si M26 también, el de M18): el cuerpo de M33 COPIA el de M28 literal y un parche a mano se perdería.
- */
-export const M28_MD5 = {
-  online_charge_guard: "ddcd83cd52ae33d928347750557def83",
-} as const;
-
 export type PrecheckOptions = {
   /** Conexión owner (DIRECT_URL): con BYPASSRLS, si no los conteos de tablas con RLS darían 0 falsos. */
   db: PrismaClient;
@@ -211,14 +172,13 @@ export type PrecheckOptions = {
   migrationsDir: string;
   /** Salida de `pg_dump --version` local (la de `db:prod:backup`); null = no está en el PATH. */
   pgDumpVersion: string | null;
-  /** `--post`: el relfilenode de `Booking` que anotó el `--pre` (ni M18 ni M26 tienen que reescribir la tabla). */
+  /** `--post`: el relfilenode de `Booking` que anotó el `--pre` (ninguna migración aplicada reescribe la tabla). */
   bookingRelfilenode?: number | null;
-  /** `--post`: el `pre.M33.f2Deferred` que imprimió el `--pre` (turnos que el backfill 4B iba a marcar). */
-  f2Deferred?: number | null;
   /**
-   * Solo tests: corre los prechecks de `--pre` de las PENDIENTES (M25, M26) aunque ya estén aplicadas. En el Docker
-   * están aplicadas y sin esto su SQL no se ejecutaría nunca antes del día del push (el «no existe» da FAIL, que es lo
-   * esperado; lo que se valida es que ninguna consulta tire).
+   * Solo tests: corre los prechecks de `--pre` de las PENDIENTES aunque ya estén aplicadas. En el Docker están aplicadas
+   * y sin esto su SQL no se ejecutaría nunca antes del día del push (el «no existe» da FAIL, que es lo esperado; lo que se
+   * valida es que ninguna consulta tire). Sin pendientes (desde el 16-nov) no cambia nada; queda para la próxima.
+   * (`f2Deferred` / `--f2-deferred` se borraron en CF6a Paso 0: `post.M33.f2Backfill` quedó en SKIP con su sello.)
    */
   evaluateApplied?: boolean;
 };
@@ -263,6 +223,11 @@ const pass = (detail: string): Verdict => ({ status: "PASS", detail });
 const warn = (detail: string): Verdict => ({ status: "WARN", detail });
 const fail = (detail: string): Verdict => ({ status: "FAIL", detail });
 const skip = (detail: string): Verdict => ({ status: "SKIP", detail });
+/**
+ * Sello de `post.M32.backfill` y `post.M33.f2Backfill` (C-P0-3 de CF6a): verificados en el `--post` del push único del
+ * 16-nov (147 PASS); comparan contra el instante del deploy y con prod viva darían FAIL falso.
+ */
+export const BACKFILL_SEAL = "verificado en el push del 16-nov; compara contra el instante del deploy";
 
 /** Varios sub-chequeos en una fila: el primero que no da PASS manda; si todos pasan, se suman los detalles. */
 async function allOf(...steps: (() => Promise<Verdict>)[]): Promise<Verdict> {
@@ -371,11 +336,17 @@ async function absent(
     : fail(`ya existen (alguien los creó a mano o la migración quedó a medias): ${list(found)}`);
 }
 
-/** Todo esto existe (postcheck). */
-async function present(
-  tx: Tx,
-  o: { tables?: readonly string[]; types?: readonly string[]; columns?: readonly string[]; procs?: readonly string[] }
-): Promise<Verdict> {
+type PresentObjects = {
+  tables?: readonly string[];
+  types?: readonly string[];
+  columns?: readonly string[];
+  procs?: readonly string[];
+  /** Índices de `public` por nombre (CF6a Paso 0: M35 y M33b no crean tablas, columnas ni funciones que mirar). */
+  indexes?: readonly string[];
+};
+
+/** Todo esto existe (postcheck, y el `pre.<key>.present` de las ya aplicadas). */
+async function present(tx: Tx, o: PresentObjects): Promise<Verdict> {
   const missing: string[] = [];
   if (o.tables) {
     const f = new Set(await existingTables(tx, o.tables));
@@ -393,7 +364,17 @@ async function present(
     const f = new Set(await existingProcs(tx, o.procs));
     missing.push(...o.procs.filter((p) => !f.has(p)).map((p) => `función ${p}`));
   }
-  const total = (o.tables?.length ?? 0) + (o.types?.length ?? 0) + (o.columns?.length ?? 0) + (o.procs?.length ?? 0);
+  if (o.indexes) {
+    const r = await rows<{ n: string }>(
+      tx,
+      `SELECT relname AS n FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'i' AND relname = ANY($1::text[])`,
+      [...o.indexes]
+    );
+    const f = new Set(r.map((x) => x.n));
+    missing.push(...o.indexes.filter((i) => !f.has(i)).map((i) => `índice ${i}`));
+  }
+  const total =
+    (o.tables?.length ?? 0) + (o.types?.length ?? 0) + (o.columns?.length ?? 0) + (o.procs?.length ?? 0) + (o.indexes?.length ?? 0);
   return missing.length === 0 ? pass(`los ${total} objetos existen`) : fail(`faltan: ${list(missing)}`);
 }
 
@@ -796,8 +777,6 @@ const M26_CHECK_DEFS = {
     `'account_disconnected'::text, 'booking_cancelled'::text, 'slot_blocked'::text])))), false))`,
 } as const;
 const M26_CHECKS = Object.keys(M26_CHECK_DEFS) as (keyof typeof M26_CHECK_DEFS)[];
-/** El CHECK que M26 CREA (el de anulación ya existe desde M18 y se reemplaza). */
-const M26_NEW_CHECK = "OnlineCharge_imputation_check";
 const M26_FK_DEFS = {
   OnlineCharge_imputedBookingId_fkey: `FOREIGN KEY ("imputedBookingId") REFERENCES "Booking"(id) ON DELETE RESTRICT`,
   OnlineCharge_imputed_booking_tenant_patient_fkey:
@@ -809,8 +788,6 @@ const M26_INDEX_DEF = `CREATE INDEX "OnlineCharge_imputedBookingId_idx" ON publi
 const M26_TRIGGER_DEF =
   `CREATE TRIGGER "OnlineCharge_sync_booking" AFTER UPDATE OF status, "imputedBookingId" ON public."OnlineCharge" ` +
   `FOR EACH ROW EXECUTE FUNCTION online_charge_sync_booking()`;
-/** Motivos de anulación del CHECK de M18: lo que puede haber en prod antes de M26 (el de M26 es superconjunto). */
-const M18_CANCEL_REASONS = ["manual", "collected", "preference_failed", "account_disconnected", "booking_cancelled"] as const;
 
 // M27 (PP · portal del paciente, 11-nov): RUNBOOK «M27 en prod». 5 tablas (3 SERVICE_ONLY: PatientUserProfile,
 // PatientUserAddress, PortalOtpChallenge; 2 por tenant: PatientExerciseShare, PortalLinkRequest), 3 columnas en Tenant,
@@ -909,13 +886,6 @@ const M27_CHECK_DEFS = {
     `(("addressPostalCode" IS NULL) OR ("addressPostalCode" ~ '^[A-Za-z0-9]{4,8}$'::text)) AND ("addressUpdatedAt" IS NOT NULL))), false))`,
 } as const;
 const M27_CHECKS = Object.keys(M27_CHECK_DEFS) as (keyof typeof M27_CHECK_DEFS)[];
-/** Los 4 que van sobre tablas que YA existen (el resto nace con su tabla): los mira el `pre.M27.absent`. */
-const M27_EXISTING_TABLE_CHECKS = [
-  "Tenant_portalCancelMinMinutes_check",
-  "Tenant_portalRescheduleMinMinutes_check",
-  "Tenant_patientDayReminderHour_check",
-  "Patient_address_check",
-] as const;
 const M27_FK_DEFS = {
   PatientUserProfile_userId_fkey: `FOREIGN KEY ("userId") REFERENCES "UserProfile"(id) ON UPDATE CASCADE ON DELETE CASCADE`,
   PatientUserAddress_userId_fkey: `FOREIGN KEY ("userId") REFERENCES "UserProfile"(id) ON UPDATE CASCADE ON DELETE CASCADE`,
@@ -1008,12 +978,6 @@ const M28_CHECK_DEFS = {
     `(("reversedAt" IS NOT NULL) AND ("reverseReason" = ANY (ARRAY['refunded'::text, 'released'::text])))), false))`,
 } as const;
 const M28_CHECKS = Object.keys(M28_CHECK_DEFS) as (keyof typeof M28_CHECK_DEFS)[];
-/** Los 3 que van sobre tablas que YA existen (el resto nace con su tabla): los mira el `pre.M28.absent`. */
-const M28_EXISTING_TABLE_CHECKS = [
-  "BookingPaymentPolicy_planPaymentMode_check",
-  "TreatmentProgram_paymentMode_check",
-  "OnlineCharge_program_shape_check",
-] as const;
 const M28_FK_DEFS = {
   OnlineCharge_programId_fkey: `FOREIGN KEY ("programId") REFERENCES "TreatmentProgram"(id) ON DELETE RESTRICT`,
   OnlineCharge_program_tenant_fkey: `FOREIGN KEY ("programId", "tenantId") REFERENCES "TreatmentProgram"(id, "tenantId") ON DELETE RESTRICT`,
@@ -1030,8 +994,6 @@ const M28_FK_DEFS = {
     `FOREIGN KEY ("bookingId", "tenantId", "patientId") REFERENCES "Booking"(id, "tenantId", "patientId") ON DELETE RESTRICT`,
 } as const;
 const M28_FKS = Object.keys(M28_FK_DEFS) as (keyof typeof M28_FK_DEFS)[];
-/** Las 3 FK sobre OnlineCharge (tabla que ya existe): las mira el `pre.M28.absent`. */
-const M28_EXISTING_TABLE_FKS = ["OnlineCharge_programId_fkey", "OnlineCharge_program_tenant_fkey", "OnlineCharge_program_patient_fkey"] as const;
 /** Los 2 parciales (drift aceptado) con su definición exacta; el segundo es ÚNICO (un link vivo por plan). */
 const M28_PARTIAL_DEFS = {
   OnlineCharge_programId_idx:
@@ -1071,36 +1033,24 @@ const M28_TRIGGER_DEFS = {
 } as const;
 const M28_TRIGGERS = Object.keys(M28_TRIGGER_DEFS) as (keyof typeof M28_TRIGGER_DEFS)[];
 /**
- * «Lo cobrado de antemano» que CADA turno tiene que tener. Antes de M28 (`pre`): la suma de M26 (señas efectivas PAID)
- * o, si M26 va en el mismo deploy, la de M18 (señas PAID con ese bookingId; las columnas imputed* no existen todavía).
- * Después (`post`): booking_online_deposit_total(). Un turno distinto = drift: el primer recálculo de M28 lo «arreglaría»
- * en silencio moviendo updatedAt. Devuelve ids opacos (sin PHI), a lo sumo 20.
+ * «Lo cobrado de antemano» que CADA turno tiene que tener: booking_online_deposit_total() (M28). Un turno distinto = drift:
+ * el primer recálculo lo «arreglaría» en silencio moviendo updatedAt. Devuelve ids opacos (sin PHI), a lo sumo 20. Las
+ * fórmulas de antes de M28 (la de M18 y la de M26, que usaba el `pre.M28.depositDrift`) se podaron en CF6a Paso 0.
  */
-const DEPOSIT_DRIFT_M18 =
-  `SELECT b."id" FROM "Booking" b WHERE b."onlineDepositCents" IS DISTINCT FROM COALESCE((SELECT sum(c."amountCents") ` +
-  `FROM "OnlineCharge" c WHERE c."tenantId" = b."tenantId" AND c."bookingId" = b."id" AND c."kind" = 'DEPOSIT' ` +
-  `AND c."status" = 'PAID'), 0) ORDER BY 1 LIMIT 20`;
-const DEPOSIT_DRIFT_M26 =
-  `SELECT b."id" FROM "Booking" b WHERE b."onlineDepositCents" IS DISTINCT FROM COALESCE((SELECT sum(c."amountCents") ` +
-  `FROM "OnlineCharge" c WHERE c."tenantId" = b."tenantId" ` +
-  `AND ((c."bookingId" = b."id" AND c."imputedBookingId" IS NULL) OR c."imputedBookingId" = b."id") ` +
-  `AND COALESCE(c."imputedKind", c."kind") = 'DEPOSIT' AND c."status" = 'PAID'), 0) ORDER BY 1 LIMIT 20`;
 const DEPOSIT_DRIFT_M28 =
   `SELECT b."id" FROM "Booking" b WHERE b."onlineDepositCents" IS DISTINCT FROM booking_online_deposit_total(b."tenantId", b."id") ` +
   `ORDER BY 1 LIMIT 20`;
 
 /**
- * Veredicto del drift de `Booking.onlineDepositCents` con la fórmula de M18 / M26 (`pre.M28.depositDrift`) o la de M28
- * (`post.M28.depositDrift`). Exportado para que el test lo corra en una tx con un drift forzado y ROLLBACK (B-4).
+ * Veredicto del drift de `Booking.onlineDepositCents` (`post.M28.depositDrift` y `post.M33.depositDrift`). Exportado para
+ * que el test lo corra en una tx con un drift forzado y ROLLBACK (B-4).
  */
-export async function depositDriftCheck(tx: Tx, formula: "M18" | "M26" | "M28"): Promise<Pick<CheckRow, "status" | "detail">> {
-  const r = await rows<{ id: string }>(tx, formula === "M18" ? DEPOSIT_DRIFT_M18 : formula === "M26" ? DEPOSIT_DRIFT_M26 : DEPOSIT_DRIFT_M28);
+export async function depositDriftCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ id: string }>(tx, DEPOSIT_DRIFT_M28);
   if (r.length > 0) {
-    const what = formula === "M28" ? "booking_online_deposit_total" : "la suma de sus señas";
-    return fail(`${r.length}${r.length === 20 ? "+" : ""} turnos con onlineDepositCents ≠ ${what}: ${list(r.map((x) => x.id), 10)}`);
+    return fail(`${r.length}${r.length === 20 ? "+" : ""} turnos con onlineDepositCents ≠ booking_online_deposit_total: ${list(r.map((x) => x.id), 10)}`);
   }
-  if (formula === "M28") return pass("0 turnos con drift");
-  return pass(`0 turnos con drift (fórmula de ${formula === "M18" ? "M18: M26 va en el mismo deploy" : "M26"})`);
+  return pass("0 turnos con drift");
 }
 
 // M30 (BC1 · importar pacientes, 12-nov): RUNBOOK «M30 en prod». 2 tablas de staging con RLS de tenant
@@ -1206,15 +1156,6 @@ const M30_CHECK_DEFS = {
     `CHECK ((status = ANY (ARRAY['PENDING'::text, 'NEEDS_REVIEW'::text, 'APPLIED'::text, 'SKIPPED'::text, 'UNDONE'::text, 'KEPT'::text])))`,
 } as const;
 const M30_CHECKS = Object.keys(M30_CHECK_DEFS) as (keyof typeof M30_CHECK_DEFS)[];
-/** Los 5 CHECK + la FK que van sobre Patient (tabla que ya existe): los mira el `pre.M30.absent`. */
-const M30_PATIENT_CONSTRAINTS = [
-  "Patient_sex_check",
-  "Patient_other_contacts_check",
-  "Patient_external_check",
-  "Patient_autoassign_check",
-  "Patient_archivedReason_check",
-  "Patient_importBatch_fkey",
-] as const;
 const M30_FK_DEFS = {
   Patient_importBatch_fkey:
     `FOREIGN KEY ("importBatchId", "tenantId") REFERENCES "PatientImportBatch"(id, "tenantId") ON DELETE RESTRICT`,
@@ -1242,7 +1183,7 @@ const M30_PARTIAL_DEFS = {
 } as const;
 const M30_PARTIALS = Object.keys(M30_PARTIAL_DEFS) as (keyof typeof M30_PARTIAL_DEFS)[];
 const M30_UNIQUE_PARTIALS = ["Patient_tenantId_documentIdNorm_key", "Patient_tenantId_external_key", "PatientImportBatch_open_key"] as const;
-/** Los índices nuevos sobre Patient (los mira el `pre.M30.absent`): los parciales + los 2 comunes de email/teléfono. */
+/** Los índices nuevos sobre Patient: los parciales + los 2 comunes de email/teléfono. */
 const M30_PATIENT_INDEXES = [
   "Patient_tenantId_documentIdNorm_key",
   "Patient_tenantId_external_key",
@@ -1273,34 +1214,6 @@ const M30_TRIGGER_DEFS = {
     `WHEN ((new."patientId" IS NOT NULL)) EXECUTE FUNCTION booking_import_autoassign()`,
 } as const;
 const M30_TRIGGERS = Object.keys(M30_TRIGGER_DEFS) as (keyof typeof M30_TRIGGER_DEFS)[];
-/**
- * El DNI normalizado de patient_dni_norm() escrito en línea (en el `--pre` la función todavía no existe). Tiene que ser
- * EXACTAMENTE el cuerpo de la función: si difieren, el precheck podría dar 0 grupos y el CREATE UNIQUE INDEX fallar igual.
- */
-const M30_DNI_NORM_SQL = `NULLIF(pg_catalog.upper(pg_catalog.regexp_replace(COALESCE("documentId",''),'[^0-9A-Za-z]','','g')),'')`;
-
-/**
- * Grupos de fichas NO archivadas del mismo consultorio con el mismo DNI normalizado («30.123.456» y «30123456»): con uno
- * solo, el CREATE UNIQUE INDEX de M30 falla con 23505 y el deploy cae (P3009). Devuelve ids de consultorio y conteos,
- * NUNCA el DNI (PHI). Exportado para que el test lo corra con un grupo forzado en una tx con ROLLBACK.
- */
-export async function m30DniDuplicatesCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
-  const r = await rows<{ t: string; g: unknown; n: unknown }>(
-    tx,
-    `SELECT "tenantId" AS t, count(*) AS g, sum(n) AS n FROM (
-       SELECT "tenantId", count(*) AS n FROM "Patient"
-        WHERE "archivedAt" IS NULL AND ${M30_DNI_NORM_SQL} IS NOT NULL
-        GROUP BY "tenantId", ${M30_DNI_NORM_SQL} HAVING count(*) > 1) d
-     GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 20`
-  );
-  if (r.length === 0) return pass("0 grupos: el único normalizado se puede crear");
-  const groups = r.reduce((a, x) => a + num(x.g), 0);
-  return fail(
-    `${groups}${r.length === 20 ? "+" : ""} grupos de DNI repetido entre fichas vivas (consultorio: grupos/fichas): ` +
-      `${list(r.map((x) => `${x.t}: ${num(x.g)}/${num(x.n)}`), 10)} → el consultorio archiva el duplicado o corrige el DNI antes del deploy`
-  );
-}
-
 // M31 (F1 · ejercicios con imágenes 4:5 y link público, 13-nov): RUNBOOK «M31 en prod». 1 tabla con RLS de tenant
 // (ExerciseImage), 3 columnas en Exercise ("updatedAt" con DEFAULT CURRENT_TIMESTAMP → solo catálogo) y 4 en
 // PatientExerciseShare, 9 CHECK, 2 FK (1 compuesta por consultorio), el único DIFERIBLE de posición (drift aceptado) y
@@ -1363,12 +1276,6 @@ const M31_CHECK_DEFS = {
     `("publicCode" ~ '^[1-9A-HJ-NP-Za-km-z]{12}$'::text))))`,
 } as const;
 const M31_CHECKS = Object.keys(M31_CHECK_DEFS) as (keyof typeof M31_CHECK_DEFS)[];
-/** Los 3 CHECK que van sobre tablas que YA existen (el resto nace con ExerciseImage): los mira el `pre.M31.absent`. */
-const M31_EXISTING_TABLE_CHECKS = [
-  "Exercise_f1_defaults_check",
-  "PatientExerciseShare_f1_prescription_check",
-  "PatientExerciseShare_public_code_check",
-] as const;
 const M31_FK_DEFS = {
   ExerciseImage_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON UPDATE CASCADE ON DELETE CASCADE`,
   ExerciseImage_exercise_tenant_fkey: `FOREIGN KEY ("exerciseId", "tenantId") REFERENCES "Exercise"(id, "tenantId") ON DELETE CASCADE`,
@@ -1392,21 +1299,16 @@ const M31_UNIQUE_INDEXES = [
   "Exercise_id_tenantId_key",
   "PatientExerciseShare_publicCode_key",
 ] as const;
-/** Los 2 índices nuevos sobre tablas que YA existen: los mira el `pre.M31.absent`. */
-const M31_EXISTING_TABLE_INDEXES = ["Exercise_id_tenantId_key", "PatientExerciseShare_publicCode_key"] as const;
 /** El único de posición es una CONSTRAINT diferible (drift aceptado): el reorden permuta posiciones en una tx. */
 const M31_DEFERRABLE = "ExerciseImage_exercise_position_key";
 const M31_DEFERRABLE_DEF = `UNIQUE ("exerciseId", "position") DEFERRABLE INITIALLY DEFERRED`;
-/** Bucket de las imágenes (C-EJ2: el de la media del catálogo, con el prefijo `tenants/`). Tope del server: 1,5 MB. */
-const M31_BUCKET = "exercise-media";
-const M31_MAX_UPLOAD_BYTES = 1_572_864;
 
 // M32 (BC2 · HC por registro, 14-nov; ADR-046): RUNBOOK «M32 en prod». 2 tablas con RLS de tenant (ClinicalAccessGrant,
 // PatientClinicalSummary), 7 columnas (PatientFile.authorPractitionerId + 6 de Session), 9 CHECK (3 sobre tablas que ya
 // existen, entre ellos el de F1 EJ-MIG-H1), 14 FK (las compuestas por consultorio son la barrera con BYPASSRLS), 6 únicos
 // PARCIALES / parciales comunes (drift aceptado), 2 funciones INVOKER con search_path fijo y 3 triggers. Definiciones
 // EXACTAS (`pg_get_*def`, Docker local tras `migrate deploy` del 13-nov, como M24..M31). Los backfills (G1..G4) se
-// verifican fila por fila en `post.M32.backfill` con los MISMOS filtros que el SQL (`M32_SQL`).
+// verificaron fila por fila en `post.M32.backfill` (SKIP con sello desde CF6a) con los MISMOS filtros que el SQL (`M32_SQL`).
 const M32_TABLES = ["ClinicalAccessGrant", "PatientClinicalSummary"] as const;
 const M32_COLUMNS = [
   "PatientFile.authorPractitionerId",
@@ -1496,12 +1398,6 @@ export const M32_CHECK_DEFS = {
   PatientExerciseShare_revoked_no_code_check: `CHECK ((("revokedAt" IS NULL) OR ("publicCode" IS NULL)))`,
 } as const;
 const M32_CHECKS = Object.keys(M32_CHECK_DEFS) as (keyof typeof M32_CHECK_DEFS)[];
-/** Los 3 CHECK que van sobre tablas que YA existen (el resto nace con las tablas nuevas): los mira el `pre.M32.absent`. */
-const M32_EXISTING_TABLE_CHECKS = [
-  "Session_clinical_author_check",
-  "Session_clinical_confirm_check",
-  "PatientExerciseShare_revoked_no_code_check",
-] as const;
 export const M32_FK_DEFS = {
   ClinicalAccessGrant_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON DELETE RESTRICT`,
   ClinicalAccessGrant_patient_tenant_fkey: `FOREIGN KEY ("patientId", "tenantId") REFERENCES "Patient"(id, "tenantId") ON DELETE RESTRICT`,
@@ -1527,7 +1423,6 @@ export const M32_FK_DEFS = {
   Session_clinicalConfirmedBy_fkey: `FOREIGN KEY ("clinicalConfirmedByPractitionerId") REFERENCES "Practitioner"(id) ON DELETE RESTRICT`,
 } as const;
 const M32_FKS = Object.keys(M32_FK_DEFS) as (keyof typeof M32_FK_DEFS)[];
-const M32_EXISTING_TABLE_FKS = ["PatientFile_author_tenant_fkey", "Session_clinicalAuthor_fkey", "Session_clinicalConfirmedBy_fkey"] as const;
 const m32Idx = (table: string, name: string, cols: string, opts: { unique?: boolean; where?: string } = {}) =>
   `CREATE ${opts.unique ? "UNIQUE " : ""}INDEX "${name}" ON public."${table}" USING btree (${cols})${opts.where ? ` WHERE ${opts.where}` : ""}`;
 /** Todos los índices de M32 con su definición exacta (los parciales son drift aceptado: NO se borran si migrate dev lo propone). */
@@ -1588,14 +1483,6 @@ export const M32_INDEX_DEFS = {
 } as const;
 const M32_INDEXES = Object.keys(M32_INDEX_DEFS) as (keyof typeof M32_INDEX_DEFS)[];
 const M32_UNIQUE_INDEXES = M32_INDEXES.filter((n) => M32_INDEX_DEFS[n].startsWith("CREATE UNIQUE"));
-/** Los 5 índices nuevos sobre tablas que YA existen: los mira el `pre.M32.absent`. */
-const M32_EXISTING_TABLE_INDEXES = [
-  "PatientFile_id_tenantId_patientId_key",
-  "PatientFile_authorPractitionerId_idx",
-  "Session_clinicalAuthorPractitionerId_idx",
-  "Session_hcr_pending_idx",
-  "Booking_hcr_mine_idx",
-] as const;
 const M32_PROCS = ["clinical_access_grant_guard", "session_clinical_guard"] as const;
 export const M32_TRIGGER_DEFS = {
   ClinicalAccessGrant_guard:
@@ -1609,14 +1496,6 @@ export const M32_TRIGGER_DEFS = {
     `"clinicalConfirmedByPractitionerId", "programId" ON public."Session" FOR EACH ROW EXECUTE FUNCTION session_clinical_guard()`,
 } as const;
 const M32_TRIGGERS = Object.keys(M32_TRIGGER_DEFS) as (keyof typeof M32_TRIGGER_DEFS)[];
-/** Las destinos de FK compuesta que M32 da por sentados (únicos de M1, M9 y M14). */
-const M32_FK_TARGETS = [
-  "Patient_id_tenantId_key",
-  "Practitioner_id_tenantId_key",
-  "ClinicalNote_id_tenantId_patientId_key",
-  "TreatmentProgram_id_tenantId_key",
-  "TreatmentProgram_id_patientId_key",
-] as const;
 
 /**
  * Los filtros de los backfills de M32, escritos UNA vez (como `M30_DNI_NORM_SQL`): tienen que ser EXACTAMENTE los del
@@ -1681,7 +1560,11 @@ const M32_SQL = {
       OR EXISTS (SELECT 1 FROM "SessionExercise" x WHERE x."sessionId" = ${s}."id" AND x."notes" IS NOT NULL))`,
 };
 
-/** Lo que los backfills de M32 VAN a escribir sobre los datos de hoy (R1, R4, R5, R7 del `--pre`; [HCR-MIG9/10]). */
+/**
+ * Lo que los backfills de M32 VAN a escribir sobre los datos de hoy. Era el R1/R4/R5/R7 del `--pre` (podados en CF6a Paso 0,
+ * M32 ya aplicada); el precheck ya no lo usa y queda exportado para [HCR-MIG9/10], que comparan el SQL REAL de G1..G4 contra
+ * estos conteos.
+ */
 export type M32BackfillExpected = {
   /** = filas que inserta G3. */
   grants: number;
@@ -1781,7 +1664,7 @@ export async function m32BackfillExpected(tx: Tx): Promise<M32BackfillExpected> 
   };
 }
 
-/** Lo que los backfills de M32 ESCRIBIERON (para comparar con `m32BackfillExpected` del `--pre`; [HCR-MIG9/10]). */
+/** Lo que los backfills de M32 ESCRIBIERON (para comparar con `m32BackfillExpected`; [HCR-MIG9/10]). */
 export async function m32BackfillActual(
   tx: Tx
 ): Promise<{ grants: number; summaries: number; filesAuthored: number; sessions: number; substitutes: number }> {
@@ -1945,13 +1828,6 @@ export const M33_CHECK_DEFS = {
     `("paidChargeId" IS NULL))), false))`,
 } as const;
 const M33_CHECKS = Object.keys(M33_CHECK_DEFS) as (keyof typeof M33_CHECK_DEFS)[];
-/** Los 4 CHECK que van sobre tablas que YA existen (el resto nace con las tablas nuevas): los mira el `pre.M33.absent`. */
-const M33_EXISTING_TABLE_CHECKS = [
-  "Booking_close_trail_check",
-  "Booking_copago_insurer_check",
-  "Booking_insurer_paid_cents_check",
-  "OnlineCharge_fee_shape_check",
-] as const;
 export const M33_FK_DEFS = {
   PractitionerBookingPolicy_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON DELETE RESTRICT`,
   PractitionerBookingPolicy_practitioner_tenant_fkey:
@@ -1969,8 +1845,6 @@ export const M33_FK_DEFS = {
     `FOREIGN KEY ("feeId", "tenantId", "patientId") REFERENCES "BookingFee"(id, "tenantId", "patientId") ON DELETE RESTRICT`,
 } as const;
 const M33_FKS = Object.keys(M33_FK_DEFS) as (keyof typeof M33_FK_DEFS)[];
-/** Las 2 FK sobre OnlineCharge (tabla que ya existe): las mira el `pre.M33.absent`. */
-const M33_EXISTING_TABLE_FKS = ["OnlineCharge_feeId_fkey", "OnlineCharge_fee_tenant_patient_fkey"] as const;
 const m33Idx = m32Idx;
 /** Todos los índices de M33 con su definición exacta (los 9 parciales son drift aceptado: NO se borran si migrate dev lo propone). */
 export const M33_INDEX_DEFS = {
@@ -2031,13 +1905,6 @@ export const M33_INDEX_DEFS = {
 } as const;
 const M33_INDEXES = Object.keys(M33_INDEX_DEFS) as (keyof typeof M33_INDEX_DEFS)[];
 const M33_UNIQUE_INDEXES = M33_INDEXES.filter((n) => M33_INDEX_DEFS[n].startsWith("CREATE UNIQUE"));
-/** Los 4 índices nuevos sobre tablas que YA existen (Booking, OnlineCharge): los mira el `pre.M33.absent`. */
-const M33_EXISTING_TABLE_INDEXES = [
-  "Booking_tenantId_cancelledAt_idx",
-  "Booking_tenantId_copagoInsurerAt_idx",
-  "OnlineCharge_feeId_idx",
-  "OnlineCharge_feeId_live_link_key",
-] as const;
 const M33_PROCS = ["booking_close_stamp", "absence_fee_rule_guard", "booking_fee_guard"] as const;
 export const M33_TRIGGER_DEFS = {
   Booking_close_stamp:
@@ -2056,11 +1923,8 @@ export const M33_TRIGGER_DEFS = {
     `CREATE TRIGGER "BookingFee_no_truncate" BEFORE TRUNCATE ON public."BookingFee" FOR EACH STATEMENT EXECUTE FUNCTION booking_fee_guard()`,
 } as const;
 const M33_TRIGGERS = Object.keys(M33_TRIGGER_DEFS) as (keyof typeof M33_TRIGGER_DEFS)[];
-/** Los destinos de FK compuesta que M33 da por sentados (únicos de EV2 M9). */
-const M33_FK_TARGETS = ["Booking_id_tenantId_patientId_key", "Practitioner_id_tenantId_key"] as const;
-/** Los triggers de Booking antes y después de M33 (§G-2: ZA los revisa juntos; el tercero lo suma M33b, el §H-1 de BC3). */
-const M33_BOOKING_TRIGGERS_BEFORE = ["Booking_import_autoassign"] as const;
-const M33_BOOKING_TRIGGERS_AFTER = ["Booking_close_stamp", "Booking_import_autoassign"] as const;
+// (Las listas de triggers de Booking antes / después de M33 se podaron en CF6a Paso 0 con `pre.M33.bookingTriggers`: el
+// `--post` exige la lista acumulada de `bookingTriggersExpected`, con base en `M33B_BOOKING_TRIGGERS_AFTER`.)
 
 /**
  * Candidatos del backfill 4B (B0 de M33), escritos UNA vez con los MISMOS filtros que el migration.sql: el último evento de
@@ -2085,9 +1949,9 @@ const m33DeferSql = (cutoff?: string) => `
    WHERE a."action" = 'booking.copago.insurer_defer' AND a."cents" IS NOT NULL AND a."cents" <= 100000000`;
 
 /**
- * Lo que el backfill 4B VA a marcar sobre los datos de hoy (`pre.M33.f2Deferred`; el número se le pasa al `--post` con
- * `--f2-deferred=<n>`). Sin la condición `"copagoInsurerAt" IS NULL` del UPDATE: antes de M33 la columna no existe (y todas
- * serían NULL). Exportado para [AUS-MIG10].
+ * Lo que el backfill 4B VA a marcar sobre los datos de hoy. Era el `pre.M33.f2Deferred` (podado en CF6a Paso 0 con el flag
+ * `--f2-deferred`, M33 ya aplicada); el precheck ya no lo usa y queda exportado para [AUS-MIG10]. Sin la condición
+ * `"copagoInsurerAt" IS NULL` del UPDATE: antes de M33 la columna no existe (y todas serían NULL).
  */
 export async function m33F2DeferredExpected(tx: Tx): Promise<number> {
   return scalar(
@@ -2098,10 +1962,12 @@ export async function m33F2DeferredExpected(tx: Tx): Promise<number> {
 }
 
 /**
- * `post.M33.f2Backfill`: cada turno marcado «A cargo de la OS» sale del audit de 3A (mismo instante, quién y monto que el
- * último «pasar a la OS» anterior al corte) y, si el `--pre` pasó su número (`f2Deferred`), el total coincide. Corte = el
- * started_at de M33 en _prisma_migrations (lo que el código viejo escriba después en el audit no cuenta; el código viejo no
- * escribe las columnas). Exportado para que [AUS-MIG13] lo corra con una marca rota a propósito (que pueda dar FAIL).
+ * El que era `post.M33.f2Backfill`: cada turno marcado «A cargo de la OS» sale del audit de 3A (mismo instante, quién y
+ * monto que el último «pasar a la OS» anterior al corte) y, si se pasa el número de antes del deploy (`f2Deferred`), el
+ * total coincide. Corte = el started_at de M33 en _prisma_migrations. Era de UN solo uso (A.0 hallazgo 3 de CF6): con prod
+ * viva, la 4B nueva marca turnos con la app (sin evento de 3A) y daría FAIL falso, así que desde CF6a Paso 0 el `--post`
+ * lo deja en SKIP con el sello del 16-nov. Exportado para que [AUS-MIG10]/[AUS-MIG13] lo corran en ROLLBACK (que pueda dar
+ * FAIL, no solo PASS).
  */
 export async function m33F2BackfillCheck(
   tx: Tx,
@@ -2112,7 +1978,7 @@ export async function m33F2BackfillCheck(
     const r = await rows<{ at: Date | null }>(
       tx,
       `SELECT started_at AS at FROM _prisma_migrations WHERE migration_name = $1 AND finished_at IS NOT NULL AND rolled_back_at IS NULL`,
-      PENDING_MIGRATIONS.find((m) => m.key === "M33")!.name
+      migrationName("M33")
     );
     cutoff = r[0]?.at ?? null;
     if (!cutoff) return fail("M33 no está aplicada (o quedó rolled back)");
@@ -2137,7 +2003,7 @@ export async function m33F2BackfillCheck(
   if (o.f2Deferred != null && n !== o.f2Deferred) return fail(`${n} turnos «A cargo de la OS» ≠ ${o.f2Deferred} del --pre`);
   return pass(
     `${n} turnos «A cargo de la OS», todos con su «pasar a la OS» del audit` +
-      (o.f2Deferred != null ? ` (= ${o.f2Deferred} del --pre)` : " (pasá --f2-deferred=<el del --pre> para comparar el total)")
+      (o.f2Deferred != null ? ` (= ${o.f2Deferred} del --pre)` : "")
   );
 }
 
@@ -2205,8 +2071,9 @@ export const M35_NEW_UNIQUES = {
 } as const;
 const M35_UNIQUES = Object.keys(M35_NEW_UNIQUES) as (keyof typeof M35_NEW_UNIQUES)[];
 /**
- * Los 4 que M35 borra, con su definición EXACTA de antes (`pg_get_indexdef` del Docker con M33, 14-nov). El `--pre` los
- * exige así: si en prod alguno es distinto (otro WHERE, otras columnas), el DROP borraría algo que no es lo que suponemos.
+ * Los 4 que M35 borró, con su definición EXACTA de antes (`pg_get_indexdef` del Docker con M33, 14-nov). El `--pre` los
+ * exigía así hasta el push del 16-nov (`pre.M35.oldUniques`, podado en CF6a Paso 0); hoy el `post.M35.uniques` exige que no
+ * existan.
  */
 export const M35_DROPPED = {
   Patient_tenantId_documentId_key:
@@ -2253,56 +2120,12 @@ const M33B_TRIGGERS = Object.keys(M33B_TRIGGER_DEFS) as (keyof typeof M33B_TRIGG
 /** Booking con M33b: el TERCER trigger (§G-2 de BC3: ZA los revisa juntos; no comparten columnas con efectos). */
 export const M33B_BOOKING_TRIGGERS_AFTER = ["Booking_close_stamp", "Booking_import_autoassign", "Booking_reject_import_undone"] as const;
 /**
- * Los triggers que Booking tiene que tener en el `--post`: la lista ACUMULADA. `post.M33.bookingTriggers` y
- * `post.M34.bookingTriggers` exigían exactamente los dos de M30 + M33; con M33b aplicada son tres. Si M33b no está aplicada
- * (un `--post` intermedio, p. ej. tras reintentar solo M35), siguen siendo dos.
+ * Los triggers que Booking tiene que tener en el `--post`: la lista ACUMULADA (`post.M33.bookingTriggers` y
+ * `post.M34.bookingTriggers`). Base 3 desde el push del 16-nov (M30 + M33 + M33b, todas aplicadas): la migración que
+ * sume un trigger a Booking agrega su rama acá según `ms.applied` (la de M33b sin aplicar ya no existe).
  */
 function bookingTriggersExpected(ms: MigState): readonly string[] {
-  const m33b = PENDING_MIGRATIONS.find((m) => m.key === "M33b")!.name;
-  return ms.applied.has(m33b) ? M33B_BOOKING_TRIGGERS_AFTER : M33_BOOKING_TRIGGERS_AFTER;
-}
-
-/**
- * `pre.M33b.absent`: ni las 2 funciones, ni el índice, ni los 3 triggers existen (a mano o una M33b a medias harían caer el
- * CREATE sin IF NOT EXISTS a mitad de la tx). Exportado para [CZ-MIG9] (estado de antes de M33b, en ROLLBACK).
- */
-export async function m33bAbsentCheck(tx: Tx): Promise<Verdict> {
-  // Una sola lista (no `allOf`): si quedó a medias, el FAIL nombra TODO lo que ya está (funciones, índice y triggers).
-  const procs = (await existingProcs(tx, M33B_PROCS)).map((p) => `función ${p}`);
-  const r = await rows<{ n: string }>(
-    tx,
-    `SELECT relname AS n FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($1::text[])
-     UNION ALL
-     SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND tgname = ANY($2::text[])
-     ORDER BY 1`,
-    [...M33B_INDEXES],
-    [...M33B_TRIGGERS]
-  );
-  const found = [...procs, ...r.map((x) => x.n)];
-  return found.length === 0
-    ? pass(`ninguno de los ${M33B_PROCS.length + M33B_INDEXES.length + M33B_TRIGGERS.length} objetos existe todavía (2 funciones, el índice y los 3 triggers)`)
-    : fail(`ya existen (a mano o la migración quedó a medias): ${list(found)}`);
-}
-
-/**
- * `pre.M33b.bookingTriggers`: Booking tiene EXACTAMENTE los triggers de M30 + M33 antes de que M33b sume el tercero. Si M30
- * o M33 van en este mismo deploy, su trigger todavía no está (lo crean antes que M33b, por timestamp): en prod, en la ventana
- * del push único, M30 y M33 están pendientes y Booking no tiene ninguno. Un trigger a mano, o uno de M33b creado suelto, da
- * FAIL. Exportado para [CZ-MIG9].
- */
-export async function m33bBookingTriggersCheck(tx: Tx, o: { m30Pending: boolean; m33Pending: boolean }): Promise<Verdict> {
-  const want: string[] = [...(o.m33Pending ? [] : ["Booking_close_stamp"]), ...(o.m30Pending ? [] : ["Booking_import_autoassign"])];
-  const r = await rows<{ n: string }>(
-    tx,
-    `SELECT tgname AS n FROM pg_trigger WHERE tgrelid = to_regclass('public."Booking"') AND NOT tgisinternal ORDER BY 1`
-  );
-  const got = r.map((x) => x.n);
-  const pend = [o.m30Pending ? "M30" : null, o.m33Pending ? "M33" : null].filter((x): x is string => x !== null);
-  if (got.join("|") !== want.join("|")) {
-    return fail(`Booking tiene [${got.join(", ") || "ninguno"}] (≠ [${want.join(", ") || "ninguno"}]): un trigger a mano o una migración a medias`);
-  }
-  if (got.length === 0) return pass("ninguno (M30 y M33 crean los suyos en este mismo deploy)");
-  return pass(`solo ${got.join(", ")}${pend.length ? ` (${pend.join(" y ")} crea el suyo en este mismo deploy)` : ""}`);
+  return M33B_BOOKING_TRIGGERS_AFTER;
 }
 
 /**
@@ -2343,41 +2166,8 @@ export async function m35CollisionsCheck(tx: Tx, o: { archivedColumn: boolean })
     : fail(`grupos repetidos entre los vivos (el CREATE UNIQUE INDEX de M35 daría 23505): ${list(bad)} → unificalos / renombralos antes`);
 }
 
-/**
- * `pre.M35.oldUniques`: los 4 que M35 borra existen con EXACTAMENTE su definición (si no, el DROP borraría otra cosa) y
- * ninguno de los 4 parciales existe. Si M34 ya está aplicada (reintento de M35 sola), además tiene que estar
- * Booking_archived_check (el VALIDATE de M35 lo da por sentado). Exportado para [ARC-PRE4] (estado de antes de M35, en ROLLBACK).
- */
-export async function m35OldUniquesCheck(tx: Tx, o: { m34Pending: boolean }): Promise<Pick<CheckRow, "status" | "detail">> {
-  const r = await rows<{ n: string; def: string; u: boolean; v: boolean }>(
-    tx,
-    `SELECT c.relname AS n, pg_get_indexdef(i.indexrelid) AS def, i.indisunique AS u, i.indisvalid AS v
-       FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-      WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
-    [...M35_DROPPED_NAMES, ...M35_UNIQUES]
-  );
-  const bad: string[] = [];
-  for (const n of M35_DROPPED_NAMES) {
-    const x = r.find((y) => y.n === n);
-    if (!x) bad.push(`${n} no existe`);
-    else if (x.def !== M35_DROPPED[n] || !x.u || !x.v) bad.push(`${n} con otra definición (${x.def})`);
-  }
-  const already = M35_UNIQUES.filter((n) => r.some((y) => y.n === n));
-  if (already.length) bad.push(`ya existen: ${already.join(", ")}`);
-  if (!o.m34Pending) {
-    const ck = await rows<{ v: boolean }>(
-      tx,
-      `SELECT convalidated AS v FROM pg_constraint WHERE conname = 'Booking_archived_check' AND conrelid = to_regclass('public."Booking"')`
-    );
-    if (ck.length !== 1) bad.push("Booking_archived_check no existe (M34 aplicada sin su CHECK: el VALIDATE de M35 fallaría)");
-  }
-  return bad.length === 0
-    ? pass(`los 4 viejos con su definición exacta; ninguno de los 4 parciales existe${o.m34Pending ? "" : "; Booking_archived_check presente"}`)
-    : fail(list(bad));
-}
-
 /** Objetos de cada migración ya aplicada: el `--pre` los exige presentes (mismo inventario que el `--post`). */
-const APPLIED_OBJECTS: Record<AppliedKey, Parameters<typeof present>[1]> = {
+const APPLIED_OBJECTS: Record<AppliedKey, PresentObjects> = {
   M12: { columns: M12_COLUMNS, types: ["BookingCapMode", "BookingPaymentMethod"] },
   M14: { tables: M14_TABLES, types: M14_TYPES, columns: M14_COLUMNS, procs: ["patient_document_guard"] },
   M18: { tables: M18_TABLES, types: M18_TYPES, columns: ["Booking.onlineDepositCents"], procs: ["online_charge_guard", "online_charge_sync_booking"] },
@@ -2390,7 +2180,28 @@ const APPLIED_OBJECTS: Record<AppliedKey, Parameters<typeof present>[1]> = {
   M22: { columns: M22_COLUMNS },
   M23: { columns: M23_COLUMNS, procs: M23_PROCS },
   M24: { columns: M24_COLUMNS },
+  // Bloque C (push del 16-nov): el mismo inventario que su `post.<key>.objects` (M35 y M33b suman índices, que el post
+  // mira con su definición exacta en `post.M35.uniques` / `post.M33b.objects`).
+  M25: { columns: M25_COLUMNS },
+  M26: { columns: M26_COLUMNS },
+  M27: { tables: M27_TABLES, columns: M27_COLUMNS, procs: M27_PROCS },
+  M28: { tables: [M28_TABLE], columns: M28_COLUMNS, procs: M28_PROCS },
+  M30: { tables: M30_TABLES, columns: M30_COLUMNS, procs: M30_PROCS },
+  M31: { tables: [M31_TABLE], columns: M31_COLUMNS },
+  M32: { tables: M32_TABLES, columns: M32_COLUMNS, procs: M32_PROCS },
+  M33: { tables: M33_TABLES, columns: M33_COLUMNS, procs: M33_PROCS },
+  M34: { columns: M34_COLUMNS },
+  M35: { indexes: M35_UNIQUES },
+  M33b: { procs: M33B_PROCS, indexes: M33B_INDEXES },
 };
+
+/**
+ * `pre.<key>.present`: los objetos de una migración ya aplicada existen. Exportado para que [CF6-P0-PRE2] lo corra con un
+ * objeto borrado en ROLLBACK (que pueda dar FAIL, no solo PASS).
+ */
+export async function appliedObjectsCheck(tx: Tx, key: AppliedKey): Promise<Pick<CheckRow, "status" | "detail">> {
+  return present(tx, APPLIED_OBJECTS[key]);
+}
 
 const M16_CHECKS_EXISTING = [
   "SaasSubscription_cancel_check", "SaasSubscription_pendingPlan_check", "SaasSubscription_mpPending_check",
@@ -2410,6 +2221,9 @@ const BUCKETS: readonly { id: string; limit?: number; mimes?: readonly string[] 
   { id: "practice-assets", limit: 1024 * 1024, mimes: ["image/jpeg", "image/png"] },
   { id: "patient-files", limit: 25 * 1024 * 1024 },
   { id: "billing-receipts" },
+  // F1 (M31): fotos propias y media del catálogo. Hasta el push del 16-nov lo miraba `pre.M31.storage` (podado en CF6a Paso
+  // 0); sin `limit` ni `mimes` a propósito (P0-DOC2-H1: Martin decide si se amplía), solo que exista y sea privado.
+  { id: "exercise-media" },
 ];
 
 // ─── estado de migraciones ──────────────────────────────────────────────────
@@ -2503,6 +2317,9 @@ async function commonChecks(c: Collector, tx: Tx, o: PrecheckOptions, phase: str
 
 // ─── --pre ──────────────────────────────────────────────────────────────────
 
+/** Tablas de `pre.activity.locks` (C-P0-2 de CF6a): las que tocan M36 (Booking, PatientFile, Patient) y M37 (Exercise). */
+const ACTIVITY_LOCK_TABLES = ["Booking", "PatientFile", "Patient", "Exercise"] as const;
+
 async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState): Promise<void> {
   await c.check("pre.migrations.failed", "base", "_prisma_migrations: ninguna fallida", async () => {
     if (ms.failed.length > 0) {
@@ -2515,7 +2332,11 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   });
 
   const expected = new Set<string>(PENDING_MIGRATIONS.map((m) => m.name));
-  await c.check("pre.migrations.pending", "base", "Pendientes ⊆ M25, M26, M27, M28, M30, M31, M32, M33, M34, M35, M33b (CF4 + CF5 + PP + BC1 + F1 + BC2 + BC3 + BC4 + CZ; M12..M24 ya aplicadas)", async () => {
+  // Sin pendientes desde el push del 16-nov: cualquier pendiente que no esté en PENDING_MIGRATIONS (hoy, cualquiera) frena.
+  const pendingTitle = PENDING_MIGRATIONS.length
+    ? `Pendientes ⊆ ${PENDING_MIGRATIONS.map((m) => m.key).join(", ")} (M12..M33b ya aplicadas)`
+    : "Pendientes: ninguna (M12..M33b ya aplicadas; la base tiene que estar al día)";
+  await c.check("pre.migrations.pending", "base", pendingTitle, async () => {
     const unexpected = ms.pending.filter((n) => !expected.has(n));
     if (unexpected.length > 0) {
       return fail(`pendientes que NO son de esta salida (revisar antes de deployar): ${list(unexpected)}`);
@@ -2527,15 +2348,15 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     return pass(`${ms.pending.length} pendientes${keys.length ? `: ${keys.join(" → ")}` : " (la base ya está al día)"}`);
   });
 
-  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M35 y M33b = el sha256 verificado en local", async () => {
+  await c.check("pre.repo.checksums", "base", "Repo: migration.sql de M12..M33b = el sha256 verificado en local", async () => {
     const bad = TRACKED_MIGRATIONS.filter((m) => fileSha256(o.migrationsDir, m.name) !== m.sha256).map((m) => m.key);
     return bad.length === 0
       ? pass(`los ${TRACKED_MIGRATIONS.length} sha256 coinciden con el RUNBOOK y los handoffs`)
       : fail(`migration.sql cambiado: ${bad.join(", ")}`);
   });
 
-  // Ya aplicadas (M12..M24): el reset de prod (M12..M19), el push de CF2 (M20, M21) y el de CF3 (M22..M24). Pendiente
-  // o con otro checksum = prod no es lo que creemos.
+  // Ya aplicadas (M12..M33b): el reset de prod (M12..M19), el push de CF2 (M20, M21), el de CF3 (M22..M24) y el push único
+  // del Bloque C (M25..M35 y M33b, 16-nov). Pendiente o con otro checksum = prod no es lo que creemos.
   for (const m of APPLIED_MIGRATIONS) {
     const row = ms.db.find((r) => r.migration_name === m.name && r.finished_at && !r.rolled_back_at);
     c.add(
@@ -2543,15 +2364,15 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
       m.key,
       `${m.key} ${m.name}`,
       !row
-        ? fail("pendiente: tenía que estar aplicada (reset del 29/30-oct, push de CF2 del 02-nov o de CF3 del 05-nov); frená y revisá _prisma_migrations")
+        ? fail("pendiente: tenía que estar aplicada (reset del 29/30-oct o push del 02-nov, del 05-nov o del 16-nov); frená y revisá _prisma_migrations")
         : row.checksum !== m.sha256
           ? fail(`ya aplicada pero con otro checksum (${row.checksum.slice(0, 12)}… ≠ ${m.sha256.slice(0, 12)}…): el SQL de prod no es el del repo`)
           : pass(`ya aplicada (${row.finished_at ? new Date(row.finished_at).toISOString().slice(0, 16) + "Z" : "?"}) con el checksum verificado`)
     );
-    await c.check(`pre.${m.key}.present`, m.key, `${m.key}: sus objetos existen`, () => present(tx, APPLIED_OBJECTS[m.key]));
+    await c.check(`pre.${m.key}.present`, m.key, `${m.key}: sus objetos existen`, () => appliedObjectsCheck(tx, m.key));
   }
 
-  // Pendientes (M25, M26, M27, M28, M30, M31, M32, M33, M34, M35, M33b): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
+  // Pendientes (hoy ninguna; la próxima es M36): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
   for (const m of PENDING_MIGRATIONS) {
     const row = ms.db.find((r) => r.migration_name === m.name && r.finished_at && !r.rolled_back_at);
     c.add(
@@ -2563,837 +2384,15 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
         : warn(`ya aplicada (${row?.finished_at ? new Date(row.finished_at).toISOString().slice(0, 16) + "Z" : "?"}): no hay nada que aplicar; sus prechecks se saltean`)
     );
   }
-  const run = (key: PendingKey) => o.evaluateApplied === true || ms.pending.includes(PENDING_MIGRATIONS.find((m) => m.key === key)!.name);
+  const run = (key: PendingKey) => o.evaluateApplied === true || ms.pending.includes(migrationName(key));
   const gate = async (id: string, key: PendingKey, title: string, fn: () => Promise<Verdict>) => {
     if (!run(key)) c.add(id, key, title, skip(`${key} ya aplicada`));
     else await c.check(id, key, title, fn);
   };
-
-  // M25 (RUNBOOK «M25 en prod»). Sin precheck de datos: el CHECK es sobre una columna nueva (NULL al crearse) y el
-  // DEFAULT llena updatedAt sin tocar filas, así que ninguna fila existente puede violar nada.
-  await gate("pre.M25.absent", "M25", "M25: Service.updatedAt, UserPreferences.notificationPrefs y su CHECK no existen", () =>
-    allOf(
-      () => absent(tx, { columns: M25_COLUMNS }),
-      async () => {
-        const r = await rows<{ n: string }>(
-          tx,
-          `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[]) ORDER BY 1`,
-          [...M25_CHECKS]
-        );
-        return r.length === 0 ? pass("ni el CHECK") : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => `CHECK ${x.n}`))}`);
-      }
-    )
-  );
-  // La última aplicada tiene que ser M24: si prod tiene otra al final (una migración a mano, un deploy de otra rama),
-  // el estado no es el que este runbook supone. `pre.migrations.pending` ya frena pendientes ajenas; esto frena lo
-  // aplicado de más.
-  await gate("pre.M25.lastMigration", "M25", `M25: la última migración aplicada es ${LAST_APPLIED_BEFORE_PENDING}`, async () => {
-    const last = await rows<{ n: string }>(
-      tx,
-      `SELECT migration_name AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
-        ORDER BY finished_at DESC LIMIT 1`
-    );
-    const got = last[0]?.n ?? "ninguna";
-    return got === LAST_APPLIED_BEFORE_PENDING
-      ? pass(`última = ${got}`)
-      : fail(`última = ${got} (≠ ${LAST_APPLIED_BEFORE_PENDING}): prod no está donde el runbook supone`);
-  });
-
-  // M26 (RUNBOOK «M26 en prod»). Columnas, CHECK, FKs e índice nuevos no existen todavía.
-  await gate("pre.M26.absent", "M26", "M26: las 4 columnas imputed*, su CHECK, las 2 FK y el índice parcial no existen", () =>
-    allOf(
-      () => absent(tx, { columns: M26_COLUMNS }),
-      async () => {
-        const r = await rows<{ n: string }>(
-          tx,
-          `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[])
-           UNION ALL
-           SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = $2
-           ORDER BY 1`,
-          [M26_NEW_CHECK, ...M26_FKS],
-          M26_INDEX
-        );
-        return r.length === 0
-          ? pass("ni el CHECK, ni las 2 FK, ni el índice")
-          : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => x.n))}`);
-      }
-    )
-  );
-  // La última aplicada: M25 si CF4 ya se pusheó; M24 si M25 sigue pendiente (entonces van las dos en el mismo deploy).
-  await gate("pre.M26.lastMigration", "M26", "M26: la última migración aplicada es M25 (o M24 si M25 va en el mismo deploy)", async () => {
-    const m25 = PENDING_MIGRATIONS.find((m) => m.key === "M25")!.name;
-    const want = ms.pending.includes(m25) ? LAST_APPLIED_BEFORE_PENDING : m25;
-    const last = await rows<{ n: string }>(
-      tx,
-      `SELECT migration_name AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
-        ORDER BY finished_at DESC LIMIT 1`
-    );
-    const got = last[0]?.n ?? "ninguna";
-    return got === want
-      ? pass(`última = ${got}${want === LAST_APPLIED_BEFORE_PENDING ? " (M25 y M26 van juntas, en ese orden)" : ""}`)
-      : fail(`última = ${got} (≠ ${want}): prod no está donde el runbook supone`);
-  });
-  // M26 reemplaza las dos funciones de M18 con CREATE OR REPLACE: tienen que ser las de M18 tal cual. Un parche a mano
-  // se perdería sin aviso (y el cuerpo nuevo de M26 copia el de M18 literal).
-  await gate("pre.M26.md5", "M26", "M26: online_charge_guard() y online_charge_sync_booking() son las de M18 (md5)", async () => {
-    const bad: string[] = [];
-    const ok: string[] = [];
-    for (const p of ["online_charge_guard", "online_charge_sync_booking"] as const) {
-      const got = await md5Of(tx, p);
-      if (got.length !== 1) bad.push(`${p}(): ${got.length === 0 ? "no existe" : `${got.length} sobrecargas`}`);
-      else if (got[0] !== M18_MD5[p]) bad.push(`${p}() md5 ${got[0]} (≠ ${M18_MD5[p]} de M18): alguien la cambió a mano`);
-      else ok.push(`${p} = ${got[0]}`);
-    }
-    return bad.length === 0 ? pass(ok.join(" · ")) : fail(list(bad));
-  });
-  // El CHECK nuevo de anulación es superconjunto del de M18: con los 5 motivos de M18 ninguna fila lo viola.
-  await gate("pre.M26.cancelReasons", "M26", "M26: los motivos de anulación de OnlineCharge son los 5 de M18", async () => {
-    const r = await rows<{ reason: string; n: unknown }>(
-      tx,
-      `SELECT "cancelReason" AS reason, count(*) AS n FROM "OnlineCharge" WHERE "cancelReason" IS NOT NULL GROUP BY 1 ORDER BY 1`
-    );
-    const extra = r.filter((x) => !(M18_CANCEL_REASONS as readonly string[]).includes(x.reason));
-    return extra.length === 0
-      ? pass(r.length === 0 ? "ningún cobro anulado todavía" : list(r.map((x) => `${x.reason}: ${num(x.n)}`)))
-      : fail(`motivos fuera del CHECK de M18 (el ADD CONSTRAINT de M26 fallaría): ${list(extra.map((x) => `${x.reason}: ${num(x.n)}`))}`);
-  });
-  // Las FK nuevas toman SHARE ROW EXCLUSIVE sobre Booking hasta el COMMIT: una reserva del turnero en curso (pasarela de
-  // 15 min + 10 de margen, D-CF4-11) frena su webhook unos segundos o hace caer el deploy por lock_timeout. WARN: esperá.
-  await gate("pre.M26.liveHolds", "M26", "M26: reservas online pagándose ahora (turnero, últimos 25 min)", async () => {
-    const n = await scalar(
-      tx,
-      `SELECT count(*) AS n FROM "Booking" WHERE status = 'PENDING' AND "idempotencyKey" LIKE 'pub:%'
-          AND "createdAt" > (now() AT TIME ZONE 'UTC') - interval '25 minutes'`
-    );
-    return n === 0 ? pass("ninguna: buen momento para migrar") : warn(`${n} reservas online en la pasarela: esperá a que se resuelvan y repetí`);
-  });
-
-  // M27 (RUNBOOK «M27 en prod»). Tablas, columnas, función y los CHECK sobre Tenant/Patient no existen todavía. Sin
-  // precheck de datos de los CHECK nuevos: todos van sobre columnas NUEVAS (NULL al crearse) o tablas nuevas, así que
-  // ninguna fila existente puede violarlos (no hay un «domicilio a medias» posible antes de M27).
-  await gate("pre.M27.absent", "M27", "M27: las 5 tablas, las 12 columnas de Tenant/Patient/Booking, las 2 funciones y sus 4 CHECK no existen", () =>
-    allOf(
-      () => absent(tx, { tables: M27_TABLES, columns: M27_COLUMNS, procs: M27_PROCS }),
-      async () => {
-        const r = await rows<{ n: string }>(
-          tx,
-          `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[]) ORDER BY 1`,
-          [...M27_EXISTING_TABLE_CHECKS]
-        );
-        return r.length === 0 ? pass("ni los 4 CHECK de Tenant/Patient") : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => `CHECK ${x.n}`))}`);
-      }
-    )
-  );
-  // La última aplicada es la anterior a la PRIMERA pendiente de esta salida (todas van en el mismo deploy, en orden):
-  // M26 si CF4 y CF5 ya se pushearon; M25 o M24 si siguen pendientes.
-  await gate("pre.M27.lastMigration", "M27", "M27: la última migración aplicada es la anterior a la primera pendiente (M26, M25 o M24)", async () => {
-    const own = PENDING_MIGRATIONS.findIndex((m) => m.key === "M27");
-    const first = PENDING_MIGRATIONS.findIndex((m) => ms.pending.includes(m.name));
-    const at = first === -1 || first > own ? own : first;
-    const want = at === 0 ? LAST_APPLIED_BEFORE_PENDING : PENDING_MIGRATIONS[at - 1].name;
-    const last = await rows<{ n: string }>(
-      tx,
-      `SELECT migration_name AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
-        ORDER BY finished_at DESC LIMIT 1`
-    );
-    const got = last[0]?.n ?? "ninguna";
-    const together = PENDING_MIGRATIONS.slice(at, own + 1).map((m) => m.key);
-    return got === want
-      ? pass(`última = ${got}${together.length > 1 ? ` (${together.join(" → ")} van juntas, en ese orden)` : ""}`)
-      : fail(`última = ${got} (≠ ${want}): prod no está donde el runbook supone`);
-  });
-  // Lo que M27 da por sentado del esquema vivo: el destino de las 2 FK compuestas (único Patient(id, tenantId) de M1),
-  // la función de las policies de tenant y el valor 'EXERCISE' del enum que compara el trigger. Si falta algo, el
-  // deploy falla a mitad de la tx (P3009): mejor saberlo antes.
-  await gate("pre.M27.targets", "M27", "M27: Patient_id_tenantId_key único, app_current_tenant_id() y ExerciseKind.EXERCISE existen", async () => {
-    const r = await rows<{ uniq: boolean | null; fn: unknown; kind: unknown }>(
-      tx,
-      `SELECT (SELECT i.indisunique AND i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-                WHERE c.relnamespace = 'public'::regnamespace AND c.relname = 'Patient_id_tenantId_key') AS uniq,
-              (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'app_current_tenant_id') AS fn,
-              (SELECT count(*) FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
-                WHERE t.typnamespace = 'public'::regnamespace AND t.typname = 'ExerciseKind' AND e.enumlabel = 'EXERCISE') AS kind`
-    );
-    const x = r[0];
-    const bad: string[] = [];
-    if (!x?.uniq) bad.push("Patient_id_tenantId_key no existe o no es único y válido (destino de las FK compuestas)");
-    if (num(x?.fn) !== 1) bad.push(`app_current_tenant_id(): ${num(x?.fn)} definiciones (se espera 1)`);
-    if (num(x?.kind) !== 1) bad.push("ExerciseKind sin 'EXERCISE' (lo compara el trigger)");
-    return bad.length === 0 ? pass("destino de las FK, función de las policies y enum presentes") : fail(list(bad));
-  });
-
-  // M28 (RUNBOOK «M28 en prod»). Columnas, tabla, funciones nuevas y los CHECK/FK/parciales sobre tablas que ya existen
-  // no existen todavía. Sin precheck de datos de los CHECK nuevos: van sobre columnas NUEVAS (NULL o el DEFAULT
-  // 'PER_BOOKING' al crearse) o sobre la tabla nueva: ninguna fila existente puede violarlos.
-  await gate("pre.M28.absent", "M28", "M28: OnlineChargeAllocation, las 3 columnas, las 4 funciones nuevas, 3 CHECK, 3 FK y 2 parciales no existen", () =>
-    allOf(
-      () => absent(tx, { tables: [M28_TABLE], columns: M28_COLUMNS, procs: M28_NEW_PROCS }),
-      async () => {
-        const r = await rows<{ n: string }>(
-          tx,
-          `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[])
-           UNION ALL
-           SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($2::text[])
-           ORDER BY 1`,
-          [...M28_EXISTING_TABLE_CHECKS, ...M28_EXISTING_TABLE_FKS],
-          [...M28_PARTIALS]
-        );
-        return r.length === 0
-          ? pass("ni los 3 CHECK, ni las 3 FK de OnlineCharge, ni los 2 parciales")
-          : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => x.n))}`);
-      }
-    )
-  );
-  // La última aplicada es la anterior a la PRIMERA pendiente de esta salida (todas van en el mismo deploy, en orden).
-  await gate("pre.M28.lastMigration", "M28", "M28: la última migración aplicada es la anterior a la primera pendiente (M27, M26, M25 o M24)", async () => {
-    const own = PENDING_MIGRATIONS.findIndex((m) => m.key === "M28");
-    const first = PENDING_MIGRATIONS.findIndex((m) => ms.pending.includes(m.name));
-    const at = first === -1 || first > own ? own : first;
-    const want = at === 0 ? LAST_APPLIED_BEFORE_PENDING : PENDING_MIGRATIONS[at - 1].name;
-    const last = await rows<{ n: string }>(
-      tx,
-      `SELECT migration_name AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
-        ORDER BY finished_at DESC LIMIT 1`
-    );
-    const got = last[0]?.n ?? "ninguna";
-    const together = PENDING_MIGRATIONS.slice(at, own + 1).map((m) => m.key);
-    return got === want
-      ? pass(`última = ${got}${together.length > 1 ? ` (${together.join(" → ")} van juntas, en ese orden)` : ""}`)
-      : fail(`última = ${got} (≠ ${want}): prod no está donde el runbook supone`);
-  });
-  // M28 reemplaza las dos funciones de OnlineCharge con CREATE OR REPLACE: tienen que ser las de M26 (o las de M18 si
-  // M26 va en el mismo deploy). Un parche a mano se perdería sin aviso.
-  await gate("pre.M28.md5", "M28", "M28: online_charge_guard() y online_charge_sync_booking() son las de M26 (o las de M18 si M26 va junto)", async () => {
-    const m26Pending = ms.pending.includes(PENDING_MIGRATIONS.find((m) => m.key === "M26")!.name);
-    const want = m26Pending ? M18_MD5 : M26_MD5;
-    const of = m26Pending ? "M18" : "M26";
-    const bad: string[] = [];
-    const ok: string[] = [];
-    for (const p of ["online_charge_guard", "online_charge_sync_booking"] as const) {
-      const got = await md5Of(tx, p);
-      if (got.length !== 1) bad.push(`${p}(): ${got.length === 0 ? "no existe" : `${got.length} sobrecargas`}`);
-      else if (got[0] !== want[p]) bad.push(`${p}() md5 ${got[0]} (≠ ${want[p]} de ${of}): alguien la cambió a mano`);
-      else ok.push(`${p} = ${got[0]} (${of})`);
-    }
-    return bad.length === 0 ? pass(ok.join(" · ")) : fail(list(bad));
-  });
-  // Lo que M28 da por sentado del esquema vivo: los destinos de las FK compuestas (únicos de M1 y de EV2) y la función
-  // de la policy de tenant. Si falta algo, el deploy falla a mitad de la tx (P3009): mejor saberlo antes.
-  await gate("pre.M28.fkTargets", "M28", "M28: TreatmentProgram_id_{tenantId,patientId}_key, Booking_id_tenantId_patientId_key y app_current_tenant_id() existen", async () => {
-    const r = await rows<{ n: string; ok: boolean }>(
-      tx,
-      `SELECT c.relname AS n, (i.indisunique AND i.indisvalid) AS ok FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-        WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
-      ["TreatmentProgram_id_tenantId_key", "TreatmentProgram_id_patientId_key", "Booking_id_tenantId_patientId_key"]
-    );
-    const fn = await scalar(tx, `SELECT count(*) AS n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'app_current_tenant_id'`);
-    const bad: string[] = [];
-    for (const n of ["TreatmentProgram_id_tenantId_key", "TreatmentProgram_id_patientId_key", "Booking_id_tenantId_patientId_key"]) {
-      if (!r.find((x) => x.n === n && x.ok)) bad.push(`${n} no existe o no es único y válido (destino de una FK compuesta)`);
-    }
-    if (fn !== 1) bad.push(`app_current_tenant_id(): ${fn} definiciones (se espera 1)`);
-    return bad.length === 0 ? pass("los 3 destinos de las FK compuestas y la función de las policies presentes") : fail(list(bad));
-  });
-  // Con 0 asignaciones, la fórmula nueva da EXACTAMENTE lo de hoy en cada turno: si algún turno ya no coincide con la
-  // suma vigente, el primer recálculo de M28 lo cambiaría en silencio (y movería su updatedAt). Frenar y entender antes.
-  await gate("pre.M28.depositDrift", "M28", "M28: Booking.onlineDepositCents = la suma de señas vigente en todos los turnos (tiene que dar 0)", async () => {
-    const m26Pending = ms.pending.includes(PENDING_MIGRATIONS.find((m) => m.key === "M26")!.name);
-    return depositDriftCheck(tx, m26Pending ? "M18" : "M26");
-  });
-
-  // M30 (RUNBOOK «M30 en prod»). Tablas, columnas, funciones y los CHECK/FK/índices sobre Patient no existen todavía. Los
-  // CHECK nuevos van sobre columnas NUEVAS (NULL / '{}' / false al crearse) o tablas nuevas: ninguna fila existente puede
-  // violarlos. Lo que SÍ depende de los datos de hoy es el único normalizado del DNI (`pre.M30.dniDuplicates`).
-  await gate("pre.M30.absent", "M30", "M30: las 2 tablas, las 8 columnas de Patient, las 3 funciones y sus 6 constraints y 6 índices sobre Patient no existen", () =>
-    allOf(
-      () => absent(tx, { tables: M30_TABLES, columns: M30_COLUMNS, procs: M30_PROCS }),
-      async () => {
-        const r = await rows<{ n: string }>(
-          tx,
-          `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[])
-           UNION ALL
-           SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($2::text[])
-           ORDER BY 1`,
-          [...M30_PATIENT_CONSTRAINTS],
-          [...M30_PATIENT_INDEXES]
-        );
-        return r.length === 0
-          ? pass("ni los 6 constraints ni los 6 índices de Patient")
-          : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => x.n))}`);
-      }
-    )
-  );
-  // La última aplicada es la anterior a la PRIMERA pendiente de esta salida (todas van en el mismo deploy, en orden): M28
-  // si develop ya se pusheó; M27..M24 si siguen pendientes.
-  await gate("pre.M30.lastMigration", "M30", "M30: la última migración aplicada es la anterior a la primera pendiente (M28, M27, M26, M25 o M24)", async () => {
-    const own = PENDING_MIGRATIONS.findIndex((m) => m.key === "M30");
-    const first = PENDING_MIGRATIONS.findIndex((m) => ms.pending.includes(m.name));
-    const at = first === -1 || first > own ? own : first;
-    const want = at === 0 ? LAST_APPLIED_BEFORE_PENDING : PENDING_MIGRATIONS[at - 1].name;
-    const last = await rows<{ n: string }>(
-      tx,
-      `SELECT migration_name AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
-        ORDER BY finished_at DESC LIMIT 1`
-    );
-    const got = last[0]?.n ?? "ninguna";
-    const together = PENDING_MIGRATIONS.slice(at, own + 1).map((m) => m.key);
-    return got === want
-      ? pass(`última = ${got}${together.length > 1 ? ` (${together.join(" → ")} van juntas, en ese orden)` : ""}`)
-      : fail(`última = ${got} (≠ ${want}): prod no está donde el runbook supone`);
-  });
-  // Lo que M30 da por sentado del esquema vivo: el destino de la FK compuesta del profesional asignado (único de M9), la
-  // función de las policies, gen_random_uuid() (el id del audit del trigger; core desde PG 13) y la policy de AuditEvent
-  // que deja escribir al trigger bajo kinesoft_app. Si falta algo, el deploy falla a mitad de la tx (P3009) o el trigger
-  // tira en el primer turno de un importado.
-  await gate("pre.M30.targets", "M30", "M30: Practitioner_id_tenantId_key, app_current_tenant_id(), gen_random_uuid() y AuditEvent_tenant_isolation existen", async () => {
-    const r = await rows<{ uniq: boolean | null; fn: unknown; uuid: string | null; pol: unknown }>(
-      tx,
-      `SELECT (SELECT i.indisunique AND i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-                WHERE c.relnamespace = 'public'::regnamespace AND c.relname = 'Practitioner_id_tenantId_key') AS uniq,
-              (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'app_current_tenant_id') AS fn,
-              to_regprocedure('gen_random_uuid()')::text AS uuid,
-              (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'AuditEvent'
-                  AND policyname = 'AuditEvent_tenant_isolation' AND cmd = 'ALL') AS pol`
-    );
-    const x = r[0];
-    const bad: string[] = [];
-    if (!x?.uniq) bad.push("Practitioner_id_tenantId_key no existe o no es único y válido (destino de PatientImportBatch_assign_fkey)");
-    if (num(x?.fn) !== 1) bad.push(`app_current_tenant_id(): ${num(x?.fn)} definiciones (se espera 1)`);
-    if (!x?.uuid) bad.push("gen_random_uuid() no existe (PG < 13): el trigger del primer turno no podría auditar");
-    if (num(x?.pol) !== 1) bad.push("AuditEvent sin la policy FOR ALL de tenant: el trigger no podría auditar bajo kinesoft_app");
-    return bad.length === 0 ? pass("destino de la FK, función de las policies, gen_random_uuid() y policy de AuditEvent presentes") : fail(list(bad));
-  });
-  // El DROP INDEX de los 2 únicos va SIN IF EXISTS a propósito: tienen que estar. Si alguien los borró o renombró a mano,
-  // prod no es lo que el runbook supone (y el deploy caería a mitad de la tx).
-  await gate("pre.M30.contactKeys", "M30", "M30: los únicos Patient_tenantId_email_key y _phone_key existen (M30 los borra: decisión 3 de Martin)", async () => {
-    const r = await rows<{ n: string; ok: boolean }>(
-      tx,
-      `SELECT c.relname AS n, (i.indisunique AND i.indisvalid) AS ok FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-        WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
-      [...M30_DROPPED_KEYS]
-    );
-    const bad = M30_DROPPED_KEYS.filter((n) => !r.find((x) => x.n === n && x.ok));
-    return bad.length === 0
-      ? pass("los 2 únicos están (el DROP de M30 no falla)")
-      : fail(`faltan o no son únicos: ${list(bad)} → prod no es lo que el runbook supone; frená y revisá`);
-  });
-  // C-IMP1: el único normalizado se crea sobre los datos de hoy. Un grupo de DNI repetido entre fichas vivas (con y sin
-  // puntos) hace caer el deploy: el consultorio lo resuelve (archivar el duplicado o corregir el DNI) ANTES.
-  await gate("pre.M30.dniDuplicates", "M30", "M30: fichas vivas del mismo consultorio con el mismo DNI normalizado (tiene que dar 0)", () =>
-    m30DniDuplicatesCheck(tx)
-  );
-
-  // M31 (RUNBOOK «M31 en prod»). La tabla, las 7 columnas y los CHECK/índices sobre Exercise y PatientExerciseShare no
-  // existen todavía. Ningún dato de hoy puede violar nada: los CHECK van sobre columnas NUEVAS (NULL / la hora del ALTER)
-  // y el único (id, tenantId) de Exercise es único por construcción (id es PK). Sin precheck de datos.
-  await gate("pre.M31.absent", "M31", "M31: ExerciseImage, las 7 columnas de Exercise/PatientExerciseShare y sus 3 CHECK y 2 índices no existen", () =>
-    allOf(
-      () => absent(tx, { tables: [M31_TABLE], columns: M31_COLUMNS }),
-      async () => {
-        const r = await rows<{ n: string }>(
-          tx,
-          `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[])
-           UNION ALL
-           SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($2::text[])
-           ORDER BY 1`,
-          [...M31_EXISTING_TABLE_CHECKS],
-          [...M31_EXISTING_TABLE_INDEXES]
-        );
-        return r.length === 0
-          ? pass("ni los 3 CHECK ni los 2 índices sobre Exercise / PatientExerciseShare")
-          : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => x.n))}`);
-      }
-    )
-  );
-  // La última aplicada es la anterior a la PRIMERA pendiente de esta salida (todas van en el mismo deploy, en orden): M30
-  // si BC1 ya se pusheó; M28..M24 si siguen pendientes.
-  await gate("pre.M31.lastMigration", "M31", "M31: la última migración aplicada es la anterior a la primera pendiente (M30, M28, M27, M26, M25 o M24)", async () => {
-    const own = PENDING_MIGRATIONS.findIndex((m) => m.key === "M31");
-    const first = PENDING_MIGRATIONS.findIndex((m) => ms.pending.includes(m.name));
-    const at = first === -1 || first > own ? own : first;
-    const want = at === 0 ? LAST_APPLIED_BEFORE_PENDING : PENDING_MIGRATIONS[at - 1].name;
-    const last = await rows<{ n: string }>(
-      tx,
-      `SELECT migration_name AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
-        ORDER BY finished_at DESC LIMIT 1`
-    );
-    const got = last[0]?.n ?? "ninguna";
-    const together = PENDING_MIGRATIONS.slice(at, own + 1).map((m) => m.key);
-    return got === want
-      ? pass(`última = ${got}${together.length > 1 ? ` (${together.join(" → ")} van juntas, en ese orden)` : ""}`)
-      : fail(`última = ${got} (≠ ${want}): prod no está donde el runbook supone`);
-  });
-  // Lo que M31 da por sentado del esquema vivo: la función de las policies y starts_with() (CHECK de la clave de
-  // Storage; core desde PG 11) y que el guard de M27 sea EL de M27: M31 no lo toca porque no lista columnas (deja
-  // corregir peso, descanso y código en un compartido vivo y congela lo revocado). Si alguien lo parchó a mano para
-  // listar columnas, las nuevas quedarían congeladas también en los vivos. Si M27 va en el mismo deploy, el guard lo crea
-  // ella (no hay nada que mirar todavía).
-  await gate("pre.M31.targets", "M31", "M31: app_current_tenant_id(), starts_with(text, text) y el guard de M27 sin parches", async () => {
-    const r = await rows<{ fn: unknown; sw: string | null }>(
-      tx,
-      `SELECT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'app_current_tenant_id') AS fn,
-              to_regprocedure('pg_catalog.starts_with(text, text)')::text AS sw`
-    );
-    const bad: string[] = [];
-    if (num(r[0]?.fn) !== 1) bad.push(`app_current_tenant_id(): ${num(r[0]?.fn)} definiciones (se espera 1)`);
-    if (!r[0]?.sw) bad.push("starts_with(text, text) no existe (PG < 11): el CHECK de la clave de Storage no se puede crear");
-    const m27Pending = ms.pending.includes(PENDING_MIGRATIONS.find((m) => m.key === "M27")!.name);
-    let guard = "el guard lo crea M27 en este mismo deploy";
-    if (!m27Pending) {
-      const v = await md5Check(tx, "patient_exercise_share_guard");
-      if (v.status !== "PASS") bad.push(`patient_exercise_share_guard(): ${v.detail}`);
-      else guard = `patient_exercise_share_guard() = el de M27 (${v.detail})`;
-    }
-    return bad.length === 0 ? pass(`función de las policies, starts_with() y ${guard}`) : fail(list(bad));
-  });
-  // C-EJ2: las imágenes van al bucket `exercise-media` (el de la media del catálogo, privado) con el prefijo `tenants/`.
-  // El bucket se crea a mano (EXTERNAL-CONFIG): sin él, o si su allow-list de MIME no deja JPEG o su tope es menor que el
-  // del server (1,5 MB), toda subida de F1 falla. El prefijo `tenants/` tiene que estar vacío: si hay objetos ahí, alguien
-  // los subió por fuera y una clave del server podría chocar (upsert: false) o mostrarse una imagen ajena.
-  await gate("pre.M31.storage", "M31", `M31: bucket ${M31_BUCKET} privado, acepta image/jpeg y ≥ 1,5 MB; 0 objetos con el prefijo tenants/`, async () => {
-    const has = await scalar(
-      tx,
-      `SELECT count(*) AS n FROM pg_class WHERE oid IN (to_regclass('storage.buckets'), to_regclass('storage.objects'))`
-    );
-    if (has < 2) return skip("sin schema storage (no es Supabase)");
-    const b = await rows<{ public: boolean; lim: unknown; mimes: string[] | null }>(
-      tx,
-      `SELECT public, file_size_limit AS lim, allowed_mime_types AS mimes FROM storage.buckets WHERE id = $1`,
-      M31_BUCKET
-    );
-    const x = b[0];
-    if (!x) return fail(`${M31_BUCKET} no existe: crealo PRIVADO antes del push del código de F1 (EXTERNAL-CONFIG)`);
-    const bad: string[] = [];
-    if (x.public) bad.push(`${M31_BUCKET} es PÚBLICO (tiene que ser privado: se sirve con URLs firmadas)`);
-    if (x.mimes && x.mimes.length > 0 && !x.mimes.includes("image/jpeg")) {
-      bad.push(`${M31_BUCKET} no acepta image/jpeg (tipos: ${x.mimes.join(", ")})`);
-    }
-    if (x.lim !== null && x.lim !== undefined && num(x.lim) < M31_MAX_UPLOAD_BYTES) {
-      bad.push(`${M31_BUCKET} con límite ${num(x.lim)} bytes (< ${M31_MAX_UPLOAD_BYTES}, el tope del server)`);
-    }
-    const n = await scalar(
-      tx,
-      `SELECT count(*) AS n FROM storage.objects WHERE bucket_id = $1 AND name LIKE 'tenants/%'`,
-      M31_BUCKET
-    );
-    if (n > 0) bad.push(`${n} objetos con el prefijo tenants/ en ${M31_BUCKET} (tiene que dar 0 antes de F1)`);
-    return bad.length === 0
-      ? pass(`${M31_BUCKET} privado, ${x.mimes?.length ? "acepta image/jpeg" : "sin allow-list de MIME"}, ${x.lim == null ? "sin límite" : `límite ${num(x.lim)} bytes`}; 0 objetos en tenants/`)
-      : fail(list(bad));
-  });
-  // §B de bc-design-f1 pide los conteos de las dos tablas que M31 altera: M31 no agrega ni borra filas, así que el
-  // `post.M31.rows` tiene que dar los mismos totales (se comparan a ojo). Si M27 va en este deploy, PatientExerciseShare
-  // todavía no existe (to_regclass → NULL, sin error que tire la tx READ ONLY).
-  await gate("pre.M31.counts", "M31", "M31: ejercicios y compartidos de hoy (informativo: el --post tiene que dar los mismos totales)", async () => {
-    const r = await rows<{ e: unknown; own: unknown; s: boolean }>(
-      tx,
-      `SELECT (SELECT count(*) FROM "Exercise") AS e, (SELECT count(*) FROM "Exercise" WHERE "tenantId" IS NOT NULL) AS own,
-              to_regclass('public."PatientExerciseShare"') IS NOT NULL AS s`
-    );
-    const x = r[0];
-    const shares = x?.s ? await scalar(tx, `SELECT count(*) AS n FROM "PatientExerciseShare"`) : null;
-    return pass(
-      `${num(x?.e)} ejercicios (${num(x?.own)} propios) · ${shares === null ? "PatientExerciseShare la crea M27 en este deploy" : `${shares} compartidos`}`
-    );
-  });
-
-  // M32 (RUNBOOK «M32 en prod»; BC2 «HC por registro», ADR-046). Gates: nada de M32 existe todavía, la cadena de
-  // migraciones es la esperada, los destinos de las FK compuestas y las funciones que usa están, y los 2 datos de hoy que
-  // harían caer el deploy dan 0 (`revokedWithCode`: el CHECK de F1; `summaryLengths`: el CHECK de los resúmenes). Los R1-R9
-  // son INFORMATIVOS (PASS con los números): van al RUNBOOK y al mensaje a TMP (R2) ANTES del deploy, y el `--post` los
-  // vuelve a contar fila por fila (`post.M32.backfill`).
-  await gate("pre.M32.absent", "M32", "M32: las 2 tablas, las 7 columnas, las 2 funciones y sus 3 CHECK, 3 FK y 5 índices sobre tablas existentes no existen", () =>
-    allOf(
-      () => absent(tx, { tables: M32_TABLES, columns: M32_COLUMNS, procs: M32_PROCS }),
-      async () => {
-        const r = await rows<{ n: string }>(
-          tx,
-          `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[])
-           UNION ALL
-           SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($2::text[])
-           ORDER BY 1`,
-          [...M32_EXISTING_TABLE_CHECKS, ...M32_EXISTING_TABLE_FKS],
-          [...M32_EXISTING_TABLE_INDEXES]
-        );
-        return r.length === 0
-          ? pass("ni los CHECK/FK ni los índices sobre PatientFile, Session, Booking y PatientExerciseShare")
-          : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => x.n))}`);
-      }
-    )
-  );
-  await gate("pre.M32.lastMigration", "M32", "M32: la última migración aplicada es la anterior a la primera pendiente (M31, M30, M28, …, M24)", async () => {
-    const own = PENDING_MIGRATIONS.findIndex((m) => m.key === "M32");
-    const first = PENDING_MIGRATIONS.findIndex((m) => ms.pending.includes(m.name));
-    const at = first === -1 || first > own ? own : first;
-    const want = at === 0 ? LAST_APPLIED_BEFORE_PENDING : PENDING_MIGRATIONS[at - 1].name;
-    const last = await rows<{ n: string }>(
-      tx,
-      `SELECT migration_name AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
-        ORDER BY finished_at DESC LIMIT 1`
-    );
-    const got = last[0]?.n ?? "ninguna";
-    const together = PENDING_MIGRATIONS.slice(at, own + 1).map((m) => m.key);
-    return got === want
-      ? pass(`última = ${got}${together.length > 1 ? ` (${together.join(" → ")} van juntas, en ese orden)` : ""}`)
-      : fail(`última = ${got} (≠ ${want}): prod no está donde el runbook supone`);
-  });
-  // Lo que M32 da por sentado del esquema vivo: los 5 destinos de FK compuesta (M1, M9, M14), la función de las policies,
-  // gen_random_uuid() (ids de los backfills; core desde PG 13) y que el guard de M27 sea EL de M27: el CHECK nuevo de F1
-  // no lo toca, pero si alguien lo parchó para dejar «des-revocar», lo revocado dejaría de estar congelado. Si M27 va en el
-  // mismo deploy, el guard lo crea ella.
-  await gate("pre.M32.targets", "M32", "M32: los 5 destinos de FK compuesta, app_current_tenant_id(), gen_random_uuid() y el guard de M27 sin parches", async () => {
-    const r = await rows<{ n: string; ok: boolean }>(
-      tx,
-      `SELECT c.relname AS n, (i.indisunique AND i.indisvalid) AS ok FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-        WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
-      [...M32_FK_TARGETS]
-    );
-    const bad: string[] = M32_FK_TARGETS.filter((n) => !r.find((x) => x.n === n && x.ok)).map((n) => `${n} no existe o no es único y válido`);
-    const f = await rows<{ fn: unknown; uuid: string | null }>(
-      tx,
-      `SELECT (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'app_current_tenant_id') AS fn,
-              to_regprocedure('gen_random_uuid()')::text AS uuid`
-    );
-    if (num(f[0]?.fn) !== 1) bad.push(`app_current_tenant_id(): ${num(f[0]?.fn)} definiciones (se espera 1)`);
-    if (!f[0]?.uuid) bad.push("gen_random_uuid() no existe (PG < 13): los backfills no tienen con qué generar ids");
-    const m27Pending = ms.pending.includes(PENDING_MIGRATIONS.find((m) => m.key === "M27")!.name);
-    let guard = "el guard lo crea M27 en este mismo deploy";
-    if (!m27Pending) {
-      const v = await md5Check(tx, "patient_exercise_share_guard");
-      if (v.status !== "PASS") bad.push(`patient_exercise_share_guard(): ${v.detail}`);
-      else guard = `patient_exercise_share_guard() = el de M27 (${v.detail})`;
-    }
-    return bad.length === 0 ? pass(`${M32_FK_TARGETS.length} destinos de FK, función de las policies, gen_random_uuid() y ${guard}`) : fail(list(bad));
-  });
-  // F1 EJ-MIG-H1 (decisión de Martin del 13-nov): M32 crea `PatientExerciseShare_revoked_no_code_check` VALIDADO en el acto.
-  // Una fila revocada con link haría caer el deploy, y NO se arregla por la app: el guard de M27 congela todo lo revocado.
-  await gate("pre.M32.revokedWithCode", "M32", "M32 (F1): compartidos revocados que conservan el link público (tiene que dar 0)", async () => {
-    const has = await scalar(tx, `SELECT count(*) AS n FROM pg_class WHERE oid = to_regclass('public."PatientExerciseShare"')`);
-    if (has === 0) return pass("PatientExerciseShare la crea M27 en este deploy (no hay filas)");
-    const hasCode = await scalar(
-      tx,
-      `SELECT count(*) AS n FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'PatientExerciseShare'
-          AND column_name = 'publicCode'`
-    );
-    if (hasCode === 0) return pass("PatientExerciseShare.publicCode la crea M31 en este deploy (no hay links)");
-    const r = await rows<{ id: string }>(
-      tx,
-      `SELECT id FROM "PatientExerciseShare" WHERE "revokedAt" IS NOT NULL AND "publicCode" IS NOT NULL ORDER BY id LIMIT 11`
-    );
-    return r.length === 0
-      ? pass("0: el CHECK nuevo se valida sin filas en contra")
-      : fail(
-          `${r.length > 10 ? "más de 10" : r.length} (ids: ${list(r.slice(0, 10).map((x) => x.id), 10)}): el deploy caería con 23514. ` +
-            "NO se arregla por la app (el guard de M27 congela lo revocado): decidí (RUNBOOK «M32 en prod»)"
-        );
-  });
-  // El CHECK de PatientClinicalSummary repite los topes del zod (lib/validation.ts: 4000 / 80 / 2000). G2 copia el texto
-  // de la ficha tal cual: uno más largo (escrito por fuera del zod) haría caer el deploy con 23514.
-  await gate("pre.M32.summaryLengths", "M32", "M32: fichas con notas > 4000, diagnóstico > 80 o nota de diagnóstico > 2000 caracteres (tiene que dar 0)", async () => {
-    const r = await rows<{ id: string; t: string }>(
-      tx,
-      `SELECT id, "tenantId" AS t FROM "Patient"
-        WHERE char_length("notes") > 4000 OR char_length("diagnosisTitle") > 80 OR char_length("diagnosisNote") > 2000
-        ORDER BY id LIMIT 11`
-    );
-    return r.length === 0
-      ? pass("0: el CHECK de los resúmenes acepta todo lo que copia el backfill")
-      : fail(`${r.length > 10 ? "más de 10" : r.length} fichas (ids: ${list(r.slice(0, 10).map((x) => x.id), 10)}): acortá el texto antes del deploy`);
-  });
-
-  // Los números del backfill (G1..G4) sobre los datos de hoy. Una sola pasada: los usan R1, R4, R5 y R7.
-  let m32Exp: M32BackfillExpected | null = null;
-  const m32Expected = async () => (m32Exp ??= await m32BackfillExpected(tx));
-  await gate("pre.M32.sessionTenant", "M32", "M32: sesiones con contenido clínico cargadas por un profesional de OTRO consultorio que el plan (se espera 0)", async () => {
-    const e = await m32Expected();
-    return e.sessionTenant === 0
-      ? pass("0: todas las sesiones con contenido quedan con su autor")
-      : warn(`${e.sessionTenant}: G4 las deja SIN autor (solo el export completo las ve hasta una custodia); revisalas antes del deploy`);
-  });
-  await gate("pre.M32.R1.shares", "M32", "R1 · PatientShare → grants AUTHOR (decisión 9: la HC del a cargo, compartida con X)", async () => {
-    const e = await m32Expected();
-    const s = e.shares;
-    return pass(
-      `${s.total} PatientShare → ${e.grants} grants AUTHOR esperados · sin a cargo ${s.noAssigned} · a cargo = destinatario ${s.sameAsGrantee} · ` +
-        `destinatario que no atiende ${s.granteeNotAttending} · a cargo activo que no atiende ${s.assignedNotAttending} · de otro consultorio ${s.crossTenant}`
-    );
-  });
-  // R2: los números del mensaje a TMP. Por profesional ACTIVO que atiende (id + rol, nunca el nombre), las raíces vivas de
-  // OTROS autores que hoy ve con `full` y que con M32 + el código de BC2 deja de ver. «Hoy» = `patientAccessFor` antes de
-  // BC2: Titular/co-titular que atiende (todo el consultorio), «Consultorio común», el a cargo y un PatientShare. Se
-  // descuentan las que conserva por el backfill AUTHOR (raíz del a cargo, compartida con él por PatientShare).
-  await gate("pre.M32.R2.lostRoots", "M32", "R2 · raíces vivas de HC ajena que cada profesional deja de ver (mensaje a TMP)", async () => {
-    const r = await rows<{ t: string; pid: string; role: string; why: string; n: unknown; pts: unknown }>(
-      tx,
-      `WITH v AS (
-         SELECT pv."id" AS pid, pv."tenantId" AS t,
-                CASE WHEN mv."role" = 'OWNER' THEN 'OWNER' WHEN mv."grantCoOwner" THEN 'CO_TITULAR' ELSE mv."role"::text END AS role,
-                (mv."role" = 'OWNER' OR mv."grantCoOwner") AS oversight, tn."sharedPatientView" AS shared
-           FROM "Practitioner" pv
-           JOIN "Membership" mv ON mv."tenantId" = pv."tenantId" AND mv."userId" = pv."userId"
-           JOIN "Tenant" tn ON tn."id" = pv."tenantId"
-          WHERE ${m32ActiveClinical("mv")}
-       ), lost AS (
-         SELECT v.t, v.pid, v.role, n."patientId",
-                CASE WHEN v.oversight THEN 'titular' WHEN v.shared THEN 'comun'
-                     WHEN p."assignedPractitionerId" = v.pid THEN 'a_cargo' ELSE 'compartido' END AS why
-           FROM v
-           JOIN "ClinicalNote" n ON n."tenantId" = v.t AND n."amendsNoteId" IS NULL AND n."voidedAt" IS NULL
-                                AND n."authorPractitionerId" <> v.pid
-           JOIN "Patient" p ON p."id" = n."patientId" AND p."tenantId" = n."tenantId"
-           LEFT JOIN "PatientShare" ps ON ps."patientId" = p."id" AND ps."practitionerId" = v.pid AND ps."tenantId" = p."tenantId"
-           LEFT JOIN "Practitioner" pa ON pa."id" = n."authorPractitionerId" AND pa."tenantId" = n."tenantId"
-           LEFT JOIN "Membership" ma ON ma."tenantId" = pa."tenantId" AND ma."userId" = pa."userId"
-          WHERE (v.oversight OR v.shared OR p."assignedPractitionerId" = v.pid OR ps."id" IS NOT NULL)
-            AND NOT (ps."id" IS NOT NULL AND pa."id" IS NOT NULL AND pa."id" = p."assignedPractitionerId" AND ${m32AttendsOrLeft("ma")})
-       )
-       SELECT t, pid, role, why, count(*) AS n, count(DISTINCT "patientId") AS pts FROM lost GROUP BY 1, 2, 3, 4`
-    );
-    if (r.length === 0) return pass("0 raíces vivas ajenas dejan de verse: nadie pierde HC que hoy ve");
-    const total = r.reduce((a, x) => a + num(x.n), 0);
-    const byWhy = (w: string) => r.filter((x) => x.why === w).reduce((a, x) => a + num(x.n), 0);
-    const byTenant = new Map<string, number>();
-    const byPro = new Map<string, { role: string; n: number; pts: number }>();
-    for (const x of r) {
-      byTenant.set(x.t, (byTenant.get(x.t) ?? 0) + num(x.n));
-      const k = `${x.t}/${x.pid}`;
-      const cur = byPro.get(k) ?? { role: x.role, n: 0, pts: 0 };
-      byPro.set(k, { role: x.role, n: cur.n + num(x.n), pts: cur.pts + num(x.pts) });
-    }
-    const top = [...byPro.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 10);
-    return pass(
-      `${total} raíces vivas ajenas dejan de verse (${byPro.size} profesionales) · por motivo: Titular/co-titular ${byWhy("titular")}, ` +
-        `Consultorio común ${byWhy("comun")}, a cargo ${byWhy("a_cargo")}, compartido ${byWhy("compartido")} · por consultorio: ` +
-        `${list([...byTenant.entries()].map(([t, n]) => `${t}: ${n}`), 10)} · top 10 (consultorio/profesional rol: raíces en pacientes): ` +
-        list(top.map(([k, v]) => `${k} ${v.role}: ${v.n} en ${v.pts}`), 10)
-    );
-  });
-  await gate("pre.M32.R3.sharedView", "M32", "R3 · «Consultorio común»: consultorios con sharedPatientView y profesionales que pierden HC ajena por eso", async () => {
-    const r = await rows<{ t: string; pros: unknown; oversight: unknown }>(
-      tx,
-      `SELECT tn."id" AS t,
-              count(*) FILTER (WHERE mv."id" IS NOT NULL AND NOT (mv."role" = 'OWNER' OR mv."grantCoOwner")) AS pros,
-              count(*) FILTER (WHERE mv."id" IS NOT NULL AND (mv."role" = 'OWNER' OR mv."grantCoOwner")) AS oversight
-         FROM "Tenant" tn
-         LEFT JOIN "Practitioner" pv ON pv."tenantId" = tn."id"
-         LEFT JOIN "Membership" mv ON mv."tenantId" = pv."tenantId" AND mv."userId" = pv."userId" AND ${m32ActiveClinical("mv")}
-        WHERE tn."sharedPatientView"
-        GROUP BY 1 ORDER BY 2 DESC, 1`
-    );
-    return pass(
-      r.length === 0
-        ? "0 consultorios con «Consultorio común»"
-        : `${r.length} consultorios con «Consultorio común» (desde M32 comparte solo los DATOS): ` +
-            list(r.map((x) => `${x.t}: ${num(x.pros)} profesionales (+ ${num(x.oversight)} Titular/co-titular) dejan de ver la HC ajena por eso`), 10)
-    );
-  });
-  await gate("pre.M32.R4.files", "M32", "R4 · archivos: autor que les pone el backfill (G1)", async () => {
-    const f = (await m32Expected()).files;
-    return pass(
-      `${f.total} archivos · quien subió atiende ${f.uploaderAttends} · quien subió se fue ${f.uploaderLeft} · al a cargo ${f.assigned} · ` +
-        `sin autor (solo el export completo) ${f.none} · con tenantId ≠ el del paciente ${f.tenantMismatch} (también sin autor)`
-    );
-  });
-  await gate("pre.M32.R5.summaries", "M32", "R5 · resúmenes por autor (G2) desde Patient.notes / diagnóstico", async () => {
-    const e = await m32Expected();
-    return pass(
-      `${e.summaries} resúmenes esperados (del a cargo) · quedan solo en el export completo: sin a cargo ${e.summariesExportOnly.noAssigned}, ` +
-        `a cargo activo que no atiende ${e.summariesExportOnly.assignedNotAttending}`
-    );
-  });
-  await gate("pre.M32.R6.legacyPlans", "M32", "R6 · planes legacy (sin responsable: el equipo es el a cargo del paciente)", async () => {
-    const [r] = await rows<{ n: unknown; live: unknown }>(
-      tx,
-      `SELECT count(*) AS n, count(*) FILTER (WHERE "archivedAt" IS NULL AND status = 'ACTIVE') AS live
-         FROM "TreatmentProgram" WHERE "practitionerId" IS NULL`
-    );
-    return pass(`${num(r?.n)} planes sin responsable (${num(r?.live)} activos)`);
-  });
-  await gate("pre.M32.R7.substitutes", "M32", "R7 · sesiones con contenido clínico (G4) y las de suplente (quedan confirmadas por el backfill, PA-2)", async () => {
-    const e = await m32Expected();
-    return pass(`${e.sessions} sesiones con autor esperadas · ${e.substitutes} de suplente (confirmadas por el backfill, sin quién)`);
-  });
-  // C-HCR9: hoy el alta del turno copia el diagnóstico del paciente aunque el turno sea de otro profesional. Informativo
-  // (M32 no los toca): esos textos pasan a ser del profesional del turno.
-  await gate("pre.M32.R8.foreignDiagnosis", "M32", "R8 · turnos con el diagnóstico del paciente copiado y de otro profesional que el a cargo", async () => {
-    const [r] = await rows<{ n: unknown; t: unknown }>(
-      tx,
-      `SELECT count(*) AS n, count(DISTINCT b."tenantId") AS t
-         FROM "Booking" b JOIN "Patient" p ON p."id" = b."patientId" AND p."tenantId" = b."tenantId"
-        WHERE p."assignedPractitionerId" IS NOT NULL AND b."practitionerId" <> p."assignedPractitionerId"
-          AND ((btrim(coalesce(b."title", '')) <> '' AND b."title" = p."diagnosisTitle")
-               OR (btrim(coalesce(b."description", '')) <> '' AND b."description" = p."diagnosisNote"))`
-    );
-    return pass(`${num(r?.n)} turnos en ${num(r?.t)} consultorios (no se tocan: el texto pasa a ser del profesional del turno)`);
-  });
-  // C-HCR7: autores con HC cuya membresía falta, no está aceptada, está suspendida o ya no atiende: candidatos a custodia.
-  await gate("pre.M32.R9.departed", "M32", "R9 · profesionales con HC que se fueron o ya no atienden (candidatos a custodia, C-HCR7)", async () => {
-    const r = await rows<{ t: string; pid: string; st: string; notes: unknown; files: unknown; ses: unknown; sums: unknown; cases: unknown }>(
-      tx,
-      `WITH content AS (
-         SELECT "tenantId" AS t, "authorPractitionerId" AS pid, 'notes' AS k FROM "ClinicalNote" WHERE "amendsNoteId" IS NULL
-         UNION ALL SELECT g."tenantId", g.author, 'files' FROM (${M32_SQL.g1Rows()}) g WHERE g.author IS NOT NULL
-         UNION ALL SELECT tp."tenantId", s."practitionerId", 'ses' FROM "Session" s
-                     JOIN "TreatmentProgram" tp ON tp."id" = s."programId"
-                     JOIN "Practitioner" pr ON pr."id" = s."practitionerId" AND pr."tenantId" = tp."tenantId"
-                    WHERE ${M32_SQL.g4Content("s")}
-         UNION ALL SELECT p."tenantId", pa."id", 'sums' FROM ${M32_SQL.g2From()}
-         UNION ALL SELECT "tenantId", "authorId", 'cases' FROM "ClinicalCase"
-       )
-       SELECT c.t, c.pid,
-              CASE WHEN m."id" IS NULL THEN 'sin membresía' WHEN m."acceptedAt" IS NULL THEN 'sin aceptar'
-                   WHEN m."disabledAt" IS NOT NULL THEN 'suspendido' ELSE 'no atiende (' || m."role"::text || ')' END AS st,
-              count(*) FILTER (WHERE k = 'notes') AS notes, count(*) FILTER (WHERE k = 'files') AS files,
-              count(*) FILTER (WHERE k = 'ses') AS ses, count(*) FILTER (WHERE k = 'sums') AS sums,
-              count(*) FILTER (WHERE k = 'cases') AS cases
-         FROM content c
-         LEFT JOIN "Practitioner" p ON p."id" = c.pid
-         LEFT JOIN "Membership" m ON m."tenantId" = p."tenantId" AND m."userId" = p."userId"
-        WHERE NOT ${m32ActiveClinical("m")}
-        GROUP BY 1, 2, 3 ORDER BY 4 DESC, 1, 2`
-    );
-    return pass(
-      r.length === 0
-        ? "0 profesionales: toda la HC es de alguien que hoy atiende"
-        : `${r.length} profesionales (consultorio/profesional estado: fichas · archivos · sesiones · resúmenes · casos): ` +
-            list(r.map((x) => `${x.t}/${x.pid} ${x.st}: ${num(x.notes)} · ${num(x.files)} · ${num(x.ses)} · ${num(x.sums)} · ${num(x.cases)}`), 10)
-    );
-  });
-
-  // M33 (RUNBOOK «M33 en prod»; BC3 «cargos por ausencia» + 4B de F2, ADR-048). Gates: nada de M33 existe todavía, la cadena
-  // de migraciones es la esperada, el guard que M33 reemplaza es EL de M28 (su cuerpo se copia literal), Booking tiene
-  // exactamente el trigger de M30 (M33 suma el segundo), los destinos de FK están y no hay reservas pagándose (ACCESS
-  // EXCLUSIVE sobre Booking y OnlineCharge). `f2Deferred` y `closedRows` son INFORMATIVOS: el primero se le pasa al `--post`
-  // (`--f2-deferred=<n>`) y el segundo es el «desde» de Reportes (los cerrados de antes quedan con el rastro NULL).
-  await gate("pre.M33.absent", "M33", "M33: las 3 tablas, las 10 columnas, las 3 funciones y sus 4 CHECK, 2 FK, 4 índices y el trigger sobre tablas existentes no existen", () =>
-    allOf(
-      () => absent(tx, { tables: M33_TABLES, columns: M33_COLUMNS, procs: M33_PROCS }),
-      async () => {
-        const r = await rows<{ n: string }>(
-          tx,
-          `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[])
-           UNION ALL
-           SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($2::text[])
-           UNION ALL
-           SELECT tgname FROM pg_trigger WHERE tgrelid = to_regclass('public."Booking"') AND tgname = 'Booking_close_stamp'
-           ORDER BY 1`,
-          [...M33_EXISTING_TABLE_CHECKS, ...M33_EXISTING_TABLE_FKS],
-          [...M33_EXISTING_TABLE_INDEXES]
-        );
-        return r.length === 0
-          ? pass("ni los CHECK/FK, ni los índices sobre Booking y OnlineCharge, ni el trigger Booking_close_stamp")
-          : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => x.n))}`);
-      }
-    )
-  );
-  await gate("pre.M33.lastMigration", "M33", "M33: la última migración aplicada es la anterior a la primera pendiente (M32, M31, M30, M28, …, M24)", async () => {
-    const own = PENDING_MIGRATIONS.findIndex((m) => m.key === "M33");
-    const first = PENDING_MIGRATIONS.findIndex((m) => ms.pending.includes(m.name));
-    const at = first === -1 || first > own ? own : first;
-    const want = at === 0 ? LAST_APPLIED_BEFORE_PENDING : PENDING_MIGRATIONS[at - 1].name;
-    const last = await rows<{ n: string }>(
-      tx,
-      `SELECT migration_name AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
-        ORDER BY finished_at DESC LIMIT 1`
-    );
-    const got = last[0]?.n ?? "ninguna";
-    const together = PENDING_MIGRATIONS.slice(at, own + 1).map((m) => m.key);
-    return got === want
-      ? pass(`última = ${got}${together.length > 1 ? ` (${together.join(" → ")} van juntas, en ese orden)` : ""}`)
-      : fail(`última = ${got} (≠ ${want}): prod no está donde el runbook supone`);
-  });
-  // M33 reemplaza online_charge_guard con CREATE OR REPLACE copiando el cuerpo de M28 literal: tiene que ser la de M28 (o la
-  // de M26 si M28 va en el mismo deploy; la de M18 si M26 también). Y booking_import_autoassign tiene que ser la de M30 (ZA
-  // mira los dos triggers de Booking juntos; si M30 va en el mismo deploy, la crea ella).
-  await gate("pre.M33.md5", "M33", "M33: online_charge_guard() es la de M28 (o M26 / M18 si van juntas) y booking_import_autoassign() la de M30 (md5)", async () => {
-    const pendingKey = (k: PendingKey) => ms.pending.includes(PENDING_MIGRATIONS.find((m) => m.key === k)!.name);
-    const [want, of] = pendingKey("M28")
-      ? pendingKey("M26")
-        ? [M18_MD5.online_charge_guard, "M18"]
-        : [M26_MD5.online_charge_guard, "M26"]
-      : [M28_MD5.online_charge_guard, "M28"];
-    const bad: string[] = [];
-    const ok: string[] = [];
-    const got = await md5Of(tx, "online_charge_guard");
-    if (got.length !== 1) bad.push(`online_charge_guard(): ${got.length === 0 ? "no existe" : `${got.length} sobrecargas`}`);
-    else if (got[0] !== want) bad.push(`online_charge_guard() md5 ${got[0]} (≠ ${want} de ${of}): alguien la cambió a mano`);
-    else ok.push(`online_charge_guard = ${got[0]} (${of})`);
-    if (pendingKey("M30")) ok.push("booking_import_autoassign la crea M30 en este mismo deploy");
-    else {
-      const v = await md5Check(tx, "booking_import_autoassign");
-      if (v.status !== "PASS") bad.push(`booking_import_autoassign(): ${v.detail}`);
-      else ok.push(`booking_import_autoassign = el de M30 (${v.detail})`);
-    }
-    return bad.length === 0 ? pass(ok.join(" · ")) : fail(list(bad));
-  });
-  await gate("pre.M33.bookingTriggers", "M33", "M33: Booking tiene exactamente el trigger de M30 (Booking_import_autoassign)", async () => {
-    const m30Pending = ms.pending.includes(PENDING_MIGRATIONS.find((m) => m.key === "M30")!.name);
-    const want: readonly string[] = m30Pending ? [] : M33_BOOKING_TRIGGERS_BEFORE;
-    const r = await rows<{ n: string }>(
-      tx,
-      `SELECT tgname AS n FROM pg_trigger WHERE tgrelid = to_regclass('public."Booking"') AND NOT tgisinternal ORDER BY 1`
-    );
-    const got = r.map((x) => x.n);
-    return got.join("|") === [...want].sort().join("|")
-      ? pass(got.length ? `solo ${got.join(", ")}` : "ninguno (M30 crea el suyo en este mismo deploy)")
-      : fail(`Booking tiene [${got.join(", ") || "ninguno"}] (≠ [${want.join(", ") || "ninguno"}]): un trigger a mano o una migración a medias`);
-  });
-  // Lo que M33 da por sentado del esquema vivo: los destinos de las FK compuestas (únicos de EV2 M9), la función de las
-  // policies y el enum del medio de pago (BookingFee."paymentMethod"). Si falta algo, el deploy falla a mitad de la tx (P3009).
-  await gate("pre.M33.targets", "M33", "M33: Booking_id_tenantId_patientId_key, Practitioner_id_tenantId_key, app_current_tenant_id() y BookingPaymentMethod existen", async () => {
-    const r = await rows<{ n: string; ok: boolean }>(
-      tx,
-      `SELECT c.relname AS n, (i.indisunique AND i.indisvalid) AS ok FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
-        WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
-      [...M33_FK_TARGETS]
-    );
-    const bad: string[] = M33_FK_TARGETS.filter((n) => !r.find((x) => x.n === n && x.ok)).map((n) => `${n} no existe o no es único y válido`);
-    const fn = await scalar(tx, `SELECT count(*) AS n FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = 'app_current_tenant_id'`);
-    if (fn !== 1) bad.push(`app_current_tenant_id(): ${fn} definiciones (se espera 1)`);
-    if ((await existingTypes(tx, ["BookingPaymentMethod"])).length !== 1) bad.push("el enum BookingPaymentMethod no existe");
-    return bad.length === 0 ? pass("los 2 destinos de FK compuesta, la función de las policies y el enum del medio de pago") : fail(list(bad));
-  });
-  // ACCESS EXCLUSIVE sobre Booking y después OnlineCharge hasta el COMMIT: una reserva del turnero en la pasarela (15 min + 10
-  // de margen) frena su webhook o hace caer el deploy por lock_timeout / deadlock (40P01). WARN: esperá.
-  await gate("pre.M33.liveHolds", "M33", "M33: reservas online pagándose ahora (turnero, últimos 25 min)", async () => {
-    const n = await scalar(
-      tx,
-      `SELECT count(*) AS n FROM "Booking" WHERE status = 'PENDING' AND "idempotencyKey" LIKE 'pub:%'
-          AND "createdAt" > (now() AT TIME ZONE 'UTC') - interval '25 minutes'`
-    );
-    return n === 0 ? pass("ninguna: buen momento para migrar") : warn(`${n} reservas online en la pasarela: esperá a que se resuelvan y repetí`);
-  });
-  await gate("pre.M33.f2Deferred", "M33", "M33 · 4B: turnos que el backfill marca «A cargo de la OS» desde el audit de 3A (informativo; va al --post)", async () => {
-    const n = await m33F2DeferredExpected(tx);
-    return pass(`${n} turnos «A cargo de la OS» por el audit de 3A · pasalo al --post: --f2-deferred=${n}`);
-  });
-  await gate("pre.M33.closedRows", "M33", "M33: turnos cerrados de antes (quedan con el rastro NULL: el «desde» de Reportes)", async () => {
-    const [r] = await rows<{ c: unknown; n: unknown }>(
-      tx,
-      `SELECT count(*) FILTER (WHERE status = 'CANCELLED') AS c, count(*) FILTER (WHERE status = 'NO_SHOW') AS n FROM "Booking"`
-    );
-    return pass(`${num(r?.c)} cancelados · ${num(r?.n)} ausentes (sin hora, fuente ni quién: «Se registran desde» el deploy)`);
-  });
-
-  // M34 + M35 (RUNBOOK «M34+M35 en prod»; BC4 «Archivados», ADR-050). M34: nada existe todavía y la cadena es la esperada;
-  // `info` dimensiona el VALIDATE de M35 y lo que queda «Inactiva» (D-ARC-8). M35: los 4 únicos que borra existen con
-  // EXACTAMENTE su definición (si no, el DROP borraría otra cosa) y ninguno nuevo existe; los choques de cada único nuevo
-  // tienen que dar 0 (el CREATE UNIQUE INDEX caería con 23505). Si M34 ya está aplicada (reintento de M35 tras un 55P03 /
-  // 40P01), las consultas cuentan solo los vivos (`archivedAt IS NULL`).
-  const m34Pending = ms.pending.includes(PENDING_MIGRATIONS.find((m) => m.key === "M34")!.name);
-  await gate("pre.M34.absent", "M34", "M34: las 25 columnas y los 7 CHECK no existen", () =>
-    allOf(
-      () => absent(tx, { columns: M34_COLUMNS }),
-      async () => {
-        const r = await rows<{ n: string }>(
-          tx,
-          `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[]) ORDER BY 1`,
-          [...M34_CHECKS]
-        );
-        return r.length === 0 ? pass("ni los 7 CHECK") : fail(`ya existen (a mano o la migración quedó a medias): ${list(r.map((x) => `CHECK ${x.n}`))}`);
-      }
-    )
-  );
+  /**
+   * La última aplicada tiene que ser la anterior a la primera pendiente que va en este deploy (`LAST_APPLIED_BEFORE_PENDING`
+   * si es la primera de `PENDING_MIGRATIONS`). Era el `pre.M2x/M3x.lastMigration` de cada pendiente.
+   */
   const lastMigrationGate = (key: PendingKey) => async (): Promise<Verdict> => {
     const own = PENDING_MIGRATIONS.findIndex((m) => m.key === key);
     const first = PENDING_MIGRATIONS.findIndex((m) => ms.pending.includes(m.name));
@@ -3410,42 +2409,10 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
       ? pass(`última = ${got}${together.length > 1 ? ` (${together.join(" → ")} van juntas, en ese orden)` : ""}`)
       : fail(`última = ${got} (≠ ${want}): prod no está donde el runbook supone`);
   };
-  await gate("pre.M34.lastMigration", "M34", "M34: la última migración aplicada es la anterior a la primera pendiente (M33, M32, …, M24)", lastMigrationGate("M34"));
-  await gate("pre.M34.info", "M34", "M34 (informativo): obras sociales inactivas, pacientes archivados y tamaño de Booking (el VALIDATE de M35)", async () => {
-    const [r] = await rows<{ ins: unknown; pat: unknown; bk: unknown }>(
-      tx,
-      `SELECT (SELECT count(*) FROM "Insurer" WHERE NOT "active") AS ins,
-              (SELECT count(*) FROM "Patient" WHERE "archivedAt" IS NOT NULL) AS pat,
-              (SELECT count(*) FROM "Booking") AS bk`
-    );
-    return pass(
-      `${num(r?.ins)} obras sociales inactivas (quedan «Inactivas», no pasan a Archivados) · ${num(r?.pat)} pacientes archivados · ` +
-        `${num(r?.bk)} turnos (los recorre el VALIDATE de M35, SHARE UPDATE EXCLUSIVE: no frena el turnero)`
-    );
-  });
-  await gate("pre.M35.lastMigration", "M35", "M35: la última migración aplicada es la anterior a la primera pendiente (M34 si se reintenta sola)", lastMigrationGate("M35"));
-  await gate("pre.M35.oldUniques", "M35", "M35: los 4 únicos que borra existen con su definición exacta, ninguno nuevo existe y Booking_archived_check está (o lo crea M34)", () =>
-    m35OldUniquesCheck(tx, { m34Pending })
-  );
-  await gate("pre.M35.collisions", "M35", "M35: choques en los 4 únicos nuevos (tiene que dar 0)", () =>
-    m35CollisionsCheck(tx, { archivedColumn: !m34Pending })
-  );
-
-  // M33b (RUNBOOK «M33b en prod»; CZ, §H-1 y §H-2 de BC3). Nada de lo que crea existe todavía, la cadena es la esperada (va
-  // ÚLTIMA: … → M35 → M33b) y Booking tiene EXACTAMENTE los triggers de M30 + M33 (o los que todavía no crearon, si van en
-  // este mismo deploy): un cuarto trigger a mano o uno de M33b creado suelto frena. Las tablas que toca (PatientImportRow
-  // de M30, PatientFile."authorPractitionerId" y PatientClinicalSummary de M32) las crea la cadena si van juntas.
-  await gate("pre.M33b.absent", "M33b", "M33b: el índice, las 2 funciones y los 3 triggers no existen", () => m33bAbsentCheck(tx));
-  await gate(
-    "pre.M33b.lastMigration",
-    "M33b",
-    "M33b: la última migración aplicada es la anterior a la primera pendiente (M35, M34, …, M24)",
-    lastMigrationGate("M33b")
-  );
-  await gate("pre.M33b.bookingTriggers", "M33b", "M33b: Booking tiene exactamente los 2 triggers de M33 (Booking_close_stamp y Booking_import_autoassign)", () => {
-    const pendingKey = (k: PendingKey) => ms.pending.includes(PENDING_MIGRATIONS.find((m) => m.key === k)!.name);
-    return m33bBookingTriggersCheck(tx, { m30Pending: pendingKey("M30"), m33Pending: pendingKey("M33") });
-  });
+  // `gate()` y `lastMigrationGate()` sin gates que los usen desde CF6a Paso 0 (se podaron los de M25..M33b, como los de
+  // M20..M24 en CF3/CF4): quedan para la próxima migración (M36, CF6a W0a), que suma sus `pre.M36.*` acá.
+  void gate;
+  void lastMigrationGate;
 
   // No depende de M22 (la lista la reserva el CÓDIGO de CF3) pero la consecuencia es de M22 (la sede en /<slug>): corre
   // siempre. Con CF3 en prod sigue valiendo: un consultorio con uno de estos slugs tiene la sede y el turnero rotos.
@@ -3465,27 +2432,12 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
         );
   });
 
-  // Sesiones y locks: M25 toma ACCESS EXCLUSIVE en Service y UserPreferences (ALTER TABLE, solo catálogo) y M26 en
-  // OnlineCharge (+ SHARE ROW EXCLUSIVE en Booking por las FK); M27 ACCESS EXCLUSIVE en Tenant, Patient y Booking (ADD
-  // COLUMN, solo catálogo) y SHARE ROW EXCLUSIVE en UserProfile, Tenant, Patient y Exercise por las FK de las tablas
-  // nuevas; M28 ACCESS EXCLUSIVE en TreatmentProgram, BookingPaymentPolicy y OnlineCharge (ADD COLUMN, solo catálogo) y
-  // EXCLUSIVE en Booking (LOCK explícito, antes que OnlineCharge) y SHARE ROW EXCLUSIVE en Tenant por las FK; M30 ACCESS
-  // EXCLUSIVE en Patient (ADD COLUMN, CHECK, índices y los 2 DROP), SHARE ROW EXCLUSIVE en Booking (su trigger nuevo) y en
-  // Tenant y Practitioner (FK de las tablas nuevas); M31 ACCESS EXCLUSIVE en Exercise y PatientExerciseShare (ADD COLUMN,
-  // solo catálogo, + los únicos nuevos) y SHARE ROW EXCLUSIVE en Tenant (FK de ExerciseImage); M32 ACCESS EXCLUSIVE en
-  // PatientFile, Session y PatientExerciseShare (ADD COLUMN, CHECK y los UPDATE de G1/G4), SHARE en Booking (índice) y SHARE
-  // ROW EXCLUSIVE en Tenant, Patient, Practitioner, ClinicalNote y TreatmentProgram (FKs); M33 ACCESS SHARE en AuditEvent
-  // (el backfill 4B, ANTES de Booking), ACCESS EXCLUSIVE en Booking (ADD COLUMN solo catálogo + 3 CHECK + 2 índices + trigger +
-  // backfill) y DESPUÉS en OnlineCharge (feeId, CHECK, FKs e índices), y SHARE ROW EXCLUSIVE en Tenant y Practitioner (FKs de
-  // las 3 tablas nuevas); M34 ACCESS EXCLUSIVE (ADD COLUMN solo catálogo + CHECK sobre columnas nuevas) en Patient → Booking →
-  // PatientFile, Service, Insurer, Condition, PlanTemplate, Exercise, TenantDiagnosis, ScheduleException, TimeBlock,
-  // Membership, UserProfile, PatientUserProfile y PatientUserAddress; M35 SHARE UPDATE EXCLUSIVE en Booking (VALIDATE) y
-  // después SHARE + ACCESS EXCLUSIVE (CREATE UNIQUE INDEX + DROP INDEX) en Patient → Insurer → ScheduleException; M33b SHARE
-  // en PatientImportRow (índice) y SHARE ROW EXCLUSIVE (CREATE TRIGGER) en Booking → PatientFile → PatientClinicalSummary;
-  // todo con lock_timeout 5 s.
-  // Tenant y UserProfile se leen en CADA request, Service y Booking en cada carga de agenda y del turnero, Exercise en
-  // cada carga de la biblioteca y del portal, UserPreferences en cada carga del layout, OnlineCharge en cada webhook de
-  // MP: una tx larga sobre ellas (aunque sea un AccessShareLock de un SELECT) hace caer el deploy con P3009.
+  // Sesiones y locks: un deploy toma locks fuertes (ACCESS EXCLUSIVE / SHARE ROW EXCLUSIVE) con lock_timeout 5 s y una tx
+  // larga sobre la tabla lo hace caer con P3009. Desde CF6a Paso 0 (M25..M33b ya aplicadas; su lista de tablas se podó con
+  // sus gates) la lista es la de lo que viene en CF6a: M36 SHARE ROW EXCLUSIVE en PatientFile y Booking (CREATE TRIGGER; lee
+  // Patient FOR KEY SHARE) y M37 ACCESS EXCLUSIVE en Exercise (ADD COLUMN + CHECK). Booking se lee en cada carga de agenda y
+  // del turnero, Patient en cada ficha, Exercise en cada carga de la biblioteca y del portal: una tx larga sobre ellas
+  // (aunque sea un AccessShareLock de un SELECT) hace caer el deploy. La migración que toque otra tabla la suma acá.
   await c.check("pre.activity.longTx", "base", "Transacciones de más de 30 s (pg_stat_activity)", async () => {
     const r = await rows<{ pid: number; u: string | null; app: string | null; state: string | null; age: unknown }>(
       tx,
@@ -3497,22 +2449,18 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
       ? pass("ninguna")
       : warn(`${r.length}: ${list(r.map((x) => `pid ${x.pid} ${x.u ?? "?"}/${x.app || "-"} ${x.state ?? "?"} ${num(x.age)} s`), 6)} (esperá a que terminen)`);
   });
-  await c.check("pre.activity.locks", "base", "Locks sobre las tablas que alteran o referencian M25, M26, M27, M28, M30, M31, M32, M33, M34, M35 y M33b", async () => {
+  await c.check("pre.activity.locks", "base", `Locks sobre las tablas que alteran o referencian las migraciones de CF6a (${ACTIVITY_LOCK_TABLES.join(", ")})`, async () => {
     const r = await rows<{ pid: number; rel: string; mode: string; granted: boolean; age: unknown }>(
       tx,
       `SELECT l.pid, c.relname AS rel, l.mode, l.granted, coalesce(extract(epoch FROM now() - a.xact_start)::int, 0) AS age
          FROM pg_locks l JOIN pg_class c ON c.oid = l.relation LEFT JOIN pg_stat_activity a ON a.pid = l.pid
         WHERE c.relnamespace = 'public'::regnamespace
-          AND c.relname IN ('Service','UserPreferences','OnlineCharge','Booking','Tenant','Patient','UserProfile','Exercise',
-                            'TreatmentProgram','BookingPaymentPolicy','Practitioner','PatientExerciseShare',
-                            'PatientFile','Session','ClinicalNote','AuditEvent',
-                            'Insurer','Condition','PlanTemplate','TenantDiagnosis','ScheduleException','TimeBlock',
-                            'Membership','PatientUserProfile','PatientUserAddress',
-                            'PatientImportRow','PatientClinicalSummary')
+          AND c.relname = ANY($1::text[])
           AND l.pid <> pg_backend_pid()
           AND (NOT l.granted OR l.mode IN ('ShareLock','ShareRowExclusiveLock','ExclusiveLock','AccessExclusiveLock')
                OR now() - a.xact_start > interval '30 seconds')
-        ORDER BY 1`
+        ORDER BY 1`,
+      [...ACTIVITY_LOCK_TABLES]
     );
     return r.length === 0
       ? pass("sin locks fuertes, en espera ni de tx largas")
@@ -4390,7 +3338,7 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   );
   // Ningún turno quedó con «lo cobrado de antemano» distinto de la fórmula única (con 0 asignaciones = la de M26).
   await c.check("post.M28.depositDrift", "M28", "M28: onlineDepositCents = booking_online_deposit_total() en todos los turnos (tiene que dar 0)", async () => {
-    return depositDriftCheck(tx, "M28");
+    return depositDriftCheck(tx);
   });
   await c.check("post.M28.rows", "M28", "M28: asignaciones, pagos del plan y planes con modo propio (informativo: recién migrado da 0)", async () => {
     const r = await rows<{ a: unknown; c: unknown; p: unknown }>(
@@ -4663,7 +3611,7 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
     rlsAndPolicies(tx, { [M31_TABLE]: ["ExerciseImage_tenant_isolation:ALL"] })
   );
   await c.check("post.M31.rows", "M31", "M31: totales (= pre.M31.counts) e imágenes, defaults, peso/descanso y links (informativo: recién migrado, 0)", async () => {
-    // Los totales se comparan con los del `pre.M31.counts` (M31 no agrega ni borra filas).
+    // Informativo. Los totales se comparaban con los del `pre.M31.counts` (podado en CF6a Paso 0: M31 ya aplicada).
     const r = await rows<{ te: unknown; ts: unknown; i: unknown; e: unknown; p: unknown; l: unknown }>(
       tx,
       `SELECT (SELECT count(*) FROM "Exercise") AS te, (SELECT count(*) FROM "PatientExerciseShare") AS ts,
@@ -4801,12 +3749,12 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
     if (r?.v !== true) return fail("PatientExerciseShare_revoked_no_code_check no existe o no está validado");
     return num(r?.n) === 0 ? pass("0 · CHECK validado") : fail(`${num(r?.n)} revocados con link (¿el CHECK se creó NOT VALID a mano?)`);
   });
-  // Backfills, fila por fila (no solo conteos): ver `m32BackfillCheck`.
-  await c.check("post.M32.backfill", "M32", "M32: backfills G1..G4 fila por fila (= R1/R4/R5/R7 del --pre) y PatientShare intacta", () =>
-    m32BackfillCheck(tx)
-  );
+  // Backfills G1..G4: de UN solo uso (comparan contra lo que existía en el instante del deploy; A.0 hallazgo 3 de CF6). Con
+  // prod viva derivan (fichas editadas, sesiones nuevas) y darían FAIL falso: SKIP con el sello del push. `m32BackfillCheck`
+  // sigue exportada para [HCR-MIG14] (ROLLBACK).
+  c.add("post.M32.backfill", "M32", "M32: backfills G1..G4 fila por fila y PatientShare intacta", skip(BACKFILL_SEAL));
   // M33 (BC3 · cargos por ausencia + 4B): RUNBOOK «M33 en prod». Definiciones EXACTAS (como M24..M32), los dos triggers de
-  // Booking, el rastro de cierre coherente, el backfill 4B fila por fila y la seña sin tocar.
+  // Booking, el rastro de cierre coherente, el backfill 4B (SKIP con sello desde CF6a) y la seña sin tocar.
   await c.check("post.M33.objects", "M33", "M33: PractitionerBookingPolicy, AbsenceFeeRule, BookingFee, las 10 columnas y las 3 funciones", () =>
     present(tx, { tables: M33_TABLES, columns: M33_COLUMNS, procs: M33_PROCS })
   );
@@ -4953,12 +3901,12 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       ? pass("0")
       : fail(`${r.length > 10 ? "más de 10" : r.length} turnos (ids: ${list(r.slice(0, 10).map((x) => x.id), 10)})`);
   });
-  await c.check("post.M33.f2Backfill", "M33", "M33 · 4B: cada turno «A cargo de la OS» sale del audit de 3A (y el total = el del --pre)", () =>
-    m33F2BackfillCheck(tx, { f2Deferred: o.f2Deferred ?? null })
-  );
+  // Backfill 4B: de UN solo uso, como el de M32 (la 4B de la app marca turnos sin evento de 3A). SKIP con el sello;
+  // `m33F2BackfillCheck` sigue exportada para [AUS-MIG10]/[AUS-MIG13] (ROLLBACK).
+  c.add("post.M33.f2Backfill", "M33", "M33 · 4B: cada turno «A cargo de la OS» sale del audit de 3A", skip(BACKFILL_SEAL));
   // Reemplazar el guard no tocó la seña: la fórmula de M28 sigue dando onlineDepositCents en todos los turnos.
   await c.check("post.M33.depositDrift", "M33", "M33: onlineDepositCents = booking_online_deposit_total() en todos los turnos (tiene que dar 0)", () =>
-    depositDriftCheck(tx, "M28")
+    depositDriftCheck(tx)
   );
 
   // M34 + M35 (BC4 · Archivados): RUNBOOK «M34+M35 en prod». Definiciones EXACTAS (como M24..M33): las 25 columnas, los 7
@@ -5098,7 +4046,7 @@ export async function m32BackfillCheck(tx: Tx): Promise<Pick<CheckRow, "status" 
     tx,
     `SELECT started_at AT TIME ZONE 'UTC' AS c FROM _prisma_migrations
       WHERE migration_name = $1 AND finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY started_at DESC LIMIT 1`,
-    PENDING_MIGRATIONS.find((m) => m.key === "M32")!.name
+    migrationName("M32")
   );
   const at = cut[0]?.c;
   if (!at) return fail("M32 no está aplicada (o quedó rolled back)");

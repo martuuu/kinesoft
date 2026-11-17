@@ -1184,8 +1184,10 @@ y la 4B de F2 (decisiones 15-18, 29 y 31-34 de Martin, `wip-20/bc-design-aus.md`
 - Tabla, §A, §H, D-ARC y decisiones abiertas en [«Ronda BC4»](#ronda-bc4). Enmiendas de C-IMP1, D-IMP-5, D-REP-3 /
   C-REP4, D-HCR-7, HCR-ZF1-H1 y G3 / D-PP-20; §5.109-111 nuevos.
 
-> **Estado en prod (10-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
-> CF3b desde el 05-nov (M22-M24). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
+> **Estado en prod (17-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
+> CF3b desde el 05-nov (M22-M24), y CF4 → CZ desde el 16-nov (push único M25 → M35 + M33b; 63 migraciones en prod,
+> `origin/main` = `f843f84`). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron. Lo que
+> sigue es **CF6** (§36 del plan maestro): tres tandas CF6a → CF6b → CF6c con M36 → M39 y un solo push al final.
 
 ## Cómo leer la severidad
 
@@ -3056,6 +3058,8 @@ disco vacío (PH-U2, el marco no es componente de cliente) · el fondo del turne
 
 ### <a id="ronda-cf4"></a>Ronda CF4 (09-nov): bug del guardado, riesgos medios, Mercado Pago listo, avisos push y roles de base (M25, ADR-039)
 
+> En prod desde el 16-nov (push único M25…M33b).
+
 Ronda 41. Plan §31 (brief `wip-20/brief-cf4.md` con las enmiendas E1-E4; hallazgos en `wip-20/cf4-hallazgos.md`,
 revisores en `cf4-za.md` y `cf4-zb.md`). Olas: Paso 0 → W0 (MIG, **M25** `20261109120000_cf4_version_servicios_avisos`)
 → W1 (BTN, OPS, PUB, MPR, MPW, LU, PRO, PNK) → W2 (PNB, PNW, PNP, PNU, NAV, R-DR) → W3 (TPX) → W4 (E2E) → INT → Z (ZA,
@@ -3127,6 +3131,8 @@ CAS de servicios, orden de locks del webhook y `/ok`, PHI y destinatarios del pu
 menú, cuenta regresiva y bundle (`/agenda` solo suma ~1 kB dentro del modal diferido).
 
 ### <a id="ronda-cf5"></a>Ronda CF5 (10-nov): guardado que responde, Mercado Pago sin huecos y Mes con Turnos y Carga (M26)
+
+> En prod desde el 16-nov (push único M25…M33b).
 
 Ronda 42. Plan §32 (brief `wip-20/brief-cf5.md` con las enmiendas E1-E9; diseños literales en
 `wip-20/cf5-design-{ux,mon,mes}.md`; hallazgos en `wip-20/cf5-hallazgos.md`). Tres tandas con su cierre: **CF5a** (A-W0 →
@@ -3284,6 +3290,8 @@ para Martin: «como Ocupación»).
 
 ### <a id="ronda-mb2-pp"></a>Ronda MB2+PP (10/12-nov): mobile completo (MB2 ✅) y portal del paciente (PP ✅, M27 + M28)
 
+> En prod desde el 16-nov (push único M25…M33b).
+
 Ronda 44. Plan §33 (copia en `wip-20/plan-33-mb2-pp.md`; brief de la Ola 0 `wip-20/brief-ola0.md`; diseños
 `wip-20/pp-design.md` y `wip-20/pp-design-planpay.md`). Orden: Ola 0 (prototipos + diseño del cobro por plan + spikes)
 → gate de Martin → **MB2** (sin migración; ✅ en develop, push después del Bloque C) → **PP** (M27 `pp_portal_paciente`,
@@ -3328,6 +3336,8 @@ por allow-list) · el check-in del portal se quitó en CF: `portal-checkin-sin-j
 poda · ADR-022/MB-D4 «push = roadmap» superado por ADR-034/039.
 
 #### MB2 ✅ en develop (10/11-nov): mobile completo, sin migración
+
+> En prod desde el 16-nov (push único M25…M33b).
 
 Commits `58ad790` y `00ae0d5` (Ola 0), `7fd8342` (W1), `737d9b9` (W2), `bb07cf6` (W3) y `572d0dd` (Z), sobre `2ac0635`.
 **Sin migración y sin push.** Por decisión de Martin (11-nov), el push va **después del Bloque C** y no antes de PP, como
@@ -3457,6 +3467,8 @@ fila 47).
 
 #### <a id="pp-cierre"></a>PP ✅ en develop (11/12-nov): portal del paciente, M27 + M28
 
+> En prod desde el 16-nov (push único M25…M33b).
+
 Plan §33b (`wip-20/plan-33-mb2-pp.md` §5, contratos literales en §5.2 y §5.3). Briefs `wip-20/brief-pp*.md`; diseños
 `pp-design.md` y `pp-design-planpay.md`; hallazgos `wip-20/pp-hallazgos.md` (filas 1-195); handoffs `pp-handoffs.md`;
 revisores `pp-w4-review.md` (W4R-1..7) y `pp-z-findings.md` (ZA-1..6, ZB-1..17). **Sin push.** Diseño en ARCHITECTURE
@@ -3566,6 +3578,8 @@ default del push) el portal entra por el link mágico de siempre.
 
 ### <a id="ronda-f2"></a>Ronda F2 (12-nov): «Por cobrar → Obra social» sin migración, y F1 al Bloque C
 
+> En prod desde el 16-nov (push único M25…M33b).
+
 Feedback del socio y del cliente del 12-nov (`wip-20/feedback-12nov.md`), durante PP-W4. Investigación
 `wip-20/f2-obra-social-investigacion.md`; handoffs `f2-handoffs.md`; revisión del diff `f2-review.md` (sin altos). Commit
 `36aa612`. **Sin migración**; no toca `lib/copago.ts` ni `lib/bookings.ts`. Nota de diseño en ARCHITECTURE «F2».
@@ -3595,6 +3609,8 @@ Feedback del socio y del cliente del 12-nov (`wip-20/feedback-12nov.md`), durant
 | F2R-9 | baja | `components/agenda/booking-drawer/copago-payer.ts:95,104` | 🔵 C | En Facturación una OS de texto libre con arancel 0 dice «Lo cubre la obra social»; además, el cable de la agenda no distingue texto libre de catálogo (el server lo rechaza con `freeText`) |
 
 ### <a id="ronda-bc1"></a>Ronda BC1 (12/13-nov): Importar pacientes (M30, ADR-047) y Reportes base (ADR-049)
+
+> En prod desde el 16-nov (push único M25…M33b).
 
 Bloque C, tanda 1 (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §34.4; resumen en el §34 del plan
 maestro). Rama `dev-bloque-c`, commits `20938e4` (W0, M30) · `9b7125a` (W1) · `38e7ff6` (W2) · `05bd2d7` (W3) · `13ab07b`
@@ -3683,6 +3699,8 @@ Bloque C):
 | CF5-MIG3 | baja | `tests/integration/cf5-mig.test.ts` | 🔵 C (flaky, `ppc tests-intermitentes`) | Compara un `updatedAt` del reloj del host (Prisma) con uno del trigger (`clock_timestamp()` de la DB): si la VM de Docker va unos ms atrás, falla (8-17 ms). Leer el `before` de la DB o comparar con margen |
 
 ### <a id="ronda-f1"></a>Ronda F1 (13-nov): ejercicios con imágenes 4:5, galería y compartir (M31, ADR-051)
+
+> En prod desde el 16-nov (push único M25…M33b).
 
 Pedido de Martin del 12-nov: «que los Profesionales carguen formato 4:5 y quede prolijo, con carousel y unas animaciones
 buenas […] y que se pueda compartir de varias maneras con sus pacientes». Diseño `wip-20/bc-design-f1.md` (SQL de M31,
@@ -3825,6 +3843,8 @@ el manifest) · unit 778 archivos / 11.759 en UTC (11.758 + 1 skip en AR) · int
 
 
 ### <a id="ronda-bc2"></a>Ronda BC2 (13/14-nov): HC por registro (M32, ADR-046)
+
+> En prod desde el 16-nov (push único M25…M33b).
 
 Decisiones 1 y 7-10 de Martin (10-nov): un paciente por consultorio; la HC es de quien la escribe y se comparte a mano
 («Solo yo» / «Compartida con…» / «Compartir mi historia clínica con…»); estricto + custodia; el suplente carga y el
@@ -4058,6 +4078,8 @@ el Bloque C, antes del push):
 | ZG-6 | info | copy | ⚪ | «Atiendo pacientes» = sí: «Si tu historia clínica quedó a cargo de otro profesional, vuelve a ser solo tuya.» |
 
 ### <a id="ronda-bc3"></a>Ronda BC3 (14-nov): cargos por ausencia, plazos y seña por profesional, regla del portal, Reportes+ y 4B (M33, ADR-048)
+
+> En prod desde el 16-nov (push único M25…M33b).
 
 Decisiones 15-18, 29 y 31-34 de Martin (§34.2):
 - multa del consultorio con override por profesional, fija o en %, por ausente y/o por tardía, con Mercado Pago o sin él;
@@ -4366,6 +4388,8 @@ cerrar el Bloque C, antes del push).
 | (git) | baja | raíz del repo | 🟢 | La captura sin trackear ya no está (verificado al cierre de BC4) |
 
 ### <a id="ronda-bc4"></a>Ronda BC4 (14-nov): Archivados, «en la app nada se borra en duro» (M34 + M35, ADR-050)
+
+> En prod desde el 16-nov (push único M25…M33b).
 
 Decisión de Martin (§34.8): **en la app nada se elimina en forma definitiva**. «Eliminar» pasa a «Archivar» en turnos,
 archivos, servicios, obras sociales, diagnósticos propios, plantillas, ejercicios propios, excepciones, bloqueos y
@@ -4681,6 +4705,8 @@ push del Bloque C).
 
 ### <a id="ronda-cz"></a>Ronda CZ (15-nov): cierre del Bloque C, arreglos de las decisiones del 15-nov y M33b
 
+> En prod desde el 16-nov (push único M25…M33b).
+
 El 15-nov Martin contestó las 16 decisiones ★ y las 71 que podían esperar del Bloque C, y pidió **un solo push**
 (M25 → M35 + M33b). CZ es la tanda chica que hace el código que piden esas decisiones, más M33b. Lo nuevo que pidió va en
 **CF6** (se planifica a pedido, después del push). Plan en `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md`
@@ -4694,8 +4720,8 @@ Rama `dev-bloque-c`:
 - `dc18dd3` (Z: ZA, ZG y DOC)
 - después de Z: las decisiones de abajo y [CZ-SA] (el superadmin ya no cae en el alta desde la PWA)
 
-**Sin push:** el push único lo ejecuta Martin paso a paso ([RUNBOOK «Push único del Bloque C»](MIGRACIONES-RUNBOOK.md)).
-QA en [QA «CZ»](QA.md). Los `ZA/ZG/DOC`, `W0-REV/W1-REV` e `INT-W1-H` de esta ronda son de CZ, no los de BC1-BC4, F1,
+**Push único ✅ ejecutado el 16-nov** por Martin, paso a paso ([RUNBOOK «Push único del Bloque C»](MIGRACIONES-RUNBOOK.md)):
+M25 → M35 + M33b aplicadas en prod (63 migraciones), `--post` 147 PASS, `origin/main` = `f843f84`. QA en [QA «CZ»](QA.md). Los `ZA/ZG/DOC`, `W0-REV/W1-REV` e `INT-W1-H` de esta ronda son de CZ, no los de BC1-BC4, F1,
 PP ni anteriores.
 
 **Gate ZG (15-nov) ✅.** Árbol = `2a91254` + los 2 tests de ZA + el arreglo de ZG en `tests/e2e/imp-importar.spec.ts`,
@@ -4753,7 +4779,7 @@ código · 🔵 pendiente de Martin · ⏸ diferido a CF6).
 | 12 | ARC-BK-H3: se mantiene | Sin código; va al mensaje a TMP | 🟢 decidido |
 | 13 | ARC-BK-H5: archivar avisa, también por push | **Ya era así** (`lib/patient-push-events-internal.ts:645-728`): push si el paciente tiene un dispositivo registrado y, si no, mail. Necesita las VAPID en prod | 🟢 (consola: VAPID) |
 | 14 | `LEGAL_VERSION`: no se sube | Los datos de la cuenta del paciente en `/privacidad` quedan diferidos, con el abogado (CF6 ítem 8) | 🟢 decidido · ⏸ abogado |
-| 15 | Un solo push, M25 → M35 + M33b | [RUNBOOK «Push único del Bloque C»](MIGRACIONES-RUNBOOK.md) y la lista de lo delicado en [QA «CZ»](QA.md) | 🔵 lo ejecuta Martin |
+| 15 | Un solo push, M25 → M35 + M33b | [RUNBOOK «Push único del Bloque C»](MIGRACIONES-RUNBOOK.md) y la lista de lo delicado en [QA «CZ»](QA.md) | ✅ ejecutado el 16-nov |
 | 16 | CF5-13: se mantiene y se le avisa a TMP | La seña y la multa propias del plan van a CF6 | 🟢 decidido |
 
 **Excepciones de «lo que puede esperar».**
@@ -4874,8 +4900,8 @@ código: la pista ahora es «Este servicio está archivado: no se pueden dar tur
 | ZG-4 | baja | `[HCR-E2E5]` | ⚪ intermitente | 1 de 4: `expectNoLeak` con la máquina cargada; no es una fuga |
 | ZG-5 | info | rol app | ⚪ | 2 cortes de conexión al Docker; re-corridos verdes |
 
-**Para CF6** (sin fecha, se planifica a pedido; lista completa en el ROADMAP): ZA-1, CZ-MIG-H5 y ZG-3. CZ-SEC-H1, ZG-1 y
-CZ-$U-H2 quedaron aceptados el 15-nov: solo vuelven si Martin lo pide.
+**Para CF6** (planificada el 17-nov en el §36 del plan maestro, tanda CF6a: M36 y la sesión CZP): ZA-1, CZ-MIG-H5, ZG-3
+y ZG-4. CZ-SEC-H1, ZG-1 y CZ-$U-H2 quedaron aceptados el 15-nov: solo vuelven si Martin lo pide.
 
 
 ### Resumen del checklist (al 2026-09-29)
