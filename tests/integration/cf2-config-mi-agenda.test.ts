@@ -137,8 +137,9 @@ describe.skipIf(!RUN)("[CF2-TL] /configuracion: «Mi agenda» y la anticipación
       photo: { url: null, showPublic: false },
       // [AUS-U3] BC3: lo del consultorio que hereda (sin plazos ni cargo; sin cobros online la seña no viaja) y lo suyo.
       bookingPolicy: {
-        clinic: { cancelMinMinutes: null, rescheduleMinMinutes: null, deposit: null, feeRule: null },
-        own: { practitionerId: pro.practitionerId, name: expect.any(String), policy: null, feeRule: null, depositAccountReady: null },
+        // CF6b C-PSM15 (PSM-POL): la regla del plan viaja con la del turno (`planRule`, null = sin regla).
+        clinic: { cancelMinMinutes: null, rescheduleMinMinutes: null, deposit: null, feeRule: null, planRule: null },
+        own: { practitionerId: pro.practitionerId, name: expect.any(String), policy: null, feeRule: null, planRule: null, depositAccountReady: null },
       },
     });
     // El nombre es el del actor (el mismo que ve en la agenda), nunca el email.

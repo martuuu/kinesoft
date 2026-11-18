@@ -106,14 +106,23 @@ describe("[PP-KPAY1] C-PP-M1: cuándo se puede pagar un turno desde el portal", 
     expect(decidePortalBookingPayment(input({ booking: { status: "COMPLETED" } })).kind).toBe("payable");
   });
 
-  it("turno de un plan cobrado TOTAL → plan-total (se paga con «Pagar el plan»); PER_BOOKING y BOTH sí", () => {
+  it("turno de un plan cobrado TOTAL → plan-total (se paga con «Pagar el plan»); PER_BOOKING y BOTH sí REST, nunca DEPOSIT (C-PSM7)", () => {
     const plan = { programId: "prog1" };
     expect(decidePortalBookingPayment(input({ booking: plan, planPaymentMode: "TOTAL" }))).toEqual({
       kind: "unavailable",
       reason: "plan-total",
     });
-    expect(decidePortalBookingPayment(input({ booking: plan, planPaymentMode: "PER_BOOKING" })).kind).toBe("payable");
-    expect(decidePortalBookingPayment(input({ booking: plan, planPaymentMode: "BOTH" })).kind).toBe("payable");
+    // CF6b (PSM-K2, C-PSM7): la política ofrece seña ($3.000 FIXED < lo que falta), pero un turno de plan no lleva seña
+    // por turno: el plan tiene la suya. Solo «lo que falta» (REST), según `planPaymentMode`.
+    for (const planPaymentMode of ["PER_BOOKING", "BOTH"] as const) {
+      const got = decidePortalBookingPayment(input({ booking: plan, planPaymentMode }));
+      expect(got.kind === "payable" && got.options.map((o) => [o.purpose, o.chargeKind, o.amountCents])).toEqual([
+        ["REST", "FULL", 1_000_000],
+      ]);
+    }
+    // El mismo turno suelto sí ofrece las dos (la regla es solo de los turnos de plan).
+    const loose = decidePortalBookingPayment(input());
+    expect(loose.kind === "payable" && loose.options.map((o) => o.purpose)).toEqual(["DEPOSIT", "REST"]);
   });
 
   it("ya cobrado (PAID, REFUNDED, FULL pagado, `Payment` legado) → paid", () => {
@@ -296,9 +305,9 @@ describe("[PP-KPAY4] `bookingLinkBlock` para el portal: las 4 ramas del contrato
     const got = decidePortalBookingPayment(
       input({ booking: { programId: "prog1" }, planPaymentMode: "BOTH", planLiveLink: { id: "plan-ch", status: "ACTIVE" } })
     );
-    expect(got.kind === "payable" && got.options.map((o) => o.link)).toEqual([
-      { action: "create", cancelChargeIds: [], cancelPlanChargeId: "plan-ch" },
-      { action: "create", cancelChargeIds: [], cancelPlanChargeId: "plan-ch" },
+    // CF6b (C-PSM7): turno de plan → solo REST (antes también DEPOSIT, con el mismo link).
+    expect(got.kind === "payable" && got.options.map((o) => [o.purpose, o.link])).toEqual([
+      ["REST", { action: "create", cancelChargeIds: [], cancelPlanChargeId: "plan-ch" }],
     ]);
   });
 });

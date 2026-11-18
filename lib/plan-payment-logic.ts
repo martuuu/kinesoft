@@ -17,6 +17,12 @@
  * Crédito del plan [E-2]: NO tiene filas. Es Σ amountCents de los pagos del plan PAID − Σ cents de sus asignaciones
  * vivas. Este módulo lo devuelve calculado, nunca lo «guarda».
  *
+ * CF6b (M38, C-PSM6, PSM-K2): la seña del plan cobrada A MANO es la segunda fuente de asignaciones (`depositId`) y suma
+ * al crédito igual que un pago del plan. Cada peso de cualquiera de las dos fuentes está en UNA sola de tres partes:
+ * adentro del copago de un turno PAID cubierto entero, adentro de `onlineDepositCents` de un turno no PAID, o en el
+ * crédito sin asignar. Por eso `planBalance` y `planPaymentView` NO suman un término por la seña (entra por el crédito) y
+ * D-CF5-14 queda literal. Lo fija `[CF6-PSM-K2-4]` (600 semillas con el guard de M38 re-implementado).
+ *
  * Plata 100 % en centavos `Int`. Una entrada que no es plata (float, negativo) tira `RangeError`: es un bug del caller
  * (un `Number()*100` en algún lado) y redondearla escondería un cobro de más o de menos (molde `distributePackage`).
  */
@@ -33,6 +39,7 @@ import {
   type ChargeStatus,
 } from "@/lib/online-charge-logic";
 import { PAYMENT_LINK_COPY, REFUND_COPY } from "@/lib/online-payments-copy";
+import type { PlanDepositPaidVia, PlanDepositStatus } from "@/lib/plan-deposit-types";
 
 // ── Modo de cobro del plan (M28 · decisión 8) ───────────────────────────────────────────────────────────────────────
 
@@ -108,7 +115,10 @@ export type PlanPaymentView = {
  */
 export function planPaymentView(
   input: Parameters<typeof planBalance>[0] & {
-    /** Σ pagos del plan PAID − Σ asignaciones vivas (crédito derivado, E-2). */
+    /**
+     * Σ fuentes acreditables − Σ sus asignaciones vivas (crédito derivado, E-2). Desde M38 incluye la seña PAID a mano
+     * (`planMoneyByProgramInTx`, C-PSM6): la seña no entra por ningún otro lado.
+     */
     planCreditCents?: number;
     /** Σ amountCents de los pagos del plan AUTHORIZED. */
     planChargesInProcessCents?: number;
@@ -137,6 +147,15 @@ export function planPaymentView(
 /** Falta pagar = max(0, pactado − pagado − en proceso); null sin precio. La única fórmula (diseño §4). */
 export function planDueCents(v: { agreedCents: number | null; paidCents: number; inProcessCents: number }): number | null {
   return v.agreedCents == null ? null : Math.max(0, v.agreedCents - v.paidCents - v.inProcessCents);
+}
+
+/**
+ * C-PSM9: «Debe del plan» = «Falta pagar» + cargos pendientes de turnos del plan (`feesOwedCents` de
+ * `planMoneyByProgramInTx`). Los cargos van APARTE del saldo (C-PSM6): no son pactado ni pagado, y un cargo cobrado no
+ * es «Pagado» del plan. Sin precio, «Falta pagar» no existe y debe solo los cargos.
+ */
+export function planOwedCents(v: { dueCents: number | null; feesOwedCents: number }): number {
+  return (v.dueCents == null ? 0 : cents(v.dueCents, "dueCents")) + cents(v.feesOwedCents, "feesOwedCents");
 }
 
 // ── ¿Se puede pagar el plan? (P2, P6) ───────────────────────────────────────────────────────────────────────────────
@@ -179,11 +198,8 @@ export function canPayPlan(i: {
   inFlight: boolean;
 }): PlanPayDecision {
   if (i.connectMode === "off") return { ok: false, reason: "mp-off" };
-  const p = i.program;
-  if (!p.practitionerId) return { ok: false, reason: "not-payable", detail: "no-practitioner" };
-  if (p.archived) return { ok: false, reason: "not-payable", detail: "archived" };
-  if (p.status !== "ACTIVE" && p.status !== "COMPLETED") return { ok: false, reason: "not-payable", detail: "status" };
-  if (!p.hasPrice || i.dueCents == null) return { ok: false, reason: "not-payable", detail: "no-price" };
+  const detail = planNotPayableDetail(i.program, i.dueCents);
+  if (detail) return { ok: false, reason: "not-payable", detail };
   if (i.via === "portal" && !portalOffersPlanPay(i.mode)) return { ok: false, reason: "mode" };
   if (!i.accountActive) return { ok: false, reason: "no-account" };
   if (i.inFlight) return { ok: false, reason: "in-flight" };
@@ -193,6 +209,22 @@ export function canPayPlan(i: {
   return due > MAX_ONLINE_CHARGE_CENTS
     ? { ok: true, amountCents: MAX_ONLINE_CHARGE_CENTS, capped: true }
     : { ok: true, amountCents: due, capped: false };
+}
+
+/**
+ * ¿El plan admite un pago del plan? (P2 + el guard de M28: el profesional del cobro es el responsable.) Una sola regla
+ * para `canPayPlan` y `canPayPlanDeposit` (la seña por MP ES un pago del plan, C-PSM5): si divergieran, el portal
+ * ofrecería «Pagar la seña» en un plan que `online_charge_guard` rechaza.
+ */
+export function planNotPayableDetail(
+  p: { status: PlanProgramStatus; archived: boolean; hasPrice: boolean; practitionerId: string | null },
+  dueCents: number | null
+): PlanNotPayableDetail | null {
+  if (!p.practitionerId) return "no-practitioner";
+  if (p.archived) return "archived";
+  if (p.status !== "ACTIVE" && p.status !== "COMPLETED") return "status";
+  if (!p.hasPrice || dueCents == null) return "no-price";
+  return null;
 }
 
 // ── Claves y concepto (C-PP6) ───────────────────────────────────────────────────────────────────────────────────────
@@ -294,16 +326,48 @@ export type AllocCharge = {
   refundRequested?: boolean;
 };
 
-/** Una asignación VIVA (`reversedAt` NULL). El server pasa TODAS las vivas de los cobros del plan. */
-export type LiveAllocation = { id: string; chargeId: string; bookingId: string; cents: number };
+/**
+ * M38 (C-PSM6, B.1 #4): la seña del plan (`PlanDeposit`). Es FUENTE de asignaciones solo PAID a mano (`paidVia =
+ * 'MANUAL'`): es lo único que aceptan `online_charge_allocation_guard` (rama `depositId`) y lo único que suma
+ * `booking_online_deposit_total` (tercer término). Una seña saldada por Mercado Pago NO es fuente: su plata es la del pago
+ * del plan que la saldó (`AllocCharge`), y contarla también la sumaría dos veces. PENDING y WAIVED no son plata.
+ * El server pasa las señas del plan (a lo sumo una viva); el monto es inmutable (guard de M38).
+ */
+export type AllocDeposit = {
+  id: string;
+  amountCents: number;
+  status: PlanDepositStatus;
+  paidVia: PlanDepositPaidVia | null;
+  /** `PlanDeposit.paidAt` (el orden entre fuentes, como `approvedAt` de un pago). null si no está PAID. */
+  paidAt: Date | string | null;
+};
+
+/**
+ * M38: la fuente de una asignación, EXACTAMENTE una (CHECK `OnlineChargeAllocation_source_check`): un pago del plan
+ * (`chargeId`) o la seña cobrada a mano (`depositId`). Las filas que propone este módulo llevan solo la clave de su
+ * fuente: una asignación de un pago del plan sigue siendo `{ chargeId, bookingId, cents }`, como antes de M38.
+ */
+export type AllocSource = { chargeId: string; depositId?: undefined } | { depositId: string; chargeId?: undefined };
+
+/**
+ * Una asignación VIVA (`reversedAt` NULL). El server pasa TODAS las vivas del plan, de las dos fuentes. Así como sale de
+ * la base: `chargeId` NULL en las de la seña (M38). Exactamente una de las dos (si no, `RangeError`: fila rota o un
+ * SELECT que no trae `depositId`, y repartir con ella mal atribuida pasaría el tope de una fuente).
+ */
+export type LiveAllocation = { id: string; chargeId: string | null; depositId?: string | null; bookingId: string; cents: number };
 
 export type AllocationInput = {
   charges: readonly AllocCharge[];
+  /** M38: las señas del plan (opcional: sin seña, el motor es el de M28 al carácter). */
+  deposits?: readonly AllocDeposit[];
   bookings: readonly AllocBooking[];
   live: readonly LiveAllocation[];
 };
 
-export type AllocationRelease = { allocationId: string; chargeId: string; bookingId: string; cents: number };
+export type AllocationRelease = { allocationId: string; bookingId: string; cents: number } & AllocSource;
+
+/** Una fila a insertar en `OnlineChargeAllocation`, con la clave de su fuente (`chargeId` o `depositId`). */
+export type AllocationInsert = { bookingId: string; cents: number } & AllocSource;
 
 /**
  * Lo que el server escribe, EN ESTE ORDEN y en la tx con la invariante de §6 (paciente → Booking FOR UPDATE → cobros
@@ -316,10 +380,13 @@ export type AllocationRelease = { allocationId: string; chargeId: string; bookin
  */
 export type AllocationPlan = {
   releases: AllocationRelease[];
-  inserts: { chargeId: string; bookingId: string; cents: number }[];
+  inserts: AllocationInsert[];
   markPaid: string[];
   cancelLinks: { bookingId: string; chargeIds: string[] }[];
-  /** Crédito después de aplicar: Σ pagos PAID − Σ vivas (incluye la plata de un cobro con reintegro pedido). */
+  /**
+   * Crédito después de aplicar: Σ fuentes acreditables (pagos PAID y la seña PAID a mano) − Σ sus vivas (incluye la plata
+   * de un cobro con reintegro pedido).
+   */
   creditAfterCents: number;
 };
 
@@ -343,20 +410,85 @@ function paidOnlyByPlan(b: AllocBooking): boolean {
   return b.paymentStatus === "PAID" && !b.collectedByHand && !b.ownFullPaid && !b.legacyMoney && !b.inFlight;
 }
 
+/** La seña es fuente (y crédito) solo PAID a mano: lo mismo que miran el guard y el total del trigger de M38. */
+const depositIsSource = (d: AllocDeposit) => d.status === "PAID" && d.paidVia === "MANUAL";
+
 function validate(i: AllocationInput): void {
   for (const c of i.charges) {
     cents(c.amountCents, `amountCents del cobro ${c.id}`);
     ms(c.approvedAt, `approvedAt del cobro ${c.id}`);
+  }
+  for (const d of i.deposits ?? []) {
+    cents(d.amountCents, `amountCents de la seña ${d.id}`);
+    if (depositIsSource(d)) ms(d.paidAt ?? "", `paidAt de la seña ${d.id}`);
   }
   for (const b of i.bookings) {
     if (b.copagoCents != null) cents(b.copagoCents, `copagoCents del turno ${b.id}`);
     cents(b.onlineDepositCents, `onlineDepositCents del turno ${b.id}`);
     ms(b.scheduledFor, `scheduledFor del turno ${b.id}`);
   }
-  for (const a of i.live) cents(a.cents, `cents de la asignación ${a.id}`);
+  for (const a of i.live) {
+    cents(a.cents, `cents de la asignación ${a.id}`);
+    if ((a.chargeId != null) === (a.depositId != null)) {
+      throw new RangeError(`plan-payment-logic: la asignación ${a.id} no tiene exactamente una fuente`);
+    }
+  }
 }
 
 const byId = <T extends { id: string }>(a: T, b: T) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** Clave interna de una fuente: los ids de `OnlineCharge` y `PlanDeposit` son de tablas distintas y pueden coincidir. */
+const srcKey = (s: { chargeId?: string | null; depositId?: string | null }) =>
+  s.depositId != null ? `d:${s.depositId}` : `c:${s.chargeId}`;
+const sourceOf = (s: { chargeId?: string | null; depositId?: string | null }): AllocSource =>
+  s.depositId != null ? { depositId: s.depositId } : { chargeId: s.chargeId as string };
+
+type Src = {
+  key: string;
+  source: AllocSource;
+  amountCents: number;
+  at: number;
+  /** Sus vivas cuentan en `booking_online_deposit_total` (pago PAID o seña PAID a mano). Es también «es crédito». */
+  counts: boolean;
+  /** Se puede consumir ahora (un pago con reintegro pedido cuenta pero no se consume, §5.2.4). */
+  consumable: boolean;
+};
+
+/**
+ * Las dos fuentes en el orden en que se consumen: por fecha de cobro (`approvedAt` / `paidAt`), a igual fecha la seña
+ * primero (es el pago «al empezar», D-CF6-B5) y después por id. Entre pagos del plan es el orden de M28 sin cambios.
+ */
+function sourcesOf(i: AllocationInput): Src[] {
+  const out: (Src & { rank: number; id: string })[] = [];
+  for (const c of i.charges) {
+    out.push({
+      key: srcKey({ chargeId: c.id }),
+      source: { chargeId: c.id },
+      amountCents: c.amountCents,
+      at: ms(c.approvedAt, ""),
+      counts: c.status === "PAID",
+      consumable: c.status === "PAID" && !c.refundRequested,
+      rank: 1,
+      id: c.id,
+    });
+  }
+  for (const d of i.deposits ?? []) {
+    const source = depositIsSource(d);
+    out.push({
+      key: srcKey({ depositId: d.id }),
+      source: { depositId: d.id },
+      amountCents: d.amountCents,
+      at: source ? ms(d.paidAt ?? "", "") : Number.POSITIVE_INFINITY,
+      counts: source,
+      consumable: source,
+      rank: 0,
+      id: d.id,
+    });
+  }
+  return out
+    .sort((a, b) => a.at - b.at || a.rank - b.rank || byId(a, b))
+    .map(({ rank: _r, id: _i, ...s }) => s);
+}
 
 /**
  * Núcleo de §2.8 (reglas en orden):
@@ -371,13 +503,17 @@ const byId = <T extends { id: string }>(a: T, b: T) => (a.id < b.id ? -1 : a.id 
  *
  * Igual que el guard de M28 por construcción: cuota no NULL y total + esta ≤ cuota (paso 2 y 4); Σ vivas del cobro +
  * esta ≤ monto (paso 3); turno vivo e impago (paso 2); cobro PAID (paso 3); cents ≥ 1 (solo se toma lo positivo).
+ *
+ * M38 (C-PSM6): dos fuentes. La seña PAID a mano es una fuente más, con el mismo tope por fuente (`used + cents ≤
+ * amountCents`, rama `depositId` del guard) y el mismo total del turno (el trigger suma sus vivas). Sin señas, la salida
+ * es la de M28 al carácter (`[PP-KPAY13..24]` sin cambios).
  */
 function core(i: AllocationInput, o: { targets?: ReadonlySet<string>; onlyCompleted?: boolean }): AllocationPlan {
   validate(i);
   const bookings = [...i.bookings].sort(byId);
   const bookingById = new Map(bookings.map((b) => [b.id, b]));
-  const charges = [...i.charges].sort((a, b) => ms(a.approvedAt, "") - ms(b.approvedAt, "") || byId(a, b));
-  const paidIds = new Set(charges.filter((c) => c.status === "PAID").map((c) => c.id));
+  const sources = sourcesOf(i);
+  const countsKeys = new Set(sources.filter((s) => s.counts).map((s) => s.key));
 
   // 1. Liberar.
   const releases: AllocationRelease[] = [];
@@ -386,19 +522,20 @@ function core(i: AllocationInput, o: { targets?: ReadonlySet<string>; onlyComple
   for (const a of [...i.live].sort(byId)) {
     const b = bookingById.get(a.bookingId);
     if (!b || !DEAD.has(b.status) || !moneySafe(b)) continue;
-    releases.push({ allocationId: a.id, chargeId: a.chargeId, bookingId: a.bookingId, cents: a.cents });
+    releases.push({ allocationId: a.id, ...sourceOf(a), bookingId: a.bookingId, cents: a.cents });
     released.add(a.id);
-    // El total del trigger solo suma las de cobros PAID: liberar una de otro cobro no le cambia el total al turno.
-    if (paidIds.has(a.chargeId)) releasedOnBooking.set(a.bookingId, (releasedOnBooking.get(a.bookingId) ?? 0) + a.cents);
+    // El total del trigger solo suma las de fuentes que cuentan (pago PAID, seña PAID a mano): liberar una de otra
+    // fuente no le cambia el total al turno.
+    if (countsKeys.has(srcKey(a))) releasedOnBooking.set(a.bookingId, (releasedOnBooking.get(a.bookingId) ?? 0) + a.cents);
   }
 
-  // 3. Disponible por cobro: el guard suma TODAS las vivas del cobro (de cualquier turno), así que acá también.
+  // 3. Disponible por fuente: el guard suma TODAS las vivas de la fuente (de cualquier turno), así que acá también.
   const used = new Map<string, number>();
-  for (const a of i.live) if (!released.has(a.id)) used.set(a.chargeId, (used.get(a.chargeId) ?? 0) + a.cents);
+  for (const a of i.live) if (!released.has(a.id)) used.set(srcKey(a), (used.get(srcKey(a)) ?? 0) + a.cents);
   const available = new Map<string, number>();
-  for (const c of charges) {
-    if (c.status !== "PAID" || c.refundRequested) continue;
-    available.set(c.id, Math.max(0, c.amountCents - (used.get(c.id) ?? 0)));
+  for (const s of sources) {
+    if (!s.consumable) continue;
+    available.set(s.key, Math.max(0, s.amountCents - (used.get(s.key) ?? 0)));
   }
 
   // 2. Elegibles.
@@ -426,13 +563,13 @@ function core(i: AllocationInput, o: { targets?: ReadonlySet<string>; onlyComple
     const cuota = b.copagoCents as number;
     let need = cuota - depositAfter(b);
     let got = 0;
-    for (const c of charges) {
+    for (const s of sources) {
       if (need === 0) break;
-      const avail = available.get(c.id) ?? 0;
+      const avail = available.get(s.key) ?? 0;
       if (avail === 0) continue;
       const take = Math.min(need, avail);
-      inserts.push({ chargeId: c.id, bookingId: b.id, cents: take });
-      available.set(c.id, avail - take);
+      inserts.push({ ...s.source, bookingId: b.id, cents: take });
+      available.set(s.key, avail - take);
       need -= take;
       got += take;
     }
@@ -442,12 +579,12 @@ function core(i: AllocationInput, o: { targets?: ReadonlySet<string>; onlyComple
     if (links.length > 0) cancelLinks.push({ bookingId: b.id, chargeIds: links });
   }
 
-  // Crédito después: por cobro PAID, monto − vivas (sin negativos: el guard ya impide pasarse).
+  // Crédito después: por fuente que cuenta, monto − vivas (sin negativos: el guard ya impide pasarse).
   const usedAfter = new Map(used);
-  for (const ins of inserts) usedAfter.set(ins.chargeId, (usedAfter.get(ins.chargeId) ?? 0) + ins.cents);
+  for (const ins of inserts) usedAfter.set(srcKey(ins), (usedAfter.get(srcKey(ins)) ?? 0) + ins.cents);
   let creditAfterCents = 0;
-  for (const c of charges) {
-    if (c.status === "PAID") creditAfterCents += Math.max(0, c.amountCents - (usedAfter.get(c.id) ?? 0));
+  for (const s of sources) {
+    if (s.counts) creditAfterCents += Math.max(0, s.amountCents - (usedAfter.get(s.key) ?? 0));
   }
   return { releases, inserts, markPaid, cancelLinks, creditAfterCents };
 }
@@ -496,6 +633,13 @@ export type PlanCancelRelease = {
   allocation: AllocationPlan;
   /** Lo que queda «a favor»: va al reintegro (total hoy, CF5; parcial con M29). */
   creditAfterCents: number;
+  /**
+   * M38 (C-PSM11): las señas PENDING del plan → WAIVED `plan_closed` en la misma tx (sin `waivedByUserId`: lo hace el
+   * cierre del plan). Una seña PAID no se perdona: su plata sigue las reglas de arriba (lo asignado a futuros vuelve al
+   * crédito, el crédito cubre realizados impagos y lo que sobra queda «a favor»). Devolverla es «Anular cobro» o el
+   * reintegro total de Cobros, nunca este cierre.
+   */
+  waiveDepositIds: string[];
 };
 
 /**
@@ -521,7 +665,9 @@ export function releaseOnPlanCancel(
     )
     .sort((a, b) => ms(a.scheduledFor, "") - ms(b.scheduledFor, "") || byId(a, b));
   const cancelSet = new Set(toCancel.map((b) => b.id));
-  const paidIds = new Set(i.charges.filter((c) => c.status === "PAID").map((c) => c.id));
+  // M38: las vivas que el trigger cuenta en el turno son las de pagos PAID y las de la seña PAID a mano (las dos son
+  // plata DEL PLAN, no «plata propia» del turno).
+  const paidIds = new Set(sourcesOf(i).filter((s) => s.counts).map((s) => s.key));
 
   const unmarkPaid: string[] = [];
   const releases: AllocationRelease[] = [];
@@ -534,15 +680,15 @@ export function releaseOnPlanCancel(
     const releasable = planOnly || moneySafe(b);
     if (planOnly) unmarkPaid.push(b.id);
     for (const a of liveOn) {
-      const row = { allocationId: a.id, chargeId: a.chargeId, bookingId: a.bookingId, cents: a.cents };
+      const row: AllocationRelease = { allocationId: a.id, ...sourceOf(a), bookingId: a.bookingId, cents: a.cents };
       if (releasable) {
         releases.push(row);
-        if (paidIds.has(a.chargeId)) releasedOnBooking.set(b.id, (releasedOnBooking.get(b.id) ?? 0) + a.cents);
+        if (paidIds.has(srcKey(a))) releasedOnBooking.set(b.id, (releasedOnBooking.get(b.id) ?? 0) + a.cents);
       } else {
         kept.push(row);
       }
     }
-    const planOnBooking = liveOn.filter((a) => paidIds.has(a.chargeId)).reduce((t, a) => t + a.cents, 0);
+    const planOnBooking = liveOn.filter((a) => paidIds.has(srcKey(a))).reduce((t, a) => t + a.cents, 0);
     const ownDeposit = b.onlineDepositCents - planOnBooking;
     const ownMoney =
       ownDeposit > 0 ||
@@ -560,6 +706,7 @@ export function releaseOnPlanCancel(
   const unmarked = new Set(unmarkPaid);
   const after: AllocationInput = {
     charges: i.charges,
+    deposits: i.deposits,
     live: i.live.filter((a) => !releasedIds.has(a.id)),
     bookings: i.bookings.map((b) =>
       cancelSet.has(b.id)
@@ -581,6 +728,7 @@ export function releaseOnPlanCancel(
     moneyToResolve,
     allocation,
     creditAfterCents: allocation.creditAfterCents,
+    waiveDepositIds: (i.deposits ?? []).filter((d) => d.status === "PENDING").map((d) => d.id).sort(),
   };
 }
 
@@ -666,6 +814,8 @@ export const PLAN_PAY_COPY = {
   paid: "Pagado",
   due: "Falta pagar",
   overpaid: "Saldo a favor",
+  /** C-PSM9: «Falta pagar» + cargos pendientes de turnos del plan (`planOwedCents`). */
+  owed: "Debe del plan",
   payPlan: "Pagar el plan",
   staffPlanLink: "Link de pago del plan",
   block: {

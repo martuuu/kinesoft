@@ -418,9 +418,9 @@ export function planBalance(input: {
   /** `TreatmentProgram.status`. Solo CANCELLED cambia algo (pactado = devengado). */
   programStatus?: "ACTIVE" | "COMPLETED" | "PAUSED" | "CANCELLED";
   /**
-   * PP M28 (diseño §2.6): crédito del plan sin aplicar = Σ pagos del plan PAID − Σ asignaciones vivas (E-2, derivado;
-   * `planMoneyByProgramInTx`). Suma a `collectedCents`. Opcional: sin él el saldo es el de siempre (K-PAY-2:
-   * `planPaymentView` llama SIN esto y lo suma ella; pasarlo también contaría el crédito dos veces).
+   * PP M28 (§2.6) + M38 (C-PSM6): crédito sin aplicar = Σ fuentes (pagos del plan PAID y la seña PAID a mano) − Σ sus
+   * vivas (E-2, derivado; `planMoneyByProgramInTx`). Suma a `collectedCents`; la seña no tiene otro término. Opcional
+   * (K-PAY-2: `planPaymentView` llama SIN esto y lo suma ella; pasarlo también contaría el crédito dos veces).
    */
   planCreditCents?: number;
   /** PP M28: Σ pagos del plan AUTHORIZED. Suma a `inProcessCents`. */
@@ -472,4 +472,20 @@ export function planBalance(input: {
     dueCents: agreedCents == null ? null : Math.max(0, agreedCents - collectedCents - inProcessCents),
     overpaidCents: agreedCents == null ? 0 : Math.max(0, collectedCents - agreedCents),
   };
+}
+
+// ─── CF6b · pactado al crear (C-PSM3) ────────────────────────────────────────
+
+/**
+ * Pactado de un plan con `sessionCount` sesiones: el paquete, o precio × sesiones. `null` = sin precio. Es la base de la
+ * seña PERCENT al crear el plan (C-PSM3, `planDepositAmountCents`), y la misma fórmula que el `agreedCents` de
+ * `planBalance` para un plan no cancelado (lo fija `[CF6-PSM-K2-1]`). Va aparte y al final del archivo a propósito:
+ * `planBalance` (con D-CF5-14) queda literal.
+ */
+export function planAgreedCents(pricing: PlanPricing, sessionCount: number): number | null {
+  if (pricing == null) return null;
+  if (!Number.isSafeInteger(sessionCount) || sessionCount < 0) throw new RangeError("planAgreedCents: sesiones inválidas");
+  const cents = pricing.mode === "PACKAGE" ? pricing.totalPriceCents : pricing.pricePerSessionCents * sessionCount;
+  if (!isCents(cents)) throw new RangeError("planAgreedCents: precio inválido");
+  return cents;
 }

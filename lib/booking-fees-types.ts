@@ -39,14 +39,20 @@ export type BookingFeeWaiveReason = (typeof BOOKING_FEE_WAIVE_REASONS)[number];
 export const BOOKING_FEE_MIN_CENTS = 100;
 export const BOOKING_FEE_MAX_CENTS = 100_000_000;
 
+/**
+ * De dónde sale la regla de un cargo (CF6b M38, `BookingFee_rule_source_check`: exactamente una). Turno suelto: `ruleId`
+ * (una versión de `AbsenceFeeRule`). Turno de plan: `planRuleId` (la foto del plan, `TreatmentProgram.planRuleId`).
+ * P0-11 (aditiva): `ruleId` sigue siendo `string` en la variante del turno suelto.
+ */
+export type BookingFeeRuleSource = { ruleId: string; planRuleId: null } | { ruleId: null; planRuleId: string };
+
 /** Lo que cada lector necesita de una fila (Prisma devuelve `String`: el caller lo angosta con estos tipos). */
-export type BookingFeeRow = {
+export type BookingFeeRow = BookingFeeRuleSource & {
   id: string;
   bookingId: string;
   patientId: string;
   practitionerId: string;
   kind: BookingFeeKind;
-  ruleId: string;
   amountCents: number;
   depositAppliedCents: number;
   status: BookingFeeStatus;
@@ -196,7 +202,10 @@ export type BookingFeeAuditPayload = {
   bookingId: string;
   kind: BookingFeeKind;
   origin?: BookingFeeOrigin;
-  ruleId?: string;
+  /** La versión de `AbsenceFeeRule` (turno suelto). CF6b (P0-11): null en un cargo de turno de plan. */
+  ruleId?: string | null;
+  /** CF6b: la foto del plan (`PlanPolicyRule`) en un cargo de turno de plan. */
+  planRuleId?: string | null;
   amountCents?: number;
   depositAppliedCents?: number;
   owedCents?: number;
@@ -257,6 +266,16 @@ export const BOOKING_FEE_COPY = {
    * «Generar cargo» (`BookingFeesData.copagoCollected`).
    */
   promptCopago: "El copago ya está cobrado.",
+  /**
+   * CF6b (C-PSM8, literal): la línea de la pregunta en un turno de PLAN. El cargo no descuenta lo pagado de antemano
+   * (D-CF6-B9): se suma a lo que debe del plan. Con `chargeViaMp` de la foto, «… o lo paga por el link.».
+   */
+  promptPlanDebt: (chargeViaMp: boolean) =>
+    chargeViaMp
+      ? "Se suma a lo que debe del plan: se lo cobrás en Recepción o lo paga por el link."
+      : "Se suma a lo que debe del plan: se lo cobrás en Recepción.",
+  /** CF6b (C-PSM8, literal): la cuota del turno de plan ya está cobrada; la ausencia no consume la sesión (D-CF6-B10). */
+  promptPlanSessionPaid: "La sesión ya está paga: queda para el turno que la reemplace.",
   charge: "Cobrar",
   skip: "No cobrar",
   // El paciente cancela tarde (C-AUS4).
@@ -342,12 +361,15 @@ export function bookingFeeDbError(e: {
 
   // P0001 de booking_fee_guard (texto exacto = contrato del handoff de AUS-MIG, solo ids).
   // Forma de los RAISE: «BookingFee <id>: …» o «BookingFee no se borra nunca …» (nunca «BookingFee_…», que es un índice).
+  // CF6b (M38, contrato de B.2): «la regla % no es la del plan del turno o no cobra ese motivo» = la foto cambió o el motivo
+  // se apagó entre la pregunta y el «Cobrar» → `stale` (recargar y volver a preguntar). «el cargo de un turno de plan usa la
+  // regla del plan, no aplica lo pagado de antemano y nace PENDING» = un bug del caller (forma de la fila) → `generic`.
   if (/BookingFee (no se borra|\S+: )/.test(msg)) {
-    if (/no está cerrado con ese motivo|la regla .* no es del consultorio/.test(msg)) return err("stale");
+    if (/no está cerrado con ese motivo|la regla .* no es del consultorio|la regla .* no es la del plan/.test(msg)) return err("stale");
     if (/transición PAID \u2192 WAIVED/.test(msg)) return err("uncollectFirst");
     if (/transición WAIVED \u2192 /.test(msg)) return err("alreadyWaived");
     if (/transición .* no permitida/.test(msg)) return err("notPending");
-    if (/no se borra|nace PENDING|inmutables|cambian solo con el estado|no se borra al perdonar|no registra un cobro/.test(msg)) {
+    if (/no se borra|nace PENDING|usa la regla del plan|inmutables|cambian solo con el estado|no se borra al perdonar|no registra un cobro/.test(msg)) {
       return err("generic");
     }
   }
@@ -373,7 +395,8 @@ export function bookingFeeDbError(e: {
   if (code === "23503" || code === "P2003") {
     if (/BookingFee_booking_tenant_patient_fkey/.test(msg)) return err("hasFeePatient");
     if (/BookingFee_bookingId_fkey/.test(msg)) return err("hasFeeDelete");
-    if (/BookingFee_(rule|practitioner)_tenant_fkey|OnlineCharge_fee_tenant_patient_fkey|OnlineCharge_feeId_fkey/.test(msg)) {
+    // CF6b: `BookingFee_planRule_tenant_fkey` (la foto no es de este consultorio) se trata como la de la regla suelta.
+    if (/BookingFee_(rule|planRule|practitioner)_tenant_fkey|OnlineCharge_fee_tenant_patient_fkey|OnlineCharge_feeId_fkey/.test(msg)) {
       return err("stale");
     }
     return null;

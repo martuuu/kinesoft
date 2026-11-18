@@ -86,6 +86,10 @@ import "server-only";
  * «Cobros online». El Profesional sin «Configuración» no lee esas dos: su lectura de la anticipación del consultorio pasa
  * a un SELECT del Tenant con LEFT JOIN a `BookingPaymentPolicy` (misma sentencia, +0). Sin cobros online
  * (`MP_CONNECT_MODE=off`) la seña no viaja (null: no se configura) y no se pregunta por la cuenta.
+ *
+ * CF6b PSM-POL (C-PSM15): la regla del PLAN (seña y multa del plan, M38) entra en esas mismas vistas
+ * (`clinic.planRule`, `planRule` de cada profesional) como tercer `json_agg` de `loadBookingPolicyConfigInTx`: +0
+ * sentencias (pf2-config-budget sin moverse). La tarjeta «Planes: seña y multa» es de PSM-U-CFG (W3, `dynamic()`).
  */
 import { runWithRls, type DbClient } from "@/lib/rls";
 // DIR-3c: solo para `ProfessionalPublicProfile` (SERVICE_ONLY, DIR-D12); ver la cabecera.
@@ -153,6 +157,8 @@ import type {
   BookingPolicyConfigView,
   PractitionerBookingPolicyView,
 } from "@/lib/practitioner-booking-policy-types";
+// CF6b PSM-POL (C-PSM15): la regla del plan viaja en la misma lectura (tercer `json_agg`, +0 sentencias).
+import type { PlanPolicyRuleView } from "@/lib/plan-policy-types";
 
 /** Mismo texto que `READ_MSG` de lib/locations.ts y lib/practitioner-schedule.ts (lo que tiraban sus lectores). */
 const AGENDA_READ_MSG = "No tenés permiso para ver la agenda del consultorio.";
@@ -307,6 +313,12 @@ export type ConfiguracionClinicBookingPolicy = {
   rescheduleMinMinutes: number | null;
   deposit: PaymentPolicyInput | null;
   feeRule: AbsenceFeeRuleView | null;
+  /**
+   * CF6b PSM-POL (C-PSM1/15): la regla del PLAN vigente del consultorio (seña y multa del plan, M38; null = sin regla:
+   * los planes nuevos nacen sin seña ni multa). Viaja en el tercer `json_agg` de `loadBookingPolicyConfigInTx` (+0).
+   * Opcional en el tipo (fixtures de render viejos); el loader lo manda siempre.
+   */
+  planRule?: PlanPolicyRuleView | null;
 };
 
 /** BC3 AUS-U3: el override de UN profesional tal cual está (sin resolver herencia: eso es `effectiveBookingPolicy`). */
@@ -317,6 +329,11 @@ export type ConfiguracionPractitionerBookingPolicy = {
   policy: PractitionerBookingPolicyView | null;
   /** Su multa vigente propia (null = usa la del consultorio). */
   feeRule: AbsenceFeeRuleView | null;
+  /**
+   * CF6b PSM-POL (C-PSM1, D-CF6-B3): su regla del PLAN vigente propia (null = usa la del consultorio EN BLOQUE: seña y
+   * multa juntas). Opcional en el tipo (fixtures de render viejos); el loader lo manda siempre.
+   */
+  planRule?: PlanPolicyRuleView | null;
   /**
    * TP-D8 (AUS-TRN-H4): ¿tiene con qué cobrar una seña online? Cuenta propia ACTIVE, o la del consultorio ACTIVE con
    * «Usar la cuenta del consultorio». null = no aplica (sin cobros online) o no se sabe (el Profesional sin
@@ -952,6 +969,7 @@ export async function loadConfiguracionInTx(
         // `tenant.admin` clínico sin «lo delicado» no existe hoy: si existiera, no ve la seña (null) en vez de una falsa.
         deposit: depositOn && g.onlinePayments ? paymentPolicyOfRow(policyRow) : null,
         feeRule: policyConfig.clinicFeeRule,
+        planRule: policyConfig.clinicPlanRule,
       };
     } else if (tenantLeadRow) {
       clinicPolicy = {
@@ -959,6 +977,7 @@ export async function loadConfiguracionInTx(
         rescheduleMinMinutes: tenantLeadRow.portalRescheduleMinMinutes,
         deposit: depositOn ? paymentPolicyOfJoin(tenantLeadRow) : null,
         feeRule: policyConfig.clinicFeeRule,
+        planRule: policyConfig.clinicPlanRule,
       };
     }
   }
@@ -975,6 +994,7 @@ export async function loadConfiguracionInTx(
     name,
     policy: cfg.practitionerPolicies[practitionerId] ?? null,
     feeRule: cfg.practitionerFeeRules[practitionerId] ?? null,
+    planRule: cfg.practitionerPlanRules[practitionerId] ?? null,
     depositAccountReady: depositAccountReady(practitionerId),
   });
   const bookingPolicy: ConfiguracionBookingPolicyData | null =

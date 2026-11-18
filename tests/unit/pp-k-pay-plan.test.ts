@@ -25,6 +25,7 @@ import {
   type PlanLiveLink,
   type AllocBooking,
   type AllocCharge,
+  type AllocDeposit,
   type LiveAllocation,
   type AllocationPlan,
   type PlanPaymentMode,
@@ -56,43 +57,68 @@ const ch = (id: string, amountCents: number, o: Partial<AllocCharge> = {}): Allo
 });
 const lv = (id: string, chargeId: string, bookingId: string, cents: number): LiveAllocation => ({ id, chargeId, bookingId, cents });
 
-// ── Simulador del guard de M28 (literal del SQL aplicado) ─────────────────────────────────────────────────────────
+// ── Simulador del guard (M28; desde CF6b, el de M38 con la fuente seña) ───────────────────────────────────────────
 
 type SimState = {
   bookings: Map<string, AllocBooking>;
   charges: Map<string, AllocCharge>;
+  /** CF6b (M38): las señas del plan; solo una PAID a mano es fuente. */
+  deposits: Map<string, AllocDeposit>;
   live: LiveAllocation[];
 };
 
 const DEAD = new Set(["CANCELLED", "NO_SHOW"]);
 
-/** Aplica la salida como el server: liberar → INSERT fila por fila (guard) → mark-paid. Tira con el texto del P0001. */
+/**
+ * Aplica la salida como el server: liberar → INSERT fila por fila (guard) → mark-paid. Tira con el texto del P0001.
+ * CF6b (PSM-K2, P0-17): re-implementa `online_charge_allocation_guard` de M38 (`20261120120000_cf6_plan_sena_multa`):
+ * la rama `depositId` exige la seña PAID a mano, el tope es por FUENTE, y `booking_online_deposit_total` suma las vivas
+ * de pagos PAID y de la seña PAID a mano.
+ */
 function applyLikeServer(s: SimState, plan: AllocationPlan): SimState {
   const bookings = new Map([...s.bookings].map(([k, v]) => [k, { ...v }]));
   let live = [...s.live];
-  const paidCharge = (id: string) => s.charges.get(id)?.status === "PAID";
+  const counts = (a: { chargeId?: string | null; depositId?: string | null }) => {
+    if (a.depositId != null) {
+      const d = s.deposits.get(a.depositId);
+      return d?.status === "PAID" && d.paidVia === "MANUAL";
+    }
+    return s.charges.get(a.chargeId as string)?.status === "PAID";
+  };
+  const sameSource = (a: LiveAllocation, ins: { chargeId?: string; depositId?: string }) =>
+    ins.depositId != null ? a.depositId === ins.depositId : a.chargeId === ins.chargeId;
   for (const r of plan.releases) {
     const a = live.find((x) => x.id === r.allocationId);
     if (!a) throw new Error(`release de una asignación que no está viva: ${r.allocationId}`);
     live = live.filter((x) => x.id !== r.allocationId);
-    // booking_resync_online_deposit: el total baja (solo cuentan las de cobros PAID).
-    if (paidCharge(a.chargeId)) bookings.get(a.bookingId)!.onlineDepositCents -= a.cents;
+    // booking_resync_online_deposit: el total baja (solo cuentan las de fuentes que cuentan).
+    if (counts(a)) bookings.get(a.bookingId)!.onlineDepositCents -= a.cents;
   }
   let seq = 0;
   for (const ins of plan.inserts) {
     if (!Number.isInteger(ins.cents) || ins.cents < 1 || ins.cents > 100_000_000) throw new Error("cents_check");
+    if ((ins.chargeId != null) === (ins.depositId != null)) throw new Error("23514 OnlineChargeAllocation_source_check");
     const b = bookings.get(ins.bookingId);
     if (!b || DEAD.has(b.status) || !["UNPAID", "FAILED"].includes(b.paymentStatus)) {
       throw new Error(`P0001 el turno ${ins.bookingId} no es un turno vivo e impago del plan`);
     }
-    const c = s.charges.get(ins.chargeId);
-    if (!c || c.status !== "PAID") throw new Error(`P0001 el cobro ${ins.chargeId} no es un pago PAID`);
+    let amount: number;
+    if (ins.chargeId != null) {
+      const c = s.charges.get(ins.chargeId);
+      if (!c || c.status !== "PAID") throw new Error(`P0001 el cobro ${ins.chargeId} no es un pago PAID`);
+      amount = c.amountCents;
+    } else {
+      const d = s.deposits.get(ins.depositId as string);
+      if (!d || d.status !== "PAID" || d.paidVia !== "MANUAL") throw new Error(`P0001 la seña ${ins.depositId} no es una seña cobrada a mano`);
+      amount = d.amountCents;
+    }
     if (b.copagoCents == null || b.onlineDepositCents + ins.cents > b.copagoCents) {
       throw new Error(`P0001 asignaría ${ins.cents} más de lo que le falta cobrar al turno ${b.id}`);
     }
-    const used = live.filter((a) => a.chargeId === ins.chargeId).reduce((t, a) => t + a.cents, 0);
-    if (used + ins.cents > c.amountCents) throw new Error(`P0001 asignaría ${used + ins.cents} de un cobro de ${c.amountCents}`);
-    live.push(lv(`new${seq++}-${ins.chargeId}-${ins.bookingId}`, ins.chargeId, ins.bookingId, ins.cents));
+    const used = live.filter((a) => sameSource(a, ins)).reduce((t, a) => t + a.cents, 0);
+    if (used + ins.cents > amount) throw new Error(`P0001 asignaría ${used + ins.cents} de un cobro de ${amount}`);
+    const id = `new${seq++}-${ins.chargeId ?? ins.depositId}-${ins.bookingId}`;
+    live.push({ id, chargeId: ins.chargeId ?? null, depositId: ins.depositId ?? null, bookingId: ins.bookingId, cents: ins.cents });
     b.onlineDepositCents += ins.cents;
   }
   for (const id of plan.markPaid) {
@@ -100,15 +126,26 @@ function applyLikeServer(s: SimState, plan: AllocationPlan): SimState {
     if (b.onlineDepositCents !== b.copagoCents) throw new Error(`mark-paid de un turno no cubierto: ${id}`);
     b.paymentStatus = "PAID";
   }
-  return { bookings, charges: s.charges, live };
+  return { bookings, charges: s.charges, deposits: s.deposits, live };
 }
 
-const stateOf = (charges: AllocCharge[], bookings: AllocBooking[], live: LiveAllocation[] = []): SimState => ({
+const stateOf = (
+  charges: AllocCharge[],
+  bookings: AllocBooking[],
+  live: LiveAllocation[] = [],
+  deposits: AllocDeposit[] = []
+): SimState => ({
   charges: new Map(charges.map((c) => [c.id, c])),
   bookings: new Map(bookings.map((b) => [b.id, b])),
+  deposits: new Map(deposits.map((d) => [d.id, d])),
   live,
 });
-const inputOf = (s: SimState) => ({ charges: [...s.charges.values()], bookings: [...s.bookings.values()], live: s.live });
+const inputOf = (s: SimState) => ({
+  charges: [...s.charges.values()],
+  deposits: [...s.deposits.values()],
+  bookings: [...s.bookings.values()],
+  live: s.live,
+});
 const sum = (xs: readonly { cents: number }[]) => xs.reduce((t, x) => t + x.cents, 0);
 const paidTotal = (charges: AllocCharge[]) => charges.filter((c) => c.status === "PAID").reduce((t, c) => t + c.amountCents, 0);
 
@@ -533,9 +570,27 @@ function randomScenario(seed: number): SimState {
       })
     );
   }
-  // Asignaciones vivas previas que el guard habría aceptado: se generan aplicando una corrida sobre turnos vivos y
-  // después se «mata» al azar algún turno (cancelado o ausente sin cobrar), como pasa en la agenda.
-  let s = stateOf(charges, bookings);
+  // CF6b (M38): la seña del plan como segunda fuente. A mano PAID (fuente), o PENDING / WAIVED / PAID por Mercado
+  // Pago (no son fuente: el guard las rechaza y el total del trigger no las suma). Con su propio generador, así la
+  // secuencia de turnos y cobros de cada semilla es la de antes de M38 (los umbrales de abajo no se tocan). La mitad
+  // existe desde el principio (tiene vivas que se liberan) y la otra mitad se cobra después (plata nueva, como el pago cN).
+  const rd = rng(seed ^ 0x5eed5eed);
+  let deposit: AllocDeposit | null = null;
+  let depositLater = false;
+  if (rd() < 0.6) {
+    const status = (["PAID", "PAID", "PAID", "PENDING", "WAIVED"] as const)[Math.floor(rd() * 5)];
+    const paidVia = status === "PAID" ? (rd() < 0.8 ? ("MANUAL" as const) : ("ONLINE" as const)) : null;
+    deposit = {
+      id: "dep1",
+      amountCents: 100 + Math.floor(rd() * 1_500_000),
+      status,
+      paidVia,
+      paidAt: status === "PAID" ? day(Math.floor(rd() * 5) - 6) : null,
+    };
+    depositLater = rd() < 0.5;
+  }
+  const deposits: AllocDeposit[] = deposit && !depositLater ? [deposit] : [];
+  let s = stateOf(charges, bookings, [], deposits);
   const first = allocatePlanPayment(inputOf(s));
   s = applyLikeServer(s, first);
   for (const b of s.bookings.values()) {
@@ -547,13 +602,14 @@ function randomScenario(seed: number): SimState {
     const c = ch(`cN`, 1 + Math.floor(r() * 4_000_000), { approvedAt: day(1) });
     s = { ...s, charges: new Map([...s.charges, [c.id, c]]) };
   }
+  if (deposit && depositLater) s = { ...s, deposits: new Map([[deposit.id, deposit]]) };
   return s;
 }
 
-describe("[PP-KPAY22] propiedades (600 semillas): guard de M28, sin sobrecobertura, determinista, idempotente", () => {
+describe("[PP-KPAY22] propiedades (600 semillas): guard de M28 (desde CF6b, M38 con la fuente seña), sin sobrecobertura, determinista, idempotente", () => {
   it("la salida pasa el guard fila por fila, Σ ≤ disponible y la invariante de suma se cumple", () => {
     // Anti-false-green: que las 600 semillas de verdad liberen, partan cobros y dejen turnos en parte.
-    const seen = { inserts: 0, releases: 0, partial: 0, split: 0, markPaid: 0 };
+    const seen = { inserts: 0, releases: 0, partial: 0, split: 0, markPaid: 0, deposit: 0 };
     for (let seed = 1; seed <= 600; seed++) {
       const s = randomScenario(seed);
       const p = allocatePlanPayment(inputOf(s));
@@ -567,14 +623,20 @@ describe("[PP-KPAY22] propiedades (600 semillas): guard de M28, sin sobrecobertu
       for (const b of after.bookings.values()) {
         if (p.inserts.some((i) => i.bookingId === b.id)) expect(b.onlineDepositCents).toBeLessThanOrEqual(b.copagoCents ?? 0);
       }
-      // Invariante de suma: Σ cobros PAID = Σ asignaciones vivas de cobros PAID + crédito.
+      // Invariante de suma: Σ fuentes (cobros PAID + seña PAID a mano) = Σ asignaciones vivas de esas fuentes + crédito.
       const paidIds = new Set([...after.charges.values()].filter((c) => c.status === "PAID").map((c) => c.id));
-      const livePaid = after.live.filter((a) => paidIds.has(a.chargeId));
-      expect(sum(livePaid) + p.creditAfterCents).toBe(paidTotal([...after.charges.values()]));
-      // Ningún cobro con más asignado que su monto.
+      const manual = [...after.deposits.values()].filter((d) => d.status === "PAID" && d.paidVia === "MANUAL");
+      const manualIds = new Set(manual.map((d) => d.id));
+      const livePaid = after.live.filter((a) => (a.depositId != null ? manualIds.has(a.depositId) : paidIds.has(a.chargeId as string)));
+      expect(sum(livePaid) + p.creditAfterCents).toBe(paidTotal([...after.charges.values()]) + manual.reduce((t, d) => t + d.amountCents, 0));
+      // Ninguna fuente con más asignado que su monto.
       for (const c of after.charges.values()) {
         expect(sum(after.live.filter((a) => a.chargeId === c.id))).toBeLessThanOrEqual(c.amountCents);
       }
+      for (const d of after.deposits.values()) {
+        expect(sum(after.live.filter((a) => a.depositId === d.id))).toBeLessThanOrEqual(d.amountCents);
+      }
+      seen.deposit += p.inserts.filter((i) => i.depositId != null).length;
       // Todo turno que quedó cubierto entero está en markPaid (no queda un UNPAID con total = copago por esta corrida).
       for (const id of new Set(p.inserts.map((i) => i.bookingId))) {
         const b = after.bookings.get(id)!;
@@ -586,6 +648,8 @@ describe("[PP-KPAY22] propiedades (600 semillas): guard de M28, sin sobrecobertu
     expect(seen.partial).toBeGreaterThan(20);
     expect(seen.split).toBeGreaterThan(5);
     expect(seen.markPaid).toBeGreaterThan(100);
+    // CF6b: la fuente seña de verdad se usa en las semillas (no solo pagos del plan).
+    expect(seen.deposit).toBeGreaterThan(30);
   });
 
   it("determinista: el mismo estado en otro orden da la misma salida", () => {
@@ -593,7 +657,12 @@ describe("[PP-KPAY22] propiedades (600 semillas): guard de M28, sin sobrecobertu
       const s = randomScenario(seed);
       const i = inputOf(s);
       const a = allocatePlanPayment(i);
-      const b = allocatePlanPayment({ charges: [...i.charges].reverse(), bookings: [...i.bookings].reverse(), live: [...i.live].reverse() });
+      const b = allocatePlanPayment({
+        charges: [...i.charges].reverse(),
+        deposits: [...i.deposits].reverse(),
+        bookings: [...i.bookings].reverse(),
+        live: [...i.live].reverse(),
+      });
       expect(b).toEqual(a);
     }
   });

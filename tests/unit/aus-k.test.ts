@@ -53,6 +53,8 @@ import {
   type ClosePath,
 } from "@/lib/booking-close-logic";
 import { formatARS } from "@/lib/format";
+import { quotePlanAbsenceFee } from "@/lib/plan-policy-logic";
+import type { PlanFeeRule } from "@/lib/plan-policy-types";
 
 const AR = (s: string) => new Date(`${s}-03:00`);
 const PRO = "pro_1";
@@ -225,6 +227,17 @@ describe("[AUS-K] núcleo del cargo por ausencia", () => {
       c({ bookingId: "bk_otro" }), // de otro turno
     ];
     expect(prepaidCentsOf(charges, B)).toBe(150_000);
+
+    // CF6b (C-PSM8, D-CF6-B9): en un turno de plan lo pagado de antemano NO se aplica al cargo (sigue contando en el saldo
+    // del plan, D-CF5-14): prepaid = 0, nada aplicado y nace PENDING por el total, aunque el turno tenga seña o asignaciones.
+    const foto: PlanFeeRule = { id: "ppr_1", feeKind: "FIXED", feeFixedCents: 400_000, feePercentBps: null, feeOnNoShow: true, feeOnLateCancel: false, chargeViaMp: false };
+    const plan = quotePlanAbsenceFee({
+      kind: "NO_SHOW",
+      booking: { fromStatus: "CONFIRMED", programId: "pr_1", patientId: "pat" },
+      planRule: foto,
+      base: { planHasPrice: true, sessionPriceCents: 1_000_000, particularQuoteCents: null },
+    });
+    expect(plan).toMatchObject({ kind: "fee", scope: "plan", prepaidCents: 0, depositAppliedCents: 0, owedCents: 400_000, status: "PENDING", paidVia: null });
   });
 
   it("[AUS-K10] FULL cuenta como pagado de antemano (D-AUS-10 / §H-3)", () => {
@@ -280,9 +293,34 @@ describe("[AUS-K] núcleo del cargo por ausencia", () => {
     expect(canGenerateFeeLater({ closedAt: null, now: closed })).toBe(false);
   });
 
-  it("[AUS-K13] nunca cargo: plan, invitado, no CONFIRMED; fuentes del sistema; el rastro nunca escribe la hora", () => {
+  it("[AUS-K13] nunca cargo: plan sin foto, invitado, no CONFIRMED; con foto cotiza por la regla del plan; fuentes del sistema; el rastro nunca escribe la hora", () => {
     expect(bookingFeeEligibility({ fromStatus: "CONFIRMED", programId: null, patientId: "p" })).toBeNull();
+    // CF6b (C-PSM8, P0-17): plan SIN foto (todos los de antes de M38, o un caller de BC3 que no pasa la foto) → nunca.
     expect(bookingFeeEligibility({ fromStatus: "CONFIRMED", programId: "pr", patientId: "p" })).toBe("plan");
+    expect(bookingFeeEligibility({ fromStatus: "CONFIRMED", programId: "pr", patientId: "p", planRuleId: null })).toBe("plan");
+    // Con foto: elegible (cotiza por la regla del plan); invitado y no CONFIRMED siguen afuera.
+    expect(bookingFeeEligibility({ fromStatus: "CONFIRMED", programId: "pr", patientId: "p", planRuleId: "ppr" })).toBeNull();
+    expect(bookingFeeEligibility({ fromStatus: "CONFIRMED", programId: "pr", patientId: null, planRuleId: "ppr" })).toBe("guest");
+    expect(bookingFeeEligibility({ fromStatus: "PENDING", programId: "pr", patientId: "p", planRuleId: "ppr" })).toBe("not-confirmed");
+    // La foto solo cuenta con programId: en un turno suelto no cambia nada.
+    expect(bookingFeeEligibility({ fromStatus: "CONFIRMED", programId: null, patientId: "p", planRuleId: "ppr" })).toBeNull();
+    const foto: PlanFeeRule = { id: "ppr", feeKind: "PERCENT", feeFixedCents: null, feePercentBps: 5_000, feeOnNoShow: true, feeOnLateCancel: true, chargeViaMp: true };
+    const planBooking = { fromStatus: "CONFIRMED" as const, programId: "pr", patientId: "p" };
+    const base = { planHasPrice: true, sessionPriceCents: 1_200_000, particularQuoteCents: 900_000 };
+    expect(quotePlanAbsenceFee({ kind: "NO_SHOW", booking: planBooking, planRule: null, base })).toEqual({ kind: "none", reason: "plan" });
+    expect(quotePlanAbsenceFee({ kind: "NO_SHOW", booking: planBooking, planRule: foto, base })).toMatchObject({
+      kind: "fee",
+      scope: "plan",
+      ruleId: null,
+      planRuleId: "ppr",
+      quoteCents: 600_000,
+    });
+    // Por AbsenceFeeRule, un turno de plan nunca cotiza (aunque el objeto traiga la foto por tipado estructural).
+    const looseVersions = [rule({ id: "c1" })];
+    const planWithFoto = { ...planBooking, createdAt: AR("2026-11-05T10:00:00"), planRuleId: "ppr" };
+    expect(
+      quoteAbsenceFee({ kind: "NO_SHOW", booking: planWithFoto, practitionerId: PRO, versions: looseVersions, now: AR("2026-11-12T10:00:00"), particularQuoteCents: null, prepaidCents: 0 })
+    ).toEqual({ kind: "none", reason: "plan" });
     expect(bookingFeeEligibility({ fromStatus: "CONFIRMED", programId: null, patientId: null })).toBe("guest");
     expect(bookingFeeEligibility({ fromStatus: "PENDING", programId: null, patientId: "p" })).toBe("not-confirmed");
     expect(bookingFeeEligibility({ fromStatus: "COMPLETED", programId: null, patientId: "p" })).toBe("not-confirmed");
@@ -340,8 +378,10 @@ describe("[AUS-K] núcleo del cargo por ausencia", () => {
     });
     expect(q).toMatchObject({
       kind: "fee",
+      scope: "booking",
       feeKind: "NO_SHOW",
       ruleId: "c1",
+      planRuleId: null,
       quoteCents: 800_000,
       prepaidCents: 500_000,
       depositAppliedCents: 500_000,
@@ -353,7 +393,7 @@ describe("[AUS-K] núcleo del cargo por ausencia", () => {
     // Cotización cambiada → se vuelve a preguntar.
     expect(feeQuoteStillValid(800_000, q)).toBe(true);
     expect(feeQuoteStillValid(700_000, q)).toBe(false);
-    // Turno de plan → nunca.
+    // Turno de plan → nunca por AbsenceFeeRule (con foto va por `quotePlanAbsenceFee`, [AUS-K13]).
     expect(quoteAbsenceFee({ kind: "NO_SHOW", booking: { ...booking, programId: "pr" }, practitionerId: PRO, versions, now: AR("2026-11-12T10:00:00"), particularQuoteCents: null, prepaidCents: 0 })).toEqual({ kind: "none", reason: "plan" });
 
     // Pregunta del staff (C-AUS3): copy armado en el server.

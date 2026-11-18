@@ -42,6 +42,9 @@ import {
   type PractitionerBookingPolicyValues,
   type PractitionerBookingPolicyView,
 } from "@/lib/practitioner-booking-policy-types";
+// CF6b PSM-POL (C-PSM15): el tercer `json_agg` de `loadBookingPolicyConfigInTx` (la regla del plan) usa las piezas de K1.
+import { planPolicyRuleFromRow, planPolicyRuleViewOf, type RawPlanPolicyRuleRow } from "@/lib/plan-policy-logic";
+import type { PlanPolicyRuleView } from "@/lib/plan-policy-types";
 
 type Tx = DbClient;
 
@@ -361,6 +364,8 @@ type ConfigRow = {
     depositPercentBps: number | null;
     updatedAt: string;
   }> | null;
+  /** CF6b PSM-POL (C-PSM15): las vigentes de `PlanPolicyRule` (M38), con el mismo filtro de alcance que `rules`. */
+  planRules: Array<Omit<RawPlanPolicyRuleRow, "effectiveFrom" | "effectiveTo"> & { effectiveFrom: string; effectiveTo: null }> | null;
 };
 
 /** `timestamp(3)` sin zona sale de `to_json` como «2026-11-14T10:00:00.123»: es UTC (la conexión va en UTC). */
@@ -374,6 +379,11 @@ function isoOfDbTimestamp(s: string): string {
  * agenda»: un profesional no ve la configuración de los demás). Sin herencia resuelta: la UI muestra «Usar la del
  * consultorio» y el valor heredado con lo que ya carga (plazos del Tenant, `BookingPaymentPolicy`) y `clinicFeeRule`.
  * El gate es del caller (`tenant.sensitive` para todo el equipo; el propio profesional para lo suyo).
+ *
+ * CF6b PSM-POL (C-PSM15, literal: «la regla del plan entra en Configuración como tercer `json_agg` de
+ * `loadBookingPolicyConfigInTx`»): las versiones VIGENTES de `PlanPolicyRule` (M38) viajan en la MISMA sentencia, con el
+ * mismo filtro de alcance (`practitionerId` → la del consultorio + la suya). +0 sentencias: `pf2-config-budget` (Titular 45
+ * / ADMIN 22 / Profesional 8) no se mueve. Sin herencia resuelta (`effectivePlanPolicyRule` de K1 la resuelve en bloque).
  */
 export async function loadBookingPolicyConfigInTx(
   tx: Tx,
@@ -398,7 +408,17 @@ export async function loadBookingPolicyConfigInTx(
                 'depositPercentBps', p."depositPercentBps", 'updatedAt', p."updatedAt")
               ORDER BY p."practitionerId")
          FROM "PractitionerBookingPolicy" p
-        WHERE p."tenantId" = ${tenantId} AND (${only}::text IS NULL OR p."practitionerId" = ${only}::text)) AS "policies"`;
+        WHERE p."tenantId" = ${tenantId} AND (${only}::text IS NULL OR p."practitionerId" = ${only}::text)) AS "policies",
+      (SELECT json_agg(json_build_object(
+                'id', q."id", 'practitionerId', q."practitionerId", 'depositKind', q."depositKind",
+                'depositFixedCents', q."depositFixedCents", 'depositPercentBps', q."depositPercentBps",
+                'feeKind', q."feeKind", 'feeFixedCents', q."feeFixedCents", 'feePercentBps', q."feePercentBps",
+                'feeOnNoShow', q."feeOnNoShow", 'feeOnLateCancel', q."feeOnLateCancel", 'chargeViaMp', q."chargeViaMp",
+                'effectiveFrom', q."effectiveFrom", 'effectiveTo', q."effectiveTo")
+              ORDER BY q."practitionerId" NULLS FIRST)
+         FROM "PlanPolicyRule" q
+        WHERE q."tenantId" = ${tenantId} AND q."effectiveTo" IS NULL
+          AND (q."practitionerId" IS NULL OR ${only}::text IS NULL OR q."practitionerId" = ${only}::text)) AS "planRules"`;
 
   let clinicFeeRule: AbsenceFeeRuleView | null = null;
   const practitionerFeeRules: Record<string, AbsenceFeeRuleView> = {};
@@ -420,5 +440,16 @@ export async function loadBookingPolicyConfigInTx(
       ...policyValuesOf(p),
     };
   }
-  return { clinicFeeRule, practitionerFeeRules, practitionerPolicies };
+  // CF6b PSM-POL (C-PSM15): la regla del plan vigente, angostada por la pieza pura de K1 (tira con el id ante un valor
+  // fuera de los CHECK de M38). `effectiveFrom` llega como `timestamp(3)` sin zona: se normaliza a UTC como las otras.
+  let clinicPlanRule: PlanPolicyRuleView | null = null;
+  const practitionerPlanRules: Record<string, PlanPolicyRuleView> = {};
+  for (const q of row?.planRules ?? []) {
+    const view = planPolicyRuleViewOf(
+      planPolicyRuleFromRow({ ...q, effectiveFrom: isoOfDbTimestamp(q.effectiveFrom), effectiveTo: null }),
+    );
+    if (q.practitionerId === null) clinicPlanRule = view;
+    else practitionerPlanRules[q.practitionerId] = view;
+  }
+  return { clinicFeeRule, practitionerFeeRules, practitionerPolicies, clinicPlanRule, practitionerPlanRules };
 }

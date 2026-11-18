@@ -209,6 +209,21 @@ export function portalLinkAction(i: {
   };
 }
 
+// ── C-PSM7 · turnos de plan sin seña por turno ──────────────────────────────────────────────────────────────────────
+
+/**
+ * C-PSM7 (CF6b, ADR-052): ¿el turno admite una seña POR TURNO (DEPOSIT)? No si es de un plan (`programId != null`), para
+ * todos los planes, con foto o sin ella: el plan tiene su propia seña y una seña por turno encima cobraría dos veces el
+ * adelanto. Una sola regla para el portal (`decidePortalBookingPayment`) y el link del equipo (`purpose: DEPOSIT` se
+ * rechaza con `PLAN_BOOKING_NO_DEPOSIT_COPY`, PSM-BK en `lib/payment-links.ts`). REST/FULL no cambia.
+ */
+export function perBookingDepositAllowed(b: { programId: string | null }): boolean {
+  return b.programId == null;
+}
+
+/** Copy del rechazo del link DEPOSIT del equipo en un turno de plan (default de PSM-K2; C-PSM7 no fija el texto). */
+export const PLAN_BOOKING_NO_DEPOSIT_COPY = "Este turno es de un plan: no lleva seña por turno. La seña se cobra desde el plan.";
+
 // ── Decisión ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** `bookingLinkBlock` devuelve copy del staff: se traduce por identidad de la constante (no por texto). */
@@ -235,8 +250,10 @@ function blockReason(copy: string): PortalPayUnavailable {
  * Opciones:
  *   - DEPOSIT: la seña de la política (`decideOnlineCharge` con `payNow`, `chargeKind = DEPOSIT`) solo si el turno no
  *     tiene nada de antemano (`onlineDepositCents = 0`) y `linkAmountFor("DEPOSIT")` la acepta (menor que lo que falta,
- *     $1..$1.000.000). Con COPAGO no hay seña.
- *   - REST: `linkAmountFor("REST")` = copago resuelto − señas (FULL).
+ *     $1..$1.000.000). Con COPAGO no hay seña. CF6b (C-PSM7): **nunca en un turno de plan** (`programId != null`), con
+ *     foto o sin ella: el plan tiene su propia seña (`PlanDeposit`). Lo existente no se migra: el link vivo del staff se
+ *     sigue reusando abajo (se puede pagar hasta vencer).
+ *   - REST: `linkAmountFor("REST")` = copago resuelto − señas (FULL). En un turno de plan sigue según `planPaymentMode`.
  * Sin ninguna → `nothing-due`.
  */
 export function decidePortalBookingPayment(i: PortalBookingPaymentInput): PortalBookingPayment {
@@ -295,6 +312,7 @@ export function decidePortalBookingPayment(i: PortalBookingPaymentInput): Portal
   const amounts: { purpose: PortalPayPurpose; chargeKind: "FULL" | "DEPOSIT"; amountCents: number }[] = [];
   const policy = i.ctx.policy;
   if (
+    perBookingDepositAllowed(b) &&
     policy &&
     policy.chargeKind !== "COPAGO" &&
     b.onlineDepositCents === 0 &&

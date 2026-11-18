@@ -27,6 +27,8 @@ import {
   type BookingChargeKind,
   type BookingPaymentMode,
 } from "@/lib/booking-payment-policy-types";
+// CF6b PSM-POL: la vista de la regla del plan (client-safe, de PSM-K1) viaja en `BookingPolicyConfigView`.
+import type { PlanPolicyConfigView } from "@/lib/plan-policy-types";
 
 // ── Topes (= CHECK de M33) ─────────────────────────────────────────────────────────────────────────────────────────
 
@@ -263,7 +265,12 @@ export type PractitionerBookingPolicyView = PractitionerBookingPolicyValues & {
   updatedAt: string; // ISO: el `expectedUpdatedAt` del próximo guardado
 };
 
-export type BookingPolicyConfigView = {
+/**
+ * CF6b PSM-POL (C-PSM15): suma la regla del PLAN (`clinicPlanRule` / `practitionerPlanRules`, M38) como TERCER `json_agg`
+ * de la misma sentencia de `loadBookingPolicyConfigInTx` (+0 sentencias en Configuración). Es otra tabla y otra regla: la
+ * seña y la multa del plan no se mezclan con la multa por turno (D-CF6-B1), solo viajan en la misma lectura.
+ */
+export type BookingPolicyConfigView = PlanPolicyConfigView & {
   /** La multa vigente del consultorio (null = sin multa, D-AUS-22). */
   clinicFeeRule: AbsenceFeeRuleView | null;
   /** Las multas vigentes propias de los profesionales (sin entrada = hereda la del consultorio). */

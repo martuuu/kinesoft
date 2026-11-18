@@ -10,6 +10,10 @@
  *
  * Tiempo: todo compara INSTANTES (`getTime()`), nunca días de calendario del host: da lo mismo con `TZ=UTC` que en AR
  * (`[AUS-K]` corre en las dos).
+ *
+ * CF6b (PSM-K1, M38, ADR-052): un turno de plan CON foto ya no queda afuera (`bookingFeeEligibility` con `planRuleId`):
+ * cotiza por la regla del plan en `quotePlanAbsenceFee` (`lib/plan-policy-logic.ts`) y la cotización trae `scope` y
+ * `planRuleId` (P0-11, aditiva: la variante del turno suelto es la de siempre). `feePromptOf` arma las dos preguntas.
  */
 import type { BookingStatus } from "@prisma/client";
 import {
@@ -204,17 +208,24 @@ export function applyPrepaidToFee(amountCents: number, prepaidCents: number): Fe
 export type BookingFeeIneligible = "plan" | "guest" | "not-confirmed";
 
 /**
- * E9 / C-AUS1: nunca hay cargo en turnos de plan (la base también lo exige), de invitado (sin paciente) ni en los que no
- * estaban CONFIRMED antes de cerrarse. `fromStatus` = el estado ANTES de la transición (la pregunta del staff y el
- * portal lo tienen); para «Generar cargo» después (STAFF_LATER) el estado anterior no se guarda: AUS-FEE decide qué pasa
- * (ver hallazgo AUS-K-H2) y pasa `"CONFIRMED"` solo si lo pudo establecer.
+ * E9 / C-AUS1: nunca hay cargo de invitado (sin paciente) ni en los que no estaban CONFIRMED antes de cerrarse.
+ * `fromStatus` = el estado ANTES de la transición (la pregunta del staff y el portal lo tienen); para «Generar cargo»
+ * después (STAFF_LATER) el estado anterior no se guarda: AUS-FEE decide qué pasa (ver hallazgo AUS-K-H2) y pasa
+ * `"CONFIRMED"` solo si lo pudo establecer.
+ *
+ * Turnos de plan (CF6b, C-PSM8 / D-CF6-B8, enmienda de E9): un plan SIN foto (`TreatmentProgram.planRuleId` NULL, todos
+ * los planes de antes de M38) nunca cobra → `"plan"`. Con foto, el turno es elegible y cotiza por la regla del plan
+ * (`quotePlanAbsenceFee` de `lib/plan-policy-logic.ts`), NUNCA por `AbsenceFeeRule`. `planRuleId` omitido = sin foto: los
+ * callers de BC3 que no lo pasan siguen viendo `"plan"` (comportamiento de M33, aditivo).
  */
 export function bookingFeeEligibility(b: {
   fromStatus: BookingStatus;
   programId: string | null;
   patientId: string | null;
+  /** La foto del plan del turno (`TreatmentProgram.planRuleId`). Solo cuenta con `programId`. */
+  planRuleId?: string | null;
 }): BookingFeeIneligible | null {
-  if (b.programId != null) return "plan";
+  if (b.programId != null && b.planRuleId == null) return "plan";
   if (b.patientId == null) return "guest";
   if (b.fromStatus !== "CONFIRMED") return "not-confirmed";
   return null;
@@ -272,22 +283,55 @@ export function canGenerateFeeLater(args: { closedAt: Date | null; now: Date }):
 
 export type AbsenceFeeQuoteNone = BookingFeeIneligible | AbsenceRuleNone | "below-min";
 
-export type AbsenceFeeQuote =
-  | {
-      kind: "fee";
-      feeKind: BookingFeeKind;
-      ruleId: string;
-      /** La multa entera (`BookingFee.amountCents`): el «$X» de la pregunta y el `fee.quoteCents` de la vuelta. */
-      quoteCents: number;
-      prepaidCents: number;
-      depositAppliedCents: number;
-      owedCents: number;
-      /** Cómo NACE el cargo (PAID solo por lo pagado de antemano). */
-      status: "PENDING" | "PAID";
-      paidVia: "DEPOSIT" | null;
-      chargeViaMp: boolean;
-    }
-  | { kind: "none"; reason: AbsenceFeeQuoteNone };
+/**
+ * La cotización de un turno SUELTO (C-AUS1/2): regla = una versión de `AbsenceFeeRule` (`BookingFee.ruleId`), con la mayor
+ * entre lo pagado de antemano y la multa.
+ */
+export type BookingAbsenceFeeQuote = {
+  kind: "fee";
+  /** CF6b (P0-11): de dónde sale la regla. `"booking"` = `AbsenceFeeRule` (turno suelto). */
+  scope: "booking";
+  feeKind: BookingFeeKind;
+  ruleId: string;
+  planRuleId: null;
+  /** La multa entera (`BookingFee.amountCents`): el «$X» de la pregunta y el `fee.quoteCents` de la vuelta. */
+  quoteCents: number;
+  prepaidCents: number;
+  depositAppliedCents: number;
+  owedCents: number;
+  /** Cómo NACE el cargo (PAID solo por lo pagado de antemano). */
+  status: "PENDING" | "PAID";
+  paidVia: "DEPOSIT" | null;
+  chargeViaMp: boolean;
+};
+
+/**
+ * CF6b (C-PSM8/9, P0-11): la cotización de un turno de PLAN con foto (`quotePlanAbsenceFee` de `lib/plan-policy-logic.ts`).
+ * La regla es la del plan (`BookingFee.planRuleId`, `ruleId` NULL); lo pagado de antemano no se aplica (D-CF6-B9): es la
+ * forma EXACTA que exige la rama del plan de `booking_fee_guard` (M38).
+ */
+export type PlanAbsenceFeeQuote = {
+  kind: "fee";
+  scope: "plan";
+  feeKind: BookingFeeKind;
+  ruleId: null;
+  planRuleId: string;
+  quoteCents: number;
+  prepaidCents: 0;
+  depositAppliedCents: 0;
+  owedCents: number;
+  status: "PENDING";
+  paidVia: null;
+  /** El `chargeViaMp` de la foto (D-CF6-B8: rige la foto sola, sin la regla de hoy). */
+  chargeViaMp: boolean;
+};
+
+/**
+ * P0-11 (aditiva): `ruleId` sigue siendo `string` en la variante del turno suelto (`scope: "booking"`), así que
+ * `quoteAbsenceFee` y sus callers de BC3 no cambian; la variante del plan trae `planRuleId`. Para escribir el cargo:
+ * `ruleId: q.ruleId, planRuleId: q.planRuleId` (exactamente una va con valor, como `BookingFee_rule_source_check`).
+ */
+export type AbsenceFeeQuote = BookingAbsenceFeeQuote | PlanAbsenceFeeQuote | { kind: "none"; reason: AbsenceFeeQuoteNone };
 
 /**
  * La cotización completa de un cierre: elegibilidad → regla (por instante, activa al crear y hoy, motivo) → monto
@@ -304,7 +348,13 @@ export function quoteAbsenceFee(args: {
   particularQuoteCents: number | null;
   prepaidCents: number;
 }): AbsenceFeeQuote {
-  const ineligible = bookingFeeEligibility(args.booking);
+  // Campos explícitos (no `args.booking` entero): un turno de plan NUNCA cotiza por `AbsenceFeeRule`, aunque el objeto del
+  // caller traiga la foto del plan (`planRuleId`) por tipado estructural. Ese turno va por `quotePlanAbsenceFee`.
+  const ineligible = bookingFeeEligibility({
+    fromStatus: args.booking.fromStatus,
+    programId: args.booking.programId,
+    patientId: args.booking.patientId,
+  });
   if (ineligible) return { kind: "none", reason: ineligible };
   const r = resolveAbsenceRule({
     versions: args.versions,
@@ -320,8 +370,10 @@ export function quoteAbsenceFee(args: {
   const after = applyPrepaidToFee(amount, prepaid);
   return {
     kind: "fee",
+    scope: "booking",
     feeKind: args.kind,
     ruleId: r.rule.id,
+    planRuleId: null,
     quoteCents: amount,
     prepaidCents: prepaid,
     ...after,
@@ -356,20 +408,34 @@ export function copagoCollectedByHand(b: {
  * `opts.copagoCollected`, la línea suma «El copago ya está cobrado.» AL FINAL de la de la seña / deuda (misma `line`, así
  * el drawer, la vista Turnos y el menú de Inicio la muestran sin cambiar el cliente: `feePromptConfirm` la pasa entera
  * como `message`). Sin `opts` (o `false`), el texto es el de siempre.
+ *
+ * CF6b (C-PSM8, D-CF6-B1 #8): un turno de PLAN (`scope: "plan"`) pregunta lo MISMO (título y botones), con la línea
+ * «Se suma a lo que debe del plan: se lo cobrás en Recepción.» («… o lo paga por el link.» con `chargeViaMp` de la foto).
+ * Si la cuota ya está cobrada (`opts.sessionPaid`, o `copagoCollected`, que la implica) suma «La sesión ya está paga:
+ * queda para el turno que la reemplace.» en lugar de «El copago ya está cobrado.»: la ausencia no consume la sesión
+ * (D-CF6-B10), así que esa plata queda para el turno que la reemplace. Una cotización sin `scope` (las de antes de CF6b) es
+ * de turno suelto.
  */
 export function feePromptOf(
   bookingId: string,
   q: Extract<AbsenceFeeQuote, { kind: "fee" }>,
-  opts?: { copagoCollected?: boolean }
+  opts?: { copagoCollected?: boolean; sessionPaid?: boolean }
 ): FeePrompt {
   const C = BOOKING_FEE_COPY;
-  const base =
-    q.prepaidCents <= 0
-      ? C.promptDebt(q.chargeViaMp)
-      : q.owedCents === 0
-        ? C.promptRetained(q.prepaidCents)
-        : C.promptDiscount(q.prepaidCents, q.owedCents);
-  const line = opts?.copagoCollected === true ? `${base} ${C.promptCopago}` : base;
+  let line: string;
+  if (q.scope === "plan") {
+    const base = C.promptPlanDebt(q.chargeViaMp);
+    const paid = opts?.sessionPaid === true || opts?.copagoCollected === true;
+    line = paid ? `${base} ${C.promptPlanSessionPaid}` : base;
+  } else {
+    const base =
+      q.prepaidCents <= 0
+        ? C.promptDebt(q.chargeViaMp)
+        : q.owedCents === 0
+          ? C.promptRetained(q.prepaidCents)
+          : C.promptDiscount(q.prepaidCents, q.owedCents);
+    line = opts?.copagoCollected === true ? `${base} ${C.promptCopago}` : base;
+  }
   return {
     bookingId,
     kind: q.feeKind,

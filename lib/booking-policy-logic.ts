@@ -22,6 +22,7 @@ import { formatARS } from "@/lib/format";
 import { windowDuration } from "@/lib/window-duration";
 import type { AbsenceFeeRuleVersion } from "@/lib/absence-fee-logic";
 import type { AbsenceFeeAmountKind } from "@/lib/practitioner-booking-policy-types";
+import type { PlanFeeRule } from "@/lib/plan-policy-types";
 import {
   type AbsenceRuleAt,
   type BookingPolicyNotice,
@@ -307,4 +308,47 @@ export function bookingPolicyNotice(
     }
   }
   return { lines };
+}
+
+// ── Aviso de un turno de PLAN (CF6b, C-PSM13) ───────────────────────────────────────────────────────────────────────
+
+/**
+ * «avisás con menos de 24 h» / «avisás después del horario del turno» (plazo 0). En un turno de plan el paciente no
+ * cancela desde la app (C-AUS4 sigue): avisa al consultorio, y el plazo que cuenta es el efectivo del profesional del turno
+ * (C-AUS3 / E13), el mismo que decide «tarde» en el cierre.
+ */
+function planLatePhrase(minutes: number): string {
+  return minutes === 0 ? "avisás después del horario del turno" : `avisás con menos de ${windowDuration(minutes)}`;
+}
+
+/**
+ * El aviso de política de un turno de PLAN (C-PSM13, literal): «Si no venís o avisás con menos de 24 h, se cobra un cargo
+ * de $X, que se suma a lo que debés del plan.». Es el de la FOTO del plan (`TreatmentProgram.planRuleId`, D-CF6-B8) y
+ * REEMPLAZA a `bookingPolicyNotice` en ese turno: nunca la seña ni la multa por turno, ni los plazos de autogestión (el
+ * paciente no cancela turnos de plan desde la app). Sin foto o sin multa → sin líneas (el caller no muestra el aviso).
+ * Sin plazo efectivo no hay tardía (D-AUS-6): con solo «tardía» prendida y sin plazo, tampoco hay línea.
+ *
+ * `feeQuoteCents`: la multa PERCENT en pesos cuando quien llama la pudo calcular (`planFeeAmountCents` de
+ * `lib/plan-policy-logic.ts`, la ÚNICA cuenta del monto). Sin él, «un cargo del X % del precio de la sesión». Sin PHI.
+ */
+export function planPolicyNotice(
+  rule: Pick<PlanFeeRule, "feeKind" | "feeFixedCents" | "feePercentBps" | "feeOnNoShow" | "feeOnLateCancel"> | null,
+  cancelMinMinutes: number | null,
+  opts: { feeQuoteCents?: number | null } = {}
+): BookingPolicyNotice {
+  if (!rule || rule.feeKind === "NONE") return { lines: [] };
+  const late = rule.feeOnLateCancel && cancelMinMinutes != null ? planLatePhrase(cancelMinMinutes) : null;
+  const cond = rule.feeOnNoShow && late ? `no venís o ${late}` : rule.feeOnNoShow ? "no venís" : late;
+  if (!cond) return { lines: [] };
+  const amount =
+    rule.feeKind === "FIXED"
+      ? rule.feeFixedCents != null && rule.feeFixedCents >= 100
+        ? formatARS(rule.feeFixedCents)
+        : null
+      : opts.feeQuoteCents != null && opts.feeQuoteCents >= 100
+        ? formatARS(opts.feeQuoteCents)
+        : null;
+  if (rule.feeKind === "FIXED" && !amount) return { lines: [] };
+  const what = amount ? `un cargo de ${amount}` : `un cargo del ${percentLabel(rule.feePercentBps ?? 0)} del precio de la sesión`;
+  return { lines: [`Si ${cond}, se cobra ${what}, que se suma a lo que debés del plan.`] };
 }
