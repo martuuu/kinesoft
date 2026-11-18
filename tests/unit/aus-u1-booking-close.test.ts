@@ -309,7 +309,11 @@ describe("[AUS-U1-8] /agenda (179,4 / 180 kB): cero bytes nuevos en el first loa
       .map((f) => `components/agenda/${f}`),
     "components/agenda/grid/booking-card.tsx",
   ];
-  const NEW = /(?:^|\/)(?:hooks\/use-booking-close|booking-drawer\/fee-prompt-copy|lib\/booking-fees-types|lib\/absence-fee-logic)$/;
+  // CF6b PSM-PERF (B.0.5, P0-16): suma los módulos de la seña y la multa del plan (`lib/plan-policy{,-types,-logic,-internal}`,
+  // `lib/plan-deposit-{types,logic,settle-internal}`, `lib/plan-deposits{,-internal}` y las tarjetas de Configuración
+  // `panels/plan-policy-{card,logic}`): bajan solo en el drawer, el panel del plan y Configuración, nunca en el first load.
+  const NEW =
+    /(?:^|\/)(?:hooks\/use-booking-close|booking-drawer\/fee-prompt-copy|lib\/booking-fees-types|lib\/absence-fee-logic|plan-policy(?:-[a-z-]+)?|plan-deposits?(?:-[a-z-]+)?)$/;
 
   for (const f of FIRST_LOAD) {
     it(`[AUS-U1-8] ${f} no importa estáticamente el hook, su copy ni el núcleo del cargo`, () => {
