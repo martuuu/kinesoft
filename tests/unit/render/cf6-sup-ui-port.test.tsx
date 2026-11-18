@@ -181,6 +181,13 @@ describe("[CF6-SUP-UIP] «Eliminar mi cuenta» + «Además quiero que supriman m
     expect(on.send).not.toBe(DELETE_COPY.send);
   });
 
+  // CF6c ZB-1: al prender el flag (push B, C-SUP12) se reescriben `eraseRecords` y `bookings` con la casilla: las fichas
+  // sin HC ni cobros se borran con sus turnos. Este guard cae ese día para que la hoja no salga mintiendo.
+  it("[CF6-ZB1] el copy de la supresión es el del flag apagado", () => {
+    expect(TENANT_RECORD_ERASURE_ENABLED).toBe(false);
+    expect(DELETE_COPY.eraseRecords).toContain("no se borran");
+  });
+
   it("[CF6-SUP-UIP7] accesibilidad y foco: casillas nativas en su label, ayuda por aria-describedby, orden y busy", () => {
     const out = form();
     const labels: string[] = out.match(/<label[^>]*>[\s\S]*?<\/label>/g) ?? [];

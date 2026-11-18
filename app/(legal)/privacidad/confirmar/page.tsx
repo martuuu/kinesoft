@@ -60,9 +60,11 @@ export default function ConfirmErasurePage({ searchParams }: { searchParams: SP 
               Si no fuiste vos, no hagas nada: sin tu confirmación no se suprime nada y el link vence solo.
             </p>
             <p>
-              Después de confirmar, nuestro equipo revisa el pedido y hace la supresión. Lo que un consultorio tenga
-              que conservar por ley (por ejemplo, tu historia clínica) se conserva y te avisamos cuál. Más detalles en
-              la{" "}
+              {/* CF6c ZB-17: con el borrado de fichas apagado se conserva todo, no solo «lo que la ley exige»; y
+                  «te avisamos cuál» no tenía a qué referir. */}
+              Después de confirmar, nuestro equipo revisa el pedido y suprime tu cuenta. Lo que tiene cada consultorio
+              sobre vos (por ejemplo, tu historia clínica) lo conserva ese consultorio: te contamos por mail qué
+              conserva cada uno y cómo pedirle una copia. Más detalles en la{" "}
               <Link href="/privacidad" prefetch={false}>
                 Política de privacidad
               </Link>

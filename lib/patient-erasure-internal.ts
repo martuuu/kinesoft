@@ -14,10 +14,16 @@ import "server-only";
  *
  * Qué hace `executePatientErasure` (C-SUP4 + C-SUP6, literal salvo lo marcado):
  *   0. Vista previa bajo REPEATABLE READ (`readErasureScope`): si el pedido no existe, no está CONFIRMED, la cuenta es del
- *      equipo o el alcance ya no es el de la vista previa, se corta ANTES de tocar Auth o la cuenta (sin efectos).
- *   1. C-SUP6 «antes de la tx»: ban en Auth (`PLATFORM_BAN_DURATION`): `ok` o `not_found`, si no se aborta sin borrar.
- *   2. S3: si la cuenta no está archivada, se archiva (`archivePatientAccount` con `reason: "platform"`, `silent` y el
+ *      equipo o el alcance ya no es el de la vista previa, se corta ANTES de tocar Auth o la cuenta (sin efectos). CF6c ZF1
+ *      (ZA-3): en Production sin `PLATFORM_INBOX_EMAIL` también se corta acá (`no_inbox`): sin la bandeja no sale la
+ *      constancia de C-SUP6.6, que es lo único fuera de la base que dice qué supresiones repetir después de un restore.
+ *   1. S3: si la cuenta no está archivada, se archiva (`archivePatientAccount` con `reason: "platform"`, `silent` y el
  *      PlatformAuditEvent del superadmin en la misma tx, handoff de SUP-ARCH). Un rechazo corta la supresión.
+ *   2. C-SUP6 «antes de la tx»: re-chequeo del pedido (sigue CONFIRMED) y ban en Auth (`PLATFORM_BAN_DURATION`): `ok` o
+ *      `not_found`, si no se aborta sin borrar. CF6c ZF1 (ZA-5 = W2-REV-6): el ban iba ANTES de S3 y, con un cierre del
+ *      pedido en carrera (o un archivado rechazado), la cuenta quedaba baneada en Auth sin nada que la desbaneara.
+ *      Después de S3, un corte deja la cuenta archivada por Plataforma (que ya la banea y se deshace con «Restaurar
+ *      cuenta»), el mismo estado de cualquier corte posterior a S3 (W1-REV-9).
  *   3. La tx (`timeout: 30_000`, `maxWait: 5_000`), pasos 1-13 de C-SUP4 en orden:
  *       1 `lock_timeout` 5 s · 2 el lock de la cuenta con la MISMA expresión que sus otros dos dueños (P0C-9 a) · 3 el
  *       `UserProfile FOR UPDATE` · 4-5 el pedido (si ya está EXECUTED se devuelve su `result` sin tocar nada; ver la nota
@@ -49,7 +55,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 // Superficie sin Actor (Plataforma, por cuenta): canal service. Ver lib/db.ts#prismaService.
 import { prismaService } from "@/lib/db";
-import { env, platformInboxEmail } from "@/lib/env";
+import { env, isVercelProduction, platformInboxEmail } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { auditPlatformGlobalInTx, auditPlatformInTx, type PlatformActorRef } from "@/lib/audit";
 import { authAdmin } from "@/lib/identity/auth-admin";
@@ -101,6 +107,7 @@ export type ErasureExecuteRefusal =
   | "archive_refused" // S3: el archivado previo se negó (el copy viene de `archivePatientAccount`)
   | "scope_changed" // C-SUP4 paso 7
   | "ban_failed" // C-SUP6: Auth no confirmó el ban
+  | "no_inbox" // CF6c ZF1 (ZA-3): Production sin `PLATFORM_INBOX_EMAIL` (sin constancia no se suprime)
   | "busy"; // C-SUP4: 23503, P0001, 40P01, 55P03 (o un conteo que no coincide)
 
 /** Copy de esta sesión para lo que los contratos no fijan (defaults; ZB). Los literales de C-SUP4 vienen de `ERASURE_COPY`. */
@@ -110,6 +117,7 @@ export const ERASURE_EXECUTE_COPY: Record<Exclude<ErasureExecuteRefusal, "refuse
   not_archived: "La cuenta no está archivada: archivala y probá de nuevo.",
   scope_changed: ERASURE_COPY.scopeChanged,
   ban_failed: "No pudimos cortar el acceso de la cuenta en este momento: no se borró nada. Probá de nuevo en un minuto.",
+  no_inbox: "Falta configurar la bandeja de Plataforma (PLATFORM_INBOX_EMAIL): sin ella no queda constancia de la supresión. No se tocó nada.",
   busy: ERASURE_COPY.busy,
 };
 
@@ -122,6 +130,11 @@ export type ErasureExecuteData = {
   authDeleted: boolean;
   /** C-SUP6.2: salió el mail de resultado al titular (solo en la ejecución; nunca se reintenta). */
   noticeSent: boolean;
+  /**
+   * C-SUP6.6 (CF6c ZF1, ZA-3): salió la constancia a `PLATFORM_INBOX_EMAIL` (hay un `EmailLog` `privacy_erasure_platform`
+   * en `sent` del pedido). `false` = «Reintentar limpieza» la vuelve a intentar.
+   */
+  constancySent: boolean;
 };
 
 export type ErasureExecuteResult =
@@ -129,7 +142,7 @@ export type ErasureExecuteResult =
   | { ok: false; code: ErasureExecuteRefusal; error: string; refusal?: ErasureRefusal };
 
 export type ErasureFinalizeResult =
-  | { ok: true; data: { authDeleted: boolean; noticeSent: boolean } }
+  | { ok: true; data: { authDeleted: boolean; noticeSent: boolean; constancySent: boolean } }
   | { ok: false; code: "not_found" | "not_executed"; error: string };
 
 const idLike = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
@@ -230,7 +243,14 @@ type RequestRow = {
   result: unknown;
   authDeletedAt: Date | null;
   noticeSentAt: Date | null;
+  /** Para la constancia de C-SUP6.6 (ZA-3): cómo y cuándo se confirmó, y cuándo se ejecutó. */
+  identityVia: string | null;
+  confirmedAt: Date | null;
+  executedAt: Date | null;
 };
+
+/** `EmailLog.kind` de la constancia a Plataforma (C-SUP6.6). */
+const CONSTANCY_KIND = "privacy_erasure_platform";
 
 // ─── Ejecutar ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -252,19 +272,18 @@ export async function executePatientErasure(input: ExecutePatientErasureInput): 
   if (actorId === req.userId) throw new Error("[erasure] el actor es la cuenta a suprimir (P0C-10)");
   if (req.status === "EXECUTED") return alreadyExecuted(req);
   if (req.status !== "CONFIRMED") return refuse("not_confirmed");
+  // ZA-3 (1): sin bandeja, en Production no se suprime (la constancia es la única lista fuera de la base de lo que hay que
+  // repetir si se restaura un backup). Fuera de Production (dev, E2E, preview) sigue con el warn del paso de la constancia.
+  if (!platformInboxEmail() && isVercelProduction()) {
+    logger.warn("privacy.erasure.no_platform_inbox", { requestId, refused: true });
+    return refuse("no_inbox");
+  }
   const userId = req.userId;
   const preview = await readErasureScope(userId, { eraseRecords });
   if (preview.refusal) return refuse("refused", { refusal: preview.refusal });
   if (!erasureScopeHashMatches(expectedScopeHash, preview.scopeHash)) return refuse("scope_changed");
 
-  // 1. C-SUP6: ban ANTES de la tx. `not_found` = ya no está en Auth (el paso de Auth del final lo sella igual).
-  const ban = await authAdmin().updateUserById(userId, { banDuration: PLATFORM_BAN_DURATION });
-  if (!ban.ok && ban.code !== "not_found") {
-    logger.warn("privacy.erasure.ban_failed", { requestId, code: ban.code });
-    return refuse("ban_failed");
-  }
-
-  // 2. S3: archivar la cuenta si no lo está (motivo `platform`, sin el mail de baja; el titular recibe el del resultado).
+  // 1. S3: archivar la cuenta si no lo está (motivo `platform`, sin el mail de baja; el titular recibe el del resultado).
   if (!preview.accountArchived) {
     const arch = await archivePatientAccount(userId, {
       reason: "platform",
@@ -277,6 +296,18 @@ export async function executePatientErasure(input: ExecutePatientErasureInput): 
       const now = await prismaService.userProfile.findUnique({ where: { id: userId }, select: { archivedAt: true } });
       if (now && now.archivedAt === null) return refuse("archive_refused", { error: arch.error });
     }
+  }
+
+  // 2. C-SUP6: ban ANTES de la tx y DESPUÉS de S3 (ZA-5), con un re-chequeo barato del pedido justo antes: un cierre en
+  //    carrera no deja la cuenta baneada sin pedido. `not_found` = ya no está en Auth (el paso de Auth del final lo sella).
+  const still = await readRequest(requestId);
+  if (!still) return refuse("not_found");
+  if (still.status === "EXECUTED") return alreadyExecuted(still);
+  if (still.status !== "CONFIRMED") return refuse("not_confirmed");
+  const ban = await authAdmin().updateUserById(userId, { banDuration: PLATFORM_BAN_DURATION });
+  if (!ban.ok && ban.code !== "not_found") {
+    logger.warn("privacy.erasure.ban_failed", { requestId, code: ban.code });
+    return refuse("ban_failed");
   }
 
   // 3. La tx de C-SUP4.
@@ -299,7 +330,17 @@ export async function executePatientErasure(input: ExecutePatientErasureInput): 
   }
 
   if (out.kind === "already") {
-    return { ok: true, data: { requestId, result: out.result, already: true, authDeleted: out.authDeleted, noticeSent: out.noticeSent } };
+    return {
+      ok: true,
+      data: {
+        requestId,
+        result: out.result,
+        already: true,
+        authDeleted: out.authDeleted,
+        noticeSent: out.noticeSent,
+        constancySent: await constancySent(requestId),
+      },
+    };
   }
   logger.info("privacy.erasure.executed", {
     requestId,
@@ -311,17 +352,37 @@ export async function executePatientErasure(input: ExecutePatientErasureInput): 
   const fin = await runFinalize(requestId, out.ctx);
   const authDeleted = fin.ok ? fin.data.authDeleted : false;
   const noticeSent = fin.ok ? fin.data.noticeSent : false;
-  return { ok: true, data: { requestId, result: out.result, already: false, authDeleted, noticeSent } };
+  const constancy = fin.ok ? fin.data.constancySent : false;
+  return { ok: true, data: { requestId, result: out.result, already: false, authDeleted, noticeSent, constancySent: constancy } };
 }
 
 async function readRequest(requestId: string): Promise<RequestRow | null> {
   return prismaService.patientErasureRequest.findUnique({
     where: { id: requestId },
-    select: { id: true, status: true, userId: true, threadId: true, result: true, authDeletedAt: true, noticeSentAt: true },
+    select: {
+      id: true,
+      status: true,
+      userId: true,
+      threadId: true,
+      result: true,
+      authDeletedAt: true,
+      noticeSentAt: true,
+      identityVia: true,
+      confirmedAt: true,
+      executedAt: true,
+    },
   });
 }
 
-function alreadyExecuted(req: RequestRow): ErasureExecuteResult {
+/** ZA-3: ¿ya salió la constancia de este pedido? (`EmailLog` en `sent`; uno fallido o salteado no cuenta). */
+async function constancySent(requestId: string): Promise<boolean> {
+  const n = await prismaService.emailLog.count({
+    where: { tenantId: null, kind: CONSTANCY_KIND, entity: ERASURE_REQUEST_EMAIL_ENTITY, entityId: requestId, status: "sent" },
+  });
+  return n > 0;
+}
+
+async function alreadyExecuted(req: RequestRow): Promise<ErasureExecuteResult> {
   return {
     ok: true,
     data: {
@@ -330,6 +391,7 @@ function alreadyExecuted(req: RequestRow): ErasureExecuteResult {
       already: true,
       authDeleted: req.authDeletedAt !== null,
       noticeSent: req.noticeSentAt !== null,
+      constancySent: await constancySent(req.id),
     },
   };
 }
@@ -358,7 +420,7 @@ async function eraseInTx(tx: Tx, a: EraseArgs): Promise<TxOutcome> {
 
   // 4-5. El pedido, tomado (ver la nota de orden de la cabecera), y el re-chequeo de C-SUP1 (d).
   const [req] = await tx.$queryRaw<RequestRow[]>`
-    SELECT id, status, "userId", "threadId", result, "authDeletedAt", "noticeSentAt"
+    SELECT id, status, "userId", "threadId", result, "authDeletedAt", "noticeSentAt", "identityVia", "confirmedAt", "executedAt"
       FROM "PatientErasureRequest" WHERE id = ${a.requestId} FOR UPDATE`;
   if (!req || req.userId !== U) throw new ErasureAbort("not_found");
   if (req.status === "EXECUTED") {
@@ -591,8 +653,16 @@ async function eraseRecordInTx(
     await tx.auditEvent.updateMany({ where: { id: { in: auditIds }, tenantId, actorId: o.U }, data: { ip: null, userAgent: null } });
   }
 
-  // Campanas del consultorio que la nombran o llevan a su ficha. Solo nombres de 3+ caracteres: un nombre vacío
-  // (`contains: ""`) borraría todas las campanas del consultorio.
+  // Campanas del consultorio que llevan a su ficha o, sin link a OTRA ficha, la nombran. Solo nombres de 3+ caracteres:
+  // un nombre vacío matchearía todas las campanas del consultorio.
+  // CF6c ZF1 (ZA-1; INT-W2-H3, W2-REV-5): antes era `contains` + `insensitive` de Prisma, que NO escapa `_` ni `%` (ILIKE:
+  // «Paz_x» matcheaba «PazXx») y matchea substrings («Mariana … Paz …x» por «Ana … Paz …»); con un homónimo del mismo
+  // consultorio (mismo nombre corto «Ana P.») se borraban SUS campanas, aunque llevaran a su ficha: borrado en duro fuera
+  // de `scope.records` (contra C-SUP1). Ahora los ids salen de un SELECT (solo lectura) con el link EXACTO de esta ficha
+  // (`/pacientes/<id>`, `/pacientes/<id>/…` o `/pacientes/<id>?…`) o, solo si la campana no lleva a ninguna ficha, el
+  // nombre como palabra entera (regex con los metacaracteres escapados y límite de palabra). Se borra por id con UN
+  // `deleteMany` (la cantidad de sitios de `[ARC-G7]` no cambia). Residual (A4 del informe): una campana SIN link que
+  // nombra a un homónimo exacto entra igual: no hay otra forma de distinguirla.
   const names = [
     ...new Set(
       [`${p.firstName} ${p.lastName}`, `${p.lastName} ${p.firstName}`, shortNameFromParts(p.firstName, p.lastName)]
@@ -600,20 +670,30 @@ async function eraseRecordInTx(
         .filter((s) => s.length >= 3)
     ),
   ];
-  const bells = await tx.notification.deleteMany({
+  const nameRes = names.map((n) => `(^|[^[:alnum:]])${escapeRegex(n)}($|[^[:alnum:]])`);
+  const ownLink = `/pacientes/${patientId}`;
+  const bellIds = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "Notification"
+     WHERE "tenantId" = ${tenantId}
+       AND (link = ${ownLink}
+            OR starts_with(link, ${ownLink + "/"})
+            OR starts_with(link, ${ownLink + "?"})
+            OR ((link IS NULL OR strpos(link, '/pacientes/') = 0)
+                AND (title ~* ANY(${nameRes}::text[]) OR body ~* ANY(${nameRes}::text[]))))`;
+  const bells = await tx.notification.deleteMany({ where: { tenantId, id: { in: bellIds.map((b) => b.id) } } });
+
+  // Mails del consultorio: los de la ficha o sus turnos (por `entityId`) y los que van a su email, sus otros emails o el
+  // de la cuenta SIN ser de otra ficha o turno. CF6c ZF1 (ZA-2): por `toHash` solo se llevaba también los mails de OTRAS
+  // fichas con la misma casilla (una familia que comparte el email, el caso típico de un menor).
+  const hashes = [...new Set([o.accountHash, ...[p.email, ...p.otherEmails].filter((e): e is string => !!e && e.trim() !== "").map(emailToHash)])];
+  const mails = await tx.emailLog.deleteMany({
     where: {
       tenantId,
       OR: [
-        { link: { contains: `/pacientes/${patientId}` } },
-        ...names.flatMap((n) => [{ title: { contains: n, mode: "insensitive" as const } }, { body: { contains: n, mode: "insensitive" as const } }]),
+        { entityId: { in: [patientId, ...bookingIds] } },
+        { toHash: { in: hashes }, OR: [{ entity: null }, { entity: { notIn: ["Patient", "Booking"] } }] },
       ],
     },
-  });
-
-  // Mails del consultorio: por la ficha o sus turnos, o a su email, sus otros emails o el de la cuenta.
-  const hashes = [...new Set([o.accountHash, ...[p.email, ...p.otherEmails].filter((e): e is string => !!e && e.trim() !== "").map(emailToHash)])];
-  const mails = await tx.emailLog.deleteMany({
-    where: { tenantId, OR: [{ entityId: { in: [patientId, ...bookingIds] } }, { toHash: { in: hashes } }] },
   });
 
   // La ficha. La cascada se lleva cobertura, contacto de emergencia, vínculos entre consultorios, compartidos (congelado),
@@ -631,6 +711,11 @@ async function eraseRecordInTx(
   });
 
   return { refs, auditEvents, notifications: bells.count, emailLogs: mails.count, importRows: importRows.count };
+}
+
+/** Escapa los metacaracteres de una regex (POSIX ARE de Postgres acepta el mismo `\\` que JS). */
+function escapeRegex(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /**
@@ -665,16 +750,19 @@ function erasedBell(freed: number) {
 function retainedBell(termsPending: boolean) {
   return {
     title: "Un paciente pidió la supresión de sus datos",
+    // CF6c ZF1 (ZB-2): con el flag apagado el consultorio no puede borrar la ficha (en la app «eliminar» es archivar,
+    // ADR-050): «respondele desde el consultorio» le pedía algo sin decirle qué.
     body: termsPending
-      ? "Ejerció su derecho de supresión (Ley 25.326). Su ficha no tiene historia clínica ni cobros: respondele desde el consultorio. Ya no está vinculada al portal."
+      ? "Ejerció su derecho de supresión (Ley 25.326). Su ficha no tiene historia clínica ni cobros, pero el borrado todavía no está habilitado: se conserva y ya no está vinculada al portal. Si te pide que la borres, por ahora solo podés archivarla."
       : "Su ficha se conserva porque tiene historia clínica o cobros (Ley 26.529). Ya no está vinculada al portal.",
   };
 }
 
 /**
  * «Reintentar limpieza» (C-SUP6, C-SUP11 paso 5): solo lo que se puede repetir sin la memoria de la ejecución. Borra el
- * usuario de Auth si falta (y sella `authDeletedAt`) y los registros de los mails del pedido. NO reenvía el mail de
- * resultado (la dirección ya no existe en la base) ni repite campanas, el aviso a la agenda o la constancia.
+ * usuario de Auth si falta (y sella `authDeletedAt`), los registros de los mails del pedido y, si no salió (ZA-3), manda
+ * la constancia a Plataforma: sale de lo que guarda el pedido (ids y fechas), no de la memoria. NO reenvía el mail de
+ * resultado (la dirección ya no existe en la base) ni repite campanas ni el aviso a la agenda.
  */
 export async function finalizePatientErasure(requestId: string): Promise<ErasureFinalizeResult> {
   if (!idLike.safeParse(requestId).success) return { ok: false, code: "not_found", error: ERASURE_EXECUTE_COPY.not_found };
@@ -765,26 +853,43 @@ async function runFinalize(requestId: string, ctx: FinalizeCtx | null): Promise<
     } catch (e) {
       logger.warn("privacy.erasure.revalidate_failed", { requestId, error: e instanceof Error ? e.name : "unknown" });
     }
-    // 6. La constancia fuera de la base (repetir la supresión si se restaura un backup anterior).
+  }
+
+  // 6. La constancia fuera de la base (repetir la supresión si se restaura un backup anterior). CF6c ZF1 (ZA-3, con
+  //    SUP-ERASE-H11): sale de lo que guarda el pedido (no de `ctx`), así «Reintentar limpieza» la manda si en la
+  //    ejecución no salió (proceso muerto después del commit, Resend caído o la bandeja sin configurar). Una sola vez:
+  //    con un `EmailLog` en `sent` del pedido no se repite. Lleva cómo se verificó la identidad y cuándo se confirmó.
+  let constancy = await constancySent(requestId);
+  if (!constancy) {
     const inbox = platformInboxEmail();
     if (inbox) {
       const base = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
-      await safe("constancy", requestId, () =>
+      const via = req.identityVia === "EMAIL_LINK" || req.identityVia === "PORTAL_SESSION" ? req.identityVia : null;
+      const sent = await safe("constancy", requestId, () =>
         sendEmail({
-          ...privacyErasurePlatformEmail({ requestId, userId: ctx.userId, at: ctx.at, url: `${base}/plataforma/mensajes/${ctx.threadId}` }),
-          kind: "privacy_erasure_platform",
+          ...privacyErasurePlatformEmail({
+            requestId,
+            userId: req.userId,
+            at: req.executedAt ?? ctx?.at ?? new Date(),
+            identityVia: via,
+            confirmedAt: req.confirmedAt,
+            url: `${base}/plataforma/mensajes/${req.threadId}`,
+          }),
+          kind: CONSTANCY_KIND,
           to: inbox,
           tenantId: null,
           entity: ERASURE_REQUEST_EMAIL_ENTITY,
           entityId: requestId,
         })
       );
+      constancy = !!sent?.ok;
+      if (!constancy) logger.warn("privacy.erasure.constancy_not_sent", { requestId });
     } else {
       logger.warn("privacy.erasure.no_platform_inbox", { requestId });
     }
   }
 
-  return { ok: true, data: { authDeleted, noticeSent } };
+  return { ok: true, data: { authDeleted, noticeSent, constancySent: constancy } };
 }
 
 /** Un paso del después del commit: nunca tira (C-SUP6 «nunca revierte»); el error va al log sin mensaje (puede citar valores). */

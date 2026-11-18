@@ -16,12 +16,12 @@
 > prod» son la referencia técnica de cada migración; [historico/PUSH-DIA.md](historico/PUSH-DIA.md) fue la guía del push
 > de T3..PV (archivada).
 
-- **Prod: 63 migraciones** (hasta M33b `20261117120000_bc_guardas_import_autor`). **Local: 67. Pendientes en prod: 4 (M36 y M37 de CF6a, cerrada el 17-nov; M38 de CF6b, cerrada el 18-nov, ver «M38 en prod»; M39 de CF6c W0, aplicada en local el 21-nov, ver «M39 en prod»; `--post` local 170 PASS · 0 FAIL).** No se aplican sueltas: salen juntas en la ventana del push único de CF6, al final de CF6c.
+- **Prod: 63 migraciones** (hasta M33b `20261117120000_bc_guardas_import_autor`). **Local: 67. Pendientes en prod: 4 (M36 y M37 de CF6a, cerrada el 17-nov; M38 de CF6b, cerrada el 18-nov; M39 de CF6c, cerrada el 18-nov; ver «M36 en prod» … «M39 en prod»). CF6 está completa en `develop` (HEAD `c08682b` + el árbol de Z de CF6c) y el gate final ZG (18-nov) dio verde sobre las 4: `--post` local 170 PASS · 0 WARN · 0 FAIL · 3 SKIP, `migrate diff` = las 41 aceptadas.** No se aplican sueltas: salen juntas en la ventana del push único de CF6 (abajo).
   `origin/main` = `f843f84`. El push único del 16-nov (01:30-02:00): `--pre` 103 PASS, backup 1,7 MB, `db:prod:deploy`
   M25 → M33b sin errores, `--post` 147 PASS / 1 SKIP.
 - **Lo que sigue: CF6** (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §36, resumen en el §36 del plan
   maestro). Tres tandas **CF6a → CF6b → CF6c**, con commit local por ola en `develop` (desde `main` = `f843f84`; el agente no crea ramas),
-  **cuatro migraciones nuevas M36 → M39, todas aditivas; M36 y M37 escritas y verificadas en CF6a (✅ 17-nov; ver «M36 en prod» y «M37 en prod»), M38 en CF6b (✅ 18-nov; ver «M38 en prod») y M39 en CF6c**, y **un solo push al final** (decisión 9
+  **cuatro migraciones nuevas M36 → M39, todas aditivas; M36 y M37 escritas y verificadas en CF6a (✅ 17-nov; ver «M36 en prod» y «M37 en prod»), M38 en CF6b (✅ 18-nov; ver «M38 en prod») y M39 en CF6c (✅ 18-nov; ver «M39 en prod»)**, y **un solo push al final** (decisión 9
   de Martin, 17-nov). El ítem 7 de CF6 (inventario de configuraciones) queda para una sesión aparte, al cerrar CF6. M29
   sigue reservada (reintegro parcial del plan). Orden por timestamp:
 
@@ -34,25 +34,66 @@
 
   Cada una nace **sola en el W0 de su tanda**: se aplica en local (`dotenv -e .env.local -- npx prisma migrate deploy`),
   se verifica objeto por objeto y el DOC de cierre de esa tanda escribe su «M36 en prod» … «M39 en prod».
-  **Push de CF6** (plan §36.5; mismo procedimiento que el del 16-nov, guiado por chat):
-  1. Consola antes: nada nuevo obligatorio (cerrar los pendientes de abajo).
-  2. `--pre` (solo lectura): todo FAIL frena. En 0 o PASS: `pre.M36.undoneOpen`, `pre.M38.depositDrift`, `pre.M38.md5` y
-     `pre.LEG.portalTerms`. Informativos para el mensaje a TMP: `pre.M37.authors`, `pre.M38.planBookingDeposits` y
-     `pre.M39.info`. Los suma cada tanda al precheck: `pre.M36.*` existe desde CF6a W0a, `pre.M37.*` desde W0b, `pre.M38.*` desde CF6b W0 y `pre.M39.*` + `pre.LEG.portalTerms` desde CF6c W0 (`pre.LEG.notice` lo suma INT-W1 de CF6c).
-  3. Mensaje a TMP antes de la ventana: ejercicios (desde ahora solo el autor edita), seña y multa del plan (nacen
-     apagadas), supresión de cuenta.
-  4. **Ventana fuera del horario del turnero:** `--pre` otra vez → `db:prod:backup` (verificar con `pg_restore -l`) →
-     `db:prod:deploy` (M36 → M37 → M38 → M39; si una cae por 55P03 o 40P01: `migrate resolve --rolled-back <nombre>` y
-     se reintenta solo esa) → `db:prod:status` → `--post`. Cualquier FAIL = no se pushea.
-  5. `git checkout main && git merge --ff-only develop && git push origin main`. En el log de Vercel, `[vercel-build]`
-     tiene que decir «No pending migrations». Después, `develop`.
-  6. Humo post-push con la lista del plan §36.8.
+  <a id="push-cf6"></a>**Push único de CF6** (plan §36.5; mismo procedimiento que el del 16-nov: lo ejecuta **Martin, paso a
+  paso por chat**, pega la salida entera de cada check y el agente la lee antes del paso siguiente). Antes: el commit del
+  árbol de Z de CF6c (excluir `error.jpeg`, ZG-5) y `git status` limpio.
+  1. **Consola antes (días antes, sin tocar prod).**
+     - **`PLATFORM_INBOX_EMAIL` en Vercel › Production** (ZA-3 de CF6c): desde CF6c, en Production «Suprimir» se niega con
+       `no_inbox` si falta, porque sin esa casilla no sale la constancia que dice qué supresiones repetir después de un
+       restore. No frena el push, pero setearla antes deja la supresión lista desde el primer día (si se setea después,
+       redeploy). [EXTERNAL-CONFIG](EXTERNAL-CONFIG.md) (fila `PLATFORM_INBOX_EMAIL`) y [DEPLOYMENT «Variables de
+       entorno»](DEPLOYMENT.md).
+     - `pg_dump` 17 en el `PATH` (con el 14, `pre.pgdump.version` da FAIL) y `.env.prod.local` con `DATABASE_URL` y
+       `DIRECT_URL` (`grep -c`).
+     - Pendientes de P6 del 16-nov que conviene cerrar: `CRON_SECRET` + `CRON_HOURLY_URL` en GitHub Actions (abajo).
+  2. **`--pre` (solo lectura, puede ser el día anterior):** `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre`.
+     Todo FAIL frena. **Tienen que dar 0 o PASS:** `pre.M36.undoneOpen`, `pre.M38.depositDrift`, `pre.M38.md5` y
+     `pre.LEG.portalTerms` (toda cuenta del portal con los legales aceptados tiene `LEGAL_VERSION`; si no, el gate por
+     versión del portal la mandaría a re-aceptar al deployar). `pre.LEG.notice` da PASS «versión inicial: no hay aviso que
+     exigir» (CF6 no sube `LEGAL_VERSION`). La cadena: `pre.M36..M39.lastMigration` = «última = M33b (M36 → M39 van
+     juntas)». Informativos para el mensaje a TMP: `pre.M37.authors`, `pre.M38.planBookingDeposits` y `pre.M39.info`.
+  3. **Mensaje a TMP antes de la ventana** (lo arma el agente con esos números; lo manda Martin): ejercicios (desde ahora
+     solo el autor edita y «Solo yo» es privado), seña y multa del plan (nacen apagadas; un turno de plan deja de ofrecer
+     seña por turno), supresión de la cuenta del portal a pedido del paciente (el consultorio recibe un aviso; ninguna ficha
+     se borra hasta los Términos v2), y el horario de mantenimiento.
+  4. **Ventana fuera del horario del turnero** (M38 toma ACCESS EXCLUSIVE sobre `TreatmentProgram`, `BookingFee` y
+     `OnlineChargeAllocation`): `--pre` otra vez → `npm run db:prod:backup` (verificar con `pg_restore -l` y el `ls -lh`)
+     → `npm run db:prod:deploy` (M36 → M37 → M38 → M39; si una cae por 55P03 o 40P01: `migrate resolve --rolled-back
+     <nombre>` y se reintenta **solo esa**, cada «Mxx en prod» dice cómo) → `npm run db:prod:status` («Database schema is
+     up to date!») → **enseguida** `npm run db:prod:precheck -- --post`. Cualquier FAIL = no se pushea: pegar la salida.
+  5. **Push (misma ventana):** `git checkout main && git merge --ff-only develop && git push origin main` (si `--ff-only`
+     falla, frenar). En el log de Vercel, `[vercel-build]` tiene que decir «No pending migrations»; si intenta aplicar algo,
+     frenar y pegarlo. `develop` se pushea **después** de `main` (los Preview usan la base de prod y no migran).
+  6. **Humo post-push** con la lista del plan §36.8 (ítems 1-18) en el consultorio de QA, nunca en TMP: [QA «CF6a»,
+     «CF6b» y «CF6c»](QA.md).
 
   **Rollback de CF6:** código con «Instant Rollback» de Vercel (seguro con las 4, sin pérdida de datos: con M37 los «Solo
   yo» vuelven a verse; con M38 y señas ya cobradas a mano, el código viejo subestima «Pagado», deja la seña fuera de Caja /
   Ingresos / Reportes —el arqueo no cierra hasta volver a deployar: avisar a TMP— y el export completo falla; detalle en
-  «M38 en prod»). La base, solo ante pérdida real de datos.
-  **Después, con el abogado:** dos pushes chicos sin migración (A «publicación» y B «vigencia», C-LEG6 y C-LEG7).
+  «M38 en prod»; con M39, los pedidos de supresión ya creados quedan como constancia y nadie los ve hasta volver a
+  deployar). La base, solo ante pérdida real de datos; si se restaura un backup, ver [«Repetir supresiones después de un
+  restore»](#repetir-supresiones).
+
+  <a id="legales-push-ab"></a>**Después, con el abogado: dos pushes chicos, sin migración** (C-LEG6 y C-LEG7; nunca un cambio
+  automático por fecha, D-CF6-C13). Cada uno con su gate local completo y su commit; el `--pre` de prod se corre igual.
+  - **Push A «publicación»** (el día del OK del abogado): texto final en `components/legal/next/*` (y sacar las marcas
+    `// a-confirmar-abogado` resueltas); en `lib/legal.ts`, `LEGAL_NEXT = { version: <fecha de vigencia>, label,
+    status: "announced" }` (la vigencia tiene que quedar **≥ hoy(AR) + 15 días** desde el primer envío del aviso, si no
+    la acción se niega) y `LEGAL_ENTITY` con los datos de Martin (C-LEG8); `tests/unit/pv-k-legal.test.ts` (el literal de
+    `LEGAL_ENTITY`). Efecto: `/terminos/proxima` y `/privacidad/proxima` pasan a 200 (`noindex`), la casilla de las altas
+    suma «El <fecha> entra en vigencia una versión nueva: leela acá.» y Plataforma › Legales ofrece «Enviar aviso».
+    Después del deploy, el superadmin manda el aviso desde Plataforma › Legales hasta «Aviso completo» (y «Reintentar los
+    fallidos» a los 10 min si hubo). Con LEG-NOTICE-D3, el aviso queda completo recién con 0 fallidos reintentables.
+  - **Push B «vigencia»** (≥ 15 días después de la fecha de «Aviso completo»): en `lib/legal.ts`, `LEGAL_VERSION` y
+    `LEGAL_VERSION_LABEL` de la v2, `LEGAL_NEXT = null`, la fila nueva de `LEGAL_HISTORY` con `noticeCompletedOn` = la fecha
+    que muestra Plataforma › Legales, y `TENANT_RECORD_ERASURE_ENABLED = true` (prende el borrado de fichas, C-SUP12);
+    `components/legal/current.ts` re-exporta el v2; `tests/unit/pv-k-legal.test.ts:16-17`; `[CF6-LEG-TXT1]` se reescribe;
+    `[CF6-ZB1]` obliga a reescribir el copy de la hoja del portal (`eraseRecords`) y el `DECLINE_COPY` de la
+    re-aceptación; el mail de `TERMS_PENDING` deja de salir. Docs: EXTERNAL-CONFIG y la decisión 14 de AUDIT. **Antes del
+    push:** `pre.LEG.notice` en **PASS** contra prod (FAIL = sin `completed` de esa versión, con menos de 15 días o antes
+    de la vigencia) y `pre.LEG.portalTerms` informativo (con la versión nueva, toda cuenta va a re-aceptar: es lo buscado).
+    **Antes del push B, además:** el OK de Martin a ZA-1 y la decisión de SUP-ERASE-H3 ([AUDIT «Ronda
+    CF6c»](AUDIT.md#cf6c-decisiones)): con el flag prendido, el paso 8 de la supresión empieza a borrar fichas.
 - **Pendiente de Martin del push del 16-nov (P6):** `CRON_SECRET` + `CRON_HOURLY_URL` en GitHub Actions
   ([EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp)); el mensaje a TMP con lo que tiene que configurar (plazos del portal,
   modo de cobro de planes, y el plazo, la seña y la multa de cada profesional: la multa nació apagada); el humo de
@@ -150,7 +191,7 @@ El deploy sale con `WHATSAPP_MODE`, `SAAS_BILLING_MODE`, `MP_CONNECT_MODE` y `DI
 | `20261118120000_cf6_guardas` (**M36**) | GD-MIG (CF6a, ola W0a, sola) | **aplicada en local el 18-nov; ⏳ pendiente en prod (push de CF6)**. sha256 = `0f419e881da2882ac674096e4ee0e9cbe1f6a820d62a0eac8dc8fbb0b87df61d`. SQL literal de `wip-20/cf6-design-a.md` §A.2. Aditiva: 1 función INVOKER (md5 `booking_reject_import_undone_reopen` = `a0c88e30c9fb9955cdcac540d6ca47f9`) y 2 triggers. Drift aceptado: función y triggers. Verificada objeto por objeto (psql + `[CF6-GD-MIG1..7]`, 3 roles). Orden: «M36 en prod» |
 | `20261119120000_cf6_ejercicios_autor` (**M37**) | EJP-MIG (CF6a, ola W0b, sola) | **aplicada en local el 19-nov; ⏳ pendiente en prod (push de CF6)**. sha256 = `0ca37a6c0abbdbe94f115b13859b2d69d2a06d8135a9b51c472051129449edb0`. SQL literal de `wip-20/cf6-design-a.md` §A.4 (ADR-053). Aditiva: 1 columna (`Exercise.audience` text NOT NULL DEFAULT 'TENANT', solo catálogo: `atthasmissing = t`, sin reescritura ni UPDATE; las 74 filas del Docker quedaron TENANT con su `updatedAt`) y 1 CHECK (`Exercise_audience_check`: 'AUTHOR' | 'TENANT', y 'AUTHOR' exige `tenantId` y `createdById`). RLS sin cambios (exercise_read / exercise_write), Exercise sin triggers, sin FK ni índice nuevos (D-CF6-A9). Drift aceptado: el CHECK. Verificada objeto por objeto (psql + `[CF6-EJP-MIG1..7]`, 3 roles; `--post` 152 PASS). Orden: «M37 en prod» |
 | `20261120120000_cf6_plan_sena_multa` (**M38**) | PSM-MIG (CF6b, ola W0, sola) | **aplicada en local con W0 (`44e5d84`), re-verificada en el gate ZG de CF6b (18-nov); ⏳ pendiente en prod (push de CF6)**. sha256 = `ceb07de479b33ea896dee125938201dc42c45cae5008fad1ddc80e0fbeb3aa95`. SQL literal de `wip-20/cf6-design-psm.md` §B.2 (ADR-052). Aditiva (expand): tablas `PlanPolicyRule` (regla del plan versionada, 2 únicos parciales de vigentes, `plan_policy_rule_guard`) y `PlanDeposit` (seña del plan, una viva por plan, `plan_deposit_guard`), las 2 con RLS ENABLE + FORCE + policy de tenant; `TreatmentProgram.planRuleId` (la foto); `OnlineChargeAllocation.depositId` + `chargeId` DROP NOT NULL + CHECK de fuente; `BookingFee.planRuleId` + `ruleId` DROP NOT NULL + CHECK de regla; 9 CHECK, 12 FK (8 compuestas), 8 parciales, 4 triggers; `booking_fee_guard` (`f38062009eaf6729dc0684decee14797`), `booking_online_deposit_total` (`8b9297672e94bed0481d9f1f6b78f223`) y `online_charge_allocation_guard` (`ae228c88c85287b377099c5bdb7623e1`) reemplazadas (M28/M33 LITERAL + ramas nuevas); `plan_policy_rule_guard` `6387cd30090fe7242bd4eead1da5e529`, `plan_deposit_guard` `03f7c1e27fbd864583909526e97a2188`. ACCESS EXCLUSIVE sobre `TreatmentProgram`, `BookingFee` y `OnlineChargeAllocation`: fuera del horario del turnero. Drift aceptado: CHECKs, parciales, las 3 FK compuestas, funciones, triggers y policies. Verificada objeto por objeto (psql + `[CF6-MIG38-1..9]`, 3 roles; `--post` 164 PASS). Orden: «M38 en prod» |
-| `20261121120000_cf6_supresion` (**M39**) | SUP-MIG (CF6c, ola W0, sola) | **aplicada en local el 21-nov; ⏳ pendiente en prod (push de CF6)**. sha256 = `dbc3e3c74c1339251137960ddaea8001c939ad290463aa4532f1d57a3180fa86`. SQL literal de `wip-20/cf6-design-sup-leg.md` §C.2 (ADR-054). Aditiva: tabla `PatientErasureRequest` (constancia y estado del pedido de supresión, sin PHI; SERVICE_ONLY: RLS ENABLE + FORCE sin policies), 22 columnas, 6 CHECK (forma de cada estado), FK RESTRICT a `SupportThread`, la PK y 5 índices (3 únicos parciales: un pedido vivo por cuenta y por ticket, una supresión por cuenta), `patient_erasure_request_guard` `6371257304f762b236cf2d8d34e464b4` y 2 triggers (nunca se borra; CLOSED congelado; EXECUTED solo los 2 sellos). No toca `pp_no_hard_delete` (`cb3b6ac3…`). SHARE ROW EXCLUSIVE breve sobre `SupportThread`. Drift aceptado: CHECKs, parciales, función, triggers y ENABLE/FORCE (`migrate diff` no suma nada: 41). Verificada objeto por objeto (psql + `[CF6-MIG39-1..6]`, 3 roles; `--post` 170 PASS). Orden: «M39 en prod» |
+| `20261121120000_cf6_supresion` (**M39**) | SUP-MIG (CF6c, ola W0, sola) | **aplicada en local el 18-nov (el timestamp dice 21-nov, W0-REV-4); ⏳ pendiente en prod (push de CF6)**. sha256 = `dbc3e3c74c1339251137960ddaea8001c939ad290463aa4532f1d57a3180fa86`. SQL literal de `wip-20/cf6-design-sup-leg.md` §C.2 (ADR-054). Aditiva: tabla `PatientErasureRequest` (constancia y estado del pedido de supresión, sin PHI; SERVICE_ONLY: RLS ENABLE + FORCE sin policies), 22 columnas, 6 CHECK (forma de cada estado), FK RESTRICT a `SupportThread`, la PK y 5 índices (3 únicos parciales: un pedido vivo por cuenta y por ticket, una supresión por cuenta), `patient_erasure_request_guard` `6371257304f762b236cf2d8d34e464b4` y 2 triggers (nunca se borra; CLOSED congelado; EXECUTED solo los 2 sellos). No toca `pp_no_hard_delete` (`cb3b6ac3…`). SHARE ROW EXCLUSIVE breve sobre `SupportThread`. Drift aceptado: CHECKs, parciales, función, triggers y ENABLE/FORCE (`migrate diff` no suma nada: 41). Verificada objeto por objeto (psql + `[CF6-MIG39-1..6]`, 3 roles; `--post` 170 PASS). Orden: «M39 en prod» |
 
 **M6 en prod (IAM-1).** Prod conserva sus datos (decisiones del 14-oct: sin reset y sin staging), así que M6 se aplica
 sobre la base viva:
@@ -2807,10 +2848,10 @@ un turno cubierto por la seña lo deja «Reintegrado» (el `planCovered` viejo d
 vuelta a su cuerpo de M28/M33 (`SET NOT NULL` solo si no quedó ninguna fila con la otra fuente / regla): pierde las reglas y las
 señas; no se hace sin decisión de Martin.
 
-**M39 en prod (SUP-MIG, tanda CF6c · ola W0, 21-nov; `wip-20/cf6-design-sup-leg.md` §C.00 + §C.2, ADR-054).**
+**M39 en prod (SUP-MIG, tanda CF6c · ola W0, 18-nov —el timestamp dice 21-nov—; `wip-20/cf6-design-sup-leg.md` §C.00 + §C.2, ADR-054).**
 
 ⚠️ **Una migración nueva** (`20261121120000_cf6_supresion` = M39, sola en su ola W0; en `develop`, **pendiente en prod**).
-**Estado (SUP-MIG, 21-nov):** aplicada solo en el Docker local (`migrate status` al día, 67; `--post` local 170 PASS · 0 WARN
+**Estado (cierre de CF6c, 18-nov):** aplicada solo en el Docker local (`migrate status` al día, 67; `--post` local 170 PASS · 0 WARN
 · 0 FAIL · 3 SKIP; `migrate diff` = las 41 sentencias de siempre, M39 no suma nada). **No se aplica sola:** sale en la ventana
 del push único de CF6, al final de CF6c, **cuarta y última** (M36 → M37 → M38 → M39), con el `--pre` → mensaje a TMP →
 backup → deploy → `--post` de abajo y **antes** del push del código. **Aditiva**: 1 tabla, 5 índices (3 únicos parciales),
@@ -2843,7 +2884,7 @@ acepta): los 6 CHECK, los 3 parciales, la función, los 2 triggers y ENABLE/FORC
 **Locks (hasta el COMMIT):** SHARE ROW EXCLUSIVE breve sobre `SupportThread` (la FK de la tabla nueva). Frena un instante la
 escritura de tickets (un lead de `/contacto`, una respuesta en `/plataforma/mensajes`, el cierre de un ticket). `lock_timeout`
 5 s. `pre.activity.locks` mira `SupportThread` (P0C-3).
-**Verificada en SUP-MIG (21-nov), contra el Docker local:**
+**Verificada en SUP-MIG (18-nov), contra el Docker local; re-verificada en el ZG de CF6c (18-nov: `migrate status` 67, `--post` 170 PASS):**
 - `migrate deploy`: 67 (aplicó M39). `npx prisma generate` con el modelo `PatientErasureRequest` y la back-relation
   `SupportThread.erasureRequests`.
 - Objeto por objeto con psql: las 22 columnas (9 `timestamp(3)`, `result` jsonb, `status` DEFAULT 'OPEN', contadores DEFAULT 0);
@@ -2902,7 +2943,8 @@ escritura de tickets (un lead de `/contacto`, una respuesta en `/plataforma/mens
      FROM pg_class WHERE relname = 'PatientErasureRequest';                                           -- t, t, 0
    SELECT count(*) FROM pg_constraint WHERE conrelid = '"PatientErasureRequest"'::regclass AND contype = 'c';  -- 6
    ```
-6. **Push** (Martin) del código. Nada en Supabase ni en Vercel **por M39**.
+6. **Push** (Martin) del código. Nada en Supabase **por M39**. En Vercel, `PLATFORM_INBOX_EMAIL` en Production antes de la
+   primera supresión real (no por la migración: por ZA-3 de CF6c, ver «Push único de CF6», paso 1).
 **Si M39 cae por `lock_timeout` (`55P03`) o deadlock (`40P01`):** M39 vuelve atrás ENTERA (P3009; nada quedó creado); M36, M37 y
 M38 ya quedaron aplicadas. `npm run db:prod:precheck -- --pre` otra vez (`pre.state.M39` «pendiente», `pre.M39.absent` PASS y
 `pre.M39.lastMigration` PASS con «última = 20261120120000_cf6_plan_sena_multa»; mirá `pre.activity.locks` / `longTx`: un ticket
@@ -2912,8 +2954,47 @@ abierto en `/plataforma/mensajes` o un lead de `/contacto` en vuelo son la causa
 **Rollback:** revertir el código sin tocar M39. El código viejo no la lee ni la escribe; los pedidos ya creados quedan como
 constancia (nadie los ve hasta volver a deployar). Si con el código nuevo ya se ejecutó una supresión, lo borrado no vuelve con
 el rollback (ni debe: es a pedido del titular); la constancia queda en la tabla. Restaurar un backup anterior a una supresión
-la revive: repetir las supresiones posteriores al backup (§C.7). Sacarla = migración nueva con DROP de la tabla y la función:
-pierde las constancias; no se hace sin decisión de Martin.
+la revive: seguir [«Repetir supresiones después de un restore»](#repetir-supresiones), abajo. Sacarla = migración nueva con
+DROP de la tabla y la función: pierde las constancias; no se hace sin decisión de Martin.
+
+### <a id="repetir-supresiones"></a>Repetir supresiones después de un restore
+
+> El título es **exacto**: lo nombra el mail de constancia de cada supresión (`lib/email/templates-privacy.ts`,
+> `privacyErasurePlatformEmail`). Si se cambia, cambiar las dos cosas juntas (ZF1 de CF6c, ZA-3).
+
+**Cuándo.** Después de restaurar en prod un backup tomado **antes** de una o más supresiones ejecutadas (una supresión
+borra en duro: el backup la «revive», con la cuenta, las fichas borradas y sus turnos). No aplica a un rollback de
+código: ese no toca la base.
+
+**De dónde sale la lista.** De la bandeja de Plataforma (`PLATFORM_INBOX_EMAIL`): cada supresión ejecutada manda la
+constancia «Supresión ejecutada · pedido <id>» con el `requestId`, el `userId` de la cuenta, «Identidad» (link al email de
+la cuenta / sesión del portal), «Confirmado: <fecha AR>», «Ejecutado: <fecha AR>» y los conteos, **sin datos personales**.
+La tabla `PatientErasureRequest` del backup restaurado no sirve para esto: es la foto de antes. Si la constancia de alguna
+supresión no salió (bandeja caída), la tarjeta del ticket la marca «Falta mandar la constancia…» con «Reintentar
+limpieza», que la manda una vez desde lo guardado en el pedido (ZA-3 (3)); si el pedido tampoco está en la base
+restaurada, solo queda lo que haya en la bandeja.
+
+**Pasos** (Martin, con el agente leyendo cada salida; nada de esto se automatiza):
+1. Anotar la fecha y hora del backup restaurado. En la bandeja, buscar «Supresión ejecutada · pedido» con «Ejecutado»
+   **posterior** a esa fecha. Una fila por `userId`.
+2. Por cada `userId`, en prod (solo lectura): `SELECT id FROM "UserProfile" WHERE id = '<userId>';`. **0 filas** = esa
+   supresión no se revivió (el backup ya era posterior o la cuenta no existía): nada que hacer.
+3. Si la cuenta volvió, mirar el pedido: `SELECT id, status, "identityVia", "confirmedAt" FROM "PatientErasureRequest"
+   WHERE "userId" = '<userId>' ORDER BY "createdAt" DESC;`.
+   - **El pedido existe y está CONFIRMED** (el backup se tomó entre la confirmación y la ejecución): abrir el ticket en
+     Plataforma › Mensajes → «Ver alcance» → «Suprimir» con el email de la cuenta. Es la misma ejecución de siempre (con
+     la vista previa y el `scopeHash`).
+   - **El pedido no está** (el backup es anterior al pedido) **o quedó en OPEN / AWAITING**: la app no deja recrear un
+     pedido CONFIRMED sin identidad (el CHECK `identity` de M39 exige `identityVia` y `confirmedAt`). Lo único que permite
+     hoy es volver a vincular el ticket («Buscar la cuenta») y **pedirle la confirmación al titular** de nuevo, con un
+     mensaje que le explique por qué. Un script que reconstruya el pedido desde la constancia es una decisión de Martin
+     (no existe).
+4. Anotar cada caso en el ticket (nota interna) y avisarle al Titular de cada consultorio afectado si una ficha borrada
+   volvió a aparecer mientras tanto (la vería en su lista de pacientes).
+
+**Qué no se repite.** Los mails ya enviados, el `UserSecurityEvent` y el `PlatformAuditEvent` (solo inserción) y lo
+que la supresión no tocaba (fichas conservadas). Con el borrado de fichas apagado (hasta el push B de legales, C-SUP12),
+una supresión borra solo la cuenta: lo que se revive es la cuenta, sus domicilios y sus dispositivos.
 
 **Deploy de BO** (código de `0d058bb`..`c60014f`, después de M7). Las variables nuevas nacen en su default seguro, así
 que el deploy no cambia el comportamiento de nadie salvo lo que se describe abajo.
@@ -3147,7 +3228,7 @@ de abajo (el `--pre` del precheck lo confirma contra `_prisma_migrations`):
 47 en total), **#33 (M20) y #34 (M21)** desde el push de CF2 del 02-nov (49), **#35 (M22), #36 (M23) y #37 (M24)**
 desde el push de CF3 del 05-nov (52) y **#38 (M25) a #48 (M33b)** desde el push único del Bloque C del 16-nov (**63**).
 Pendientes: **#49 (M36)** y **#50 (M37)**, de CF6a (cerrada el 17-nov), **#51 (M38)**, de CF6b (cerrada el 18-nov), y
-**#52 (M39)**, de CF6c W0 (21-nov), aplicadas solo en local; salen con el push único de CF6 al final de CF6c.
+**#52 (M39)**, de CF6c W0 (18-nov), aplicadas solo en local; salen con el push único de CF6 al final de CF6c.
 Local: 67 (`migrate status` al día).
 
 ⚠️ La #7 además crea políticas RLS (`ENABLE`/`FORCE` + `SELECT` en las dos tablas nuevas).
@@ -3886,7 +3967,7 @@ FROM "TreatmentProgram" p;   -- sin_responsable_con_sesiones = 0, salvo profesio
 **Drift esperado.** `npx dotenv -e .env.prod.local -- npx prisma migrate diff --from-schema-datasource
 prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --script` (solo lee). Con M1 sola mostraba 3 líneas (las
 FKs compuestas de Booking: `Booking_plan_patient_fkey`, `Booking_plan_tenant_fkey`, `Booking_session_program_fkey`). **Hoy
-(gate de CF6b, 18-nov, con M36, M37 y M38; re-medido en SUP-MIG, 21-nov, con M39) son 41 sentencias, todas drift aceptado:** 40 `DROP CONSTRAINT …_fkey` de FKs
+(gate de CF6b, 18-nov, con M36, M37 y M38; re-medido en SUP-MIG y en el ZG de CF6c, 18-nov, con M39) son 41 sentencias, todas drift aceptado:** 40 `DROP CONSTRAINT …_fkey` de FKs
 compuestas que el schema no declara (M1 3, M4 6, M9 5, M14 4, M18 6, M17 1, M16 3, M26 1, M28 5, M32 1, M33 2, **M38 3**:
 `PlanDeposit_program_tenant_fkey`, `PlanDeposit_program_patient_fkey` y `OnlineChargeAllocation_deposit_tenant_patient_fkey`)
 y el `DROP INDEX "ExerciseImage_exercise_position_key"` (el único DEFERRABLE, M31); M36, M37 y M39 no suman nada. Prisma 5 no ve los CHECK, los predicados de los únicos parciales, los triggers ni las

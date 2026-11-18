@@ -11,6 +11,8 @@
  *   - `[CF6-SUPG2]` control positivo: el módulo de C-SUP4/C-SUP6 tal como lo pide el contrato pasa TODOS los guards;
  *   - `[CF6-SUPG3..7]` las mutaciones de ZA: un borrado fuera del módulo cae, un segundo importador cae, una cantidad
  *     distinta cae, reescribir el audit afuera cae, un bucket sin resolver cae y un export `delete*` cae.
+ *   - `[CF6-SUP-ZF1-11]` (cierre Z, ZA-6): los cinco bypass que ZA dejó en verde ahora caen (corchetes con el nombre
+ *     literal, cliente desestructurado, `UPDATE "AuditEvent"` crudo, `auditEvent.upsert` e `import(\`…\`)`).
  * Los archivos sintéticos REEMPLAZAN al real si ya existe (por `rel`): sigue valiendo cuando W2 escriba el módulo.
  */
 import { describe, it, expect } from "vitest";
@@ -94,13 +96,16 @@ function verdict(sources: readonly import("./arc-no-hard-delete.test").Source[])
     get g9() {
       return g.auditRewriters(sources);
     },
+    get g10() {
+      return g.destructuredClients(sources);
+    },
   };
 }
 
 /** Todos los predicados evaluados (para comparar el veredicto completo). */
-const all = (v: ReturnType<typeof verdict>) => ({ g1: v.g1, g2: v.g2, g4a: v.g4a, g5: v.g5, g7: v.g7, g8: v.g8, g9: v.g9 });
+const all = (v: ReturnType<typeof verdict>) => ({ g1: v.g1, g2: v.g2, g4a: v.g4a, g5: v.g5, g7: v.g7, g8: v.g8, g9: v.g9, g10: v.g10 });
 
-const passing = () => ({ g1: [], g2: [], g4a: [], g5: [], g7: g.erasureExpected(), g8: [PRIVACY], g9: [g.ERASURE_FILE] });
+const passing = () => ({ g1: [], g2: [], g4a: [], g5: [], g7: g.erasureExpected(), g8: [PRIVACY], g9: [g.ERASURE_FILE], g10: [] });
 
 describe("[CF6-SUPG] guard de la supresión (C-SUP9): mutaciones de ZA sobre los predicados reales", () => {
   // CF6c INT-W2 (18-nov): nació como testigo de que [ARC-G7..G9] fallaban solo por la ausencia del módulo (`it.runIf`
@@ -221,6 +226,38 @@ describe("[CF6-SUPG] guard de la supresión (C-SUP9): mutaciones de ZA sobre los
     it("el módulo sin el updateMany del paso 8", () => {
       const src = erasureModule().replace(/^.*auditEvent\.updateMany.*$/m, "");
       expect(verdict(good({ [g.ERASURE_FILE]: src })).g9).toEqual([]);
+    });
+  });
+
+  describe("[CF6-SUP-ZF1-11] ZA-6: los bypass que dejaban el guard en verde ahora caen", () => {
+    it("corchetes con el nombre literal (`tx[\"booking\"].deleteMany`) → [ARC-G1]", () => {
+      const v = verdict(good({ [PORTAL_ERASURE]: 'export async function f(tx: any) { await tx["booking"].deleteMany({}); }' }));
+      expect(v.g1).toEqual([`${PORTAL_ERASURE}|booking`]);
+      const tpl = verdict(good({ [PORTAL_ERASURE]: "export async function f(tx: any) { await tx[`favorite`].delete({ where: { id: '1' } }); }" }));
+      expect(tpl.g2).toEqual([`${PORTAL_ERASURE}|favorite ×1 (allowlist ×0)`]);
+    });
+
+    it("cliente desestructurado (`const { booking } = tx`) → [ARC-G10]; desestructurar un resultado no cuenta", () => {
+      const v = verdict(
+        good({ [PORTAL_ERASURE]: "export async function f(tx: any) {\n  const { booking } = tx;\n  await booking.deleteMany({});\n}" }),
+      );
+      expect(v.g10).toEqual([`${PORTAL_ERASURE}|const { booking } = tx`]);
+      const ok = verdict(
+        good({ [PORTAL_ERASURE]: "export async function f(db: any) {\n  const { count } = await db.booking.updateMany({});\n  const { a } = db?.x ?? {};\n  return count + a;\n}" }),
+      );
+      expect(ok.g10).toEqual([]);
+    });
+
+    it("`UPDATE \"AuditEvent\"` crudo y `auditEvent.upsert` fuera del módulo → [ARC-G9]", () => {
+      const raw = verdict(good({ [PRIVACY]: privacyImporter('export async function x(tx: any) { await tx.$executeRaw`UPDATE "AuditEvent" SET payload = NULL`; }') }));
+      expect(raw.g9.sort()).toEqual([g.ERASURE_FILE, PRIVACY].sort());
+      const up = verdict(good({ [PORTAL_ERASURE]: "export async function x(tx: any) { await tx.auditEvent.upsert({ where: { id: '1' }, create: {}, update: {} }); }" }));
+      expect(up.g9.sort()).toEqual([g.ERASURE_FILE, PORTAL_ERASURE].sort());
+    });
+
+    it("`import(\`…\`)` con backtick → [ARC-G8]", () => {
+      const v = verdict(good({ [PORTAL_ERASURE]: "export async function f() { return import(`@/lib/patient-erasure-internal`); }" }));
+      expect(v.g8.sort()).toEqual([PORTAL_ERASURE, PRIVACY].sort());
     });
   });
 

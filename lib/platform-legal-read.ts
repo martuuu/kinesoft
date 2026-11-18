@@ -9,7 +9,8 @@ import "server-only";
  * Seguridad (guard estático `tests/unit/platform-admin-guard.test.ts`): `requirePlatformAdmin("platform.read")` PRIMERO,
  * antes de leer (canal service, BYPASSRLS: es la única barrera). Lee SOLO `PlatformAuditEvent` (las reservas que escribe
  * `lib/legal-notice-internal.ts`, por `action` / `entity` / `payload->>'version'`, el mismo filtro que el núcleo y que
- * `legNoticeCheck`) y `EmailLog` (la entrega, por `entity = 'LegalNotice'` y `entityId = "<versión>:<userId>"`). Devuelve
+ * `legNoticeCheck`), `EmailLog` (la entrega, por `entity = 'LegalNotice'` y `entityId = "<versión>:<userId>"`) y si la
+ * cuenta de cada reserva todavía existe en `UserProfile` (ZA-4, sin leer ninguna columna de la persona). Devuelve
  * conteos y una fecha: ni ids de cuentas, ni emails, ni audiencias por persona. No toca tablas del paciente (P0C-17).
  *
  * No es `"use server"`: la lee la página (server component) y no queda expuesta como endpoint (sin fila en
@@ -29,7 +30,10 @@ export type LegalNoticeStatus = {
   status: "draft" | "announced" | null;
   /** Personas con su reserva (`platform.legal.notice.sent`): una por persona (L4). */
   reserved: number;
-  /** Reservadas con un `EmailLog` `legal_update_notice` en `sent`. */
+  /**
+   * Reservadas con un `EmailLog` `legal_update_notice` en `sent`, o cuya cuenta ya no existe (CF6c ZF1, ZA-4: la supresión
+   * borra el `EmailLog` de la cuenta en el paso 11 de C-SUP4 y la reserva, solo inserción, queda).
+   */
   delivered: number;
   /** Reservadas sin entrega todavía: las toma «Reintentar los fallidos» (incluye un mail en vuelo). */
   failedPending: number;
@@ -53,9 +57,13 @@ export async function getLegalNoticeStatus(version: string | null = LEGAL_NEXT?.
   if (!version) return { version: null, status: null, reserved: 0, delivered: 0, failedPending: 0, completedOn: null };
   if (!KEY_RE.test(version)) throw new Error("getLegalNoticeStatus: versión mal formada");
 
+  // CF6c ZF1 (ZA-4): una reserva cuya cuenta ya no existe (suprimida) cuenta como entregada. Antes daba +1 «sin entrega»
+  // fantasma por cada supresión: el paso 11 de C-SUP4 borra el `EmailLog` del aviso (tenantId NULL, mismo `toHash`) y la
+  // reserva queda (`PlatformAuditEvent` es solo inserción). `retryCandidates` ya las ignoraba (JOIN a `UserProfile`): ahora
+  // la pantalla y el reintento cuentan lo mismo. Solo se mira si la cuenta EXISTE (ni email ni nada de la persona).
   const [row] = await prismaService.$queryRaw<{ reserved: number; delivered: number; completedAt: Date | null }[]>`
     WITH res AS (
-      SELECT e."entityId"
+      SELECT e."entityId", e."targetUserId"
         FROM "PlatformAuditEvent" e
        WHERE e.action = ${SENT} AND e.entity = ${ENTITY} AND e.payload->>'version' = ${version}
     )
@@ -66,7 +74,8 @@ export async function getLegalNoticeStatus(version: string | null = LEGAL_NEXT?.
           SELECT 1 FROM "EmailLog" l
            WHERE l.entity = ${ENTITY} AND l."entityId" = res."entityId"
              AND l.kind = 'legal_update_notice' AND l.status = 'sent'
-        ))::int AS delivered,
+        )
+           OR NOT EXISTS (SELECT 1 FROM "UserProfile" u WHERE u.id = res."targetUserId"))::int AS delivered,
       (SELECT min(c."createdAt") FROM "PlatformAuditEvent" c
         WHERE c.action = ${COMPLETED} AND c.entity = ${ENTITY} AND c.payload->>'version' = ${version}) AS "completedAt"`;
 

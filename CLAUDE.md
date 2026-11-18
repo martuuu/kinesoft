@@ -370,6 +370,29 @@
       al plan le falta menos que ella; **«plan vivo»** = ACTIVE o PAUSED sin archivar; **«Pagado con el plan»** = turno
       cubierto entero por el crédito del plan; **«Aplicar la regla vigente»** = C-PSM16 (solo la multa, solo con la foto
       NULL).
+    - **Cierre de CF6c (18-nov; AUDIT «Ronda CF6c»; supresión a pedido, M39, ADR-054, y legales por versión).** Enmiendas
+      del Paso 0 «P0C-1..18» (§C.00 del anexo C) y sus hallazgos «P0C-H1..H22» (no son los «P0-<X>-Hn» de CF6a ni los
+      «P0B-Hn» de CF6b). Hallazgos «SUP-<SESIÓN>-Hn» / «-Dn» (SUP-MIG-H1, SUP-SCOPE-H1, SUP-ERASE-H3, SUP-PORT-D1,
+      SUP-UI-PORT-D3…) y «LEG-<SESIÓN>-Hn» / «-Dn» (LEG-K-H2, LEG-GATE-D1, LEG-NOTICE-H2, LEG-NOTICE-D3, LEG-UI-D2…; no son las
+      «LG-*» de PV), «W0-REV-n»..«W3-REV-n», «INT-W1-Hn»..«INT-W3-Dn» (con «INT-W2-D1» / «INT-W2-D2», defaults que decide
+      Martin), «INT3-ORQ-H1» (orquestador de W3: doble envío del portal), «ZA-1..10», «ZB-1..21», «ZF1» / «ZF2» y «ZG-1..5»
+      **de CF6c**: no son los de CF6a, CF6b, BC1-BC4, F1, PP ni CZ. «A1..A18» son las preguntas al abogado de
+      `.docs/LEGALES-ABOGADO.md` (no las olas A0-A3 ni los A1/A2 de CF); «Anexo B..E» son los de ese informe. IDs de test:
+      `[CF6-MIG39-*]` (M39), `[CF6-SCOPE*]` (alcance), `[CF6-ERASE*]` (ejecución), `[CF6-TOK*]` / `[CF6-TOK-P*]` /
+      `[CF6-TOK-M*]` (link, ruta pública y mails), `[CF6-ARCH*]`, `[CF6-PLAT*]`, `[CF6-PORT*]`, `[CF6-SUPG*]` (guard),
+      `[CF6-SUP-L*]`, `[CF6-SUP-UI*]` / `[CF6-SUP-UIL*]` / `[CF6-SUP-UIP*]` / `[CF6-SUP-USR*]`, `[CF6-SUP-E2E*]`,
+      `[CF6-LEG-K*]` / `[CF6-LEG-TXT*]` / `[CF6-LEG-G*]` / `[CF6-LEG-N*]` / `[CF6-LEG-P*]` / `[CF6-LEG-U*]` / `[CF6-LEG-UR*]` /
+      `[CF6-LEG-PRE1]` / `[CF6-LEG-E*]`, `[CF6-INT-W2-1]`, `[CF6-INT3-*]` (NAV, PORT, ARC1), `[CF6-SUP-ZF1-*]` /
+      `[CF6-LEG-ZF1-*]` (fixer de server), `[CF6-ZB1]` / `[CF6-ZB14]` (fixer de UI) y `[ARC-G10]`. Vocabulario:
+      **«supresión»** = borrado real a pedido del titular (`lib/patient-erasure-internal.ts`, el único módulo que borra):
+      **no** es «archivar» (BC4) ni «Eliminar mi cuenta» sin la casilla (que archiva); **«pedido»** = fila de
+      `PatientErasureRequest` (OPEN → AWAITING → CONFIRMED → EXECUTED o CLOSED), no el ticket; **«alcance»** = la vista
+      previa por consultorio («Se borra» / «Se conserva» y motivo) firmada con `scopeHash`; **«constancia»** = el mail
+      «Supresión ejecutada · pedido <id>» a `PLATFORM_INBOX_EMAIL`; **«flag»** = `TENANT_RECORD_ERASURE_ENABLED` (apagado:
+      solo se suprime la cuenta); **«aviso de 15 días»** = el mail de los legales nuevos desde Plataforma › Legales (no la
+      campana ni «Avisos» push); **«re-aceptación»** = la pantalla de `/portal/incorporacion` con la versión vieja;
+      **«push A» / «push B»** = los dos pushes de legales con el abogado (A «publicación», `LEGAL_NEXT` `announced` y
+      `LEGAL_ENTITY`; B «vigencia», `LEGAL_VERSION` y el flag): no son el push único de CF6.
     - **Migraciones y ADR.** «M36» = `cf6_guardas`, «M37» = `cf6_ejercicios_autor`, «M38» = `cf6_plan_sena_multa`,
       «M39» = `cf6_supresion`; M29 sigue reservada. ADR-052 = seña y multa del plan, ADR-053 = ejercicios por
       profesional, ADR-054 = supresión a pedido.

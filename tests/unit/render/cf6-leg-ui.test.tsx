@@ -45,7 +45,9 @@ import { LegalAdminView } from "@/components/plataforma/legal/legal-admin-view";
 import {
   LEGAL_ADMIN_COPY,
   noticeAvailability,
+  noticeDoneText,
   noticeProgressText,
+  noticeStoppedText,
   runNoticeLoop,
   type NoticeCounts,
 } from "@/components/plataforma/legal/legal-admin-logic";
@@ -178,13 +180,16 @@ describe("[CF6-LEG-U3] con announced simulado por props: el botón aparece solo 
     expect(t).toContain("al menos 15 días antes");
   });
 
-  it("aviso completo: muestra la fecha que el push B copia a LEGAL_HISTORY.noticeCompletedOn y no ofrece reenviar", () => {
+  it("aviso completo: muestra la fecha que se anota en el historial al subir la versión y no ofrece reenviar", () => {
     const html = view({ st: status({ reserved: 12, delivered: 12, completedOn: "2027-02-03" }) });
     const t = text(html);
     expect(html).toContain('data-notice-state="completed"');
     expect(t).toContain("3 de febrero de 2027");
     expect(t).toContain("2027-02-03");
-    expect(t).toContain("noticeCompletedOn");
+    // CF6c ZB-15: sin IDs internos (`LEGAL_HISTORY.noticeCompletedOn`, «push»): «se anota en el historial».
+    expect(t).toContain("historial");
+    expect(t).not.toContain("noticeCompletedOn");
+    expect(t).not.toMatch(/\bpush\b|C-SUP12/);
     expect(t).toContain("18 de febrero de 2027"); // completo + 15: desde cuándo puede regir
     expect(t).not.toContain("Enviar aviso");
   });
@@ -192,9 +197,9 @@ describe("[CF6-LEG-U3] con announced simulado por props: el botón aparece solo 
   it("reintento: con anunciada y reservas sin entrega, «Reintentar los fallidos»; sin fallidos, no", () => {
     const withFailed = text(view({ st: status({ reserved: 10, delivered: 8, failedPending: 2 }) }));
     expect(withFailed).toContain("Reintentar los fallidos");
-    expect(withFailed).toMatch(/Reservados\s*10/);
+    expect(withFailed).toMatch(/Intentados\s*10/);
     expect(withFailed).toMatch(/Entregados\s*8/);
-    expect(withFailed).toMatch(/Sin entrega\s*2/);
+    expect(withFailed).toMatch(/Sin entregar\s*2/);
     expect(text(view())).not.toContain("Reintentar los fallidos");
   });
 
@@ -240,7 +245,21 @@ describe("[CF6-LEG-U4] el loop de tandas: llama hasta remaining 0 y muestra { se
       { sent: 78, failed: 2, remaining: 10 },
       { sent: 88, failed: 2, remaining: 0 },
     ]);
-    expect(noticeProgressText(progress[1])).toBe("Mandando… 78 enviados · 2 fallidos · quedan 10");
+    expect(noticeProgressText(progress[1])).toBe("Mandando… enviados: 78 · fallidos: 2 · quedan: 10");
+  });
+
+  it("[CF6-ZB14] textos de fin y de corte: sin «Salió a todos» con fallidos, y nombran el botón", () => {
+    expect(noticeDoneText({ sent: 5, failed: 0, remaining: 0, stalled: false })).toBe("Aviso completo: enviados: 5.");
+    const tried = noticeDoneText({ sent: 5, failed: 2, remaining: 0, stalled: false });
+    expect(tried.startsWith("Se intentó con todos: enviados: 5 · fallidos: 2.")).toBe(true);
+    expect(tried).not.toContain("Salió a todos");
+    expect(noticeDoneText({ sent: 5, failed: 1, remaining: 3, stalled: true })).toContain("volvé a tocar «Enviar aviso»");
+    expect(noticeStoppedText({ sent: 40, failed: 1, remaining: 9 })).toBe(
+      "Se cortó con 9 pendientes (enviados: 40 · fallidos: 1). Lo enviado no se repite: volvé a tocar «Enviar aviso» y sigue desde donde quedó."
+    );
+    // El rechazo a mitad del loop conserva el último conteo (antes `setProgress(null)` lo borraba).
+    const src = readFileSync("components/plataforma/legal/legal-notice-actions.tsx", "utf8");
+    expect(src).toMatch(/out\.kind === "rejected" \|\| out\.kind === "thrown"\) setProgress\(last \? noticeStoppedText\(last\) : null\)/);
   });
 
   it("una tanda que reservó otra pestaña (0 enviados) pero bajó remaining sigue; la que no avanza para (stalled)", async () => {

@@ -42,10 +42,12 @@ import type * as PlatformPrivacy from "@/lib/platform-privacy";
 import type { ErasureCloseReason, ErasureResult, PublicErasureScope } from "@/lib/patient-erasure-types";
 import {
   AUTH_PENDING_COPY,
-  ARCHIVED_AWAITING_COPY,
+  CONSTANCY_PENDING_COPY,
+  ARCHIVED_BY_PLATFORM_COPY,
+  CLOSE_ARCHIVED_NOTE,
   CLOSE_REASON_LABEL,
   LEGAL_DEADLINE_HINT,
-  MANUAL_CLOSE_REASONS,
+  RECORD_RESULT_MAIL_FAILED,
   RECORDS_OFF_NOTE,
   REPLY_TEMPLATES,
   STAFF_ACCOUNT_COPY,
@@ -62,6 +64,8 @@ import {
   identityText,
   isLiveStage,
   legalDeadlineText,
+  manualCloseReasons,
+  plural,
   privacyCardStage,
   refusalText,
   runSuppress,
@@ -95,7 +99,8 @@ type PendingKey = "link" | "confirm" | "scope" | "close" | "execute" | "retry";
 function TemplateButton({ label, text, onTemplate }: { label: string; text: string; onTemplate: (t: string) => void }) {
   return (
     <Button type="button" variant="ghost" size="sm" onClick={() => onTemplate(text)}>
-      Copiar plantilla «{label}»
+      {/* CF6c ZB-20: la pega en el cuadro de respuesta (no al portapapeles): «Usar», no «Copiar». */}
+      Usar plantilla «{label}»
     </Button>
   );
 }
@@ -164,7 +169,14 @@ export function ErasureScopeTable({ scope }: { scope: PublicErasureScope }) {
 
 // ── «Suprimir» ────────────────────────────────────────────────────────────────
 
-export type SuppressDone = { result: ErasureResult; already: boolean; authDeleted: boolean; noticeSent: boolean };
+export type SuppressDone = {
+  result: ErasureResult;
+  already: boolean;
+  authDeleted: boolean;
+  noticeSent: boolean;
+  /** CF6c ZG (ZA-3 (3)): la constancia a la bandeja de Plataforma salió (`false` = «Reintentar limpieza» la reintenta). */
+  constancySent?: boolean;
+};
 
 /**
  * C-SUP11 4: el email de la cuenta tipeado (obligatorio, nunca precargado) → `useConfirm` → `executeErasure` por
@@ -200,13 +212,14 @@ export function SuppressPanel({
   async function onSuppress() {
     if (pending) return;
     setFieldError(null);
-    setPending("execute");
+    // CF6c ZB-6 (W3-REV-2): «Suprimiendo…» recién con el «Suprimir» del diálogo (`onConfirmed`), no con el diálogo abierto.
     try {
       const out = await runSuppress({
         typedEmail: typed,
         accountEmail,
         ask: suppressConfirmAsk(scopeTotals(scope), scope.eraseRecords),
         confirm,
+        onConfirmed: () => setPending("execute"),
         execute: () => run(() => executeErasure({ requestId, expectedScopeHash: scope.scopeHash, confirmEmail: typed })),
       });
       if (out.kind === "blocked") setFieldError(out.error);
@@ -238,6 +251,9 @@ export function SuppressPanel({
           setTyped(v);
           setFieldError(null);
         }}
+        // CF6c ZB-9 (W3-REV-5): «Suprimir» se apaga en silencio si no coincide; el hint dice cuál es (sin precargarlo).
+        // (sin «Plataforma › Usuarios»: el ratchet [CF5-B3] pide el lugar como texto, `pathHintText`).
+        hint="El de la cuenta del portal: puede no ser el del ticket. Si no lo tenés a mano, buscalo en Usuarios, en Plataforma."
         error={fieldError ?? undefined}
         disabled={pending !== null}
       />
@@ -258,11 +274,15 @@ export function SuppressPanel({
 
 // ── Resultado ─────────────────────────────────────────────────────────────────
 
-/** C-SUP11 5: el resultado en conteos y, si falta borrar el usuario de ingreso, «Reintentar limpieza». */
+/**
+ * C-SUP11 5: el resultado en conteos y, si falta borrar el usuario de ingreso o mandar la constancia a la bandeja de
+ * Plataforma (CF6c ZG, ZA-3 (3)), «Reintentar limpieza».
+ */
 export function ErasureResultView({
   result,
   authDeleted,
   noticeSent,
+  platformNoticePending = false,
   executedAt,
   onRetry,
   retrying,
@@ -270,6 +290,7 @@ export function ErasureResultView({
   result: ErasureResult | null;
   authDeleted: boolean;
   noticeSent: boolean;
+  platformNoticePending?: boolean;
   executedAt: string | null;
   onRetry: () => void;
   retrying: boolean;
@@ -279,7 +300,7 @@ export function ErasureResultView({
     <div style={{ display: "grid", gap: 10 }}>
       <p style={body}>
         {executedAt ? `Supresión ejecutada el ${formatDateAR(executedAt, "compact")}.` : "Supresión ejecutada."}{" "}
-        {noticeSent ? "Le mandamos el resultado al titular." : "El mail con el resultado no salió."}
+        {noticeSent ? "Le mandamos el resultado al titular." : RECORD_RESULT_MAIL_FAILED}
       </p>
       {s && (
         <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, color: "var(--navy-900)", lineHeight: 1.6 }}>
@@ -292,20 +313,26 @@ export function ErasureResultView({
             </li>
           )}
           {s.retainedBy.length > 0 && <li>Se conservaron por: {s.retainedBy.map((r) => `${r.text} (${r.n})`).join(", ")}</li>}
+          {/* CF6c ZB-12: plurales («1 domicilios») y «avisos» → «notificaciones de la campana» («Avisos» es el push). */}
           <li>
-            De la cuenta: {s.account.addresses} domicilios, {s.account.devices} dispositivos con avisos, {s.account.linkRequests}{" "}
-            pedidos de vínculo
+            De la cuenta: {plural(s.account.addresses, "domicilio", "domicilios")},{" "}
+            {plural(s.account.devices, "dispositivo con avisos", "dispositivos con avisos")} y{" "}
+            {plural(s.account.linkRequests, "pedido de vínculo", "pedidos de vínculo")}
           </li>
           <li>
-            Limpiamos: {s.scrubbed.threads} tickets, {s.scrubbed.notifications} avisos, {s.scrubbed.emailLogs} registros de mail,{" "}
-            {s.scrubbed.auditEvents} registros de actividad y {s.scrubbed.importRows} filas de importación
+            Limpiamos: {plural(s.scrubbed.threads, "ticket", "tickets")},{" "}
+            {plural(s.scrubbed.notifications, "notificación de la campana", "notificaciones de la campana")},{" "}
+            {plural(s.scrubbed.emailLogs, "registro de mail", "registros de mail")},{" "}
+            {plural(s.scrubbed.auditEvents, "registro de actividad", "registros de actividad")} y{" "}
+            {plural(s.scrubbed.importRows, "fila de importación", "filas de importación")}
           </li>
         </ul>
       )}
-      {!authDeleted && (
+      {(!authDeleted || platformNoticePending) && (
         <WarnBox>
           <div style={{ display: "grid", gap: 8 }}>
-            <span>{AUTH_PENDING_COPY}</span>
+            {!authDeleted && <span>{AUTH_PENDING_COPY}</span>}
+            {platformNoticePending && <span>{CONSTANCY_PENDING_COPY}</span>}
             <div>
               <Button type="button" onClick={onRetry} disabled={retrying} busy={retrying} busyText="Reintentando…">
                 Reintentar limpieza
@@ -345,9 +372,10 @@ export function PrivacyErasureCard({
   const [errorExtra, setErrorExtra] = useState<{ noAccount?: boolean; otherThreadId?: string; staffClose?: boolean; archivedNote?: string }>({});
   const [email, setEmail] = useState(leadEmail ?? "");
   const [scope, setScope] = useState<PublicErasureScope | null>(null);
-  const [closeReason, setCloseReason] = useState<ErasureCloseReason>(MANUAL_CLOSE_REASONS[0]);
+  const [closeReason, setCloseReason] = useState<ErasureCloseReason>("withdrawn");
   const [done, setDone] = useState<SuppressDone | null>(null);
   const [authDeletedNow, setAuthDeletedNow] = useState<boolean | null>(null);
+  const [constancySentNow, setConstancySentNow] = useState<boolean | null>(null);
 
   const clock = now ?? new Date();
   const req = data.request;
@@ -355,6 +383,10 @@ export function PrivacyErasureCard({
   const live = isLiveStage(stage);
   const account = data.account;
   const deadline = erasureLegalDeadline(data.threadCreatedAt, clock);
+  // CF6c ZB-7 (W3-REV-3): en CONFIRMED no se ofrece «El titular no confirmó». Si el pedido pasó a CONFIRMED con ese
+  // motivo elegido, cae al primero válido (el `<select>` nunca muestra un valor fuera de sus opciones).
+  const closeReasons = manualCloseReasons(stage);
+  const effectiveCloseReason = closeReasons.includes(closeReason) ? closeReason : closeReasons[0];
 
   function clearError() {
     setError(null);
@@ -418,7 +450,8 @@ export function PrivacyErasureCard({
     if (pending || !req) return;
     const ok = await confirm({
       title: "¿Cerrar el pedido de supresión?",
-      message: `Motivo: ${CLOSE_REASON_LABEL[reason]}. El pedido queda como constancia y no se suprime nada. El ticket sigue abierto hasta que lo marques resuelto.`,
+      // ZB-7: cerrar no restaura la cuenta archivada (p. ej. un CONFIRMED del portal): el confirm lo dice.
+      message: `Motivo: ${CLOSE_REASON_LABEL[reason]}. El pedido queda como constancia y no se suprime nada. El ticket sigue abierto hasta que lo marques resuelto.${data.account?.archived ? ` ${CLOSE_ARCHIVED_NOTE}` : ""}`,
       confirmLabel: "Cerrar pedido",
       cancelLabel: "Volver",
     });
@@ -441,9 +474,13 @@ export function PrivacyErasureCard({
         setError(r.error);
         return;
       }
+      // CF6c ZG (ZA-3 (3)): el reintento cubre el acceso Y la constancia; el toast dice lo que de verdad faltaba.
+      const authBefore = authDeletedNow ?? done?.authDeleted ?? req.authDeleted ?? true;
       setAuthDeletedNow(r.data.authDeleted);
-      if (r.data.authDeleted) toast.success("Listo: se borró el acceso");
-      else setError("Todavía no pudimos borrar el acceso. Probá de nuevo en unos minutos.");
+      setConstancySentNow(r.data.constancySent);
+      if (!r.data.authDeleted) setError("Todavía no pudimos borrar el acceso. Probá de nuevo en unos minutos.");
+      else if (!r.data.constancySent) setError("Todavía no pudimos mandar la constancia. Probá de nuevo en unos minutos.");
+      else toast.success(authBefore ? "Listo: se mandó la constancia" : "Listo: se borró el acceso");
     });
 
   function onExecuteFailure(f: ExecuteFailureView) {
@@ -495,6 +532,7 @@ export function PrivacyErasureCard({
           result={done?.result ?? req?.result ?? null}
           authDeleted={authDeletedNow ?? done?.authDeleted ?? req?.authDeleted ?? true}
           noticeSent={done?.noticeSent ?? req?.noticeSent ?? false}
+          platformNoticePending={(constancySentNow ?? done?.constancySent ?? (req?.status === "EXECUTED" ? req.constancySent : undefined)) === false}
           executedAt={req?.executedAt ?? null}
           onRetry={() => void onRetry()}
           retrying={pending === "retry"}
@@ -615,7 +653,8 @@ export function PrivacyErasureCard({
             <div style={{ display: "grid", gap: 8 }}>
               {identityText(req) && <p style={body}>{identityText(req)}</p>}
               {req.confirmedAt && <p style={muted}>Confirmado el {formatDateAR(req.confirmedAt, "compact")}.</p>}
-              {data.archivedAwaitingErasure && <WarnBox>{ARCHIVED_AWAITING_COPY}</WarnBox>}
+              {/* CF6c ZB-11 (W3-REV-9): sin intento previo «probá de nuevo» no aplica; ARCHIVED_AWAITING_COPY queda para `archivedNote`. */}
+              {data.archivedAwaitingErasure && <WarnBox>{ARCHIVED_BY_PLATFORM_COPY}</WarnBox>}
             </div>
           )}
 
@@ -664,13 +703,13 @@ export function PrivacyErasureCard({
                     as="select"
                     label="Cerrar el pedido sin suprimir"
                     name="closeReason"
-                    value={closeReason}
+                    value={effectiveCloseReason}
                     onChange={(v) => setCloseReason(v as ErasureCloseReason)}
-                    options={MANUAL_CLOSE_REASONS.map((r) => ({ value: r, label: CLOSE_REASON_LABEL[r] }))}
+                    options={closeReasons.map((r) => ({ value: r, label: CLOSE_REASON_LABEL[r] }))}
                     disabled={pending !== null}
                   />
                 </div>
-                <Button type="button" variant="ghost" onClick={() => void onClose(closeReason)} disabled={pending !== null} busy={pending === "close"} busyText="Cerrando…">
+                <Button type="button" variant="ghost" onClick={() => void onClose(effectiveCloseReason)} disabled={pending !== null} busy={pending === "close"} busyText="Cerrando…">
                   Cerrar pedido
                 </Button>
               </div>

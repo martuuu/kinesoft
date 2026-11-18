@@ -21,6 +21,7 @@
 import { BRAND_NAME } from "@/lib/brand";
 import type { RenderedEmail } from "@/lib/email/types";
 import { EMAIL_COLORS as C, EMAIL_FONT as FONT, compose, escapeHtml, para } from "@/lib/email/templates";
+import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 
 /** A quién le habla el aviso: al equipo de un consultorio o al paciente con cuenta del portal. */
 export type LegalNoticeAudience = "team" | "patient";
@@ -31,6 +32,16 @@ export const LEGAL_NOTICE_SUBJECT_PREFIX = "Cambios en los Términos y la Polít
 /** C-LEG3 (literal). */
 export const LEGAL_NOTICE_ACCEPT_COPY =
   "La próxima vez que ingreses después de esa fecha te vamos a pedir que los aceptes; si no estás de acuerdo podés dar de baja tu cuenta antes.";
+
+/**
+ * CF6c ZF1 (ZB-18, LEG-NOTICE-H4): solo para `team`, después del literal de C-LEG3 (que no se toca). «Podés dar de baja tu
+ * cuenta» también le llega al equipo, que no tiene «Eliminar mi cuenta» en la app: esto le dice cómo. El lugar va con
+ * `pathHintText` («Soporte, en Configuración») y no «Configuración › Soporte», como pide ZB: el ratchet de CF5
+ * (`cf5-path-separators`) está en 0 y `lib/path-hints.ts` es puro (no rompe la pureza de esta plantilla).
+ */
+export const LEGAL_NOTICE_TEAM_ACCOUNT_COPY = `Si sos del equipo de un consultorio, para dar de baja tu cuenta pedíselo al Titular o escribinos desde ${pathHintText(
+  PATH_HINTS.soporte
+)}.`;
 
 /**
  * «Qué cambia», por audiencia. Resume C-LEG2 (cambios mínimos del v2 de Términos y de Privacidad); el detalle está en las
@@ -96,17 +107,19 @@ export function legalUpdateNoticeEmail(p: {
   const head = "Qué cambia:";
   const more = "El detalle está en los dos textos nuevos, que ya podés leer:";
   const changes = LEGAL_NOTICE_CHANGES[p.audience];
+  const teamAccount = p.audience === "team" ? [LEGAL_NOTICE_TEAM_ACCOUNT_COPY] : [];
   return compose({
     subject: `${LEGAL_NOTICE_SUBJECT_PREFIX} ${date}`,
     preheader: `El ${date} cambian los Términos y la Política de privacidad.`,
     context: "Legales",
     title: "Actualizamos los Términos y la Política de privacidad",
-    paragraphs: [lead, head, ...changes.map((c) => `• ${c}`), LEGAL_NOTICE_ACCEPT_COPY, more],
+    paragraphs: [lead, head, ...changes.map((c) => `• ${c}`), LEGAL_NOTICE_ACCEPT_COPY, ...teamAccount, more],
     bodyBlocksHtml: [
       para(escapeHtml(lead)),
       para(`<strong style="color:${C.ink};font-weight:600;">${escapeHtml(head)}</strong>`),
       list(changes),
       para(escapeHtml(LEGAL_NOTICE_ACCEPT_COPY)),
+      ...teamAccount.map((t) => para(escapeHtml(t))),
       para(escapeHtml(more)),
     ],
     ctas: [

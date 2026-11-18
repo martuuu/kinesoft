@@ -122,11 +122,15 @@ export const MODELS: ReadonlySet<string> = new Set(
   ),
 );
 
-/** `(modelo)` de cada `.<modelo>.delete(` / `.deleteMany(` de Prisma en un fuente sin comentarios. */
+/**
+ * `(modelo)` de cada `.<modelo>.delete(` / `.deleteMany(` de Prisma en un fuente sin comentarios. CF6c ZF1 (ZA-6): también
+ * el acceso por corchetes con el nombre literal (`tx["booking"].deleteMany(`), que antes pasaba de largo.
+ */
 function prismaDeletes(src: string, models: ReadonlySet<string> = MODELS): string[] {
   const out: string[] = [];
-  for (const m of src.matchAll(/\.\s*([A-Za-z_]\w*)\s*\.\s*(?:delete|deleteMany)\s*\(/g)) {
-    if (models.has(m[1])) out.push(m[1]);
+  for (const m of src.matchAll(/\.\s*([A-Za-z_]\w*)\s*\.\s*(?:delete|deleteMany)\s*\(|\[\s*["'`]([A-Za-z_]\w*)["'`]\s*\]\s*\.\s*(?:delete|deleteMany)\s*\(/g)) {
+    const model = m[1] ?? m[2];
+    if (models.has(model)) out.push(model);
   }
   return out;
 }
@@ -248,14 +252,29 @@ export const erasureExpected = (): string[] => ERASURE.map((r) => `${r.model}×$
  * invisible. Corre sobre el fuente sin comentarios: un comentario que nombra el módulo no cuenta.
  */
 const ERASURE_IMPORT_RE =
-  /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["'](?:@\/|(?:\.\.?\/)+)(?:[\w.-]+\/)*patient-erasure-internal(?:\.ts)?["']/;
+  /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["'`](?:@\/|(?:\.\.?\/)+)(?:[\w.-]+\/)*patient-erasure-internal(?:\.ts)?["'`]/;
 export function erasureImporters(sources: readonly Source[] = SOURCES): string[] {
   return sources.filter((f) => ERASURE_IMPORT_RE.test(f.src)).map((f) => f.rel);
 }
 
-/** [ARC-G9]: archivos que reescriben el audit del consultorio (`.auditEvent.update(` / `.updateMany(`). */
+/**
+ * [ARC-G9]: archivos que reescriben el audit del consultorio (`.auditEvent.update(` / `.updateMany(` / `.upsert(`, o un
+ * `UPDATE "AuditEvent"` crudo; CF6c ZF1, ZA-6: el upsert y el SQL crudo pasaban de largo).
+ */
 export function auditRewriters(sources: readonly Source[] = SOURCES): string[] {
-  return sources.filter((f) => /\.\s*auditEvent\s*\.\s*(?:update|updateMany)\s*\(/.test(f.src)).map((f) => f.rel);
+  return sources
+    .filter((f) => /\.\s*auditEvent\s*\.\s*(?:update|updateMany|upsert)\s*\(|\bUPDATE\s+"?AuditEvent"?\b/i.test(f.src))
+    .map((f) => f.rel);
+}
+
+/**
+ * [ARC-G10] (CF6c ZF1, ZA-6): el cliente de Prisma desestructurado (`const { booking } = tx;` y después
+ * `booking.deleteMany(…)`) esconde el borrado de `prismaDeletes`. Hoy hay 0 en el árbol: queda en cero. No cuenta
+ * desestructurar un RESULTADO (`const { data } = db.algo(…)`): solo el cliente pelado.
+ */
+const DESTRUCTURED_CLIENT_RE = /\b(?:const|let|var)\s*\{[^}]*\}\s*=\s*(?:await\s+)?(?:tx|prisma|prismaService|db)\b(?!\s*[.([?!])/g;
+export function destructuredClients(sources: readonly Source[] = SOURCES): string[] {
+  return sources.flatMap((f) => [...f.src.matchAll(DESTRUCTURED_CLIENT_RE)].map((m) => `${f.rel}|${m[0].replace(/\s+/g, " ")}`));
 }
 
 function fnExported(src: string, name: string): boolean {
@@ -378,6 +397,10 @@ if (!AS_LIBRARY) describe("[ARC-G] C-ARC6: nada se borra en duro desde la app", 
     expect(auditRewriters()).toEqual([ERASURE_FILE]);
   });
 
+  it("[ARC-G10] sin clientes de Prisma desestructurados (esconden el borrado de los puntos 1-2; CF6c ZF1, ZA-6)", () => {
+    expect(destructuredClients()).toEqual([]);
+  });
+
   it("[ARC-G3] DELETE FROM crudo solo para \"PortalOtpChallenge\"; TRUNCATE nunca", () => {
     const raw = SOURCES.flatMap((f) =>
       // W1-REV: también la tabla interpolada (`DELETE FROM ${…}`), que antes no matcheaba y pasaba de largo.
@@ -391,7 +414,8 @@ if (!AS_LIBRARY) describe("[ARC-G] C-ARC6: nada se borra en duro desde la app", 
   // escritura ANIDADA de Prisma y los puntos 1-2 no la veían (solo miran `.<modelo>.delete(`). Hoy hay 0 en el árbol:
   // queda en cero (el valor de una escritura anidada es `{`, `[` o `true`; un rótulo `delete: "Borrar"` no
   // cuenta). Residual sin cubrir (lo mira ZA con grep): el delegado en una variable (`const m = tx.booking;
-  // m.delete(…)`) y el acceso dinámico (`tx[model].delete(…)`).
+  // m.delete(…)`) y el acceso dinámico con una variable (`tx[model].delete(…)`). CF6c ZF1 (ZA-6) cubre el acceso por
+  // corchetes con el nombre literal (`prismaDeletes`) y el cliente desestructurado (`[ARC-G10]`).
   it("[ARC-G6] sin borrados anidados de Prisma (`delete:` / `deleteMany:` dentro de un write)", () => {
     const nested = SOURCES.flatMap((f) =>
       [...f.src.matchAll(/[{,]\s*(delete|deleteMany)\s*:\s*(?:\{|\[|true\b)/g)].map((m) => `${f.rel}|${m[1]}`),

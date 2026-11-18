@@ -42,8 +42,9 @@ export const dateLong = legalDateLong;
 
 export const LEGAL_ADMIN_COPY = {
   noNext: "No hay una versión nueva en preparación: rige la vigente y no hay aviso que mandar.",
+  // CF6c ZB-15 (W3-REV-11): sin IDs internos ni «push».
   draft:
-    "La versión nueva está en borrador: el aviso se manda recién cuando esté anunciada (push de publicación, con el OK del abogado). Hasta entonces, revisá el texto en la vista previa.",
+    "La versión nueva está en borrador: el aviso se manda recién cuando esté anunciada (cuando el abogado dé el OK y se publique). Hasta entonces, revisá el texto en la vista previa.",
   readyLead:
     "Le manda un mail a cada persona del equipo y a cada paciente con cuenta, una sola vez, en tandas de 40. Si se corta, volvé a tocar «Enviar aviso»: sigue desde donde quedó y nadie lo recibe dos veces.",
   retryLead:
@@ -55,7 +56,7 @@ export const LEGAL_ADMIN_COPY = {
   sendingFirst: "Mandando la primera tanda…",
   erasureOn: "Habilitado: la supresión a pedido borra también las fichas sin historia clínica ni cobros.",
   erasureOff:
-    "Apagado: la supresión a pedido borra la cuenta del portal, pero ninguna ficha de los consultorios. Se prende con el push de vigencia de la versión 2 (C-SUP12).",
+    "Apagado: la supresión a pedido borra la cuenta del portal, pero ninguna ficha de los consultorios. Se prende cuando entra en vigencia la versión 2.",
 } as const;
 
 export function tooSoonCopy(version: string, deadline: string): string {
@@ -67,7 +68,8 @@ export function readyDeadlineCopy(deadline: string): string {
 }
 
 export function completedCopy(completedOn: string, effectiveFrom: string): string {
-  return `El aviso quedó completo el ${dateLong(completedOn)}. Esa es la fecha que el push de vigencia copia a LEGAL_HISTORY.noticeCompletedOn (${completedOn}); la versión nueva puede entrar en vigencia desde el ${dateLong(effectiveFrom)}.`;
+  // ZB-15: la fecha ISO queda (es la que se anota en `LEGAL_HISTORY.noticeCompletedOn` al subir la versión), sin el nombre.
+  return `El aviso quedó completo el ${dateLong(completedOn)}. La versión nueva puede entrar en vigencia desde el ${dateLong(effectiveFrom)}. Al subirla, esta fecha (${completedOn}) se anota en el historial.`;
 }
 
 /**
@@ -84,8 +86,17 @@ export function noticeAvailability(p: { next: LegalNextView; today: string; comp
   return { kind: "ready", deadline };
 }
 
+/** CF6c ZB-14: «enviados: X» en vez de «1 enviados». */
 export function noticeProgressText(c: NoticeCounts): string {
-  return `Mandando… ${c.sent} enviados · ${c.failed} fallidos · quedan ${c.remaining}`;
+  return `Mandando… enviados: ${c.sent} · fallidos: ${c.failed} · quedan: ${c.remaining}`;
+}
+
+/**
+ * CF6c ZB-14 (W3-REV-8, INT-W3-D2): un rechazo (o una excepción) a mitad del loop ya no borra el progreso: queda el
+ * último conteo y cómo seguir.
+ */
+export function noticeStoppedText(c: NoticeCounts): string {
+  return `Se cortó con ${c.remaining} pendientes (enviados: ${c.sent} · fallidos: ${c.failed}). Lo enviado no se repite: volvé a tocar «Enviar aviso» y sigue desde donde quedó.`;
 }
 
 /**
@@ -93,10 +104,11 @@ export function noticeProgressText(c: NoticeCounts): string {
  * sus reenvíos; la pantalla no dice «completo» en ese caso.
  */
 export function noticeDoneText(c: NoticeCounts & { stalled: boolean }): string {
-  if (c.remaining === 0 && c.failed === 0) return `Aviso completo: ${c.sent} enviados.`;
+  // ZB-14: «Salió a todos» con fallidos no era cierto; «el botón» no decía cuál.
+  if (c.remaining === 0 && c.failed === 0) return `Aviso completo: enviados: ${c.sent}.`;
   if (c.remaining === 0)
-    return `Salió a todos: ${c.sent} enviados · ${c.failed} fallidos. El aviso queda completo cuando los fallidos se entreguen con «Reintentar los fallidos» (o se agoten sus reenvíos).`;
-  return `Se frenó con ${c.remaining} pendientes (${c.sent} enviados · ${c.failed} fallidos). Recargá la página y volvé a tocar el botón.`;
+    return `Se intentó con todos: enviados: ${c.sent} · fallidos: ${c.failed}. El aviso queda completo cuando los fallidos se entreguen con «Reintentar los fallidos» o se agoten sus reenvíos.`;
+  return `Se frenó con ${c.remaining} pendientes (enviados: ${c.sent} · fallidos: ${c.failed}). Recargá la página y volvé a tocar «Enviar aviso».`;
 }
 
 export function retryDoneText(c: NoticeCounts): string {

@@ -35,8 +35,10 @@ export function privacyErasureConfirmEmail(p: { url: string; expiresAt: Date }):
   const lead = `Recibimos un pedido para suprimir tu cuenta del portal de pacientes de ${BRAND_NAME} y tus datos.`;
   const why = "Para seguir, confirmalo desde este link. Lo mandamos solo a la dirección de tu cuenta, para estar seguros de que el pedido es tuyo.";
   const validity = `El link vence el ${formatExpiryAR(p.expiresAt)} (hora de Argentina) y sirve una sola vez.`;
+  // CF6c ZF1 (ZB-16): no «lo que cada consultorio tiene que conservar por ley»: con el borrado de fichas apagado (C-SUP12)
+  // se conserva todo, no solo lo que exige la ley.
   const next =
-    "Cuando lo confirmes, nuestro equipo revisa el pedido y hace la supresión. Te avisamos por mail cuando esté hecha, con lo que se borró y lo que cada consultorio tiene que conservar por ley.";
+    "Cuando lo confirmes, nuestro equipo revisa el pedido y hace la supresión. Te avisamos por mail cuando esté hecha, con lo que se borró y lo que conserva cada consultorio.";
   return compose({
     subject: `Confirmá el pedido de supresión de tu cuenta de ${BRAND_NAME}`,
     // Sin el link ni el vencimiento: el preheader se ve en la notificación del teléfono bloqueado.
@@ -195,16 +197,39 @@ export function privacyErasureDoneEmail(p: {
 
 // ── privacy_erasure_platform ─────────────────────────────────────────────────────────────────────────────────────
 
+/** Cómo se verificó la identidad del titular (C-SUP2), para la constancia. */
+const IDENTITY_LABEL = {
+  EMAIL_LINK: "link al email de la cuenta",
+  PORTAL_SESSION: "sesión del portal («Eliminar mi cuenta»)",
+} as const;
+
 /**
  * C-SUP6.6: «Supresión ejecutada» a `PLATFORM_INBOX_EMAIL`, con `requestId`, `userId` y fecha (ids: no son PHI). Es la
  * constancia FUERA de la base: si se restaura un backup anterior, esta lista dice qué supresiones repetir. `url` opcional
- * (el ticket en /plataforma, detrás del login).
+ * (el ticket en /plataforma, detrás del login). `at` = cuándo se ejecutó.
+ *
+ * CF6c ZF1 (ZA-3): suma cómo se verificó la identidad y cuándo se confirmó (sin eso, después de un restore no se sabe si
+ * el pedido ya estaba confirmado: el CHECK `identity` de M39 no deja recrear un CONFIRMED sin `identityVia`/`confirmedAt`)
+ * y nombra la sección del RUNBOOK con el procedimiento. Un campo que falta no se inventa: la línea no sale.
  */
-export function privacyErasurePlatformEmail(p: { requestId: string; userId: string; at: Date; url?: string | null }): RenderedEmail {
+export function privacyErasurePlatformEmail(p: {
+  requestId: string;
+  userId: string;
+  at: Date;
+  identityVia?: keyof typeof IDENTITY_LABEL | null;
+  confirmedAt?: Date | null;
+  url?: string | null;
+}): RenderedEmail {
   const lead = "Se ejecutó una supresión de datos a pedido del titular (Ley 25.326, art. 16).";
-  const ids = [`Pedido: ${p.requestId}`, `Cuenta: ${p.userId}`, `Fecha: ${formatExpiryAR(p.at)} (hora de Argentina).`];
+  const ids = [
+    `Pedido: ${p.requestId}`,
+    `Cuenta: ${p.userId}`,
+    ...(p.identityVia ? [`Identidad: ${IDENTITY_LABEL[p.identityVia]}`] : []),
+    ...(p.confirmedAt ? [`Confirmado: ${formatExpiryAR(p.confirmedAt)} (hora de Argentina).`] : []),
+    `Ejecutado: ${formatExpiryAR(p.at)} (hora de Argentina).`,
+  ];
   const keep =
-    "Guardá este mail: es la constancia fuera de la base. Si se restaura un backup anterior a esta fecha, hay que repetir esta supresión (ver el runbook de migraciones).";
+    "Guardá este mail: es la constancia fuera de la base. Si se restaura un backup anterior a esta fecha, hay que repetir esta supresión: ver «Repetir supresiones después de un restore» en el runbook de migraciones.";
   return compose({
     subject: `Supresión ejecutada · pedido ${p.requestId}`,
     preheader: lead,

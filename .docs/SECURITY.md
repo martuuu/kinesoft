@@ -1572,7 +1572,7 @@ del paciente. Se **archivan** (`archivedAt` / `archivedByUserId`) y se restauran
 - **Retención: nunca se purga lo archivado** (D-ARC-13). Siguen solo las purgas que ya existían (OTP a los 2 días, PHI del
   import, `pending/` de storage, credenciales de MP vencidas, push 404/410). Los objetos de archivos archivados se quedan
   en el bucket. Regla del 15-nov: **se borra solo a pedido expreso del paciente; si no, se guarda siempre**. La función de
-  supresión (ticket «Privacidad», allowlist de C-ARC6 con motivo, audit sin PHI) va en CF6; hasta entonces, por soporte.
+  supresión a pedido está desde CF6c (§35, ADR-054): un único módulo que borra, con su bloque propio en C-ARC6.
 - **PHI (C-ARC7).** Audits `<entidad>.archive` / `.restore` con ids, enums y conteos (`ArchiveAuditPayload` `.strict()`:
   una clave con texto libre revierte la escritura). El `patientFile.delete` con el nombre del archivo se fue; desde CZ el de
   **descarga** tampoco: va con `{ patientId }` (ARC-FILE-H2, §32). `patient.portal.unlink` / `.relink` llevan el
@@ -1716,3 +1716,73 @@ sin bloqueantes ni altos, sin doble conteo de plata, `deadlocks` Δ 0.
   el export completo falla (RUNBOOK «M38 en prod»).
 - **Export.** Trae `depositId` y `planRuleId`, pero no `PlanPolicyRule`, `PlanDeposit` ni `BookingFee` (backlog de
   portabilidad, P0B-H13; no es un hueco de acceso).
+
+## 35. Supresión a pedido y legales por versión (CF6c, 18-nov-2026; en `develop`, sin push)
+
+> M39 solo en el Docker local: sale con el push único de CF6, cuarta y última. Flags sin cambios:
+> `TENANT_RECORD_ERASURE_ENABLED = false`, `LEGAL_VERSION = "2026-10-31"`, `LEGAL_NEXT.status = "draft"`.
+
+Diseño en [ARCHITECTURE «CF6c»](ARCHITECTURE.md) (ADR-054 y la nota de legales L1-L7); hallazgos y decisiones en
+[AUDIT «Ronda CF6c»](AUDIT.md#ronda-cf6c). ZA revisó el diff entero (124 archivos) con mutaciones del guard C-ARC6 y una
+suite temporal de concurrencia con varias conexiones: sin bloqueantes; las medias (ZA-1, ZA-3) quedaron arregladas en ZF1.
+
+### 35.1 Supresión
+
+- **Qué es.** El borrado **real** de la cuenta del portal de un paciente a su pedido (Ley 25.326 art. 16) y, cuando se
+  prenda el flag (push B de legales), de sus fichas sin HC ni cobros. No es «archivar» (BC4): es la única excepción a «en la
+  app nada se borra en duro», y vive en **un** módulo (`lib/patient-erasure-internal.ts`) con cantidades exactas por modelo,
+  un solo importador (`lib/platform-privacy.ts`) y el único `auditEvent.update*` del repo (`[ARC-G7..G10]`). Sin SQL crudo.
+- **Identidad (C-SUP2).** El pedido se confirma por el control de la casilla **de la cuenta** (link de un uso, 72 h, sha256
+  en la base, `timingSafeEqual`, 10 intentos, respuesta neutra idéntica para todo fallo, cupo por IP antes de leer la base,
+  `no-referrer` + `noindex`) o por la sesión del portal. Nunca al `leadEmail` del ticket: quien escribe con el email de otra
+  persona no logra nada (el link llega a la casilla real y sin confirmación no hay «Suprimir»). El GET no escribe (un
+  previsualizador de mails no confirma). Una cuenta deshabilitada por Plataforma no confirma por sesión (INT3-ORQ-H1). Sin
+  vía manual: quien perdió la casilla no se verifica en la app (D-CF6-C8).
+- **Quién ejecuta (C-SUP8).** Solo un superadmin, en Plataforma: `privacy.read` (low) para ver, `privacy.manage` (medium)
+  para vincular / pedir confirmación / cerrar, `privacy.erase` (high: re-verificación TOTP + step-up, 5 cada 10 min) para
+  «Suprimir» y «Reintentar limpieza». `requirePlatformAdmin(<clave>)` es la **primera** sentencia de cada export (lo fija
+  `[CF6-SUP-ZF1-12]` en `platform-admin-guard`). El email de la cuenta se tipea y se compara en el server antes del ban
+  (`confirmEmailMatches`). El núcleo relee en la tx que el actor sea superadmin vigente y distinto de la cuenta. Ningún
+  `find*` de PHI en `lib/platform-*` (las lecturas de fichas viven en `lib/patient-erasure-scope-internal.ts`).
+- **Riesgos y cómo se cubren.**
+  - Borrar la ficha de un tercero (homónimo, familiar con la casilla): solo fichas **vinculadas** a la cuenta, nunca por
+    DNI o email; el rastro de desvinculación cuenta solo si la ficha no pasó a otra cuenta (SUP-SCOPE-H1).
+  - Borrar de más en el consultorio (latente hasta prender el flag): campanas por id con link exacto o nombre como palabra
+    entera, y mails por ficha y turnos (ZA-1, ZA-2). Residual: una campana **sin link** que nombra a un homónimo exacto.
+  - Borrar HC: lista cerrada conservadora (C-SUP3), alcance firmado y re-chequeado bajo lock, FK RESTRICT y guards de la
+    base como red, y el borrado de fichas apagado.
+  - Toma de cuenta: la ejecuta una persona con 2FA reciente y el email tipeado; el resultado va a la casilla.
+  - Concurrencia: lock de cuenta con la misma expresión que sus otros dueños, `FOR UPDATE` del perfil, del pedido y de las
+    fichas; 23503 / 40P01 / 55P03 revierten todo. ZA corrió dos superadmins a la vez, ejecutar ∥ cerrar, canje ∥ cierre,
+    ejecutar ∥ pedido del portal y supresión ∥ alta de una evolución: sin filas dobles ni huérfanas, sin deadlock.
+  - Ban sin supresión: el ban va **después** del archivado y de un re-chequeo del pedido (ZA-5); un corte deja la cuenta
+    archivada por Plataforma (restaurable), nunca baneada y activa.
+  - Restore de un backup: revive lo suprimido. La constancia a `PLATFORM_INBOX_EMAIL` (sin PHI) es la lista para
+    repetirlas ([RUNBOOK «Repetir supresiones después de un restore»](MIGRACIONES-RUNBOOK.md#repetir-supresiones)); en
+    Production, sin esa variable, «Suprimir» se niega con `no_inbox` (ZA-3).
+- **PHI.** Logs, audits (`platform.privacy.*`, `privacy.erasure.*`) y el `result` del pedido con ids, enums y conteos
+  (`.strict()`). El paciente **nunca** es actor de un `PlatformAuditEvent` (guarda el email del actor y es append-only,
+  P0C-10 c); el camino del portal escribe solo `UserSecurityEvent`. La vista previa muestra consultorio, veredicto y
+  códigos, nunca nombre ni DNI; la tarjeta muestra el email de la cuenta solo en OPEN / AWAITING (en «Suprimir» se tipea
+  vacío; ZA-9 lo dejó así). El mail de resultado nombra solo los consultorios que **conservan** (A6 del abogado).
+- **Qué queda** (C-SUP5 + P0C-10, va al informe del abogado como A4): `UserSecurityEvent` con IP y navegador,
+  `PlatformAuditEvent` y `PatientErasureRequest` con ids huérfanos, `PortalOtpChallenge` hasta 2 días, `WhatsAppInbound`
+  sin vínculo, y en los consultorios que conservan la ficha el `AuditEvent` del paciente (IP, navegador) y el `EmailLog`
+  (hash sin sal + email enmascarado). Fuera de la base: backups, mails enviados y el aviso de un pedido nuevo a la bandeja
+  de Plataforma (nombre y email del titular, SUP-PORT-D2).
+
+### 35.2 Legales
+
+- **Bloqueo del bump prematuro (L5).** Subir `LEGAL_VERSION` antes de los 15 días de aviso lo frenan: la acción de aviso
+  (no arranca con la vigencia a menos de 15 días), `[CF6-LEG-K1..5]` en la CI y `pre.LEG.notice` contra prod antes del
+  push B. El `completed` del aviso exige 0 fallidos reintentables (LEG-NOTICE-D3).
+- **Borrador sin publicar.** `draft` = solo la vista previa de Plataforma (`requirePlatformAdmin("platform.read")` antes de
+  todo; el Titular recibe 404). `/…/proxima` da 404 hasta `announced` y va `noindex` fuera del sitemap. El v1 queda fijado
+  por sha256.
+- **Gate del portal por versión.** Compara por igualdad y corre solo para cuentas no denegadas (staff y superadmin no ven
+  la re-aceptación). `pre.LEG.portalTerms` antes del push único asegura que nace inerte.
+- **Aviso sin PHI.** El mismo texto para todos, sin nombre, consultorio ni email; reserva por persona (un mail por
+  persona aunque dos pestañas manden a la vez); el estado de Plataforma › Legales son conteos y una fecha.
+- **Ruido de logs (ZA-8, preexistente).** Un no superadmin en `/plataforma/*` deja `ForbiddenError` / `UnauthenticatedError`
+  en el log del server (layout y page en paralelo); no hay fuga (la page no renderiza). Filtrarlo en Sentry queda fuera de
+  CF6c.

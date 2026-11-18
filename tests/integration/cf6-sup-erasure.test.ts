@@ -40,7 +40,8 @@ vi.mock("@/lib/supabase/admin", async () => {
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { prismaService } from "@/lib/db";
-import { executePatientErasure, finalizePatientErasure } from "@/lib/patient-erasure-internal";
+import { ERASURE_EXECUTE_COPY, executePatientErasure, finalizePatientErasure } from "@/lib/patient-erasure-internal";
+import { emailToHash } from "@/lib/email/log";
 import { readErasureScope } from "@/lib/patient-erasure-scope-internal";
 import { parseErasureResult } from "@/lib/patient-erasure-logic";
 import {
@@ -352,9 +353,16 @@ describe.skipIf(!RUN)("CF6c SUP-ERASE · ejecución de la supresión", () => {
     const again = await execute(fx1, { hash: "0".repeat(64) });
     expect(again).toEqual({
       ok: true,
-      data: { requestId: fx1.requestId, result: fx1Result.ok ? fx1Result.data.result : null, already: true, authDeleted: true, noticeSent: true },
+      data: {
+        requestId: fx1.requestId,
+        result: fx1Result.ok ? fx1Result.data.result : null,
+        already: true,
+        authDeleted: true,
+        noticeSent: true,
+        constancySent: true,
+      },
     });
-    expect(await finalizePatientErasure(fx1.requestId!)).toEqual({ ok: true, data: { authDeleted: true, noticeSent: true } });
+    expect(await finalizePatientErasure(fx1.requestId!)).toEqual({ ok: true, data: { authDeleted: true, noticeSent: true, constancySent: true } });
     expect(await snapshot(fx1)).toEqual(before);
     expect(mail.sent).toEqual([]);
     expect(gotrue.calls).toEqual([]);
@@ -460,7 +468,8 @@ describe.skipIf(!RUN)("CF6c SUP-ERASE · ejecución de la supresión", () => {
     async () => {
       const fx = await fixture({ archived: false });
       const hash = await scopeHash(fx.userId);
-      // La 2.ª llamada a Auth es el ban de después del archivado de S3: ahí alguien la restaura (carrera con «Restaurar cuenta»).
+      // ZA-5: la 1.ª llamada a Auth es el ban del archivado de S3 y la 2.ª el ban de C-SUP6 (después del re-chequeo del
+      // pedido): ahí alguien la restaura (carrera con «Restaurar cuenta»).
       const orig = gotrue.updateUserById.bind(gotrue);
       let n = 0;
       gotrue.updateUserById = async (id, p) => {
@@ -487,16 +496,34 @@ describe.skipIf(!RUN)("CF6c SUP-ERASE · ejecución de la supresión", () => {
   );
 
   it(
-    "[CF6-ERASE8] el ban de Auth falla → no se toca nada (ni el archivado de S3)",
+    "[CF6-ERASE8] el ban de Auth falla → no se borra nada; sin archivar, queda solo el archivado de S3 (ZA-5, W1-REV-9)",
     async () => {
-      const fx = await fixture({ archived: false });
+      // Cuenta ya archivada: el ban de C-SUP6 es la única llamada a Auth → 0 cambios.
+      const fx = await fixture({ archived: true });
       const before = await snapshot(fx);
       gotrue.failNext("error", "updateUserById");
       const r = await execute(fx);
       expect(r).toMatchObject({ ok: false, code: "ban_failed" });
       expect(await snapshot(fx)).toEqual(before);
-      expect(before.profile?.archivedAt).toBeNull();
-      expect(await db.platformAuditEvent.count({ where: { targetUserId: fx.userId } })).toBe(0);
+      expect(await db.platformAuditEvent.count({ where: { targetUserId: fx.userId, action: { not: { startsWith: "platform.legal." } } } })).toBe(0);
+
+      // ZA-5: sin archivar, S3 archiva (y banea, tolerante) ANTES del ban de C-SUP6; si ese ban falla, no se borra nada y la
+      // cuenta queda archivada por Plataforma (restaurable), como cualquier corte posterior a S3 (W1-REV-9).
+      const fx2 = await fixture({ archived: false });
+      const orig = gotrue.updateUserById.bind(gotrue);
+      let n = 0;
+      gotrue.updateUserById = async (id, p) => {
+        n += 1;
+        if (n === 2) gotrue.failNext("error", "updateUserById");
+        return orig(id, p);
+      };
+      const r2 = await execute(fx2);
+      expect(r2).toMatchObject({ ok: false, code: "ban_failed" });
+      expect(n).toBe(2);
+      expect(await db.userProfile.findUniqueOrThrow({ where: { id: fx2.userId }, select: { archivedReason: true } })).toEqual({ archivedReason: "platform" });
+      expect(await db.patient.count({ where: { id: fx2.A.patientId } })).toBe(1);
+      expect((await db.patientErasureRequest.findUniqueOrThrow({ where: { id: fx2.requestId! } })).status).toBe("CONFIRMED");
+      expect(await db.platformAuditEvent.count({ where: { action: { startsWith: "platform.privacy." }, targetUserId: fx2.userId } })).toBe(0);
     },
     T_OUT
   );
@@ -518,7 +545,7 @@ describe.skipIf(!RUN)("CF6c SUP-ERASE · ejecución de la supresión", () => {
       expect(mail.sent.filter((m) => m.kind === "privacy_erasure_done")).toHaveLength(1);
 
       const retry = await finalizePatientErasure(fx.requestId!);
-      expect(retry).toEqual({ ok: true, data: { authDeleted: true, noticeSent: true } });
+      expect(retry).toEqual({ ok: true, data: { authDeleted: true, noticeSent: true, constancySent: true } });
       req = await db.patientErasureRequest.findUniqueOrThrow({ where: { id: fx.requestId! } });
       expect(req.authDeletedAt).toBeInstanceOf(Date);
       expect(gotrue.users.has(fx.userId)).toBe(false);
@@ -598,6 +625,11 @@ describe.skipIf(!RUN)("CF6c SUP-ERASE · ejecución de la supresión", () => {
       const bellA = await db.notification.findFirstOrThrow({ where: { tenantId: fx.A.t.tenantId, userId: fx.A.t.userId, kind: "SYSTEM" } });
       expect(bellA.title).toBe("Un paciente pidió la supresión de sus datos");
       expect(bellA.body).not.toContain("tiene historia clínica o cobros");
+      // [CF6-SUP-ZF1-6] ZB-2: con el flag apagado el consultorio no puede borrar (solo archivar, ADR-050): la campana no le
+      // pide «respondele» sin decirle qué.
+      expect(bellA.body).toBe(
+        "Ejerció su derecho de supresión (Ley 25.326). Su ficha no tiene historia clínica ni cobros, pero el borrado todavía no está habilitado: se conserva y ya no está vinculada al portal. Si te pide que la borres, por ahora solo podés archivarla."
+      );
       expect(bellA.link).toBe(`/pacientes/${fx.A.patientId}`);
     },
     T_OUT
@@ -815,4 +847,170 @@ describe.skipIf(!RUN)("CF6c SUP-ERASE · ejecución de la supresión", () => {
       await app.$disconnect();
     }
   });
+
+  // ── CF6c ZF1 (cierre Z: ZA-1, ZA-2, ZA-3, ZA-5) ───────────────────────────────────────────────────────────────────
+
+  it(
+    "[CF6-SUP-ZF1-1] ZA-1: campanas por link exacto o por nombre con límite de palabra; las de un homónimo, un substring o un comodín quedan",
+    async () => {
+      const fx = await fixture({ archived: true });
+      const S = fx.sentinels.A;
+      const T = fx.A.t;
+      const A = fx.A.patientId;
+      // El apellido con `_` (comodín de ILIKE): con `contains` de Prisma, «Paz_S» matcheaba «PazXS».
+      await db.patient.update({ where: { id: A }, data: { lastName: `Paz_${S}` } });
+      // Otra paciente del MISMO consultorio con el mismo nombre corto («Ana <s> P.»).
+      const other = await db.patient.create({ data: { tenantId: T.tenantId, firstName: `Ana ${S}`, lastName: "Pereyra" }, select: { id: true } });
+      const bell = async (title: string, link: string | null, body = "Aviso") =>
+        (await db.notification.create({ data: { tenantId: T.tenantId, userId: T.userId, kind: "SYSTEM", title, body, link }, select: { id: true } })).id;
+      const keep = [
+        await bell(`Turno nuevo de Ana ${S} P.`, `/pacientes/${other.id}`), // homónimo con link a SU ficha
+        await bell(`Mariana ${S} Paz_${S}x reservó`, null), // substring
+        await bell(`Ana ${S} PazX${S} reservó`, null), // comodín `_`
+        await bell(`Ana ${S} Paz_${S} reservó`, `/pacientes/${A}0`), // link a otra ficha (prefijo del id)
+      ];
+      const gone = [
+        fx.A.notificationId, // link a la ficha (de la fixture)
+        await bell("Nueva evolución", `/pacientes/${A}/historia`),
+        await bell("Turno cancelado", `/pacientes/${A}?tab=turnos`),
+        await bell("Turno cancelado", null, `Ana ${S} Paz_${S} canceló`),
+        await bell(`Paz_${S} Ana ${S}, nuevo turno`, "/agenda"),
+        await bell(`Ana ${S} P. reservó`, null), // nombre corto sin link: entra (A4 del informe)
+      ];
+      const r = await execute(fx);
+      expect(r.ok).toBe(true);
+      expect((await db.notification.findMany({ where: { id: { in: keep } }, select: { id: true } })).map((x) => x.id).sort()).toEqual([...keep].sort());
+      expect(await db.notification.count({ where: { id: { in: gone } } })).toBe(0);
+      // 6 del consultorio + la campana propia de la cuenta.
+      if (r.ok) expect(r.data.result.scrubbed.notifications).toBe(gone.length + 1);
+      await db.notification.deleteMany({ where: { id: { in: keep } } });
+      await db.patient.delete({ where: { id: other.id } });
+    },
+    T_OUT
+  );
+
+  it(
+    "[CF6-SUP-ZF1-2] ZA-2: los mails de OTRA ficha con la misma casilla (familia) quedan; los de esta ficha y los sin entidad se van",
+    async () => {
+      const fx = await fixture({ archived: true });
+      const S = fx.sentinels.A;
+      const T = fx.A.t;
+      const other = await db.patient.create({
+        data: { tenantId: T.tenantId, firstName: "Hermano", lastName: "Menor", email: `${S}@test.local` },
+        select: { id: true },
+      });
+      const log = async (entity: string | null, entityId: string | null) =>
+        (
+          await db.emailLog.create({
+            data: { tenantId: T.tenantId, kind: "booking_confirmation", toHash: emailToHash(`${S}@test.local`), toMasked: "zq***@test.local", entity, entityId, transport: "log", status: "sent" },
+            select: { id: true },
+          })
+        ).id;
+      const keep = [await log("Patient", other.id), await log("Booking", `bk-${uniqueSuffix()}`)];
+      const gone = [...fx.A.emailLogIds, await log(null, null)];
+      const r = await execute(fx);
+      expect(r.ok).toBe(true);
+      expect(await db.emailLog.count({ where: { id: { in: keep } } })).toBe(keep.length);
+      expect(await db.emailLog.count({ where: { id: { in: gone } } })).toBe(0);
+      // 3 de la ficha + el global de la cuenta (paso 11).
+      if (r.ok) expect(r.data.result.scrubbed.emailLogs).toBe(gone.length + 1);
+      await db.emailLog.deleteMany({ where: { id: { in: keep } } });
+      await db.patient.delete({ where: { id: other.id } });
+    },
+    T_OUT
+  );
+
+  it(
+    "[CF6-SUP-ZF1-3] ZA-3 (1): en Production sin PLATFORM_INBOX_EMAIL no se suprime (sin constancia); 0 cambios y ni el ban",
+    async () => {
+      const fx = await fixture({ archived: false });
+      const hash = await scopeHash(fx.userId);
+      const before = await snapshot(fx);
+      const prevVercel = process.env.VERCEL_ENV;
+      process.env.VERCEL_ENV = "production";
+      delete process.env.PLATFORM_INBOX_EMAIL;
+      try {
+        const r = await execute(fx, { hash });
+        expect(r).toEqual({ ok: false, code: "no_inbox", error: ERASURE_EXECUTE_COPY.no_inbox });
+        expect(await snapshot(fx)).toEqual(before);
+        expect(gotrue.calls).toEqual([]);
+        // Fuera de Production (dev, E2E con la bandeja vacía, preview) sigue con un warn: la misma fixture se ejecuta.
+        if (prevVercel === undefined) delete process.env.VERCEL_ENV;
+        else process.env.VERCEL_ENV = prevVercel;
+        expect(await execute(fx)).toMatchObject({ ok: true, data: { constancySent: false } });
+        expect(mail.sent.filter((m) => m.kind === "privacy_erasure_platform")).toEqual([]);
+      } finally {
+        if (prevVercel === undefined) delete process.env.VERCEL_ENV;
+        else process.env.VERCEL_ENV = prevVercel;
+        process.env.PLATFORM_INBOX_EMAIL = INBOX;
+      }
+    },
+    T_OUT
+  );
+
+  it(
+    "[CF6-SUP-ZF1-4] ZA-3 (2)(3): la constancia lleva identidad y fechas; si no salió, «Reintentar limpieza» la manda una vez",
+    async () => {
+      const fx = await fixture({ archived: true });
+      __setEmailTransportForTests(async (i) => {
+        if (i.kind === "privacy_erasure_platform") {
+          mail.sent.push(i);
+          return { ok: false, transport: "resend", skipped: false, reason: "provider_error" };
+        }
+        return mail.transport(i);
+      });
+      const r = await execute(fx);
+      expect(r).toMatchObject({ ok: true, data: { already: false, noticeSent: true, constancySent: false } });
+      __setEmailTransportForTests(mail.transport);
+      mail.sent.length = 0;
+
+      const retry = await finalizePatientErasure(fx.requestId!);
+      expect(retry).toEqual({ ok: true, data: { authDeleted: true, noticeSent: true, constancySent: true } });
+      const req = await db.patientErasureRequest.findUniqueOrThrow({ where: { id: fx.requestId! } });
+      expect(mail.sent.map((m) => [m.kind, m.to])).toEqual([["privacy_erasure_platform", INBOX]]);
+      const text = mail.sent[0]!.text;
+      expect(text).toContain(fx.requestId!);
+      expect(text).toContain(fx.userId);
+      expect(text).toContain("Identidad: link al email de la cuenta");
+      expect(text).toMatch(/Confirmado: \d{1,2} de \w+ de \d{4}/);
+      expect(text).toMatch(/Ejecutado: \d{1,2} de \w+ de \d{4}/);
+      expect(text).not.toContain(fx.email);
+      expect(req.identityVia).toBe("EMAIL_LINK");
+
+      // Ya salió: el reintento no la repite.
+      mail.sent.length = 0;
+      expect(await finalizePatientErasure(fx.requestId!)).toEqual({ ok: true, data: { authDeleted: true, noticeSent: true, constancySent: true } });
+      expect(mail.sent).toEqual([]);
+    },
+    T_OUT
+  );
+
+  it(
+    "[CF6-SUP-ZF1-5] ZA-5: si el pedido se cierra mientras se archiva (S3), no hay ban de C-SUP6 ni supresión; la cuenta queda archivada",
+    async () => {
+      const fx = await fixture({ archived: false });
+      const hash = await scopeHash(fx.userId);
+      // La 1.ª llamada a Auth es el ban del archivado de S3 (después de su commit): ahí otro superadmin cierra el pedido.
+      const orig = gotrue.updateUserById.bind(gotrue);
+      let n = 0;
+      gotrue.updateUserById = async (id, p) => {
+        const out = await orig(id, p);
+        n += 1;
+        if (n === 1) {
+          await db.patientErasureRequest.update({
+            where: { id: fx.requestId! },
+            data: { status: "CLOSED", closedAt: new Date(), closedByUserId: superId, closeReason: "withdrawn" },
+          });
+        }
+        return out;
+      };
+      const r = await execute(fx, { hash });
+      expect(r).toMatchObject({ ok: false, code: "not_confirmed" });
+      expect(n).toBe(1);
+      expect(await db.userProfile.findUniqueOrThrow({ where: { id: fx.userId }, select: { archivedReason: true } })).toEqual({ archivedReason: "platform" });
+      expect(await db.patient.count({ where: { id: fx.A.patientId } })).toBe(1);
+      expect(await db.platformAuditEvent.count({ where: { action: { startsWith: "platform.privacy." }, targetUserId: fx.userId } })).toBe(0);
+    },
+    T_OUT
+  );
 });

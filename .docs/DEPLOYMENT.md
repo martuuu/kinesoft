@@ -117,9 +117,9 @@ frena el deploy). Hasta A0b cada Preview migraba también y compartía la base d
 
 Las 48 siguientes, con qué hace cada una y su estado en prod: [MIGRACIONES-RUNBOOK §2 «Tabla de migraciones»](MIGRACIONES-RUNBOOK.md).
 Prod tiene **63** (47 desde el reset del 29/30-oct, M20 + M21 el 02-nov, M22-M24 el 05-nov y M25 → M35 + M33b el 16-nov,
-con el push único del Bloque C: `origin/main` = `f843f84`). Local: **65** (M36 y M37, de CF6a, solo en el Docker). Lo que
-sigue es **CF6** (plan §36): cuatro migraciones aditivas **M36 → M39** (M36 y M37 escritas; M38 y M39 en CF6b y CF6c), que
-salen juntas en un solo push al final de CF6c ([RUNBOOK «Estado y orden vigente»](MIGRACIONES-RUNBOOK.md)).
+con el push único del Bloque C: `origin/main` = `f843f84`). Local: **67** (M36 → M39 de CF6, solo en el Docker). Lo que
+sigue es el **push único de CF6** (plan §36): cuatro migraciones aditivas **M36 → M39**, juntas
+([RUNBOOK «Push único de CF6»](MIGRACIONES-RUNBOOK.md#push-cf6)).
 
 ## Variables de entorno
 
@@ -166,7 +166,7 @@ contraseñas.
 | `EMAIL_TRANSPORT` | **L** | — | dev | no | `mailpit`/`resend`/`log`; Production lo ignora. **No cargar en P** |
 | `MAILPIT_URL` | **L** | `http://localhost:8025` | dev | no | Solo local |
 | `NEXT_PUBLIC_SUPPORT_EMAIL` | P | sin setear | Martin | no | Canal de soporte público (banda de acceso, /suspendido) |
-| `PLATFORM_INBOX_EMAIL` | P | sin setear (los mensajes quedan en /plataforma) | Martin | no | Aviso por mail de mensajes y leads |
+| `PLATFORM_INBOX_EMAIL` | P | sin setear (los mensajes quedan en /plataforma) · **requerida para suprimir** desde CF6c (sin ella, en Production «Suprimir» se niega con `no_inbox`) | Martin | no | Aviso por mail de mensajes y leads, y constancia de cada supresión (ZA-3 de CF6c) |
 
 ### Web Push (CF2, avisos de turno online al profesional)
 

@@ -218,4 +218,46 @@ describe("[BO2] guard estático de Plataforma (requirePlatformAdmin + sin PHI)",
       addInboxNote: "inbox.reply",
     });
   });
+
+  // CF6c ZF1 (ZA-7): el guard general pide que cada export LLAME a la barrera; la supresión y el aviso de legales fijan
+  // además (molde [TK-17]) que sea la PRIMERA sentencia y con la clave de C-SUP8 / C-LEG3: la clave decide el riesgo
+  // (re-verificación `high` para borrar y avisar) y el cupo del rate limit.
+  it("[CF6-SUP-ZF1-12] supresión y legales: cada export arranca con requirePlatformAdmin y la clave de C-SUP8", () => {
+    // A diferencia de la bandeja, acá hay firmas en varias líneas con tipos de objeto en línea (`raw: {\n  threadId…`): la
+    // primera sentencia es la que sigue a la llave del cuerpo, después del `)` que cierra los parámetros.
+    const firstStatement = (body: string): string => {
+      let i = body.indexOf("(");
+      for (let depth = 0; i < body.length; i++) {
+        if (body[i] === "(") depth++;
+        else if (body[i] === ")" && --depth === 0) break;
+      }
+      const brace = body.slice(i).search(/\{\s*\n/);
+      const rest = body.slice(i + brace + 1).trimStart();
+      return rest.slice(0, rest.indexOf(";") + 1);
+    };
+    const keysOf = (file: string, only?: readonly string[]) => {
+      const out: Record<string, string | null> = {};
+      for (const e of asyncExports(read(file))) {
+        if (only && !only.includes(e.name)) continue;
+        const m = firstStatement(e.body).match(/^(?:const \w+ = )?await requirePlatformAdmin\("([\w.]+)"\);$/);
+        out[e.name] = m ? m[1] : null;
+      }
+      return out;
+    };
+    expect(keysOf("lib/platform-privacy.ts")).toEqual({
+      getPrivacyErasure: "privacy.read",
+      getErasureScope: "privacy.read",
+      linkPrivacyTicketAccount: "privacy.manage",
+      requestErasureConfirmation: "privacy.manage",
+      closeErasureRequest: "privacy.manage",
+      executeErasure: "privacy.erase",
+      retryErasureCleanup: "privacy.erase",
+    });
+    expect(keysOf("lib/platform-legal.ts")).toEqual({ sendLegalNoticeBatch: "legal.notice", retryLegalNoticeFailed: "legal.notice" });
+    expect(keysOf("lib/platform-legal-read.ts")).toEqual({ getLegalNoticeStatus: "platform.read" });
+    expect(keysOf("lib/platform-users.ts", ["archivePortalAccount", "restorePortalAccount"])).toEqual({
+      archivePortalAccount: "user.disable",
+      restorePortalAccount: "user.disable",
+    });
+  });
 });

@@ -5,14 +5,15 @@
 > lo crítico que sigue valiendo de ellas está resumido en el §2.
 >
 > **Orden:** §1 QA de producción por plan → §2 P0 (lo que no puede fallar) → §3 lo vigente de T3 a PP, F2, BC1, F1, DEC,
-> HCR (BC2), BC3, BC4, CZ, CF6a y CF6b. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct
+> HCR (BC2), BC3, BC4, CZ, CF6a, CF6b y CF6c. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct
 > **prod tiene un cliente vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en
 > el del cliente.
 >
 > **Estado (18-nov):** todo hasta CZ está **en prod desde el 16-nov** (push único M25…M33b, 63 migraciones). Falta el
 > humo post-push de «CZ» (abajo) y las listas de MB2 a BC4 en prod, en el consultorio de QA. En curso: **CF6** (§36 del
-> plan maestro, tres tandas con M36 → M39 y un solo push al final). **«CF6a»** y **«CF6b»** (abajo) están listas para
-> correr en local; CF6c suma la suya al cerrar. En prod, CF6 se prueba recién después de su push único.
+> plan maestro, tres tandas con M36 → M39 y un solo push al final): **«CF6a»**, **«CF6b»** y **«CF6c»** (abajo) están
+> completas y listas para correr en local. En prod, CF6 se prueba recién después de su push único (humo §36.8, ítems 1-18,
+> repartidos entre las tres).
 
 ## Cómo se corre
 
@@ -2315,3 +2316,111 @@ apagadas y se configuran en Configuración › General › «Planes: seña y mul
 - [ ] **12.** Ausente en un turno de plan con regla → pregunta con monto; «Cobrar» → «Debe $X»; reactivar el turno lo perdona.
 - [ ] **13.** Ausente en un plan sin regla → no pregunta; «Aplicar la regla vigente» → después sí; no genera seña.
 - [ ] **14.** Link de seña del equipo o «Pagar seña» del portal en un turno de plan → no se ofrece.
+
+## CF6c · Supresión a pedido y legales (18-nov-2026)
+
+**Con migración M39** (`cf6_supresion`), aditiva, solo en local: sale con el push único de CF6, cuarta y última
+([RUNBOOK «M39 en prod»](MIGRACIONES-RUNBOOK.md)). El modelo está en ARCHITECTURE «CF6c» (ADR-054 y legales L1-L7), la
+seguridad en SECURITY §35; hallazgos y lo que decide Martin en [AUDIT «Ronda CF6c»](AUDIT.md#ronda-cf6c). Flags:
+`TENANT_RECORD_ERASURE_ENABLED = false` (se suprime **solo la cuenta**; ninguna ficha se borra), `LEGAL_VERSION =
+"2026-10-31"`, `LEGAL_NEXT.status = "draft"`.
+
+Ya corren en el gate: la integración `cf6-sup-*` y `cf6-leg-*` en los 3 roles (M39, alcance, link, ejecución, Plataforma,
+portal, aviso, gate, estado de Legales), el guard `arc-no-hard-delete` con el bloque ERASURE y `cf6-sup-guard`, los render
+`cf6-sup-*` / `cf6-leg-*`, y las E2E `[CF6-SUP-E2E1..10]` y `[CF6-LEG-E1..E8]`. **Fuera de la E2E** (van a mano): Supabase
+Auth real (el GoTrue falso ignora el ban y el borrado y conserva el id, SUP-E2E-H3), la constancia que sale de verdad (en
+la E2E queda `skipped`, ZG-2), los mails reales, dos superadmins a la vez, el camino `announced` del aviso (lo cubre la
+integración) y el residuo fuera de la base.
+
+Esto es la pasada humana **de punta a punta en local** antes del push de CF6 (Docker, `npm run dev:local`, login real por
+rol, Mailpit o Resend de prueba para leer los mails, `PLATFORM_INBOX_EMAIL` con una casilla de prueba) y, después del push,
+los ítems 15-18 del §36.8 en el consultorio de QA. Roles: **superadmin** (con 2FA), **paciente del portal** (una cuenta con
+fichas en dos o tres consultorios de QA), **Titular** de cada consultorio, una cuenta que también es **Secretaría**. Nunca
+con pacientes ni cuentas de TMP.
+
+**Para el mensaje a TMP antes de la ventana** (sale de `pre.M39.info`): desde el push, un paciente puede pedir la supresión
+de su cuenta del portal (desde «Eliminar mi cuenta» o por el formulario de privacidad); el consultorio recibe un aviso en la
+campana cuando se ejecuta; ninguna ficha del consultorio se borra hasta los Términos nuevos; nadie tiene que volver a
+aceptar los legales.
+
+### 🔴 P0 · «Cómo intentar romperlo» (SUP, Anexo C §C.7)
+- [ ] **(1)** `/contacto?motivo=privacidad` con el email de **otra** persona: en el ticket, «Buscar la cuenta» con ese email
+  → «No encontramos…» y la plantilla «Sin cuenta: escribile a tu consultorio» se pega en el cuadro. Con el email de la
+  cuenta: «Pedir confirmación al titular» manda el link **solo** a la casilla de la cuenta (no a la del ticket). Sin
+  confirmar no hay «Suprimir», tampoco al recargar.
+- [ ] **(2)** Abrir el link en un previsualizador (o con `curl`, solo GET): el pedido no cambia. Los headers dicen
+  `Referrer-Policy: no-referrer` y `X-Robots-Tag: noindex, nofollow`.
+- [ ] **(3)** El link dos veces, vencido (72 h; en local, mover `confirmExpiresAt`), con el `r` de otro pedido o con el
+  token cortado: el **mismo** texto neutro («Este link no sirve…, desde el formulario de privacidad.»). 10 intentos fallidos
+  cierran el pedido «sin confirmar». Un cuarto envío del link se rechaza; dos envíos seguidos, «esperá un minuto».
+- [ ] **(4)** Cuenta con tres consultorios (A nunca atendida, B con una evolución, C con una seña): «Ver alcance» muestra
+  por consultorio «Se conserva» y el motivo (A con «…el borrado de fichas todavía no está habilitado», B «Tiene fichas
+  clínicas», C con plata), **sin** nombre ni DNI en la tarjeta ni en el HTML. Después de «Suprimir», el resultado y el mail
+  coinciden con la vista previa.
+- [ ] **(5)** Con la vista previa abierta, cargar una evolución (o un turno pasado) en A y tocar «Suprimir»: «El alcance
+  cambió desde la vista previa: revisalo de nuevo», 0 cambios (cuenta sin archivar, ficha vinculada).
+- [ ] **(6)** Doble clic en «Suprimir» y dos superadmins a la vez (dos navegadores): una sola supresión; el segundo ve el
+  resultado ya ejecutado. «Suprimir» con el diálogo abierto todavía **no** dice «Suprimiendo…» (ZB-6); «Volver» no manda
+  nada.
+- [ ] **(7)** Cuenta que también es Secretaría de un consultorio (o fue profesional): al vincular, el pedido nace cerrado
+  «cuenta del equipo» con la plantilla 5 del Anexo D; desde el portal, con la casilla tildada, «Esta cuenta también se usó
+  en el equipo de un consultorio…» y, destildando, la baja de BC4 pasa.
+- [ ] **(8)** Después de la supresión: ingresar al portal con el mismo email con **Supabase Auth real** (no el GoTrue falso)
+  crea una cuenta **nueva y vacía** (id nuevo en `UserProfile`; SUP-E2E-H3) y no ve ninguna ficha; el Titular de A ve la
+  campana «Un paciente pidió la supresión de sus datos» con link y el texto «…por ahora solo podés archivarla.»; las fichas
+  siguen en cada consultorio, desvinculadas del portal.
+- [ ] **(9)** Buscar nombre, DNI y email del suprimido en Pacientes (las fichas siguen: es lo esperado con el flag
+  apagado), Plataforma › Usuarios (no está), Plataforma › Mensajes (el ticket dice «Titular suprimido» y los mensajes
+  «[Mensaje suprimido a pedido del titular]»), Actividad y la campana.
+- [ ] **(10)** Cortar la red a Supabase Auth después de «Suprimir»: el resultado dice «Falta borrar el acceso» con
+  «Reintentar limpieza»; con la red de vuelta, el reintento lo sella sin reenviar el mail. Con la bandeja caída, «Falta
+  mandar la constancia…» y el reintento la manda **una vez** (ZA-3).
+- [ ] **(11)** Plataforma › Usuarios: «Archivar cuenta del portal» (confirm, step-up) → toast «Cuenta archivada» y «Se
+  desvinculó N fichas del portal» → «Restaurar cuenta» → vuelve todo. Con una cuenta deshabilitada antes, el confirm lo avisa.
+- [ ] **(12)** Deshacer un import que incluía una ficha suprimida: no falla (con el flag apagado no se borra ninguna; se
+  repite después del push B).
+- [ ] **(13)** Portal a 390: «Eliminar mi cuenta» → tildar «Además quiero que supriman mis datos» limpia «Entiendo…»; el
+  botón dice «Dar de baja y suprimir»; el final dice «También registramos tu pedido de supresión…». Con un pedido abierto
+  por Plataforma para esa cuenta, sale «Ya teníamos tu pedido…» y la tarjeta del ticket pasa a «confirmado desde su sesión
+  del portal» (INT-W2-D1). Doble envío desde dos pestañas: un solo pedido.
+- [ ] **(14)** Un cierre en carrera con «Suprimir» (otro superadmin cierra el pedido mientras se ejecuta): no se suprime; la
+  cuenta queda archivada por Plataforma y se restaura desde Usuarios (ZA-5). Al cerrar un pedido CONFIRMED por link,
+  avisarle al titular por el ticket (ZA-10).
+- [ ] **(15)** En **producción** (Vercel Production), sin `PLATFORM_INBOX_EMAIL`, «Suprimir» se niega con «Falta configurar la
+  bandeja de Plataforma…» y no toca nada (ZA-3). Se prueba con la variable seteada antes de la primera supresión real.
+
+### 🔴 P0 · Legales (LEG, Anexo C §C.7)
+- [ ] `/terminos/proxima` y `/privacidad/proxima` → 404 (borrador); `/terminos` y `/privacidad` sin cartel ni label de la v2.
+- [ ] Plataforma › Legales (superadmin): «Legales» en el menú, aviso en «borrador» sin botones, «Borrado de fichas: Apagado»,
+  historial con la versión inicial. Las dos vistas previas dicen «Borrador · no vigente» y el label de la versión 2, nunca
+  «Versión 1 · vigente». El Titular recibe 404.
+- [ ] Simular `announced` **en local** (vigencia a 10 días): la card dice que el aviso tiene que salir al menos 15 días
+  antes y no hay botón. A 30 días: «Enviar aviso» → confirm → progreso «Mandando… enviados: X · fallidos: Y · quedan: Z»
+  hasta «Aviso completo»; dos pestañas a la vez = un mail por persona; cortar un mail y usar «Reintentar los fallidos» antes
+  y después de 10 minutos. Con fallidos, «Se intentó con todos…» y **no** «Aviso completo» (LEG-NOTICE-D3). El superadmin
+  sin membresía no recibe el aviso; el equipo lee el párrafo «Si sos del equipo de un consultorio…».
+- [ ] Simular el bump en local (sin commitear): equipo y portal aceptan **una sola vez**; un paciente con versión vieja
+  abre un link directo a un turno (`?desde=mail`) → pasa por «Actualizamos los Términos…» y vuelve al turno; «¿No estás de
+  acuerdo con la versión nueva?» abre la hoja de baja sin aceptar (INT-W2-D2). `LEGAL_VERSION` con fecha futura → falla
+  `[CF6-LEG-K2]`.
+
+### Mails (a mano, Mailpit o Resend de prueba)
+- [ ] Confirmación: va a la casilla de la cuenta, vence a las 72 h y no lleva nombre ni consultorio.
+- [ ] Resultado: con el flag apagado, los consultorios en el párrafo «…todavía no la podemos borrar nosotros: le avisamos a
+  tu consultorio; pedíselo a él.» (literal de C-SUP12; ZB-2, decide Martin); un consultorio que conserva por HC o cobros,
+  nombrado con su motivo.
+- [ ] Constancia a `PLATFORM_INBOX_EMAIL`: «Supresión ejecutada · pedido <id>» con identidad, «Confirmado», «Ejecutado» y la
+  mención de «Repetir supresiones después de un restore», **sin** email ni nombre del titular (ZG-2: en la E2E queda
+  `skipped`).
+
+### Residuo fuera de la base (anotar, va al informe del abogado, A4)
+- [ ] Casilla de soporte (`PLATFORM_INBOX_EMAIL`): el aviso de un pedido nuevo desde el portal trae nombre y email del
+  titular. Resend: los mails enviados. Logs del server y Sentry: solo ids y enums de `privacy.*`.
+
+### Humo post-push en prod (§36.8, ítems 15-18; consultorio de QA, nunca TMP)
+- [ ] **15.** Pedido por `/contacto?motivo=privacidad` con el email de otra persona → el link va a la casilla de la cuenta;
+  sin confirmación no hay «Suprimir».
+- [ ] **16.** Cuenta de QA con una ficha con HC y otra sin nada → «Suprimir»: se borra la cuenta; las fichas quedan (borrado
+  de fichas apagado) y el mail lo explica.
+- [ ] **17.** Ingresar con el mismo email → cuenta nueva y vacía; el nombre no aparece en Tickets ni en Usuarios.
+- [ ] **18.** `/terminos/proxima` → 404 mientras el texto está en borrador; nadie tiene que volver a aceptar.

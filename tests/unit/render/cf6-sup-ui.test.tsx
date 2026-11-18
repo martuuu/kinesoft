@@ -112,7 +112,7 @@ describe("[CF6-SUP-UI1] sin pedido: «Buscar la cuenta» con el email del ticket
     expect(t).toContain("El link de confirmación va siempre a la casilla de la cuenta");
     expect(t).toMatch(/Plazo legal: hasta el .+ \(quedan 3 días hábiles\)/);
     expect(html).toContain('data-legal-deadline="2026-11-23"');
-    expect(t).toContain("Copiar plantilla «Acuse de recibo»");
+    expect(t).toContain("Usar plantilla «Acuse de recibo»");
     expect(t).not.toContain("Ver alcance");
     expect(html).not.toMatch(SUPPRIMIR_BTN);
     noSentinels(html);
@@ -138,7 +138,7 @@ describe("[CF6-SUP-UI2] OPEN y AWAITING: la casilla de la cuenta, pedir/reenviar
     const t = text(card(view(req({ ...sent, confirmSends: 1 }))));
     expect(t).toMatch(/Enviado el .+, vence el .+\. Quedan 2 reenvíos \(máximo 3 envíos\)\./);
     expect(t).toContain("Reenviar el link");
-    expect(t).toContain("Copiar plantilla «Sin confirmación»");
+    expect(t).toContain("Usar plantilla «Sin confirmación»");
 
     const last = card(view(req({ ...sent, confirmSends: 3 })));
     expect(text(last)).toContain("No quedan reenvíos.");
@@ -170,9 +170,16 @@ describe("[CF6-SUP-UI3] CONFIRMED: identidad, alcance antes de suprimir y la cue
     expect(fromPortal).toContain("Lo pidió el titular desde su sesión del portal");
   });
 
-  it("archivedAwaitingErasure: «La cuenta ya quedó archivada; probá de nuevo»", () => {
-    const t = text(card(view(req({ status: "CONFIRMED", identityVia: "EMAIL_LINK" }), { archivedAwaitingErasure: true })));
-    expect(t).toContain("La cuenta ya quedó archivada; probá de nuevo.");
+  // CF6c ZB-11 (W3-REV-9): sin intento previo (p. ej. después de «Archivar cuenta» de Usuarios) no dice «probá de nuevo».
+  it("archivedAwaitingErasure: «La cuenta ya está archivada (sin acceso al portal): falta suprimirla.»", () => {
+    const html = card(view(req({ status: "CONFIRMED", identityVia: "EMAIL_LINK" }), { archivedAwaitingErasure: true }));
+    const t = text(html);
+    expect(t).toContain("La cuenta ya está archivada (sin acceso al portal): falta suprimirla.");
+    expect(t).not.toContain("probá de nuevo");
+    // ZB-7 (W3-REV-3): en CONFIRMED, «El titular no confirmó» no se ofrece al cerrar.
+    expect(html).toMatch(/name="closeReason"/);
+    expect(html).not.toContain('value="not_confirmed"');
+    expect(html).toContain('value="withdrawn"');
   });
 
   it("cuenta que pasó a ser del equipo: copy de C-SUP1 y «Cerrar como cuenta del equipo», sin alcance", () => {
@@ -181,7 +188,7 @@ describe("[CF6-SUP-UI3] CONFIRMED: identidad, alcance antes de suprimir y la cue
     const t = text(card(d));
     expect(t).toContain("Esta cuenta también es del equipo de un consultorio: no se suprime por esta vía.");
     expect(t).toContain("Cerrar como cuenta del equipo");
-    expect(t).toContain("Copiar plantilla «Cuenta del equipo»");
+    expect(t).toContain("Usar plantilla «Cuenta del equipo»");
     expect(t).not.toContain("Ver alcance");
   });
 });
@@ -206,7 +213,8 @@ describe("[CF6-SUP-UI4] «Ver alcance» y «Suprimir»", () => {
     const t = text(html);
     for (const s of ["Consultorio", "Qué pasa", "Motivo", "Kine Norte", "Kine Sur", "Kine Oeste", "Se borra", "Se conserva"]) expect(t).toContain(s);
     expect(t).toContain("Historia clínica (Ley 26.529) · Registros de cobro");
-    expect(t).toContain("Tiene fichas en la historia clínica");
+    // CF6c ZB-10 (W3-REV-6): «ficha» es el paciente; el motivo dice «fichas clínicas».
+    expect(t).toContain("Tiene fichas clínicas");
     expect(t).toContain("el borrado de fichas todavía no está habilitado");
     expect(t).toContain("Por ahora se suprime solo la cuenta del portal");
     expect(t).toContain("(2 por venir)");
@@ -236,6 +244,8 @@ describe("[CF6-SUP-UI4] «Ver alcance» y «Suprimir»", () => {
     );
     const t = text(html);
     expect(t).toContain("Para confirmar, escribí el email de la cuenta");
+    // CF6c ZB-9 (W3-REV-5): el hint dice cuál es, sin precargarlo.
+    expect(t).toContain("El de la cuenta del portal: puede no ser el del ticket. Si no lo tenés a mano, buscalo en Usuarios, en Plataforma.");
     expect(html).toMatch(/<input[^>]*name="confirmEmail"[^>]*value=""/);
     expect(html).not.toContain(ACCOUNT_EMAIL);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Suprimir<\/button>/);
@@ -251,7 +261,7 @@ describe("[CF6-SUP-UI5] CLOSED y EXECUTED", () => {
     expect(t).toContain("Cerrado");
     expect(t).toContain("Es una cuenta del equipo de un consultorio");
     expect(t).toContain("Esta cuenta también es del equipo de un consultorio: no se suprime por esta vía.");
-    expect(t).toContain("Copiar plantilla «Cuenta del equipo»");
+    expect(t).toContain("Usar plantilla «Cuenta del equipo»");
     expect(t).toContain("Abrir un pedido nuevo");
     expect(t).not.toContain("Plazo legal");
     expect(t).not.toContain("Ver alcance");
@@ -260,7 +270,7 @@ describe("[CF6-SUP-UI5] CLOSED y EXECUTED", () => {
   it("CLOSED not_confirmed: la plantilla «Sin confirmación»", () => {
     const t = text(card(view(req({ status: "CLOSED", closedAt: new Date("2026-11-17T12:00:00Z"), closeReason: "not_confirmed" }))));
     expect(t).toContain("El titular no confirmó");
-    expect(t).toContain("Copiar plantilla «Sin confirmación»");
+    expect(t).toContain("Usar plantilla «Sin confirmación»");
   });
 
   it("EXECUTED sin Auth: conteos, «Falta borrar el acceso» y «Reintentar limpieza»; con Auth, sin el botón", () => {
@@ -279,7 +289,11 @@ describe("[CF6-SUP-UI5] CLOSED y EXECUTED", () => {
     expect(t).toContain("Ejecutado");
     expect(t).toContain("Fichas borradas: 0 · fichas conservadas: 2");
     expect(t).toContain("Se conservaron por: Historia clínica (Ley 26.529) (1), Borrado de fichas no habilitado (1)");
-    expect(t).toContain("De la cuenta: 2 domicilios, 1 dispositivos con avisos, 0 pedidos de vínculo");
+    // CF6c ZB-12: plurales y «notificaciones de la campana» (no «avisos»).
+    expect(t).toContain("De la cuenta: 2 domicilios, 1 dispositivo con avisos y 0 pedidos de vínculo");
+    expect(t).toContain(
+      "Limpiamos: 1 ticket, 1 notificación de la campana, 3 registros de mail, 2 registros de actividad y 0 filas de importación"
+    );
     expect(t).toContain("Le mandamos el resultado al titular.");
     expect(t).toContain("Falta borrar el acceso");
     expect(t).toContain("Reintentar limpieza");
@@ -289,6 +303,19 @@ describe("[CF6-SUP-UI5] CLOSED y EXECUTED", () => {
     const ok = text(card(view({ ...executed, authDeleted: true }, { account: null })));
     expect(ok).not.toContain("Reintentar limpieza");
     expect(ok).not.toContain("Falta borrar el acceso");
+    // CF6c ZG (handoff ZF2 → ZG, ZA-3 (3)): con el acceso borrado pero la constancia a Plataforma sin salir, «Reintentar
+    // limpieza» sale igual (sin el aviso del acceso); con las dos al día, no.
+    const noConst = text(card(view({ ...executed, authDeleted: true, constancySent: false }, { account: null })));
+    expect(noConst).toContain("Reintentar limpieza");
+    expect(noConst).toContain("Falta mandar la constancia de la supresión a la bandeja de Plataforma.");
+    expect(noConst).not.toContain("Falta borrar el acceso");
+    const allOk = text(card(view({ ...executed, authDeleted: true, constancySent: true }, { account: null })));
+    expect(allOk).not.toContain("Reintentar limpieza");
+    expect(allOk).not.toContain("Falta mandar la constancia");
+    // ZB-12: el mail de resultado que no salió no se reintenta (la dirección se borró con la cuenta).
+    expect(text(card(view({ ...executed, noticeSent: false }, { account: null })))).toContain(
+      "El mail con el resultado no salió y no se puede reenviar: la dirección ya se borró."
+    );
   });
 
   it("pedidos anteriores en el mismo ticket", () => {

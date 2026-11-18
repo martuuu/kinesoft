@@ -6,6 +6,7 @@ import {
   CONFIRM_MAX_SENDS,
   MANUAL_CLOSE_REASONS,
   REASON_TEXT,
+  manualCloseReasons,
   REPLY_TEMPLATES,
   SCOPE_CHANGED_COPY,
   STAFF_ACCOUNT_COPY,
@@ -116,6 +117,9 @@ describe("[CF6-SUP-UIL2] códigos de C-SUP3 en texto llano y copy de C-SUP1 / C-
   it("cierre: etiqueta para los 6 motivos del CHECK; a mano solo withdrawn, duplicate y not_confirmed", () => {
     expect(Object.keys(CLOSE_REASON_LABEL).sort()).toEqual([...ERASURE_CLOSE_REASONS].sort());
     expect([...MANUAL_CLOSE_REASONS]).toEqual(["withdrawn", "duplicate", "not_confirmed"]);
+    // CF6c ZB-7 (W3-REV-3): con el pedido CONFIRMED, «El titular no confirmó» no se ofrece.
+    expect([...manualCloseReasons("confirmed")]).toEqual(["withdrawn", "duplicate"]);
+    for (const st of ["open", "awaiting"] as const) expect([...manualCloseReasons(st)]).toEqual(["withdrawn", "duplicate", "not_confirmed"]);
   });
 
   it("la tabla del alcance sale solo con campos de la lista blanca (aunque el objeto traiga de más)", () => {
@@ -178,22 +182,39 @@ describe("[CF6-SUP-UIL4] «Suprimir»: email tipeado obligatorio → useConfirm 
       order.push("execute");
       return { ok: true };
     });
-    const out = await runSuppress({ typedEmail: "  ANA@ejemplo.com ", accountEmail: "ana@ejemplo.com", ask, confirm, execute });
+    // CF6c ZB-6 (W3-REV-2): el «Suprimiendo…» (`onConfirmed`) va entre el «Suprimir» del diálogo y la action.
+    const onConfirmed = vi.fn(() => order.push("onConfirmed"));
+    const out = await runSuppress({ typedEmail: "  ANA@ejemplo.com ", accountEmail: "ana@ejemplo.com", ask, confirm, onConfirmed, execute });
     expect(out).toEqual({ kind: "done", result: { ok: true } });
-    expect(order).toEqual(["confirm", "execute"]);
+    expect(order).toEqual(["confirm", "onConfirmed", "execute"]);
     expect(confirm).toHaveBeenCalledWith(ask);
 
     const no = vi.fn(async () => "x");
-    const cancelled = await runSuppress({ typedEmail: "ana@ejemplo.com", accountEmail: "ana@ejemplo.com", ask, confirm: async () => false, execute: no });
+    const notConfirmed = vi.fn();
+    const cancelled = await runSuppress({
+      typedEmail: "ana@ejemplo.com",
+      accountEmail: "ana@ejemplo.com",
+      ask,
+      confirm: async () => false,
+      onConfirmed: notConfirmed,
+      execute: no,
+    });
     expect(cancelled).toEqual({ kind: "cancelled" });
     expect(no).not.toHaveBeenCalled();
+    expect(notConfirmed).not.toHaveBeenCalled();
   });
 
   it("el diálogo es de peligro y dice que no se puede deshacer; con el flag apagado, que las fichas se conservan", () => {
     expect(ask).toMatchObject({ tone: "danger", confirmLabel: "Suprimir" });
     expect(ask.message).toContain("No se puede deshacer");
     expect(ask.message).toContain("Las 2 fichas se conservan");
-    expect(suppressConfirmAsk({ erase: 1, retain: 1 }, true).message).toContain("Se borran 1 ficha y se conservan 1");
+    // CF6c ZB-8 (W3-REV-4): plurales y el caso 0.
+    expect(suppressConfirmAsk({ erase: 1, retain: 1 }, true).message).toContain("Se borra 1 ficha y se conserva 1.");
+    expect(suppressConfirmAsk({ erase: 2, retain: 3 }, true).message).toContain("Se borran 2 fichas y se conservan 3.");
+    expect(suppressConfirmAsk({ erase: 0, retain: 0 }, false).message).toContain("La cuenta no tiene fichas en ningún consultorio.");
+    expect(suppressConfirmAsk({ erase: 0, retain: 1 }, false).message).toContain("La ficha se conserva y se desvincula del portal.");
+    for (const t of [{ erase: 0, retain: 0 }, { erase: 0, retain: 1 }, { erase: 1, retain: 0 }])
+      expect(suppressConfirmAsk(t, false).message).not.toMatch(/Las [01] fichas/);
     expect(typedEmailMatches("", "")).toBe(false);
   });
 

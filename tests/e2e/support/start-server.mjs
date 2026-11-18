@@ -294,7 +294,11 @@ const childEnv = {
   SECRET_BOX_KEYS: "",
   // Resto de lo que tiene efecto externo o apunta a prod, tapado igual que en `scripts/lib/dev-mp-fake-env.mjs`.
   PROD_SUPABASE_REF: "",
-  PLATFORM_INBOX_EMAIL: "",
+  // CF6c ZG (ZA-3 (3), ZG-2): bandeja de PRUEBA (no ""), para que la supresión INTENTE la constancia a Plataforma
+  // ([CF6-SUP-E2E4] afirma su `EmailLog`). Con `EMAIL_TRANSPORT: "log"` nada sale de verdad y el log queda `skipped`, así que
+  // la constancia sigue pendiente y la tarjeta ofrece «Reintentar limpieza»: es lo que la spec afirma. Ninguna spec afirma
+  // la bandeja vacía (los avisos de tickets y leads van al mismo log).
+  PLATFORM_INBOX_EMAIL: "plataforma-e2e@test.local",
   // INF-ENV (MPS-D22): cobro de la suscripción en `mp` contra el simulador. Para las specs de antes no cambia nada: el
   // cron de cobros no corre en el E2E y ninguna spec abre Configuración → Facturación ni /plataforma/facturacion.
   SAAS_BILLING_MODE: "mp",

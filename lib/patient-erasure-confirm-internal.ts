@@ -74,8 +74,9 @@ export const ERASURE_CONFIRM_PUBLIC_COPY = {
   prompt: "Confirmo que quiero suprimir mi cuenta y mis datos",
   confirmed:
     "Listo: confirmaste el pedido. Nuestro equipo lo revisa y hace la supresión; te avisamos por mail cuando esté hecha.",
+  // CF6c ZF1 (ZB-16): «el formulario de privacidad» (lo que hay debajo, con su link), no «la página» (que es la política).
   invalid:
-    "Este link no sirve: puede haber vencido o ya se usó. Si todavía querés suprimir tu cuenta, escribinos de nuevo desde la página de privacidad.",
+    "Este link no sirve: puede haber vencido o ya se usó. Si todavía querés suprimir tu cuenta, escribinos de nuevo desde el formulario de privacidad.",
 } as const;
 
 /** Rechazos de la emisión (los muestra Plataforma). */

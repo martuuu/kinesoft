@@ -1,6 +1,8 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 import { DELETE_COPY } from "../../components/portal/profile/profile-copy";
 import {
+  AUTH_PENDING_COPY,
+  CONSTANCY_PENDING_COPY,
   RECORDS_OFF_NOTE,
   REASON_TEXT,
   REPLY_TEMPLATES,
@@ -78,7 +80,7 @@ const PUBLIC = {
   confirmed:
     "Listo: confirmaste el pedido. Nuestro equipo lo revisa y hace la supresión; te avisamos por mail cuando esté hecha.",
   invalid:
-    "Este link no sirve: puede haber vencido o ya se usó. Si todavía querés suprimir tu cuenta, escribinos de nuevo desde la página de privacidad.",
+    "Este link no sirve: puede haber vencido o ya se usó. Si todavía querés suprimir tu cuenta, escribinos de nuevo desde el formulario de privacidad.",
 } as const;
 
 /**
@@ -229,7 +231,7 @@ test("[CF6-SUP-E2E2] QA SUP (1): ticket con un email que no es el de la cuenta �
       await expect(emailField).toHaveValue(fx.leadEmail);
       await card.getByRole("button", { name: "Buscar la cuenta", exact: true }).click();
       await expect(card.getByText(PRIVACY_COPY.noAccount)).toBeVisible();
-      await card.getByRole("button", { name: `Copiar plantilla «${TEMPLATE_LABEL.noAccount}»` }).click();
+      await card.getByRole("button", { name: `Usar plantilla «${TEMPLATE_LABEL.noAccount}»` }).click();
       await expect(page.locator("textarea").first()).toHaveValue(REPLY_TEMPLATES.noAccount);
       expect(await withDb((db) => db.patientErasureRequest.count({ where: { threadId: fx.threadId } }))).toBe(0);
 
@@ -454,6 +456,12 @@ test("[CF6-SUP-E2E4] «Ver alcance» (flag apagado: todo «Se conserva», sin no
       await expect(toastText(page, "Supresión ejecutada")).toBeVisible();
       await expect(card.getByText(STAGE_LABEL.executed, { exact: true })).toBeVisible();
       await expect(card.getByText("Fichas borradas: 0 · fichas conservadas: 2")).toBeVisible();
+      // CF6c ZG (ZA-3 (3), ZG-2): el acceso se borró (el GoTrue falso responde 200 al borrado), pero con
+      // `EMAIL_TRANSPORT: "log"` ningún mail queda en `sent` (sale `skipped`), así que la constancia a la bandeja de prueba
+      // queda PENDIENTE: la tarjeta lo dice y ofrece «Reintentar limpieza», sin el aviso del acceso.
+      await expect(card.getByText(CONSTANCY_PENDING_COPY)).toBeVisible();
+      await expect(card.getByText(AUTH_PENDING_COPY)).toHaveCount(0);
+      await expect(card.getByRole("button", { name: "Reintentar limpieza" })).toBeVisible();
 
       // W3-REV-10: `executeErasure` salió UNA vez, con el hash de ESTA vista previa y el email tal como se tipeó.
       const execs = posts.map(actionInput).filter((i) => i?.expectedScopeHash !== undefined);
@@ -473,8 +481,14 @@ test("[CF6-SUP-E2E4] «Ver alcance» (flag apagado: todo «Se conserva», sin no
       notes: await db.clinicalNote.count({ where: { patientId: fx.pb!.id } }),
       futureBookings: await db.booking.count({ where: { patientId: fx.pa.id } }),
       thread: await db.supportThread.findUniqueOrThrow({ where: { id: fx.threadId }, select: { leadName: true, leadEmail: true } }),
+      constancy: await db.emailLog.findMany({
+        where: { tenantId: null, kind: "privacy_erasure_platform", entity: "PatientErasureRequest", entityId: fx.reqId },
+        select: { status: true, toHash: true },
+      }),
     }));
     expect(after.req).toMatchObject({ status: "EXECUTED", executedByUserId: fx.sa.id });
+    // ZG-2: la constancia se INTENTÓ una vez, a la bandeja de prueba de `start-server.mjs`, y quedó `skipped` (transporte log).
+    expect(after.constancy).toEqual([{ status: "skipped", toHash: emailHash("plataforma-e2e@test.local") }]);
     expect(after.req.executedAt).not.toBeNull();
     expect(after.profile).toBeNull();
     expect(after.pup).toBeNull();

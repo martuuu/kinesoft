@@ -703,6 +703,9 @@ su alcance queda vacío (anti falso verde).
     statements: las salas…», SR1a, cuenta sentencias bajo carga) y el breaker de `[WA-S2]` (`wa-s2-hook`, 3 timeouts → 60 s).
     Ninguno toca CF6b y el gate de CF6b no los vio (los 3 roles verdes a la primera). `[CF6-MIG38-9]` cuenta filas
     globales: con otras suites escribiendo el mismo Docker en paralelo puede caer (PSM-PAY-H3); se corre solo.
+  - integración completa, rol service (gate final de CF6, ZG-1 de CF6c): `[PP-OTP6]` (`pp-otp-portal.test.ts:376`,
+    `verifyCalls()` da 0 en vez de 5: el canje responde BAD sin llamar a GoTrue, como si cortara un tope previo). Solo, 3 de
+    3 en verde; el archivo no cambió en CF6 (último cambio en PP-Z).
 
 ### Patrones nuevos de BC1 (Importar pacientes y Reportes, M30, 12/13-nov-2026)
 
@@ -1047,6 +1050,61 @@ su alcance queda vacío (anti falso verde).
   conexiones con `Promise.all` y `pg_stat_database.deadlocks` antes y después. Es el molde para revisar plata con
   concurrencia: paridad Caja = Reportes por (fuente, profesional, medio) y Δ deadlocks = 0.
 
+### Patrones nuevos de CF6c (supresión a pedido y legales por versión; M39, 18-nov-2026)
+
+- **IDs:** migración `[CF6-MIG39-1..6]` (`cf6-sup-mig`); integración `[CF6-SCOPE1..23]` (`cf6-sup-scope`),
+  `[CF6-ARCH1..5]` (`cf6-sup-archive`), `[CF6-TOK1..8]` (`cf6-sup-confirm`), `[CF6-TOK-P1..9]` (`cf6-sup-public`),
+  `[CF6-ERASE1..15]` (`cf6-sup-erasure`, 17 casos), `[CF6-PLAT1..9]` (`cf6-sup-platform`), `[CF6-PORT1..3]` +
+  `[CF6-INT3-PORT]` (`cf6-sup-portal`), `[CF6-LEG-G1..5]` (`cf6-leg-gate`), `[CF6-LEG-N1..8]` (`cf6-leg-notice`),
+  `[CF6-LEG-UR1..4]` (`cf6-leg-ui-read`) y `[CF6-LEG-PRE1]` (`inf-prod-precheck`). Unit: `[CF6-SUP-L1..6]`,
+  `[CF6-TOK-M1..8]`, `[CF6-SUPG0..7]` (`cf6-sup-guard`), `[CF6-LEG-K1..5]`, `[CF6-LEG-TXT1..5]`, `[CF6-LEG-P1..3]`,
+  `[CF6-SUP-UIL1..7]`. Render: `[CF6-SUP-UI1..6]`, `[CF6-SUP-USR1..6]`, `[CF6-SUP-UIP1..8]`, `[CF6-LEG-U1..4]`,
+  `[CF6-INT-W2-1]`, `[CF6-INT3-NAV]`. Cierre: `[CF6-SUP-ZF1-1..12]` y `[CF6-LEG-ZF1-1..2]` (ZF1, en las suites de
+  integración y en `tests/unit/cf6-sup-zf1.test.ts`), `[CF6-ZB1]` y `[CF6-ZB14]` (ZF2, en los render). Guard: `[ARC-G7..G10]`
+  en `arc-no-hard-delete`. E2E: `[CF6-SUP-E2E1..10]` y `[CF6-LEG-E1..E8]`. Los `W*-REV`, `INT-W*` y `ZA/ZB/ZF1/ZF2/ZG` de
+  CF6c no son los de CF6a, CF6b ni de otras tandas.
+- **Fixtures y limpieza.** `tests/helpers/erasure-fixture.ts` arma una cuenta con fichas en varios consultorios y
+  centinelas en toda columna de texto o JSON; `[CF6-ERASE1]` barre `information_schema` y afirma 0 centinelas fuera de las
+  excepciones **exactas** de C-SUP5 + P0C-10. `PatientErasureRequest` no se borra (guard de M39): la limpia
+  `tests/helpers/erasure-cleanup.ts` (`cleanupErasureRequests(db, { threadIds?, userIds? })`) en modo réplica, por ids,
+  pedidos → notas / mensajes / marcas → hilos, **antes** del `cleanup()` del consultorio (los hilos LEAD no los toca
+  `deleteTenantDeep`).
+- **Mutaciones sobre el módulo real** (backup y `cmp` al restaurar): las suites de SCOPE, ERASE, PLAT, PORT, LEG-NOTICE y
+  LEG-UI no siempre nacieron `it.fails` (el código y el test en la misma sesión); la verificación en rojo se hizo sacando una
+  línea del módulo real y viendo caer el test correcto. Es el molde cuando no hay un `it.fails` previo.
+- **El guard C-ARC6 se prueba con sus propios predicados.** `arc-no-hard-delete` exporta sus tablas y predicados
+  (`deleteSites`, `erasureGot`, `erasureImporters`, `auditRewriters`…) y no registra sus tests cuando lo importan con
+  `globalThis.__ARC_G_AS_LIBRARY__`; `cf6-sup-guard` corre las mutaciones (importador relativo, `import()`, re-export,
+  backtick, `tx["x"].delete`, cliente desestructurado, `upsert`, `UPDATE "AuditEvent"`) contra el **mismo** código.
+- **Base compartida y el aviso de legales.** El aviso le llega a **toda** cuenta habilitada del Docker, también a las de
+  otras suites: `cf6-leg-notice` afirma sobre sus cuentas propias y limpia por versión y por actor. Un test que cuente
+  `PlatformAuditEvent` por `targetUserId` tiene que filtrar la acción (W2-REV-7; `[CF6-ERASE8]` y `cf6-sup-archive` todavía
+  no lo hacen).
+- **Gate del portal y `LEGAL_VERSION`.** Ninguna fixture escribe `termsVersion: "e2e"`: todas usan `LEGAL_VERSION` (si no,
+  el gate por versión las manda a re-aceptar y `pre.LEG.portalTerms` da FAIL en el Docker). `announced` se simula en unit con
+  `vi.doMock("@/lib/legal")` + `resetModules` (se mockea el **valor** de la constante, nunca la página); la E2E no puede
+  cambiar la constante sin un build aparte: prueba el gate con una fila de versión vieja en la base, y su `beforeAll` exige
+  `draft` (si alguien lo sube, el spec cae).
+- **E2E de CF6c:**
+  - **Ids UUID para Auth (SUP-E2E-H1).** Una cuenta que la app banea o borra en Auth (supresión) va con
+    `randomUUID()` en la fixture: supabase-js valida que el id sea UUID **antes** de llamar, y con un `test-user-…` el ban
+    «falla» y `executeErasure` corta con `ban_failed`. Ojo: el ban best-effort de BC4 también «falla» callado con esos ids
+    en toda la suite.
+  - **Body de una server action (SUP-E2E-H2).** `waitForResponse(...).text()` da «No data found for resource» en Chromium:
+    se lee con `page.route` + `route.fetch()` + `route.fulfill({ response, body })`. Así `[CF6-SUP-E2E4]` afirma el POST de
+    `executeErasure` con el `scopeHash` de la vista previa y el email tipeado.
+  - **El token del link se siembra** (sha256 de 32 bytes base64url): con `EMAIL_TRANSPORT=log` el mail no es legible. El
+    flujo real de «Pedir confirmación» se afirma por `EmailLog` (`toHash` de la casilla de la cuenta).
+  - **La constancia queda `skipped` (ZG-2).** `start-server.mjs` setea `PLATFORM_INBOX_EMAIL: "plataforma-e2e@test.local"`
+    para que se **intente**; con `EMAIL_TRANSPORT=log`, `sendEmail` devuelve `skipped` y `constancySent` solo cuenta `sent`:
+    la spec afirma la constancia pendiente («Falta mandar la constancia…» + «Reintentar limpieza») y el `EmailLog`
+    `skipped`. Que salga de verdad va al QA manual.
+  - Step-up del superadmin propio con un código de recuperación (el GoTrue falso no hace TOTP), molde `support/arc.ts`.
+- **Ratchet de bundle a mano (ZG-4).** En el gate de CF6c se regrabó **solo** la línea de `/portal/incorporacion` en
+  `scripts/bundle-baseline.json` (102,4 → 111,5: la hoja de baja con la casilla y la re-aceptación); `--write-baseline`
+  regraba las 117 rutas y esconde el crecimiento de las demás. `/plataforma/mensajes/[id]` quedó +6,5 % sobre la base
+  vieja, debajo del 10 %.
+
 ### Precheck de prod después del push del 16-nov (CF6a, Paso 0)
 
 Prod tiene **63 migraciones**: M25…M35 y M33b se aplicaron el 16-nov con el push único (`origin/main` = `f843f84`). El
@@ -1062,13 +1120,15 @@ Paso 0 de CF6a (contratos C-P0-1..4 de `wip-20/cf6-design-a.md` §A.1) deja `scr
 - **`post.*`.** Los estructurales siguen igual. `post.M32.backfill` y `post.M33.f2Backfill` dan SKIP: comparan contra
   «lo que existía al aplicar» y con prod viva darían un FAIL falso. Sus funciones exportadas siguen probadas con ROLLBACK.
   El flag `--f2-deferred` se fue.
-- **CF6.** M36…M39 entran a `PENDING_MIGRATIONS` con sus propios gates. **Desde CF6b la lista tiene M36, M37 y M38** y
-  pasó (en CF6a) a `as const satisfies readonly { key; name; sha256 }[]` (GD-MIG-H4): `PendingKey` es `"M36" | "M37" | "M38"` y `gate(id, key, …)` /
+- **CF6.** M36…M39 entran a `PENDING_MIGRATIONS` con sus propios gates. **Desde CF6c la lista tiene M36, M37, M38 y M39** y
+  pasó (en CF6a) a `as const satisfies readonly { key; name; sha256 }[]` (GD-MIG-H4): `PendingKey` es `"M36" | "M37" | "M38" | "M39"` y `gate(id, key, …)` /
   `migrationName(key)` se chequean en `tsc` (por eso `[CF6-P0-PRE1]` llama `migrationName("M99" as never)`). Si la lista
   vuelve a quedar vacía, vuelve el tipo explícito. Los tests que listan pendientes las derivan de `PENDING_MIGRATIONS`
   (`cf6-gd-mig`), así no caen con M38/M39. Los que tienen que dar 0 o PASS antes del push están en el §36.5 del plan:
-  `pre.M36.undoneOpen`, `pre.M38.depositDrift` y `pre.M38.md5`, más `pre.LEG.portalTerms`. `--post` local con M36 + M37 +
-  M38: 164 PASS · 0 WARN · 0 FAIL · 3 SKIP. **M38 (P0-1..P0-5):** `pre.M38.lastMigration` = `lastMigrationGate("M38")`;
+  `pre.M36.undoneOpen`, `pre.M38.depositDrift` y `pre.M38.md5`, más `pre.LEG.portalTerms` (y `pre.LEG.notice` en PASS:
+  CF6 no sube la versión). `--post` local con M36 → M39: 170 PASS · 0 WARN · 0 FAIL · 3 SKIP. **M39 (P0C-2..6):**
+  `pre.M39.*` con el molde de M38, `post.M39.checks` = 6, `SupportThread` en `ACTIVITY_LOCK_TABLES`; el grupo `LEG` va
+  último en la tabla del precheck. **M38 (P0-1..P0-5):** `pre.M38.lastMigration` = `lastMigrationGate("M38")`;
   `pre.M38.md5` compara con `M38_REPLACED_MD5` (los 3 de M28/M33) y `EXPECTED_MD5` ya tiene los nuevos; `post.M28.columns`
   y `post.M33.columns/checks/indexes` acumulan lo de M38 según `ms.applied.has(migrationName("M38"))`. Los tests de forma
   exacta de M28/M33 (`aus-mig`, `pp-mig2`, `inf-prod-precheck`, `cf6-ejp-mig`) afirman «lo de M28/M33 + lo de M38 si está
@@ -1247,6 +1307,8 @@ por IP vive en la base (10/h) y con 127.0.0.1 dos corridas seguidas lo agotan si
 | `ej-ejercicios` | (F1, `@390` y `@tablet`) crear un propio con 3 fotos sintéticas (recorte 4:5 con el teclado, bandeja con dirty-guard, orden con «Después» y el asa, epígrafe, borrar) → compartir con peso y descanso, copiar y WhatsApp → `/e/<code>` anónimo (galería, headers `noindex`/`no-store`, OG 1200×630, 404 idéntico, impresión con todas las fotos y sin flechas, `?imprimir=1`, sin framer) → portal con galería; regenerar, desactivar y quitar apagan el link. Consultorio propio (`tests/e2e/support/ej.ts`), borrado al final. **(CF6a, `[CF6-EJP-E2E1..4]` + `[E2E1b]`)** «Solo yo» / «Todo el consultorio» con Titular, autora y colega (`tests/e2e/support/cf6.ts`): el colega no lo ve ni por URL (el detalle da el mismo 404 que un slug inventado), la Titular lo ve «Privado de A» sin «Editar», la plantilla de A con un privado se guarda y lo conserva, y la Titular abre el «Solo yo» de un autor archivado |
 | `cf6-mh-rc` | (CF6a, también `@390`) «Ver cambios» del historial de la multa (vigente arriba, sin controles, cierra con «Ocultar cambios») y la columna «Cargos» de Reportes por rol: Titular con «Cargos cobrados» y la aclaración, Secretaria solo conteos, Profesional solo lo suyo |
 | `cf6-psm` | (CF6b, `chromium` y `@390`) `[CF6-PSM-E2E1]` «Planes: seña y multa» → plan con seña → «Cobrar seña» en efectivo → «Pagado con el plan» y Caja → «Anular cobro» → «Perdonar seña»; `[E2E2]` Ausente en un turno de plan con la línea del plan, cargo con `planRuleId`, «Debe del plan» y el control sin foto; `[E2E3]` «Aplicar la regla vigente» con el CAS de la versión; `[E2E4]` portal: Inicio, Pagos, «Pagar la seña» con el MP falso, el turno de plan sin DEPOSIT; `[E2E5]` el aviso del plan en el detalle |
+| `cf6-sup` | (CF6c, `chromium` y `@390`) `[CF6-SUP-E2E1..10]`: tarjeta «Supresión de datos» (plazo legal, «Buscar la cuenta», link a la casilla de la CUENTA por `EmailLog`, ticket con otro email), `/privacidad/confirmar` (headers reales, previsualizador sin efecto, botón → CONFIRMED, respuesta neutra), «Ver alcance» con el flag apagado y sin PHI, «Suprimir» con el hash de la vista previa y el email tipeado (constancia pendiente, ZG-2), «El alcance cambió», portal (`requested`, `already`, `staff_history`, re-aceptación) y Usuarios archivar/restaurar. Fixture con ids UUID (`support/cf6-sup.ts`) |
+| `cf6-leg` | (CF6c, `chromium` y `@390`) `[CF6-LEG-E1..E8]` con `LEGAL_NEXT` en `draft`: `/…/proxima` 404 y fuera del sitemap; Plataforma › Legales (borrador, sin botones, flag apagado, historial) y las dos vistas previas; el Titular y sin sesión; la casilla de las altas sin el aviso; el gate del portal con una versión vieja (re-aceptación, vuelta al turno, un solo evento, salida de baja); superadmin sin re-aceptación; táctil a 390 |
 | `hcr-registro` | (BC2, `chromium` y `@390`) consultorio propio con autora, colega, suplente con atajo, Titular que atiende, Titular sin agenda y quien se fue (`createHcrTenant`): compartir una ficha con «Compartida con…» y cortarla (a 390, desde la ficha rápida), «Compartir mi historia clínica con…» (lo cargado y lo que venga) y «Dejar de compartir», el Titular que atiende y el Titular sin agenda ven datos y nunca HC ajena, la suplente queda «Pendiente de confirmar» y el responsable lee «La cargó…» y confirma, custodia con 2FA y solo conteos; en cada «no la ve», ningún byte del centinela en pantalla, DOM ni respuestas |
 | `aus-staff` | (BC3, `chromium`) `[AUS-E2E1]` marca Ausente → «Cobrar» → «Reenviar link» → pago con el MP falso → Caja y Reportes (a); `[AUS-E2E4]` Secretaria: «No cobrar» / Esc, chip «Debe $X» en la fila, en la card a 768 y en /sala (Lista y Flujo), cobro con medio, sin «Perdonar»; `[AUS-E2E5]` perdonar, reactivar que perdona y reactivar rechazado con el cobro hecho |
 | `aus-portal` | (BC3, `@390`) `[AUS-E2E2]` «Cancelar igual» con seña y multa (hoja con la pérdida del server, resultado con «Ir a Pagos», cargo en Pagos y en el drawer); `[AUS-E2E3]` tarde sin penalidad → WhatsApp con el mensaje, un solo WhatsApp, también por el link de gestión |
@@ -1303,6 +1365,11 @@ Corren en CI **sin levantar DB ni server**, parseando el repo. Sesión `ci-pipel
   (ver «Patrones nuevos de CF6a»).
 - **Guards de CF6b** — en la unit: `cf6-psm-join-guard` (C-PSM14) y `cf6-psm-plan-rule-writers` (C-PSM2 / C-PSM16); en la
   integración, `[AUS-$7]` y `[DEC-REP-G2]` con el fragmento de la seña (ver «Patrones nuevos de CF6b»).
+- **Guards de CF6c** — en la unit: `arc-no-hard-delete` con el bloque ERASURE (`[ARC-G7..G10]`: el único módulo que borra,
+  un solo importador, el único `auditEvent.update*`, sin delegados desestructurados) y sus mutaciones en `cf6-sup-guard`;
+  `platform-admin-guard` con la primera sentencia y la clave exacta de la supresión y de legales (`[CF6-SUP-ZF1-12]`);
+  `[CF6-SUP-UIL3]` (Anexo D de LEGALES-ABOGADO = constantes); `[CF6-LEG-K1..5]` (bump prematuro); `[LG-3]` con
+  `CLIENT_ISLANDS` (la isla de `/privacidad/confirmar`) (ver «Patrones nuevos de CF6c»).
 - **Guards de la cara pública (VX)** — también en la unit: `public-surface-imports`, `public-claims`, `ui-ratchets`,
   `tokens-contract`, `bundle-groups`, `module-wall-page-cut` (ver «Patrones nuevos de VX»). El presupuesto de bundle
   corre después del build (`check-bundle-budget.mjs`).

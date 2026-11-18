@@ -27,6 +27,7 @@ import {
   LEGAL_ADMIN_COPY,
   noticeDoneText,
   noticeProgressText,
+  noticeStoppedText,
   retryDoneText,
   runNoticeLoop,
   type NoticeCounts,
@@ -47,17 +48,23 @@ export function LegalNoticeActions({ version, canSend, canRetry }: { version: st
     });
     if (!ok) return;
     setProgress(LEGAL_ADMIN_COPY.sendingFirst);
+    // CF6c ZB-14 (W3-REV-8, INT-W3-D2): el último conteo sobrevive a un rechazo o excepción a mitad del loop.
+    let last: NoticeCounts | null = null;
     const out = await save.run(
       () =>
         runNoticeLoop(
           () => sendLegalNoticeBatch({ version }),
-          (t: NoticeCounts) => setProgress(noticeProgressText(t))
+          (t: NoticeCounts) => {
+            last = { ...t };
+            setProgress(noticeProgressText(t));
+          }
         ),
       // LEG-NOTICE-D3: con fallidos el aviso todavía no está completo (el `completed` espera al reintento).
       { key: "send", success: (d) => (d.remaining === 0 && d.failed === 0 ? "Aviso completo" : null) }
     );
     if (out.kind === "ok") setProgress(noticeDoneText(out.data));
-    else if (out.kind !== "skipped") setProgress(null);
+    else if (out.kind === "rejected" || out.kind === "thrown") setProgress(last ? noticeStoppedText(last) : null);
+    else if (out.kind === "cancelled") setProgress(null);
   }
 
   async function onRetry() {

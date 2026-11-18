@@ -45,6 +45,12 @@ export type PrivacyErasureRequestView = {
   /** C-SUP6.1: `false` en un pedido EXECUTED = «Falta borrar el acceso» (botón «Reintentar limpieza»). */
   authDeleted: boolean;
   noticeSent: boolean;
+  /**
+   * CF6c ZF1 (ZA-3): en un pedido EXECUTED, si ya salió la constancia a Plataforma (`EmailLog` `privacy_erasure_platform`
+   * en `sent`). `false` = la tarjeta ofrece «Reintentar limpieza» también por esto (ZF2). Fuera de EXECUTED no viene.
+   * Opcional para no romper los fixtures de la UI que arman la vista a mano.
+   */
+  constancySent?: boolean;
   closedAt: Date | null;
   closeReason: ErasureCloseReason | null;
 };
@@ -137,6 +143,8 @@ export type PrivacyExecuteData = {
   already: boolean;
   authDeleted: boolean;
   noticeSent: boolean;
+  /** CF6c ZF1 (ZA-3): salió la constancia a `PLATFORM_INBOX_EMAIL`; `false` = «Reintentar limpieza» la vuelve a intentar. */
+  constancySent: boolean;
 };
 
 /** Los del núcleo (`ErasureExecuteRefusal` de SUP-ERASE, re-declarados: ver la cabecera) + `invalid` y `email_mismatch`. */
@@ -150,6 +158,7 @@ export type PrivacyExecuteCode =
   | "archive_refused"
   | "scope_changed"
   | "ban_failed"
+  | "no_inbox"
   | "busy";
 
 /**
@@ -160,7 +169,8 @@ export type PrivacyExecuteFailureExtra = { refusal?: ErasureRefusal; accountArch
 
 // ─── retryErasureCleanup (C-SUP11 «Reintentar limpieza») ────────────────────────────────────────────────────────────
 
-export type PrivacyRetryData = { authDeleted: boolean; noticeSent: boolean };
+/** `constancySent` (CF6c ZF1, ZA-3): la constancia a Plataforma ya salió (si no, el reintento la vuelve a intentar). */
+export type PrivacyRetryData = { authDeleted: boolean; noticeSent: boolean; constancySent: boolean };
 export type PrivacyRetryCode = "invalid" | "not_found" | "not_executed";
 
 export type { PublicErasureScope };
@@ -173,8 +183,9 @@ export const PRIVACY_COPY = {
   /** P0C-7: la tarjeta solo existe en un ticket LEAD con origen PRIVACY. */
   badThread: "Este ticket no es un pedido de privacidad de la web: la supresión no se gestiona desde acá.",
   requestNotFound: "No encontramos ese pedido.",
+  // CF6c ZF1 (ZB-20): con el rótulo completo del botón de la plantilla.
   noAccount:
-    "No hay ninguna cuenta del portal con ese email. Si la persona no tiene cuenta, sus datos los tiene su consultorio: respondele con la plantilla «Sin cuenta».",
+    "No hay ninguna cuenta del portal con ese email. Si la persona no tiene cuenta, sus datos los tiene su consultorio: respondele con la plantilla «Sin cuenta: escribile a tu consultorio».",
   threadBusy: "Este ticket ya tiene un pedido en curso para otra cuenta: cerralo antes de vincular otra.",
   accountBusy: "Esa cuenta ya tiene un pedido de supresión en curso en otro ticket: seguilo desde ahí y marcá este ticket como resuelto.",
   busy: "Hay actividad sobre ese pedido en este momento. Probá de nuevo en un minuto.",

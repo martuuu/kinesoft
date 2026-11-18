@@ -35,12 +35,18 @@ Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 >    - Con `MP_CONNECT_MODE=off` el cargo existe igual y se cobra a mano en Recepción.
 > 5. **PP** (§0.20): antes de prender el código del portal (`PORTAL_AUTH_MODE=otp`), «Email OTP Length» = 8 y el rate
 >    limit de «token verifications» en Supabase, Google y Meta, y `diagnose-auth` S13-S19 en verde (Node 22 ya está).
-> 6. **CF6** (plan §36: tres tandas y un solo push con M36 → M39; CF6a hecha el 17-nov, siguen CF6b y CF6c): no pide
->    nada nuevo obligatorio en consolas antes de su push. Para el backup de la ventana, `pg_dump` 17 en el `PATH`
->    (P0-PRE-H4); opcional, ampliar el bucket `exercise-media` (§0.21, P0-DOC2-H1). Durante CF6c, los datos de `LEGAL_ENTITY` (razón social o nombre, CUIT, domicilio legal,
->    jurisdicción, inscripción en la AAIP si existe, retención de backups) y mandarle al abogado
->    `.docs/LEGALES-ABOGADO.md` con las preguntas A1-A13. Subir `LEGAL_VERSION` y prender el borrado de fichas va
->    después, con el OK del abogado, en dos pushes chicos aparte.
+> 6. **CF6** (plan §36: CF6a, CF6b y CF6c ✅ en `develop` el 17/18-nov; un solo push con M36 → M39,
+>    [RUNBOOK «Push único de CF6»](MIGRACIONES-RUNBOOK.md#push-cf6)):
+>    - **Antes del push: `PLATFORM_INBOX_EMAIL` en Vercel › Production** (fila abajo). Desde CF6c, en Production
+>      «Suprimir» se niega con `no_inbox` si falta: es la casilla de la constancia de cada supresión (ZA-3).
+>    - Para el backup de la ventana, `pg_dump` 17 en el `PATH` (P0-PRE-H4); opcional, ampliar el bucket `exercise-media`
+>      (§0.21, P0-DOC2-H1).
+>    - **Legales, pendiente de Martin:** los datos de `LEGAL_ENTITY` (razón social o nombre, CUIT, domicilio legal,
+>      confirmar la jurisdicción, inscripción de la base en la AAIP si existe, retención y protección de los backups de
+>      Supabase y de las copias locales; Anexo E de [LEGALES-ABOGADO.md](LEGALES-ABOGADO.md)) y mandarle al abogado ese
+>      informe (versión final del 18-nov, preguntas A1-A18). Con su OK, push A «publicación» (texto final, `announced`,
+>      `LEGAL_ENTITY`) y el aviso desde Plataforma › Legales; ≥ 15 días después del aviso completo, push B «vigencia»
+>      (`LEGAL_VERSION` y el borrado de fichas). Ninguno toca consolas.
 >
 > Las guías viejas del día del push (T3-T7) y del reset quedaron en [historico/](historico/PUSH-DIA.md).
 
@@ -229,7 +235,7 @@ corre. Un superadmin no puede resetear la 2FA de otro superadmin (recuperación:
 | `CRON_SECRET` | Vercel → Production | Ya estaba (§0.5). Lo usan los **dos** crons de `vercel.json`: `/api/cron/daily` (11:00 UTC = 08:00 AR: cobros + invitaciones + recordatorios de prueba + resumen de salud) y, desde T6, `/api/cron/whatsapp` (21:00 UTC = 18:00 AR, §0.13). Las rutas viejas (`/api/cron/trial-reminders`, etc.) quedan solo para dispararlas a mano con el mismo `Bearer` |
 | `SAAS_BILLING_MODE` | Vercel → Production | Default `off`: se deploya sin cobrar (no genera cargos ni manda mails de cobro). Pasar a **`manual`** cuando cargues los precios en /plataforma y quieras empezar a cobrar por transferencia. Desde T6, **`mp`** suma débito automático y «Pagar con Mercado Pago» (exige `MP_ACCESS_TOKEN`): orden `off → manual → sandbox S1-S10 → mp`, **§0.14** |
 | `SAAS_BILLING_TRANSFER_INFO` | Vercel → Production | **PL-Z (A2).** Texto libre (hasta 500 caracteres) con los datos para transferir: alias, CBU, titular y CUIT. Lo ve el consultorio en Configuración → Facturación. Sin ella **no se ofrece «Informar pago»**: el consultorio no tiene a dónde pagar. **Bloquea pasar `SAAS_BILLING_MODE` a `manual`**: cargarla antes (o en el mismo redeploy). Solo datos de cobro, nada interno |
-| `PLATFORM_INBOX_EMAIL` | Vercel → Production | La casilla que recibe los avisos de mensajes de consultorios y de leads de la web. Sin ella los mensajes quedan en /plataforma → Mensajes, pero no llega aviso por mail |
+| `PLATFORM_INBOX_EMAIL` | Vercel → Production | La casilla que recibe los avisos de mensajes de consultorios y de leads de la web. Sin ella los mensajes quedan en /plataforma → Mensajes, pero no llega aviso por mail. **Desde CF6c es obligatoria para suprimir:** recibe la constancia «Supresión ejecutada · pedido <id>» (sin PHI; la lista para repetir supresiones después de un restore, [RUNBOOK](MIGRACIONES-RUNBOOK.md#repetir-supresiones)) y el aviso de cada pedido nuevo desde el portal; en Production, sin ella, «Suprimir» se niega con `no_inbox`. Setearla antes del push de CF6 (redeploy si es después) |
 | Bucket **`billing-receipts`** | Supabase → Storage → New bucket | **Privado** (Public bucket apagado), límite 4 MB, tipos `application/pdf, image/jpeg, image/png, image/webp`. Sin policies para `anon`/`authenticated`: la app lo usa con service-role y entrega URLs firmadas de 60 s. Crearlo **antes** de pasar a `manual` (sin bucket, subir un comprobante da error) |
 
 **Facebook (Meta + Supabase), solo si se quiere ofrecer el botón:**
@@ -575,10 +581,11 @@ lo que queda son las consolas, que muestran el nombre que tengan cargado:
    WhatsApp **no** se renombran (`[BR-9]`): ya aprobadas, cambiarles el nombre es volver a mandarlas.
 5. **2FA:** las apps de autenticación ya enroladas siguen mostrando «KineSoft» (el issuer quedó en el alta); los códigos
    funcionan. Las nuevas salen como «Consultorio Online» (`lib/two-factor.ts:190`).
-6. **Legales:** completar `LEGAL_ENTITY` (`lib/legal.ts:27`: razón social, CUIT, domicilio; en `null` la línea no se
-   muestra) y la revisión del abogado (transferencias internacionales, registro de la base en la AAIP, consumo,
-   retención). Versión vigente `LEGAL_VERSION="2026-10-31"` (`lib/legal.ts:12`): cambiar el texto de fondo = subir la
-   versión (las cuentas existentes no reciben el pedido de volver a aceptar; decisión de PV, ver AUDIT «Ronda PV»).
+6. **Legales:** completar `LEGAL_ENTITY` (`lib/legal.ts`: razón social, CUIT, domicilio, `aaipRegistration`; en `null` la
+   línea no se muestra) y la revisión del abogado ([LEGALES-ABOGADO.md](LEGALES-ABOGADO.md)). Versión vigente
+   `LEGAL_VERSION="2026-10-31"`: cambiar el texto de fondo = una versión nueva, que desde CF6c se publica en dos pushes (A
+   «publicación» con `LEGAL_NEXT` `announced` y el aviso de 15 días; B «vigencia») y **sí** pide volver a aceptar a todos,
+   también a los pacientes del portal (gate por versión, C-LEG4).
 7. **Identificadores que NO cambian** (`tests/unit/br-brand.test.tsx:213`): cookies `kine_*`/`ks_*`, claves
    `kinesoft:*` (locks, HMAC, secret-box), roles `kinesoft_*`, envs `KINESOFT_*`, dominio `kinesoft.app`, plantillas de
    WhatsApp y migraciones. No hay nada que renombrar en Supabase ni en Vercel.

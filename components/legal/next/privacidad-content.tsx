@@ -343,8 +343,11 @@ function sections(entity: EntityData): LegalSection[] {
               .
             </li>
             <li>
-              En «Cuenta», tocá «Eliminar mi cuenta» y marcá la casilla. Si también querés que suprimamos tus datos,
-              marcá «Además quiero que supriman mis datos». Después tocá «Dar de baja mi cuenta».
+              {/* CF6c ZB-5: con la supresión marcada el botón dice «Dar de baja y suprimir»; la casilla de supresión
+                  va primero (destildarla limpia «Entiendo…»). */}
+              En «Cuenta», tocá «Eliminar mi cuenta». Si también querés que suprimamos tus datos, marcá «Además quiero
+              que supriman mis datos». Marcá «Entiendo…» y tocá «Dar de baja mi cuenta» (o «Dar de baja y suprimir», si
+              pediste la supresión).
             </li>
             <li>
               Si no podés entrar, escribinos desde {FORM_LINK} con el email de tu cuenta. Te mandamos a ese email un link

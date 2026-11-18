@@ -1207,11 +1207,20 @@ profesional en Reportes y Reportes en los planes (§36, `wip-20/cf6-design-a.md`
 - Tabla, decisiones de plata y cierres en [«Ronda CF6b»](#ronda-cf6b). Enmiendas de C-PSM4, C-PSM8, C-PSM13 y C-PSM16;
   ADR-044/048/049 enmendadas; §5.116-122 nuevos.
 
+**Ronda 55 · CF6c (18-nov-2026):** supresión a pedido del titular (ADR-054) y legales listos para el abogado (§36,
+`wip-20/cf6-design-sup-leg.md` §C.00-C.8).
+- **Con migración M39** (`20261121120000_cf6_supresion`), aditiva, solo en local. Sale con el push único de CF6, cuarta y
+  última (M36 → M37 → M38 → M39; RUNBOOK «Push único de CF6» y «M39 en prod»).
+- `develop`: `72a5095` (W0) · `50f0261` (W1) · `24550b2` (W2) · `ccff31a` (W3) · `c08682b` (W4), más Z sin commit al
+  cierre, **sin push**. Gate ZG ✅ (gate final de CF6 entero; E2E 327 ✓, el único ✗ fue un assert del propio gate).
+- Tabla, decisiones y cierres en [«Ronda CF6c»](#ronda-cf6c). Enmiendas de C-SUP1/2/3/4/5/6/7/8/9/10 y C-LEG3/4/5; ADR-054
+  nueva y ADR-050 enmendada; §5.123-130 nuevos.
+
 > **Estado en prod (18-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24), y CF4 → CZ desde el 16-nov (push único M25 → M35 + M33b; 63 migraciones en prod,
-> `origin/main` = `f843f84`). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron. En curso:
-> **CF6** (§36 del plan maestro): CF6a y CF6b ✅ en `develop` (M36, M37 y M38 solo en local); sigue CF6c (M39), con un
-> solo push al final.
+> `origin/main` = `f843f84`). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
+> **CF6** (§36 del plan maestro): CF6a, CF6b y CF6c ✅ en `develop` (M36 → M39 solo en local, 67); falta el push único,
+> guiado por chat, y después los pushes A y B de legales con el abogado.
 
 ## Cómo leer la severidad
 
@@ -4502,7 +4511,7 @@ ni `.docs` (`node_modules` con `cp -cR`), con los locks.
 |---|---|---|---|
 | H-1 | ¿Archivar `SessionExercise` en vez del guard? | No: guard de registro (D-ARC-3), con la precondición de ZA-1. Bloque SQL listo | 🟢 default |
 | H-2 | Trigger `PatientFile_no_hard_delete` | En la primera migración **después** de que BC4 esté en prod (D-ARC-20) | 🔵 Martin (rec.: sí, en la migración siguiente) |
-| H-3 | ¿Purga real a pedido del titular (Ley 25.326)? | No en BC4; sigue por soporte | 🔵 Martin (con el abogado, fila 146 de PP) |
+| H-3 | ¿Purga real a pedido del titular (Ley 25.326)? | No en BC4; sigue por soporte | 🟢 [CF6c](#ronda-cf6c) (M39, ADR-054; el borrado de fichas, apagado hasta los Términos v2) |
 | H-4 | ¿Auto-restaurar la cuenta al volver a entrar? | No; restaura Plataforma | 🟢 default |
 | H-5 | ¿Caja e Inicio excluyen pacientes archivados? | No (DEC-REP-1) | 🟢 default |
 | H-6 | «Contract» de `PatientShare` y borrar `setPatientShares` / `getPatientShareList` | Fuera de BC4, en la tanda *contract* | 🔵 Martin (rec. de BC2: antes del push) |
@@ -4820,7 +4829,7 @@ código · 🔵 pendiente de Martin · ⏸ diferido a CF6).
 | ZA-8 (BC4): huecos con un servicio archivado | Solo para reprogramar | `listAvailableSlots` y `suggestNextFreeSlot` lo rechazan salvo un turno del consultorio con ese servicio (`[CZ-BK5..8]`) | 🟢 W1 |
 | ARC-TEAM-H7: «Restaurar miembro» en Plataforma | Si el email no se usó; no urge | CF6a | 🟢 CF6a |
 | ARC-K-H3: restaurar ejercicios ajenos | Solo el autor | CF6a, con el modelo de ejercicios (M37) | 🟢 CF6a |
-| §H-3 (BC4): supresión real | Se borra solo a pedido expreso del paciente; si no, se guarda siempre | Regla en el §9 del plan maestro; la función va en CF6 | 🟢 regla · ⏸ CF6 |
+| §H-3 (BC4): supresión real | Se borra solo a pedido expreso del paciente; si no, se guarda siempre | Regla en el §9 del plan maestro; la función, en CF6c (ADR-054) | 🟢 regla · 🟢 [CF6c](#ronda-cf6c) |
 | Resto | Se aceptan las recomendaciones | Las de BC2 con código entraron en CZ: HCR-R-FILE-H3 / ARC-FILE-H2, HCR-U-FILE-H2, HCR-U-FICHA-H1, W3-REV-5, ZA-3, HCR-ZF1-H2. Quedan confirmados D-HCR-2..8 y D-ARC-1..25 | 🟢 W1 |
 
 <a id="cz-cierres"></a>**Cierres de filas de rondas anteriores** (la fila vieja queda como historia, con su estado apuntando acá).
@@ -5250,10 +5259,180 @@ el código**; si no contesta, queda el default salvo donde la recomendación dic
 | DOC-H1 | baja | IDs `[CF6-ZF2-1..4]` | 🟢 orquestador | ZF2 de CF6b había reusado `[CF6-ZF2-n]` (1..13), que chocaba con los `[CF6-ZF2-1..4]` de CF6a. Renombrados a `[CF6-PSM-ZF2-n]` en los 7 render de CF6b y en los docs antes del commit de Z |
 
 
+### <a id="ronda-cf6c"></a>Ronda CF6c (18-nov): supresión a pedido del titular (M39, ADR-054) y legales listos para el abogado
+
+Tercera y última tanda de CF6 (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §36; diseño en
+`wip-20/cf6-design-sup-leg.md` §C.00-C.8, con las enmiendas P0C-1..18 del re-relevamiento). El detalle sesión por sesión
+está en `wip-20/cf6c-hallazgos.md` y `wip-20/cf6c-handoffs.md`. Los `P0C-Hn`, `SUP-*` / `LEG-*`, `W0..W3-REV`, `INT-W1..W3`,
+`INT3-ORQ-H1` y `ZA/ZB/ZF1/ZF2/ZG/DOC` de esta ronda son **de CF6c**: no son los de CF6a, CF6b, BC1-BC4, F1, PP ni CZ.
+
+En `develop`, **sin push**:
+- `72a5095` (W0, SUP-MIG = **M39** `cf6_supresion`, su precheck y `pre.LEG.portalTerms`)
+- `50f0261` (W1: SUP-SCOPE, SUP-G, SUP-ARCH, SUP-TOK, LEG-K, LEG-TXT, LEG-FIX, LEG-DOC)
+- `24550b2` (W2a: SUP-ERASE ∥ SUP-PUB ∥ LEG-GATE → W2b: SUP-PLAT ∥ SUP-PORT ∥ LEG-NOTICE)
+- `ccff31a` (W3a: SUP-UI ∥ SUP-UI-USR ∥ SUP-UI-PORT → W3b: LEG-UI ∥ LEG-PUB; INT3-ORQ-H1)
+- `c08682b` (W4: SUP-E2E, LEG-E2E)
+- Z (ZA, ZB, ZF1, ZF2, ZG y DOC) sin commit al escribir esto: 32 archivos modificados + `tests/unit/cf6-sup-zf1.test.ts`.
+
+M39 está aplicada solo en el Docker local (67 migraciones) y sale con el **push único de CF6**, cuarta y última
+(M36 → M37 → M38 → M39; [RUNBOOK «Push único de CF6»](MIGRACIONES-RUNBOOK.md#push-cf6) y «M39 en prod»). Flags sin cambios:
+`TENANT_RECORD_ERASURE_ENABLED = false`, `LEGAL_VERSION = "2026-10-31"`, `LEGAL_NEXT.status = "draft"`. El modelo está en
+ARCHITECTURE «CF6c» (ADR-054 y legales L1-L7), la seguridad en SECURITY §35, el QA en [QA «CF6c»](QA.md) y el informe
+para el abogado en [LEGALES-ABOGADO.md](LEGALES-ABOGADO.md).
+
+**Gate ZG (18-nov) ✅ — gate final de CF6a + CF6b + CF6c.** HEAD `c08682b` + el árbol de ZF1/ZF2 + lo de ZG, en serie, un
+comando pesado por vez. Build y E2E en copia aislada (`git archive` + rsync sin `.env*`, `find` = 0, `diff -rq` idéntica,
+`node_modules` con `cp -cR`, los dos locks, borrados al final).
+- `tsc` 0, `guard:isolation` OK (SERVICE_ONLY 15), `next lint` 0 errores (los 3 warnings viejos), `check:actions` OK (554 ids,
+  manifest 575).
+- Unit: 862 archivos, 12.908 en UTC; 12.907 + 1 skip en AR.
+- Integración: app 6.356 + 27 skip (505 archivos), owner 6.300 + 83 skip, service 1 rojo intermitente fuera de CF6
+  (`[PP-OTP6]`, ZG-1; solo, 3 de 3 en verde).
+- `migrate deploy` / `status`: 67, al día. `--post` local: **170 PASS · 0 WARN · 0 FAIL · 3 SKIP**. `--pre` local
+  informativo: `pre.LEG.portalTerms` y `pre.LEG.notice` PASS. `migrate diff`: las 41 aceptadas (M39 no suma).
+- `perf:bundle` 0 rutas pasadas: `/agenda` **179,9**/180 · portal máx. 117,4/125 (`/portal/incorporacion` 111,5) · públicas
+  máx. 115,2/120 (`/privacidad/confirmar` 104,3) · turnero 124,2/135 · Plataforma máx. 156,7/180 (`/plataforma/legales` 135,8).
+- E2E completa (4 proyectos): **327 ✓ · 9 skip · 1 ✗ · 0 flaky** (20,4 min); el ✗ fue un assert de ZG (ZG-2), corregido:
+  `cf6-sup` + `arc-archivados` 19/19. `cf6-leg`, `cf6-psm`, `cf6-mh-rc`, `ej-ejercicios` pasaron a la primera.
+- `tests/perf`: 84 verdes; `compare.ts` sin regresiones fuera de umbral (118 escenarios); `agendaPayloadBytes` 327.633.
+
+<a id="cf6c-decisiones"></a>**Lo que decide Martin** (cada fila tiene un default **ya aplicado en el código**; si no
+contesta, queda el default salvo donde la recomendación dice otra cosa).
+
+| ID | Pregunta | Default aplicado | Recomendación |
+|---|---|---|---|
+| **INT-W2-D1** (W2-REV-1, SUP-PORT-D1) | Un pedido OPEN / AWAITING abierto por Plataforma desde el ticket de `/contacto`, y el paciente pide la supresión desde el portal con su sesión | La sesión **lo confirma**: pasa a CONFIRMED / PORTAL_SESSION en la misma tx y bajo el lock (CAS por estado, token muerto, `openedByUserId` intacto) y responde «already»; una cuenta deshabilitada por Plataforma nunca promueve (INT3-ORQ-H1) | **Mantener.** La sesión es la identidad de C-SUP2; sin esto, Plataforma tenía que mandar el link a una cuenta ya dada de baja |
+| **INT-W2-D2** (W2-REV-2, LEG-GATE-H2, LEG-NOTICE-H4) | Después del push B, quien no acepta los legales nuevos queda frenado en la pantalla: ¿cómo da de baja su cuenta? | La re-aceptación (`/portal/incorporacion`) monta «¿No estás de acuerdo con la versión nueva?» con la hoja «Eliminar mi cuenta» (y la casilla de supresión), sin pasar por el gate ni escribir la versión | **Mantener.** Es lo mínimo para que el «podés dar de baja tu cuenta antes» del mail siga siendo cierto después de la vigencia |
+| **LEG-NOTICE-H2** | ¿Le llega el aviso de 15 días a un paciente que tiene una membresía que no cuenta como equipo (invitación sin aceptar, suspendida, archivada, consultorio CLOSED)? | **Sí**: la rama «paciente» es «sin membresías **habilitadas**» (`[CF6-LEG-N5]` con `pausedStaff` e `invitedPatient`) | **Mantener.** Todo el que va a tener que re-aceptar recibe el aviso; volver al literal es una línea |
+| **LEG-NOTICE-D3** | ¿El aviso queda «completo» (y corren los 15 días) con mails fallidos pendientes de reintento? | **No**: `completed` solo con `remaining = 0` **y** 0 fallidos reintentables; lo escribe también el reintento que deja 0 | **Mantener.** Así nadie recibe el aviso con menos de 15 días hasta la vigencia |
+| **ZA-1** (con W2-REV-5, INT-W2-H3) | Las campanas del paso 8 se apartan del literal de C-SUP4 (que borraba por `contains` del nombre en todo el consultorio y se llevaba homónimos y «Mariana» por «Ana») | Aplicado en ZF1: ids por link **exacto** a la ficha o, sin link, por el nombre como palabra entera; un solo `deleteMany` (`[CF6-SUP-ZF1-1]`). Latente: con el flag apagado el paso 8 no corre | **Aprobar** (es lo que cumple la última frase de C-SUP1). Residual para A4 del abogado: una campana sin link con un homónimo exacto entra igual |
+| **ZA-3** | En Production, ¿«Suprimir» puede ejecutarse sin `PLATFORM_INBOX_EMAIL` (sin la constancia para repetir supresiones tras un restore)? | **No**: `no_inbox` antes de tocar nada, solo en Vercel Production (`[CF6-SUP-ZF1-3]`); la constancia trae identidad y fechas y se reintenta desde la tarjeta | **Setear `PLATFORM_INBOX_EMAIL` en Production antes del push** (paso 1 del RUNBOOK). Alternativa: pedir que se quite el rechazo (no recomendado) |
+| **ZB-2** | Con el flag apagado, el mail le dice al paciente «le avisamos a tu consultorio; pedíselo a él», pero el consultorio no puede borrar una ficha (solo archivarla) | El mail sigue el **literal de C-SUP12**; la campana al Titular ya dice la verdad («…por ahora solo podés archivarla.», ZF1) | **Enmendar C-SUP12** al texto de ZB: «En estos consultorios tu ficha no tiene historia clínica ni registros de cobro, pero todavía no la podemos borrar: se conserva hasta que habilitemos el borrado y le avisamos a tu consultorio.» (cambian `PRIVACY_ERASURE_TERMS_PENDING_COPY` y `[CF6-TOK-M5]`). Va también como A6 al abogado |
+| **SUP-ERASE-H3** (antes del push B) | El lote de un import guarda `fileName` y `mapping.header` (la primera fila de la planilla) hasta la purga de 7 días: la supresión de esa persona dentro de la ventana deja su nombre ahí | Sin cambio (C-SUP4 literal; el lote es del consultorio) | **Vaciar `mapping.header` en la misma tx si la ficha borrada fue la `rowNumber` mínima del lote** (sin migración), antes de prender el flag. Hoy es latente |
+| LEG-NOTICE-D4 (default de sesión) | «Tope de 3» del reintento del aviso | 3 **reenvíos** por persona (4 intentos en total) | **Mantener** (es una constante si se prefiere 3 en total) |
+| LEG-UI-D2 (default de sesión) | Un aviso empezado y no completo, con la vigencia ya a menos de 15 días | No se ofrece «Enviar aviso»: hay que mover la vigencia (un push A nuevo) | **Mantener.** Seguir mandando daría menos de 15 días a los que faltan |
+| ZG-5 | `error.jpeg` (captura del turnero de prod) en la raíz, sin seguimiento | Sin tocar | Excluirlo del commit (`':!error.jpeg'`) o sacarlo del repo |
+
+<a id="cf6c-cierres"></a>**Cierres de filas de rondas anteriores.**
+
+| ID (ronda) | Qué cerró | Evidencia |
+|---|---|---|
+| §H-3 (BC4) · fila 146 (PP) | Supresión real a pedido del titular (regla del 15-nov) | M39, ADR-054, `[CF6-ERASE*]`, `[CF6-PLAT*]`, `[CF6-PORT*]` |
+| Decisión 14 de AUDIT (legales) | Aviso de 15 días y nueva aceptación del paciente, con el gate por versión | L4-L7, `[CF6-LEG-N*]`, `[CF6-LEG-G*]`, `[CF6-LEG-E6]` |
+| Ítem 3 y 8 de §35.8 (CF6) | Supresión + archivar una cuenta desde Plataforma; legales listos para el abogado | Esta ronda y LEGALES-ABOGADO.md |
+
+<a id="cf6c-hallazgos"></a>**Hallazgos** (🟢 cerrado · 🟡 aceptado o default · 🔵 decide Martin, arriba · 🔴 backlog · ⚪ info).
+
+| ID | Sev. | Dónde | Estado | Qué |
+|---|---|---|---|---|
+| P0C-H1 · H2 · H3 · H5 · H6 · H10 | media / baja | precheck, tests de M38, guard de aislamiento, calientes | 🟢 SUP-MIG / INT-W1 (P0C-2..6, P0C-12) | 6 CHECK (no 7), expectativa acumulada con M39, `PatientErasureRequest` en el repo de juguete (SERVICE_ONLY 15), dueños de `pre.LEG.*`, uniones cerradas antes de W2, molde `pre.M38.*` |
+| P0C-H4 | media | `scripts/bundle-groups.mjs` | 🟢 LEG-TXT (P0C-12) | `/terminos/proxima`, `/privacidad/proxima` y `/privacidad/confirmar` en el grupo `public` (≤ 120) |
+| P0C-H7 · H8 | media | `PlatformAuditEvent.actorEmail`; `AuditEvent` / `EmailLog` de los que conservan | 🟢 (P0C-10) | El paciente nunca es actor de Plataforma; lo que queda en los que conservan va a C-SUP5 y a A4 |
+| P0C-H9 | media | C-SUP3 con M38 | 🟢 SUP-SCOPE (P0C-8) | CHARGE / FEE por `patientId` propio (`[CF6-SCOPE23]`) |
+| P0C-H11 · H12 · H13 | baja | hilos TENANT, lock, avisos | 🟢 (P0C-7, P0C-9) | Ligadura LEAD + PRIVACY en el código; misma expresión del lock; `patientNotifiable: false` (`[CF6-ERASE13]`) |
+| P0C-H14 · H15 · H16 | baja | escáneres públicos, `platform-admin-guard`, render de BC4 | 🟢 (P0C-13, 15, 17) | `claim-ok` y cookies en el v2; el guard ya recorre `lib/platform-*`; dueños de los render de la hoja |
+| P0C-H17 · LEG-DOC-H1 | info / media | export del consultorio | 🔴 backlog (A14) | Sin `BookingFee`, reglas, `PlanDeposit` ni los binarios de los archivos; los Términos prometen «export completo» |
+| P0C-H18 · H19 · H21 · H22 | info | cookies, WhatsApp, guard de M39, bytes | ⚪ | Cookies ya declaradas en el v1; transiciones por CAS de la app; bytes medidos por ZG |
+| P0C-H20 · SUP-SCOPE-H2 · SUP-ERASE-H7 | info | paso 6 y paso 8 sin índice | 🔴 backlog (sin migración en CF6c) | Seq scan de `Patient` por `portalUnlinkedUserId` (0,047 ms con 9 fichas) y del `AuditEvent` del consultorio (0,16 ms); índice parcial si crece (= ARC-PERF-5) |
+| SUP-MIG-H1 | media | `updatedAt` de Prisma vs el guard | 🟢 W1/W2 | CAS con `updateMany` + `where: { status }`, sellos con `where: { authDeletedAt: null }` |
+| SUP-MIG-H2..H7 | baja / info | TRUNCATE del service, grupo LEG, fixtures `"e2e"`, `pg_dump` 14, `prisma format`, título de `post.M39.rls` | 🟢 / ⚪ | `[CF6-MIG39-4]` fija 42501; LEG al final; LEG-FIX curó las fixtures; no correr `prisma format` (reformatea 730 líneas) |
+| W0-REV-1..3 | baja | `cf6-sup-mig`, guard de aislamiento | 🟢 INT-W1 | Nombre del CHECK y rama del guard en cada rechazo; caso «sin el modelo»; 42501 fijo |
+| W0-REV-4 | info | fechas de M39 | 🟢 DOC | «Aplicada en local el 18-nov (timestamp 21-nov)» en el RUNBOOK |
+| SUP-ARCH-H1 · H3..H5 | media / info | `archivePatientAccount(…, opts)` | 🟢 | `platform` exige actor e `inTx`; reusa `portal_account_archived`; copy propio para staff |
+| SUP-ARCH-H2 · SUP-UI-USR-H1 | baja | restaurar una cuenta deshabilitada antes | 🟡 | Queda habilitada (`archived_check`); el confirm de archivar lo avisa; el de «Restaurar cuenta» no (el DTO no lo trae) |
+| SUP-G-H1 · ZA-6 | media / baja | `arc-no-hard-delete` | 🟢 SUP-G / ZF1 | Regex del importador ampliado; `[ARC-G10]`, `tx["x"].delete`, `upsert` y `UPDATE "AuditEvent"` crudo (`[CF6-SUP-ZF1-11]`) |
+| SUP-G-H2..H5 | info | guard | 🟢 | Tablas exportadas para las mutaciones; G7..G9 dados vuelta en INT-W2; sitios ≠ ejecuciones; `ALLOWLIST` = 29 |
+| SUP-G-H6 | baja | residual del guard | 🟡 ZA | Delegado en variable o acceso dinámico, `$executeRaw` armado: ZA lo miró con grep (0) |
+| LEG-K-H1..H6 | info / media | `lib/legal.ts`, `pre.LEG.notice` | 🟢 | `LEGAL_NOTICE_MIN_DAYS`; `completed` con `payload.version`; tipo ancho del historial; `aaipRegistration` |
+| SUP-TOK-H1..H3 · H5..H7 | media / info | link de confirmación | 🟢 | Respuesta neutra; contador; token canónico; `EmailLog` con `entity` del pedido; mail sin el consultorio que borró |
+| SUP-TOK-H4 | baja | `issueErasureConfirmation` | 🔴 backlog | Re-chequeo de cuenta escrito inline (duplica el rechazo de SCOPE); ERASE vuelve a chequear bajo lock |
+| SUP-SCOPE-H1 | media | C-SUP1 / `linkPatientCas` | 🟢 SUP-SCOPE (+ 🔴 limpiar el rastro al revincular) | Con el `OR` literal, la supresión de U borraba la ficha de V (`[CF6-SCOPE22]`) |
+| SUP-SCOPE-H3..H6 | baja / info | alcance | 🟢 | Seña asignada = BOOKING_PAID; hash sin HMAC; copy de SCOPE revisado en ZB; DOCUMENT ⇒ CLINICAL_NOTE |
+| LEG-FIX-H1..H3 | baja / info | fixtures E2E | 🟢 | `termsVersion: LEGAL_VERSION` también en la rama `update`; Docker sin filas `"e2e"` |
+| LEG-TXT-H1 · H4..H6 · H9 | info | v2 | 🟢 / ⚪ | Microsoft entre los push; cartel; `nextLegalBanner`; TXT1 se reescribe en el push B |
+| LEG-TXT-H2 · H7 · H8 | media / baja | v2 | 🔵 abogado (A9, A10, A18) | Push y YouTube como «subencargados»; retención sin número; desde cuándo corren los plazos |
+| LEG-TXT-H3 | info | rótulos citados en el v2 | 🟢 ZF2 (ZB-5) | El v2 cita «Dar de baja y suprimir» |
+| LEG-DOC-H2 · H3 | media | incidentes; backups locales | 🔴 Martin / abogado (A15, Anexo E) | Sin procedimiento escrito de incidentes; copias `db:prod:backup` sin retención ni cifrado definidos |
+| LEG-DOC-H4..H8 · H10 | baja / info | informe | 🟢 / ⚪ | Upstash, menores (A16), baja con 2FA, sin purgas, A14-A17 sumadas, A6 |
+| LEG-DOC-H9 · ZB-19 | info | Anexos B, C y D | 🟢 DOC | Anexo B como quedó el v2; Anexo C = plantilla final literal; Anexo D 1, 2, 5, 6 = constantes (`[CF6-SUP-UIL3]`) |
+| W1-REV-1 · W1-REV-2 · W1-REV-4 | media / baja | «Lo que queda» del v2 e informe; lista de los Términos v2 | 🟢 INT-W1 | Dos grupos (base vs backups / mails); `toMasked`; EVA, caso clínico y OS |
+| W1-REV-3 | baja | `next/privacidad-content.tsx` «retención» | 🔴 push A | «No borramos datos por el paso del tiempo» es un universal que la misma lista desmiente: se ajusta con el texto final del abogado (Anexo B lo dice) |
+| W1-REV-5 | baja | v2 sin props | 🟢 LEG-PUB / LEG-UI | `/proxima` y vistas previas con `version`, `versionLabel` y `banner` de `LEGAL_NEXT` |
+| W1-REV-6 · SUP-ERASE-H8 | baja | mail de resultado | 🟢 SUP-ERASE | Un consultorio que borró y conservó va solo entre los que conservan (`[CF6-ERASE12]`) |
+| W1-REV-7 | info | `bundle-groups.mjs` | 🔴 backlog | La regex también clasifica `/terminos/confirmar` (no existe) |
+| W1-REV-8 · W1-REV-9 · SUP-ERASE-H9 · SUP-PLAT-H3 | info | conteo por ficha; corte después de S3 | 🟢 | `deleteMany.count` exacto o «busy»; la tarjeta dice «La cuenta ya quedó archivada; probá de nuevo» |
+| W1-REV-10 · W1-REV-11 | info | reenvíos; `[CF6-ARCH3]` | ⚪ | — |
+| INT-W1-H1 | media | `[FC-3h]`, `[HCR-RAT3]` | 🟢 INT-W1 | «fichas clínicas» y fila con motivo en `HCR_READ_ALLOWLIST` (la suite entera, no por patrón) |
+| INT-W1-H2 · H3 | info | `[CF6-MIG39-3]` | ⚪ | Orden de los CHECK por nombre; mensaje de 23502 |
+| LEG-GATE-D1 | media | `acceptPortalLegalUpdate` | 🟢 `[CF6-LEG-G4]` | El `where` exige `termsAcceptedAt` no nulo (un POST armado no incorpora sin datos) |
+| LEG-GATE-H1 · H3 · H5..H7 | media / info | gate y re-aceptación | 🟢 INT-W2 / INT-W3 | Render sin `termsVersion`; C-LEG5 en una regla; vuelve al link exacto; bytes medidos |
+| LEG-GATE-H2 | media | baja después de la vigencia | 🔵 → INT-W2-D2 | Arriba |
+| LEG-GATE-H4 · ZB-21 | info | `<title>` estático de la re-aceptación | 🟡 ZB | Se cierra así (el `<h1>` lo dice; `generateMetadata` suma una lectura por request) |
+| SUP-PUB-H1 | media | `/privacidad/confirmar` | 🟢 | Isla de cliente: el envío nativo con `no-referrer` sale con `Origin: null` y Next da 500 |
+| SUP-PUB-H2..H6 | media / info | `[LG-3]`, cupo, copy, headers | 🟢 INT-W2 / ZF1 / SUP-E2E | `CLIENT_ISLANDS`; cupo antes de leer; copy de ZB-16/17; headers reales en `[CF6-SUP-E2E3]` |
+| SUP-ERASE-H1 · H2 · H4 · H6 · H10 · H12 | media / info | núcleo | 🟢 | Firma con `PlatformActorRef`; vista previa sin efectos antes del ban; más conservador en el paso 8; `[CF6-SUPG3]`; deshacer un import con la ficha borrada no falla (`[CF6-ERASE14]`) |
+| SUP-ERASE-H3 | media | lote del import | 🔵 (antes del push B) | Arriba |
+| SUP-ERASE-H5 | info | copy de la ejecución | 🟢 ZB / ZF1 | Revisado; la campana con el flag apagado cambió con ZB-2 |
+| SUP-ERASE-H11 | info | proceso que muere entre commit y `finalize` | 🟡 (constancia 🟢 ZA-3) | La constancia se reconstruye y reintenta; el mail al titular, las campanas y el aviso a la agenda se pierden |
+| SUP-PORT-D1 · W2-REV-1 | media | pedido vivo de Plataforma | 🔵 → INT-W2-D1 | Arriba |
+| SUP-PORT-D2 | media | aviso `lead_received` a la bandeja | 🟡 (A4) | Residuo fuera de la base con nombre y email del titular |
+| SUP-PORT-D3 · D4 · H2..H4 | baja / info | hilo del portal, staff, doble envío, busy | 🟢 / 🟡 | Mensaje fijo sin datos; `staff_history` rechaza todo; doble envío por el lock; 55P03 → busy (sin test propio) |
+| SUP-PORT-H1 | info | pedido commiteado antes del archivado | 🟡 | Por el orden literal del contrato; el reintento entra por `already` |
+| SUP-PLAT-D1 · D2 · D4 · H2 · H5 | media / info | Plataforma | 🟢 | `staff_account` al vincular; `scope_view`; EXECUTED devuelve el resultado; 8 filas en el guard; cierre con los 6 motivos |
+| SUP-PLAT-D3 · SUP-UI-D3 · ZA-9 | media | email de la cuenta en el DTO | 🟡 ZA | Se deja: el server re-verifica; minimizar con `emailHash` es opcional |
+| SUP-PLAT-H1 · W2-REV-7 | baja | conteos de `PlatformAuditEvent` sin filtrar por acción | 🔴 backlog (tests) | `[CF6-ERASE8]` y `cf6-sup-archive` pueden dar 1 si corren con `cf6-leg-notice`; no salió en ningún gate |
+| SUP-PLAT-H4 · SUP-UI-D4 · SUP-UI-USR-D3 · SUP-UI-PORT-D1 · INT-W2-D2 · INT-W3-D1/D2 · SUP-PUB-H4 | baja | copy sin literal de contrato | 🟢 ZB / ZF1 / ZF2 | Revisados por ZB; ajustados con ZB-1, 3, 4, 8, 10-17, 20 |
+| LEG-NOTICE-D1 · D2 · D5 · D6 · H6 · H7 | media / info | aviso | 🟢 | Destinatarios; reserva; espera de 10 min; `stale_version`; tests con cuentas propias; simulación del completo |
+| LEG-NOTICE-H2 · D3 · D4 | media | aviso | 🔵 | Arriba |
+| LEG-NOTICE-H1 | media | 40 mails en serie | 🟡 ZA | Con 429 de Resend, los toma el reintento; si pasa en prod, espaciar por `retryAfterSec` |
+| LEG-NOTICE-H3 | baja | estado del aviso | 🟢 LEG-UI | `getLegalNoticeStatus` (`lib/platform-legal-read.ts`) |
+| LEG-NOTICE-H4 · ZB-18 | baja | «dar de baja tu cuenta» al equipo | 🟢 ZF1 | Párrafo solo para el equipo después del literal (`[CF6-LEG-ZF1-2]`); va a A13 |
+| LEG-NOTICE-H5 | info | viñetas del mail | 🟢 DOC | Anexo C con el texto final |
+| W2-REV-2 | media | baja después de la vigencia | 🔵 → INT-W2-D2 | Arriba |
+| W2-REV-3 | baja | `linkPrivacyTicketAccount` con una cuenta del equipo | 🔴 backlog | Cada clic crea otro pedido `CLOSED staff_account` (no idempotente) |
+| W2-REV-4 | baja | `executeErasure` sin perfil | 🔴 backlog | Saltea `confirmEmailMatches` (el núcleo igual responde `not_found`) |
+| W2-REV-5 · INT-W2-H3 | baja | campanas por `contains` | 🟢 ZF1 → ZA-1 | Arriba |
+| W2-REV-6 · ZA-5 | baja | ban sin supresión | 🟢 ZF1 | Ban después de S3 con re-chequeo (`[CF6-SUP-ZF1-5]`) |
+| W2-REV-8 | info | paso 11 vs `entityId` del aviso | 🔴 backlog | Con email cambiado, queda el `EmailLog` del aviso con la casilla vieja (A4) |
+| W2-REV-9 · W2-REV-10 | info | orden; mocks | ⚪ | — |
+| INT-W2-H1 | media | hilos del paso 10 por `leadEmail` | 🟢 INT-W2 | ILIKE con `_` / `%` arrastraba el ticket de otra persona; `emailEqualsFilter` + filtro exacto (`[CF6-ERASE11]`) |
+| INT-W2-H2 | baja | `whatsapp-guard` | 🟢 INT-W2 | Fila con motivo para los `deleteMany` del paso 8 |
+| INT-W2-H4 · SUP-UI-PORT-H3 · SUP-UI-H5 · LEG-PUB-H1 · LEG-UI-H4 · W3-REV-12 | info | bytes | 🟢 ZG | Medidos en el gate |
+| SUP-UI-USR-D1 · D2 · H2 | baja / info | «Archivar cuenta del portal» | 🟢 | Corte del núcleo; error inline; mock en `platform-users` |
+| SUP-UI-PORT-H1 · H2 · H4 · H5 · D2 · D3 | info / media | hoja del portal | 🟢 INT-W3 / SUP-E2E | Filas del guard; checkbox por nombre en `arc-archivados`; mocks; «fichas clínicas»; casillas que se limpian |
+| SUP-UI-D1 · D2 · H1..H4 | info / baja | tarjeta | 🟢 | Actions por prop; plazo sin feriados (A18); `accountBusy`; resultado en conteos; `scope_view` a pedido |
+| LEG-PUB-D1 · D2 · H2..H4 | info | `/proxima` y casilla | 🟢 INT-W3 | Aviso fuera del `<label>`; rutas literales; una sola regla; meta `noindex` |
+| LEG-UI-D1 · D3 · D4 · H3 · H5 | info | Plataforma › Legales | 🟢 / ⚪ | Completo sin botón; loop en un `run`; `platform.read`; seq scan aceptable; QA |
+| LEG-UI-D2 | media | aviso empezado con < 15 días | 🟡 | Arriba (tabla de decisiones) |
+| LEG-UI-H1 · ZA-4 · INT-W3-H2 | baja | «Sin entrega» fantasma | 🟢 ZF1 (cuenta suprimida) · 🔴 backlog (destinatario que dejó de serlo) | `[CF6-LEG-ZF1-1]` |
+| LEG-UI-H2 | baja | «Faltan N» antes del primer envío | 🔴 backlog | Exportar un conteo del núcleo |
+| W3-REV-1 | media | copy falso con la cuenta `staff_history` | 🟢 INT-W3 + ZF2 (ZB-4) | `eraseRefusedStaff` reemplaza al error (`[CF6-SUP-UIP3]`, `[CF6-SUP-E2E8]`) |
+| W3-REV-2..W3-REV-9 · W3-REV-11 | baja / info | tarjeta, hoja, Legales | 🟢 ZF2 (ZB-6..9, 10, 3, 14, 11, 15) | Confirmar antes de «Suprimiendo…»; cierre en CONFIRMED; plurales; hint del email; vocabulario; progreso con rechazo; IDs internos fuera |
+| W3-REV-10 | info | ejecución real de la tarjeta | 🟢 SUP-E2E | `[CF6-SUP-E2E4]` afirma el POST con el `scopeHash` y el email tipeado |
+| INT-W3-H1 | baja | `[BO3-A]` | 🟢 INT-W3 | «Legales» en el orden del shell |
+| INT3-ORQ-H1 | media | `lib/portal-erasure.ts` | 🟢 orquestador | Doble envío con la cuenta ya archivada respondía «sesión vencida»; ahora decide bajo el lock (`[CF6-INT3-PORT]`) |
+| LEG-E2E-D1 | info | gate en E2E | 🟢 | Fila con versión vieja en la base; el `beforeAll` exige `draft` |
+| LEG-E2E-H1 · ZA-8 | info | `ForbiddenError` en logs de `/plataforma/*` | 🔴 backlog (fuera de CF6c) | Ruido sin fuga; filtrar en Sentry solo los de las pages de `/plataforma` |
+| SUP-E2E-H1 · H2 | info | fixture y `route.fetch` | 🟢 DOC (TESTING) | Ids UUID para Auth; leer el body de una action con `page.route` |
+| SUP-E2E-H3 · ZG-2 | info | GoTrue falso / constancia en E2E | ⚪ QA manual | Login real tras la supresión (id nuevo) y la constancia con Resend o Mailpit: [QA «CF6c»](QA.md) |
+| SUP-E2E-H4 · ZG-4 | info | `bundle-baseline.json` | 🟢 ZG | Solo `/portal/incorporacion` regrabado a mano (102,4 → 111,5); `/plataforma/mensajes/[id]` +6,5 % sobre la base vieja, bajo el ratchet |
+| SUP-E2E-D1 · D2 | info | E2E | ⚪ | Token sembrado; step-up con código de recuperación |
+| ZB-1 | media | copy de la hoja con el flag | 🟢 ZF2 | «Hoy tus fichas no se borran…»; `[CF6-ZB1]` obliga a reescribirlo al prender el flag |
+| ZB-2 | media | mail y campana con el flag apagado | 🔵 (mail) · 🟢 ZF1 (campana) | Arriba |
+| ZB-3..ZB-17 · ZB-20 | baja | copy y UX | 🟢 ZF1 / ZF2 | `[CF6-SUP-ZF1-8..10]`, `[CF6-ZB14]` y los render de CF6c |
+| ZA-1 | media | campanas del paso 8 | 🟢 ZF1 · 🔵 OK de Martin | Arriba |
+| ZA-2 | baja-media | `emailLog` del paso 8 | 🟢 ZF1 | `[CF6-SUP-ZF1-2]` |
+| ZA-3 | media | constancia | 🟢 ZF1 + ZG + DOC · 🔵 consola | `no_inbox`, constancia con identidad y fechas, reintentable; RUNBOOK «Repetir supresiones después de un restore» |
+| ZA-7 | baja | `platform-admin-guard` | 🟢 ZF1 | Primera sentencia y clave exacta (`[CF6-SUP-ZF1-12]`) |
+| ZA-10 | info | canje ∥ cierre | ⚪ QA | Al cerrar un CONFIRMED por link, avisarle al titular por el ticket |
+| ZG-1 | info | `[PP-OTP6]` rol service | ⚪ intermitente | Fuera de CF6 (TESTING «Intermitentes») |
+| ZG-3 | info | `/agenda` 179,9/180 | ⚪ | Lo próximo que entre a su first load resta antes de sumar |
+| ZG-5 | info | `error.jpeg` | 🔵 Martin | Arriba |
+
 ### Resumen del checklist (al 2026-09-29)
 
 > **Histórico.** Los conteos son del 29-sep y no se recuentan: el estado vivo está en cada tabla de ronda (la última,
-> «Ronda CF6a»).
+> «Ronda CF6c»).
 
 93 filas en total (26 confirmados + 62 menores + 5 ítems nuevos). No incluye los hallazgos de la
 auditoría del 23-sep ni los de A2/A3 (tabla de arriba). *Los conteos de abajo son del 29-sep; los cierres
@@ -5978,6 +6157,7 @@ era intencional.
     - `tests/unit/arc-no-hard-delete.test.ts` custodia la regla: allowlist exacta `(archivo, modelo, motivo, n)` con
       ratchet. Agregar un borrado = cambiar el test con su motivo; no se «arregla» la allowlist para pasar el gate.
     - Archivar nunca llama a `storageRemove`; lo archivado no se purga (D-ARC-13).
+    - Única excepción, desde CF6c: la supresión a pedido del titular, en su propio bloque del guard (§5.123).
 110. **Archivado = apagado, en la base y en los lectores (C-ARC4).**
     - Las 7 CHECK de M34 (turno ⇒ CANCELLED, OS ⇒ inactiva, miembro y cuenta ⇒ deshabilitados) no se relajan.
     - Los lectores de turnos excluyen archivados **solo** por `lib/booking-visibility.ts`, siempre en un `AND` (nunca dentro
@@ -6040,6 +6220,41 @@ era intencional.
     lines={b.policyNotice} withWindows={b.isPlanBooking} />`: sin `withWindows`, `PolicyNotice` corta la línea 0 (la de plazos
     de un turno suelto) y en un turno de plan se perdía el único aviso (`[CF6-PSM-E2E5]`, `[CF6-PSM-ZF2-1]`). Un turno de plan no
     ofrece seña por turno (C-PSM7): lo ya pagado o el link vivo de antes **no** se migran.
+123. **La supresión es el ÚNICO borrado duro de la app y vive en un módulo (CF6c, C-SUP9, ADR-054).**
+    `lib/patient-erasure-internal.ts`: cantidades exactas por modelo (`[ARC-G7]`), un solo importador
+    (`lib/platform-privacy.ts`, `[ARC-G8]`), el único `auditEvent.update*` (`[ARC-G9]`) y sin delegados desestructurados
+    (`[ARC-G10]`); solo delegados de Prisma, sin SQL crudo. Partir una llamada en dos, sumar un modelo o importarlo desde
+    otro archivo rompe el guard **a propósito**. La `ALLOWLIST` general no se abre para la supresión (29 filas).
+124. **El borrado de fichas sale apagado (`TENANT_RECORD_ERASURE_ENABLED = false`, C-SUP12).** Se prende **solo** en el
+    push B de legales, con los Términos v2 vigentes (instrucción permanente). Antes de prenderlo: el OK de Martin a ZA-1 y
+    la decisión de SUP-ERASE-H3; `[CF6-ZB1]` obliga a reescribir el copy de la hoja del portal y de la re-aceptación.
+125. **Identidad de la supresión (C-SUP2).** El link va solo a `UserProfile.email` (nunca al `leadEmail`), la base guarda
+    el sha256, el GET no lee la base, la respuesta es idéntica para todo fallo y el cupo por IP va antes de leer. El
+    formulario de `/privacidad/confirmar` es una **isla de cliente** con `useLightSave`: un `<form action>` del server con
+    `Referrer-Policy: no-referrer` sale con `Origin: null` y Next da 500 (SUP-PUB-H1). No «simplificarlo».
+126. **El paciente nunca es actor de un `PlatformAuditEvent` (P0C-10 c).** Guarda el email del actor y es append-only: el
+    camino del portal escribe solo `UserSecurityEvent`, y todo `auditPlatform*` de la supresión y del aviso lleva al
+    superadmin, que el núcleo relee en la tx. `[CF6-ERASE1]` barre la base y lo afirma.
+127. **Alcance y orden de la supresión (C-SUP1, C-SUP4, C-SUP6).** Fichas = `userId = U OR (portalUnlinkedUserId = U AND
+    userId IS NULL)` (SUP-SCOPE-H1); el paso 6 no tiene SELECT propio (`getErasureScopeInTx` con `forUpdate`); el hash
+    del alcance se re-chequea bajo lock; el lock de cuenta es `hashtextextended(accountLockKey(U), 0)`, la misma
+    expresión que sus otros dos dueños. Orden: vista previa → `no_inbox` → archivado (S3) → re-chequeo → ban → tx →
+    `finalize` idempotente (ZA-5). Las campanas del paso 8 se eligen por id (link exacto o nombre como palabra entera,
+    ZA-1) y los mails por `entityId` (ZA-2): volver al `contains` del literal borra datos de otros pacientes.
+128. **`PatientErasureRequest` (M39) es SERVICE_ONLY y nunca se borra.** Sin `tenantId`, RLS sin policies, `userId` sin
+    FK; los 6 CHECK, los 3 únicos parciales, la función y los 2 triggers son drift aceptado. Toda escritura es CAS con
+    `updateMany` + `where: { status }` (un `update` ciego de Prisma pisa `updatedAt` y choca con el guard, SUP-MIG-H1).
+    Los tests limpian con `tests/helpers/erasure-cleanup.ts` en modo réplica, nunca con `DISABLE TRIGGER`.
+129. **Legales por versión (L1-L7).** El v1 no se toca (`[CF6-LEG-TXT1]`, sha256); el v2 vive en `components/legal/next/*` y
+    toda vista previa o `/proxima` le pasa `version` / `versionLabel` / `banner` de `LEGAL_NEXT` (sin props se ve como
+    vigente). `LEGAL_VERSION` sube solo en el push B, con `pre.LEG.notice` en PASS (aviso completo hace ≥ 15 días); nunca
+    por fecha. El gate del portal compara por **igualdad** de versión y `pre.LEG.portalTerms` se corre antes de cada push.
+    `platform.legal.notice.completed` lleva `payload: { version }` en el primer nivel (lo lee el gate) y sale solo con 0
+    fallidos reintentables (LEG-NOTICE-D3).
+130. **Plantillas del Anexo D = constantes de la tarjeta (`[CF6-SUP-UIL3]`).** `REPLY_TEMPLATES` (1, 2, 5 y 6) tiene que
+    aparecer literal en `.docs/LEGALES-ABOGADO.md`: si el abogado cambia el anexo, se cambia la constante en el mismo
+    cambio (y al revés). La sección del RUNBOOK «Repetir supresiones después de un restore» la nombra el mail de
+    constancia: el título no se cambia solo.
 
 ---
 

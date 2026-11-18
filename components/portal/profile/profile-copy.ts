@@ -119,13 +119,20 @@ export const DELETE_COPY = {
   // (los 5 días hábiles de la ley los vigila Plataforma: prometerlos acá es decisión de ZB). Defaults de SUP-UI-PORT.
   /** Etiqueta literal de C-SUP11. */
   eraseCheck: "Además quiero que supriman mis datos",
-  eraseHint: "En vez de quedar archivada, tu cuenta se borra del todo.",
+  // CF6c ZB-3: «se borra del todo» prometía de más (primero se archiva y Plataforma suprime después; quedan registros de
+  // seguridad, C-SUP5).
+  eraseHint: "Además de darse de baja, tu cuenta se borra y ya no se puede recuperar.",
   /** Reemplaza a `archived` con la casilla tildada («queda archivada… la recuperamos» deja de ser cierto). */
   eraseAccount:
     "Tu cuenta se da de baja ahora y después la suprimimos: borramos tu perfil, tus domicilios y tus datos de facturación. Una vez suprimida, ya no se puede recuperar.",
-  /** Reemplaza a `records`: no promete borrar fichas (hoy no se borran); lo de cada consultorio va por mail. */
+  /**
+   * Reemplaza a `records`: no promete borrar fichas (hoy no se borran); lo de cada consultorio va por mail.
+   * CF6c ZB-1: el texto anterior («Las que tienen historia clínica o cobros las conserva el consultorio») sugería que las
+   * otras se borran, y con `TENANT_RECORD_ERASURE_ENABLED = false` se conservan TODAS. Lo ata `[CF6-ZB1]`: al prender el
+   * flag (push B, C-SUP12) se reescriben `eraseRecords` y `bookings` con la casilla.
+   */
   eraseRecords:
-    "Sobre tus fichas en cada consultorio te escribimos por mail. Las que tienen historia clínica o cobros las conserva el consultorio, como pide la ley (Ley 26.529).",
+    "Hoy tus fichas no se borran: las conserva cada consultorio (las que tienen historia clínica o cobros, además, por ley: Ley 26.529). Te escribimos por mail con el detalle.",
   checkErase: "Entiendo que mi cuenta se da de baja ahora y que después se suprime.",
   sendErase: "Dar de baja y suprimir",
   /**
@@ -135,14 +142,17 @@ export const DELETE_COPY = {
    * membresía ni llega a la hoja (`PortalDenied`).
    */
   staffRefusalLead: "Esta cuenta también es del equipo de un consultorio",
-  eraseRefusedHint: "Si querés solo dar de baja tu cuenta, destildá «Además quiero que supriman mis datos».",
+  // ZB-4: misma frase que dentro de `eraseRefusedStaff` (la marca `[CF6-SUP-UIP3]` la busca ahí adentro).
+  eraseRefusedHint: "Si querés solo darla de baja, destildá «Además quiero que supriman mis datos».",
   /**
    * CF6c INT-W3 (W3-REV-1): va EN LUGAR del rechazo de la action con la casilla tildada. El copy de la action
    * («…no se puede dar de baja desde el portal…») es el de BC4 para la cuenta con membresía y acá era falso: la baja de
    * BC4 SÍ acepta la cuenta con historial de profesional o de soporte; lo que no se puede es suprimirla desde el portal.
    */
+  // CF6c ZB-4 (INT-W3-D1): sin jerga («historial en el equipo») y sin prometer una supresión que Plataforma igual
+  // rechaza (C-SUP1 c): «que veamos tu caso». Conserva `PRIVACY_FORM_PHRASE` al final para el link.
   eraseRefusedStaff:
-    "Esta cuenta tiene historial en el equipo de un consultorio: se puede dar de baja, pero no suprimir desde el portal. Si querés solo dar de baja tu cuenta, destildá «Además quiero que supriman mis datos». Para la supresión, escribinos desde el formulario de privacidad.",
+    "Esta cuenta también se usó en el equipo de un consultorio, así que no se puede suprimir desde el portal. Si querés solo darla de baja, destildá «Además quiero que supriman mis datos». Si querés que veamos tu caso, escribinos desde el formulario de privacidad.",
   doneErase: "También registramos tu pedido de supresión. Te escribimos por mail cuando esté hecho.",
   doneEraseAlready: "Ya teníamos tu pedido de supresión: sigue en curso. Te escribimos por mail cuando esté hecho.",
 } as const;

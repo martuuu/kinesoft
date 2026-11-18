@@ -116,17 +116,22 @@ export const ERASURE_REASON_KIND: Record<ErasureReason, "HC" | "MONEY" | "FLAG">
   TERMS_PENDING: "FLAG",
 };
 
-/** Etiqueta corta por código para la tarjeta de Plataforma (C-SUP11 «Ver alcance»). Sin datos del paciente. */
+/**
+ * Etiqueta corta por código para la tarjeta de Plataforma (C-SUP11 «Ver alcance»). Sin datos del paciente.
+ * CF6c ZF1 (ZB-10, W3-REV-6): los mismos 17 textos que `REASON_TEXT` de la tarjeta, con su vocabulario: «ficha» es el
+ * paciente (el veredicto), así que la HC son «fichas clínicas», lo compartido son los «documentos» del portal y el texto
+ * suelto vive en los «datos del paciente». Antes divergía de la tarjeta («Tiene fichas compartidas», «en la ficha»).
+ */
 export const ERASURE_REASON_LABEL: Record<ErasureReason, string> = {
-  CLINICAL_NOTE: "Tiene fichas en la historia clínica",
-  DOCUMENT: "Tiene fichas compartidas",
-  SUMMARY: "Tiene diagnóstico cargado",
+  CLINICAL_NOTE: "Tiene fichas clínicas",
+  DOCUMENT: "Tiene documentos compartidos con el paciente",
+  SUMMARY: "Tiene un diagnóstico cargado",
   GRANT: "Su historia clínica se compartió con otro profesional",
   PROGRAM: "Tiene un plan de tratamiento",
   EVA: "Tiene registros de dolor (EVA)",
   FILE: "Tiene archivos en la historia clínica",
   CASE: "Tiene un caso clínico",
-  LEGACY_TEXT: "Tiene notas o diagnóstico en la ficha",
+  LEGACY_TEXT: "Tiene notas o diagnóstico en los datos del paciente",
   EXERCISE_SHARE: "Tiene ejercicios compartidos",
   ATTENDED: "Tiene turnos atendidos o pasados sin cerrar",
   CHARGE: "Tiene cobros online",
@@ -134,7 +139,7 @@ export const ERASURE_REASON_LABEL: Record<ErasureReason, string> = {
   PAYMENT: "Tiene pagos registrados",
   BOOKING_PAID: "Tiene turnos cobrados",
   INSURER: "Tiene turnos facturados a la obra social",
-  TERMS_PENDING: "Se conserva hasta que rijan los Términos nuevos",
+  TERMS_PENDING: "No tiene historia clínica ni cobros, pero el borrado de fichas todavía no está habilitado",
 };
 
 /** Veredicto de la vista previa (el `result` lo guarda como `ERASED` / `RETAINED`). */

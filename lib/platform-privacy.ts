@@ -234,6 +234,7 @@ export async function getPrivacyErasure(threadId: string): Promise<PrivacyResult
         result: req.result === null ? null : (erasureResultSchema.safeParse(req.result).data ?? null),
         authDeleted: req.authDeletedAt !== null,
         noticeSent: req.noticeSentAt !== null,
+        ...(req.status === "EXECUTED" ? { constancySent: await constancyLogged(req.id) } : {}),
         closedAt: req.closedAt,
         closeReason: (req.closeReason as ErasureCloseReason | null) ?? null,
       }
@@ -251,6 +252,17 @@ export async function getPrivacyErasure(threadId: string): Promise<PrivacyResult
       eraseRecords: TENANT_RECORD_ERASURE_ENABLED,
     },
   };
+}
+
+/**
+ * CF6c ZF1 (ZA-3): ¿salió la constancia de C-SUP6.6 de este pedido? Lee solo `EmailLog` (sin destinatario: cuenta filas
+ * por `entityId` = id del pedido), el mismo criterio que el núcleo para no repetirla.
+ */
+async function constancyLogged(requestId: string): Promise<boolean> {
+  const n = await prismaService.emailLog.count({
+    where: { tenantId: null, kind: "privacy_erasure_platform", entity: ERASURE_REQUEST_EMAIL_ENTITY, entityId: requestId, status: "sent" },
+  });
+  return n > 0;
 }
 
 // ── Lectura: el alcance ───────────────────────────────────────────────────────
@@ -518,8 +530,8 @@ export async function executeErasure(raw: {
   });
   if (r.ok) {
     if (!r.data.already) revalidatePath("/plataforma", "layout");
-    const { result, already, authDeleted, noticeSent } = r.data;
-    return { ok: true, data: { requestId, result, already, authDeleted, noticeSent } };
+    const { result, already, authDeleted, noticeSent, constancySent } = r.data;
+    return { ok: true, data: { requestId, result, already, authDeleted, noticeSent, constancySent } };
   }
 
   // W1-REV-9: ¿la cuenta quedó archivada (por S3 de este intento) aunque la ejecución cortó?
@@ -536,9 +548,10 @@ export async function executeErasure(raw: {
 const RetryInput = z.object({ requestId: Id }).strict();
 
 /**
- * C-SUP6 / C-SUP11 «Reintentar limpieza» (`authDeleted: false` = «Falta borrar el acceso»): el núcleo borra el usuario de
- * Auth si falta (y sella `authDeletedAt`) y los registros de los mails del pedido. NO reenvía el mail de resultado ni
- * repite campanas ni la constancia. Deja `platform.privacy.cleanup_retry` (borrar en Auth no tiene «deshacer»).
+ * C-SUP6 / C-SUP11 «Reintentar limpieza» (`authDeleted: false` = «Falta borrar el acceso»; desde ZA-3 también
+ * `constancySent: false`): el núcleo borra el usuario de Auth si falta (y sella `authDeletedAt`), los registros de los
+ * mails del pedido y manda la constancia a Plataforma si no salió. NO reenvía el mail de resultado ni repite campanas.
+ * Deja `platform.privacy.cleanup_retry` (borrar en Auth no tiene «deshacer»).
  */
 export async function retryErasureCleanup(raw: { requestId: string }): Promise<PrivacyResult<PrivacyRetryData, PrivacyRetryCode>> {
   const actor = await requirePlatformAdmin("privacy.erase");
@@ -559,7 +572,7 @@ export async function retryErasureCleanup(raw: { requestId: string }): Promise<P
       entity: ENTITY,
       entityId: requestId,
       targetUserId: req.userId,
-      payload: { authDeleted: r.data.authDeleted },
+      payload: { authDeleted: r.data.authDeleted, constancySent: r.data.constancySent },
     })
   );
   revalidatePath("/plataforma", "layout");

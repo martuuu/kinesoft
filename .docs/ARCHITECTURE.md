@@ -4323,7 +4323,7 @@ de la Secretaria no se puede deshacer y la HC tiene que conservarse (Ley 26.529)
 - **Retención: nunca se purga lo archivado (D-ARC-13).** Siguen solo las purgas que ya existían: OTP a los 2 días, PHI del
   import a NULL, `pending/` de storage, credenciales de MP vencidas, push 404/410. Los objetos de archivos archivados se
   quedan en el bucket. Supresión (§H-3, regla de Martin del 15-nov): se borra solo a pedido expreso del paciente; si no, se
-  guarda siempre. La función va en CF6; hasta entonces, por soporte.
+  guarda siempre. La función está desde CF6c: ADR-054 (único módulo que borra, con su bloque en C-ARC6).
 - **Audit (C-ARC7).** `<entidad>.archive` / `.restore` para los 11 tipos, en la tx, con payload de ids, enums y conteos
   (nunca nombre del paciente, del archivo, DNI, servicio, diagnóstico ni texto libre). Se fueron `patientFile.delete` (con
   el nombre del archivo), `planTemplate.delete` y el `byAdmin` de plantillas (ARC-CAT-H4). Cuenta:
@@ -4832,6 +4832,253 @@ sumar la seña como término de `planBalance`; recalcular la seña si cambia el 
 | `components/configuracion/panels/plan-policy-{card.tsx,logic.ts}` | Tarjeta «Planes: seña y multa» (General y profesional), diferida |
 | `components/portal/clinic/home-cards.tsx#HomeDepositRow` · `components/portal/payments/payments-view.tsx#PlanDepositBlock` | La seña en Inicio y en Pagos del portal (server components) |
 | `tests/integration/cf6-psm-*.test.ts` · `tests/unit/cf6-psm-*.test.ts` · `tests/unit/render/cf6-psm-*.test.tsx` · `tests/e2e/cf6-psm.spec.ts` · `tests/e2e/support/cf6-psm.ts` · `tests/perf/cf6-psm.perf.test.ts` | M38, suites por sesión, guards C-PSM14 y C-PSM2, render, E2E y perf |
+
+## CF6c (18-nov-2026): supresión a pedido (M39, ADR-054) y legales por versión
+
+> En `develop`, **sin push**: `72a5095` (W0, **M39**) · `50f0261` (W1) · `24550b2` (W2) · `ccff31a` (W3) · `c08682b` (W4)
+> + Z (ZA, ZB, ZF1, ZF2, ZG y DOC, sin commit al escribir esto). M39 está aplicada solo en el Docker local y sale con el
+> **push único de CF6**, cuarta y última (M36 → M37 → M38 → M39; [RUNBOOK «Push único de CF6»](MIGRACIONES-RUNBOOK.md#push-cf6)).
+> Los flags salen como estaban: `TENANT_RECORD_ERASURE_ENABLED = false`, `LEGAL_VERSION = "2026-10-31"`,
+> `LEGAL_NEXT.status = "draft"` (`lib/legal.ts`).
+
+Diseño con el SQL literal, los contratos C-SUP1..12 y C-LEG1..8 y los defaults D-CF6-C1..C18 en
+`wip-20/cf6-design-sup-leg.md` (§C.00 re-relevamiento con las enmiendas P0C-1..18, §C.1-C.8). Hallazgos y decisiones en
+AUDIT [«Ronda CF6c»](AUDIT.md#ronda-cf6c); informe para el abogado en [LEGALES-ABOGADO.md](LEGALES-ABOGADO.md). Esta
+sección asienta el diseño **como quedó**, con las enmiendas que cambian contratos.
+
+### ADR-054 — Supresión a pedido del titular (status: ACCEPTED, CF6c, 18-nov-2026)
+
+**Contexto.** Regla de Martin del 15-nov (§H-3 de BC4): «se borra solo a pedido expreso del paciente; si no, se guarda
+siempre». Decisión del 17-nov (§36.2): se borra la cuenta del portal y, en cada consultorio, la ficha sin HC ni cobros; la
+que tenga se conserva y se le informa al paciente; el borrado de fichas queda apagado hasta los Términos nuevos. Hasta
+CF6c, «Eliminar mi cuenta» (BC4) solo archivaba y la supresión real era un mail a soporte. Los Términos vigentes nos
+obligan a «tratar los datos solo según las instrucciones del consultorio» (no podemos borrar una ficha por nuestra cuenta)
+y el perfil se recrea al ingresar (`upsert` en los callbacks de Auth): una cuenta viva no se puede suprimir en una tx.
+
+**Decisión** (S1-S12 de §C.1, con las enmiendas de sesión):
+- **La cuenta es la unidad (S1, C-SUP1).** Se suprime una cuenta `U` (`UserProfile.id`), nunca un email ni un DNI. Fichas
+  en alcance: `Patient.userId = U OR ("portalUnlinkedUserId" = U AND "userId" IS NULL)` (**enmienda SUP-SCOPE-H1**: con el
+  `OR` literal, una ficha desvinculada de U y vinculada después a otra cuenta V caía en el alcance de U; `linkPatientCas`
+  no limpia el rastro). Ninguna otra ficha se lee ni se toca. Se rechaza sin tocar nada: cuenta inexistente; superadmin o
+  con **cualquier** `Membership` (también archivada); con `Practitioner` o `SupportSession` (`staff_history`); pedido no
+  `CONFIRMED`.
+- **Identidad (S2, C-SUP2).** El pedido pasa a CONFIRMED solo por:
+  - `EMAIL_LINK`: 32 bytes de `randomBytes` en base64url canónico; la base guarda solo el sha256 (de los bytes); el link
+    va **siempre** a `UserProfile.email`, nunca al `leadEmail` del ticket; 72 h, hasta 3 envíos con 60 s entre envíos, 10
+    intentos fallidos → `CLOSED/not_confirmed`. `GET /privacidad/confirmar?r=&t=` no lee la base (solo
+    `parseErasureConfirmParams`); el POST compara con `timingSafeEqual`, suma `confirmAttempts` (también el bueno) y hace
+    CAS `AWAITING → CONFIRMED`. La respuesta es `{ confirmed: boolean }`, idéntica para inválido, vencido, usado, ajeno o
+    cerrado (el motivo va solo al log). Cupo por IP **antes** de leer la base (10 / 10 min; SUP-PUB-H3). La ruta lleva
+    `Referrer-Policy: no-referrer` y `X-Robots-Tag: noindex, nofollow` (`next.config.mjs`). **El formulario es una isla de
+    cliente** (`confirm-form.tsx` con `useLightSave`), no un `<form action>` del server: con `no-referrer`, un envío nativo
+    sale con `Origin: null` y el chequeo CSRF de las actions de Next hace `new URL("null")` → 500 (SUP-PUB-H1, lo mismo que
+    midió IAM-2c). Costo: sin JS no se confirma (`<noscript>` lo dice).
+  - `PORTAL_SESSION`: `requestAccountErasure` (`lib/portal-erasure.ts`) con el `userId` de `getPortalUser()`; en una tx
+    crea el hilo LEAD + PRIVACY (`createdById = U`, `leadEmail` = el de la cuenta) y el pedido CONFIRMED, y después
+    archiva la cuenta como «Eliminar mi cuenta». Solo escribe `UserSecurityEvent`. **INT-W2-D1 (default):** si ya hay un
+    pedido OPEN / AWAITING de Plataforma, la sesión lo promueve a CONFIRMED / PORTAL_SESSION en la misma tx y bajo el lock
+    (CAS por estado, token NULL) y responde `already`. **INT3-ORQ-H1:** una sesión con `denied: "disabled"` entra a la tx
+    solo para decidir bajo el lock: cuenta archivada con pedido vivo → `already` sin escribir ni promover; deshabilitada por
+    Plataforma sin archivar → «sesión vencida» y 0 escrituras (una cuenta apagada nunca confirma). SUP-PORT-D2: con un
+    pedido **nuevo** sale `lead_received` a `PLATFORM_INBOX_EMAIL` (sin el mensaje).
+  - Al confirmar: `UserSecurityEvent` `privacy.erasure.confirmed { via, requestId }`. Sin vía manual (D-CF6-C8).
+- **Cuenta archivada como precondición (S3).** Si no lo está, la ejecución la archiva antes con `archivePatientAccount(U,
+  { reason: "platform", actorId, silent, inTx })` (C-SUP10, sin el mail de baja; `reason: "platform"` exige `actorId` ≠ U
+  e `inTx` y relee en la tx que el actor sea superadmin vigente, SUP-ARCH-H1).
+- **Lista cerrada (S4, C-SUP3).** La ficha se borra entera solo si da 0 en: `CLINICAL_NOTE`, `DOCUMENT`, `SUMMARY`,
+  `GRANT`, `PROGRAM` (cualquier plan; cubre `PlanDeposit` y el cargo de plan), `EVA`, `FILE` (cualquier archivo, S5),
+  `CASE`, `LEGACY_TEXT`, `EXERCISE_SHARE`, `ATTENDED` (también un turno pasado sin cerrar, D-CF6-C3), `CHARGE` y `FEE`
+  (**por el `patientId` propio de cada tabla**, sin JOIN a `OnlineCharge`: la asignación de la seña a mano tiene
+  `chargeId` NULL, P0C-8), `PAYMENT`, `BOOKING_PAID`, `INSURER`, y `TERMS_PENDING` con el flag apagado. Se cuenta en todos
+  los consultorios (más conservador). La clasifica `lib/patient-erasure-scope-internal.ts` (canal service, sin escrituras),
+  que devuelve códigos y conteos.
+- **Alcance firmado (S12).** `erasureScopeHash` = sha256 del alcance canónico (cuenta, rechazo, flag, veredicto, códigos y
+  turnos de las borrables; **no** `link`, `accountArchived`, `tenantName` ni conteos de las conservadas, así el archivado de
+  S3 no lo cambia). No es HMAC: el server recalcula bajo lock y compara. Distinto → «El alcance cambió desde la vista
+  previa: revisalo de nuevo», 0 cambios.
+- **Orden de la ejecución (C-SUP4 + C-SUP6, enmiendas SUP-ERASE-H2 y ZA-5).** Vista previa sin efectos bajo REPEATABLE
+  READ (equipo o alcance cambiado se cortan **sin banear**) → en Vercel Production sin `PLATFORM_INBOX_EMAIL`, rechazo
+  `no_inbox` (ZA-3) → S3 (archivar, que ya banea) → re-chequeo barato del pedido (EXECUTED → `already`; no CONFIRMED →
+  `not_confirmed` sin ban) → ban de C-SUP6 (`ok` o `not_found`, si no se aborta sin borrar) → **una tx**
+  (`prismaService.$transaction`, `timeout: 30_000`, `maxWait: 5_000`, S9):
+  1. `lock_timeout` 5 s; 2. `pg_advisory_xact_lock(hashtextextended(accountLockKey(U), 0))`, la **misma** expresión que
+  `patient-user-profile-internal` y `patient-account-archive-internal` (P0C-9 a); 3. `UserProfile FOR UPDATE` y enseguida
+  el pedido `FOR UPDATE` (si ya está EXECUTED devuelve su `result` sin tocar nada); 4. re-chequeo de C-SUP1 con
+  `archivedAt`; 6-7. `getErasureScopeInTx(…, { forUpdate: true })` (no hay otro SELECT del paso 6) y el hash; 8. por ficha
+  borrable, hijo → padre con `tenantId` a mano: `whatsAppInbound`, `whatsAppMessage`, `payment` abandonado, `booking`
+  (guardando los refs con `patientNotifiable: false`, P0C-9 b), filas del import a NULL, `auditEvent.updateMany` (payload
+  NULL; `ip`/`userAgent` NULL solo con `actorId = U`), campanas, `emailLog`, `patient` (la cascada se lleva cobertura,
+  contacto, `PatientTenantLink`, `PatientShare`, `PatientChangeRequest`, `PortalLinkRequest`) y `platform.privacy.record_erased`;
+  cada `deleteMany` por ficha tiene que tocar exactamente lo que dijo el alcance (W1-REV-8) o revierte con «busy»; 9. por
+  ficha conservada, solo `userId`, `portalUnlinkedUserId` y `portalUnlinkedAt` a NULL + `record_retained`; 10. hilos LEAD
+  del pedido, de `createdById = U` o con `leadEmail` = el de la cuenta (**comparación exacta**, INT-W2-H1: con `equals` +
+  `insensitive` pelado, Prisma usa ILIKE y `juan_perez@` arrastraba el ticket de `juanXperez@`) → centinelas, `CLOSED`,
+  mensajes y notas reemplazados y un mensaje PLATFORM final; 11. `userPreferences`, `favorite`, `dismissedReminder`,
+  `notification` y `emailLog` sin consultorio de la cuenta; 12. `privacy.erasure.executed` + `userProfile.delete` (cascada:
+  perfil del portal, domicilios, push, pedidos de vínculo, 2FA); 13. CAS `CONFIRMED → EXECUTED` con el `result` (zod
+  `.strict()`) y `platform.privacy.erase`. 23503 / P0001 / 40P01 / 55P03 revierten todo: «Hay actividad sobre esa cuenta en
+  este momento. Probá de nuevo en un minuto.». Solo delegados de Prisma.
+- **Paso 8, enmiendas de ZA (latentes hasta prender el flag; ZA-1 espera el OK de Martin).** Campanas: un SELECT de solo
+  lectura elige los ids por link **exacto** a la ficha (`/pacientes/<id>`, `…/`, `…?`) o, solo si la campana no lleva a
+  **ninguna** ficha, por el nombre como palabra entera (`~*` con metacaracteres escapados y límite `[^[:alnum:]]`), y se
+  borran por id con **un** `deleteMany` (Prisma 5 no escapa `_` ni `%` en `contains` + `insensitive`: el literal borraba
+  campanas de homónimos y de «Mariana» por «Ana»). `emailLog`: por `entityId` (ficha y turnos) o por `toHash` solo con
+  `entity` NULL o distinta de `Patient`/`Booking` (ZA-2: si no, se llevaba los mails de otra ficha con la misma casilla).
+  SUP-ERASE-H6: los mails al email de la cuenta y el audit que cita un turno borrado también entran; nombres de menos de 3
+  caracteres no buscan.
+- **Después del commit (C-SUP6, `finalizePatientErasure`, idempotente, nunca revierte).** `deleteUser` en Auth y sello
+  `authDeletedAt` (si falla: «Falta borrar el acceso» + «Reintentar limpieza»); mail de resultado al email capturado en
+  memoria y sello `noticeSentAt` (no se reintenta: la dirección ya no existe); `emailLog` de ese mail y del de confirmación;
+  foto del perfil del bucket; por consultorio, `afterBookingsCommitted`, invalidación y campana al Titular; **constancia** a
+  `PLATFORM_INBOX_EMAIL` («Supresión ejecutada · pedido <id>», con `userId`, identidad, «Confirmado» y «Ejecutado», sin PHI;
+  nombra la sección del RUNBOOK [«Repetir supresiones después de un restore»](MIGRACIONES-RUNBOOK.md#repetir-supresiones)).
+  ZA-3 (3): si la constancia no salió (`constancySent: false`), «Reintentar limpieza» la manda **una vez** desde lo guardado
+  en el pedido; la tarjeta la marca pendiente. Si el proceso muere entre el commit y `finalize`, se pierden el mail al
+  titular, las campanas y el aviso a la agenda (los clientes se ponen al día por el polling de 60 s): SUP-ERASE-H11.
+- **Un único módulo borra (S10, C-SUP9).** `lib/patient-erasure-internal.ts` (`server-only`). Bloque ERASURE de
+  `tests/unit/arc-no-hard-delete.test.ts`: cantidades **exactas** de sitios por modelo (`userProfile` 1, `patient` 1,
+  `booking` 1, `payment` 1, `whatsAppInbound` 1, `whatsAppMessage` 1, `notification` 2, `emailLog` 3, `userPreferences` 1,
+  `favorite` 1, `dismissedReminder` 1; `[ARC-G7]`), un solo importador, `lib/platform-privacy.ts` (`[ARC-G8]`, con el regex
+  ampliado a rutas relativas, `.ts`, `import()`, re-export y backtick: SUP-G-H1 / ZA-6), único `auditEvent.update*`
+  (`[ARC-G9]`, también `upsert` y `UPDATE "AuditEvent"` crudo) y `[ARC-G10]` (sin delegados desestructurados). La
+  `ALLOWLIST` general y `ARCHIVABLE` no cambian (29 filas). `[ARC-G2]` excluye el módulo; por eso lo único que frena un
+  borrado de HC o de plata adentro es que `[ARC-G7]` sea exacto.
+- **Qué queda (C-SUP5 + P0C-10).** `UserSecurityEvent` (con IP y navegador) y `PlatformAuditEvent` con el id huérfano;
+  `PatientErasureRequest`; ids huérfanos en el rastro de las fichas conservadas; `PortalOtpChallenge` hasta 2 días;
+  `WhatsAppInbound` sin vínculo; en los consultorios que **conservan**, el `AuditEvent` con `actorId = U` y su IP /
+  navegador y el `EmailLog` con el `toHash` (y el `toMasked`, W1-REV-2); los backups y los mails enviados. **Prohibido**
+  (P0C-10 c): ningún `auditPlatform*InTx` lleva al paciente como actor (`PlatformAuditEvent.actorEmail` es una foto
+  append-only); `[CF6-ERASE1]` barre `information_schema` y afirma 0 centinelas fuera de esas excepciones.
+- **El borrado de fichas sale apagado (S7, C-SUP12, D-CF6-C1).** `TENANT_RECORD_ERASURE_ENABLED = false` entra como
+  `eraseRecords` (lo pasa `executeErasure`): toda ficha borrable sale `RETAINED [TERMS_PENDING]` y lo único que se borra es
+  la cuenta. Se prende en el push B de legales (instrucción permanente en los Términos v2), nunca antes. El copy del
+  portal, de la tarjeta y de Legales dice la verdad con el flag apagado (`[CF6-ZB1]` obliga a reescribirlo al prenderlo).
+- **`PatientErasureRequest` (S8, M39) es SERVICE_ONLY.** Sin `tenantId`, RLS ENABLE + FORCE sin policies (15.ª de
+  `SERVICE_ONLY`), `userId` sin FK (sobrevive a la supresión), FK RESTRICT al hilo, 6 CHECK por estado, 3 únicos parciales
+  (un vivo por cuenta y por ticket, una supresión por cuenta) y el guard (nunca se borra; identidad inmutable; CLOSED
+  congelado; EXECUTED solo los dos sellos, una vez). La base no restringe las transiciones: las hace el CAS de la app con
+  `updateMany` + `where: { status }` (nunca `update` ciego: SUP-MIG-H1). La escriben `lib/patient-erasure-*-internal.ts`,
+  `lib/portal-erasure.ts` y `lib/platform-privacy.ts`.
+- **Plataforma (C-SUP8, C-SUP10, C-SUP11).** `lib/platform-privacy.ts` (`"use server"`): `requirePlatformAdmin(<clave>)`
+  como **primera** sentencia, zod `.strict()`, audit del superadmin. `getPrivacyErasure` / `getErasureScope` =
+  `privacy.read` (low); `linkPrivacyTicketAccount` / `requestErasureConfirmation` / `closeErasureRequest` = `privacy.manage`
+  (medium); `executeErasure` / `retryErasureCleanup` = `privacy.erase` (high, re-verificación + step-up). Solo hilos
+  `LEAD` + `PRIVACY` (P0C-7). `executeErasure` compara el email tipeado (`confirmEmailMatches`) antes del ban.
+  `getErasureScope` audita `platform.privacy.scope_view` (SUP-PLAT-D2); vincular una cuenta del equipo crea el pedido ya
+  `CLOSED staff_account` (SUP-PLAT-D1). `archivePortalAccount` (`lib/platform-users.ts`, `user.disable`) es la baja desde
+  Usuarios. UI: tarjeta «Supresión de datos» en `/plataforma/mensajes/[id]` (las actions llegan **por prop** desde la page:
+  el cliente importa `lib/platform-privacy` solo como tipo, SUP-UI-D1), con el plazo legal de 5 días hábiles sin feriados
+  (SUP-UI-D2) y las plantillas del Anexo D de LEGALES-ABOGADO (`[CF6-SUP-UIL3]`); «Archivar cuenta del portal» en
+  Usuarios; la casilla «Además quiero que supriman mis datos» en la hoja «Eliminar mi cuenta» del portal.
+
+**Descartados** (§C.1). Buscar por DNI o email en todos los consultorios; confiar en el email del ticket; borrar una
+cuenta viva; solo `COMPLETED` como atención; borrar archivos «Otro»; dejar los turnos sin paciente; aprobación del Titular
+caso por caso; guardar el pedido solo en `PlatformAuditEvent`; una tx por consultorio; sumar filas a la `ALLOWLIST`
+general; borrar las filas del audit; reclasificar en silencio; una vía manual de identidad (D-CF6-C8); lista de exclusión
+contra el reimport (D-CF6-C9); período de enfriamiento (D-CF6-C10); minimizar las fichas conservadas (D-CF6-C12).
+
+**Consecuencias.**
+- Desde el push, un paciente puede pedir la supresión de su cuenta desde el portal o por `/contacto?motivo=privacidad`, y
+  Plataforma la ejecuta. En Production hace falta `PLATFORM_INBOX_EMAIL` (si no, `no_inbox`).
+- Restaurar un backup anterior a una supresión la revive: procedimiento en el RUNBOOK (con la constancia de la bandeja).
+- Rollback de código con M39: los pedidos quedan como constancia; lo suprimido no vuelve (ni debe).
+- Backlog: el índice de `Patient.portalUnlinkedUserId` si `Patient` crece (P0C-H20, SUP-ERASE-H7, ARC-PERF-5); limpiar
+  el rastro en `linkPatientCas` (SUP-SCOPE-H1); `mapping.header` del lote del import (SUP-ERASE-H3, antes del push B).
+
+### Legales por versión: borrador, aviso de 15 días y re-aceptación (CF6c, L1-L7; parte de ADR-054)
+
+**Contexto.** Borrar fichas a pedido directo del paciente necesita una instrucción permanente en los Términos v2, y
+el v1 promete «te avisamos por email con 15 días de anticipación» y «se vuelve a pedir la aceptación a todos», sin
+mecanismo. Al paciente del portal se le pedía aceptar una sola vez, sin mirar la versión.
+
+**Decisión.**
+- **L1 · Contenido por versión.** El v1 no se toca (fijado por sha256 del HTML, `[CF6-LEG-TXT1]`). El v2 vive en
+  `components/legal/next/*` (con marcas `// a-confirmar-abogado A<n>`); las páginas importan de
+  `components/legal/current.ts`. `LegalDocument` recibe `version`, `versionLabel` y `banner`; sin props, el v2 se ve
+  como vigente (está hecho para el push B), así que toda vista previa y `/proxima` le pasa las de `LEGAL_NEXT`
+  (W1-REV-5, `[CF6-LEG-P*]`, `[CF6-LEG-U1]`). Las versiones viejas quedan en el repo sin ruta pública (D-CF6-C17).
+- **L2 · `LEGAL_NEXT`** (`lib/legal.ts`, puro y sin imports): `draft` = solo la vista previa de Plataforma
+  (`/plataforma/legales/vista-previa/{terminos,privacidad}`, `platform.read`, cartel «Borrador · no vigente»); `announced`
+  = `/terminos/proxima` y `/privacidad/proxima` públicas (`force-static`, `noindex`, fuera del sitemap; con `draft` o
+  `null`, `notFound()`), el aviso habilitado y C-LEG5 en la casilla de las altas («El <fecha> entra en vigencia una
+  versión nueva: leela acá.», fuera del `<label>`). `LEGAL_HISTORY` (una fila por versión con `noticeCompletedOn`),
+  `LEGAL_NOTICE_MIN_DAYS = 15` (LEG-K-H1), `TENANT_RECORD_ERASURE_ENABLED` y `LegalAcceptVia += "portal_reaccept"`;
+  `LEGAL_ENTITY.aaipRegistration` (se muestra apenas se carga, también en el v1, D-CF6-C18).
+- **L3 · Dos pushes chicos** (D-CF6-C13): A «publicación» (texto final, `announced`, fecha, `LEGAL_ENTITY`) y B
+  «vigencia» (≥ 15 días después del aviso completo: `LEGAL_VERSION`, `LEGAL_NEXT = null`, fila del historial,
+  `TENANT_RECORD_ERASURE_ENABLED = true`, `current.ts`). Nunca un cambio automático por fecha. Pasos en
+  [RUNBOOK «Después, con el abogado»](MIGRACIONES-RUNBOOK.md#legales-push-ab).
+- **L4 · Aviso sin migración** (C-LEG3; `lib/platform-legal.ts` orquesta, `lib/legal-notice-internal.ts` es el núcleo,
+  `lib/email/templates-legal.ts` la plantilla). Reserva por persona con `auditPlatformGlobalInTx`
+  `platform.legal.notice.sent` (`idempotencyKey = legal-notice:<versión>:<userId>`; con `inserted: false` se saltea);
+  la entrega se lee de `EmailLog` (`entity = 'LegalNotice'`, `entityId = <versión>:<userId>`). Tandas de 40 en serie
+  (LEG-NOTICE-H1: con 429 de Resend, el reintento a los 10 min). Destinatarios: equipo con membresía aceptada, habilitada
+  y sin archivar, en un consultorio no CLOSED; pacientes con legales aceptados, cuenta habilitada y **sin membresías
+  habilitadas** (LEG-NOTICE-H2, default); quien es las dos cosas recibe uno, el del equipo; el superadmin sin membresía
+  no recibe. Reintento: solo reservas de más de 10 min (LEG-NOTICE-D5), hasta 3 reenvíos por persona (LEG-NOTICE-D4).
+  **`completed`** (`payload: { version }` en el primer nivel, LEG-K-H2) se escribe solo con `remaining = 0` **y** 0
+  fallidos reintentables (LEG-NOTICE-D3, default; lo escribe también el reintento que deja 0). Con la versión de la
+  pantalla distinta de la del deploy → `stale_version`. Plataforma › Legales (`getLegalNoticeStatus`, conteos sin PHI;
+  una cuenta suprimida cuenta como entregada, ZA-4): «Enviar aviso» en loop por tandas dentro de un `usePlatformSave`
+  (`legal.notice`, high) y «Reintentar los fallidos»; con un aviso empezado y la vigencia ya a menos de 15 días no se
+  ofrece seguir (LEG-UI-D2: hay que mover la vigencia).
+- **L5 · Bloqueo del bump prematuro, tres capas:** la acción no avisa si la vigencia < hoy(AR) + 15 en el primer envío;
+  `[CF6-LEG-K1..5]` (`LEGAL_VERSION` = última fila del historial, sin fecha futura, ≥ `noticeCompletedOn` + 15,
+  `LEGAL_NEXT` posterior, `lib/legal.ts` sin imports); `pre.LEG.notice` contra prod (fechas AR de la base; FAIL sin
+  `completed` de la versión, con menos de 15 días o antes de la vigencia).
+- **L6 · Gate del portal por igualdad de versión** (`portalLegalState` en `components/portal/auth/onboarding-gate.ts`,
+  regla pura de la page y del gate): `missing` → incorporación completa; `outdated` → re-aceptación; `current` → `next`.
+  `pre.LEG.portalTerms` (antes del push único) asegura que hoy todas las filas tienen la versión vigente: el gate nace
+  inerte. Staff y superadmin ven `PortalDenied`, nunca la re-aceptación (`[CF6-LEG-E7]`).
+- **L7 · Re-aceptación liviana** en `/portal/incorporacion` (`LegalUpdateForm`: casilla, «Aceptar y seguir», «Usar otra
+  cuenta»; `acceptPortalLegalUpdate` con `updateMany` + `recordLegalAcceptanceInTx({ via: "portal_reaccept" })` en la
+  misma tx; el `where` exige `termsAcceptedAt` no nulo, LEG-GATE-D1) y vuelve al link exacto (también con `?desde=mail`).
+  **INT-W2-D2 (default):** debajo, «¿No estás de acuerdo con la versión nueva?» con la hoja «Eliminar mi cuenta» (y la
+  casilla de supresión), sin pasar por el gate, así «podés dar de baja tu cuenta antes» sigue siendo cierto después de la
+  vigencia. `/aceptar-terminos` cambia el copy si hay una aceptación anterior.
+
+### Enmiendas de contratos (P0C-n y de sesión)
+
+- **M39 / precheck (P0C-1..6).** Nombre `20261121120000_cf6_supresion`; `post.M39.checks` son **6** (no 7); molde
+  `pre.M38.*`; `SupportThread` al final de `ACTIVITY_LOCK_TABLES`; `pre.LEG.portalTerms` (SUP-MIG) y `pre.LEG.notice`
+  (INT-W1) con `c.check` en el grupo `LEG`, que va último en la tabla (SUP-MIG-H3).
+- **C-SUP1** alcance con `userId IS NULL` (SUP-SCOPE-H1). **C-SUP2** semántica del contador (SUP-TOK-H2: todo canje
+  sobre un AWAITING vigente suma; un token ajeno contra un pedido vivo es intento fallido de **ese** pedido; vencido,
+  usado u OPEN = 0 cambios) y promoción por la sesión (INT-W2-D1, INT3-ORQ-H1). **C-SUP3** CHARGE/FEE por `patientId`
+  propio (P0C-8). **C-SUP4** pasos 3-5 reordenados (SUP-ERASE-H2), conteo exacto por ficha (W1-REV-8), hilos por email
+  exacto (INT-W2-H1), campanas y mails del paso 8 (ZA-1, **se aparta del literal: decide Martin**; ZA-2). **C-SUP5** +
+  P0C-10 (a)(b)(c). **C-SUP6** ban después de S3 con re-chequeo (ZA-5), rechazo `no_inbox` en Production y constancia
+  reintentable (ZA-3). **C-SUP7** la campana de la ficha conservada con el flag apagado tiene su propio texto (ZB-2,
+  ZF1); el mail sigue el literal de C-SUP12 hasta que Martin decida la enmienda. **C-SUP8** suma `archivePortalAccount`
+  (`user.disable`) y el audit `scope_view`. **C-SUP9** regex y `[ARC-G10]` (SUP-G-H1, ZA-6). **C-SUP10** `reason:
+  "platform"` exige actor e `inTx` (SUP-ARCH-H1).
+- **C-LEG3** `completed` con 0 fallidos (LEG-NOTICE-D3), destinatarios «sin membresías habilitadas» (LEG-NOTICE-H2), tope
+  = 3 reenvíos (D4), espera de 10 min (D5), párrafo extra para el equipo (ZB-18: el literal no se tocó). **C-LEG4**
+  `where` con `termsAcceptedAt` no nulo (LEG-GATE-D1) y la salida de baja (INT-W2-D2). **C-LEG5** una sola regla
+  (`legalAcceptWindowNotice`, el portal delega, LEG-PUB-H2).
+- **INT3-ORQ-H1** (orquestador, W3): `[CF6-PORT2]` era intermitente con carga. Causa real: en un doble envío desde dos
+  pestañas, el segundo leía la sesión con la cuenta ya archivada y cortaba con «Tu sesión venció» antes de la tx que
+  respondía «already». Arreglo en `lib/portal-erasure.ts` (arriba, en «Identidad»); `[CF6-INT3-PORT]` (c) y (d).
+
+### Módulos nuevos de CF6c
+
+| Módulo | Qué es |
+| --- | --- |
+| `prisma/migrations/20261121120000_cf6_supresion` | M39: `PatientErasureRequest` |
+| `lib/patient-erasure-{types,logic}.ts` | Piezas puras: códigos, copy, centinelas, `result` (zod), hash del alcance |
+| `lib/patient-erasure-scope-internal.ts` | Alcance y clasificación (C-SUP3), canal service, sin escrituras |
+| `lib/patient-erasure-confirm-internal.ts` | Emitir y canjear el link de `EMAIL_LINK` |
+| `lib/patient-erasure-internal.ts` | **El único módulo que borra**: ejecución y `finalize` |
+| `lib/portal-erasure.ts` | `requestAccountErasure` (portal, `PORTAL_SESSION`) |
+| `lib/platform-privacy{,-types}.ts` | Las 7 actions de Plataforma y su DTO / copy |
+| `lib/patient-account-archive-internal.ts` (opts) · `lib/platform-users.ts#archivePortalAccount` | Baja por Plataforma (C-SUP10) |
+| `lib/email/templates-privacy.ts` | Mails de confirmación, resultado y constancia |
+| `lib/legal.ts` (`LEGAL_NEXT`, `LEGAL_HISTORY`, flag) · `components/legal/{current.ts,legal-next-route.ts,next/*}` | Legales por versión y rutas `/proxima` |
+| `lib/platform-legal.ts` · `lib/legal-notice-internal.ts` · `lib/platform-legal-read.ts` · `lib/email/templates-legal.ts` | Aviso de 15 días y su estado |
+| `app/(legal)/privacidad/confirmar/*` · `app/(legal)/{terminos,privacidad}/proxima/page.tsx` | Link público y páginas de la versión próxima |
+| `app/(platform)/plataforma/legales/**` · `components/plataforma/legal/*` · `components/plataforma/inbox/privacy-erasure-{card.tsx,logic.ts}` | Plataforma › Legales y la tarjeta «Supresión de datos» |
+| `components/portal/auth/{onboarding-gate.ts,legal-update-form.tsx}` · `components/portal/profile/{delete-account.tsx,profile-copy.ts}` | Gate por versión, re-aceptación y la casilla de supresión |
+| `tests/integration/cf6-{sup,leg}-*.test.ts` · `tests/unit/cf6-{sup,leg}-*.test.ts(x)` · `tests/unit/render/cf6-{sup,leg}-*.test.tsx` · `tests/e2e/cf6-{sup,leg}.spec.ts` · `tests/helpers/erasure-{cleanup,fixture}.ts` | M39, suites por sesión, guard, render y E2E |
 
 ## Cache & cookies (what is implemented — updated 30-sep-2026)
 

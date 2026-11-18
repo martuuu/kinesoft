@@ -630,6 +630,44 @@ PERF_OUT_DIR=<dir> npm run test:perf -- plans && npx tsx tests/perf/compare.ts <
 - Gate ZG de CF6b: 8 archivos de perf, 84 verdes; `compare.ts` sin regresiones fuera de umbral (118 escenarios, 88 nuevos);
   `agendaPayloadBytes` 327.633 ≤ 400.000; ningún `tests/perf/*.json` sin seguimiento.
 
+## CF6c · supresión a pedido y legales (18-nov-2026, ZG)
+
+Sin suite de perf propia: la supresión es una acción de Plataforma, rara y manual, y el aviso de legales corre por tandas
+de 40. Lo que se midió en las sesiones (Docker local, `EXPLAIN ANALYZE`; el Docker no es representativo del volumen):
+
+| Qué | Medido | Nota |
+|---|---|---|
+| Paso 6 de la supresión (fichas de la cuenta) | Seq Scan de `Patient`, 0,047 ms con 9 fichas | El `OR` con `portalUnlinkedUserId` (sin índice) impide el BitmapOr; lineal en las fichas de **toda** la base (~1 µs/fila). Sin migración en CF6c; si crece, índice parcial `Patient("portalUnlinkedUserId") WHERE NOT NULL` (P0C-H20, SUP-ERASE-H7, ARC-PERF-5) |
+| Paso 8 (audit del consultorio que cita la ficha) | Seq Scan del `AuditEvent` del consultorio, 0,16 ms con 286 filas | Con 10⁵ filas por consultorio, ~100-300 ms por ficha borrada, dentro del timeout de 30 s (latente: con el flag apagado el paso 8 no corre) |
+| Alcance (C-SUP3) | 7 tablas sin índice que empiece por `patientId` | EXISTS por `patientId` en todos los consultorios (SUP-SCOPE-H2); aceptable con pocas fichas por cuenta |
+| Plataforma › Legales (`getLegalNoticeStatus`) | Seq scan de `PlatformAuditEvent` por `action` / `payload->>'version'` | Página de consulta ocasional del superadmin; la entrega usa el índice `(entity, entityId, createdAt)` de `EmailLog` (LEG-UI-H3) |
+| Aviso de legales | 40 mails en serie por tanda | Con 429 de Resend van al reintento a los 10 min (LEG-NOTICE-H1) |
+
+**Bundle (ZG de CF6c, gate final de CF6: `next build` en copia aislada + `perf:bundle`, 0 rutas pasadas).**
+
+| Ruta | CF6b | CF6c | Techo |
+|---|---|---|---|
+| `/agenda` | 179,9 | **179,9** | 180 |
+| `/portal/ajustes` (máx. del portal) | 115,7 | 117,4 (+2,4 %) | 125 |
+| `/portal/incorporacion` | 102,4 (base) | **111,5** (+8,9 %; base regrabada a mano) | 125 |
+| Públicas (máx., `/forgot`) | — | 115,2 | 120 |
+| `/signup` · `/invite/[token]` · `/login` · `/contacto` | — | 114,1 · 107,5 · 106,6 · 107,9 | 120 |
+| `/terminos` · `/privacidad` · `/privacidad/confirmar` | — | 100,7 · 100,7 · 104,3 | 120 |
+| Turnero (`/c/[slug]/booking`) | 124,2 | 124,2 | 135 |
+| `/plataforma/mensajes/[id]` | 134,6 (base) | 143,4 (+6,5 %) | 180 |
+| `/plataforma/usuarios/[id]` · `/plataforma/legales` | — | 142,4 · 135,8 | 180 |
+| Plataforma (máx., `/plataforma/consultorios`) | — | 156,7 | 180 |
+
+- **`/portal/incorporacion` +8,9 %:** la página suma la hoja de baja con la casilla de supresión (`DeleteAccount`) y la
+  re-aceptación (`LegalUpdateForm`), INT-W2-D2. ZG regrabó **solo** esa línea de `scripts/bundle-baseline.json`
+  (`--write-baseline` regraba las 117 y esconde el resto). `/plataforma/mensajes/[id]` (+6,5 %, la tarjeta «Supresión de
+  datos» estática, sin zod) sigue con la base vieja, debajo del ratchet del 10 % (ZG-4).
+- **La casilla de las altas** (`LegalAcceptCheckbox`) suma ≈ 0,4 kB gz con `draft` (C-LEG5 se evalúa en runtime;
+  `NEXT_SUBPROCESSORS` y el texto del v2 no entran, LEG-PUB-H1). Las rutas `/proxima` caen en el grupo `public` (P0C-12).
+- **`/agenda` sigue a ≤ 0,1 kB del techo (ZG-3):** CF6c no tocó su first load.
+- Gate ZG de CF6c: `tests/perf` 84 verdes; `compare.ts` sin regresiones fuera de umbral (118 escenarios, 88 nuevos);
+  `agendaPayloadBytes` 327.633 ≤ 400.000; ningún `tests/perf/*.json` sin seguimiento.
+
 ## Qué confirman o refutan estos números (hallazgos de la auditoría del 23-sep)
 
 | Hallazgo | Veredicto con datos | Destino |

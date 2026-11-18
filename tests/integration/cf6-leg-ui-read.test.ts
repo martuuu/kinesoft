@@ -11,7 +11,9 @@
  *  - `completedOn` es la fecha AR del `platform.legal.notice.completed` (la que el push B copia a
  *    `LEGAL_HISTORY.noticeCompletedOn`): un evento a las 23:30 de AR (02:30 UTC del día siguiente) da el día AR;
  *  - sin argumento lee la versión del repo (`LEGAL_NEXT`, hoy `draft`) y devuelve su estado;
- *  - sin PHI: el DTO tiene exactamente las claves de conteo y fecha.
+ *  - sin PHI: el DTO tiene exactamente las claves de conteo y fecha;
+ *  - [CF6-LEG-ZF1-1] (ZA-4): una reserva cuya cuenta ya no existe (suprimida: el paso 11 de C-SUP4 borra su `EmailLog`)
+ *    cuenta como entregada, no como «sin entrega» fantasma.
  *
  * La base es compartida: cada caso usa versiones que ninguna otra suite escribe (2042-…) y la limpieza borra por versión
  * en modo réplica (`PlatformAuditEvent` es solo inserción).
@@ -26,13 +28,15 @@ import { asUser } from "@/tests/helpers/actor";
 import { createEphemeralTenant, ownerClient, uniqueSuffix, type EphemeralTenant } from "@/tests/helpers/tenant-factory";
 
 const RUN = process.env.INTEGRATION === "1";
-const V = { counts: "2042-01-01", other: "2042-02-01", done: "2042-03-01" } as const;
+const V = { counts: "2042-01-01", other: "2042-02-01", done: "2042-03-01", gone: "2042-04-01" } as const;
 const ALL_VERSIONS = Object.values(V);
 
 describe.skipIf(!RUN)("[CF6-LEG-UR] estado del aviso de 15 días (getLegalNoticeStatus)", () => {
   let db: PrismaClient;
   let A: EphemeralTenant;
   let S: string;
+  /** Cuentas reales: desde ZA-4 la lectura distingue «sin entrega» de «la cuenta ya no existe». */
+  const U: string[] = [];
   const actor = (): PlatformActorRef => ({ userId: S, email: `${S}@test.local`, homeTenantId: null });
 
   async function cleanup(): Promise<void> {
@@ -79,6 +83,11 @@ describe.skipIf(!RUN)("[CF6-LEG-UR] estado del aviso de 15 días (getLegalNotice
     db = ownerClient();
     S = `test-user-legur-sa-${uniqueSuffix()}`;
     await db.userProfile.create({ data: { id: S, email: `${S}@test.local`, fullName: "Soporte", isPlatformAdmin: true } });
+    for (const n of [1, 2, 3]) {
+      const id = `test-user-legur-u${n}-${uniqueSuffix()}`;
+      await db.userProfile.create({ data: { id, email: `${id}@test.local`, fullName: "Persona" } });
+      U.push(id);
+    }
     A = await createEphemeralTenant(db);
     await cleanup();
   }, 120_000);
@@ -87,7 +96,7 @@ describe.skipIf(!RUN)("[CF6-LEG-UR] estado del aviso de 15 días (getLegalNotice
     if (!db) return;
     await cleanup();
     await A?.cleanup();
-    await db.userProfile.deleteMany({ where: { id: S } });
+    await db.userProfile.deleteMany({ where: { id: { in: [S, ...U] } } });
     await db.$disconnect();
   }, 120_000);
 
@@ -103,7 +112,7 @@ describe.skipIf(!RUN)("[CF6-LEG-UR] estado del aviso de 15 días (getLegalNotice
   });
 
   it("[CF6-LEG-UR2] reservados / entregados / sin entrega por versión; fallidos, reenvíos y otras versiones no suman", async () => {
-    const u = (n: number) => `legur-u${n}`; // ids opacos: la lectura no los devuelve ni los cruza con UserProfile
+    const u = (n: number) => U[n - 1]!; // cuentas que existen: la lectura solo mira si existen (ZA-4), no las devuelve
     for (const n of [1, 2, 3]) await reserve(V.counts, u(n));
     await mailLog(V.counts, u(1), "sent");
     await mailLog(V.counts, u(2), "failed");
@@ -123,8 +132,8 @@ describe.skipIf(!RUN)("[CF6-LEG-UR] estado del aviso de 15 días (getLegalNotice
   });
 
   it("[CF6-LEG-UR3] completedOn = día AR del `completed` (23:30 de AR = 02:30 UTC del día siguiente)", async () => {
-    await reserve(V.done, "legur-d1");
-    await mailLog(V.done, "legur-d1", "sent");
+    await reserve(V.done, U[0]!);
+    await mailLog(V.done, U[0]!, "sent");
     await db.$transaction((tx) =>
       auditPlatformGlobalInTx(tx, {
         actor: actor(),
@@ -143,6 +152,15 @@ describe.skipIf(!RUN)("[CF6-LEG-UR] estado del aviso de 15 días (getLegalNotice
     ]);
     const st = await getLegalNoticeStatus(V.done);
     expect(st).toMatchObject({ reserved: 1, delivered: 1, failedPending: 0, completedOn: "2042-02-10" });
+  });
+
+  it("[CF6-LEG-ZF1-1] ZA-4: la reserva de una cuenta suprimida cuenta como entregada (sin «sin entrega» fantasma)", async () => {
+    // U[1] existe y su mail falló (pendiente de verdad); la otra cuenta ya no existe (C-SUP4 paso 11 se llevó su EmailLog).
+    await reserve(V.gone, U[1]!);
+    await mailLog(V.gone, U[1]!, "failed");
+    await reserve(V.gone, `test-user-legur-borrada-${uniqueSuffix()}`);
+    const st = await getLegalNoticeStatus(V.gone);
+    expect(st).toMatchObject({ reserved: 2, delivered: 1, failedPending: 1, completedOn: null });
   });
 
   it("[CF6-LEG-UR4] sin argumento: la versión del repo (`LEGAL_NEXT`, hoy en borrador) con su estado", async () => {

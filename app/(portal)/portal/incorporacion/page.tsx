@@ -46,7 +46,9 @@ export const metadata: Metadata = { title: `Completá tus datos · ${BRAND_NAME}
 /** W2-REV-2: la salida de quien no acepta la versión nueva (default de INT-W2; lo mira ZB con LEG-GATE-H2 / LEG-NOTICE-H4). */
 const DECLINE_COPY = {
   title: "¿No estás de acuerdo con la versión nueva?",
-  footer: "Podés dar de baja tu cuenta del portal sin aceptarla. Tus fichas quedan en cada consultorio.",
+  // CF6c ZB-1: sin la frase de las fichas («Tus fichas quedan en cada consultorio» deja de ser cierto con el push B, que es
+  // cuando esta pantalla existe): la hoja de baja lo explica según el flag.
+  footer: "Podés dar de baja tu cuenta del portal sin aceptarla y, si querés, pedir que supriman tus datos.",
 } as const;
 
 /** «Lucía Fernández» → nombre «Lucía», apellido «Fernández» (solo como precarga: la persona lo corrige). */

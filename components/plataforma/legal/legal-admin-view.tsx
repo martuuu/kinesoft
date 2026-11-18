@@ -126,11 +126,12 @@ export function LegalAdminView({
               </Link>
               {announced && (
                 <>
+                  {/* CF6c ZB-15 (W3-REV-11): el texto del link era la ruta. */}
                   <Link href={TERMS_NEXT_PATH} prefetch={false} className={buttonClassName({ variant: "ghost", size: "sm" })}>
-                    {TERMS_NEXT_PATH}
+                    Página pública de los Términos nuevos
                   </Link>
                   <Link href={PRIVACY_NEXT_PATH} prefetch={false} className={buttonClassName({ variant: "ghost", size: "sm" })}>
-                    {PRIVACY_NEXT_PATH}
+                    Página pública de la Política nueva
                   </Link>
                 </>
               )}
@@ -159,9 +160,10 @@ export function LegalAdminView({
         )}
         {next && sameVersion && (
           <dl style={{ display: "flex", gap: 24, flexWrap: "wrap", margin: 0 }}>
-            <Count label="Reservados" value={status.reserved} />
+            {/* ZB-15: «Reservados» es vocabulario del núcleo (L4); para quien opera son los intentados. */}
+            <Count label="Intentados" value={status.reserved} />
             <Count label="Entregados" value={status.delivered} />
-            <Count label="Sin entrega" value={status.failedPending} />
+            <Count label="Sin entregar" value={status.failedPending} />
           </dl>
         )}
         {canRetry && <p style={P}>{LEGAL_ADMIN_COPY.retryLead}</p>}

@@ -213,15 +213,17 @@ export const VERDICT_LABEL = { ERASE: "Se borra", RETAIN: "Se conserva" } as con
 
 /** Texto llano por código de C-SUP3 (sin datos del paciente). TERMS_PENDING explica el flag de C-SUP12. */
 export const REASON_TEXT: Record<ErasureReason, string> = {
-  CLINICAL_NOTE: "Tiene fichas en la historia clínica",
-  DOCUMENT: "Tiene fichas compartidas con el paciente",
+  // CF6c ZB-10 (W3-REV-6): en la misma fila «ficha» es el paciente (veredicto); los motivos dicen «fichas clínicas»
+  // y «documentos» (= «Documentos» del portal) para no mezclar los dos sentidos.
+  CLINICAL_NOTE: "Tiene fichas clínicas",
+  DOCUMENT: "Tiene documentos compartidos con el paciente",
   SUMMARY: "Tiene un diagnóstico cargado",
   GRANT: "Su historia clínica se compartió con otro profesional",
   PROGRAM: "Tiene un plan de tratamiento",
   EVA: "Tiene registros de dolor (EVA)",
   FILE: "Tiene archivos en la historia clínica",
   CASE: "Tiene un caso clínico",
-  LEGACY_TEXT: "Tiene notas o diagnóstico escritos en la ficha",
+  LEGACY_TEXT: "Tiene notas o diagnóstico en los datos del paciente",
   EXERCISE_SHARE: "Tiene ejercicios compartidos",
   ATTENDED: "Tiene turnos atendidos o pasados sin cerrar",
   CHARGE: "Tiene cobros online",
@@ -296,8 +298,14 @@ export function refusalText(r: ErasureRefusal): string {
   return r === "not_found" ? "No encontramos esa cuenta." : STAFF_ACCOUNT_COPY;
 }
 
-/** W1-REV-9 / SUP-PLAT-H3. */
+/** W1-REV-9 / SUP-PLAT-H3: solo después de un intento fallido (`archivedNote`). */
 export const ARCHIVED_AWAITING_COPY = "La cuenta ya quedó archivada; probá de nuevo.";
+
+/**
+ * CF6c ZB-11 (W3-REV-9): el estado de la cuenta archivada sin intento previo (p. ej. después de «Archivar cuenta» de
+ * Usuarios): «probá de nuevo» no tenía sentido ahí.
+ */
+export const ARCHIVED_BY_PLATFORM_COPY = "La cuenta ya está archivada (sin acceso al portal): falta suprimirla.";
 
 /** C-SUP4 paso 7 (literal). */
 export const SCOPE_CHANGED_COPY = "El alcance cambió desde la vista previa: revisalo de nuevo.";
@@ -315,6 +323,17 @@ export const CLOSE_REASON_LABEL: Record<ErasureCloseReason, string> = {
 
 /** Los motivos del CHECK que tienen sentido a mano (los otros los pone el sistema). */
 export const MANUAL_CLOSE_REASONS = ["withdrawn", "duplicate", "not_confirmed"] as const satisfies readonly ErasureCloseReason[];
+
+/**
+ * CF6c ZB-7 (W3-REV-3): en CONFIRMED el titular ya confirmó: «El titular no confirmó» no se ofrece.
+ */
+export function manualCloseReasons(stage: PrivacyCardStage): readonly ErasureCloseReason[] {
+  return stage === "confirmed" ? ["withdrawn", "duplicate"] : MANUAL_CLOSE_REASONS;
+}
+
+/** ZB-7: cerrar un CONFIRMED con la cuenta archivada no la restaura: el confirm lo dice. */
+export const CLOSE_ARCHIVED_NOTE =
+  "La cuenta sigue archivada: si el titular se arrepintió, restaurala desde Usuarios, en Plataforma.";
 
 // ─── «Suprimir»: email tipeado + `useConfirm` antes de ejecutar ─────────────────────────────────────────────────────
 
@@ -341,9 +360,15 @@ export function canOfferSuppress(p: {
 export type ConfirmAsk = { title: string; message: string; confirmLabel: string; cancelLabel: string; tone: "danger" };
 
 export function suppressConfirmAsk(t: { erase: number; retain: number }, eraseRecords: boolean): ConfirmAsk {
+  // CF6c ZB-8 (W3-REV-4): plurales y el caso 0 («Las 0 fichas…», «Las 1 fichas…»).
+  const total = t.erase + t.retain;
   const fichas = eraseRecords
-    ? `Se borran ${t.erase} ${t.erase === 1 ? "ficha" : "fichas"} y se conservan ${t.retain}.`
-    : `Las ${t.erase + t.retain} fichas se conservan y se desvinculan del portal.`;
+    ? `${t.erase === 1 ? "Se borra 1 ficha" : `Se borran ${t.erase} fichas`} y ${t.retain === 1 ? "se conserva 1" : `se conservan ${t.retain}`}.`
+    : total === 0
+      ? "La cuenta no tiene fichas en ningún consultorio."
+      : total === 1
+        ? "La ficha se conserva y se desvincula del portal."
+        : `Las ${total} fichas se conservan y se desvinculan del portal.`;
   return {
     title: "¿Suprimir los datos del titular?",
     message: `Se borra la cuenta del portal y su acceso. ${fichas} No se puede deshacer.`,
@@ -365,10 +390,13 @@ export async function runSuppress<R>(deps: {
   accountEmail: string;
   ask: ConfirmAsk;
   confirm: (o: ConfirmAsk) => Promise<boolean>;
+  /** CF6c ZB-6 (W3-REV-2): corre recién con el «Suprimir» del diálogo (el «Suprimiendo…» no sale con el diálogo abierto). */
+  onConfirmed?: () => void;
   execute: () => Promise<R>;
 }): Promise<SuppressOutcome<R>> {
   if (!typedEmailMatches(deps.typedEmail, deps.accountEmail)) return { kind: "blocked", error: TYPED_EMAIL_REQUIRED };
   if (!(await deps.confirm(deps.ask))) return { kind: "cancelled" };
+  deps.onConfirmed?.();
   return { kind: "done", result: await deps.execute() };
 }
 
@@ -437,8 +465,22 @@ export function erasureResultSummary(r: ErasureResult): ResultSummary {
   };
 }
 
+/** CF6c ZB-12: «1 domicilio» / «2 domicilios» (el resultado de la supresión). */
+export function plural(k: number, one: string, many: string): string {
+  return `${k} ${k === 1 ? one : many}`;
+}
+
+/** CF6c ZB-12: el mail de resultado no salió y no se reintenta: la dirección se borró con la cuenta. */
+export const RECORD_RESULT_MAIL_FAILED = "El mail con el resultado no salió y no se puede reenviar: la dirección ya se borró.";
+
 /** C-SUP6.1: un pedido EXECUTED con `authDeletedAt` NULL. */
 export const AUTH_PENDING_COPY = "Falta borrar el acceso: la cuenta ya no existe en la base, pero su usuario de ingreso sigue en Supabase.";
+
+/**
+ * CF6c ZG (handoff ZF2 → ZG, ZA-3 (3)): un pedido EXECUTED cuya constancia `privacy_erasure_platform` no salió
+ * (`constancySent === false`). «Reintentar limpieza» la vuelve a intentar (`retryErasureCleanup`).
+ */
+export const CONSTANCY_PENDING_COPY = "Falta mandar la constancia de la supresión a la bandeja de Plataforma.";
 
 // ─── Plantillas de respuesta (se copian al cuadro de respuesta; Anexo D de `.docs/LEGALES-ABOGADO.md`) ──────────────
 
@@ -451,9 +493,9 @@ export const REPLY_TEMPLATES = {
   /** Anexo D 2 (C-SUP11 1: «Sin cuenta: escribile a tu consultorio»). */
   noAccount:
     "No encontramos una cuenta del portal con ese email. Los datos que tiene un consultorio sobre vos (tu ficha, tus turnos y tu historia clínica) son de ese consultorio: escribile directamente a él. Si querés, contanos en qué consultorio te atendés y le avisamos que nos escribiste.",
-  /** Anexo D 5. */
+  /** Anexo D 5. CF6c ZB-13: también sirve para `staff_history` (sin membresía: no tiene Configuración). */
   staffAccount:
-    "Esta cuenta también es del equipo de un consultorio, así que no la podemos suprimir por esta vía. Escribinos desde la pestaña Soporte de la Configuración y vemos cómo seguir.",
+    "Esta cuenta también es (o fue) del equipo de un consultorio, así que no la podemos suprimir por esta vía. Escribinos desde la pestaña Soporte de la Configuración o, si ya no tenés acceso a ningún consultorio, desde el formulario de privacidad, y vemos cómo seguir.",
   /** Anexo D 6. */
   notConfirmed:
     "Cerramos tu pedido porque no recibimos la confirmación desde el link que mandamos a la dirección de tu cuenta. Si querés suprimir tu cuenta, escribinos de nuevo.",

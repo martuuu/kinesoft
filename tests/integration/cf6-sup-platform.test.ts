@@ -107,8 +107,11 @@ describe.skipIf(!RUN)("[CF6-PLAT] Plataforma · supresión a pedido (C-SUP8) y a
   const users: string[] = [];
   const threads: string[] = [];
   const tenants: EphemeralTenant[] = [];
+  const prevInbox = process.env.PLATFORM_INBOX_EMAIL;
 
   beforeAll(async () => {
+    // ZA-3: en Production no se suprime sin la bandeja de Plataforma (la constancia); acá se setea como en prod.
+    process.env.PLATFORM_INBOX_EMAIL = "plataforma-cf6plat@test.local";
     db = ownerClient();
     await sweepOrphanTestTenants(db).catch(() => 0);
     superId = `test-user-cf6plat-admin-${uniqueSuffix()}`;
@@ -116,6 +119,8 @@ describe.skipIf(!RUN)("[CF6-PLAT] Plataforma · supresión a pedido (C-SUP8) y a
   });
 
   afterAll(async () => {
+    if (prevInbox === undefined) delete process.env.PLATFORM_INBOX_EMAIL;
+    else process.env.PLATFORM_INBOX_EMAIL = prevInbox;
     if (!db) return;
     const all = [...fixtures.map((f) => f.userId), ...users, superId];
     // Registros solo inserción (PlatformAuditEvent): la limpieza de TEST los saltea en réplica.
@@ -416,7 +421,7 @@ describe.skipIf(!RUN)("[CF6-PLAT] Plataforma · supresión a pedido (C-SUP8) y a
         expectedScopeHash: scope.data.scopeHash,
         confirmEmail: `  ${main.email.toUpperCase()}  `,
       });
-      expect(r).toMatchObject({ ok: true, data: { requestId: mainRequestId, already: false, authDeleted: true, noticeSent: true } });
+      expect(r).toMatchObject({ ok: true, data: { requestId: mainRequestId, already: false, authDeleted: true, noticeSent: true, constancySent: true } });
       if (!r.ok) return;
       // C-SUP12: con `TENANT_RECORD_ERASURE_ENABLED = false` no se borra ninguna ficha; A queda TERMS_PENDING.
       expect(TENANT_RECORD_ERASURE_ENABLED).toBe(false);
@@ -444,7 +449,7 @@ describe.skipIf(!RUN)("[CF6-PLAT] Plataforma · supresión a pedido (C-SUP8) y a
       const card = await getPrivacyErasure(main.threadId);
       expect(card).toMatchObject({
         ok: true,
-        data: { request: { status: "EXECUTED", authDeleted: true, noticeSent: true, result: r.data.result }, account: null },
+        data: { request: { status: "EXECUTED", authDeleted: true, noticeSent: true, constancySent: true, result: r.data.result }, account: null },
       });
     },
     T_OUT
@@ -606,7 +611,8 @@ describe.skipIf(!RUN)("[CF6-PLAT] Plataforma · supresión a pedido (C-SUP8) y a
       const scope = await getErasureScope({ requestId });
       if (!scope.ok) throw new Error(scope.error);
 
-      // La 2.ª llamada a Auth es el ban del archivado de S3: ahí el consultorio A le carga una nota a la ficha (el alcance cambia).
+      // La 2.ª llamada a Auth es el ban de C-SUP6 (ZA-5: va después del archivado de S3, que hace la 1.ª): ahí el consultorio
+      // A le carga una nota a la ficha (el alcance cambia).
       const orig = gotrue.updateUserById.bind(gotrue);
       let n = 0;
       gotrue.updateUserById = async (id, p) => {
@@ -640,7 +646,7 @@ describe.skipIf(!RUN)("[CF6-PLAT] Plataforma · supresión a pedido (C-SUP8) y a
 
       mail.sent.length = 0;
       const retry = await retryErasureCleanup({ requestId });
-      expect(retry).toEqual({ ok: true, data: { authDeleted: true, noticeSent: true } });
+      expect(retry).toEqual({ ok: true, data: { authDeleted: true, noticeSent: true, constancySent: true } });
       expect(gotrue.users.has(fx.userId)).toBe(false);
       expect(mail.sent).toEqual([]); // no reenvía el mail de resultado ni la constancia
       expect((await db.patientErasureRequest.findUniqueOrThrow({ where: { id: requestId } })).authDeletedAt).toBeInstanceOf(Date);
