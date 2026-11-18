@@ -525,7 +525,7 @@ test("[ARC-E2E6] @390 portal: «Eliminar mi cuenta» archiva y desvincula → Pl
       await expect(sheet).toBeVisible();
       const send = sheet.getByRole("button", { name: DELETE_COPY.send, exact: true });
       await expect(send).toBeDisabled();
-      await sheet.getByRole("checkbox").check();
+      await sheet.getByRole("checkbox", { name: DELETE_COPY.check }).check();
       await send.click();
       // El aviso «Diste de baja tu cuenta…» y el cierre de sesión los fija [ARC-E2E6b] (ARC-E2E-H1 = ARC-U-PORT-H2,
       // arreglado en ZF1/ZF2). Acá se aceptan los dos finales: este escenario mira lo que pasó en la base y la
@@ -620,7 +620,7 @@ test("[ARC-E2E6b] @390 portal: «Dar de baja mi cuenta» muestra el aviso y «Ir
       await page.goto("/portal/ajustes");
       await page.getByRole("button", { name: DELETE_COPY.row }).click();
       const sheet = page.getByRole("dialog");
-      await sheet.getByRole("checkbox").check();
+      await sheet.getByRole("checkbox", { name: DELETE_COPY.check }).check();
       await sheet.getByRole("button", { name: DELETE_COPY.send, exact: true }).click();
       await expect(page.locator('[data-deletion="archived"]')).toHaveText(DELETE_COPY.done);
       expect(new URL(page.url()).pathname).toBe("/portal/ajustes");
