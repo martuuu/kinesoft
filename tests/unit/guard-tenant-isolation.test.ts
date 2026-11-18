@@ -294,13 +294,16 @@ function runGuard(p: {
   m28?: string;
   m39?: string;
   extraMigration?: string;
+  /** Reescribe el schema de juguete ya armado (W0-REV-2: sacar un modelo SERVICE_ONLY). */
+  schemaTransform?: (schema: string) => string;
 }) {
   const root = mkdtempSync(join(tmpdir(), "guard-iso-"));
   dirs.push(root);
   mkdirSync(join(root, "lib"));
   mkdirSync(join(root, "app"));
   mkdirSync(join(root, "prisma/migrations"), { recursive: true });
-  writeFileSync(join(root, "prisma/schema.prisma"), SCHEMA(`${CATALOG_SCHEMA}\n${p.schemaExtra ?? ""}`));
+  const schema = SCHEMA(`${CATALOG_SCHEMA}\n${p.schemaExtra ?? ""}`);
+  writeFileSync(join(root, "prisma/schema.prisma"), p.schemaTransform ? p.schemaTransform(schema) : schema);
   const mig = (name: string, sql: string) => {
     mkdirSync(join(root, "prisma/migrations", name));
     writeFileSync(join(root, "prisma/migrations", name, "migration.sql"), sql);
@@ -464,6 +467,17 @@ describe("guard de aislamiento · SERVICE_ONLY / TENANT_READONLY (BO0)", () => {
     const e = runGuard({ m39: M39.replace(`ALTER TABLE "PatientErasureRequest" ENABLE ROW LEVEL SECURITY;`, "") });
     expect(e.code).toBe(1);
     expect(e.out).toMatch(/PatientErasureRequest: RLS not ENABLEd/);
+    // W0-REV-2 (INT-W1): sin `model PatientErasureRequest` en el schema, el SERVICE_ONLY queda apuntando a nada y el guard
+    // falla (si no, borrar el modelo dejaría la tabla sin vigilar sin que nadie se entere).
+    const MODEL = `model PatientErasureRequest {\n  id       String @id\n  threadId String\n  userId   String\n}\n`;
+    const m = runGuard({
+      schemaTransform: (s) => {
+        expect(s).toContain(MODEL);
+        return s.replace(MODEL, "");
+      },
+    });
+    expect(m.code).toBe(1);
+    expect(m.out).toMatch(/PatientErasureRequest[^\n]*not a model in schema\.prisma/);
   });
 
   it("[PL-0] falla si una tabla de cobro gana una policy de escritura (la app no puede marcar un pago)", () => {

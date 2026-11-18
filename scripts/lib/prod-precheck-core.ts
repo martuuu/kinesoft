@@ -47,9 +47,9 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Prisma, PrismaClient } from "@prisma/client";
-// P0C-6 de CF6c (`pre.LEG.portalTerms`): `lib/legal.ts` es PURO y sin imports (lo exige `[CF6-LEG-K5]`), así que traerlo por
-// ruta relativa no arrastra nada de Next ni de `server-only` al `tsx` del precheck.
-import { LEGAL_VERSION } from "../../lib/legal";
+// P0C-6 de CF6c (`pre.LEG.portalTerms` y `pre.LEG.notice`): `lib/legal.ts` es PURO y sin imports (lo exige `[CF6-LEG-K5]`), así
+// que traerlo por ruta relativa no arrastra nada de Next ni de `server-only` al `tsx` del precheck.
+import { LEGAL_HISTORY, LEGAL_NEXT, LEGAL_NOTICE_MIN_DAYS, LEGAL_VERSION } from "../../lib/legal";
 
 export type CheckStatus = "PASS" | "WARN" | "FAIL" | "SKIP";
 export type CheckRow = { id: string; group: string; title: string; status: CheckStatus; detail: string };
@@ -3208,6 +3208,69 @@ export async function legPortalTermsCheck(tx: Tx): Promise<Pick<CheckRow, "statu
   );
 }
 
+/** Versiones de los legales que mira `pre.LEG.notice` (por defecto, las del repo; el test las cambia para simular el bump). */
+export type LegNoticeOpts = {
+  version: string;
+  history: readonly { version: string; noticeCompletedOn: string | null }[];
+  next: { version: string; status: "draft" | "announced" } | null;
+};
+
+/**
+ * `pre.LEG.notice` (P0C-6, LEG; handoff LEG-K → INT-W1; corre siempre): la tercera capa de L5 contra el bump prematuro de
+ * los legales (las otras dos: la acción del aviso no arranca con menos de 15 días, LEG-NOTICE, y `[CF6-LEG-K1..3]`).
+ *  - Con la versión INICIAL del repo (`LEGAL_HISTORY[0]`) no hay aviso que exigir: PASS (si `LEGAL_NEXT` está
+ *    `announced`, el detalle informa cómo va su aviso).
+ *  - Con otra (push B, C-LEG7): en prod tiene que existir `platform.legal.notice.completed` con `payload.version` = esa
+ *    versión, completado al menos `LEGAL_NOTICE_MIN_DAYS` días antes de la vigencia, y hoy (AR) ≥ la fecha de la versión.
+ *    Si no, el deploy le pediría la aceptación a todos sin el aviso de 15 días: FAIL. Si la fecha de `LEGAL_HISTORY` no
+ *    coincide con la de prod: WARN (corregir la fila; `[CF6-LEG-K3]` la usa).
+ * Solo fechas y conteos (sin PHI). Las fechas en AR las calcula la base (`createdAt` es UTC sin zona): nada de reloj del
+ * host. Exportado con `opts` para simular el bump en el test.
+ */
+export async function legNoticeCheck(
+  tx: Tx,
+  opts: LegNoticeOpts = { version: LEGAL_VERSION, history: LEGAL_HISTORY, next: LEGAL_NEXT }
+): Promise<Pick<CheckRow, "status" | "detail">> {
+  const notice = async (v: string) => {
+    const [r] = await rows<{ on: string | null; ready: string | null; today: string; n: unknown }>(
+      tx,
+      `SELECT to_char(min(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Argentina/Buenos_Aires')::date, 'YYYY-MM-DD') AS "on",
+              to_char(min(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Argentina/Buenos_Aires')::date + $2::int, 'YYYY-MM-DD') AS ready,
+              to_char((now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date, 'YYYY-MM-DD') AS today,
+              count(*) AS n
+         FROM "PlatformAuditEvent"
+        WHERE action = 'platform.legal.notice.completed' AND payload->>'version' = $1`,
+      v,
+      LEGAL_NOTICE_MIN_DAYS
+    );
+    return { on: r?.on ?? null, ready: r?.ready ?? null, today: r?.today ?? "", n: num(r?.n) };
+  };
+  const { version, history, next } = opts;
+  if (version === history[0]?.version) {
+    const base = `versión inicial: no hay aviso que exigir (${version})`;
+    if (next?.status !== "announced") return pass(base);
+    const nx = await notice(next.version);
+    return pass(`${base} · ${next.version} anunciada: aviso ${nx.n > 0 ? `completo el ${nx.on}, vigencia posible desde el ${nx.ready}` : "sin completar"}`);
+  }
+  const row = history.find((h) => h.version === version);
+  if (!row) return fail(`la versión del repo (${version}) no está en LEGAL_HISTORY: no se sube la versión sin su fila`);
+  const nt = await notice(version);
+  if (nt.n === 0 || nt.on === null || nt.ready === null) {
+    return fail(
+      `no hay platform.legal.notice.completed de ${version} en prod: mandá el aviso desde Plataforma › Legales y hacé el push ` +
+        `de vigencia ${LEGAL_NOTICE_MIN_DAYS} días después de completarlo. Frená`
+    );
+  }
+  if (nt.ready > version) {
+    return fail(`el aviso de ${version} se completó el ${nt.on}: la vigencia tiene que ser el ${nt.ready} o después. Frená`);
+  }
+  if (nt.today < version) return fail(`hoy (AR) es ${nt.today} y ${version} todavía no está vigente: el push B va desde esa fecha. Frená`);
+  if (row.noticeCompletedOn !== nt.on) {
+    return warn(`${version}: aviso completo el ${nt.on} en prod, pero LEGAL_HISTORY dice ${row.noticeCompletedOn ?? "null"}: corregí la fila`);
+  }
+  return pass(`${version}: aviso completo el ${nt.on} (≥ ${LEGAL_NOTICE_MIN_DAYS} días antes de la vigencia) y hoy (AR) ${nt.today} ≥ ${version}`);
+}
+
 /**
  * Los choques de cada único nuevo de M35 sobre los datos (§B.2): grupos con más de una fila VIVA por clave. Antes de M34
  * no existe `archivedAt` en Insurer / ScheduleException (en Patient sí, de siempre): `archivedColumn` = false cuenta todas
@@ -3555,10 +3618,13 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   );
   await gate("pre.M39.info", "M39", "M39 (informativo, sin PHI): tickets de privacidad abiertos y cuentas del portal archivadas", () => m39InfoCheck(tx));
 
-  // LEG (P0C-6 de CF6c): no depende de una migración, corre siempre (como `pre.M22.reservedSlugs`). `pre.LEG.notice` lo suma
+  // LEG (P0C-6 de CF6c): no depende de una migración, corre siempre (como `pre.M22.reservedSlugs`). `pre.LEG.notice` lo sumó
   // INT-W1 (handoff de LEG-K).
   await c.check("pre.LEG.portalTerms", "LEG", "LEG: las cuentas del portal con los legales aceptados tienen la versión vigente (lo que hace inerte al gate por versión)", () =>
     legPortalTermsCheck(tx)
+  );
+  await c.check("pre.LEG.notice", "LEG", "LEG: si el repo sube la versión de los legales, el aviso de esa versión se completó en prod ≥ 15 días antes de la vigencia y hoy (AR) ya es la fecha de la versión", () =>
+    legNoticeCheck(tx)
   );
 
   // No depende de M22 (la lista la reserva el CÓDIGO de CF3) pero la consecuencia es de M22 (la sede en /<slug>): corre

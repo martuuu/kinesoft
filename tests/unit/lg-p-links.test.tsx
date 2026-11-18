@@ -3,6 +3,7 @@
  *
  * - [LG-7] `/terminos` y `/privacidad` caen en el grupo de bundle `public` (120 kB bloqueante): sin el match caían en
  *   `workspace` (el comodín) y nadie se enteraba si crecían. El guard de superficies públicas cubre `app/(legal)/`.
+ *   CF6c (P0C-12, `[CF6-LEG-TXT5]`): también `/terminos/proxima`, `/privacidad/proxima` y `/privacidad/confirmar`.
  * - [LG-8] los dos links en el AuthShell (las 3 variantes), el portal, el turnero (wizard y marco de resultado/apagado)
  *   y el directorio. El SiteFooter de la landing lo hace TK-U2 (Q3), no esta sesión.
  * Render real con `react-dom/server`; se mockea solo lo que toca red o sesión (`@/lib/public-booking`, `getSessionUser`).
@@ -55,6 +56,13 @@ describe("[LG-7] bundle y guard público", () => {
     expect(groupFor("/privacidad")?.id).toBe("public");
     // y no se come rutas vecinas que no son legales
     expect(groupFor("/terminos-viejos")?.id).not.toBe("public");
+  });
+
+  it("[CF6-LEG-TXT5] CF6c (P0C-12): /terminos/proxima, /privacidad/proxima y /privacidad/confirmar → public; otras no", () => {
+    for (const r of ["/terminos/proxima", "/privacidad/proxima", "/privacidad/confirmar"]) expect(groupFor(r)?.id, r).toBe("public");
+    // Solo las tres rutas nuevas: ni una subruta cualquiera, ni el cruce, ni un prefijo.
+    for (const r of ["/privacidad/otra", "/terminos/confirmar/x", "/privacidad/proximas", "/terminos/proxima/"])
+      expect(groupFor(r)?.id, r).not.toBe("public");
   });
 
   it("el guard de superficies públicas recorre app/(legal)/", () => {

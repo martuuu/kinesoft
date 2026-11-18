@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
-import { TerminosContent } from "@/components/legal/terminos-content";
+import { TerminosContent } from "@/components/legal/current";
 import { BRAND_NAME } from "@/lib/brand";
 import { TERMS_PATH } from "@/lib/legal";
 
 /**
  * [LG-P] `/terminos`. Estática (`force-static`): el texto cambia solo con un deploy y una versión nueva
- * (`LEGAL_VERSION`). Indexable a propósito (sin `robots`): quien evalúa contratar tiene que poder encontrarla.
+ * (`LEGAL_VERSION`). CF6c LEG-TXT (L1): el texto sale de `components/legal/current.ts` (la versión vigente),
+ * nunca de un archivo de versión: el push de vigencia cambia solo ese archivo. Indexable a propósito (sin
+ * `robots`): quien evalúa contratar tiene que poder encontrarla.
  */
 export const dynamic = "force-static";
 

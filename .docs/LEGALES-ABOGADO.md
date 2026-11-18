@@ -1,0 +1,598 @@
+# Informe para el abogado · Términos v2, Política de privacidad v2 y supresión a pedido
+
+> **Consultorio Online** (nombre comercial del producto; en el código, `BRAND_NAME`). Informe armado el 18-nov-2026 a
+> partir del código del repositorio, para revisión legal. **No contiene datos de pacientes ni de consultorios reales**:
+> donde hace falta un ejemplo, es genérico.
+>
+> Cómo leerlo: cada afirmación sobre el producto tiene su evidencia (archivo y línea) en el **Apéndice técnico** del
+> final, con el mismo número de sección. Entre corchetes van los identificadores internos del diseño (por ejemplo
+> «C-SUP3») solo para poder rastrearlos; no hace falta seguirlos.
+>
+> Versión vigente de los textos: **Versión 1 · vigente desde el 31 de octubre de 2026**. Versión propuesta: **Versión
+> 2**, con fecha tentativa 31 de diciembre de 2026 (la fecha real la fija el día que des el OK, con al menos 15 días de
+> aviso: ver §0).
+
+---
+
+## 0. Qué te pedimos
+
+1. **Aprobar (o corregir) los dos textos v2**: Términos y condiciones, y Política de privacidad. El borrador vive en el
+   repositorio, sin publicar (Anexo B). La versión 1 no se toca hasta que la v2 entre en vigencia.
+2. **Aprobar el mail de aviso** de 15 días a todas las personas con cuenta (Anexo C).
+3. **Responder las preguntas A1–A13** (y las que se suman) de la sección «Preguntas».
+4. **Revisar las plantillas de respuesta a pedidos de acceso, rectificación y supresión** (Anexo D).
+5. Confirmarnos qué falta en los **datos del operador** que se muestran en los textos (Anexo E).
+
+**Cómo sigue después de tu OK** (dos publicaciones chicas, nunca un cambio automático por fecha):
+
+| Paso | Qué pasa | Cuándo |
+|---|---|---|
+| Publicación («push A») | El texto final se publica en `/terminos/proxima` y `/privacidad/proxima` («Entra en vigencia el <fecha>. Hasta entonces rige la versión actual»), se cargan los datos del operador y se manda el aviso por mail desde Plataforma | El día de tu OK |
+| Vigencia («push B») | La v2 pasa a ser la vigente. A cada persona con cuenta (equipo de los consultorios y pacientes del portal) se le pide aceptarla con una casilla la próxima vez que ingresa. Se prende el borrado de fichas a pedido del paciente (§4) | **Al menos 15 días después** de completado el aviso |
+
+El sistema no deja hacer el paso B antes de tiempo: la acción de aviso se niega si la vigencia queda a menos de 15 días,
+un test automático impide publicar una versión con fecha futura sin aviso completo registrado, y una verificación de
+solo lectura contra producción lo vuelve a chequear antes de publicar.
+
+---
+
+## 1. Roles
+
+Hay **dos roles distintos** según el dato. El v1 ya los separa; el v2 los precisa.
+
+| Datos | Quién decide (responsable) | Qué somos nosotros |
+|---|---|---|
+| **Datos de los pacientes que carga cada consultorio**: ficha (identificación, contacto, cobertura, domicilio), turnos, historia clínica, planes de tratamiento, archivos, ejercicios compartidos, cobros y cargos | **Cada consultorio** (su Titular). Dentro del consultorio, desde el 13-nov la historia clínica es **por profesional**: cada profesional ve la suya y la que otro le comparte (ver §3, fila 10) | **Encargados del tratamiento** (prestadores de servicios de tratamiento de datos, Ley 25.326 art. 25). Tratamos por cuenta e instrucción del consultorio |
+| **Cuentas del equipo de los consultorios**: nombre, email, teléfono, contraseña (la guarda el proveedor de ingreso), verificación en dos pasos, matrícula de la persona, foto | **Nosotros** | Responsables |
+| **Datos de la suscripción** (plan, cobros, facturación del consultorio) | **Nosotros** | Responsables |
+| **Tickets de soporte y consultas de la web** (incluidos los pedidos de privacidad) | **Nosotros** | Responsables |
+| **Cuenta del paciente en el portal**: email, nombre, DNI, fecha de nacimiento, teléfono, datos de facturación, domicilios (hasta 5), dispositivos con avisos, aceptación de los legales | **Nosotros** (el v1 no lo dice: ver §3, fila 1) | Responsables. La cuenta es de la persona y sirve para N consultorios; **no** es la ficha de ningún consultorio. El DNI y el nombre de la cuenta no se copian solos a las fichas: el consultorio aprueba cada cambio |
+| **Perfil público del profesional** (nombre público, foto si la persona elige mostrarla, especialidad) en el turnero y la página pública del consultorio | El profesional (consiente al publicarlo) y el consultorio | Responsables de la publicación |
+| **Registros de seguridad y de Plataforma** (ingresos, aceptaciones, acciones de soporte) | **Nosotros** | Responsables |
+
+**Acceso del soporte.** Si el equipo de Plataforma entra a un consultorio para resolver un problema, el acceso queda
+registrado, se le avisa por mail al Titular y lo ve en Configuración › Soporte. Durante ese acceso **no puede leer la
+historia clínica**, no cobra, no edita datos de pacientes y no toca la cuenta; escribe solo en una lista cerrada de
+acciones de configuración.
+
+---
+
+## 2. Inventario de tratamientos
+
+«Retención real» = lo que hace hoy el código, **no** lo que dice el texto. Donde no encontramos ninguna purga, dice
+«indefinida». Regla de producto desde el 14-nov: **en la app nada se borra en forma definitiva**; «eliminar» =
+archivar (se puede restaurar). La única excepción es la supresión a pedido del titular (§4).
+
+| # | Dato | Titular | Finalidad | Base (a confirmar por vos) | Rol | Dónde vive | Retención real | Proveedor |
+|---|---|---|---|---|---|---|---|---|
+| T1 | Cuenta del equipo: email, nombre, teléfono, foto, matrícula de la persona, 2FA (sí/no; el secreto lo guarda el proveedor de ingreso) | Profesional / Secretaría / Titular | Ingresar y operar el consultorio; seguridad | Contrato | Responsable | Base de datos (Supabase, São Paulo) + ingreso (Supabase Auth) | Indefinida. Quitar a alguien del equipo = archivar (deshabilitado, restaurable) | Supabase |
+| T2 | Ficha del paciente: nombre, apellido, DNI, fecha de nacimiento, sexo, email y teléfono (y hasta 5 extra de cada uno), domicilio, cobertura (obra social, número de afiliado), contacto de emergencia, notas | Paciente | Atención y gestión del consultorio | Contrato de atención / art. 5 y 8 Ley 25.326 | Encargado | Base de datos | Indefinida. «Eliminar» = archivar. Sin purga | Supabase |
+| T3 | Historia clínica: evoluciones (con versiones, anulables pero no borrables), resumen clínico, diagnósticos, planes de tratamiento, escala de dolor (EVA), archivos adjuntos (estudios, imágenes), documentos compartidos al portal | Paciente | Atención; obligación legal del profesional (Ley 26.529) | Art. 8 Ley 25.326; Ley 26.529 | Encargado | Base de datos + almacenamiento de archivos (buckets privados) | **Indefinida y protegida por la base**: ni evoluciones, ni documentos, ni archivos (desde el 18-nov) aceptan un borrado directo | Supabase |
+| T4 | Turnos: fecha, hora, profesional, servicio, sede, estado, llegada a recepción, notas del turno; turnos online de personas sin ficha (nombre, email, teléfono) | Paciente | Agenda | Contrato | Encargado | Base de datos | Indefinida. Archivar un turno = cancelarlo y ocultarlo | Supabase |
+| T5 | Cobros y plata: copagos, cobros online con Mercado Pago, señas por turno, **seña del plan**, cargos por ausencia, **multa del plan**, montos a cargo de la obra social, reintegros | Paciente (y el consultorio) | Cobrar la atención | Contrato; obligación fiscal | Encargado | Base de datos + Mercado Pago | **Indefinida y protegida por la base** (no se borran). La plata va directo a la cuenta de Mercado Pago del consultorio o del profesional | Supabase, Mercado Pago |
+| T6 | Cuenta del paciente en el portal: email, nombre, DNI, fecha de nacimiento, teléfono, razón social / CUIT / condición de IVA si pide factura, hasta 5 domicilios, aceptación de los legales (versión y fecha) | Paciente | Sacar y gestionar turnos, pagar, ver documentos y ejercicios en N consultorios | Consentimiento / contrato | **Responsable** | Base de datos (tablas sin acceso desde la app común: solo por el canal de servicio) | Indefinida. «Eliminar mi cuenta» = archivar (inmediato, restaurable por Plataforma). Supresión real: §4 | Supabase |
+| T7 | Ingreso del paciente con código de 6 a 8 números por mail | Paciente | Ingresar sin contraseña | Contrato | Responsable | Base de datos: **solo un hash con clave del email y de la IP** (nunca el email, la IP ni el código en claro) | **2 días** (purga diaria) | Supabase, Resend |
+| T8 | Dispositivos con avisos push (dirección técnica que da el navegador y claves de cifrado), con nombre opcional | Equipo y pacientes | Avisos de turnos | Consentimiento (lo activa la persona en su dispositivo) | Responsable | Base de datos | Hasta que la persona lo quita, cierra sesión en ese dispositivo, el navegador lo invalida, o se archiva la cuenta | Supabase; los servicios de push del navegador (Apple, Google, Mozilla) **no figuran** en la lista de proveedores del v1 |
+| T9 | Ejercicios: catálogo, ejercicios propios del consultorio con fotos (privados del autor o de todo el consultorio), ejercicios compartidos al paciente con un **link público** `/e/<código>` | Profesional (autor) / paciente (lo compartido) | Indicar ejercicios | Contrato | Encargado | Base de datos + almacenamiento | Indefinida (archivar / revocar). El link público no muestra ni el paciente ni el profesional | Supabase; videos embebidos de **YouTube (modo sin cookies)**, que no figura en la lista del v1 |
+| T10 | Importación de pacientes desde planillas | Paciente | Migrar la base del consultorio | Instrucción del consultorio | Encargado | Base de datos (área temporal) | Borradores y descartados: **48 h**. Importaciones confirmadas: al vencer la ventana de deshacer (**7 días**) se vacían el contenido de cada fila y el nombre del archivo; quedan estados y conteos | Supabase |
+| T11 | Mails enviados (recordatorios, códigos, avisos, cobros) | Destinatario | Avisos | Contrato | Responsable (cuenta) / encargado (pacientes) | Resend (envío) + registro de envíos en la base: **hash sha256 sin sal del email** + email enmascarado (`j***@dominio`) + tipo + id | Registro: indefinido. Lo que guarda Resend: según su política (**no lo sabemos**) | Resend (EE. UU.) |
+| T12 | Registro de actividad del consultorio (quién hizo qué): acción, id, IP, navegador, detalle | Equipo (y pacientes cuando actúan desde el portal) | Seguridad y trazabilidad | Interés legítimo / seguridad | Encargado | Base de datos | **Indefinida** (el v1 dice 12 meses: §3, fila 7) | Supabase |
+| T13 | Registro de seguridad de la cuenta: ingresos, 2FA, **aceptación de los legales** (versión y pantalla), pedidos de supresión; con IP y navegador | Cualquier persona con cuenta | Seguridad; prueba del consentimiento | Interés legítimo / obligación de demostrar el consentimiento | Responsable | Base de datos, **solo inserción** (la base rechaza modificarlo o borrarlo) | **Indefinida** | Supabase |
+| T14 | Registro de Plataforma (acciones del equipo que administra el servicio), con el email del administrador que actuó | Administradores | Trazabilidad del soporte | Interés legítimo | Responsable | Base de datos, solo inserción | **Indefinida** | Supabase |
+| T15 | Tickets y consultas: nombre, email, teléfono, nombre del consultorio, mensajes | Quien escribe | Soporte, ventas, pedidos de privacidad | Consentimiento / contrato | Responsable | Base de datos + aviso a la casilla de Plataforma | Indefinida (en una supresión, los del titular se reemplazan por textos neutros: §4) | Supabase, Resend |
+| T16 | Avisos internos («campana») | Equipo | Avisar eventos | Contrato | Encargado | Base de datos | Indefinida (no encontramos purga) | Supabase |
+| T17 | Pantalla de sala de espera (TV) | Paciente | Llamar al paciente | Instrucción del consultorio | Encargado | Navegador de la TV | Solo en pantalla: **nombre de pila e inicial del apellido** («María G.») o la hora del turno | Vercel |
+| T18 | WhatsApp (solo si el consultorio conecta su número): mensajes de turnos, con el consentimiento del paciente registrado en la ficha (fecha, quién y versión) | Paciente | Avisos | Consentimiento | Encargado | Base de datos + Meta | Indefinida; los mensajes recibidos se guardan sin vínculo, solo con un hash con clave | Meta WhatsApp Business (apagado salvo que el consultorio lo conecte) |
+| T19 | Errores técnicos | — | Corregir fallas | Interés legítimo | Responsable | Sentry (solo del servidor; con redacción automática de emails, DNI, tokens, cookies y encabezados de autenticación, y sin datos personales por defecto) | Según Sentry (**no la fijamos nosotros**) | Sentry (EE. UU.) |
+| T20 | Copias de seguridad | Todos | Recuperación ante fallas | Seguridad | Responsable / encargado | Backups de Supabase + copias completas de la base que el operador baja a su computadora antes de cada cambio de estructura | **A confirmar** (dato que falta: Anexo E) | Supabase; equipo del operador |
+| T21 | Límites de uso (direcciones IP por un rato) | Visitantes | Frenar abusos | Interés legítimo | Responsable | Memoria del servidor; Upstash cuando se contrate | Minutos | Upstash figura en la lista, pero **su contratación está diferida**: hoy el límite es por instancia |
+
+---
+
+## 3. Diferencias entre el texto publicado (v1) y el producto
+
+Cosas que el producto hace o dejó de hacer y que el v1 no refleja, o que el v1 promete y el producto no hace. Columna
+«v2»: cómo lo propone el borrador.
+
+| # | Tema | Qué dice el v1 | Qué hace el producto | En el v2 |
+|---|---|---|---|---|
+| 1 | **Cuenta del paciente y domicilios** | Solo dos roles: datos de pacientes (encargados) y «datos de tu cuenta… del consultorio» (responsables). No menciona la cuenta del portal | Desde el 12-nov existe la cuenta del paciente con perfil (DNI, nacimiento, datos fiscales) y hasta 5 domicilios, de la que somos responsables | «Somos responsables de la cuenta del paciente»; lista de datos (perfil, DNI, fiscales, domicilios, dispositivos) |
+| 2 | **Ingreso con código** | No lo menciona | El paciente ingresa con un código por mail; se guardan hashes con clave del email y de la IP por 2 días | Se describe en «Qué datos tratamos» |
+| 3 | **Avisos push** | La lista de proveedores no incluye los servicios de push | El equipo y los pacientes pueden activar avisos en su navegador. El contenido viaja **cifrado de punta a punta** (protocolo estándar de Web Push): el servicio del navegador (Apple, Google o Mozilla, según el navegador) ve la dirección técnica del dispositivo, no el texto. Los avisos no llevan el nombre del paciente | Apple, Google y Mozilla como proveedores de push |
+| 4 | **Cookies `ks_bm`, `ks_claim`, `ks_ui`, `ks_push_sub`, `ks_recovery`** | **Ya están declaradas** en la lista de cookies | Entraron al texto publicado **sin subir la versión** (no se volvió a pedir la aceptación) | Siguen declaradas; el cambio de versión regulariza |
+| 5 | **Import con área temporal** | No lo menciona | El consultorio sube su planilla; el contenido queda 48 h (borradores) o 7 días (confirmados, para poder deshacer) y después se vacía | Se describe en «Cuánto tiempo guardamos» |
+| 6 | **Ejercicios con fotos y link público; YouTube** | No lo menciona | Fotos propias de cada consultorio; link público `/e/<código>` que no muestra al paciente; videos embebidos de YouTube en modo sin cookies (igual el navegador del paciente se conecta a YouTube) | YouTube como proveedor; link público descripto |
+| 7 | **«Los registros técnicos, 12 meses»** | 12 meses | **No hay ninguna purga**: el registro de actividad, el de seguridad y el de envíos de mail son indefinidos (el de seguridad y el de Plataforma, además, no se pueden borrar por diseño) | Se corrige el texto a lo que hace el producto (decisión por defecto; ver A10) |
+| 8 | **«90 días… los borramos»** (Política y Términos) | Después de la baja, 90 días para descargar el export; después se borra | **No existe ningún borrado de consultorios.** La baja de la suscripción deja el consultorio **en solo lectura**, sin plazo, y sigue pudiendo exportar. Choca con la regla «nada se purga» y con la protección de la historia clínica en la base | Se reescribe la retención (ver A8) |
+| 9 | **«El export completo»** | El consultorio tiene «siempre disponible el export completo»; «los datos que cargás son tuyos: podés exportarlos» | El export (un JSON, solo Titular o Co-titular, con verificación en dos pasos) **no incluye**: los cargos por ausencia y su regla, la seña del plan y su regla; y de los archivos lleva **solo los datos** (nombre, tipo, fecha), **no los archivos en sí** (cada archivo se descarga desde la ficha). La historia clínica de cada paciente se descarga además por separado | Hay que elegir: completar el export (trabajo de código) o ajustar «completo». Lo marcamos para que lo decidas con nosotros |
+| 10 | **Historia clínica por profesional** | «El responsable es cada consultorio» | Desde el 13-nov cada profesional ve solo su historia clínica y la que otro le comparte explícitamente (con registro de cada permiso); el Titular no ve la ajena. Si un profesional deja de atender, su historia pasa a un «custodio» | Se aclara quién accede dentro del consultorio (ver A2 y A8) |
+| 11 | **Cargos por ausencia** (desde el 14-nov) | No los menciona | El consultorio puede cobrar un cargo por no venir o cancelar tarde, con mail al paciente y la sección «Cargos» en el portal | Términos: cláusula de cargos, seña y multa del plan |
+| 12 | **Aviso de 15 días** | «Si cambiamos algo importante, te avisamos por email con 15 días de anticipación» | **No existía un mecanismo** de aviso. Se construye en esta tanda (Anexo C) y es el que se usa para la v2 | Sin cambio de texto; ahora se cumple |
+| 13 | **Pacientes que no volvían a aceptar** | «Un cambio sustancial es una versión nueva: se vuelve a pedir la aceptación a todos» | Al equipo sí se le pide la versión vigente. Al **paciente del portal** se le pedía aceptar **una sola vez**, sin mirar la versión. Se corrige en esta tanda: con la v2, el paciente vuelve a aceptar con una casilla | Sin cambio de texto; ahora se cumple |
+| 14 | **«Eliminar tu cuenta» del portal** | La baja archiva la cuenta y «si además querés que suprimamos esos datos, pedilo por el mismo formulario». Esta sección se reescribió el 14-nov **sin subir la versión** (no cambiaba qué datos se tratan ni para qué) | Desde esta tanda existe la supresión real (§4) | Sección de supresión con lo que se borra, lo que se conserva y lo que queda |
+| 15 | **«Escribile primero a tu consultorio»** / «tratar los datos solo según las instrucciones del consultorio» | Nosotros no borramos una ficha por nuestra cuenta | Con la v2 se borra la ficha **sin historia clínica ni cobros** a pedido del titular verificado, por instrucción permanente del consultorio (§4) | Cláusula de instrucción permanente en el acuerdo de tratamiento (ver A1) |
+| 16 | **Menores: «junto con los de su representante legal»** | Los datos del menor los carga el consultorio junto con los de su representante | La ficha **no tiene un campo de representante legal**: solo «contacto de emergencia» (nombre, relación, teléfono). El portal no pide edad | Ver §8 y A11 |
+| 17 | **Upstash** | Figura como proveedor | Su contratación está diferida: hoy no se usa | Se puede dejar (listar de más no daña) o sacar hasta que se contrate |
+
+---
+
+## 4. Supresión a pedido del titular
+
+### 4.1 Qué cambia
+
+Hasta ahora el paciente podía **dar de baja** su cuenta del portal (se archiva y se puede recuperar), pero la supresión
+definitiva era un pedido por formulario sin un circuito en la app. Desde esta tanda hay un circuito completo. La
+**unidad de supresión es la cuenta del portal**, nunca un email o un DNI suelto: así no se toca la ficha de un homónimo
+ni la de un familiar que comparte la casilla, y no se revela en qué consultorios se atiende alguien.
+
+### 4.2 Flujo
+
+1. **Pedido.** Dos caminos:
+   - por el formulario público de privacidad (`/contacto?motivo=privacidad`): se abre un ticket;
+   - desde el portal, con sesión: en «Eliminar mi cuenta», la casilla «Además quiero que supriman mis datos».
+2. **Identidad.**
+   - Pedido por formulario: un administrador de Plataforma busca la cuenta y pide la confirmación. El sistema manda un
+     **link de un solo uso a la casilla de la cuenta**, nunca a la que se tipeó en el formulario. Vence a las **72 horas**,
+     se reenvía hasta **3 veces**, y con **10 intentos fallidos** el pedido se cierra. Abrir el link no confirma nada
+     (un previsualizador de mails no puede confirmar): hay que tocar «Confirmo que quiero suprimir mi cuenta y mis datos».
+     La respuesta es la misma para un link inválido, vencido o ya usado.
+   - Pedido desde el portal: la sesión vale como identidad.
+   - **Sin vía manual**: quien perdió el acceso a su casilla no se puede verificar desde la app (ver A5).
+3. **Vista previa.** El administrador ve, por consultorio, «Se borra» o «Se conserva» y el motivo, **sin nombre ni DNI
+   del paciente**. El alcance queda firmado: si cambió entre la vista previa y la ejecución (por ejemplo, alguien cargó
+   una evolución), no se ejecuta.
+4. **Ejecución**, por una persona de Plataforma, con verificación en dos pasos reciente y tipeando el email de la
+   cuenta. Primero se bloquea el ingreso; después todo va en **una sola transacción** (o se hace todo o no se hace nada).
+5. **Después**: se borra el acceso en el proveedor de ingreso (si falla, queda «Falta borrar el acceso» con reintento),
+   sale el **mail de resultado** al titular, se avisa al Titular de cada consultorio y se manda una constancia sin datos
+   personales a la casilla de Plataforma (sirve para repetir la supresión si alguna vez hay que restaurar un backup
+   anterior).
+
+**Cuentas que no se suprimen por esta vía**: la de alguien que además es del equipo de un consultorio, profesional o
+administrador de Plataforma («Esta cuenta también es del equipo de un consultorio: no se suprime por esta vía»).
+
+### 4.3 Criterio: qué ficha se borra y cuál se conserva
+
+Entran solo las fichas **vinculadas a esa cuenta** en cada consultorio (incluida la que se desvinculó de esa cuenta y no
+pasó a otra). Una ficha **se borra entera solo si la persona nunca fue atendida, nunca pagó y no debe nada**. Lista
+cerrada de lo que obliga a conservar (cualquiera alcanza):
+
+| Tipo | Obliga a conservar |
+|---|---|
+| Historia clínica | Cualquier evolución (también anulada); documento compartido; resumen clínico; permiso de acceso a la historia (vigente o revocado); **cualquier plan de tratamiento** (también sin sesiones o archivado); escala de dolor; **cualquier archivo** (vivo o archivado, de cualquier categoría, incluida «Otro»); caso del asistente de diagnóstico; texto clínico en la ficha; **ejercicio compartido** (vigente o revocado) |
+| Atención | Turno atendido, con llegada a recepción, o **un turno pasado que nadie cerró** (se presume atención) |
+| Plata | Cualquier cobro online o asignación de un pago; cualquier cargo por ausencia; pago no abandonado; turno pagado o con seña; turno con monto a cargo de la obra social |
+| Términos | Si la ficha sería borrable pero **todavía rige el v1**: se conserva («la borra el consultorio») |
+
+**No** obligan a conservar: turnos futuros, cancelados o ausentes sin cargo; cobertura; contacto de emergencia; pedidos
+de cambio de datos; pedidos de vínculo; mensajes de WhatsApp; un pago abandonado en cero.
+
+**Ficha que se borra**: se borran la ficha, sus turnos (los futuros liberan el horario), sus mensajes de WhatsApp y los
+avisos internos que la nombran; se vacía el detalle del registro de actividad que la cita (quedan las filas, sin
+contenido), y la IP y el navegador solo donde el actor fue el propio paciente.
+
+**Ficha que se conserva**: queda desvinculada de la cuenta y **no se toca nada más** (el consultorio decide sobre sus
+datos; ver A12).
+
+### 4.4 Qué se borra de la cuenta
+
+Perfil (nombre, DNI, nacimiento, teléfono, datos fiscales), domicilios, dispositivos con avisos, pedidos de vínculo,
+preferencias, favoritos, avisos, la foto si había, el registro de envíos de mails a esa casilla, y la cuenta de ingreso.
+Los tickets del titular se reemplazan por textos neutros («Titular suprimido», «[Mensaje suprimido a pedido del
+titular]»). Si después vuelve a ingresar con el mismo email, se crea una cuenta nueva y vacía.
+
+### 4.5 Qué queda
+
+Los registros de la base que quedan no tienen nombre, DNI, teléfono ni domicilio; el email, donde aparece, va como hash y,
+en el registro de envíos de mails, también **enmascarado** (primera letra y dominio, `j***@dominio`). Los backups y los
+mails ya enviados son otra cosa: conservan los datos tal como estaban (ver el último punto).
+
+- **Registro de seguridad** de la cuenta: queda con el id huérfano, **con IP y navegador** (la base no deja modificarlo).
+- **Registro de Plataforma**: queda con el id huérfano. El paciente **nunca figura como actor** ahí (si figurara,
+  quedaría su email, porque ese registro guarda el email de quien actúa): el código lo prohíbe y un test lo verifica.
+- **Constancia del pedido** (ids, fechas, estado y conteos).
+- Ids huérfanos en columnas de rastro de las fichas conservadas.
+- Hashes con clave del email y la IP del ingreso con código, **hasta 2 días**.
+- Mensajes de WhatsApp recibidos sin vínculo (solo un hash con clave).
+- **Los backups** (hasta que se renuevan) y **los mails que ya se mandaron**: no se editan, así que conservan **todo**
+  (nombre, email y lo que dijera el mail) tal como estaba cuando se hicieron.
+- **En los consultorios que conservan la ficha** (precisión de esta tanda):
+  - el **registro de actividad** de ese consultorio con las acciones que hizo el propio paciente (desde el portal), con
+    su **IP y navegador**;
+  - el **registro de envíos de mails** de ese consultorio con el **hash sha256 sin sal del email** (con el email a mano,
+    alguien con acceso a la base podría comprobar que es el mismo) y el **email enmascarado** (primera letra y dominio,
+    `j***@dominio`: con un dominio propio, eso solo ya puede identificar a la persona).
+
+  Las dos cosas quedan porque la ficha se conserva y el consultorio decide sobre ella (ver A4 ampliada).
+
+### 4.6 Plazos
+
+El ticket muestra el **vencimiento legal: 5 días hábiles** desde el pedido (entendemos que es el plazo del art. 16 de la
+Ley 25.326; confirmalo). El reloj corre aunque el titular tarde en confirmar el link: si no confirma, el pedido se cierra
+«sin confirmar». La ejecución la hace una persona: no es automática.
+
+### 4.7 Avisos
+
+- **Mail al titular** con el resultado: qué se suprimió de la cuenta; en cuántos consultorios se borró la ficha (sin
+  nombrarlos) y **cuáles conservan la ficha, por nombre**, con el motivo genérico («conserva tu historia clínica, como
+  lo exige la ley 26.529» o «los registros de cobro») y que la copia se la pide a ese consultorio; dice además que los
+  turnos de las fichas borradas también se borraron (ver A6).
+- **Al Titular del consultorio**, en la campana:
+  - ficha borrada, **sin nombre ni link**: «Se suprimió la ficha de un paciente a su pedido» / «Ejerció su derecho de
+    supresión (Ley 25.326). No tenía historia clínica ni cobros. Se liberaron N turnos»;
+  - ficha conservada, con link a la ficha: «Un paciente pidió la supresión de sus datos» / «Su ficha se conserva porque
+    tiene historia clínica o cobros (Ley 26.529). Ya no está vinculada al portal».
+
+### 4.8 La cláusula de instrucción permanente (y por qué el borrado de fichas sale apagado)
+
+El v1 nos compromete a «tratar los datos solo según las instrucciones del consultorio», así que **no podemos borrar una
+ficha por nuestra cuenta**. Por eso:
+
+- la **supresión de la cuenta** funciona desde el deploy de esta tanda (somos responsables de la cuenta, y el v1 ya
+  dice «pedilo por el mismo formulario»);
+- el **borrado de fichas** sale **apagado**: hasta la vigencia de la v2, toda ficha borrable se conserva con el motivo
+  «Términos» y el mail le dice al titular «le avisamos a tu consultorio; pedíselo a él».
+
+La v2 de los Términos suma, en el acuerdo de tratamiento, esta cláusula (texto base del diseño, para que la ajustes):
+
+> «El consultorio nos instruye a suprimir, a pedido del titular verificado, las fichas sin historia clínica ni registros
+> de cobro, y le avisamos.»
+
+No hay aprobación caso por caso del consultorio en la app (la alternativa era una aprobación del Titular con 5 días
+hábiles; se descartó). Ver A1.
+
+**Sin lista de exclusión**: si el consultorio vuelve a importar una planilla vieja, la ficha borrada vuelve. Lo dejamos
+anotado por si te parece que hay que impedirlo.
+
+---
+
+## 5. Seguridad e incidentes
+
+**Lo que hay** (todo verificado en el código):
+
+- HTTPS en todo el sitio y cifrado en reposo provisto por el proveedor de base de datos.
+- **Aislamiento por consultorio** en la base (políticas por fila) y además un filtro por consultorio escrito en cada
+  consulta; un test automático lo controla en cada cambio.
+- Verificación en dos pasos para las cuentas de los consultorios (por mail o app), y verificación reciente para las
+  acciones sensibles (exportar todo, dar de baja la suscripción, suprimir).
+- Credenciales de terceros (Mercado Pago, WhatsApp) guardadas selladas.
+- Historia clínica, plata y registros de seguridad **protegidos por la propia base** contra el borrado.
+- Registro de actividad del consultorio, de seguridad de las cuentas y de Plataforma.
+- Soporte sin acceso a la historia clínica (§1).
+- Mails sin contenido clínico: los mails a pacientes llevan fecha, hora, consultorio y profesional; nunca servicio,
+  diagnóstico, notas ni documentos. Los avisos push y la pantalla de sala no llevan el nombre completo.
+- Errores técnicos con redacción automática de datos personales.
+- Copias de seguridad del proveedor y una copia completa de la base antes de cada cambio de estructura.
+
+**Lo que falta**:
+
+- **No hay un procedimiento escrito de respuesta a incidentes** (quién decide, en cuánto tiempo se avisa al consultorio,
+  qué se le avisa a la AAIP y a los titulares). Los Términos prometen «avisarle sin demora si ocurre un incidente de
+  seguridad». Te pedimos el contenido mínimo y lo escribimos.
+- Las **copias completas que el operador baja a su computadora** contienen todos los datos, incluida la historia
+  clínica. Falta definir cuánto se guardan y cómo se protegen (disco cifrado, borrado). Va al Anexo E.
+- **El límite de uso por IP es por instancia** hasta que se contrate Upstash: frena poco frente a un ataque distribuido.
+
+---
+
+## 6. Transferencias internacionales y proveedores
+
+| Proveedor | Región | Qué trata | En el v1 |
+|---|---|---|---|
+| Supabase | São Paulo (Brasil) | Base de datos, archivos, ingreso | Sí |
+| Vercel | São Paulo (Brasil) | Servidores de la aplicación | Sí |
+| Upstash | São Paulo (Brasil) | Límites de uso (contratación diferida) | Sí |
+| Resend | EE. UU. | Envío de mails (destinatario y contenido del mail) | Sí |
+| Mercado Pago | Argentina | Suscripción y cobros online de los consultorios | Sí |
+| Meta WhatsApp Business | EE. UU. | Mensajes, solo si el consultorio conecta su número | Sí |
+| Sentry | EE. UU. | Errores técnicos, con redacción | Sí |
+| Google y Facebook | EE. UU. | Ingreso con esas cuentas (opcional) | Sí (aparte de la lista) |
+| **Servicios de push** de Apple, Google y Mozilla | EE. UU. (según el navegador) | Dirección técnica del dispositivo; el contenido va cifrado | **No** |
+| **YouTube** (modo sin cookies) | EE. UU. | Videos de ejercicios embebidos: el navegador del paciente se conecta a YouTube (IP) | **No** |
+
+El v1 dice que las transferencias se hacen «con cláusulas contractuales que protegen los datos según la Disposición
+AAIP 60-E/2016». **No tenemos constancia de que esas cláusulas estén firmadas** con cada proveedor (en general se
+aceptan los términos estándar de cada uno). Ver A9.
+
+---
+
+## 7. AAIP y defensa del consumidor
+
+- **Registro de la base en la AAIP**: no sabemos si está inscripta. Si lo está, el número se muestra en los textos
+  (Anexo E). Ver A9.
+- Los dos textos obligatorios de la AAIP (derecho de acceso gratuito cada seis meses y atribución del órgano de control)
+  están **literales** en el v1 y siguen literales en el v2; un test compara letra por letra.
+- **Baja de la suscripción** (el consultorio): botón «Dar de baja la suscripción» en Configuración, con confirmación y
+  **verificación en dos pasos**. La baja rige al fin del período pagado; hasta entonces hay acceso completo y se puede
+  deshacer; después el consultorio queda en solo lectura y puede reactivar. Con el cobro de la suscripción apagado
+  (modo «sin cobro»), la sección no se muestra y la baja se pide por ticket.
+- **Baja de la cuenta del paciente**: «Eliminar mi cuenta» en los Ajustes del portal, inmediata, sin verificación extra.
+- Ver A13 (si nos alcanza la obligación de un botón de baja o de arrepentimiento, y si la verificación en dos pasos
+  para la baja es un obstáculo).
+
+---
+
+## 8. Menores y datos sensibles
+
+- La historia clínica, el diagnóstico, la escala de dolor, los archivos clínicos y los ejercicios indicados son **datos
+  de salud (sensibles)**. Los carga el consultorio. El v1 ya lo dice.
+- La ficha registra **sexo** y, si el consultorio usa WhatsApp, el **consentimiento del paciente para WhatsApp** (fecha,
+  quién lo registró y versión).
+- **Menores**: el v1 dice que los carga el consultorio «junto con los de su representante legal», pero no hay un campo
+  de representante (solo «contacto de emergencia»). El **portal del paciente no pide edad**: un menor puede crearse una
+  cuenta con su email. Ver A11.
+
+---
+
+## 9. Lo nuevo de CF6 (tandas del 17 y 18-nov)
+
+| Novedad | Qué trata | Para el texto |
+|---|---|---|
+| **Seña del plan** | Un pago único al empezar un plan de tratamiento. Se cobra en el consultorio, por link de pago o con «Pagar la seña» en el portal (Mercado Pago). Al cerrar el plan puede quedar a favor del paciente o reintegrarse. No se borra nunca | Términos v2 (cobros) |
+| **Multa del plan** | El cargo por ausencia en un turno de un plan, con su propia regla. Sale el mail del cargo al paciente y aparece en «Cargos» del portal | Términos v2 (cobros) |
+| **Ejercicios «Solo yo» / «Todo el consultorio»** | El ejercicio privado lo ven su autor, el Titular y el Co-titular. **El soporte de Plataforma no** | Política v2 (accesos) |
+| **«Restaurar miembro» desde Plataforma** | Plataforma puede devolver al equipo a alguien que el consultorio había quitado (vuelve sin permisos extra); queda registrado | Política v2 (acceso del soporte) |
+| **Archivos de la historia clínica que no se borran nunca** | Desde el 18-nov la base rechaza el borrado directo de un archivo adjunto | Refuerza «nada se purga» frente a «90 días… los borramos» (§3, fila 8) |
+| **Supresión a pedido** | §4 | Política v2 (derechos) y Términos v2 (instrucción permanente) |
+
+---
+
+## 10. Anexos
+
+### Anexo A · Texto v1 (vigente)
+
+Publicado en `/terminos` y `/privacidad` (Versión 1 · vigente desde el 31 de octubre de 2026). Fuente:
+`components/legal/terminos-content.tsx` y `components/legal/privacidad-content.tsx`. Lo podés leer directo en la web;
+si lo preferís en PDF o Word, te lo mandamos.
+
+### Anexo B · Borrador v2 con sus diferencias
+
+El borrador vive en `components/legal/next/*` (sesión LEG-TXT de esta tanda) y se ve **solo** en la vista previa de
+Plataforma, con el cartel «Borrador · no vigente». Te lo mandamos en PDF o Word junto con este informe. Cambios
+mínimos que contiene, respecto del v1:
+
+**Política de privacidad v2**
+- **Roles**: somos responsables de la cuenta del paciente del portal.
+- **Datos**: perfil, DNI, datos fiscales, domicilios y dispositivos de la cuenta del paciente; ingreso con código.
+- **Proveedores**: suma los servicios de push (Apple, Google, Mozilla) y YouTube.
+- **Retención reescrita**: sin «90 días… los borramos» ni «registros técnicos, 12 meses»; dice lo que hace el producto
+  (§2 y §3).
+- **Derechos y «Eliminar tu cuenta»**: la supresión real, lo que se conserva y lo que queda (§4).
+- **Cambios**: aviso con 15 días y nueva aceptación.
+- Los textos de la AAIP siguen literales y toda cookie del código está declarada.
+
+**Términos v2**
+- **Acuerdo de tratamiento**: la cláusula de instrucción permanente (§4.8).
+- **Baja y conservación**: lo que pasa con el consultorio al darse de baja (§3, fila 8).
+- **Cobros**: seña y multa del plan; cargos por ausencia.
+
+### Anexo C · Mail de aviso (borrador)
+
+La plantilla final vive en `lib/email/templates-legal.ts` (sesión LEG-NOTICE). Reglas: sin datos de pacientes ni
+nombres de consultorios; un mail por persona; sale al equipo de los consultorios activos y a los pacientes con cuenta,
+con el mismo plazo; se manda por tandas y queda registrado a quién salió.
+
+> **Asunto:** Cambios en los Términos y la Política de privacidad desde el <fecha>
+>
+> Hola:
+>
+> El <fecha> cambian los Términos y condiciones y la Política de privacidad de Consultorio Online.
+>
+> **Qué cambia** *(una lista por audiencia)*
+> - *Para el equipo de los consultorios:* cuando un paciente pide suprimir sus datos y su ficha no tiene historia
+>   clínica ni cobros, la borramos y le avisamos al consultorio; explicamos la seña y la multa del plan; corregimos
+>   cuánto tiempo guardamos los datos y qué pasa cuando un consultorio se da de baja; sumamos proveedores (avisos push y
+>   YouTube).
+> - *Para los pacientes con cuenta:* explicamos qué datos guarda tu cuenta del portal y quién es responsable de ellos;
+>   cómo pedir que supriman tu cuenta y tus datos, qué se borra y qué conserva cada consultorio por ley; sumamos
+>   proveedores (avisos push y YouTube).
+>
+> Podés leer las versiones nuevas acá: [Términos y condiciones](/terminos/proxima) · [Política de
+> privacidad](/privacidad/proxima).
+>
+> La próxima vez que ingreses después de esa fecha te vamos a pedir que los aceptes; si no estás de acuerdo podés dar de
+> baja tu cuenta antes.
+
+La última oración es literal del diseño. Ver A7 (si el paciente tiene que volver a aceptar o alcanza con informarle).
+
+### Anexo D · Plantillas de respuesta a pedidos ARCO (borradores)
+
+Se copian al cuadro de respuesta del ticket. Las de supresión con cuenta las manda el sistema (§4.2 y §4.7); estas son
+las que escribe una persona. Plazo que las guía: 10 días corridos para acceso y 5 hábiles para rectificación y
+supresión (Ley 25.326 arts. 14 y 16, según entendemos: confirmalo).
+
+1. **Acuse de recibo.** «Recibimos tu pedido sobre tus datos personales. Te respondemos por este medio antes del
+   <fecha>. Para protegerte, cualquier cambio o borrado lo confirmamos con un link que mandamos a la dirección de tu
+   cuenta.»
+2. **Sin cuenta del portal.** «No encontramos una cuenta del portal con ese email. Los datos que tiene un consultorio
+   sobre vos (tu ficha, tus turnos y tu historia clínica) son de ese consultorio: escribile directamente a él. Si
+   querés, contanos en qué consultorio te atendés y le avisamos que nos escribiste.»
+3. **Acceso (cuenta del portal).** «Estos son los datos de tu cuenta: <lista de §2, T6>. Los datos de tu ficha en cada
+   consultorio los tiene ese consultorio: pedíselos a él.»
+4. **Rectificación (cuenta del portal).** «Podés corregir tu nombre, DNI, teléfono, datos de facturación y domicilios
+   desde Ajustes en el portal. Si no podés entrar, decinos qué dato corregir y lo confirmamos con un link a tu casilla.
+   Los datos de tu ficha los corrige cada consultorio.»
+5. **Supresión: cuenta que también es del equipo.** «Esta cuenta también es del equipo de un consultorio, así que no la
+   podemos suprimir por esta vía. Escribinos desde la pestaña Soporte de la Configuración y vemos cómo seguir.»
+6. **Supresión: sin confirmación.** «Cerramos tu pedido porque no recibimos la confirmación desde el link que mandamos a
+   la dirección de tu cuenta. Si querés suprimir tu cuenta, escribinos de nuevo.»
+7. **Pedido de un profesional o consultorio sobre sus propios datos de cuenta.** «Los datos de tu cuenta son: <lista
+   de §2, T1>. Si te diste de baja del equipo, tu cuenta queda archivada; para suprimirla, primero tiene que quedar sin
+   consultorios activos.» *(este caso no tiene circuito en la app: lo resolvemos a mano; ver A8)*
+
+### Anexo E · Datos del operador que faltan
+
+Hoy los textos **no muestran** quién opera el servicio, porque estos datos están vacíos (nunca mostramos un dato
+inventado):
+
+| Dato | Estado |
+|---|---|
+| Razón social exacta (o nombre y apellido, si se factura como persona) | **Falta** |
+| CUIT | **Falta** |
+| Domicilio legal completo | **Falta** |
+| Jurisdicción | Cargada: «Tribunales ordinarios de la Ciudad Autónoma de Buenos Aires». **Confirmar** |
+| Número de inscripción de la base en la AAIP | **Falta** (si existe) |
+| Retención de los backups del proveedor y de las copias locales del operador | **Falta** |
+
+Cuando se cargan, se muestran también en el v1, sin esperar a la v2.
+
+---
+
+## Preguntas
+
+Las trece del diseño, literales, con el contexto que las motiva.
+
+- **A1** ¿podemos suprimir como encargados una ficha sin HC ni cobros a pedido directo del titular, con instrucción
+  permanente y aviso? *(§4.8)*
+- **A2** ¿son HC un turno pasado sin cerrar, un ejercicio compartido, un plan sin sesiones y un archivo «Otro»? *(Hoy los
+  tratamos como historia clínica y conservamos la ficha: §4.3)*
+- **A3** plazo de los registros de cobro y si la HC se purga pasado el plazo. *(Hoy no se purga nada: §2, T3 y T5)*
+- **A4** ¿es aceptable lo que queda (registro de seguridad con IP, registro de Plataforma, backups, mails enviados)?
+  **Ampliada:** ¿y lo que queda en los consultorios que **conservan** la ficha: el registro de actividad con la IP y el
+  navegador del paciente cuando él actuó desde el portal, y en el registro de envíos el hash sin sal de su email y el email
+  enmascarado (primera letra y dominio)? ¿Y los hashes con clave del ingreso con código (2 días) y de los mensajes de
+  WhatsApp recibidos? ¿Alcanza con avisar que los backups y los mails enviados conservan los datos tal como estaban?
+  *(§4.5)*
+- **A5** ¿alcanza el control de la casilla como identidad? *(Sin vía manual para quien perdió la casilla: §4.2)*
+- **A6** ¿el mail puede nombrar los consultorios que conservan? *(Hoy los nombra y dice que los turnos de las fichas
+  borradas se borraron; los que borraron no se nombran: §4.7. Si preferís solo conteos, se cambia en un lugar)*
+- **A7** ¿el paciente vuelve a aceptar o basta informarle? *(Hoy el diseño le pide aceptar con casilla: §0 y Anexo C)*
+- **A8** fin del servicio de un consultorio (art. 25 inc. 2, **sin verificar contra el texto**). *(Entendemos que el
+  inciso pide destruir los datos al terminar la prestación, salvo autorización para guardarlos hasta dos años; no lo
+  verificamos contra el texto. El producto hoy deja al consultorio en solo lectura sin plazo y no borra nada: §3,
+  fila 8. ¿Qué tenemos que hacer, y en qué plazo, con un consultorio que se fue?)*
+- **A9** registro AAIP y contratos con proveedores del exterior. *(§6 y §7)*
+- **A10** «registros técnicos, 12 meses»: ¿corregir el texto o purgar? *(Por defecto, corregir el texto: §3, fila 7)*
+- **A11** edad mínima para la cuenta del portal. *(Hoy no se pide edad: §8)*
+- **A12** ¿el consultorio puede oponerse por prescripción de reclamos? *(Hoy la ficha con cobros o historia se conserva
+  y la sin nada se borra sin consultarle)*
+- **A13** botón de baja o arrepentimiento. *(§7)*
+
+**Otras que surgieron al relevar el código** (no estaban en el diseño; las podés responder junto con las anteriores):
+
+- **A14** ¿alcanza con ajustar la palabra «completo» del export, o el consultorio tiene derecho a que el export incluya
+  también los cargos, la seña del plan y los archivos en sí? *(§3, fila 9)*
+- **A15** ¿qué tiene que decir el procedimiento de incidentes (a quién, en qué plazo, con qué contenido)? *(§5)*
+- **A16** ¿hace falta un campo de representante legal en la ficha de un menor, o alcanza con el contacto de emergencia?
+  *(§8)*
+- **A17** Los cambios del v1 que se publicaron sin subir la versión (cookies nuevas, la sección «Eliminar tu cuenta»):
+  ¿alcanza con que la v2 los regularice? *(§3, filas 4 y 14)*
+
+---
+
+## Apéndice técnico (evidencia, archivo:línea)
+
+Referencias al repositorio el 18-nov-2026 (rama de desarrollo, sobre el commit `72a5095` más el trabajo en curso de
+esta tanda). Para uso del equipo: el abogado no necesita leerlo.
+
+**§0 Publicación y vigencia**
+- Versión vigente y etiqueta: `lib/legal.ts:12-13`. Versión próxima (`draft`, 2026-12-31): `lib/legal.ts:24-25`.
+  Historial: `:27`. 15 días: `LEGAL_NOTICE_MIN_DAYS` `:32`. Borrado de fichas apagado: `TENANT_RECORD_ERASURE_ENABLED`
+  `:33`.
+- Tres capas contra la vigencia prematura: diseño §C.4 L5 / C-LEG3; test `tests/unit/cf6-leg-k.test.ts`
+  (`[CF6-LEG-K1..5]`); gate `pre.LEG.notice` (handoff LEG-K → INT-W1, `wip-20/cf6c-handoffs.md:52`).
+
+**§1 Roles**
+- Roles del v1: `components/legal/privacidad-content.tsx:93-112`; acuerdo de tratamiento:
+  `components/legal/terminos-content.tsx:75-96`.
+- Cuenta del paciente (SERVICE_ONLY, por usuario, DNI y nombre no se propagan solos): `prisma/schema.prisma:376-411`
+  (comentario y `model PatientUserProfile` en `:388`); domicilios `:418`.
+- HC por profesional: ADR-046 (`.docs/ARCHITECTURE.md`), `model ClinicalAccessGrant` `prisma/schema.prisma:905`.
+- Soporte sin HC, sin plata, sin cuenta: `lib/capabilities.ts:267-291` (`SUPPORT_CAPS`, `:279`); aviso al Titular:
+  `lib/support-session-internal.ts:438` (`support_access`); texto v1 `privacidad-content.tsx:186-197`.
+
+**§2 Inventario**
+- Cuenta del equipo (matrícula, foto, archivo): `prisma/schema.prisma:276-345`.
+- Ficha (`sex`, `otherEmails`, `waConsentAt`): `prisma/schema.prisma:679`, `:714`, `:742-744`.
+- HC protegida: triggers listados en `wip-20/cf6-design-sup-leg.md` §C.00.3 («Triggers que rechazan DELETE»);
+  `PatientFile_no_hard_delete` en `prisma/migrations/20261118120000_cf6_guardas/migration.sql:4-8, 30-32`; guard de la app
+  `tests/unit/arc-no-hard-delete.test.ts`; regla «nada se borra»: ADR-050 (`.docs/ARCHITECTURE.md:4216`).
+- Ingreso con código, solo HMAC, nunca el código: `prisma/schema.prisma:440-451`; purga de 2 días
+  `lib/portal-auth-internal.ts:596-600`, llamada en `lib/cron-jobs-internal.ts:177`.
+- Push: `model PushSubscription` `prisma/schema.prisma:358`; borrado por 404/410 `lib/web-push-internal.ts:108-111`;
+  al cerrar sesión `app/api/auth/sign-out/route.ts:103`; al archivar la cuenta
+  `lib/patient-account-archive-internal.ts:276`; avisos sin nombre del paciente `lib/push-events-logic.ts:176`,
+  `lib/patient-push-logic.ts:152`; librería `web-push` (cifrado RFC 8291) `package.json:83`.
+- Ejercicios: audiencia `prisma/schema.prisma:1773-1778`; link público sin paciente ni profesional
+  `lib/public-exercise-link-internal.ts:27-29`, `app/(booking)/e/[code]/page.tsx:11-31`; YouTube sin cookies
+  `lib/youtube-player-protocol.ts:14`, `lib/portal-exercises-internal.ts:108`.
+- Import: 48 h `lib/patient-import-purge-internal.ts:1-33`; ventana de 7 días `lib/patient-import/undo-logic.ts:155`;
+  purga diaria `lib/cron-jobs-internal.ts:181`.
+- Registro de mails (hash sin sal + enmascarado): `prisma/schema.prisma:1091-1110`; `lib/email/log.ts:54-57`.
+- Registro de actividad, de seguridad y de Plataforma: `prisma/schema.prisma:3419` (`AuditEvent`, con `ip`/`userAgent`),
+  `:1614` (`UserSecurityEvent`), `:1119` (`PlatformAuditEvent`, `actorEmail`, solo inserción).
+- Sin purgas de registros ni avisos: no hay `deleteMany` de `notification`, `auditEvent`, `emailLog`,
+  `userSecurityEvent` ni `supportThread` fuera del módulo de supresión (grep sobre `lib/` y `app/`); las etapas del cron
+  diario son las de `lib/cron-jobs-internal.ts:141-190`.
+- Aceptación de los legales como evento con IP y navegador: `lib/legal-acceptance-internal.ts:2-37`.
+- TV: `lib/display-feed-state.ts:17`, `:78-87`.
+- WhatsApp recibido con HMAC: diseño §C-SUP5 (`WhatsAppInbound`); apagado salvo conexión: `privacidad-content.tsx:28-34`.
+- Sentry solo servidor, `sendDefaultPii: false`, redacción: `sentry.server.config.ts:1-10`,
+  `lib/observability-config.ts:12-52`, `lib/redact.ts:1-15`.
+- Backups locales: `.docs/DEPLOYMENT.md:44` (`npm run db:prod:backup` → `~/kinesoft-backups/`).
+- Upstash diferido: `lib/env.ts:562-566`; `.docs/EXTERNAL-CONFIG.md:29`.
+
+**§3 Diferencias**
+- (1) `privacidad-content.tsx:93-112`. (2) `prisma/schema.prisma:440-451`. (3) `SUBPROCESSORS`
+  `privacidad-content.tsx:22-36`. (4) cookies `privacidad-content.tsx:39-62` (vigiladas por `[LG-2]`).
+  (5) ver §2. (6) ver §2.
+- (7) «12 meses» `privacidad-content.tsx:227`.
+- (8) «90 días» `privacidad-content.tsx:219-222`, `terminos-content.tsx:93`, `:180-184`; baja = solo lectura
+  `lib/saas-billing-view.ts:382-388`, `components/configuracion/panels/billing-subscription-section.tsx:295-300`; sin
+  borrado de consultorios en la app (único `deleteTenant` en `scripts/lib/qa-tenants-core.ts`, solo QA).
+- (9) «export completo» `privacidad-content.tsx:220`, `:225`, `terminos-content.tsx:162`, `:182`; lo que no se exporta
+  `lib/tenant-export-logic.ts:56` (archivos: solo metadatos), `:185` (`PlanDeposit`, `BookingFee`), `:196-197`
+  (`PlanPolicyRule`, `AbsenceFeeRule`); export con 2FA y solo Titular/Co-titular `app/api/consultorio/export/route.ts:23`,
+  `:93`.
+- (10) ADR-046; `prisma/schema.prisma:905`.
+- (11) `model BookingFee` `prisma/schema.prisma:4399`; `lib/email/types.ts` (`booking_fee_patient`).
+- (12) «15 días» `privacidad-content.tsx:339`, `terminos-content.tsx:192`; el aviso nace en CF6c (C-LEG3,
+  `lib/platform-legal.ts` y `lib/legal-notice-internal.ts`, sesión LEG-NOTICE).
+- (13) gate del portal sin versión `components/portal/auth/onboarding-gate.ts:16-23`; gate del equipo con versión
+  `lib/legal-acceptance-internal.ts:45-52`; corrección C-LEG4 (sesión LEG-GATE).
+- (14) `privacidad-content.tsx:249-303` (comentario `:253-257`); decisión 14 de AUDIT (`.docs/AUDIT.md:4805`).
+- (15) `terminos-content.tsx:84`, `:91`; `privacidad-content.tsx:241-242`, `:297-299`.
+- (16) `privacidad-content.tsx:325-333`; ficha sin representante (`model Patient` `prisma/schema.prisma:679`;
+  `EmergencyContact`).
+- (17) `lib/env.ts:562-566`.
+
+**§4 Supresión**
+- Contratos C-SUP1..C-SUP12 y enmiendas P0C-7..P0C-11: `wip-20/cf6-design-sup-leg.md` §C.3 y §C.00.6.
+- Tabla del pedido (M39): `prisma/migrations/20261121120000_cf6_supresion/migration.sql`.
+- Link de confirmación (72 h, 3 envíos, 10 intentos, 60 s): `lib/patient-erasure-types.ts:41-44`; emisión y canje
+  `lib/patient-erasure-confirm-internal.ts` (SUP-TOK); mail `lib/email/templates-privacy.ts:34-60`.
+- Criterio: `lib/patient-erasure-types.ts:71-140` (motivos y etiquetas); alcance acotado a la cuenta
+  `lib/patient-erasure-scope-internal.ts:91-97` (hallazgo SUP-SCOPE-H1).
+- Textos neutros del ticket: `lib/patient-erasure-types.ts:49-62`.
+- Mail de resultado (consultorios que conservan por nombre, turnos borrados, flag apagado):
+  `lib/email/templates-privacy.ts:78-200`; constancia a Plataforma `:203-215`.
+- Cuentas rechazadas: C-SUP1 (b)(c); `lib/patient-account-archive-internal.ts:108-113`.
+- Baja archivada del portal (`archivePatientAccount`, con motivo `platform` desde CF6c):
+  `lib/patient-account-archive-internal.ts` (sesión SUP-ARCH).
+- Formulario de privacidad: `components/legal/legal-constants.ts:6`; `app/contacto/page.tsx:27-41`.
+- Guard del único módulo que borra: `tests/unit/arc-no-hard-delete.test.ts` (`[ARC-G7..G9]`, SUP-G).
+
+**§5 Seguridad**
+- Texto v1 `privacidad-content.tsx:198-212`; aislamiento `npm run guard:isolation`
+  (`scripts/guard-tenant-isolation.mjs`); verificación reciente para la baja `lib/saas-billing-mp.ts:379-381`; mails sin
+  PHI `lib/email/types.ts:9-78` (comentarios de cada tipo); sin procedimiento de incidentes en `.docs/SECURITY.md`
+  (grep de «incidente» / «incident» sin resultados).
+
+**§6 Proveedores**
+- `privacidad-content.tsx:22-36`, `:175-183`; ingreso con Google/Facebook `lib/oauth-start.ts:131`.
+
+**§7 AAIP y consumidor**
+- Textos AAIP literales `privacidad-content.tsx:64-67` (test `[LG-3]` en `tests/unit/lg-p-legal-pages.test.tsx`);
+  botón de baja `lib/saas-billing-view.ts:382-383`, `lib/saas-billing-mp.ts:379-381` (2FA y modo de cobro);
+  sección oculta con modo «sin cobro» `components/configuracion/panels/billing-panel.tsx:15-17`.
+
+**§8 Menores y sensibles**
+- `privacidad-content.tsx:127-129`, `:325-333`; `prisma/schema.prisma:714` (`waConsentAt`), `:742` (`sex`).
+
+**§9 CF6**
+- Seña del plan `prisma/schema.prisma:4522-4528` (`model PlanDeposit`); regla del plan `:4486-4492`
+  (`model PlanPolicyRule`); ejercicios privados y soporte `lib/plan-gating.ts:77-83`; «Restaurar miembro»
+  `lib/platform-team.ts:255-264`; archivos de HC `prisma/migrations/20261118120000_cf6_guardas/migration.sql:4-8, 30-32`.
+
+**Anexo E**
+- `lib/legal.ts:43-61` (`LEGAL_ENTITY`); contrato C-LEG8.

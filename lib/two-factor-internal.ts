@@ -67,7 +67,12 @@ export type UserSecurityEventKind =
   // BC4 (C-ARC8): baja y restauración de la cuenta del portal; payload solo conteos. Las escribe solo
   // `lib/patient-account-archive-internal.ts`.
   | "portal.account.archive"
-  | "portal.account.restore";
+  | "portal.account.restore"
+  // CF6c (C-SUP2, C-SUP4 paso 12, ADR-054): supresión a pedido. `confirmed` { via: "EMAIL_LINK" | "PORTAL_SESSION", requestId }
+  // la escriben lib/patient-erasure-confirm-internal.ts (link) y lib/portal-erasure.ts (sesión); `executed` { requestId }
+  // la escribe lib/patient-erasure-internal.ts. Payload sin PHI ni token.
+  | "privacy.erasure.confirmed"
+  | "privacy.erasure.executed";
 
 type Tx = Prisma.TransactionClient;
 

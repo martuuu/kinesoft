@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import type { PrismaClient } from "@prisma/client";
 import { ownerClient, uniqueSuffix } from "../helpers/tenant-factory";
+import { LEGAL_VERSION } from "../../lib/legal";
 import { addPlanBooking, addPlanSession } from "../helpers/plan-factory";
 import { arAt, arDay, createCfTenant, deleteCfTenant, type CfTenant } from "./support/cf";
 import { blockExternal, loginAs } from "./support/plans";
@@ -68,7 +69,7 @@ test.beforeAll(async () => {
     const id = `test-user-ppuipay-${uniqueSuffix()}`;
     user = { id, email: `${id}@test.local`, password: E2E_PASSWORD, fullName: "Ana Pagos" };
     await db.userProfile.create({ data: { id, email: user.email, fullName: user.fullName } });
-    await db.patientUserProfile.create({ data: { userId: id, firstName: "Ana", lastName: "Pagos", termsVersion: "e2e", termsAcceptedAt: new Date() } });
+    await db.patientUserProfile.create({ data: { userId: id, firstName: "Ana", lastName: "Pagos", termsVersion: LEGAL_VERSION, termsAcceptedAt: new Date() } });
     const p = await db.patient.create({ data: { tenantId: fx.tenantId, firstName: "Ana", lastName: "Pagos", email: user.email, userId: id }, select: { id: true } });
     const t = { tenantId: fx.tenantId, practitionerId: fx.practitionerId, serviceId: fx.serviceA.id } as Parameters<typeof addPlanBooking>[1];
     looseId = await addPlanBooking(db, t, { patientId: p.id, scheduledFor: arAt(arDay(5), 10), copagoCents: COPAGO });

@@ -149,7 +149,7 @@ describe.skipIf(!RUN)("PP-UI-AUTH · incorporación", () => {
     expect(await portalNeedsOnboarding(me)).toBe(true);
     await db.patientUserProfile.create({ data: { userId: me, firstName: "Lu" } });
     expect(await portalNeedsOnboarding(me)).toBe(true);
-    await db.patientUserProfile.update({ where: { userId: me }, data: { termsVersion: "2026-10-31", termsAcceptedAt: new Date() } });
+    await db.patientUserProfile.update({ where: { userId: me }, data: { termsVersion: LEGAL_VERSION, termsAcceptedAt: new Date() } });
     expect(await portalNeedsOnboarding(me)).toBe(false);
     expect(await portalNeedsOnboarding("")).toBe(true);
   });

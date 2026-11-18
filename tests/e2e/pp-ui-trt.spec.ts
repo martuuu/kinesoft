@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import type { PrismaClient } from "@prisma/client";
 import { createEphemeralTenant, deleteTenantDeep, ownerClient, uniqueSuffix, type EphemeralTenant } from "../helpers/tenant-factory";
+import { LEGAL_VERSION } from "../../lib/legal";
 import { arAt, arDay } from "./support/cf";
 import { blockExternal } from "./support/plans";
 import { E2E_BASE_URL, E2E_PASSWORD, E2E_STATE_DIR, E2E_USERS_FILE } from "./support/e2e-constants.mjs";
@@ -119,7 +120,7 @@ test.beforeAll(async () => {
   user = { id, email: `${id}@test.local`, password: E2E_PASSWORD, fullName: "Lucía Fernández" };
   await db.userProfile.create({ data: { id, email: user.email, fullName: user.fullName } });
   await db.patientUserProfile.create({
-    data: { userId: id, firstName: "Lucía", lastName: "Fernández", termsVersion: "e2e", termsAcceptedAt: new Date() },
+    data: { userId: id, firstName: "Lucía", lastName: "Fernández", termsVersion: LEGAL_VERSION, termsAcceptedAt: new Date() },
   });
   const mkPatient = (t: EphemeralTenant) =>
     db.patient.create({ data: { tenantId: t.tenantId, firstName: "Lucía", lastName: "Fernández", email: user.email, userId: id }, select: { id: true } });

@@ -124,6 +124,11 @@ export const HCR_READ_ALLOWLIST: Readonly<Record<string, string>> = {
   // INT-W2 (handoffs R-PLAN, R-SES y R-AG → integrador W2). Cada uno con su caso [HCR-R*] (W1-REV-4).
   "lib/agenda-plan-projection-internal.ts": "R34: solo el título del plan, OPERATIVO para los profesionales (D-HCR-5, planTitleFor); no lee notas del plan ni de la sesión ([HCR-R-PLAN5])",
   "lib/sessions-internal.ts": "I4 + escrituras de la sesión (cierre, «Cargar evolución»): cuenta todo (C-HCR4) y estampa el autor clínico (C-HCR6); no proyecta HC: el gate y la proyección viven en lib/sessions.ts, que importa el resolver ([HCR-I3], [HCR-R38])",
+  // INT-W1 de CF6c (la suite unit entera lo vio; los revisores corrían por patrón): el alcance de la supresión (C-SUP3)
+  // pregunta por EXISTS si la ficha tiene HC para CONSERVARLA, en todos los consultorios y por el canal service (sin Actor:
+  // el resolver no aplica). Las notas y el diagnóstico de la ficha se leen como booleano en SQL (LEGACY_TEXT); el resultado
+  // son códigos y conteos, nunca contenido ([CF6-SCOPE*], `publicErasureScope`).
+  "lib/patient-erasure-scope-internal.ts": "CF6c C-SUP3: integridad de la supresión, cuenta todo (EXISTS y booleanos por ficha, canal service); devuelve solo códigos y conteos, nunca HC",
   "lib/bookings-core.ts": "R25/R29 (R-AG, BC2): lo alcanza el portal (portal-documents-guard [FC-1e]) y no puede importar lib/clinical-*. Lee el resumen del PROFESIONAL DEL TURNO solo para copiarlo en SU turno (C-HCR9; nunca se proyecta al actor) y un EXISTS de CUSTODY espejo de VisibleSet.custodyOf ([HCR-R-AG5] lo cruza con el resolver). Las proyecciones de texto de turnos las hace lib/bookings.ts con el resolver ([HCR-D1], [HCR-D1b], [HCR-R-AG4], [HCR-R-AG6b])",
 };
 /** Prefijos allowlisteados (Importar no lee HC: `lib/patient-import-commit-internal.ts:16`). */

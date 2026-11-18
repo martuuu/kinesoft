@@ -12,10 +12,21 @@
  *      vuelta a `it`).
  *   5. Desde ZF1, ningún export `delete*` de los tipos archivables ni `removeMemberInTx` (ZF1 sacó los 8 deprecados).
  *   6. (W1-REV) Cero borrados ANIDADOS de Prisma (`{ rel: { deleteMany: {} } }` dentro de un write), que 1-2 no ven.
+ *   7. (CF6c SUP-G, C-SUP9, ADR-054) La ÚNICA excepción: la supresión a pedido del titular borra en un solo módulo
+ *      (`ERASURE_FILE`), con cantidades exactas por modelo (`[ARC-G7]`), un solo importador (`[ARC-G8]`) y es el único que
+ *      reescribe el audit del consultorio (`[ARC-G9]`). `[ARC-G1]` y `[ARC-G2]` no miran ese archivo (P0C-11 a): la
+ *      allowlist general no se abre y sigue prohibiendo los archivables en todo el resto. Nacen `it.fails` en W1 porque
+ *      el módulo lo escribe SUP-ERASE en W2 y el importador SUP-PLAT en W2b; INT-W2 los da vuelta.
+ *
+ * Las mutaciones en memoria (ZA) viven en `tests/unit/cf6-sup-guard.test.ts`, que importa los predicados de este archivo
+ * (el símbolo real, no una copia). Para eso este archivo exporta sus tablas y funciones y, cuando lo importan con la marca
+ * `__ARC_G_AS_LIBRARY__`, no registra sus tests (si no, correrían dos veces, una en cada archivo).
  */
 import { describe, it, expect } from "vitest";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+
+const AS_LIBRARY = (globalThis as { __ARC_G_AS_LIBRARY__?: boolean }).__ARC_G_AS_LIBRARY__ === true;
 
 const ROOT = join(__dirname, "..", "..");
 
@@ -31,7 +42,7 @@ function walk(dir: string, acc: string[] = []): string[] {
 }
 
 /** Saca comentarios respetando strings ('…', "…" hasta fin de línea) y templates (con `${…}` anidados). */
-function stripComments(src: string): string {
+export function stripComments(src: string): string {
   let out = "";
   let mode: "code" | "sq" | "dq" | "tpl" | "line" | "block" = "code";
   const tplBraces: number[] = [];
@@ -105,7 +116,7 @@ function stripComments(src: string): string {
   return out;
 }
 
-const MODELS: ReadonlySet<string> = new Set(
+export const MODELS: ReadonlySet<string> = new Set(
   [...readFileSync(join(ROOT, "prisma", "schema.prisma"), "utf8").matchAll(/^model\s+(\w+)\s*\{/gm)].map(
     (m) => m[1][0].toLowerCase() + m[1].slice(1),
   ),
@@ -120,15 +131,18 @@ function prismaDeletes(src: string, models: ReadonlySet<string> = MODELS): strin
   return out;
 }
 
-const SOURCES = [...walk(join(ROOT, "lib")), ...walk(join(ROOT, "app")), ...walk(join(ROOT, "components"))].map((f) => ({
+/** Un fuente ya sin comentarios, con su ruta relativa al repo (separador `/`). */
+export type Source = { rel: string; src: string };
+
+export const SOURCES: readonly Source[] = [...walk(join(ROOT, "lib")), ...walk(join(ROOT, "app")), ...walk(join(ROOT, "components"))].map((f) => ({
   rel: relative(ROOT, f).split("\\").join("/"),
   src: stripComments(readFileSync(f, "utf8")),
 }));
 
-/** `archivo|modelo` → cantidad de llamadas. */
-function deleteSites(): Map<string, number> {
+/** `archivo|modelo` → cantidad de llamadas. `sources` existe para las mutaciones de `cf6-sup-guard`; el guard usa SOURCES. */
+export function deleteSites(sources: readonly Source[] = SOURCES): Map<string, number> {
   const sites = new Map<string, number>();
-  for (const f of SOURCES) {
+  for (const f of sources) {
     for (const model of prismaDeletes(f.src)) {
       const k = `${f.rel}|${model}`;
       sites.set(k, (sites.get(k) ?? 0) + 1);
@@ -137,7 +151,7 @@ function deleteSites(): Map<string, number> {
   return sites;
 }
 
-const ARCHIVABLE: ReadonlySet<string> = new Set([
+export const ARCHIVABLE: ReadonlySet<string> = new Set([
   "booking",
   "payment",
   "patientFile",
@@ -157,9 +171,9 @@ const ARCHIVABLE: ReadonlySet<string> = new Set([
   "patientExerciseShare",
 ]);
 
-type Row = { file: string; model: string; n: number; reason: string; pending?: string };
+export type Row = { file: string; model: string; n: number; reason: string; pending?: string };
 
-const ALLOWLIST: readonly Row[] = [
+export const ALLOWLIST: readonly Row[] = [
   { file: "lib/patients.ts", model: "coverage", n: 2, reason: "reemplazo por edición: cobertura" },
   { file: "lib/patient-portal-requests-internal.ts", model: "coverage", n: 2, reason: "reemplazo por edición: cobertura pedida desde el portal" },
   { file: "lib/patient-portal-requests-internal.ts", model: "emergencyContact", n: 1, reason: "reemplazo por edición: contacto de emergencia" },
@@ -193,6 +207,57 @@ const ALLOWLIST: readonly Row[] = [
 
 const key = (r: Pick<Row, "file" | "model">) => `${r.file}|${r.model}`;
 
+/** CF6 (ADR-054): ÚNICA excepción a «nada se borra en duro». Un módulo, cantidades exactas, un solo importador. */
+export const ERASURE_FILE = "lib/patient-erasure-internal.ts";
+export const ERASURE_REASON = "supresión a pedido expreso del titular (Ley 25.326 art. 16, ADR-054), solo Plataforma";
+export const ERASURE: readonly { model: string; n: number }[] = [
+  { model: "userProfile", n: 1 }, { model: "patient", n: 1 }, { model: "booking", n: 1 }, { model: "payment", n: 1 },
+  { model: "whatsAppInbound", n: 1 }, { model: "whatsAppMessage", n: 1 }, { model: "notification", n: 2 },
+  { model: "emailLog", n: 3 }, { model: "userPreferences", n: 1 }, { model: "favorite", n: 1 },
+  { model: "dismissedReminder", n: 1 },
+];
+export const inErasure = (k: string) => k.startsWith(`${ERASURE_FILE}|`);
+
+/** [ARC-G1]: sitios archivables que NO están en ERASURE_FILE. */
+export function archivableHits(sites: Map<string, number> = deleteSites()): string[] {
+  return [...sites.keys()].filter((k) => ARCHIVABLE.has(k.split("|")[1]) && !inErasure(k));
+}
+
+/** [ARC-G2]: borrados no archivables fuera de ERASURE_FILE (P0C-11 a) que no coinciden con la allowlist, y filas viejas. */
+export function allowlistDiff(sites: Map<string, number> = deleteSites()): { unexpected: string[]; stale: string[] } {
+  const allowed = new Map(ALLOWLIST.map((r) => [key(r), r]));
+  const found = new Map([...sites].filter(([k]) => !ARCHIVABLE.has(k.split("|")[1]) && !inErasure(k)));
+  const unexpected = [...found].filter(([k, n]) => allowed.get(k)?.n !== n && !(allowed.get(k)?.pending && n <= allowed.get(k)!.n));
+  return {
+    unexpected: unexpected.map(([k, n]) => `${k} ×${n} (allowlist ×${allowed.get(k)?.n ?? 0})`),
+    stale: ALLOWLIST.filter((r) => !r.pending && !found.has(key(r))).map(key),
+  };
+}
+
+/** [ARC-G7]: `modelo×n` de los borrados de Prisma dentro de ERASURE_FILE (cualquier modelo, no solo los de ERASURE). */
+export function erasureGot(sites: Map<string, number> = deleteSites()): string[] {
+  return [...sites].filter(([k]) => inErasure(k)).map(([k, n]) => `${k.split("|")[1]}×${n}`).sort();
+}
+
+export const erasureExpected = (): string[] => ERASURE.map((r) => `${r.model}×${r.n}`).sort();
+
+/**
+ * [ARC-G8]: archivos que importan el módulo de supresión. C-SUP9 miraba solo `from "@/lib/patient-erasure-internal"`;
+ * SUP-G (hallazgo SUP-G-H1) suma la ruta relativa (`./patient-erasure-internal`, `../../lib/…`), el `.ts` explícito, el
+ * `import("…")` dinámico, el import de efecto (`import "…"`) y el `export … from`, que antes daban un segundo importador
+ * invisible. Corre sobre el fuente sin comentarios: un comentario que nombra el módulo no cuenta.
+ */
+const ERASURE_IMPORT_RE =
+  /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["'](?:@\/|(?:\.\.?\/)+)(?:[\w.-]+\/)*patient-erasure-internal(?:\.ts)?["']/;
+export function erasureImporters(sources: readonly Source[] = SOURCES): string[] {
+  return sources.filter((f) => ERASURE_IMPORT_RE.test(f.src)).map((f) => f.rel);
+}
+
+/** [ARC-G9]: archivos que reescriben el audit del consultorio (`.auditEvent.update(` / `.updateMany(`). */
+export function auditRewriters(sources: readonly Source[] = SOURCES): string[] {
+  return sources.filter((f) => /\.\s*auditEvent\s*\.\s*(?:update|updateMany)\s*\(/.test(f.src)).map((f) => f.rel);
+}
+
 function fnExported(src: string, name: string): boolean {
   return (
     new RegExp(`\\bexport\\s+(?:async\\s+)?function\\s*\\*?\\s*${name}\\b`).test(src) ||
@@ -206,16 +271,16 @@ function storageRemoveArgs(src: string): { arg: string; index: number }[] {
   return [...src.matchAll(/(?<!function\s*)\bstorageRemove\s*\(\s*([^,)]+)/g)].map((m) => ({ arg: m[1].trim(), index: m.index! }));
 }
 
-function resolveBucket(arg: string, own: string): string | null {
+function resolveBucket(arg: string, own: string, sources: readonly Source[] = SOURCES): string | null {
   const lit = /^["'`]([\w-]+)["'`]$/.exec(arg);
   if (lit) return lit[1];
   if (!/^[A-Za-z_]\w*$/.test(arg)) return null;
   const alias = new RegExp(`\\b(\\w+)\\s+as\\s+${arg}\\b`).exec(own);
-  if (alias && alias[1] !== arg) return resolveBucket(alias[1], "");
+  if (alias && alias[1] !== arg) return resolveBucket(alias[1], "", sources);
   const re = new RegExp(`\\b(?:const|let|var)\\s+${arg}\\s*(?::[^=]+)?=\\s*["'\`]([\\w-]+)["'\`]`);
   const local = re.exec(own);
   if (local) return local[1];
-  const values = new Set(SOURCES.map((f) => re.exec(f.src)?.[1]).filter((v): v is string => !!v));
+  const values = new Set(sources.map((f) => re.exec(f.src)?.[1]).filter((v): v is string => !!v));
   if (values.size === 1) return [...values][0];
   return values.has("patient-files") || values.size === 0 ? null : [...values].join(",");
 }
@@ -230,7 +295,39 @@ function enclosingFn(src: string, index: number): string | null {
   return name;
 }
 
-describe("[ARC-G] C-ARC6: nada se borra en duro desde la app", () => {
+/** [ARC-G4a]: `storageRemove(` fuera de lib/files.ts cuyo bucket no se resuelve o es "patient-files" (P0C-11 b). */
+export function storageRemoveViolations(sources: readonly Source[] = SOURCES): string[] {
+  const bad: string[] = [];
+  for (const f of sources) {
+    if (f.rel === "lib/files.ts" || f.rel === "lib/storage-internal.ts") continue;
+    for (const { arg } of storageRemoveArgs(f.src)) {
+      const bucket = resolveBucket(arg, f.src, sources);
+      if (bucket === null || bucket.split(",").includes("patient-files")) bad.push(`${f.rel}: storageRemove(${arg}) → ${bucket}`);
+    }
+  }
+  return bad;
+}
+
+/** [ARC-G5]: exports `delete*` prohibidos (CF6c suma los tres nombres que la supresión no puede exportar, C-SUP9). */
+export const FORBIDDEN_DELETE_EXPORTS: readonly string[] = [
+  "deleteBooking",
+  "deletePatientFile",
+  "deleteService",
+  "deleteInsurer",
+  "deleteCustomCondition",
+  "deletePlanTemplate",
+  "deleteException",
+  "hardDeleteGlobalExercise",
+  "removeMemberInTx",
+  "deletePatient",
+  "deleteAccount",
+  "deleteUserProfile",
+];
+export function forbiddenDeleteExports(sources: readonly Source[] = SOURCES): string[] {
+  return sources.flatMap((f) => FORBIDDEN_DELETE_EXPORTS.filter((n) => fnExported(f.src, n)).map((n) => `${f.rel}|${n}`));
+}
+
+if (!AS_LIBRARY) describe("[ARC-G] C-ARC6: nada se borra en duro desde la app", () => {
   it("[ARC-G0] el escáner ve los borrados de Prisma y salta comentarios, strings y Map/Set", () => {
     const src = stripComments(
       [
@@ -246,12 +343,11 @@ describe("[ARC-G] C-ARC6: nada se borra en duro desde la app", () => {
     expect(prismaDeletes(src)).toEqual(["booking", "insurer", "membership"]);
   });
 
-  it("[ARC-G1] cero delete/deleteMany sobre los modelos archivables (§0.2 A y B; dado vuelta por INT-W2)", () => {
-    const hits = [...deleteSites().keys()].filter((k) => ARCHIVABLE.has(k.split("|")[1]));
-    expect(hits).toEqual([]);
+  it("[ARC-G1] cero delete/deleteMany sobre los modelos archivables fuera de la supresión (§0.2 A y B; dado vuelta por INT-W2)", () => {
+    expect(archivableHits()).toEqual([]);
   });
 
-  it("[ARC-G2] los demás borrados de Prisma son exactamente la allowlist con motivo (ratchet)", () => {
+  it("[ARC-G2] los demás borrados de Prisma son exactamente la allowlist con motivo (ratchet; la supresión va aparte)", () => {
     for (const r of ALLOWLIST) {
       expect(MODELS.has(r.model), `${key(r)}: modelo inexistente`).toBe(true);
       expect(ARCHIVABLE.has(r.model), `${key(r)}: archivable en la allowlist`).toBe(false);
@@ -259,11 +355,27 @@ describe("[ARC-G] C-ARC6: nada se borra en duro desde la app", () => {
     }
     const allowed = new Map(ALLOWLIST.map((r) => [key(r), r]));
     expect(allowed.size, "filas repetidas en la allowlist").toBe(ALLOWLIST.length);
-    const found = new Map([...deleteSites()].filter(([k]) => !ARCHIVABLE.has(k.split("|")[1])));
-    const unexpected = [...found].filter(([k, n]) => allowed.get(k)?.n !== n && !(allowed.get(k)?.pending && n <= allowed.get(k)!.n));
-    expect(unexpected.map(([k, n]) => `${k} ×${n} (allowlist ×${allowed.get(k)?.n ?? 0})`)).toEqual([]);
-    const stale = ALLOWLIST.filter((r) => !r.pending && !found.has(key(r)));
-    expect(stale.map(key)).toEqual([]);
+    // P0C-11: la supresión tiene su bloque ERASURE, no filas acá (una fila de ERASURE_FILE quedaría «stale»: `found` lo excluye).
+    expect(ALLOWLIST.filter((r) => r.file === ERASURE_FILE).map(key), "la allowlist general no se abre para la supresión").toEqual([]);
+    const { unexpected, stale } = allowlistDiff();
+    expect(unexpected).toEqual([]);
+    expect(stale).toEqual([]);
+  });
+
+  // [ARC-G7..G9] nacen `it.fails` (CF6c W1): hoy `lib/patient-erasure-internal.ts` no existe (lo escribe SUP-ERASE en W2a)
+  // ni lo importa nadie (SUP-PLAT en W2b), así que G7 ve `[]`, G8 `[]` y G9 `[]` (nadie reescribe AuditEvent hoy) contra lo
+  // esperado. `[CF6-SUPG0]` (cf6-sup-guard) afirma que la falla de hoy es esa y no otra. INT-W2 los da vuelta a `it`.
+  it.fails("[ARC-G7] la supresión borra exactamente esto, en un solo archivo (ratchet en los dos sentidos)", () => {
+    expect(ERASURE_REASON.length).toBeGreaterThan(0);
+    expect(erasureGot()).toEqual(erasureExpected());
+  });
+
+  it.fails("[ARC-G8] solo lib/platform-privacy.ts importa el módulo de supresión", () => {
+    expect(erasureImporters()).toEqual(["lib/platform-privacy.ts"]);
+  });
+
+  it.fails("[ARC-G9] el audit del consultorio se reescribe solo en la supresión", () => {
+    expect(auditRewriters()).toEqual([ERASURE_FILE]);
   });
 
   it("[ARC-G3] DELETE FROM crudo solo para \"PortalOtpChallenge\"; TRUNCATE nunca", () => {
@@ -288,15 +400,7 @@ describe("[ARC-G] C-ARC6: nada se borra en duro desde la app", () => {
   });
 
   it("[ARC-G4a] storageRemove del bucket \"patient-files\" solo en lib/files.ts", () => {
-    const bad: string[] = [];
-    for (const f of SOURCES) {
-      if (f.rel === "lib/files.ts" || f.rel === "lib/storage-internal.ts") continue;
-      for (const { arg } of storageRemoveArgs(f.src)) {
-        const bucket = resolveBucket(arg, f.src);
-        if (bucket === null || bucket.split(",").includes("patient-files")) bad.push(`${f.rel}: storageRemove(${arg}) → ${bucket}`);
-      }
-    }
-    expect(bad).toEqual([]);
+    expect(storageRemoveViolations()).toEqual([]);
     const sweep = SOURCES.find((f) => f.rel === "lib/storage-internal.ts")!;
     expect(storageRemoveArgs(sweep.src).map((c) => enclosingFn(sweep.src, c.index))).toEqual(["storageSweepPending"]);
   });
@@ -307,19 +411,7 @@ describe("[ARC-G] C-ARC6: nada se borra en duro desde la app", () => {
     expect(where.filter((fn) => fn !== "uploadPatientFile" && fn !== "discardObject")).toEqual([]);
   });
 
-  it("[ARC-G5] ningún export delete* de los tipos archivables ni removeMemberInTx (ZF1 lo dio vuelta)", () => {
-    const names = [
-      "deleteBooking",
-      "deletePatientFile",
-      "deleteService",
-      "deleteInsurer",
-      "deleteCustomCondition",
-      "deletePlanTemplate",
-      "deleteException",
-      "hardDeleteGlobalExercise",
-      "removeMemberInTx",
-    ];
-    const hits = SOURCES.flatMap((f) => names.filter((n) => fnExported(f.src, n)).map((n) => `${f.rel}|${n}`));
-    expect(hits).toEqual([]);
+  it("[ARC-G5] ningún export delete* de los tipos archivables ni removeMemberInTx (ZF1 lo dio vuelta; CF6c suma deletePatient, deleteAccount y deleteUserProfile)", () => {
+    expect(forbiddenDeleteExports()).toEqual([]);
   });
 });

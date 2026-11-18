@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { ownerClient } from "../helpers/tenant-factory";
+import { LEGAL_VERSION } from "../../lib/legal";
 import { readFixture } from "./support/fixture";
 import { ppOwnIp } from "./support/pp-e2e-a";
 
@@ -27,8 +28,8 @@ test.beforeAll(async () => {
   try {
     await db.patientUserProfile.upsert({
       where: { userId: fx.portal.userId },
-      create: { userId: fx.portal.userId, firstName: "Ana", lastName: "Portal E2E", termsVersion: "e2e", termsAcceptedAt: new Date() },
-      update: { termsAcceptedAt: new Date() },
+      create: { userId: fx.portal.userId, firstName: "Ana", lastName: "Portal E2E", termsVersion: LEGAL_VERSION, termsAcceptedAt: new Date() },
+      update: { termsVersion: LEGAL_VERSION, termsAcceptedAt: new Date() },
     });
     const p = await db.patient.findUniqueOrThrow({
       where: { id: fx.portal.patientId },

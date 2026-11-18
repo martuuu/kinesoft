@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { expect, type APIRequestContext, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import type { PrismaClient } from "@prisma/client";
 import { createEphemeralTenant, deleteTenantDeep, uniqueSuffix, type EphemeralTenant } from "../../helpers/tenant-factory";
+import { LEGAL_VERSION } from "../../../lib/legal";
 import { arAt, arDay } from "./cf";
 import { blockExternal } from "./plans";
 import { E2E_AUTH_URL, E2E_BASE_URL, E2E_PASSWORD, E2E_USERS_FILE } from "./e2e-constants.mjs";
@@ -180,7 +181,7 @@ export async function createPortalPasswordUser(db: PrismaClient, firstName: stri
   const u: FileUser = { id, email: `${id}@test.local`, password: E2E_PASSWORD, fullName: `${firstName} Portal` };
   await db.userProfile.create({ data: { id, email: u.email, fullName: u.fullName } });
   await db.patientUserProfile.create({
-    data: { userId: id, firstName, lastName: "Portal", termsVersion: "e2e", termsAcceptedAt: new Date() },
+    data: { userId: id, firstName, lastName: "Portal", termsVersion: LEGAL_VERSION, termsAcceptedAt: new Date() },
   });
   writeFileSync(E2E_USERS_FILE, JSON.stringify([...readUsers(), u], null, 2));
   return u;

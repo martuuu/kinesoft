@@ -31,6 +31,8 @@
  *    `pre.state.M39` WARN y sus `pre.M39.*` salteados; el `--post` corre los `post.M39.*`. `pre.activity.locks` suma
  *    `SupportThread` al final (P0C-3) y `pre.LEG.portalTerms` corre siempre (P0C-6; PASS en el Docker sin cuentas del portal
  *    con otra versión). Sus gates los fija `cf6-sup-mig.test.ts`.
+ *  - CF6c INT-W1 (handoff de LEG-K, P0C-6): `pre.LEG.notice` corre siempre; con la versión inicial da PASS («versión
+ *    inicial: no hay aviso que exigir»). [CF6-LEG-PRE1] simula el bump del push B con `legNoticeCheck(tx, opts)` (ROLLBACK).
  *  - (B-4) `depositDriftCheck` (la fórmula de M28, la del `--post`) da FAIL con un drift forzado (ROLLBACK).
  *  - [ARC-PRE4] `m35CollisionsCheck` (`post.M35.collisions`) da FAIL con un choque forzado (ROLLBACK).
  *  - [CF3-MIG6] `pre.M22.reservedSlugs` da FAIL si un consultorio o un alias usa un slug que CF3 reserva.
@@ -62,10 +64,12 @@ import {
   TRACKED_MIGRATIONS,
   collectRolesChecks,
   formatPrecheckTable,
+  legNoticeCheck,
   runProdPrecheck,
   withReadOnlyTx,
   type PrecheckResult,
 } from "@/scripts/lib/prod-precheck-core";
+import { LEGAL_VERSION } from "@/lib/legal";
 
 const RUN = process.env.INTEGRATION === "1";
 const MIGRATIONS_DIR = path.join(process.cwd(), "prisma", "migrations");
@@ -279,6 +283,11 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     );
     // P0C-6 de CF6c: corre siempre (no depende de una migración) y en el Docker da PASS.
     expect(pre.rows.find((r) => r.id === "pre.LEG.portalTerms")).toMatchObject({ group: "LEG", status: "PASS" });
+    // INT-W1 de CF6c (handoff de LEG-K): con la versión inicial del repo no hay aviso que exigir.
+    const notice = pre.rows.find((r) => r.id === "pre.LEG.notice");
+    expect(notice).toMatchObject({ group: "LEG", status: "PASS" });
+    expect(notice?.detail.startsWith(`versión inicial: no hay aviso que exigir (${LEGAL_VERSION})`)).toBe(true);
+    expect(pre.rows.filter((r) => r.group === "LEG").map((r) => r.id)).toEqual(["pre.LEG.portalTerms", "pre.LEG.notice"]);
     // Las filas de actividad (tx largas, locks) dependen de quién más usa el Docker en este momento (otras sesiones
     // corren sus integraciones en paralelo): fuera de esas, ningún FAIL.
     const fails = pre.rows.filter((r) => r.status === "FAIL" && !r.id.startsWith("pre.activity."));
@@ -541,6 +550,62 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     expect(Object.keys(M34_CHECK_DEFS)).toHaveLength(7);
     expect(Object.keys(M35_NEW_UNIQUES)).toHaveLength(4);
     expect(Object.keys(M35_DROPPED)).toHaveLength(4);
+  });
+
+  it("[CF6-LEG-PRE1] pre.LEG.notice simula el bump (push B): FAIL sin aviso, FAIL antes de la vigencia, PASS / WARN después (ROLLBACK)", async () => {
+    // Los casos del handoff de LEG-K: una versión nueva con su fila en LEGAL_HISTORY. El evento se fecha en UTC al mediodía
+    // para que su fecha en AR no dependa del huso del runner (el gate la calcula en la base).
+    const hist = (v: string, on: string | null) => [
+      { version: "2026-10-31", noticeCompletedOn: null },
+      { version: v, noticeCompletedOn: on },
+    ];
+    const ev = (tx: Parameters<typeof legNoticeCheck>[0], v: string, at: string) =>
+      tx.$executeRawUnsafe(
+        `INSERT INTO "PlatformAuditEvent" (id, action, entity, payload, "createdAt")
+         VALUES ($1, 'platform.legal.notice.completed', 'LegalNotice', jsonb_build_object('version', $2::text), $3::timestamp)`,
+        `cf6-leg-pre-${v}`,
+        v,
+        at
+      );
+    const out = await inTx(db, async (tx) => {
+      const future = "2099-12-31";
+      const none = await legNoticeCheck(tx, { version: future, history: hist(future, "2099-12-01"), next: null });
+      const missingRow = await legNoticeCheck(tx, { version: future, history: [{ version: "2026-10-31", noticeCompletedOn: null }], next: null });
+      await ev(tx, future, "2099-12-01 15:00:00");
+      const notYet = await legNoticeCheck(tx, { version: future, history: hist(future, "2099-12-01"), next: null });
+      // Aviso completo con menos de 15 días antes de la vigencia: FAIL aunque la fecha ya haya pasado.
+      await ev(tx, "2020-01-10", "2020-01-01 15:00:00");
+      const tooLate = await legNoticeCheck(tx, { version: "2020-01-10", history: hist("2020-01-10", "2020-01-01"), next: null });
+      await ev(tx, "2020-03-31", "2020-03-01 15:00:00");
+      const ok = await legNoticeCheck(tx, { version: "2020-03-31", history: hist("2020-03-31", "2020-03-01"), next: null });
+      const badRow = await legNoticeCheck(tx, { version: "2020-03-31", history: hist("2020-03-31", "2020-03-02"), next: null });
+      // Versión inicial con la próxima anunciada: PASS e informa cómo va su aviso.
+      const announced = await legNoticeCheck(tx, {
+        version: "2026-10-31",
+        history: [{ version: "2026-10-31", noticeCompletedOn: null }],
+        next: { version: "2020-03-31", status: "announced" },
+      });
+      return { none, missingRow, notYet, tooLate, ok, badRow, announced };
+    });
+    expect(out.none.status).toBe("FAIL");
+    expect(out.none.detail).toMatch(/^no hay platform\.legal\.notice\.completed de 2099-12-31 en prod/);
+    expect(out.missingRow.status).toBe("FAIL");
+    expect(out.missingRow.detail).toMatch(/no está en LEGAL_HISTORY/);
+    expect(out.notYet.status).toBe("FAIL");
+    expect(out.notYet.detail).toMatch(/2099-12-31 todavía no está vigente/);
+    expect(out.tooLate).toEqual({
+      status: "FAIL",
+      detail: "el aviso de 2020-01-10 se completó el 2020-01-01: la vigencia tiene que ser el 2020-01-16 o después. Frená",
+    });
+    expect(out.ok.status).toBe("PASS");
+    expect(out.ok.detail).toMatch(/^2020-03-31: aviso completo el 2020-03-01/);
+    expect(out.badRow.status).toBe("WARN");
+    expect(out.badRow.detail).toMatch(/LEGAL_HISTORY dice 2020-03-02: corregí la fila$/);
+    expect(out.announced).toEqual({
+      status: "PASS",
+      detail:
+        "versión inicial: no hay aviso que exigir (2026-10-31) · 2020-03-31 anunciada: aviso completo el 2020-03-01, vigencia posible desde el 2020-03-16",
+    });
   });
 
   it("[ARC-PRE4] post.M35.collisions: FAIL con un choque forzado entre vivos; el archivado no suma (ROLLBACK)", async () => {

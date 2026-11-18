@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { uniqueSuffix } from "../helpers/tenant-factory";
+import { LEGAL_VERSION } from "../../lib/legal";
 import { addPlanBooking, addPlanSession } from "../helpers/plan-factory";
 import { arAt, arDay, createCfTenant, deleteCfTenant, type CfTenant } from "./support/cf";
 import { loginAs } from "./support/plans";
@@ -56,7 +57,7 @@ test.beforeAll(async () => {
     const id = `test-user-ppe2eb-${uniqueSuffix()}`;
     user = { id, email: `${id}@test.local`, password: E2E_PASSWORD, fullName: "Sofía Plan" };
     await db.userProfile.create({ data: { id, email: user.email, fullName: user.fullName } });
-    await db.patientUserProfile.create({ data: { userId: id, firstName: "Sofía", lastName: "Plan", termsVersion: "e2e", termsAcceptedAt: new Date() } });
+    await db.patientUserProfile.create({ data: { userId: id, firstName: "Sofía", lastName: "Plan", termsVersion: LEGAL_VERSION, termsAcceptedAt: new Date() } });
     const p = await db.patient.create({
       data: { tenantId: fx.tenantId, firstName: "Sofía", lastName: "Plan", email: user.email, userId: id },
       select: { id: true },

@@ -7,6 +7,7 @@ import {
   sweepOrphanTestTenants,
   uniqueSuffix,
 } from "../helpers/tenant-factory";
+import { LEGAL_VERSION } from "../../lib/legal";
 import { E2E_FIXTURE_FILE, E2E_PASSWORD, E2E_STATE_DIR, E2E_USERS_FILE } from "./support/e2e-constants.mjs";
 import type { E2EFixture } from "./support/fixture";
 import { createPlansFixtures, plansUsers } from "./support/plans";
@@ -84,7 +85,7 @@ export default async function globalSetup(): Promise<void> {
     // Sin esto el hub y el consultorio la mandan a `/portal/incorporacion` (UI-AUTH) y los specs que miran el portal
     // (ficha-share, pp-ui-*) caían ahí. `portal.spec.ts` le borra la aceptación y hace la incorporación por la UI.
     await db.patientUserProfile.create({
-      data: { userId: portalUserId, firstName: "Ana", lastName: "Portal E2E", termsVersion: "e2e", termsAcceptedAt: new Date() },
+      data: { userId: portalUserId, firstName: "Ana", lastName: "Portal E2E", termsVersion: LEGAL_VERSION, termsAcceptedAt: new Date() },
     });
     const portalBookingAt = arAt(arDay(1), 10);
     await db.booking.create({

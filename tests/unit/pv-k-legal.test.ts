@@ -23,6 +23,8 @@ describe("[LG-1] constantes y legalAcceptedFromForm", () => {
       cuit: null,
       address: null,
       jurisdiction: "Tribunales ordinarios de la Ciudad Autónoma de Buenos Aires",
+      // CF6c LEG-K (C-LEG8): el número de la AAIP lo da Martin para el push A (C-LEG6 toca este literal).
+      aaipRegistration: null,
     });
     expect(LEGAL_ACCEPT_ERROR).toBe("Para seguir, aceptá los Términos y la Política de privacidad.");
   });

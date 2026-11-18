@@ -108,6 +108,16 @@ export const PLATFORM_ACTION_POLICY = {
   // a todo el equipo una parte de la app en el acto (y concederlo regala lo que se cobra en un plan mayor); es el
   // mismo peso que cambiar el plan, así que pide el step-up / la re-verificación TOTP.
   "tenant.modules.update": { risk: "high", rateLimit: { limit: 20, windowMs: 10 * MIN } },
+  // CF6c (P0C-12, C-SUP8, ADR-054; INT-W1 para que W2 compile): supresión a pedido del titular y aviso de los legales.
+  // `privacy.read` lee el pedido y el alcance (sin nombre, DNI ni email: low). `privacy.manage` vincula el ticket a la
+  // cuenta, manda el link de confirmación (un mail a la cuenta) y cierra el pedido: reversible, medium. `privacy.erase`
+  // ejecuta la supresión (borra en duro, sin «deshacer») y reintenta su limpieza: high con cupo mínimo. `legal.notice`
+  // (C-LEG3) manda el aviso de 15 días por tandas de 40 a todas las cuentas: high (un mail masivo en nombre de la
+  // plataforma) con cupo para que las tandas de un aviso grande entren en la ventana.
+  "privacy.read": { risk: "low", rateLimit: { limit: 300, windowMs: MIN } },
+  "privacy.manage": { risk: "medium", rateLimit: { limit: 30, windowMs: 10 * MIN } },
+  "privacy.erase": { risk: "high", rateLimit: { limit: 5, windowMs: 10 * MIN } },
+  "legal.notice": { risk: "high", rateLimit: { limit: 60, windowMs: 10 * MIN } },
 } as const satisfies Record<string, PlatformActionPolicy>;
 
 /** C-BO2: `string` en el contrato; en la práctica, las claves de la política (las demás se rechazan). */

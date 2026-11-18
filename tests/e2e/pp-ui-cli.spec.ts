@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import type { PrismaClient } from "@prisma/client";
 import { createEphemeralTenant, deleteTenantDeep, ownerClient, uniqueSuffix, type EphemeralTenant } from "../helpers/tenant-factory";
+import { LEGAL_VERSION } from "../../lib/legal";
 import { arAt, arDay } from "./support/cf";
 import { blockExternal } from "./support/plans";
 import { E2E_BASE_URL, E2E_PASSWORD, E2E_STATE_DIR, E2E_USERS_FILE } from "./support/e2e-constants.mjs";
@@ -76,7 +77,7 @@ test.beforeAll(async () => {
   await db.userProfile.create({ data: { id, email: user.email, fullName: user.fullName } });
   // Ya pasó la incorporación (Términos del portal aceptados): si no, el layout del consultorio la manda ahí (H-AUTH-1).
   await db.patientUserProfile.create({
-    data: { userId: id, firstName: "Ana", lastName: "Portal", termsVersion: "e2e", termsAcceptedAt: new Date() },
+    data: { userId: id, firstName: "Ana", lastName: "Portal", termsVersion: LEGAL_VERSION, termsAcceptedAt: new Date() },
   });
   const p = await db.patient.create({
     data: { tenantId: t.tenantId, firstName: "Ana", lastName: "Portal", email: user.email, userId: id },

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import type { PrismaClient } from "@prisma/client";
 import { ownerClient, uniqueSuffix } from "../helpers/tenant-factory";
+import { LEGAL_VERSION } from "../../lib/legal";
 import { addPlanBooking, addPlanSession } from "../helpers/plan-factory";
 import { arAt, arDay, createCfTenant, deleteCfTenant, type CfTenant } from "./support/cf";
 import { blockExternal } from "./support/plans";
@@ -69,7 +70,7 @@ test.beforeAll(async () => {
     user = { id, email: `${id}@test.local`, password: E2E_PASSWORD, fullName: "Valentina Ruiz" };
     await db.userProfile.create({ data: { id, email: user.email, fullName: user.fullName } });
     await db.patientUserProfile.create({
-      data: { userId: id, firstName: "Valentina", lastName: "Ruiz", termsVersion: "e2e", termsAcceptedAt: new Date() },
+      data: { userId: id, firstName: "Valentina", lastName: "Ruiz", termsVersion: LEGAL_VERSION, termsAcceptedAt: new Date() },
     });
     const p = await db.patient.create({
       data: { tenantId: fx.tenantId, firstName: "Valentina", lastName: "Ruiz", email: user.email, userId: id },

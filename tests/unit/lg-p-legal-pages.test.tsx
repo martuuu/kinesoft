@@ -8,7 +8,7 @@
  *   `LEGAL_ENTITY` con nulos → no hay línea de «Operado por» / «CUIT» (nunca un «null» ni un dato inventado).
  */
 import { describe, it, expect } from "vitest";
-import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import TerminosPage, * as terminosMod from "@/app/(legal)/terminos/page";
@@ -19,57 +19,19 @@ import { TerminosContent } from "@/components/legal/terminos-content";
 import { legalEntityLine } from "@/components/legal/legal-document";
 import { LEGAL_ENTITY, LEGAL_VERSION_LABEL, PRIVACY_PATH, TERMS_PATH } from "@/lib/legal";
 import { BRAND_NAME } from "@/lib/brand";
+// CF6c LEG-TXT: la vara (AAIP literal, subencargados, barrido de cookies) es compartida con `cf6-leg-next-pages` (v2).
+import {
+  AAIP_ACCESS,
+  AAIP_AUTHORITY,
+  ROOT,
+  SUBPROCESSORS_V1 as SUBPROCESSORS,
+  cookieNamesInCode,
+  text,
+  walk,
+} from "./helpers/legal-expectations";
 
-const ROOT = process.cwd();
 const terms = renderToStaticMarkup(<TerminosPage />);
 const privacy = renderToStaticMarkup(<PrivacidadPage />);
-/** Texto plano (sin tags) y con las entidades que React escapa devueltas a su carácter. */
-const text = (html: string) =>
-  html
-    .replace(/<[^>]+>/g, "")
-    .replace(/&quot;/g, '"')
-    .replace(/&#x27;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ");
-
-const AAIP_ACCESS =
-  "El titular de los datos personales tiene la facultad de ejercer el derecho de acceso a los mismos en forma gratuita a intervalos no inferiores a seis meses, salvo que se acredite un interés legítimo al efecto conforme lo establecido en el artículo 14, inciso 3 de la Ley Nº 25.326.";
-const AAIP_AUTHORITY =
-  "La AGENCIA DE ACCESO A LA INFORMACIÓN PÚBLICA, en su carácter de Órgano de Control de la Ley N° 25.326, tiene la atribución de atender las denuncias y reclamos que interpongan quienes resulten afectados en sus derechos por incumplimiento de las normas vigentes en materia de protección de datos personales.";
-
-const SUBPROCESSORS: [string, string][] = [
-  ["Supabase", "São Paulo, sa-east-1"],
-  ["Vercel", "São Paulo, gru1"],
-  ["Upstash", "sa-east-1"],
-  ["Resend", "EE. UU."],
-  ["Mercado Pago", "Argentina"],
-  ["Meta WhatsApp Business", "EE. UU., solo si se conecta"],
-  ["Sentry", "EE. UU."],
-];
-
-function walk(dir: string): string[] {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir).flatMap((f) => {
-    const p = join(dir, f);
-    if (f === "node_modules" || f === ".next") return [];
-    return statSync(p).isDirectory() ? walk(p) : /\.(ts|tsx)$/.test(f) ? [p] : [];
-  });
-}
-
-/** Nombres de cookie propios: literales de string `"kine_…"` / `"ks_…"` en el código que corre (no en comentarios). */
-function cookieNamesInCode(): string[] {
-  const files = [...["lib", "app", "components", "hooks"].flatMap((d) => walk(join(ROOT, d))), join(ROOT, "middleware.ts")];
-  const names = new Set<string>();
-  for (const f of files) {
-    if (!existsSync(f)) continue;
-    // Se sacan los comentarios: ahí los nombres van entre backticks y no son cookies que se setean.
-    const src = readFileSync(f, "utf8")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
-      .replace(/(^|[^:])\/\/.*$/gm, "$1");
-    for (const m of src.matchAll(/["'`]((?:kine|ks)_[a-z0-9_]+)["'`]/g)) names.add(m[1]);
-  }
-  return [...names].sort();
-}
 
 describe("[LG-2] cookies declaradas en /privacidad", () => {
   const found = cookieNamesInCode();
@@ -156,6 +118,12 @@ describe("[LG-3] /terminos y /privacidad", () => {
     const full = { ...LEGAL_ENTITY, name: "Ejemplo SRL", cuit: "30-00000000-0", address: "Calle 1, CABA" };
     expect(legalEntityLine(full)).toBe("Operado por Ejemplo SRL · CUIT 30-00000000-0 · Domicilio: Calle 1, CABA");
     expect(legalEntityLine({ ...LEGAL_ENTITY, name: "Ejemplo SRL" })).toBe("Operado por Ejemplo SRL");
+    // CF6c LEG-TXT (LEG-K-H4, D-CF6-C18): el registro de la base en la AAIP se suma apenas se carga, también en el v1;
+    // sin razón social la línea no sale (un número suelto no dice de quién es).
+    expect(legalEntityLine({ ...full, aaipRegistration: "123456" })).toBe(
+      "Operado por Ejemplo SRL · CUIT 30-00000000-0 · Domicilio: Calle 1, CABA · Base de datos inscripta en la AAIP: 123456",
+    );
+    expect(legalEntityLine({ ...LEGAL_ENTITY, aaipRegistration: "123456" })).toBeNull();
     for (const html of [
       renderToStaticMarkup(<PrivacidadContent entity={full} />),
       renderToStaticMarkup(<TerminosContent entity={full} />),

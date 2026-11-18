@@ -19,9 +19,11 @@
  *                 parciales, 2 triggers, la función con md5, INVOKER y search_path), RLS ENABLE + FORCE con CERO policies,
  *                 DEFAULT PRIVILEGES para los 2 roles y 0 GRANT a la Data API; `schema.prisma` con el modelo, la relación y el
  *                 bloque «CF6 M39: DRIFT ACEPTADO»; el cliente de Prisma generado lo conoce.
- *   [CF6-MIG39-3] Cada CHECK rechaza su caso (23514; NULL en `status` → 23502) y la forma válida de cada estado pasa, como
- *                 owner y como kinesoft_service; kinesoft_app no inserta nada (42501).
- *   [CF6-MIG39-4] El guard: DELETE y TRUNCATE → P0001 también al owner (y al service); identidad inmutable; CLOSED congelado
+ *   [CF6-MIG39-3] Cada CHECK rechaza su caso (23514 con el NOMBRE del CHECK en el mensaje —INT-W1, W0-REV-1—; NULL en
+ *                 `status` → 23502) y la forma válida de cada estado pasa, como owner y como kinesoft_service; kinesoft_app no
+ *                 inserta nada (42501, también con `status` NULL: W0-REV-3).
+ *   [CF6-MIG39-4] El guard (cada P0001 con el texto de SU rama, W0-REV-1): DELETE y TRUNCATE → P0001 al owner; el service
+ *                 muere antes con 42501 en TRUNCATE (no tiene el privilegio, W0-REV-3); identidad inmutable; CLOSED congelado
  *                 (ni el `updatedAt`); EXECUTED admite solo `authDeletedAt` / `noticeSentAt` UNA vez; la base no restringe las
  *                 transiciones (P0C-H21: las hace el CAS de la app). kinesoft_app no ve ni toca filas (0 filas).
  *   [CF6-MIG39-5] Únicos parciales: segundo pedido vivo por cuenta o por ticket → 23505; segundo EXECUTED de la cuenta → 23505;
@@ -271,9 +273,10 @@ describe.skipIf(!RUN)("[CF6-MIG39] M39: PatientErasureRequest (constancia del pe
   // ═══════════════════════════════════════════════════════════════════
   // [CF6-MIG39-3] Los 6 CHECK
   // ═══════════════════════════════════════════════════════════════════
-  it("[CF6-MIG39-3] cada CHECK rechaza su caso y la forma de cada estado pasa (owner y service); kinesoft_app no inserta (42501)", async () => {
+  it("[CF6-MIG39-3] cada CHECK rechaza su caso (y lo nombra) y la forma de cada estado pasa (owner y service); kinesoft_app no inserta (42501)", async () => {
+    type Got = { code: string; message: string };
     const out = await inTx(db, async (tx) => {
-      const res: Record<string, Record<string, string>> = {};
+      const res: Record<string, Record<string, Got>> = {};
       for (const mode of MODES) {
         await tx.$executeRawUnsafe(`SAVEPOINT supm_mode`);
         // Un ticket por caso (los parciales de vivos son por ticket y por cuenta).
@@ -283,8 +286,11 @@ describe.skipIf(!RUN)("[CF6-MIG39] M39: PatientErasureRequest (constancia del pe
         let k = 0;
         const next = () => threads[k++];
         await as(tx, mode);
-        const c = async (o: Row) => (await ins(tx, { threadId: next(), ...o })).code;
-        const r: Record<string, string> = {};
+        const c = async (o: Row): Promise<Got> => {
+          const x = await ins(tx, { threadId: next(), ...o });
+          return { code: x.code, message: x.message };
+        };
+        const r: Record<string, Got> = {};
         // Las formas válidas.
         for (const s of Object.keys(STATE)) r[`ok:${s}`] = await c(STATE[s]);
         r["ok:CLOSED con identidad"] = await c({ ...STATE.CLOSED, identityVia: "EMAIL_LINK", confirmedAt: { raw: "now()" }, closeReason: "duplicate" });
@@ -328,20 +334,44 @@ describe.skipIf(!RUN)("[CF6-MIG39] M39: PatientErasureRequest (constancia del pe
         res[mode] = r;
         await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT supm_mode`);
       }
-      return res;
+      // W0-REV-1: `status: "BORRADO"` viola `status_check` y también `identity_check` (ningún brazo del COALESCE vale para
+      // un estado desconocido), y Postgres aplica los CHECK por orden de NOMBRE (`identity` < `status`): el caso de arriba
+      // reporta `identity_check`. Para probar que `status_check` rechaza solo, se saca `identity_check` en un SAVEPOINT
+      // (owner; el ROLLBACK TO SAVEPOINT devuelve la constraint y suelta el lock) y se repite el INSERT.
+      await tx.$executeRawUnsafe(`SAVEPOINT supm_status_only`);
+      await tx.$executeRawUnsafe(`ALTER TABLE "PatientErasureRequest" DROP CONSTRAINT "PatientErasureRequest_identity_check"`);
+      const statusOnly = await ins(tx, { threadId: await leadThread(tx), status: "BORRADO" });
+      await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT supm_status_only`);
+      return { res, statusOnly: { code: statusOnly.code, message: statusOnly.message } };
     });
+    // W0-REV-1: cada caso nombra el CHECK que lo rechaza (no alcanza con el SQLSTATE: con `status_check` borrado, el caso
+    // `status` seguiría dando 23514 por `identity_check`). Cada fixture viola UN solo CHECK, salvo `status` (ver arriba).
+    const checkOf = (k: string): string => {
+      if (k === "status") return "identity"; // doble rechazo: Postgres reporta el primero por nombre
+      const m = /^(identity|token|counters|executed|closed):/.exec(k);
+      if (!m) throw new Error(`caso sin CHECK esperado: ${k}`);
+      return m[1];
+    };
     for (const mode of ["owner", "kinesoft_service"] as const) {
-      const r = out[mode];
-      for (const [k, v] of Object.entries(r)) {
-        if (k.startsWith("ok:")) expect(v, `${mode} ${k}`).toBe("OK");
-        else if (k === "status NULL") expect(v, `${mode} ${k}`).toBe("23502");
-        else expect(v, `${mode} ${k}`).toBe("23514");
+      for (const [k, v] of Object.entries(out.res[mode])) {
+        if (k.startsWith("ok:")) expect(v.code, `${mode} ${k}`).toBe("OK");
+        // 23502: Prisma solo trae «Failing row contains (…)», sin el nombre de la columna; `status` es la única NOT NULL
+        // sin valor en el INSERT, así que el código alcanza.
+        else if (k === "status NULL") expect(v.code, `${mode} ${k}`).toBe("23502");
+        else {
+          expect(v.code, `${mode} ${k}`).toBe("23514");
+          expect(v.message, `${mode} ${k}`).toContain(`"PatientErasureRequest_${checkOf(k)}_check"`);
+        }
       }
     }
+    expect(out.statusOnly.code).toBe("23514");
+    expect(out.statusOnly.message).toContain(`"PatientErasureRequest_status_check"`);
     // SERVICE_ONLY: la app no inserta NADA, ni la forma válida (RLS sin policy: 42501), con el GUC de un consultorio puesto.
-    for (const [k, v] of Object.entries(out.kinesoft_app)) {
-      if (k === "status NULL") expect(["23502", "42501"], `app ${k}`).toContain(v);
-      else expect(v, `app ${k}`).toBe("42501");
+    // W0-REV-3: también `status NULL` da 42501 (en ExecInsert el WITH CHECK de RLS corre antes que NOT NULL y los CHECK);
+    // si una versión de Postgres cambia ese orden, este test lo avisa.
+    for (const [k, v] of Object.entries(out.res.kinesoft_app)) {
+      expect(v.code, `app ${k}`).toBe("42501");
+      expect(v.message, `app ${k}`).toMatch(/row-level security policy for table "PatientErasureRequest"/);
     }
   });
 
@@ -349,8 +379,9 @@ describe.skipIf(!RUN)("[CF6-MIG39] M39: PatientErasureRequest (constancia del pe
   // [CF6-MIG39-4] El guard
   // ═══════════════════════════════════════════════════════════════════
   it("[CF6-MIG39-4] DELETE / TRUNCATE → P0001 (owner y service); identidad inmutable; CLOSED congelado; EXECUTED solo los 2 sellos una vez", async () => {
+    type Got = { code: string; message: string };
     const out = await inTx(db, async (tx) => {
-      const res: Record<string, Record<string, string>> = {};
+      const res: Record<string, Record<string, Got>> = {};
       for (const mode of ["owner", "kinesoft_service"] as const) {
         await tx.$executeRawUnsafe(`SAVEPOINT supm_mode`);
         const rows: Record<string, string> = {};
@@ -358,41 +389,37 @@ describe.skipIf(!RUN)("[CF6-MIG39] M39: PatientErasureRequest (constancia del pe
         const other = await leadThread(tx);
         await as(tx, mode);
         const upd = (id: string, set: string) => run(tx, `UPDATE "PatientErasureRequest" SET ${set} WHERE id = $1`, id);
-        const r: Record<string, string> = {};
-        r["DELETE OPEN"] = (await run(tx, `DELETE FROM "PatientErasureRequest" WHERE id = $1`, rows.OPEN)).code;
-        r["DELETE EXECUTED"] = (await run(tx, `DELETE FROM "PatientErasureRequest" WHERE id = $1`, rows.EXECUTED)).code;
-        r.TRUNCATE = (await run(tx, `TRUNCATE "PatientErasureRequest"`)).code;
-        r["id"] = (await upd(rows.OPEN, `id = id || '-x'`)).code;
-        r["threadId"] = (await upd(rows.OPEN, `"threadId" = '${other}'`)).code;
-        r["userId"] = (await upd(rows.OPEN, `"userId" = 'otra-cuenta'`)).code;
-        r["createdAt"] = (await upd(rows.OPEN, `"createdAt" = "createdAt" - interval '1 day'`)).code;
-        r["openedByUserId"] = (await upd(rows.OPEN, `"openedByUserId" = 'superadmin-sintetico'`)).code;
+        const r: Record<string, Got> = {};
+        r["DELETE OPEN"] = await run(tx, `DELETE FROM "PatientErasureRequest" WHERE id = $1`, rows.OPEN);
+        r["DELETE EXECUTED"] = await run(tx, `DELETE FROM "PatientErasureRequest" WHERE id = $1`, rows.EXECUTED);
+        r.TRUNCATE = await run(tx, `TRUNCATE "PatientErasureRequest"`);
+        r["id"] = await upd(rows.OPEN, `id = id || '-x'`);
+        r["threadId"] = await upd(rows.OPEN, `"threadId" = '${other}'`);
+        r["userId"] = await upd(rows.OPEN, `"userId" = 'otra-cuenta'`);
+        r["createdAt"] = await upd(rows.OPEN, `"createdAt" = "createdAt" - interval '1 day'`);
+        r["openedByUserId"] = await upd(rows.OPEN, `"openedByUserId" = 'superadmin-sintetico'`);
         // Lo que el CAS de la app sí hace: OPEN → AWAITING → CONFIRMED (y la base no restringe transiciones, P0C-H21).
-        r["ok: OPEN → AWAITING"] = (
-          await upd(
-            rows.OPEN,
-            `status = 'AWAITING', "confirmTokenHash" = '${HEX64()}', "confirmSentAt" = now(), "confirmExpiresAt" = now() + interval '72 hours', "confirmSends" = 1`
-          )
-        ).code;
-        r["ok: AWAITING → CONFIRMED"] = (
-          await upd(rows.AWAITING, `status = 'CONFIRMED', "identityVia" = 'EMAIL_LINK', "confirmedAt" = now(), "confirmTokenHash" = NULL`)
-        ).code;
+        r["ok: OPEN → AWAITING"] = await upd(
+          rows.OPEN,
+          `status = 'AWAITING', "confirmTokenHash" = '${HEX64()}', "confirmSentAt" = now(), "confirmExpiresAt" = now() + interval '72 hours', "confirmSends" = 1`
+        );
+        r["ok: AWAITING → CONFIRMED"] = await upd(rows.AWAITING, `status = 'CONFIRMED', "identityVia" = 'EMAIL_LINK', "confirmedAt" = now(), "confirmTokenHash" = NULL`);
         // CLOSED = congelado: ni el updatedAt, ni reabrir.
-        r["CLOSED updatedAt"] = (await upd(rows.CLOSED, `"updatedAt" = now() + interval '1 second'`)).code;
-        r["CLOSED → OPEN"] = (await upd(rows.CLOSED, `status = 'OPEN', "closedAt" = NULL, "closeReason" = NULL`)).code;
+        r["CLOSED updatedAt"] = await upd(rows.CLOSED, `"updatedAt" = now() + interval '1 second'`);
+        r["CLOSED → OPEN"] = await upd(rows.CLOSED, `status = 'OPEN', "closedAt" = NULL, "closeReason" = NULL`);
         // EXECUTED: solo los 2 sellos, UNA vez (y el updatedAt, que Prisma toca en cada update).
-        r["EXECUTED status"] = (await upd(rows.EXECUTED, `status = 'CLOSED', "closedAt" = now(), "closeReason" = 'withdrawn'`)).code;
-        r["EXECUTED result"] = (await upd(rows.EXECUTED, `result = '{"v": 2}'::jsonb`)).code;
-        r["EXECUTED executedAt"] = (await upd(rows.EXECUTED, `"executedAt" = now() - interval '1 day'`)).code;
-        r["EXECUTED executedByUserId"] = (await upd(rows.EXECUTED, `"executedByUserId" = 'otro'`)).code;
-        r["EXECUTED identityVia"] = (await upd(rows.EXECUTED, `"identityVia" = 'EMAIL_LINK'`)).code;
-        r["EXECUTED confirmedAt"] = (await upd(rows.EXECUTED, `"confirmedAt" = now() - interval '1 day'`)).code;
-        r["ok: EXECUTED updatedAt"] = (await upd(rows.EXECUTED, `"updatedAt" = now() + interval '1 second'`)).code;
-        r["ok: EXECUTED sello de Auth"] = (await upd(rows.EXECUTED, `"authDeletedAt" = now()`)).code;
-        r["EXECUTED sello de Auth otra vez"] = (await upd(rows.EXECUTED, `"authDeletedAt" = now() + interval '1 minute'`)).code;
-        r["EXECUTED sello de Auth a NULL"] = (await upd(rows.EXECUTED, `"authDeletedAt" = NULL`)).code;
-        r["ok: EXECUTED aviso"] = (await upd(rows.EXECUTED, `"noticeSentAt" = now()`)).code;
-        r["EXECUTED aviso otra vez"] = (await upd(rows.EXECUTED, `"noticeSentAt" = now() + interval '1 minute'`)).code;
+        r["EXECUTED status"] = await upd(rows.EXECUTED, `status = 'CLOSED', "closedAt" = now(), "closeReason" = 'withdrawn'`);
+        r["EXECUTED result"] = await upd(rows.EXECUTED, `result = '{"v": 2}'::jsonb`);
+        r["EXECUTED executedAt"] = await upd(rows.EXECUTED, `"executedAt" = now() - interval '1 day'`);
+        r["EXECUTED executedByUserId"] = await upd(rows.EXECUTED, `"executedByUserId" = 'otro'`);
+        r["EXECUTED identityVia"] = await upd(rows.EXECUTED, `"identityVia" = 'EMAIL_LINK'`);
+        r["EXECUTED confirmedAt"] = await upd(rows.EXECUTED, `"confirmedAt" = now() - interval '1 day'`);
+        r["ok: EXECUTED updatedAt"] = await upd(rows.EXECUTED, `"updatedAt" = now() + interval '1 second'`);
+        r["ok: EXECUTED sello de Auth"] = await upd(rows.EXECUTED, `"authDeletedAt" = now()`);
+        r["EXECUTED sello de Auth otra vez"] = await upd(rows.EXECUTED, `"authDeletedAt" = now() + interval '1 minute'`);
+        r["EXECUTED sello de Auth a NULL"] = await upd(rows.EXECUTED, `"authDeletedAt" = NULL`);
+        r["ok: EXECUTED aviso"] = await upd(rows.EXECUTED, `"noticeSentAt" = now()`);
+        r["EXECUTED aviso otra vez"] = await upd(rows.EXECUTED, `"noticeSentAt" = now() + interval '1 minute'`);
         res[mode] = r;
         await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT supm_mode`);
       }
@@ -407,16 +434,31 @@ describe.skipIf(!RUN)("[CF6-MIG39] M39: PatientErasureRequest (constancia del pe
       const [after] = await tx.$queryRawUnsafe<{ a: number }[]>(`SELECT "confirmAttempts" AS a FROM "PatientErasureRequest" WHERE id = $1`, id);
       return { res, app: { seen: Number(seen[0].n), updated, deleted, truncate, attemptsAfter: after?.a } };
     });
+    // W0-REV-1: cada P0001 sale de la rama del guard que corresponde (no alcanza con el SQLSTATE: las 4 ramas lo comparten).
+    const branchOf = (k: string): string => {
+      if (k.startsWith("DELETE") || k === "TRUNCATE") return "no se borra (es la constancia del pedido)";
+      if (["id", "threadId", "userId", "createdAt", "openedByUserId"].includes(k)) return "identidad inmutable, UPDATE rechazado";
+      if (k.startsWith("CLOSED")) return "cerrado = congelado, UPDATE rechazado";
+      if (k.startsWith("EXECUTED")) return "ejecutado = solo los sellos de Auth y del aviso, una vez";
+      throw new Error(`caso sin rama esperada: ${k}`);
+    };
     for (const mode of ["owner", "kinesoft_service"] as const) {
-      const r = out.res[mode];
-      // TRUNCATE del service: sin el privilegio (DEFAULT PRIVILEGES no lo da) no llega al trigger; el owner sí llega.
-      for (const [k, v] of Object.entries(r)) {
-        if (k.startsWith("ok:")) expect(v, `${mode} ${k}`).toBe("OK");
-        else if (k === "TRUNCATE" && mode === "kinesoft_service") expect(["P0001", "42501"], `${mode} ${k}`).toContain(v);
-        else expect(v, `${mode} ${k}`).toBe("P0001");
+      // W0-REV-3 / SUP-MIG-H2: el service no tiene TRUNCATE (DEFAULT PRIVILEGES da S/I/U/D), así que muere con 42501 antes
+      // del trigger, siempre; el owner sí llega al trigger (P0001).
+      for (const [k, v] of Object.entries(out.res[mode])) {
+        if (k.startsWith("ok:")) expect(v.code, `${mode} ${k}`).toBe("OK");
+        else if (k === "TRUNCATE" && mode === "kinesoft_service") {
+          expect(v.code, `${mode} ${k}`).toBe("42501");
+          expect(v.message, `${mode} ${k}`).toMatch(/permission denied for table "?PatientErasureRequest"?/);
+        } else {
+          expect(v.code, `${mode} ${k}`).toBe("P0001");
+          expect(v.message, `${mode} ${k}`).toContain(branchOf(k));
+        }
       }
     }
-    expect(out.res.owner.TRUNCATE).toBe("P0001");
+    expect(out.res.owner.TRUNCATE.code).toBe("P0001");
+    expect(out.res.owner.TRUNCATE.message).toContain("no se borra (es la constancia del pedido): TRUNCATE rechazado");
+    expect(out.res.owner["DELETE OPEN"].message).toContain("no se borra (es la constancia del pedido): DELETE rechazado");
     expect(out.app).toEqual({ seen: 0, updated: 0, deleted: 0, truncate: "42501", attemptsAfter: 0 });
   });
 

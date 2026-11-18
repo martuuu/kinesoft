@@ -35,7 +35,9 @@ export const BUNDLE_GROUPS = [
       /^\/pagar\//,
       // LG-P (PV §27): `/terminos` y `/privacidad`, `force-static` y sin JS propio. Sin el match caían en `workspace`
       // (180). Anclado con `$`: una ruta futura que empiece con «terminos» no entra acá por accidente.
-      /^\/(terminos|privacidad)$/,
+      // CF6c (P0C-12): más las dos versiones que vienen (`/terminos/proxima`, `/privacidad/proxima`, LEG-PUB) y el link
+      // de confirmación de la supresión (`/privacidad/confirmar`, SUP-PUB). Solo esas tres: `/privacidad/otra` no entra.
+      /^\/(terminos|privacidad)(\/(proxima|confirmar))?$/,
       // TK-U2 (PV §27): `/contacto`, la entrada única de contacto (lead o ticket de sesión). Sin el match caía en
       // `workspace` (180). Anclado con `$`, como los legales.
       /^\/contacto$/,

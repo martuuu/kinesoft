@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 import type { PrismaClient } from "@prisma/client";
 import { uniqueSuffix } from "../../helpers/tenant-factory";
+import { LEGAL_VERSION } from "../../../lib/legal";
 import { createCfTenant, deleteCfTenant, type CfTenant } from "./cf";
 import { blockExternal } from "./plans";
 import { ppOwnIp } from "./pp-e2e-a";
@@ -165,7 +166,7 @@ export async function createEjFixture(db: PrismaClient, tag: string): Promise<Ej
   const portalUser: FileUser = { id, email: `${id}@test.local`, password: E2E_PASSWORD, fullName: "Valeria Quintanar" };
   await db.userProfile.create({ data: { id, email: portalUser.email, fullName: portalUser.fullName } });
   await db.patientUserProfile.create({
-    data: { userId: id, firstName: "Valeria", lastName: "Quintanar", termsVersion: "e2e", termsAcceptedAt: new Date() },
+    data: { userId: id, firstName: "Valeria", lastName: "Quintanar", termsVersion: LEGAL_VERSION, termsAcceptedAt: new Date() },
   });
   const p = await db.patient.create({
     data: {

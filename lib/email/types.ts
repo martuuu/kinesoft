@@ -75,7 +75,15 @@ export type EmailKind =
   // del cargo y centavos; nunca servicio, profesional, diagnóstico ni nombre.
   | "booking_fee_patient"
   // BC4 (C-ARC8): al paciente, «Diste de baja tu cuenta». Sin consultorios ni fichas.
-  | "portal_account_archived";
+  | "portal_account_archived"
+  // CF6c (C-SUP2/C-SUP6/C-SUP7, ADR-054): supresión a pedido del titular. Sin PHI: el link (credencial) va solo en el cuerpo;
+  // el resultado nombra solo los consultorios que conservan; la constancia lleva ids y fecha. Plantillas: templates-privacy.ts.
+  | "privacy_erasure_confirm" // a UserProfile.email (nunca al leadEmail): link de confirmación, 72 h, un uso
+  | "privacy_erasure_done" // al paciente, a la dirección capturada antes de borrar la cuenta: qué se suprimió y qué se conserva
+  | "privacy_erasure_platform" // a PLATFORM_INBOX_EMAIL: «Supresión ejecutada» con requestId, userId y fecha
+  // CF6c (C-LEG3, P0C-12): aviso de 15 días de los legales nuevos a cada cuenta (staff y portal), `entity: "LegalNotice"`.
+  // Sin datos de pacientes ni del consultorio: la versión, la fecha de vigencia y los links. Plantilla: templates-legal.ts.
+  | "legal_update_notice";
 
 /**
  * Por dónde salió (o no) un mail:

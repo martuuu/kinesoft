@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { ownerClient } from "../helpers/tenant-factory";
+import { LEGAL_VERSION } from "../../lib/legal";
 import { readFixture } from "./support/fixture";
 
 // La paciente entra con su propia sesión, no con la del staff.
@@ -35,7 +36,7 @@ test.afterAll(async () => {
   try {
     await db.patientUserProfile.updateMany({
       where: { userId: fx.portal.userId, termsAcceptedAt: null },
-      data: { termsVersion: "e2e", termsAcceptedAt: new Date() },
+      data: { termsVersion: LEGAL_VERSION, termsAcceptedAt: new Date() },
     });
   } finally {
     await db.$disconnect();
@@ -84,7 +85,7 @@ test("portal: ingreso, incorporación con los Términos y el Inicio nuevo con el
   try {
     const row = await db.patientUserProfile.findUniqueOrThrow({ where: { userId: fx.portal.userId } });
     expect(row.termsAcceptedAt).toBeTruthy();
-    expect(row.termsVersion).not.toBe("e2e");
+    expect(row.termsVersion).toBe(LEGAL_VERSION);
     expect(row.documentId).toBe("30111222");
   } finally {
     await db.$disconnect();

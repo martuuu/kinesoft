@@ -33,13 +33,30 @@ import "server-only";
  * `patient.portal.relink { userId }` y, después del commit, desbanea. Las que no se re-vinculan cuentan en `skipped` y
  * conservan su rastro.
  *
+ * CF6c (SUP-ARCH, C-SUP10 / ADR-054): `archivePatientAccount(userId, opts?)` gana `opts` para que Plataforma archive la
+ * cuenta a pedido del titular (`archivePortalAccount`, `lib/platform-users.ts`) y para que la supresión la archive antes de
+ * ejecutar (C-SUP4 paso 4 exige `archivedAt`; S3: «motivo `platform`, sin el mail de baja» = `silent`). Sin `opts` (o con
+ * `reason: "portal_self"`) es exactamente lo de BC4. Con `reason: "platform"`:
+ *   - acepta una cuenta ya deshabilitada: conserva su `disabledAt` (el CAS compara contra el valor leído bajo el lock) y
+ *     pone `disabledReason = 'platform_account_archived'`; restaurarla limpia los dos (es la decisión del superadmin);
+ *   - los audits `patient.portal.unlink` llevan al SUPERADMIN como actor y `reason: "account_archived_platform"`;
+ *   - el evento de seguridad lleva `via: "platform"`; el mail dice «Dimos de baja tu cuenta a tu pedido» (`silent`: no sale;
+ *     el ban sí, porque es lo que impide volver a entrar);
+ *   - el `PlatformAuditEvent` `platform.user.portal_archive { unlinked, devices }` va en la MISMA tx por el hook `inTx`
+ *     (molde `restorePatientAccount`): el núcleo no tiene la referencia completa del actor (`homeTenantId` sale de su
+ *     sesión), así que la arma la action y la escribe `portalArchivePlatformAudit`, que fija acción y payload acá.
+ *   P0C-10: `PlatformAuditEvent.actorEmail` es una foto append-only, así que NUNCA puede ir el paciente como actor. Por eso
+ *   `reason: "platform"` exige `actorId` distinto de la cuenta y que sea superadmin vigente (se relee en la tx), y exige el
+ *   hook: sin él no habría registro de Plataforma. Ese mal uso es un error de programación (tira antes de escribir), no copy.
+ *   P0C-11: la cantidad de `pushSubscription.deleteMany` de este archivo NO cambia (×1 en la allowlist C-ARC6).
+ *
  * PHI (C-ARC7): logs y audits solo con ids, enums y conteos. El email va solo al mail (destinatario).
  */
 import { Prisma } from "@prisma/client";
 // Superficie sin Actor (cuenta del paciente / Plataforma): canal service. Ver lib/db.ts#prismaService.
 import { prismaService as prisma } from "@/lib/db";
 import { accountLockKey } from "@/lib/patient-user-profile-internal";
-import { auditInTx } from "@/lib/audit";
+import { auditInTx, auditPlatformGlobalInTx, type PlatformActorRef } from "@/lib/audit";
 import { recordUserSecurityEventInTx, type UserSecurityEventKind } from "@/lib/two-factor-internal";
 import { authAdmin } from "@/lib/identity/auth-admin";
 import { PLATFORM_BAN_DURATION } from "@/lib/platform-health-logic";
@@ -56,6 +73,14 @@ type Tx = Prisma.TransactionClient;
 
 /** `UserProfile.disabledReason` de una cuenta archivada desde el portal (texto libre en la base; este es el valor fijo). */
 export const PORTAL_ACCOUNT_DISABLED_REASON = "portal_account_archived";
+/** CF6c (C-SUP10): `UserProfile.disabledReason` de una cuenta del portal archivada por Plataforma a pedido del titular. */
+export const PORTAL_ACCOUNT_PLATFORM_DISABLED_REASON = "platform_account_archived";
+/** CF6c (C-SUP10): acción del `PlatformAuditEvent` del archivado desde Plataforma (payload `{ unlinked, devices }`). */
+export const PORTAL_ARCHIVE_PLATFORM_ACTION = "platform.user.portal_archive";
+
+/** Copy del rechazo «es del equipo» cuando archiva Plataforma (el del portal dice «desde el portal», que acá no aplica). */
+const PLATFORM_STAFF_COPY =
+  "Esta cuenta también es del equipo de un consultorio o de Plataforma: no se archiva como cuenta del portal.";
 
 const EVENT_ARCHIVE = "portal.account.archive" satisfies UserSecurityEventKind;
 const EVENT_RESTORE = "portal.account.restore" satisfies UserSecurityEventKind;
@@ -73,8 +98,13 @@ async function lockAccountInTx(tx: Tx, userId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${accountLockKey(userId)}, 0))`;
 }
 
-/** Mail al paciente: sin PHI (ni consultorios, ni fichas). El link lleva a cómo recuperarla (`/privacidad`). */
-function accountArchivedEmail(at: Date) {
+/**
+ * Mail al paciente: sin PHI (ni consultorios, ni fichas). El link lleva a cómo recuperarla (`/privacidad`). `via:
+ * "platform"` (C-SUP10, P0C-14: vive acá, no en `templates-portal.ts`) es la baja que hizo Plataforma a pedido del titular:
+ * mismo cuerpo, en primera persona del plural.
+ */
+function accountArchivedEmail(at: Date, via: ArchiveReason = "portal_self") {
+  if (via === "platform") return platformArchivedEmail(at);
   const base = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
   const lead = `Diste de baja tu cuenta del portal de pacientes de ${BRAND_NAME}. Ya no podés ingresar con este email.`;
   return compose({
@@ -96,13 +126,99 @@ function accountArchivedEmail(at: Date) {
   });
 }
 
+function platformArchivedEmail(at: Date) {
+  const base = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
+  const lead = `Dimos de baja tu cuenta a tu pedido. Ya no podés ingresar al portal de pacientes de ${BRAND_NAME} con este email.`;
+  return compose({
+    subject: `Dimos de baja tu cuenta de ${BRAND_NAME} a tu pedido`,
+    preheader: lead,
+    context: null,
+    title: "Dimos de baja tu cuenta a tu pedido",
+    paragraphs: [
+      lead,
+      "Tus historias clínicas siguen guardadas en cada consultorio, como lo exige la ley, y los turnos que tenías no se cancelaron: si no vas a ir, avisale al consultorio.",
+      "Si fue un error o querés recuperar la cuenta, escribinos desde la página de privacidad.",
+      `Fecha: ${at.toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", dateStyle: "short", timeStyle: "short" })} (hora de Argentina).`,
+    ],
+    ctas: [{ label: "Cómo recuperar la cuenta", url: `${base}${ACCOUNT_DELETION_INFO_HREF}` }],
+    footer: [
+      `Te llegó este mail porque dimos de baja tu cuenta de ${BRAND_NAME} a tu pedido.`,
+      "Si no lo pediste vos, escribinos cuanto antes desde la página de privacidad.",
+    ],
+  });
+}
+
 // ─── Archivar ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export async function archivePatientAccount(userId: string): Promise<ActionResult<{ unlinked: number }>> {
+/** `UserProfile.archivedReason` que escribe este archivo (`UserProfile_archived_check`). */
+export type ArchiveReason = "portal_self" | "platform";
+
+/** Lo que el hook `inTx` recibe: los conteos del archivado (sin PHI), para el `PlatformAuditEvent`. */
+export type ArchivePatientAccountOut = { unlinked: number; devices: number };
+
+/** C-SUP10 (literal): `{ reason?: "portal_self" | "platform"; actorId?; silent?; inTx? }`. */
+export type ArchivePatientAccountOpts = {
+  /** `portal_self` (default) = «Eliminar mi cuenta» del portal; `platform` = Plataforma a pedido del titular. */
+  reason?: ArchiveReason;
+  /** Con `platform`: el superadmin (obligatorio, distinto de la cuenta). Con `portal_self` solo puede ser la cuenta. */
+  actorId?: string | null;
+  /** Sin el mail de baja (la supresión, S3: el paciente recibe después el mail del resultado). El ban sale igual. */
+  silent?: boolean;
+  /** Hook en la MISMA tx, al final (Plataforma escribe su `PlatformAuditEvent` acá: `portalArchivePlatformAudit`). */
+  inTx?: (tx: Tx, out: ArchivePatientAccountOut) => Promise<unknown>;
+};
+
+/**
+ * El hook `inTx` que Plataforma pasa con `reason: "platform"` (C-SUP10): `PlatformAuditEvent`
+ * `platform.user.portal_archive { unlinked, devices }` sobre la cuenta, con el superadmin como actor. Lo usan
+ * `archivePortalAccount` (SUP-PLAT) y la supresión (S3) con `refOf(actor)`: acción y payload quedan fijos acá.
+ */
+export function portalArchivePlatformAudit(
+  actor: PlatformActorRef,
+  userId: string
+): (tx: Tx, out: ArchivePatientAccountOut) => Promise<unknown> {
+  return (tx, out) =>
+    auditPlatformGlobalInTx(tx, {
+      actor,
+      action: PORTAL_ARCHIVE_PLATFORM_ACTION,
+      entity: "UserProfile",
+      entityId: userId,
+      targetUserId: userId,
+      payload: { unlinked: out.unlinked, devices: out.devices },
+    });
+}
+
+/** P0C-10: el mal uso del núcleo es un error de programación (tira antes de escribir), nunca copy. */
+function assertArchiveOpts(userId: string, opts: ArchivePatientAccountOpts): void {
+  const reason = opts.reason ?? "portal_self";
+  if (reason === "platform") {
+    if (!opts.actorId) throw new Error("[account-archive] reason platform sin actorId (el superadmin)");
+    if (opts.actorId === userId) throw new Error("[account-archive] reason platform con actorId = la cuenta (P0C-10)");
+    if (!opts.inTx) throw new Error("[account-archive] reason platform sin inTx (el PlatformAuditEvent va en la misma tx)");
+  } else if (opts.actorId != null && opts.actorId !== userId) {
+    throw new Error("[account-archive] reason portal_self con actorId ajeno: el actor es la cuenta");
+  }
+}
+
+export async function archivePatientAccount(
+  userId: string,
+  opts: ArchivePatientAccountOpts = {}
+): Promise<ActionResult<{ unlinked: number }>> {
+  assertArchiveOpts(userId, opts);
+  const via: ArchiveReason = opts.reason ?? "portal_self";
+  const platform = via === "platform";
+  // Quién firma los audits del consultorio y el mail: la cuenta (portal) o el superadmin (Plataforma, nunca el paciente).
+  const actorId = platform ? opts.actorId! : userId;
   let out: { email: string; unlinked: number; at: Date };
   try {
     out = await prisma.$transaction(async (tx) => {
       await lockAccountInTx(tx, userId);
+      if (platform) {
+        // P0C-10: el actor del registro de Plataforma tiene que ser un superadmin vigente (la action ya pasó por
+        // `requirePlatformAdmin`; esto cierra el núcleo a cualquier otro llamador).
+        const a = await tx.userProfile.findUnique({ where: { id: actorId }, select: { isPlatformAdmin: true, disabledAt: true } });
+        if (!a?.isPlatformAdmin || a.disabledAt) throw new Error("[account-archive] reason platform: el actorId no es un superadmin vigente");
+      }
       const user = await tx.userProfile.findUnique({
         where: { id: userId },
         select: { email: true, isPlatformAdmin: true, disabledAt: true, archivedAt: true },
@@ -110,17 +226,26 @@ export async function archivePatientAccount(userId: string): Promise<ActionResul
       if (!user) throw new AccountArchiveRefused(PORTAL_ACCOUNT_COPY.notFound);
       // D-ARC-15: cualquier membresía (aceptada, pendiente, suspendida o archivada) = es del equipo.
       const staff = user.isPlatformAdmin || (await tx.membership.findFirst({ where: { userId }, select: { id: true } }));
-      if (staff) throw new AccountArchiveRefused(PORTAL_ACCOUNT_COPY.staff);
+      if (staff) throw new AccountArchiveRefused(platform ? PLATFORM_STAFF_COPY : PORTAL_ACCOUNT_COPY.staff);
       if (user.archivedAt) throw new AccountArchiveRefused(PORTAL_ACCOUNT_COPY.alreadyArchived);
       // Deshabilitada por Plataforma: no llega acá desde el portal (la sesión ya no vale); si llegara, restaurar la
-      // cuenta le limpiaría un deshabilitado ajeno. Se rechaza.
-      if (user.disabledAt) throw new AccountArchiveRefused(PORTAL_ACCOUNT_COPY.disabled);
+      // cuenta le limpiaría un deshabilitado ajeno. Se rechaza. Desde Plataforma (C-SUP10) se acepta: el superadmin
+      // decide, y restaurarla después la habilita.
+      if (user.disabledAt && !platform) throw new AccountArchiveRefused(PORTAL_ACCOUNT_COPY.disabled);
 
       const at = new Date();
-      // (3) CAS sobre `archivedAt IS NULL`: con el lock no puede dar 0, pero si da, nunca se sigue a medias.
+      // (3) CAS sobre `archivedAt IS NULL` y el `disabledAt` leído (Plataforma lo conserva): con el lock de la cuenta
+      // nada más la archiva, pero deshabilitar/habilitar no toma ese lock; si da 0, nunca se sigue a medias.
       const u = await tx.userProfile.updateMany({
-        where: { id: userId, archivedAt: null, disabledAt: null },
-        data: { archivedAt: at, archivedReason: "portal_self", disabledAt: at, disabledReason: PORTAL_ACCOUNT_DISABLED_REASON },
+        where: { id: userId, archivedAt: null, disabledAt: platform ? user.disabledAt : null },
+        data: platform
+          ? {
+              archivedAt: at,
+              archivedReason: "platform",
+              disabledAt: user.disabledAt ?? at,
+              disabledReason: PORTAL_ACCOUNT_PLATFORM_DISABLED_REASON,
+            }
+          : { archivedAt: at, archivedReason: "portal_self", disabledAt: at, disabledReason: PORTAL_ACCOUNT_DISABLED_REASON },
       });
       if (u.count !== 1) throw new AccountArchiveRefused(PORTAL_ACCOUNT_COPY.alreadyArchived);
       // (4) Puede no existir (cuenta que nunca completó el perfil): 0 filas está bien.
@@ -140,11 +265,11 @@ export async function archivePatientAccount(userId: string): Promise<ActionResul
       for (const p of [...unlinked].sort((a, b) => a.tenantId.localeCompare(b.tenantId) || a.id.localeCompare(b.id))) {
         await auditInTx(tx, {
           tenantId: p.tenantId,
-          actorId: userId,
+          actorId,
           action: "patient.portal.unlink",
           entity: "Patient",
           entityId: p.id,
-          payload: { reason: "account_archived", userId },
+          payload: { reason: platform ? "account_archived_platform" : "account_archived", userId },
         });
       }
       // (7) Allowlist C-ARC6 (dispositivos): `tests/unit/arc-no-hard-delete.test.ts` la cuenta ×1 en este archivo.
@@ -152,13 +277,15 @@ export async function archivePatientAccount(userId: string): Promise<ActionResul
       await recordUserSecurityEventInTx(tx, {
         userId,
         kind: EVENT_ARCHIVE,
-        payload: { via: "portal_self", unlinked: unlinked.length, devices: push.count },
+        payload: { via, unlinked: unlinked.length, devices: push.count },
       });
+      // (8) CF6c (C-SUP10): el `PlatformAuditEvent` de Plataforma, en esta misma tx (si tira, no queda nada).
+      if (opts.inTx) await opts.inTx(tx, { unlinked: unlinked.length, devices: push.count });
       return { email: user.email, unlinked: unlinked.length, at };
     });
   } catch (e) {
     if (e instanceof AccountArchiveRefused) {
-      logger.info("portal.account.archive_refused", { userId });
+      logger.info("portal.account.archive_refused", platform ? { userId, via } : { userId });
       return { ok: false, error: e.copy };
     }
     throw e;
@@ -167,21 +294,23 @@ export async function archivePatientAccount(userId: string): Promise<ActionResul
   // Después del commit: Auth y mail. Ninguno revierte (ver cabecera).
   const ban = await authAdmin().updateUserById(userId, { banDuration: PLATFORM_BAN_DURATION });
   if (!ban.ok && ban.code !== "not_found") logger.warn("portal.account.ban_failed", { userId, code: ban.code });
-  try {
-    const r = await sendEmail({
-      ...accountArchivedEmail(out.at),
-      kind: MAIL_KIND,
-      to: out.email,
-      tenantId: null,
-      entity: "UserProfile",
-      entityId: userId,
-      actorId: userId,
-    });
-    if (!r.ok) logger.warn("portal.account.archive_mail_not_sent", { userId, transport: r.transport });
-  } catch (e) {
-    logger.warn("portal.account.archive_mail_failed", { userId, error: e instanceof Error ? e.name : "unknown" });
+  if (!opts.silent) {
+    try {
+      const r = await sendEmail({
+        ...accountArchivedEmail(out.at, via),
+        kind: MAIL_KIND,
+        to: out.email,
+        tenantId: null,
+        entity: "UserProfile",
+        entityId: userId,
+        actorId,
+      });
+      if (!r.ok) logger.warn("portal.account.archive_mail_not_sent", { userId, transport: r.transport });
+    } catch (e) {
+      logger.warn("portal.account.archive_mail_failed", { userId, error: e instanceof Error ? e.name : "unknown" });
+    }
   }
-  logger.info("portal.account.archived", { userId, unlinked: out.unlinked });
+  logger.info("portal.account.archived", platform ? { userId, unlinked: out.unlinked, via } : { userId, unlinked: out.unlinked });
   return { ok: true, data: { unlinked: out.unlinked } };
 }
 
