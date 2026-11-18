@@ -160,6 +160,15 @@ describe("[LG-3] /terminos y /privacidad", () => {
       ...walk(join(ROOT, "components", "legal")),
     ];
     expect(files.length).toBeGreaterThanOrEqual(6);
-    for (const f of files) expect(readFileSync(f, "utf8"), f).not.toMatch(/^\s*["']use client["']/m);
+    // CF6c SUP-PUB (C-SUP2): `/privacidad/confirmar` no es un documento sino el POST del link de confirmación de la
+    // supresión. Con `Referrer-Policy: no-referrer` el envío NATIVO de un form sale con `Origin: null` y Next 14.2 lo
+    // rechaza con 500 (`new URL("null")` en el chequeo CSRF de las actions), así que confirma llamando a la action desde
+    // una isla de cliente (`useLightSave`). Es la ÚNICA excepción: los documentos siguen sin JS propio.
+    const CLIENT_ISLANDS = [join(ROOT, "app", "(legal)", "privacidad", "confirmar", "confirm-form.tsx")];
+    for (const f of files) {
+      if (CLIENT_ISLANDS.includes(f)) continue;
+      expect(readFileSync(f, "utf8"), f).not.toMatch(/^\s*["']use client["']/m);
+    }
+    for (const f of CLIENT_ISLANDS) expect(readFileSync(f, "utf8"), f).toMatch(/^\s*["']use client["']/m);
   });
 });

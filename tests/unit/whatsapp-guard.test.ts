@@ -60,8 +60,12 @@ const FACEBOOK_HOST_ALLOWLIST = new Set([
  * Escritores de `WhatsApp*` fuera de `lib/whatsapp/*-internal.ts`:
  *   - secret-box-rotate-internal.ts: re-sella `WhatsAppCredential` con la clave nueva (runbook de rotación, WA-S1);
  *     no cambia el token, solo el sobre.
+ *   - patient-erasure-internal.ts (CF6c, C-SUP4 paso 8, ADR-054; sumado por INT-W2): la supresión a pedido del titular
+ *     BORRA los `WhatsAppMessage` / `WhatsAppInbound` de la ficha que se borra (la FK a Patient es RESTRICT y el mensaje
+ *     lleva el teléfono). No envía ni crea nada: la cola sigue siendo el único que escribe mensajes nuevos. Sus
+ *     cantidades exactas las custodia `[ARC-G7]` (`arc-no-hard-delete`), y es el único archivo que puede borrar ahí.
  */
-const WRITER_ALLOWLIST = new Set(["lib/secret-box-rotate-internal.ts"]);
+const WRITER_ALLOWLIST = new Set(["lib/secret-box-rotate-internal.ts", "lib/patient-erasure-internal.ts"]);
 
 const WA_MODEL = "whatsApp(?:Account|Credential|Template|Message|Inbound)";
 const PRISMA_WRITE = new RegExp(

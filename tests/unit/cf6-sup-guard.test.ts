@@ -2,11 +2,11 @@
  * [CF6-SUPG] CF6c W1 · SUP-G · mutaciones en memoria del guard C-ARC6 + C-SUP9 (ADR-054, «nada se borra en duro» con una
  * única excepción: la supresión a pedido del titular).
  *
- * `tests/unit/arc-no-hard-delete.test.ts` mira el árbol real. Hoy `lib/patient-erasure-internal.ts` no existe (SUP-ERASE,
- * W2a) ni lo importa nadie (SUP-PLAT, W2b): `[ARC-G7..G9]` nacen `it.fails` y un `it.fails` no distingue «falla por la
- * razón correcta» de «falla porque el guard está roto». Este archivo lo cierra con los predicados REALES del guard (los
- * importa del test, no los copia) sobre el árbol real más archivos sintéticos:
- *   - `[CF6-SUPG0]` hoy G7/G8/G9 fallan solo por la ausencia del módulo (se saltea cuando el módulo exista);
+ * `tests/unit/arc-no-hard-delete.test.ts` mira el árbol real. `[ARC-G7..G9]` nacieron `it.fails` en W1 (sin el módulo) y
+ * INT-W2 los dio vuelta cuando SUP-ERASE (W2a) y SUP-PLAT (W2b) escribieron el módulo y su importador. Un guard en verde no
+ * distingue «pasa por la razón correcta» de «pasa porque está roto»: este archivo lo cierra con los predicados REALES del
+ * guard (los importa del test, no los copia) sobre el árbol real más archivos sintéticos:
+ *   - `[CF6-SUPG0]` el árbol real da el mismo veredicto que el control positivo (todos los predicados);
  *   - `[CF6-SUPG1]` la tabla ERASURE es coherente (modelos del schema, sin repetidos, fuera de la allowlist general);
  *   - `[CF6-SUPG2]` control positivo: el módulo de C-SUP4/C-SUP6 tal como lo pide el contrato pasa TODOS los guards;
  *   - `[CF6-SUPG3..7]` las mutaciones de ZA: un borrado fuera del módulo cae, un segundo importador cae, una cantidad
@@ -14,8 +14,6 @@
  * Los archivos sintéticos REEMPLAZAN al real si ya existe (por `rel`): sigue valiendo cuando W2 escriba el módulo.
  */
 import { describe, it, expect } from "vitest";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 
 // Con la marca, `arc-no-hard-delete.test.ts` exporta sus predicados sin registrar sus tests (si no, correrían acá también).
 // El import es dinámico para que la marca quede puesta antes de evaluar el módulo (un import estático se iza).
@@ -24,7 +22,6 @@ import { join } from "node:path";
 const g = await import("./arc-no-hard-delete.test");
 delete (globalThis as { __ARC_G_AS_LIBRARY__?: boolean }).__ARC_G_AS_LIBRARY__;
 
-const ROOT = join(__dirname, "..", "..");
 const PRIVACY = "lib/platform-privacy.ts";
 const PORTAL_ERASURE = "lib/portal-erasure.ts";
 
@@ -106,18 +103,12 @@ const all = (v: ReturnType<typeof verdict>) => ({ g1: v.g1, g2: v.g2, g4a: v.g4a
 const passing = () => ({ g1: [], g2: [], g4a: [], g5: [], g7: g.erasureExpected(), g8: [PRIVACY], g9: [g.ERASURE_FILE] });
 
 describe("[CF6-SUPG] guard de la supresión (C-SUP9): mutaciones de ZA sobre los predicados reales", () => {
-  it.runIf(!existsSync(join(ROOT, g.ERASURE_FILE)))(
-    "[CF6-SUPG0] hoy [ARC-G7..G9] fallan solo porque el módulo no existe ni tiene importador (el resto del árbol está limpio)",
-    () => {
-      const v = verdict(g.SOURCES);
-      expect(v.g7).toEqual([]);
-      expect(v.g8).toEqual([]);
-      expect(v.g9).toEqual([]);
-      expect(v.g1).toEqual([]);
-      expect(v.g2).toEqual([]);
-      expect(v.g5).toEqual([]);
-    },
-  );
+  // CF6c INT-W2 (18-nov): nació como testigo de que [ARC-G7..G9] fallaban solo por la ausencia del módulo (`it.runIf`
+  // sin el archivo). Con el módulo y su importador en el árbol, INT-W2 los dio vuelta a `it`; ahora el testigo es el
+  // veredicto completo del árbol REAL: igual al del control positivo (nada de más, nada de menos en ningún predicado).
+  it("[CF6-SUPG0] el árbol real (módulo de SUP-ERASE + importador de SUP-PLAT) pasa todos los guards", () => {
+    expect(all(verdict(g.SOURCES))).toEqual(passing());
+  });
 
   it("[CF6-SUPG1] la tabla ERASURE es coherente: modelos del schema, sin repetidos, n ≥ 1, fuera de la allowlist general", () => {
     expect(g.ERASURE_REASON.length).toBeGreaterThan(0);
@@ -151,7 +142,8 @@ describe("[CF6-SUPG] guard de la supresión (C-SUP9): mutaciones de ZA sobre los
     });
 
     it("el mismo módulo con otro nombre → [ARC-G1], [ARC-G2] y [ARC-G7] caen", () => {
-      const v = verdict(tree({ "lib/patient-erasure-v2-internal.ts": erasureModule(), [PRIVACY]: privacyImporter() }));
+      // INT-W2 (SUP-ERASE-H10): con el módulo real en el árbol, `g7` lo vería; se saca para simular «solo existe la copia».
+      const v = verdict(tree({ "lib/patient-erasure-v2-internal.ts": erasureModule(), [PRIVACY]: privacyImporter() }).filter((f) => f.rel !== g.ERASURE_FILE));
       expect(v.g1.sort()).toEqual(["booking", "patient", "payment", "userProfile"].map((m) => `lib/patient-erasure-v2-internal.ts|${m}`));
       expect(v.g2.length).toBeGreaterThan(0);
       expect(v.g7).toEqual([]);

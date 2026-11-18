@@ -47,7 +47,9 @@ vi.mock("@/lib/portal-auth", () => ({
   requestPortalLink: vi.fn(),
 }));
 vi.mock("@/lib/portal-vincular", () => ({ submitPortalInvite: vi.fn() }));
-vi.mock("@/app/(portal)/portal/incorporacion/actions", () => ({ completePortalOnboarding: vi.fn() }));
+vi.mock("@/app/(portal)/portal/incorporacion/actions", () => ({ completePortalOnboarding: vi.fn(), acceptPortalLegalUpdate: vi.fn() }));
+// CF6c INT-W2 (W2-REV-2): la re-aceptación ofrece la hoja «Eliminar mi cuenta» (su action, como referencia).
+vi.mock("@/lib/patient-user-profile", () => ({ requestAccountDeletion: vi.fn() }));
 vi.mock("@/lib/portal-claim", () => ({ listPendingPortalLinkRequests: async () => ext.pending }));
 vi.mock("@/lib/portal-identity-internal", () => ({
   getPortalUser: async () => ext.me,
@@ -79,6 +81,7 @@ import { makePortalInviteToken, PORTAL_INVITE_TTL_S, portalEmailHash } from "@/l
 import OnboardingPage from "@/app/(portal)/portal/incorporacion/page";
 import WelcomePage from "@/app/(portal)/portal/bienvenida/page";
 import VincularPage from "@/app/(portal)/portal/vincular/page";
+import { LEGAL_VERSION } from "@/lib/legal";
 
 const ROOT = process.cwd();
 const noop = () => {};
@@ -294,9 +297,26 @@ describe("[PP-UI-AUTH9] /portal/incorporacion", () => {
 
   it("ya incorporada → al destino (saneado)", async () => {
     me();
-    ext.profile = { termsAcceptedAt: new Date(), updatedAt: new Date() };
+    // CF6c LEG-GATE (C-LEG4): el gate compara por versión; sin `termsVersion` (imposible en la base) sería «outdated».
+    ext.profile = { termsAcceptedAt: new Date(), termsVersion: LEGAL_VERSION, updatedAt: new Date() };
     expect(await redirectOf(OnboardingPage({ searchParams: { next: "/portal/c/sur" } }))).toBe("/portal/c/sur");
     expect(await redirectOf(OnboardingPage({ searchParams: { next: "https://evil.com" } }))).toBe("/portal");
+  });
+
+  it("[CF6-INT-W2-1] aceptó otra versión: re-aceptación liviana + la salida «dar de baja» fuera del gate (W2-REV-2)", async () => {
+    me();
+    ext.profile = { termsAcceptedAt: new Date(), termsVersion: "2026-01-15", updatedAt: new Date() };
+    const h = await html(OnboardingPage({ searchParams: { next: "/portal/c/sur" } }));
+    expect(h).toContain("Actualizamos los Términos y la Política de privacidad");
+    expect(h).toContain("Aceptar y seguir");
+    expect(h).not.toContain('id="ob-documentId"');
+    // Quien no acepta puede irse sin aceptar: la hoja «Eliminar mi cuenta» de BC4 (en /portal/ajustes queda detrás del gate).
+    expect(h).toContain("¿No estás de acuerdo con la versión nueva?");
+    expect(h).toContain("Eliminar mi cuenta");
+    expect(h.indexOf("Aceptar y seguir")).toBeLessThan(h.indexOf("Eliminar mi cuenta"));
+    // La incorporación completa (sin aceptación previa) no la ofrece: ahí no hay nada que rechazar todavía.
+    ext.profile = null;
+    expect(await html(OnboardingPage({}))).not.toContain("Eliminar mi cuenta");
   });
 
   it("cuenta nueva: precarga el nombre de Google, casilla de Términos sin tildar, «Crear mi cuenta»", async () => {

@@ -4,7 +4,8 @@ import { LegalAcceptCheckbox } from "@/components/legal/legal-accept";
 import { Button } from "@/components/ui/button";
 import { SignOutButton, StatusHeading, StatusText } from "@/app/plataforma-mfa/shared";
 import { acceptLegalAndContinue } from "@/lib/legal-accept-action";
-import { hasAcceptedCurrentLegal } from "@/lib/legal-acceptance-internal";
+import { LEGAL_ACCEPTED_KIND, hasAcceptedCurrentLegal } from "@/lib/legal-acceptance-internal";
+import { prismaService } from "@/lib/db";
 import { LEGAL_ACCEPT_ERROR } from "@/lib/legal";
 import { legalAcceptHref, legalPageViaFrom } from "@/lib/legal-gate";
 import { getVerifiedSessionUser } from "@/lib/session-user";
@@ -29,6 +30,12 @@ export const metadata = { title: "Términos y privacidad" };
  * `&via=app_gate`. `?via=` decide qué se registra (`platform_activation` sin parámetro, el del link de activación;
  * `app_gate` desde el gate; cualquier otro valor → el default) y viaja en un hidden a la action, que lo valida con un
  * enum cerrado. Fuera de `(app)`: el gate no puede rebotar acá en bucle, y «Cerrar sesión» sigue disponible.
+ *
+ * CF6c LEG-GATE (§36 Anexo C, C-LEG4: «`/aceptar-terminos` cambia el copy si el usuario tiene una aceptación
+ * anterior»): el día del push B (C-LEG7) todo el equipo cae acá por el gate de `(app)`, y «Antes de empezar a usar…»
+ * le habla a alguien que ya lo usa. Si ya llegó hasta acá sin la vigente (`hasAcceptedCurrentLegal` = false), cualquier
+ * `legal.accepted` previo es de otra versión: 1 sentencia más (índice `userId, createdAt` de M8), solo en esa rama.
+ * La action, la casilla y la vía no cambian: re-aceptar registra lo mismo que aceptar (`via` del gate o del link).
  */
 export default async function AceptarTerminosPage({
   searchParams,
@@ -40,15 +47,31 @@ export default async function AceptarTerminosPage({
   const user = await getVerifiedSessionUser();
   if (!user) redirect(`/login?${new URLSearchParams({ next: legalAcceptHref(next, via) })}`);
   if (await hasAcceptedCurrentLegal(user.id)) redirect(next);
+  const previous = await prismaService.userSecurityEvent.findFirst({
+    where: { userId: user.id, kind: LEGAL_ACCEPTED_KIND },
+    select: { id: true },
+  });
 
   const error = searchParams.error === "legal" ? LEGAL_ACCEPT_ERROR : undefined;
   return (
     <AuthShell variant="centered" introAs="p">
-      <StatusHeading eyebrow="Un paso más" title="Términos y privacidad" />
-      <StatusText last>
-        Antes de empezar a usar {BRAND_NAME} con los datos de tus pacientes, leé y aceptá los Términos y condiciones y
-        la Política de privacidad. Se abren en otra pestaña.
-      </StatusText>
+      {previous ? (
+        <>
+          <StatusHeading eyebrow="Un paso más" title="Actualizamos los Términos y la Política de privacidad" />
+          <StatusText last>
+            Cambiamos los Términos y condiciones y la Política de privacidad desde la última vez que los aceptaste. Para
+            seguir usando {BRAND_NAME}, leé la versión nueva y aceptala. Se abren en otra pestaña.
+          </StatusText>
+        </>
+      ) : (
+        <>
+          <StatusHeading eyebrow="Un paso más" title="Términos y privacidad" />
+          <StatusText last>
+            Antes de empezar a usar {BRAND_NAME} con los datos de tus pacientes, leé y aceptá los Términos y condiciones
+            y la Política de privacidad. Se abren en otra pestaña.
+          </StatusText>
+        </>
+      )}
       <form action={acceptLegalAndContinue} style={{ display: "grid", gap: 12 }}>
         <input type="hidden" name="next" value={next} />
         <input type="hidden" name="via" value={via} />

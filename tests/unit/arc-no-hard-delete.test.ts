@@ -15,8 +15,8 @@
  *   7. (CF6c SUP-G, C-SUP9, ADR-054) La ÚNICA excepción: la supresión a pedido del titular borra en un solo módulo
  *      (`ERASURE_FILE`), con cantidades exactas por modelo (`[ARC-G7]`), un solo importador (`[ARC-G8]`) y es el único que
  *      reescribe el audit del consultorio (`[ARC-G9]`). `[ARC-G1]` y `[ARC-G2]` no miran ese archivo (P0C-11 a): la
- *      allowlist general no se abre y sigue prohibiendo los archivables en todo el resto. Nacen `it.fails` en W1 porque
- *      el módulo lo escribe SUP-ERASE en W2 y el importador SUP-PLAT en W2b; INT-W2 los da vuelta.
+ *      allowlist general no se abre y sigue prohibiendo los archivables en todo el resto. Nacieron `it.fails` en W1 (el
+ *      módulo lo escribió SUP-ERASE en W2a y el importador SUP-PLAT en W2b); INT-W2 los dio vuelta a `it` (18-nov).
  *
  * Las mutaciones en memoria (ZA) viven en `tests/unit/cf6-sup-guard.test.ts`, que importa los predicados de este archivo
  * (el símbolo real, no una copia). Para eso este archivo exporta sus tablas y funciones y, cuando lo importan con la marca
@@ -362,19 +362,19 @@ if (!AS_LIBRARY) describe("[ARC-G] C-ARC6: nada se borra en duro desde la app", 
     expect(stale).toEqual([]);
   });
 
-  // [ARC-G7..G9] nacen `it.fails` (CF6c W1): hoy `lib/patient-erasure-internal.ts` no existe (lo escribe SUP-ERASE en W2a)
-  // ni lo importa nadie (SUP-PLAT en W2b), así que G7 ve `[]`, G8 `[]` y G9 `[]` (nadie reescribe AuditEvent hoy) contra lo
-  // esperado. `[CF6-SUPG0]` (cf6-sup-guard) afirma que la falla de hoy es esa y no otra. INT-W2 los da vuelta a `it`.
-  it.fails("[ARC-G7] la supresión borra exactamente esto, en un solo archivo (ratchet en los dos sentidos)", () => {
+  // [ARC-G7..G9] nacieron `it.fails` en CF6c W1 (el módulo no existía: G7, G8 y G9 veían `[]`); INT-W2 los dio vuelta a
+  // `it` (18-nov), con `lib/patient-erasure-internal.ts` (SUP-ERASE, W2a) y su único importador `lib/platform-privacy.ts`
+  // (SUP-PLAT, W2b). Las mutaciones de `cf6-sup-guard` prueban que siguen cayendo por la razón correcta.
+  it("[ARC-G7] la supresión borra exactamente esto, en un solo archivo (ratchet en los dos sentidos)", () => {
     expect(ERASURE_REASON.length).toBeGreaterThan(0);
     expect(erasureGot()).toEqual(erasureExpected());
   });
 
-  it.fails("[ARC-G8] solo lib/platform-privacy.ts importa el módulo de supresión", () => {
+  it("[ARC-G8] solo lib/platform-privacy.ts importa el módulo de supresión", () => {
     expect(erasureImporters()).toEqual(["lib/platform-privacy.ts"]);
   });
 
-  it.fails("[ARC-G9] el audit del consultorio se reescribe solo en la supresión", () => {
+  it("[ARC-G9] el audit del consultorio se reescribe solo en la supresión", () => {
     expect(auditRewriters()).toEqual([ERASURE_FILE]);
   });
 

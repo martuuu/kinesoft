@@ -516,6 +516,18 @@ const nextConfig = {
         source: "/e/:code*",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
+      // CF6c (SUP-PUB, C-SUP2 / P0C-12): el link de confirmación de la supresión `/privacidad/confirmar?r=<id>&t=<token>`
+      // trae el token en la URL. `Referrer-Policy: no-referrer` reemplaza a la global (misma clave en una entrada posterior,
+      // molde H-RSC-UI-2 de arriba) y `X-Robots-Tag` suma al `robots` de la metadata (molde `/e/:code*`). Path exacto: ni
+      // `/privacidad` ni `/privacidad/proxima` entran. Con `no-referrer` el envío NATIVO de un form sale con `Origin: null`
+      // (Next 14 lo rechaza): la page confirma por la action desde el cliente (`confirm-form.tsx`). Lo fija `[CF6-TOK-P9]`.
+      {
+        source: "/privacidad/confirmar",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
       // MB-0b (C-MB5): el navegador revisa /sw.js en cada navegación; sin caché HTTP un deploy nuevo del SW llega en
       // la próxima carga (riesgo «SW viejo pegado», junto con `updateViaCache: "none"` y `skipWaiting`). Va después
       // de las CSP: el índice 0 sigue siendo la global (lo leen los tests de observability/realtime/CSP).

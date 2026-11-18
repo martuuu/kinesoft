@@ -52,7 +52,11 @@ import { isClinicalMember } from "@/lib/roles";
 import { provisionPractitionerAgenda } from "@/lib/agenda-defaults";
 import { closeRevenueSharesForPractitionerInTx } from "@/lib/revenue-share-internal";
 import { endCustodyOfReturningAuthorInTx } from "@/lib/clinical-grants-internal";
-import { restorePatientAccount } from "@/lib/patient-account-archive-internal";
+import {
+  archivePatientAccount,
+  portalArchivePlatformAudit,
+  restorePatientAccount,
+} from "@/lib/patient-account-archive-internal";
 import { ARCHIVE_COPY } from "@/lib/archive-types";
 import { tags } from "@/lib/cache-tags";
 import { logger } from "@/lib/logger";
@@ -296,6 +300,38 @@ export async function restorePortalAccount(raw: unknown): Promise<ActionResult<{
         targetUserId: userId,
         payload: { relinked: out.relinked, skipped: out.skipped },
       }),
+  });
+  if (r.ok) {
+    revalidatePath("/plataforma", "layout");
+    revalidateTag(tags.directory());
+  }
+  return r;
+}
+
+// ── Archivar una cuenta de paciente a pedido (CF6c, C-SUP10) ──────────────────
+
+const ArchivePortalAccountInput = z.object({ userId: Id }).strict();
+
+/**
+ * CF6c (SUP-PLAT, C-SUP10, ADR-054): «Archivar cuenta del portal» desde Usuarios, a pedido del titular (el formulario de
+ * privacidad), el espejo de `restorePortalAccount`. Mismo gate (`user.disable`, high: step-up / re-verificación). El núcleo
+ * (`archivePatientAccount` con `reason: "platform"`, SUP-ARCH) acepta una cuenta ya deshabilitada (conserva su `disabledAt`),
+ * desvincula las fichas con el superadmin como actor de `patient.portal.unlink`, escribe el evento `via: "platform"`, banea y
+ * manda «Dimos de baja tu cuenta a tu pedido» (sin `silent`: esto no es la supresión). El `PlatformAuditEvent`
+ * `platform.user.portal_archive { unlinked, devices }` lo escribe el hook en la MISMA tx: acá no va otro audit (quedaría
+ * doble). Staff y superadmin siguen rechazados por el núcleo; la propia cuenta se corta antes (P0C-10 c: el núcleo exige
+ * `actorId ≠ userId` y tiraría).
+ */
+export async function archivePortalAccount(raw: unknown): Promise<ActionResult<{ unlinked: number }>> {
+  const actor = await requirePlatformAdmin("user.disable");
+  const parsed = ArchivePortalAccountInput.safeParse(raw);
+  if (!parsed.success) return INVALID;
+  const { userId } = parsed.data;
+  if (userId === actor.userId) return { ok: false, error: "No podés archivar tu propia cuenta." };
+  const r = await archivePatientAccount(userId, {
+    reason: "platform",
+    actorId: actor.userId,
+    inTx: portalArchivePlatformAudit(refOf(actor), userId),
   });
   if (r.ok) {
     revalidatePath("/plataforma", "layout");
