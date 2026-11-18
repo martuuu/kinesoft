@@ -99,6 +99,13 @@ function SectionHead({ id, eyebrow, title }: { id: string; eyebrow: string; titl
   );
 }
 
+/**
+ * CF6d (C-QF-PUB): servicios por tarjeta antes del «y N más». Con la tarjeta vertical de 2 por fila en celular, una
+ * lista larga estiraba la fila entera (la grilla iguala el alto de las dos tarjetas): la lista completa está en el
+ * turnero, que es adonde lleva el botón.
+ */
+const PRO_SERVICES_SHOWN = 3;
+
 function ProsSection({ site }: { site: ClinicSite }) {
   return (
     <section className={s.section} id="profesionales" aria-labelledby="sede-pros-title">
@@ -112,12 +119,25 @@ function ProsSection({ site }: { site: ClinicSite }) {
             {site.practitioners.map((p) => {
               const titleId = `sede-pro-${p.id}`;
               const lic = licenseText(p.license);
+              const shownServices = p.services.slice(0, PRO_SERVICES_SHOWN);
+              const moreServices = p.services.length - shownServices.length;
               return (
                 <article key={p.id} className={`${s.card} ${s.pro}`} aria-labelledby={titleId}>
+                  {/* CF6d (C-QF-PUB, feedback del cliente del 18-nov): tarjeta vertical, foto arriba y el nombre abajo,
+                      para que entren 2 por fila en el celular y 4 en desktop. Antes la foto iba al lado del nombre y la
+                      grilla era de 1 columna en celular. */}
                   <div className={s.proHead}>
                     {/* PH-U2: foto (opt-in del profesional, `showPhotoPublic`) o iniciales en el marco de la primitiva,
-                        con el logo de la sede en la insignia. Decorativa: el nombre es el h3 de al lado. */}
-                    <PractitionerPhoto src={p.photoUrl} name={p.name} logoUrl={site.logoUrl} size={96} nameShown />
+                        con el logo de la sede en la insignia. Decorativa: el nombre es el h3 de abajo. CF6d: el marco
+                        sigue de 96 y en celular el CSS lo lleva a 72 (`.proPhoto`), sin un segundo tamaño en el markup. */}
+                    <PractitionerPhoto
+                      src={p.photoUrl}
+                      name={p.name}
+                      logoUrl={site.logoUrl}
+                      size={96}
+                      nameShown
+                      className={s.proPhoto}
+                    />
                     <div className={s.proId}>
                       <h3 className={s.proName} id={titleId}>
                         {p.name}
@@ -130,7 +150,7 @@ function ProsSection({ site }: { site: ClinicSite }) {
                     <ul className={`${s.list} ${s.svc}`} role="list" aria-label={`Servicios de ${p.name}`}>
                       {/* Martin (05-nov): la sede no muestra precios. El valor aparece recién en el turnero, en el resumen,
                           cuando el paciente eligió servicio y horario. */}
-                      {p.services.map((svc) => (
+                      {shownServices.map((svc) => (
                         <li key={svc.id}>
                           <span className={s.svcName}>
                             {svc.name}
@@ -138,6 +158,7 @@ function ProsSection({ site }: { site: ClinicSite }) {
                           </span>
                         </li>
                       ))}
+                      {moreServices > 0 && <li className={s.svcMore}>{`y ${moreServices} más`}</li>}
                     </ul>
                   )}
                   <BookLink href={p.bookingUrl} size="md" className={s.proCta} label={`Sacar turno con ${p.name}`}>

@@ -11,9 +11,13 @@
  * Decisiones de la sesión (LEG-UI-D*, `wip-20/cf6c-hallazgos.md`):
  *  - D1 Aviso completo (`completedOn`) → no se ofrece «Enviar aviso»: ya salió a todos; una cuenta nueva acepta la versión
  *    vigente con el aviso de C-LEG5 en la casilla.
- *  - D2 Aviso empezado y no completo con la vigencia ya a menos de 15 días → tampoco se ofrece (literal del contrato): a
- *    los que faltan no les llegan los 15 días; hay que mover la fecha (push A nuevo). El núcleo deja seguir un aviso
- *    empezado (para no cortarlo a la medianoche): eso lo respeta el loop en curso, que no vuelve a chequear la fecha.
+ *  - D2 Aviso empezado y no completo con la vigencia ya a menos de 15 días → se ofrece «Seguir mandando»
+ *    (`continue_late`), con un `useConfirm` que avisa que a los que faltan les llega con menos de 15 días. CF6d ·
+ *    LEG-UI-D2 (decisión de Martin del 18-nov): antes no se ofrecía nada y un aviso cortado a la mitad (una pestaña
+ *    cerrada, un rechazo) quedaba trabado sin forma de terminarlo desde la pantalla, aunque el núcleo lo permitía. La
+ *    protección legal no cambia: el núcleo (`lib/legal-notice-internal.ts`) exige ≥ 15 días SOLO en el primer envío (sin
+ *    reservas) y deja seguir uno empezado; el push B sigue exigiendo `pre.LEG.notice` (15 días desde que el aviso quedó
+ *    completo), así que mandar tarde corre la vigencia posible, no la saltea. `[CF6D-UIX4]`.
  */
 import { addDays } from "@/lib/availability/day";
 import { LEGAL_NOTICE_MIN_DAYS } from "@/lib/legal";
@@ -35,6 +39,8 @@ export type NoticeAvailability =
   | { kind: "draft"; deadline: string }
   | { kind: "too_soon"; deadline: string }
   | { kind: "ready"; deadline: string }
+  /** D2: empezado, no completo y con la vigencia a menos de 15 días: se puede terminar de mandar («Seguir mandando»). */
+  | { kind: "continue_late"; deadline: string }
   | { kind: "completed"; completedOn: string; effectiveFrom: string };
 
 /** Fecha larga para la UI: «3 de febrero de 2027» (de la clave AR, sin `Date`). */
@@ -54,6 +60,13 @@ export const LEGAL_ADMIN_COPY = {
   confirmMessage:
     "Sale un mail a cada persona del equipo y a cada paciente con cuenta. No se puede deshacer: quien ya lo recibió no lo vuelve a recibir.",
   sendingFirst: "Mandando la primera tanda…",
+  // CF6d · LEG-UI-D2: terminar un aviso empezado cuando ya no quedan 15 días.
+  sendLabel: "Enviar aviso",
+  continueLabel: "Seguir mandando",
+  continueConfirmTitle: "¿Seguir mandando el aviso?",
+  continueConfirmMessage:
+    "A los que todavía no lo recibieron les llega con menos de 15 días de anticipación. La versión nueva puede entrar en vigencia recién 15 días después de que el aviso quede completo. Quien ya lo recibió no lo vuelve a recibir.",
+  sendingContinue: "Mandando a los que faltan…",
   erasureOn: "Habilitado: la supresión a pedido borra también las fichas sin historia clínica ni cobros.",
   erasureOff:
     "Apagado: la supresión a pedido borra la cuenta del portal, pero ninguna ficha de los consultorios. Se prende cuando entra en vigencia la versión 2.",
@@ -61,6 +74,11 @@ export const LEGAL_ADMIN_COPY = {
 
 export function tooSoonCopy(version: string, deadline: string): string {
   return `La versión nueva entra en vigencia el ${dateLong(version)}: el aviso tiene que salir al menos ${LEGAL_NOTICE_MIN_DAYS} días antes (a más tardar el ${dateLong(deadline)}). Mové la fecha de vigencia antes de mandarlo.`;
+}
+
+/** D2 (`continue_late`): el texto de la tarjeta cuando el aviso empezó y ya no quedan 15 días. */
+export function continueLateCopy(version: string): string {
+  return `El aviso empezó a salir pero todavía no llegó a todos, y la versión nueva entra en vigencia el ${dateLong(version)}: a los que faltan les llega con menos de ${LEGAL_NOTICE_MIN_DAYS} días. Podés terminar de mandarlo con «Seguir mandando»; la versión nueva puede entrar en vigencia recién ${LEGAL_NOTICE_MIN_DAYS} días después de que el aviso quede completo.`;
 }
 
 export function readyDeadlineCopy(deadline: string): string {
@@ -74,15 +92,24 @@ export function completedCopy(completedOn: string, effectiveFrom: string): strin
 
 /**
  * ¿Se ofrece «Enviar aviso»? `ready` solo con `announced` y `version >= today + 15` (C-LEG3 / L5); `completed` gana a
- * todo (D1). `deadline` = el último día en que el aviso puede empezar.
+ * todo (D1). `deadline` = el último día en que el aviso puede empezar. `started` = ya hay reservas de esta versión (la
+ * vista lo saca de `reserved > 0` de `getLegalNoticeStatus`): con la fecha vencida da `continue_late` (D2), la misma
+ * regla del núcleo, que solo chequea la fecha en el primer envío.
  */
-export function noticeAvailability(p: { next: LegalNextView; today: string; completedOn: string | null }): NoticeAvailability {
+export function noticeAvailability(p: {
+  next: LegalNextView;
+  today: string;
+  completedOn: string | null;
+  started?: boolean;
+}): NoticeAvailability {
   const { next, today, completedOn } = p;
   if (!next) return { kind: "none" };
   const deadline = addDays(next.version, -LEGAL_NOTICE_MIN_DAYS);
   if (next.status !== "announced") return { kind: "draft", deadline };
   if (completedOn) return { kind: "completed", completedOn, effectiveFrom: addDays(completedOn, LEGAL_NOTICE_MIN_DAYS) };
-  if (next.version < addDays(today, LEGAL_NOTICE_MIN_DAYS)) return { kind: "too_soon", deadline };
+  if (next.version < addDays(today, LEGAL_NOTICE_MIN_DAYS)) {
+    return p.started ? { kind: "continue_late", deadline } : { kind: "too_soon", deadline };
+  }
   return { kind: "ready", deadline };
 }
 
@@ -95,20 +122,21 @@ export function noticeProgressText(c: NoticeCounts): string {
  * CF6c ZB-14 (W3-REV-8, INT-W3-D2): un rechazo (o una excepción) a mitad del loop ya no borra el progreso: queda el
  * último conteo y cómo seguir.
  */
-export function noticeStoppedText(c: NoticeCounts): string {
-  return `Se cortó con ${c.remaining} pendientes (enviados: ${c.sent} · fallidos: ${c.failed}). Lo enviado no se repite: volvé a tocar «Enviar aviso» y sigue desde donde quedó.`;
+export function noticeStoppedText(c: NoticeCounts, button: string = LEGAL_ADMIN_COPY.sendLabel): string {
+  // CF6d · LEG-UI-D2: con «Seguir mandando» en pantalla, nombrar «Enviar aviso» mandaba a buscar un botón que no está.
+  return `Se cortó con ${c.remaining} pendientes (enviados: ${c.sent} · fallidos: ${c.failed}). Lo enviado no se repite: volvé a tocar «${button}» y sigue desde donde quedó.`;
 }
 
 /**
  * INT-W3 (LEG-NOTICE-D3): con fallidos, el núcleo NO escribe el `completed` hasta que el reintento los entregue o agote
  * sus reenvíos; la pantalla no dice «completo» en ese caso.
  */
-export function noticeDoneText(c: NoticeCounts & { stalled: boolean }): string {
+export function noticeDoneText(c: NoticeCounts & { stalled: boolean }, button: string = LEGAL_ADMIN_COPY.sendLabel): string {
   // ZB-14: «Salió a todos» con fallidos no era cierto; «el botón» no decía cuál.
   if (c.remaining === 0 && c.failed === 0) return `Aviso completo: enviados: ${c.sent}.`;
   if (c.remaining === 0)
     return `Se intentó con todos: enviados: ${c.sent} · fallidos: ${c.failed}. El aviso queda completo cuando los fallidos se entreguen con «Reintentar los fallidos» o se agoten sus reenvíos.`;
-  return `Se frenó con ${c.remaining} pendientes (enviados: ${c.sent} · fallidos: ${c.failed}). Recargá la página y volvé a tocar «Enviar aviso».`;
+  return `Se frenó con ${c.remaining} pendientes (enviados: ${c.sent} · fallidos: ${c.failed}). Recargá la página y volvé a tocar «${button}».`;
 }
 
 export function retryDoneText(c: NoticeCounts): string {

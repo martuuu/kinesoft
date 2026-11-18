@@ -713,7 +713,8 @@ function ExerciseCard({
           {/* EV0: `isBasic` ya no decide visibilidad (un Kine base no ve
               globales), así que el chip "Básico" no significaba nada. Lo que no
               es propio viene del catálogo de la plataforma (desde Consultorio, PL-1d).
-              CF6a · C-EJP13: «Catálogo» / «Mío» / «Del consultorio», más «Solo yo» o «Privado de <nombre>». */}
+              CF6a · C-EJP13 (CF6d ZB-4): «Catálogo» / «Mío» (+ «Solo yo») / «Del consultorio», o «Creado por
+              <nombre>» para el «Solo yo» de un colega. */}
           {exerciseOwnershipChips(ex).map((c) => (
             <Tag key={c.key} tone={c.tone} variant={c.outline ? "outline" : "fill"}>
               {c.label}

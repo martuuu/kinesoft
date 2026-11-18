@@ -7,13 +7,18 @@
  *
  * Superficie liviana (C-F7): `useLightSave` (un solo envío, «Guardando…», ningún throw al boundary), sin UIProviders ni
  * primitivas de `components/ui/*`; estilos de `auth.module.css` como `OnboardingForm`. Si sale bien, la action redirige
- * al destino (NEXT_REDIRECT re-tirado por el hook): un link directo a un turno vuelve a ese turno.
+ * al destino: un link directo a un turno vuelve a ese turno.
+ *
+ * CF6d QF-PORT (C-QF-PORT): al redirigir, la action resuelve `undefined` en el cliente (Next 14) y la navegación llega
+ * después. Leer `r.ok` ahí tiraba un TypeError y se veía «Algo falló al guardar» ~1 s. `undefined` = «navegando»
+ * (`redirectResultView`): sin mensaje y el botón apagado hasta que cambie la página.
  *
  * `notice` (C-LEG5) llega armado del server (`portalLegalWindowNotice`): strings, sin imports de `lib/legal` acá.
  */
 import { useState } from "react";
 import { useLightSave } from "@/hooks/use-light-save";
 import { acceptPortalLegalUpdate } from "@/app/(portal)/portal/incorporacion/actions";
+import { redirectResultView } from "./redirect-result";
 import { hubHome } from "@/lib/portal-paths";
 import s from "./auth.module.css";
 
@@ -34,17 +39,20 @@ export function LegalUpdateForm({
   const save = useLightSave();
   const [accepted, setAccepted] = useState(false);
   const [err, setErr] = useState<{ field?: string; general?: string }>({});
+  const [navigating, setNavigating] = useState(false);
 
-  const submit = () =>
+  const submit = () => {
+    if (navigating) return;
     save.run("save", async () => {
       const fd = new FormData();
       if (accepted) fd.set("acceptLegal", "on");
       fd.set("next", next);
-      const r = await acceptPortalLegalUpdate(fd);
-      if (r.ok) return;
-      const field = r.fieldErrors?.acceptLegal?.[0];
-      setErr(field ? { field } : { general: r.error });
+      const view = redirectResultView(await acceptPortalLegalUpdate(fd), ["acceptLegal"] as const);
+      if (view.navigating) return setNavigating(true);
+      const field = view.fields.acceptLegal;
+      setErr(field ? { field } : view.general ? { general: view.general } : {});
     });
+  };
 
   const general = err.general ?? save.thrown;
 
@@ -92,8 +100,8 @@ export function LegalUpdateForm({
             {general}
           </p>
         )}
-        <button type="submit" className={`${s.btn} ${s.primary}`} aria-disabled={save.busy || undefined}>
-          {save.isBusy("save") ? "Guardando…" : "Aceptar y seguir"}
+        <button type="submit" className={`${s.btn} ${s.primary}`} aria-disabled={save.busy || navigating || undefined}>
+          {save.isBusy("save") || navigating ? "Guardando…" : "Aceptar y seguir"}
         </button>
       </form>
       {/* Molde W4R-4 (`OnboardingForm`): todo el portal redirige acá hasta aceptar; quien entró con otra cuenta sale

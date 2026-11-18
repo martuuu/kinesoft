@@ -264,7 +264,10 @@ describe.skipIf(!RUN)("[PF2-d] /configuracion: presupuesto de tx e igualdad con 
     expect(m.transactions).toBeLessThanOrEqual(1);
     // [CF-U4] Sin sentencias nuevas por las reglas de agenda (21 antes de CF-U4). [AUS-U3] +1 DECLARADA (21 → 22, BC3
     // E15): la sección «Cargo por ausencia» / «Por profesional» de General (`loadBookingPolicyConfigInTx`).
-    expect(m.statements).toBeLessThanOrEqual(22);
+    // [CF6D-PRF6] +1 DECLARADA (22 → 23, 18-nov, CF6d C-QF-PRF): este ADMIN no atiende y ahora tiene «Mi perfil» (su
+    // foto); la lectura de `UserProfile` que antes corría solo con «Mi agenda» corre también para él (ver la cabecera
+    // del loader). El Titular y el Profesional ya la pagaban: sin cambio.
+    expect(m.statements).toBeLessThanOrEqual(23);
     expect(r.planUsage).toBeNull();
     expect(r.billingOverview).toBeNull();
     expect(r.catalog).toEqual([]);
@@ -338,6 +341,52 @@ describe.skipIf(!RUN)("[PF2-d] /configuracion: presupuesto de tx e igualdad con 
     expect(s.result.avisos).toBeNull();
     // Aislamiento: nada de las prefs de otra persona en la vista del Titular.
     expect(owner.avisos?.prefs.push.patientArrived).toBe(true);
+  });
+
+  it("[CF6D-PRF6] «Mi perfil»: todo miembro recibe su foto; el switch y la matrícula solo quien atiende", async () => {
+    // Foto del ADMIN (no atiende) directo en la base: la clave sigue el CHECK de M24 (`users/<id>/photo/<hex>.png`).
+    const at = new Date("2026-11-18T12:00:00.000Z");
+    await db.userProfile.update({
+      where: { id: adminUserId },
+      data: { photoStorageKey: `users/${adminUserId}/photo/${randomBytes(12).toString("hex")}.png`, photoUpdatedAt: at },
+    });
+    try {
+      const admin = (await load(adminUserId)).result;
+      expect(admin.miPerfil).toEqual({
+        name: expect.any(String),
+        photo: { url: `/api/me/photo?v=${at.getTime()}` },
+        attending: null,
+      });
+      // No atiende: ni «Mi agenda» ni el switch (que es de su `Practitioner`) ni la matrícula.
+      expect(admin.miAgenda).toBeNull();
+
+      // Profesional: la foto, el switch de ESTE consultorio y la matrícula, de la misma lectura que «Mi agenda».
+      const pro = (await load(practitionerUserId)).result;
+      const own = await db.practitioner.findFirstOrThrow({
+        where: { tenantId: T.tenantId, userId: practitionerUserId },
+        select: { showPhotoPublic: true },
+      });
+      expect(pro.miPerfil?.attending).toEqual({ showPhotoPublic: own.showPhotoPublic, license: pro.miAgenda?.license });
+      expect(pro.miPerfil?.photo).toEqual({ url: pro.miAgenda?.photo.url ?? null });
+
+      // Titular: la tiene atienda o no; `attending` sigue a `clinical`.
+      const ownerM = await db.membership.findFirstOrThrow({ where: { tenantId: T.tenantId, userId: T.userId }, select: { clinical: true } });
+      const owner = (await load(T.userId)).result;
+      expect(owner.miPerfil).not.toBeNull();
+      expect(owner.miPerfil?.attending === null).toBe(!ownerM.clinical);
+
+      // Secretaria con «Configuración» y Facturación: la foto, sin switch ni matrícula.
+      for (const role of ["ASSISTANT", "BILLING"] as const) {
+        const staff = await addStaff(db, T, role, role === "ASSISTANT" ? { grantSettings: true } : {});
+        const r = (await load(staff.userId)).result;
+        expect(r.miPerfil, role).toEqual({ name: expect.any(String), photo: { url: null }, attending: null });
+      }
+
+      // Aislamiento: la foto del ADMIN no viaja en la vista de nadie más.
+      expect(JSON.stringify(owner.miPerfil)).not.toContain(String(at.getTime()));
+    } finally {
+      await db.userProfile.update({ where: { id: adminUserId }, data: { photoStorageKey: null, photoUpdatedAt: null } });
+    }
   });
 
   it("[FC-4i] Titular: logo y «Mis fichas» dentro de la tx de Configuración (sigue ≤ 3 tx)", async () => {
@@ -502,6 +551,8 @@ describe.skipIf(!RUN)("[DIR-3c] /configuracion: pestaña «Directorio» dentro d
       const r = await loadConfiguracionPage(actor, caps);
       expect(r.directory?.mode).toBe("public");
       expect(r.directory?.practitioners.length).toBe(4);
+      // [CF6D-PRF6] El soporte no es miembro: sin «Mi perfil» (su foto no es de este consultorio).
+      expect(r.miPerfil).toBeNull();
     } finally {
       cookies().delete(SUPPORT_COOKIE);
       await db.supportSession.deleteMany({ where: { superadminId: H.userId } });

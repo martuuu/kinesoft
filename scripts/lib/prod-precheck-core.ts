@@ -3386,8 +3386,11 @@ export async function m40InfoCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "d
 }
 
 /**
- * `post.M40.columns`: las 4 columnas con su forma exacta (el timestamp con precisión 3), sin DEFAULT, y ninguna FK ni índice
- * que no sea el parcial sobre ellas (el autor es un rastro sin FK, molde `archivedByUserId`).
+ * `post.M40.columns`: las 4 columnas con su forma exacta (el timestamp con precisión 3), sin DEFAULT, y ninguna FK, único
+ * ni índice sobre ellas (el autor es un rastro sin FK, molde `archivedByUserId`; el parcial de M40 no las toca).
+ * W0-REV-1 (CF6d): antes solo se miraba `pg_constraint` (f/u/p), así que un índice NO único creado a mano sobre la nota
+ * pasaba. La rama de índices mira `indkey` (columna simple) y `pg_depend` (expresión o WHERE que nombra la columna: ahí
+ * `indkey` tiene 0 y la dependencia del índice con la columna es la única huella en el catálogo).
  */
 export async function m40ColumnsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
   const r = await rows<{ n: string; t: string; nullable: string; d: string | null; prec: number | null }>(
@@ -3413,6 +3416,19 @@ export async function m40ColumnsCheck(tx: Tx): Promise<Pick<CheckRow, "status" |
       ORDER BY 1`
   );
   if (fk.length) return fail(`FK / únicos sobre las columnas nuevas (M40 no crea ninguno): ${list(fk.map((x) => x.n))}`);
+  const idx = await rows<{ n: string }>(
+    tx,
+    `SELECT DISTINCT i.relname AS n FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid
+       JOIN pg_attribute a ON a.attrelid = x.indrelid
+      WHERE x.indrelid IN (to_regclass('public."Patient"'), to_regclass('public."PatientImportRow"'))
+        AND a.attname IN ('officeNote', 'officeNoteUpdatedAt', 'officeNoteUpdatedByUserId', 'note')
+        AND (a.attnum = ANY(x.indkey)
+             OR EXISTS (SELECT 1 FROM pg_depend d
+                         WHERE d.classid = 'pg_class'::regclass AND d.objid = x.indexrelid
+                           AND d.refclassid = 'pg_class'::regclass AND d.refobjid = x.indrelid AND d.refobjsubid = a.attnum))
+      ORDER BY 1`
+  );
+  if (idx.length) return fail(`índices sobre las columnas nuevas (M40 no crea ninguno): ${list(idx.map((x) => x.n))}`);
   return pass(`${M40_COLUMNS.length} columnas exactas (NULL, sin DEFAULT; solo catálogo) · sin FK (el autor es un rastro)`);
 }
 /** `post.M40.checks`: los 3 CHECK convalidados con su definición exacta (que PatientImportRow no tenga de más lo exige `post.M30.checks`). */

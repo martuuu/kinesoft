@@ -86,6 +86,7 @@ export default async function ConfiguracionPage({
     previewServicePriceCents,
     whatsapp,
     miAgenda,
+    miPerfil,
     avisos,
   } = loaded;
   // BO3-F: el soporte entra con `getMembershipRole` = ASSISTANT (su nivel de lectura clínica), que en la UI le
@@ -181,6 +182,9 @@ export default async function ConfiguracionPage({
       // CF2 (T.C): «Mi agenda» sale de la misma tx del loader (0 queries nuevas). De VAPID viaja SOLO la clave pública
       // (la que el navegador necesita para `pushManager.subscribe`); la privada y el subject no salen del server.
       miAgenda={miAgenda}
+      // CF6d (C-QF-PRF): «Mi perfil» (todo miembro; la foto, y el switch y la matrícula si atiende). De la misma tx del
+      // loader: +1 sentencia solo para quien no atiende (declarada en pf2-config-budget).
+      miPerfil={miPerfil}
       // CF4 PNU (D-CF4-5): «Avisos» sale de la misma tx del loader (+1 sentencia declarada en pf2-config-budget). La clave
       // PÚBLICA VAPID viaja adentro (`avisos.vapidPublicKey`); la privada y el subject no salen de lib/env.ts.
       avisos={avisos}

@@ -227,24 +227,49 @@
 }
 
 /* ── Profesionales ───────────────────────────────────────────── */
+/* CF6d (C-QF-PUB, feedback del cliente del 18-nov: «de 2 en 2 / de 4 en 4»): 2 columnas en celular, 3 en 768-1023 y 4
+   desde 1024. Antes: 1 en celular y 2 en desktop, con la foto al lado del nombre (a 390 px se veía un profesional por
+   pantalla). Sin destacados: el orden es el del server (`createdAt asc`). */
 .pros { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); }
-/* BR-H: barra de acento arriba (el color del consultorio) en vez de la tarjeta blanca genérica. */
-.pro { display: grid; gap: var(--space-5); align-content: start; position: relative; overflow: hidden; }
+@media (min-width: 768px) { .pros { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* `--k-desktop` (≥ 1024 sin el modo tablet; lo expande scripts/postcss-ui-tier.cjs) y no un 1024 crudo: lo exige
+   `[MB2-ZA] breakpoints crudos` (W1-REV-1 de CF6d). Con el modo tablet forzado quedan las 3 de 768-1023. */
+@media (--k-desktop) { .pros { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* BR-H: barra de acento arriba (el color del consultorio) en vez de la tarjeta blanca genérica.
+   CF6d: tarjeta vertical en columna. La grilla estira las tarjetas de una fila al mismo alto (`align-items: stretch`
+   por default) y `margin-top: auto` manda el botón al pie: los «Sacar turno con…» de una fila quedan alineados aunque
+   una tarjeta tenga matrícula y 3 servicios y la de al lado ninguno. */
+.pro { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; position: relative; overflow: hidden; }
 .pro::before {
   content: ""; position: absolute; inset: 0 0 auto; height: 4px;
   background: linear-gradient(90deg, var(--sky-700), var(--sky-400));
 }
-.pro .proCta { justify-self: start; }
-@media (max-width: 767px) { .pros { grid-template-columns: 1fr; } .pro .proCta { justify-self: stretch; } }
+/* A todo el ancho de la tarjeta: con 2 por fila en celular el texto puede partir en dos líneas (centrado). */
+.proCta { margin-top: auto; align-self: stretch; text-align: center; line-height: 1.25; }
 /* PH-U2: la foto (o las iniciales) es `PractitionerPhoto` de 96 px, con su marco blanco, su sombra teñida y el logo de la
    sede en la insignia (components/ui/practitioner-photo.module.css). Antes era un disco de 56 px con degradé --sky-800
-   → --sky-700 e iniciales blancas: con foto, el marco tiene que ser blanco para todos (pedido de Martin del 05-nov). A
-   390 px queda 96 + 20 de aire y ~200 px para el nombre (que parte con `overflow-wrap`). */
-.proHead { display: flex; gap: var(--space-5); align-items: center; min-width: 0; }
-.proId { min-width: 0; }
+   → --sky-700 e iniciales blancas: con foto, el marco tiene que ser blanco para todos (pedido de Martin del 05-nov).
+   CF6d: arriba y centrada, con el nombre, la especialidad y la matrícula debajo. */
+.proHead { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); min-width: 0; text-align: center; }
+.proId { min-width: 0; max-width: 100%; }
 .proName { font-size: var(--fs-lg); line-height: 1.25; font-weight: 650; letter-spacing: -0.015em; overflow-wrap: anywhere; }
-.proSpec { color: var(--navy-700); font-weight: 500; }
+.proSpec { color: var(--navy-700); font-weight: 500; overflow-wrap: anywhere; }
 .proLic { font-size: 13px; color: var(--navy-500); margin-top: 2px; }
+.svcMore { font-size: 13px; color: var(--navy-500); }
+/* Celular: 2 tarjetas de ~170 px a 390. La foto pasa a 72 con `zoom` sobre el marco de 96 (el marco, la insignia y las
+   iniciales tienen el tamaño inline en px: `zoom` los escala juntos y ocupa 72 en el layout, cosa que `transform` no
+   hace). Un navegador sin `zoom` la deja en 96, que también entra. Menos padding y nombre un punto más chico para que
+   entre «Nombre Apellido» en dos líneas como mucho. */
+@media (max-width: 767px) {
+  .pros { gap: var(--space-3); }
+  .pro { padding: var(--space-5) var(--space-3) var(--space-3); gap: var(--space-3); }
+  .proPhoto { zoom: 0.75; }
+  .proName { font-size: var(--fs-base); }
+  .proSpec { font-size: var(--fs-sm); }
+  .svc li { padding: var(--space-2) 0; }
+  /* Dos clases: le gana a `.k-btn-md` de globals.css sin depender del orden de carga de las hojas. */
+  .pro .proCta { padding-inline: var(--space-3); font-size: var(--fs-sm); }
+}
 
 /* Servicios: nombre + duración a la izquierda, precio a la derecha. Sin `showPublicPrice` (D-CF3-3) el server no manda
    el monto y la fila dice «Consultá el valor». */

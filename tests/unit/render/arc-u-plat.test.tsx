@@ -207,8 +207,17 @@ describe("[ARC-U-PLAT] equipo desde Plataforma: Quitar → Archivar", () => {
     expect(c.title).toBe("¿Archivar a Sole?");
     expect(c.confirmLabel).toBe("Archivar");
     // CF6a RM-U (C-RM5): desde CF6 Plataforma también restaura (card «Archivados» de este panel).
-    expect(c.message).toContain("Se mueve a Archivados del consultorio. Vuelve si lo restauran ahí o desde acá.");
+    // CF6d · ZB-12 de CF6a (decisión del 18-nov): nombra las tres vueltas (`[CF6D-UIX2]`, abajo).
+    expect(c.message).toContain("Se mueve a Archivados del consultorio. Vuelve si lo restauran ahí,");
     expect(c.message).not.toMatch(/quitar|borrar|eliminar/i);
+  });
+
+  it("[CF6D-UIX2] ZB-12: «Vuelve si lo restauran ahí, si lo restaurás desde acá o si lo invitás de nuevo.» (resto igual)", () => {
+    const c = (TP.archiveMemberConfirm as (who: string) => { title: string; message: string; confirmLabel: string; tone: string })("Sole");
+    expect(c.message).toBe(
+      "Deja de tener acceso al consultorio. Se mueve a Archivados del consultorio. Vuelve si lo restauran ahí, si lo restaurás desde acá o si lo invitás de nuevo. Si tiene turnos futuros o pacientes asignados, primero hay que reasignarlos. Si solo hay que cortarle el acceso por un tiempo, usá «Suspender»."
+    );
+    expect(c).toMatchObject({ title: "¿Archivar a Sole?", confirmLabel: "Archivar", tone: "danger" });
   });
 });
 

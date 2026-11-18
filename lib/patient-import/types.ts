@@ -139,7 +139,35 @@ export type ImportWarningCode =
   | "CELL_TRUNCATED" // celda cortada a 500 caracteres (`RawRow.truncated` en un campo mapeado)
   | "ROW_EXTRA_CELLS" // la fila traía más celdas con texto que el encabezado (`RawRow.extraCells`)
   | "COVERAGE_EXTRA" // segunda cobertura: solo se lista
-  | "CONTACTS_OVERFLOW"; // más de 5 teléfonos/emails extra: el resto se descarta
+  | "CONTACTS_OVERFLOW" // más de 5 teléfonos/emails extra: el resto se descarta
+  | typeof PREV_IMPORTED_WARNING; // CF6d (C-QF-IMP1): FILL/SAME cuyo paciente ya lo aplicó otro lote confirmado
+
+/**
+ * CF6d · C-QF-IMP1: «Ya importado». Lo pone la subida (QF-STG) en la LÍDER de una unidad FILL o SAME cuyo paciente
+ * tiene una fila APPLIED en OTRO lote COMMITTED, junto con DISCARD precargado (`decidedById` NULL). Es informativo: no
+ * suma a `counts.withWarnings` ni lleva la fila a «Errores y advertencias» (`hasListedWarning`), tiene su pestaña.
+ */
+export const PREV_IMPORTED_WARNING = "PREV_IMPORTED" as const;
+
+/**
+ * CF6d · C-QF-IMP5: lo escribe el COMMIT (no la subida) en las filas de un paciente que YA tenía «Nota del
+ * consultorio»: la del archivo no la reemplaza (`COALESCE`). Por eso vive en `ImportWarningCopyKey` (copy.ts), como los
+ * `NEEDS_REVIEW_*`, y no en `ImportWarningCode`.
+ */
+export const NOTE_KEPT_WARNING = "NOTE_KEPT" as const;
+
+/** Avisos que NO llevan una fila a «Errores y advertencias» ni cuentan en `withWarnings` (C-QF-IMP1/IMP2). */
+const NOT_LISTED_WARNINGS: ReadonlySet<string> = new Set([PREV_IMPORTED_WARNING]);
+
+/**
+ * ¿La fila tiene algún aviso que se lista en «Errores y advertencias» / cuenta en `withWarnings`? Hoy el criterio era
+ * «`warnings` no vacío»; con PREV_IMPORTED, una fila cuyo ÚNICO aviso es «ya importado» va solo a «Ya importados».
+ * El SQL equivalente (para QF-ACT) es `NOT ("warnings" <@ ARRAY['PREV_IMPORTED']::text[])` (un arreglo vacío está
+ * contenido en cualquiera, así que también deja afuera las filas sin avisos).
+ */
+export function hasListedWarning(warnings: readonly string[]): boolean {
+  return warnings.some((w) => !NOT_LISTED_WARNINGS.has(w));
+}
 
 // ─── Clasificación (IMP-CLS) ───
 
@@ -211,7 +239,7 @@ export type ImportCounts = {
   units: number;
   /** UNIDADES por kind (las filas, en `ClassifyResult.rowsByKind`). */
   byKind: Record<ImportRowKind, number>;
-  /** Unidades con al menos un aviso. */
+  /** Unidades con al menos un aviso que se lista (`hasListedWarning`: PREV_IMPORTED solo no cuenta, C-QF-IMP1). */
   withWarnings: number;
   /** Unidades que entran sin DNI («Falta DNI»). */
   noDni: number;

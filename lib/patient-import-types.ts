@@ -7,6 +7,7 @@
  */
 import type { CoverageGroup } from "@/lib/patient-import/insurers";
 import type { ImportTabKey, ImportWarningCopyKey } from "@/lib/patient-import/copy";
+import type { ImportReadyCounts } from "@/lib/patient-import/ready-counts";
 import type {
   FillField,
   ImportBatchStatus,
@@ -125,6 +126,17 @@ export type ImportBatchSummary = {
    * se purga con el lote); nunca va a un log ni a una URL.
    */
   mappingSamples?: string[][] | null;
+  /**
+   * CF6d (C-QF-IMP2): unidades de este archivo que ya entraron con un lote CONFIRMADO anterior (PREV_IMPORTED en la
+   * líder): cuántas, de cuántos lotes y la fecha del más reciente (para el banner «… ya se importaron (el dd/mm/aaaa)»).
+   * null (o ausente) = ninguna. Opcional: lo llena QF-ACT (W2).
+   */
+  prevImported?: { units: number; batches: number; lastCommittedAtIso: string } | null;
+  /**
+   * CF6d (C-QF-IMP8): lo que la barra de confirmar promete, ya reducido con `readyCountsFrom`. Solo en DRAFT (null en
+   * los demás estados). Opcional: lo llena QF-ACT (W2); sin él, la barra sigue con `readySummary`.
+   */
+  ready?: ImportReadyCounts | null;
 };
 
 export type ImportPreviewRow = {
@@ -140,6 +152,12 @@ export type ImportPreviewRow = {
   isLead: boolean;
   /** La fila normalizada propia (null si el mapeo todavía no alcanza). */
   data: NormalizedRow | null;
+  /**
+   * CF6d (C-QF-IMP3): la nota de la fila (`PatientImportRow.note`, ya normalizada con `normalizeOfficeNote`). Solo la
+   * ve quien puede importar (gate C-IMP2), nunca va a un log, al reporte (C-QF-IMP7) ni a una URL. Opcional: lo llena
+   * QF-ACT (W2).
+   */
+  note?: string | null;
 };
 
 /** El paciente de la base con el que matchea la unidad (FILL, SAME, REACTIVATE o conflicto contra la base). */
@@ -152,6 +170,12 @@ export type ImportPreviewMatch = {
   dateOfBirth: string | null;
   archived: boolean;
   importUndone: boolean;
+  /**
+   * CF6d (C-QF-NOTE8): la ficha ya tiene «Nota del consultorio». SOLO el booleano: el texto de `Patient.officeNote`
+   * nunca sale por el import. La revisión avisa «Ya tiene una nota del consultorio: la tuya no la reemplaza». Opcional:
+   * lo llena QF-ACT (W2).
+   */
+  hasOfficeNote?: boolean;
 };
 
 export type ImportPreviewUnit = {
@@ -167,6 +191,11 @@ export type ImportPreviewUnit = {
   match: ImportPreviewMatch | null;
   /** «Completar vacíos» campo por campo: vacío → `value` (solo lo que se escribiría). */
   fill: { field: FillField; value: string }[];
+  /**
+   * CF6d (C-QF-IMP1): la unidad ya entró con otro lote confirmado (`data.prevImport` de la líder): el más reciente.
+   * null (o ausente) = no. Opcional: lo llena QF-ACT (W2).
+   */
+  prevImport?: { batchId: string; committedAtIso: string } | null;
 };
 
 export type ImportPreviewPage =

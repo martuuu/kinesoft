@@ -248,12 +248,14 @@ function isUnchanged(data: unknown): boolean {
  * mismas guardas que quitar): sale del equipo y del cupo, queda en Archivados del consultorio y vuelve si el consultorio la
  * restaura ahí o desde el card «Archivados» de este panel (CF6a RM-U, C-RM5: antes Plataforma no restauraba, ARC-TEAM-H7,
  * y la única vuelta desde acá era reinvitarla). Exportado para el render test: el confirm vive adentro del handler.
+ * CF6d · ZB-12 de CF6a (decisión de Martin del 18-nov): «o desde acá» no decía quién restaura ni que reinvitar también lo
+ * trae de vuelta; ahora nombra las tres vueltas (`[CF6D-UIX2]`).
  */
 export function archiveMemberConfirm(who: string): { title: string; message: string; confirmLabel: string; tone: "danger" } {
   return {
     title: `¿Archivar a ${who}?`,
     message:
-      "Deja de tener acceso al consultorio. Se mueve a Archivados del consultorio. Vuelve si lo restauran ahí o desde acá. Si tiene turnos futuros o pacientes asignados, primero hay que reasignarlos. Si solo hay que cortarle el acceso por un tiempo, usá «Suspender».",
+      "Deja de tener acceso al consultorio. Se mueve a Archivados del consultorio. Vuelve si lo restauran ahí, si lo restaurás desde acá o si lo invitás de nuevo. Si tiene turnos futuros o pacientes asignados, primero hay que reasignarlos. Si solo hay que cortarle el acceso por un tiempo, usá «Suspender».",
     confirmLabel: "Archivar",
     tone: "danger",
   };

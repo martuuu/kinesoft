@@ -177,8 +177,14 @@ export async function submitPortalProfileChange(
  * el de este navegador; para un celular perdido o una PC compartida. supabase-js no tira: el `{ error }` se chequea y
  * se muestra (sin eso, una falla de red dejaba al paciente creyendo que cerró las otras sesiones). Si sale bien,
  * borra las cookies propias como `/api/auth/sign-out` y vuelve al portal.
+ *
+ * CF6d QF-PORT (barrido, ratchet `cf6d-redirect-result`): `| undefined` porque al redirigir el cliente recibe
+ * `undefined` (Next 14); los dos llamadores ya leen con `?.`.
  */
-export async function signOutPortalEverywhere(_prev: PortalSignOutState, _fd: FormData): Promise<PortalSignOutState> {
+export async function signOutPortalEverywhere(
+  _prev: PortalSignOutState | undefined,
+  _fd: FormData
+): Promise<PortalSignOutState | undefined> {
   const supabase = getSupabaseServerClient();
   const { error } = await supabase.auth.signOut({ scope: "global" });
   if (error) {

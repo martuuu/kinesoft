@@ -5,19 +5,22 @@
  * Por qué: el trigger de M33b ("Booking_reject_import_undone") solo frena TURNOS. Un plan sin turnos (todas las filas
  * en «sin turno», o fechas pasadas) para un «Import deshecho» pasaba entero: programa + sesiones colgando de una ficha
  * que Pacientes no muestra. Y un archivado a mano (D-CF6-A7) tampoco se miraba. Ahora `createPlanInTx` toma el lock de
- * estructura del paciente con `lockPlanPatientReadingArchive` (lib/plan-lock.ts): el advisory de `lockPlanPatient` y la
- * lectura del archivo en UNA sentencia, así el techo de 60 sentencias del alta no se mueve.
+ * estructura del paciente con `lockPlanPatientReadingArchive` (lib/plan-lock.ts): el advisory de `lockPlanPatient` y,
+ * desde CF6d (QF-LK, ZA-2), la lectura del archivo en una SEGUNDA sentencia `FOR KEY SHARE` (+1 en el alta, 36 → 37
+ * con 20 filas, dentro del techo de 60). En CF6a iban juntas con `FOR SHARE`, que abría dos ciclos 40P01
+ * (tests/integration/cf6d-lk.test.ts).
  *
  *   [CF6-CZP-PLAN1]  Plan SIN turnos para un «Import deshecho» → rechazo con el copy de la importación; 0 planes,
  *                    0 sesiones, 0 turnos.
  *   [CF6-CZP-PLAN2]  Lo mismo para un archivado a mano, con el otro copy.
  *   [CF6-CZP-PLAN3]  `createPlanFromDiagnosis` responde igual (los dos copys) y no deja caso ni diagnóstico.
- *   [CF6-CZP-PLAN4]  Un paciente vivo crea el plan con turnos dentro de las 60 sentencias; la primitiva sola es UNA
- *                    sentencia y deja tomado el advisory de `planPatientLockKey`.
+ *   [CF6-CZP-PLAN4]  Un paciente vivo crea el plan con turnos dentro de las 60 sentencias; la primitiva sola son DOS
+ *                    sentencias (advisory y lectura; CF6d QF-LK) y deja tomado el advisory de `planPatientLockKey`.
  *   [CF6-CZP-PLAN5]  (extra de la sesión) Carrera con el archivado a mano, que toma el MISMO advisory antes del UPDATE
  *                    (`applyPatientArchivePlansInTx`, lib/patients.ts): el alta espera y, al soltarse, ve el archivo.
- *                    Con el `FOR KEY SHARE` literal de C-CZP4 daba `null` (versión vieja de la ficha): por eso la
- *                    primitiva usa `FOR SHARE` (CZP-PLAN-H1, comentario en lib/plan-lock.ts).
+ *                    Con `FOR KEY SHARE` en la MISMA sentencia que el advisory daba `null` (snapshot de antes del
+ *                    commit; CZP-PLAN-H1). Desde CF6d la lectura es otra sentencia, con snapshot posterior al advisory:
+ *                    lo ve con `FOR KEY SHARE` (comentario en lib/plan-lock.ts).
  *   [CF6-CZP-PLAN6]  (extra de la sesión) Carrera con el tramo del «Deshacer importación», que tiene la ficha
  *                    `FOR UPDATE` sin tomar el advisory (C-IMP5): el alta espera la fila y, al soltarse, ve `import_undo`.
  *
@@ -49,7 +52,7 @@ const RUN = process.env.INTEGRATION === "1";
 /** Los copys del contrato C-CZP4, literales. */
 const COPY_IMPORT_UNDONE = "Ese paciente está en Archivados (importación deshecha). Restauralo antes de armarle un plan.";
 const COPY_ARCHIVED = "Ese paciente está archivado. Restauralo antes de armarle un plan.";
-/** Techo del alta (tests/perf/plans.perf.test.ts `BUDGET.createPlanInTx`; C-CZP4: «sigue en 60»). */
+/** Techo del alta (tests/perf/plans.perf.test.ts `BUDGET.createPlanInTx`; C-CZP4: «sigue en 60»; medido 37 desde CF6d). */
 const CREATE_PLAN_BUDGET = 60;
 
 const LUN_JUE_10 = {
@@ -200,7 +203,7 @@ describe.skipIf(!RUN)("[CF6-CZP-PLAN] el plan nuevo rechaza a un paciente archiv
     }
   });
 
-  it("[CF6-CZP-PLAN4] paciente vivo: el plan con turnos sale dentro de las 60 sentencias; la primitiva es 1 sentencia y toma el advisory", async () => {
+  it("[CF6-CZP-PLAN4] paciente vivo: el plan con turnos sale dentro de las 60 sentencias; la primitiva son 2 sentencias y toma el advisory", async () => {
     asUser(K.userId);
     const p = await patient("live");
     const input = base(p, { totalSessions: 20, startDayKey: "2030-06-03" });
@@ -213,10 +216,11 @@ describe.skipIf(!RUN)("[CF6-CZP-PLAN] el plan nuevo rechaza a un paciente archiv
     expect(await db.session.count({ where: { program: { patientId: p } } })).toBe(20);
     expect(await db.booking.count({ where: { patientId: p, status: { not: "CANCELLED" } } })).toBe(20);
 
-    // La primitiva sola: UNA sentencia (el advisory y la lectura van juntos) y el veredicto por paciente.
+    // La primitiva sola: DOS sentencias (CF6d QF-LK: el advisory y después la lectura `FOR KEY SHARE`, para que su snapshot
+    // sea posterior al lock) y el veredicto por paciente.
     const one = await measure(() => runWithRls(K.tenantId, (tx) => lockPlanPatientReadingArchive(tx, { tenantId: K.tenantId, patientId: p })));
     expect(one.result).toBeNull();
-    expect(one.m.statements).toBe(1);
+    expect(one.m.statements).toBe(2);
     const undone = await patient("undone");
     const manual = await patient("manual");
     const verdicts = await runWithRls(K.tenantId, async (tx) => [

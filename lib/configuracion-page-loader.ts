@@ -90,6 +90,12 @@ import "server-only";
  * CF6b PSM-POL (C-PSM15): la regla del PLAN (seña y multa del plan, M38) entra en esas mismas vistas
  * (`clinic.planRule`, `planRule` de cada profesional) como tercer `json_agg` de `loadBookingPolicyConfigInTx`: +0
  * sentencias (pf2-config-budget sin moverse). La tarjeta «Planes: seña y multa» es de PSM-U-CFG (W3, `dynamic()`).
+ *
+ * CF6d (C-QF-PRF, hallazgo 4 de §37.1): la pestaña personal «Mi perfil» (foto de la persona; switch y matrícula si
+ * atiende) es de TODO miembro. Sale de la MISMA lectura de `UserProfile` de arriba (`ownLicenseAndPhotoInTx`), que antes
+ * corría solo con «Mi agenda»: quien atiende no suma nada; quien no atiende (Titular con `clinical = false`, Secretaria,
+ * Admin, Facturación) paga +1 DECLARADA (ADMIN 22 → 23 en pf2-config-budget). Con la foto al final de «Mi agenda» el
+ * Titular no la encontraba, y quien no atiende nunca tuvo dónde subirla.
  */
 import { runWithRls, type DbClient } from "@/lib/rls";
 // DIR-3c: solo para `ProfessionalPublicProfile` (SERVICE_ONLY, DIR-D12); ver la cabecera.
@@ -291,6 +297,10 @@ export type ConfiguracionMiAgendaData = {
    * CF3b PH-S (M24, contrato FOTO): la foto de la PERSONA (`url` = `/api/me/photo?v=<ms>`, la misma del avatar; null =
    * no subió) y `showPublic` = `Practitioner.showPhotoPublic` de ESTE consultorio (si sale en su turnero y su sede).
    * 0 sentencias: la foto viaja en la lectura de `UserProfile` de la matrícula y el flag en el select del profesional.
+   *
+   * CF6d (C-QF-PRF): «Mi agenda» ya no muestra foto ni matrícula (se mudaron a «Mi perfil», `miPerfil`). `license` y
+   * `photo` siguen acá con los mismos valores (0 sentencias: la misma lectura) porque `ct-l-user-license` y
+   * `ph-s-user-photo` los fijan; la UI lee los de `miPerfil`.
    */
   photo: { url: string | null; showPublic: boolean };
   /**
@@ -387,6 +397,38 @@ export type ConfiguracionFichasData = {
   backupScope: { tenantId: string; userId: string };
 };
 
+/**
+ * CF6d (C-QF-PRF): pestaña personal «Mi perfil» del que mira. Todo es de la PERSONA de la sesión (`actor.userId`), nunca
+ * de un input. null = sin pestaña (soporte, actor demo).
+ */
+export type ConfiguracionMiPerfilData = {
+  /** `actor.practitionerName` (ya sin email): las iniciales del marco sin foto. 0 sentencias. */
+  name: string;
+  /** La foto de la persona (`/api/me/photo?v=<ms>`, la misma del avatar); null = no subió. */
+  photo: { url: string | null };
+  /**
+   * Solo si atiende en ESTE consultorio (`clinicalSelf`, el gate de «Mi agenda»): `showPhotoPublic` es del
+   * `Practitioner` de acá (si la foto sale en su turnero y su sede) y la matrícula es de la persona pero solo la carga
+   * quien atiende. null = no atiende: la foto sola, sin el switch ni la matrícula.
+   */
+  attending: { showPhotoPublic: boolean; license: UserLicenseView } | null;
+};
+
+/** Miembro clínico con ficha propia en el consultorio activo (nunca el soporte): el gate de «Mis fichas» y «Mi agenda». */
+function isClinicalSelf(actor: Pick<Actor, "support" | "membership" | "practitionerId">): boolean {
+  return !actor.support && !!actor.practitionerId && !!actor.membership && isClinicalMember(actor.membership);
+}
+
+/**
+ * CF6d (C-QF-PRF, puro): ¿ve «Mi perfil» y atiende? La ve TODO miembro del consultorio (Titular que atiende o no,
+ * co-titular, Profesional, Secretaria, Admin, Facturación): la foto es su avatar en la app aunque no atienda. No la ve
+ * una sesión de soporte (no es miembro: `membership` null; su foto no es de este consultorio) ni el actor demo.
+ */
+export function miPerfilTabFor(actor: Pick<Actor, "support" | "membership" | "practitionerId">): { show: boolean; attends: boolean } {
+  const show = !actor.support && !!actor.membership;
+  return { show, attends: show && isClinicalSelf(actor) };
+}
+
 export type ConfiguracionTxData = {
   tenant: TenantSettings | null;
   insurers: InsurerRow[];
@@ -406,6 +448,8 @@ export type ConfiguracionTxData = {
   fichas: ConfiguracionFichasData | null;
   /** CF2 (T.C): «Mi agenda» (mismo gate que `fichas`). */
   miAgenda: ConfiguracionMiAgendaData | null;
+  /** CF6d (C-QF-PRF): «Mi perfil» (todo miembro, nunca el soporte). */
+  miPerfil: ConfiguracionMiPerfilData | null;
   /** CF4 PNU: pestaña «Avisos» (quien atiende, Titular y co-titular; nunca el soporte). */
   avisos: ConfiguracionAvisosData | null;
   /** FC-3i: logo del consultorio en General (`tenant.sensitive`); null = sin la tarjeta. */
@@ -443,6 +487,8 @@ type Gates = {
    * anticipación y sus avisos listos antes de que el Titular lo prenda (la UI lo avisa con `tenantPublicBookingEnabled`).
    */
   miAgenda: boolean;
+  /** CF6d (C-QF-PRF): «Mi perfil» = todo miembro (`miPerfilTabFor`); el soporte nunca. */
+  miPerfil: boolean;
   /**
    * CF4 PNU (D-CF4-6, A.6): «Avisos» = quien tiene al menos un evento que le puede llegar: quien atiende (`clinicalSelf`)
    * o el Titular / co-titular (`isPatientOwnerRecipient`: «Paciente nuevo» del consultorio). Nunca el soporte. La
@@ -484,8 +530,7 @@ function gatesFor(actor: Actor, caps: ReadonlySet<Capability>): Gates {
   const tenantAdmin = caps.has("tenant.admin");
   const sensitive = caps.has("tenant.sensitive");
   const onlineOn = mpConnectMode() !== "off";
-  const clinicalSelf =
-    !actor.support && !!actor.practitionerId && !!actor.membership && isClinicalMember(actor.membership);
+  const clinicalSelf = isClinicalSelf(actor);
   const patientOwner = !actor.support && !!actor.membership && isPatientOwnerRecipient(actor.membership);
   return {
     tenantAdmin,
@@ -499,6 +544,7 @@ function gatesFor(actor: Actor, caps: ReadonlySet<Capability>): Gates {
     directory: tenantAdmin && sensitive && directoryMode() !== "off",
     fichas: clinicalSelf,
     miAgenda: clinicalSelf,
+    miPerfil: miPerfilTabFor(actor).show,
     avisos: clinicalSelf || (patientOwner && webPushVapid() !== null),
     patientOwner,
     // TP-3z (decisión del orquestador, regla de Martin «lo que no tiene funcionalidad se quita»): con
@@ -827,9 +873,11 @@ export async function loadConfiguracionInTx(
             .then((rows) => rows[0] ?? null)
         : null,
       // CF3b CT-L (M23): la matrícula de la PERSONA para «Mi agenda» (+1 declarada; ver la cabecera). `actor.userId` =
-      // la sesión (el soporte no llega: `g.miAgenda` lo excluye). CF3b PH-S: + la foto de la persona en la MISMA
+      // la sesión (el soporte no llega: `g.miPerfil` lo excluye). CF3b PH-S: + la foto de la persona en la MISMA
       // lectura (`ownLicenseAndPhotoInTx`, misma vista de matrícula que `ownLicenseInTx`): 0 sentencias nuevas.
-      g.miAgenda && myPractitionerId ? ownLicenseAndPhotoInTx(tx, actor.userId) : null,
+      // CF6d (C-QF-PRF): «Mi perfil» la necesita para TODO miembro (la foto de quien no atiende): la misma sentencia,
+      // ahora también para quien no atiende (+1 solo para él; quien atiende ya la pagaba por «Mi agenda»).
+      g.miPerfil ? ownLicenseAndPhotoInTx(tx, actor.userId) : null,
       // CF4 PNU: prefs de avisos de la PERSONA (+1 declarada; ver la cabecera). `UserPreferences` es por `userId` (PK) y
       // no tiene `tenantId` de dominio: el `userId` es el de la sesión, nunca un input.
       g.avisos
@@ -1066,6 +1114,20 @@ export async function loadConfiguracionInTx(
             bookingPolicy: ownBookingPolicy,
           }
         : null,
+    // CF6d (C-QF-PRF): de lo ya leído (0 sentencias más que la de arriba). `attending` con el mismo gate que «Mi agenda».
+    miPerfil: g.miPerfil
+      ? {
+          name: actor.practitionerName,
+          photo: { url: ownProfile?.photoUrl ?? null },
+          attending:
+            g.miAgenda && me && myPractitionerId
+              ? {
+                  showPhotoPublic: me.showPhotoPublic,
+                  license: ownProfile?.license ?? { license: null, updatedAt: null },
+                }
+              : null,
+        }
+      : null,
     avisos: g.avisos ? avisosViewOf(g, notifPrefsRow?.notificationPrefs ?? null, g.miAgenda && me ? me : null) : null,
     onlinePayments,
     myMp,
@@ -1224,7 +1286,16 @@ export async function loadConfiguracionPage(
   if (caps.has("tenant.admin") && !caps.has("agenda.viewAll")) throw new ForbiddenError(AGENDA_READ_MSG);
   const g = gatesFor(actor, caps);
   const needsTx =
-    g.tenantAdmin || g.rooms || g.support || g.sensitive || g.fichas || g.miAgenda || g.avisos || g.onlinePayments || g.myMp;
+    g.tenantAdmin ||
+    g.rooms ||
+    g.support ||
+    g.sensitive ||
+    g.fichas ||
+    g.miAgenda ||
+    g.miPerfil ||
+    g.avisos ||
+    g.onlinePayments ||
+    g.myMp;
   const empty: ConfiguracionTxData = {
     tenant: null,
     insurers: [],
@@ -1240,6 +1311,7 @@ export async function loadConfiguracionPage(
     directory: null,
     fichas: null,
     miAgenda: null,
+    miPerfil: null,
     avisos: null,
     logo: null,
     portal: null,

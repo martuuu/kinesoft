@@ -31,6 +31,10 @@
  *                  action del equipo y el portal) con las mismas aserciones que PAY6, más: reusa el suyo, reemplaza el del
  *                  saldo aunque tenga el mismo monto, y sin seña PENDING no hay link. PAY6 entra por la action
  *                  (`createPlanPaymentLink`, de PSM-PAYR); lo dio vuelta INT-W2 cuando su zod aceptó `purpose`.
+ *   [CF6D-PSM2]    CF6d · QF-PSM (ZA-3 de CF6b, decisión de Martin del 18-nov): un pago del plan ANULADO que igual se paga
+ *                  (`CANCELLED → PAID`, el link del saldo que reemplazó el de la seña) entra como crédito y NO salda la seña;
+ *                  reintegrado, la seña sigue PENDING (antes quedaba WAIVED `refunded` para siempre); un link VIGENTE sí la
+ *                  salda (control). Nació `it.fails` y QF-PSM la dio vuelta en `lib/plan-deposit-settle-internal.ts` (`enters`).
  *
  * Dadas vuelta por PSM-PAY (W2a): PAY1, PAY3, PAY4, PAY5 y PAY7. PAY2 (de PSM-PAYR según el handoff de PSM-T) también
  * quedó verde con solo el mapa nuevo (el panel y el portal ya leen `creditCents` de `planMoneyByProgramInTx`): se da
@@ -63,7 +67,7 @@ import { loadPortalAccount } from "@/lib/portal-account-internal";
 import type { TenantModule } from "@/lib/tenant-modules";
 import { runWithRls } from "@/lib/rls";
 import { asAnonymous, asUser } from "@/tests/helpers/actor";
-import { connectFakeAccount, installFakeMp, payFake, resetFakeMp, type InstalledFakeMp } from "@/tests/helpers/mp-connect-fake";
+import { connectFakeAccount, fakeMpFailNext, installFakeMp, payFake, resetFakeMp, type InstalledFakeMp } from "@/tests/helpers/mp-connect-fake";
 import { addPlanSession } from "@/tests/helpers/plan-factory";
 import {
   addPatient,
@@ -376,6 +380,48 @@ describe.skipIf(!RUN)("[CF6-PSM-PAY] la seña en la plata del plan: saldo, webho
     const r2 = await link(small.programId);
     if (r2.kind !== "ok") throw new Error(`createPlanDepositLinkInTx: ${JSON.stringify(r2)}`);
     expect(await db.onlineCharge.findUniqueOrThrow({ where: { id: r2.chargeId } })).toMatchObject({ concept: "Seña del plan", amountCents: CUOTA });
+  }, T_OUT);
+
+  // ── CF6d · QF-PSM (decisión de Martin del 18-nov sobre ZA-3 de CF6b) ──────────────────────────────────────────────
+
+  it("[CF6D-PSM2] ZA-3: un pago del plan ANULADO que igual se paga (duplicado de un link reemplazado) entra como crédito y NO salda la seña, que se sigue pidiendo", async () => {
+    const p = await plan({ bookings: 0 });
+    // El link del SALDO del plan ($100.000) queda vivo; después el de la seña lo reemplaza (anulado `manual`, PAY6a).
+    const saldo = await planLink(p.programId);
+    const d = await deposit(p);
+    // Vencer la preferencia del link reemplazado en MP falla (best effort, después del commit): el paciente todavía puede
+    // pagarlo. Es el caso real de ZA-3 (molde de `[CF5-ZA2]`).
+    fakeMpFailNext("preference.update", 500);
+    const sena = await planLink(p.programId, { purpose: "deposit" });
+    expect(await db.onlineCharge.findUniqueOrThrow({ where: { id: saldo.chargeId } })).toMatchObject({ status: "CANCELLED", cancelReason: "manual" });
+    expect(sena.charge).toMatchObject({ concept: "Seña del plan", status: "ACTIVE" });
+
+    // El paciente igual paga el link viejo (estaba en el checkout): CANCELLED → PAID.
+    const pay = await payFake(saldo.charge.preferenceId!, "approved");
+    expect(pay.webhookResult).toBe("applied");
+    const c = await db.onlineCharge.findUniqueOrThrow({ where: { id: saldo.chargeId } });
+    expect(c.status).toBe("PAID");
+
+    // La seña NO se saldó con ese pago: sigue PENDING, sin rastro de cobro.
+    const row = await depRow(d);
+    expect(row).toMatchObject({ status: "PENDING", paidVia: null, paidChargeId: null, paidAt: null });
+    expect(await db.auditEvent.count({ where: { tenantId: T.tenantId, action: "plan_deposit.paid_online", entityId: d } })).toBe(0);
+    // La plata entró como crédito del plan (es plata del plan: el duplicado se asigna igual y se puede reintegrar).
+    const m = (await runWithRls(T.tenantId, (tx) => planMoneyByProgramInTx(tx, T.tenantId, [p.programId]))).get(p.programId);
+    expect(m).toMatchObject({ creditCents: 10 * CUOTA });
+    expect(m?.deposit).toMatchObject({ status: "PENDING" });
+    // Reintegrado el duplicado («Reintegrar» de Cobros), la seña sigue PENDING: antes quedaba WAIVED `refunded` para siempre
+    // y el plan perdía el pedido de la seña.
+    expect(await refundOnlineCharge({ chargeId: saldo.chargeId })).toMatchObject({ ok: true });
+    expect(await db.onlineCharge.findUniqueOrThrow({ where: { id: saldo.chargeId } })).toMatchObject({ status: "REFUNDED" });
+    expect(await depRow(d)).toMatchObject({ status: "PENDING", waiveReason: null, waivedAt: null });
+
+    // Control: un link VIGENTE de la seña (ACTIVE → PAID) sí la salda. Uno nuevo: el duplicado, al entrar, anuló con
+    // `collected` el link vivo del plan (`settlePlanChargeInTx`), que era el de la seña.
+    const again = await planLink(p.programId, { purpose: "deposit" });
+    expect(again.charge).toMatchObject({ concept: "Seña del plan", amountCents: SENA, status: "ACTIVE" });
+    await payFake(again.charge.preferenceId!, "approved");
+    expect(await depRow(d)).toMatchObject({ status: "PAID", paidVia: "ONLINE", paidChargeId: again.chargeId });
   }, T_OUT);
 
   // ── locks (C-PSM12) ─────────────────────────────────────────────────────────────────────────────────────────────

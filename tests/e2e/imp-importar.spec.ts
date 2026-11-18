@@ -230,11 +230,11 @@ test.describe("[IMP-E2E] Importar pacientes", () => {
     // Conflictos: uno decidido a mano (una opción que NO es la sugerida) y el resto con «Aceptar sugerencias».
     await nav.getByRole("link", { name: /Conflictos/ }).click();
     await expect(page.getByText(/Faltan decidir \d+ conflictos\./).first()).toBeVisible();
-    // «Descartar» nunca es la sugerencia (KEEP / NO_DNI / CREATE) y vale en todos los conflictos: no deja dos «Quedarme con
-    // este» del mismo DNI al aceptar las sugerencias del resto.
+    // «No importar» (CF6d, C-QF-IMP9; era «Descartar») nunca es la sugerencia (KEEP / NO_DNI / CREATE) y vale en todos
+    // los conflictos: no deja dos «Quedarme con este» del mismo DNI al aceptar las sugerencias del resto.
     const group = page.getByRole("group", { name: /^Qué hacemos con / }).first();
     const groupName = (await group.getAttribute("aria-label"))!;
-    const manual = group.getByRole("button", { name: /^Descartar/ });
+    const manual = group.getByRole("button", { name: /^No importar/ });
     await expect(manual).not.toHaveAttribute("data-suggested", "");
     const manualLabel = (await manual.innerText()).trim();
     await manual.click();

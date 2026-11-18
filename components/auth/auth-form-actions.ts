@@ -20,13 +20,18 @@ import {
  * antes. Solo exporta funciones async (archivo `"use server"`); los tipos y el mapeo puro viven en `auth-form-state`.
  */
 
-export async function signupFormAction(_prev: SignupFormState, fd: FormData): Promise<SignupFormState> {
+export async function signupFormAction(
+  _prev: SignupFormState | undefined,
+  fd: FormData
+): Promise<SignupFormState | undefined> {
   const values = { fullName: formText(fd, "fullName"), email: formText(fd, "email") };
   // PV (§27, LG-U): la casilla de Términos y Privacidad (`name="acceptLegal"`, tildada = "on") viaja cruda: el zod de
   // `SignupInput` decide (`legalAcceptedFromForm`) y, sin ella, devuelve `fieldErrors.acceptLegal` sin crear nada.
   const r = await signUpPractitioner({ ...values, password: formText(fd, "password"), inviteToken: "", acceptLegal: formText(fd, "acceptLegal") });
   // Contrato de IAM-2c: `redirectTo` solo con invitación (no llega desde este form, que manda ""). Si llegara, se
   // sigue y NO se muestra «te mandamos un email» (el bug del QA del 14-oct, §19.1 #4). `redirect` anda con y sin JS.
+  // CF6d QF-PORT (barrido, ratchet `cf6d-redirect-result`): con JS, el estado después del redirect es `undefined` (Next
+  // 14): el tipo lo declara y `signup-screen.tsx` ya lee todo con `?.`.
   if (r.ok && r.data.redirectTo) redirect(r.data.redirectTo);
   return signupStateFrom(r, values);
 }

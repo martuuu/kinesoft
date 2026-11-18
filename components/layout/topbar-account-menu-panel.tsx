@@ -8,6 +8,8 @@ import { preloadAppearance } from "./appearance-loader";
 import { CHOOSE_TENANT_HREF } from "./tenant-switcher";
 import { InstallEntry } from "./install-entry";
 import { MY_MP_HREF, PUBLIC_PROFILE_HREF } from "./topbar-account-menu";
+import { MY_PROFILE_HREF } from "./my-profile-href";
+import { UserAvatar } from "./user-photo-context";
 
 /**
  * [MB2-ZF1] (ZA-M1, «opción A» de los hallazgos 26/46/51) Panel del menú de cuenta (`TopbarAccountMenu`), en su propio
@@ -121,6 +123,16 @@ export function AccountMenuPanel({
           <IconHome size={14} /> Cambiar de consultorio
         </a>
       )}
+      {/* CF6d (C-QF-PRF): la foto (y la matrícula si atiende) de TODO miembro, arriba de «Mi perfil público». Para quien
+          no atiende es el único camino: no tiene «Mi agenda» y el Titular entra a Configuración por General. El ícono es
+          su propio avatar (decorativo: el texto ya dice adónde va). El chrome no sabe si es una sesión de soporte: con
+          ella, Configuración no tiene la pestaña y el link cae en la primera que ve (QF-PRF-D2). */}
+      <a href={MY_PROFILE_HREF} role="menuitem" data-my-profile style={itemStyle}>
+        <span aria-hidden="true" style={{ display: "inline-flex" }}>
+          <UserAvatar name={name} size={18} />
+        </span>
+        Mi perfil
+      </a>
       {showPublicProfile && (
         <a href={PUBLIC_PROFILE_HREF} role="menuitem" style={itemStyle}>
           <IconUsers size={14} /> Mi perfil público

@@ -46,26 +46,33 @@ export async function lockPlanPatient(tx: DbClient, o: { tenantId: string; patie
 export type PlanPatientArchive = "import-undone" | "archived" | null;
 
 /**
- * `lockPlanPatient` + el archivo de la ficha, en UNA sentencia (CF6a C-CZP4; default D-CF6-A7: el plan nuevo rechaza a
- * CUALQUIER paciente archivado). La usa `createPlanInTx` en lugar de `lockPlanPatient`.
+ * `lockPlanPatient` + el archivo de la ficha, en DOS sentencias (CF6a C-CZP4, enmendado en CF6d QF-LK por ZA-2; default
+ * D-CF6-A7: el plan nuevo rechaza a CUALQUIER paciente archivado). La usa `createPlanInTx` en lugar de `lockPlanPatient`.
  *
- * Por qué: el trigger de M33b ("Booking_reject_import_undone") solo frena turnos; un plan SIN turnos (filas «sin
- * turno», fechas pasadas) para un «Import deshecho» pasaba entero, y el motor nunca miró un archivado a mano. Molde:
- * `lockAgendaKeysReadingImportUndone` (lib/bookings-core.ts): el `LATERAL` depende del advisory (`l.n >= 0`), así que
- * corre DESPUÉS de tomarlo (C2: advisory → filas) y el techo de 60 sentencias del alta no se mueve (0 sentencias nuevas).
+ * Por qué existe: el trigger de M33b ("Booking_reject_import_undone") solo frena turnos; un plan SIN turnos (filas «sin
+ * turno», fechas pasadas) para un «Import deshecho» pasaba entero, y el motor nunca miró un archivado a mano.
  *
- * `FOR SHARE` y NO `FOR KEY SHARE` (desvío medido del texto de C-CZP4, hallazgo CZP-PLAN-H1). READ COMMITTED toma el
- * snapshot al EMPEZAR la sentencia, antes de esperar el advisory. El archivado a mano (`archivePatient` /
- * `archivePatientsBulk`, lib/patients.ts) toma ESTE advisory y después hace un UPDATE común de la ficha (no toca la
- * clave): con `FOR KEY SHARE` Postgres no re-lee una fila que un UPDATE sin cambio de clave tocó y comiteó después del
- * snapshot (KEY SHARE no choca con NO KEY UPDATE), así que devolvía la versión VIEJA, sin archivo, y el plan se creaba
- * ([CF6-CZP-PLAN5] daba `null`). `FOR SHARE` sí choca con NO KEY UPDATE: Postgres sigue la cadena de versiones y
- * devuelve la vigente (EvalPlanQual). El tramo del «Deshacer importación» (nunca toma el advisory, C-IMP5; tiene la
- * ficha `FOR UPDATE`) se ve con cualquiera de los dos ([CF6-CZP-PLAN6]). Costo: hasta el commit del alta, un UPDATE
- * común de ESA ficha (editar los datos del paciente) espera; sin ciclo nuevo: otro alta del mismo paciente ya espera el
- * advisory, la FK de los INSERT pide KEY SHARE (compatible) y quien la toma `FOR UPDATE` (el deshacer) ya chocaba con
- * el KEY SHARE de la FK. En una tx de SOLO LECTURA va sin `FOR` (Postgres rechaza `SELECT … FOR …` con 25006 aunque no
- * escriba; ver `validateBookingRefsInTx`): ahí no se escribe ningún plan.
+ * Por qué `FOR KEY SHARE` y no `FOR SHARE` (CF6d, decisión ZA-2 del 18-nov; `[CF6D-LK1..4]`). La versión de CF6a iba en
+ * UNA sentencia con `FOR SHARE` y abría dos ciclos 40P01, reproducidos con dos conexiones en
+ * tests/integration/cf6d-lk.test.ts. El alta toma la fila de la ficha y DESPUÉS las claves de agenda (cupo, día). Dos
+ * caminos toman las claves y DESPUÉS hacen un UPDATE común de la ficha (NO KEY UPDATE), que choca con SHARE:
+ *   (1) el primer turno de una ficha importada con `autoAssignOnFirstBooking` (trigger `Booking_import_autoassign` de M30);
+ *   (2) el turnero con consentimiento de WhatsApp (el `updateMany` del consentimiento en lib/public-booking.ts).
+ * Postgres abortaba a uno de los dos: el turno o la reserva salían con el error genérico (no reintentan), o el alta
+ * absorbía el 40P01 con su único reintento. KEY SHARE no choca con NO KEY UPDATE: ese camino termina y el alta sigue.
+ *
+ * Por qué DOS sentencias. En CF6a, `FOR SHARE` cubría un problema de snapshot (hallazgo CZP-PLAN-H1): en READ COMMITTED
+ * una sentencia toma el snapshot al EMPEZAR, antes de esperar el advisory. El archivado a mano (`setPatientArchived` /
+ * el masivo, lib/patients.ts) toma ESTE advisory y después hace un UPDATE común. Con KEY SHARE en la MISMA sentencia,
+ * Postgres no re-lee esa fila, devolvía la versión vieja sin archivo y el plan se creaba (`[CF6-CZP-PLAN5]` daba `null`).
+ * Partida en dos, la lectura arranca DESPUÉS de tener el advisory, o sea después del commit del archivado: lo ve sin
+ * depender de EvalPlanQual. El tramo del «Deshacer importación» nunca toma el advisory (C-IMP5) y tiene la ficha
+ * `FOR UPDATE`, que choca con KEY SHARE: el alta espera y ve `import_undo` (`[CF6-CZP-PLAN6]`, `[CF6D-LK3]`). Al revés,
+ * un deshacer que llega después espera a que el alta comitee. Costo: +1 sentencia en el alta (`createPlanInTx`, 36 → 37
+ * con 20 filas; techo de 60).
+ *
+ * Una tx de SOLO LECTURA va sin `FOR`: Postgres rechaza `SELECT … FOR …` con 25006 aunque no escriba (ver
+ * `validateBookingRefsInTx`), y ahí no se escribe ningún plan.
  *
  * `"tenantId"` a mano (en prod la conexión tiene BYPASSRLS). Una ficha que no aparece (otro consultorio, borrada) da
  * null: la rechaza `assertPlanManageInTx` (que corre antes) o la FK del INSERT.
@@ -74,14 +81,12 @@ export async function lockPlanPatientReadingArchive(
   tx: DbClient,
   o: { tenantId: string; patientId: string }
 ): Promise<PlanPatientArchive> {
+  // C2 (0): el advisory primero, solo. La lectura de abajo es otra sentencia a propósito (snapshot posterior al lock).
+  await lockPlanPatient(tx, o);
   const rows = await tx.$queryRaw<{ archivedAt: Date | null; archivedReason: string | null }[]>`
-    WITH l AS (SELECT count(pg_advisory_xact_lock(hashtextextended(${planPatientLockKey(o)}, 0))) AS n)
-    SELECT p."archivedAt", p."archivedReason" FROM l
-      LEFT JOIN LATERAL (
-        SELECT "archivedAt", "archivedReason" FROM "Patient"
-         WHERE "id" = ${o.patientId} AND "tenantId" = ${o.tenantId} AND l.n >= 0
-         ${isReadOnlyFor(o.tenantId) ? Prisma.empty : Prisma.sql`FOR SHARE`}
-      ) p ON true`;
+    SELECT "archivedAt", "archivedReason" FROM "Patient"
+     WHERE "id" = ${o.patientId} AND "tenantId" = ${o.tenantId}
+     ${isReadOnlyFor(o.tenantId) ? Prisma.empty : Prisma.sql`FOR KEY SHARE`}`;
   const row = rows[0];
   if (!row?.archivedAt) return null;
   return row.archivedReason === "import_undo" ? "import-undone" : "archived";

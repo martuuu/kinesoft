@@ -4,14 +4,22 @@
  * PP-UI-AUTH (W4, §5.1, PP0-f) · «Completá tus datos»: la incorporación de una cuenta nueva del portal (prototipo
  * `entrada.html#incorporacion`). Nombre, apellido, DNI, celular y la casilla de los Términos; «Crear mi cuenta» corre
  * `completePortalOnboarding` con `useLightSave` (un solo envío, «Guardando…», ningún throw al boundary). Si sale bien,
- * la action redirige a la bienvenida (NEXT_REDIRECT re-tirado por el hook).
+ * la action redirige a la bienvenida.
+ *
+ * CF6d QF-PORT (C-QF-PORT, «error de 1 segundo»): el comentario de antes decía «NEXT_REDIRECT re-tirado por el hook» y
+ * era falso. En Next 14 la action que redirige RESUELVE `undefined` en el cliente y la navegación llega después; acá se
+ * leía `r.ok` → TypeError → `useLightSave` pintaba «Algo falló al guardar» hasta que aparecía la bienvenida. Ahora
+ * `undefined` = «navegando» (`redirectResultView`): sin mensaje, «Guardando…» y el botón apagado hasta que la página
+ * cambie (este form se desmonta con ella); un segundo envío en ese rato no sale.
  *
  * Errores por campo con las claves de zod de ACC (`firstName`, `lastName`, `documentId`, `phone`) + `acceptLegal`; con
- * error, lo tipeado queda (inputs controlados). Precarga: lo que la cuenta ya tenía (o el nombre de Google).
+ * error, lo tipeado queda (inputs controlados). Precarga (la arma el server, `lib/portal-onboarding-prefill-internal.ts`):
+ * lo que la cuenta ya tenía → la ficha ya vinculada a la cuenta → el nombre de Google; todo editable.
  */
 import { useState } from "react";
 import { useLightSave } from "@/hooks/use-light-save";
 import { completePortalOnboarding } from "@/app/(portal)/portal/incorporacion/actions";
+import { redirectResultView } from "./redirect-result";
 import { hubHome } from "@/lib/portal-paths";
 import s from "./auth.module.css";
 
@@ -27,6 +35,7 @@ export type OnboardingInitial = {
 };
 
 type Field = "firstName" | "lastName" | "documentId" | "phone" | "acceptLegal";
+const FIELDS = ["firstName", "lastName", "documentId", "phone", "acceptLegal"] as const satisfies readonly Field[];
 
 export function OnboardingForm({
   initial,
@@ -45,13 +54,16 @@ export function OnboardingForm({
   const save = useLightSave();
   const [v, setV] = useState({ ...initial, acceptLegal: false });
   const [errs, setErrs] = useState<Partial<Record<Field | "_", string>>>({});
+  // La action redirigió y Next está navegando a la bienvenida (QF-PORT): botón apagado hasta que la página cambie.
+  const [navigating, setNavigating] = useState(false);
 
   const set = (k: Field, value: string | boolean) => {
     setV((p) => ({ ...p, [k]: value }));
     setErrs((e) => ({ ...e, [k]: undefined, _: undefined }));
   };
 
-  const submit = () =>
+  const submit = () => {
+    if (navigating) return;
     save.run("save", async () => {
       const fd = new FormData();
       fd.set("firstName", v.firstName);
@@ -62,14 +74,11 @@ export function OnboardingForm({
       if (v.expectedUpdatedAt) fd.set("expectedUpdatedAt", v.expectedUpdatedAt);
       if (v.acceptLegal) fd.set("acceptLegal", "on");
       fd.set("next", next);
-      const r = await completePortalOnboarding(fd);
-      if (r.ok) return;
-      const fe = r.fieldErrors ?? {};
-      const out: Partial<Record<Field | "_", string>> = {};
-      for (const k of ["firstName", "lastName", "documentId", "phone", "acceptLegal"] as const) if (fe[k]?.[0]) out[k] = fe[k][0];
-      if (Object.keys(out).length === 0) out._ = r.error;
-      setErrs(out);
+      const view = redirectResultView(await completePortalOnboarding(fd), FIELDS);
+      if (view.navigating) return setNavigating(true);
+      setErrs(view.general ? { ...view.fields, _: view.general } : view.fields);
     });
+  };
 
   const err = (k: Field) =>
     errs[k] ? (
@@ -131,8 +140,8 @@ export function OnboardingForm({
           {general}
         </p>
       )}
-      <button type="submit" className={`${s.btn} ${s.primary}`} aria-disabled={save.busy || undefined}>
-        {save.isBusy("save") ? "Guardando…" : "Crear mi cuenta"}
+      <button type="submit" className={`${s.btn} ${s.primary}`} aria-disabled={save.busy || navigating || undefined}>
+        {save.isBusy("save") || navigating ? "Guardando…" : "Crear mi cuenta"}
       </button>
     </form>
     {/* Hallazgo 158 (W4R-4): todo el portal redirige acá hasta completar los datos; quien entró con la cuenta

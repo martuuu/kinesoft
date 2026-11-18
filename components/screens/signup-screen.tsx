@@ -47,7 +47,8 @@ export function SignupScreen({
   providers?: readonly OAuthProvider[];
   trialDays?: number;
 } = {}) {
-  const [state, formAction] = useFormState<SignupFormState, FormData>(signupFormAction, null);
+  // CF6d QF-PORT (barrido): `| undefined` = el estado después del redirect de la action (Next 14); todo se lee con `?.`.
+  const [state, formAction] = useFormState<SignupFormState | undefined, FormData>(signupFormAction, null);
   // «¿Email equivocado? Volver» descarta ESTE estado (cada envío trae un objeto nuevo) sin perder lo tipeado.
   const [dismissed, setDismissed] = useState<SignupFormState>(null);
 

@@ -67,7 +67,8 @@ export const SETUP_COPY = {
 
   // Paso de columnas.
   mappingIntro:
-    "Elegí qué dato tiene cada columna del archivo. Nombre y Apellido son obligatorios; lo que no corresponda a ningún dato, dejalo en «No importar».",
+    // CF6d (C-QF-IMP9): «Ignorar columna» = `IMPORT_COPY.mappingIgnore`; «No importar» es la decisión de una fila.
+    "Elegí qué dato tiene cada columna del archivo. Nombre y Apellido son obligatorios; lo que no corresponda a ningún dato, dejalo en «Ignorar columna».",
   mappingColumn: (n: number) => `Columna ${n}`,
   mappingSamples: "Ejemplos",
   mappingRequiredMissing: (labels: string[]) => `Falta elegir: ${labels.join(" y ")}.`,

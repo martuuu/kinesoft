@@ -63,8 +63,9 @@ export type PlanDepositSettled = { depositId: string; effect: "paid-online" | "w
 /**
  * C-PSM5, en la tx del webhook de un pago del plan, con la invariante de C-PSM12 YA tomada (`lockPlanMoneyInTx` con el
  * cobro) y DESPUÉS de escribir el estado del cobro (el `approvedAt` del comprobante se escribe en ese mismo UPDATE):
- *   - el pago ENTRA a PAID y la seña está PENDING → PAID(ONLINE, `paidChargeId` = el cobro, `paidAt` = `approvedAt`).
- *     «Cualquier» pago del plan, también uno por menos que la seña (P0B-H19: es la letra del contrato);
+ *   - el pago ENTRA a PAID desde ACTIVE o AUTHORIZED y la seña está PENDING → PAID(ONLINE, `paidChargeId` = el cobro,
+ *     `paidAt` = `approvedAt`). «Cualquier» pago VIGENTE del plan, también uno por menos que la seña (P0B-H19: es la letra
+ *     del contrato); uno anulado que igual se paga, no (CF6d, ZA-3 de CF6b: ver `enters`);
  *   - el pago que la saldó pasa a REFUNDED (reintegro de la app, uno hecho en MP o un contracargo) → WAIVED `refunded`,
  *     conservando el rastro del cobro (el guard de M38 rechaza borrarlo).
  * Cualquier otra transición (o sin seña viva) → null, 0 sentencias. Si escribe: 1 UPDATE + 1 audit.
@@ -89,7 +90,12 @@ export async function settlePlanDepositForPlanChargeInTx(
     now: Date;
   }
 ): Promise<PlanDepositSettled | null> {
-  const enters = o.to === "PAID" && o.from !== "PAID";
+  // CF6d (ZA-3 de CF6b, decisión de Martin del 18-nov): solo un pago VIGENTE del plan (ACTIVE, o AUTHORIZED que MP terminó
+  // de aprobar) salda la seña. Un pago anulado que igual se paga (`CANCELLED → PAID`: el duplicado de un link reemplazado o
+  // anulado `collected`, que el webhook marca «Reintegrar») entra como crédito del plan y NO salda la seña, que se sigue
+  // pidiendo. Antes (`from !== "PAID"`) la saldaba con ese duplicado; si después se lo reintegraba, la seña quedaba WAIVED
+  // `refunded` para siempre y el plan perdía el pedido de la seña (D-CF6-B17: una seña perdonada no se regenera).
+  const enters = o.to === "PAID" && (o.from === "ACTIVE" || o.from === "AUTHORIZED");
   const refunded = o.from === "PAID" && o.to === "REFUNDED";
   if (!enters && !refunded) return null;
   const nowIso = o.now.toISOString();

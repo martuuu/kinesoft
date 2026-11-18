@@ -87,22 +87,23 @@ function facts(over: Partial<UndoPatientFacts> = {}): UndoPatientFacts {
 
 describe("[IMP-RPT1] reporte: columnas y resultado", () => {
   it("[IMP-RPT1] encabezado fijo y una fila por fila del archivo, ordenadas por número de fila", () => {
-    expect(IMPORT_REPORT_HEADER).toEqual(["Fila", "Id externo", "Resultado", "Motivos", "Campos completados", "Link"]);
+    // CF6d (QF-K, C-QF-IMP7): + «Con nota» antes de «Link» (el texto de la nota nunca: [CF6D-K2]).
+    expect(IMPORT_REPORT_HEADER).toEqual(["Fila", "Id externo", "Resultado", "Motivos", "Campos completados", "Con nota", "Link"]);
     const rows = buildImportReportRows([
       stagingRow({ rowNumber: 5, kind: "FILL", fillFields: ["dateOfBirth", "otherPhones"], resultPatientId: "p5" }),
       stagingRow({ rowNumber: 3, kind: "ERROR", status: "SKIPPED", warnings: ["NAME_MISSING"], resultPatientId: null, externalId: null }),
       stagingRow({ rowNumber: 4, kind: "MERGED", resultPatientId: "p4" }),
     ]);
     expect(rows.map((r) => r[0])).toEqual(["3", "4", "5"]);
-    expect(rows[0]).toEqual(["3", "", "No se importó", "Falta el nombre o el apellido: la fila no se puede importar.", "", ""]);
-    expect(rows[1].slice(2)).toEqual(["Creado (unificado)", "", "", "/pacientes/p4"]);
-    expect(rows[2].slice(2)).toEqual(["Completó vacíos", "", "Fecha de nacimiento · Otros teléfonos", "/pacientes/p5"]);
+    expect(rows[0]).toEqual(["3", "", "No se importó", "Falta el nombre o el apellido: la fila no se puede importar.", "", "", ""]);
+    expect(rows[1].slice(2)).toEqual(["Creado (unificado)", "", "", "", "/pacientes/p4"]);
+    expect(rows[2].slice(2)).toEqual(["Completó vacíos", "", "Fecha de nacimiento · Otros teléfonos", "", "/pacientes/p5"]);
   });
 
   it("[IMP-RPT1] resultados de conflictos decididos, deshacer y pendientes", () => {
     const res = (o: Partial<ImportReportRowInput>) => buildImportReportRows([stagingRow(o)])[0][2];
     expect(res({ kind: "CONFLICT", conflict: "DNI_NAME_FILE", decision: "NO_DNI" })).toBe("Creado sin DNI");
-    expect(res({ kind: "CONFLICT", conflict: "DNI_NAME_FILE", decision: "DISCARD", status: "SKIPPED" })).toBe("Descartado");
+    expect(res({ kind: "CONFLICT", conflict: "DNI_NAME_FILE", decision: "DISCARD", status: "SKIPPED" })).toBe("Marcado «No importar»"); // CF6d (C-QF-IMP9)
     expect(res({ kind: "CONFLICT", conflict: "ARCHIVED", decision: "REACTIVATE" })).toBe("Reactivado");
     expect(res({ kind: "CONFLICT", conflict: "NODNI_DOUBT", decision: "SAME_PERSON" })).toBe("Completó vacíos");
     expect(res({ kind: "REACTIVATE" })).toBe("Reactivado");
@@ -127,14 +128,14 @@ describe("[IMP-RPT1] reporte: columnas y resultado", () => {
     const csv = buildImportReportCsv([stagingRow({ rowNumber: 2 })]);
     expect(csv.startsWith("﻿")).toBe(true);
     const lines = csv.slice(1).split("\n");
-    expect(lines[0]).toBe("Fila,Id externo,Resultado,Motivos,Campos completados,Link");
-    expect(lines[1]).toBe("2,65f0c0ffee0000000000abcd,Creado,,,/pacientes/cm3patient000000000000001");
+    expect(lines[0]).toBe("Fila,Id externo,Resultado,Motivos,Campos completados,Con nota,Link");
+    expect(lines[1]).toBe("2,65f0c0ffee0000000000abcd,Creado,,,,/pacientes/cm3patient000000000000001");
     expect(lines).toHaveLength(2);
   });
 
   it("[IMP-RPT1] link absoluto cuando se pasa el origen", () => {
     const [row] = buildImportReportRows([stagingRow({ resultPatientId: "pX" })], { origin: "https://app.example.test/" });
-    expect(row[5]).toBe("https://app.example.test/pacientes/pX");
+    expect(row[6]).toBe("https://app.example.test/pacientes/pX");
   });
 });
 
@@ -345,6 +346,7 @@ describe("[IMP-RPT4] ventana de 7 días, reimportación y copy", () => {
       "Nuevos",
       "Unificados",
       "Completar vacíos",
+      "Ya importados", // CF6d (C-QF-IMP2)
       "Reactivar",
       "Conflictos",
       "Errores y advertencias",
@@ -373,6 +375,7 @@ describe("[IMP-RPT4] ventana de 7 días, reimportación y copy", () => {
     for (const code of [
       "DNI_FROM_CUIT", "DNI_UNUSUAL", "DNI_ALPHANUMERIC", "DNI_TOO_SHORT", "PHONE_NOT_MOBILE", "PHONE_INVALID",
       "EMAIL_INVALID", "DOB_INVALID", "DOB_OUT_OF_RANGE", "NAME_MISSING", "COVERAGE_EXTRA", "CONTACTS_OVERFLOW", "CELL_TRUNCATED", "ROW_EXTRA_CELLS",
+      "PREV_IMPORTED", "NOTE_KEPT", // CF6d (C-QF-IMP1 / C-QF-IMP5)
     ]) {
       expect(importWarningLabel(code), code).not.toBe("Revisá el formato de esta fila.");
     }

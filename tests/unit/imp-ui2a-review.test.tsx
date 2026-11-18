@@ -131,7 +131,7 @@ function summary(over: Partial<ImportBatchSummary> = {}): ImportBatchSummary {
       noDni: 1,
       undecided: 2,
     },
-    tabCounts: { new: 4, merged: 1, fill: 1, reactivate: 1, conflicts: 2, errors: 2 },
+    tabCounts: { new: 4, merged: 1, fill: 1, imported: 0, reactivate: 1, conflicts: 2, errors: 2 },
     coverageGroups: [],
     assignPractitionerId: null,
     practitioners: [],
@@ -227,7 +227,7 @@ describe("[IMP-U2] qué decisiones se ofrecen (= las que acepta el server)", () 
     expect(unitControls(u, "draft").row(u.rows[1])).toEqual([]);
   });
 
-  it("[IMP-U2] confirmando: solo filas NEEDS_REVIEW, con Crear sin DNI / Es la misma persona / Descartar", () => {
+  it("[IMP-U2] confirmando: solo filas NEEDS_REVIEW, con Crear sin DNI / Es la misma persona / No importar", () => {
     const blocked = unit(7, "NEW", { rows: [row(7, { status: "NEEDS_REVIEW", warnings: [NR_DUP] })], match: MATCH });
     expect(unitControls(blocked, "review").unit).toEqual(["NO_DNI", "SAME_PERSON", "DISCARD"]);
     // Ficha borrada: el commit deja matchPatientId NULL y el server rechaza SAME_PERSON.
@@ -268,7 +268,8 @@ describe("[IMP-U3] render del borrador", () => {
     expect(html).toContain("Faltan decidir 2 conflictos.");
   });
 
-  it("[IMP-U3] fila nueva: nombre, DNI, nacimiento, teléfono y «Descartar»; sin DNI dice «Falta DNI»", () => {
+  // CF6d (C-QF-IMP9): la decisión DISCARD se llama «No importar» (era «Descartar»).
+  it("[IMP-U3] fila nueva: nombre, DNI, nacimiento, teléfono y «No importar»; sin DNI dice «Falta DNI»", () => {
     const html = render(
       unitsPage("new", [unit(1, "NEW"), unit(2, "NEW", { rows: [row(2, { data: data(2, { documentId: null, phones: [] }) })] })]),
     );
@@ -277,7 +278,7 @@ describe("[IMP-U3] render del borrador", () => {
     expect(html).toContain("07/03/1990");
     expect(html).toContain("+5491123456789");
     expect(html).toContain("Falta DNI");
-    expect(buttons(html).filter((b) => b === "Descartar")).toHaveLength(2);
+    expect(buttons(html).filter((b) => b === "No importar")).toHaveLength(2);
   });
 
   it("[IMP-U3] conflictos: «Aceptar sugerencias», opciones por fila con la sugerida marcada y «Sin decidir»", () => {
@@ -331,7 +332,7 @@ describe("[IMP-U3] render del borrador", () => {
     const b = buttons(html);
     expect(b).toContain("Separar");
     expect(b).toContain("Volver a unificar");
-    expect(b).toContain("Descartar");
+    expect(b).toContain("No importar");
     expect(html).toContain("Se crea un solo paciente con estas 2 filas.");
   });
 
@@ -416,7 +417,7 @@ describe("[IMP-U5] confirmando con filas para revisar", () => {
     expect(fresh).not.toContain("para revisar:");
     expect(html).toContain("alguien cargó un paciente con el mismo DNI");
     const b = buttons(html);
-    expect(b).toEqual(["Crear sin DNI", "Es la misma persona", "Descartar"]);
+    expect(b).toEqual(["Crear sin DNI", "Es la misma persona", "No importar"]);
     expect(html).toContain(IMPORT_RESULT_COPY.needsReview);
     expect(html).toContain(IMPORT_RESULT_COPY.created);
     // En COMMITTING no hay «Aceptar sugerencias» (el server lo rechaza).

@@ -141,7 +141,8 @@ export function ProfileChangeForm({ slug, tenantName }: { slug: string; tenantNa
  * botón que confirma. Si GoTrue falla, el error se muestra y la sesión sigue como estaba.
  */
 export function SignOutEverywhereForm() {
-  const [state, formAction] = useFormState<PortalSignOutState, FormData>(signOutPortalEverywhere, null);
+  // CF6d QF-PORT (barrido): `| undefined` = el estado después del redirect de la action (Next 14); se lee con `?.`.
+  const [state, formAction] = useFormState<PortalSignOutState | undefined, FormData>(signOutPortalEverywhere, null);
   return (
     <details open={state?.status === "error" || undefined}>
       <summary style={{ ...summaryStyle, justifyContent: "center" }}>Cerrar sesión en todos lados</summary>

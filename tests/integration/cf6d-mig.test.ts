@@ -25,9 +25,11 @@
  *               índice nuevo; sin `status = 'APPLIED'` no lo puede usar (es parcial).
  *   [CF6D-MIG5] `--post`: `post.M40.*` en PASS con su detalle, y `post.M30.columns` / `post.M30.checks` ACUMULADOS (22
  *               columnas, +1 CHECK); cada uno cae con su rotura en ROLLBACK, y sin la acumulación (m40Applied = false) el
- *               `--post` daría FAIL.
+ *               `--post` daría FAIL; un índice no único a mano sobre las columnas nuevas (columna, expresión o WHERE) hace
+ *               caer `post.M40.columns` (W0-REV-1).
  *   [CF6D-MIG6] `--pre`: M40 «ya aplicada» y sus 5 gates en SKIP; forzado no tira y absent / lastMigration caen; con M40
- *               DESHECHA en ROLLBACK absent / targets dan PASS (targets cae con una columna de más o un tipo cambiado);
+ *               DESHECHA en ROLLBACK absent / targets dan PASS (targets cae con una columna de más o un tipo cambiado) y los
+ *               acumulados de M30 sin M40 (m40Applied = false) dan PASS (W0-REV-2);
  *               `activity` da WARN (nunca FAIL) con un lote COMMITTING, UNDOING o un DRAFT reciente y PASS con un DRAFT viejo;
  *               `info` cuenta con fixtures; solo números; `pre.activity.locks` mira PatientImportRow justo después de Patient.
  * Todo en txs con ROLLBACK (`inTx`) y SAVEPOINTs (`attempt`).
@@ -530,6 +532,30 @@ describe.skipIf(!RUN)("[CF6D-MIG] M40: «Nota del consultorio», la nota de la f
     expect(n(out.rowsAfter.detail, 2)).toBe(n(out.ok.rows.detail, 2) + 1);
   });
 
+  // W0-REV-1 (INT-W1 de CF6d): el docstring de `m40ColumnsCheck` prometía «ninguna FK ni índice que no sea el parcial
+  // sobre ellas», pero solo miraba `pg_constraint` (f/u/p): un índice NO único creado a mano sobre la nota pasaba el
+  // `--post`. Se rompe en ROLLBACK con un índice simple, uno de expresión y uno parcial cuyo WHERE nombra la nota (los dos
+  // últimos no salen en `indkey`: los ve la rama `pg_depend`). El parcial de M40 no toca las columnas nuevas: no cuenta.
+  it("[CF6D-MIG5] post.M40.columns cae con un índice no único hecho a mano sobre las columnas nuevas (columna, expresión o WHERE)", async () => {
+    const out = await inTx(db, async (tx) => {
+      const res: Record<string, { status: string; detail: string }> = {};
+      const breakWith = async (name: string, ddl: string) => {
+        await tx.$executeRawUnsafe(`SAVEPOINT qfm_idx`);
+        await tx.$executeRawUnsafe(ddl);
+        res[name] = await m40ColumnsCheck(tx);
+        await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT qfm_idx`);
+      };
+      await breakWith("plain", `CREATE INDEX "Patient_qfm_note_idx" ON "Patient"("tenantId", "officeNote")`);
+      await breakWith("expr", `CREATE INDEX "PatientImportRow_qfm_note_idx" ON "PatientImportRow"(lower(note))`);
+      await breakWith("where", `CREATE INDEX "Patient_qfm_stamp_idx" ON "Patient"("tenantId") WHERE "officeNoteUpdatedByUserId" IS NOT NULL`);
+      return { res, after: await m40ColumnsCheck(tx) };
+    });
+    expect(out.res.plain).toEqual({ status: "FAIL", detail: "índices sobre las columnas nuevas (M40 no crea ninguno): Patient_qfm_note_idx" });
+    expect(out.res.expr).toEqual({ status: "FAIL", detail: "índices sobre las columnas nuevas (M40 no crea ninguno): PatientImportRow_qfm_note_idx" });
+    expect(out.res.where).toEqual({ status: "FAIL", detail: "índices sobre las columnas nuevas (M40 no crea ninguno): Patient_qfm_stamp_idx" });
+    expect(out.after.status).toBe("PASS");
+  });
+
   // ═══════════════════════════════════════════════════════════════════
   // [CF6D-MIG6] --pre: los gates de M40
   // ═══════════════════════════════════════════════════════════════════
@@ -572,6 +598,14 @@ describe.skipIf(!RUN)("[CF6D-MIG] M40: «Nota del consultorio», la nota de la f
       const withM40 = await m40AbsentCheck(tx);
       for (const s of UNDO_M40) await tx.$executeRawUnsafe(s);
       const before = { absent: await m40AbsentCheck(tx), targets: await m40TargetsCheck(tx) };
+      // W0-REV-2 (INT-W1 de CF6d): el `--post` con M36..M39 aplicadas y M40 todavía no (m40Applied = false) tiene que
+      // dar PASS en los acumulados de M30, y la lista acumulada (m40Applied = true) tiene que caer sin M40 de verdad.
+      const m30 = {
+        columns: await m30ColumnsCheck(tx, false),
+        checks: await m30ChecksCheck(tx, false),
+        columnsAccumulated: await m30ColumnsCheck(tx, true),
+        checksAccumulated: await m30ChecksCheck(tx, true),
+      };
       const broken: Record<string, { status: string; detail: string }> = {};
       const breakWith = async (name: string, ...ddl: string[]) => {
         await tx.$executeRawUnsafe(`SAVEPOINT qfm_pre`);
@@ -588,7 +622,7 @@ describe.skipIf(!RUN)("[CF6D-MIG] M40: «Nota del consultorio», la nota de la f
       );
       // A medias (alguien corrió solo el CREATE INDEX a mano): absent lo nombra.
       await breakWith("half", M40_INDEX);
-      return { withM40, before, broken, after: await m40TargetsCheck(tx) };
+      return { withM40, before, m30, broken, after: await m40TargetsCheck(tx) };
     });
     expect(out.withM40.status).toBe("FAIL");
     expect(out.before).toEqual({
@@ -600,6 +634,13 @@ describe.skipIf(!RUN)("[CF6D-MIG] M40: «Nota del consultorio», la nota de la f
           "PatientImportRow_status_check = el de M30 · PatientImportRow con las 21 columnas de M30",
       },
     });
+    expect(out.m30.columns.status, out.m30.columns.detail).toBe("PASS");
+    expect(out.m30.checks.status, out.m30.checks.detail).toBe("PASS");
+    expect(out.m30.columnsAccumulated).toEqual({
+      status: "FAIL",
+      detail: "PatientImportRow.note: no existe (≠ text YES -), PatientImportRow: 21 columnas (≠ 22)",
+    });
+    expect(out.m30.checksAccumulated).toEqual({ status: "FAIL", detail: "7 CHECK validados (se esperaban 8)" });
     expect(out.broken.extra).toEqual({ status: "FAIL", detail: "PatientImportRow: de más qfmExtra" });
     expect(out.broken.type).toEqual({ status: "FAIL", detail: "no existen o no son text: PatientImportRow.resultPatientId (varchar)" });
     expect(out.broken.status).toMatchObject({ status: "FAIL", detail: expect.stringMatching(/^PatientImportRow_status_check distinto al de M30/) });

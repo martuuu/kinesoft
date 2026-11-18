@@ -24,6 +24,9 @@ import {
  *     segundo paso (antes: «Te mandamos un email» que nunca llegaba);
  *  3. `redirect("/dashboard")`.
  *
+ * CF6d QF-PORT (C-QF-PORT, barrido): `| undefined` declarado. Al redirigir, el cliente recibe `undefined` (Next 14);
+ * `activate-form.tsx` ya lo trataba (`if (!r) return`) pero el tipo lo negaba (ratchet `cf6d-redirect-result`).
+ *
  * PV (§27, LG-S): `input.acceptLegal` (la casilla de Términos y Privacidad)
  * viaja tal cual a `activateInvitation`, que la exige y la registra en la tx de
  * la unión.
@@ -34,7 +37,7 @@ import {
  */
 export async function activateInvitationAction(
   input: ActivateInvitationInputType
-): Promise<ActivationActionResult> {
+): Promise<ActivationActionResult | undefined> {
   const r = await activateInvitation(input, { ip: clientIp(headers()) });
   if (!r.ok) return r;
 

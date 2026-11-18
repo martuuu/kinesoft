@@ -229,9 +229,22 @@ export function applyRuleFeePhrase(view: Pick<PlanPolicyForPlanView, "feeFixedCe
   return `del ${frac ? `${whole},${frac}` : whole} % del precio de la sesión`;
 }
 
-/** C-PSM16, literal: el mensaje del `useConfirm`. */
+/**
+ * C-PSM16: el mensaje del `useConfirm`. CF6d · ZB-18 de CF6b (decisión de Martin del 18-nov): nombra solo el motivo que
+ * la regla tiene prendido. Con los dos decía «falta o se cancela tarde» aunque la regla cobrara solo uno, y el confirm
+ * prometía un cargo que después no salía. Con los dos prendidos, o sin la regla en la lectura (no se sabe cuál), queda el
+ * literal de C-PSM16 (`[CF6D-UIX3]`).
+ */
 export function applyRuleConfirmMessage(view: Pick<PlanPolicyForPlanView, "feeFixedCents" | "rule">): string {
-  return `Desde ahora, si el paciente falta o se cancela tarde una sesión de este plan, se puede cobrar un cargo ${applyRuleFeePhrase(view)}. No se le pide seña.`;
+  const noShow = view.rule?.feeOnNoShow === true;
+  const late = view.rule?.feeOnLateCancel === true;
+  const when =
+    noShow && !late
+      ? "si el paciente falta a una sesión de este plan"
+      : late && !noShow
+        ? "si se cancela tarde una sesión de este plan"
+        : "si el paciente falta o se cancela tarde una sesión de este plan";
+  return `Desde ahora, ${when}, se puede cobrar un cargo ${applyRuleFeePhrase(view)}. No se le pide seña.`;
 }
 
 export const APPLY_RULE_COPY = {

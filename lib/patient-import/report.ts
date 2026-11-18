@@ -3,7 +3,7 @@
  * PURO: la ruta `GET /api/pacientes/importar/[batchId]/reporte` (IMP-UNDO, W2) hace los chequeos (idle, actor,
  * soporte, rate limit, evento `patientImport.report` antes del primer byte), lee `PatientImportRow` y llama acá.
  *
- * Columnas (§B.9): fila, id externo, resultado, motivos, campos completados (solo NOMBRES), link opaco.
+ * Columnas (§B.9): fila, id externo, resultado, motivos, campos completados (solo NOMBRES), «Con nota» y link opaco.
  *
  * Sin PHI, por construcción y no por disciplina del que llama:
  *   - el input es una LISTA BLANCA de campos de la fila de staging; `data`/`source` (nombre, DNI, contacto) pueden
@@ -12,7 +12,10 @@
  *     texto genérico, NUNCA crudo: `warnings` es TEXT[] libre en la base y un productor podría meter el valor;
  *   - el id externo se descarta si parece un DNI/CUIT/teléfono/email: en un CSV genérico el usuario puede mapear
  *     «Id» a la columna del documento (en drapp es un ObjectId hexadecimal y pasa);
- *   - el link es `/pacientes/<id>` con el cuid del paciente (opaco); un id con otra forma no arma link.
+ *   - el link es `/pacientes/<id>` con el cuid del paciente (opaco); un id con otra forma no arma link;
+ *   - CF6d (C-QF-IMP7): «Con nota» es un BOOLEANO (`hasNote`, que la ruta arma con una consulta aparte de los
+ *     `rowNumber` con nota): el texto de `PatientImportRow.note` nunca se lee acá, aunque venga colgando de la fila. Es
+ *     texto libre del consultorio (puede tener un teléfono, un diagnóstico, un apodo) y el reporte se baja y se reenvía.
  * Cada celda pasa por `csvCell` (`lib/csv.ts`): neutraliza fórmulas (`=`, `+`, `-`, `@`) ANTES de citar.
  */
 import { csvRow } from "@/lib/csv";
@@ -40,6 +43,11 @@ export type ImportReportRowInput = {
   keptReasons: readonly string[];
   fillFields: readonly string[];
   resultPatientId: string | null;
+  /**
+   * CF6d (C-QF-IMP7): la fila tiene nota. Opcional para no romper a quien arma la fila a mano: sin él, la celda queda
+   * vacía. NUNCA se deriva de `note` (el texto no se lee).
+   */
+  hasNote?: boolean;
 };
 
 export const IMPORT_REPORT_HEADER: readonly string[] = [
@@ -48,8 +56,12 @@ export const IMPORT_REPORT_HEADER: readonly string[] = [
   "Resultado",
   "Motivos",
   "Campos completados",
+  "Con nota",
   "Link",
 ];
+
+/** CF6d (C-QF-IMP7): «Sí» o vacío. */
+export const IMPORT_REPORT_HAS_NOTE = "Sí";
 
 /**
  * BOM UTF-8: Excel en Windows abre un CSV sin BOM como ANSI y rompe «Completó vacíos». El export de pacientes no lo
@@ -174,6 +186,7 @@ export function buildImportReportRows(
       importReportResult(row),
       reasonsCell(row),
       fieldsCell(row.fillFields),
+      row.hasNote === true ? IMPORT_REPORT_HAS_NOTE : "",
       importPatientLink(row.resultPatientId, opts.origin),
     ]);
 }

@@ -7,7 +7,10 @@
  *   - cuenta del equipo, superadmin o deshabilitada → «Esta cuenta no puede usar el portal» (H-ID-4: el copy del staff
  *     solo para `staff`); no se escribe nada;
  *   - ya incorporada con la versión vigente → `next` (o el hub).
- * Precarga lo que la cuenta ya tenía (ACC) o, si no tiene nada, el nombre de Google partido en nombre y apellido.
+ * Precarga, campo por campo (CF6d QF-PORT, C-QF-PORT): lo que la cuenta ya tenía (ACC) → la ficha YA VINCULADA a la
+ * cuenta (la del consultorio de `next`; si no, solo si hay exactamente una) → el nombre de Google partido en nombre y
+ * apellido. Nunca por email, token, `ks_claim` ni pedido PENDING; la regla y el porqué en
+ * `lib/portal-onboarding-prefill-internal.ts` (+1 sentencia, solo cuando se muestra la incorporación).
  * Superficie pública: sin Drawer/Modal/Toast/framer; `force-dynamic` (datos de la cuenta, nunca cacheados).
  *
  * CF6c LEG-GATE (§36 Anexo C, C-LEG4 / L6 / L7): la página distingue con la MISMA regla que el gate
@@ -25,11 +28,12 @@ import { getPortalUser } from "@/lib/portal-identity-internal";
 import { PRIVACY_PATH, TERMS_PATH } from "@/lib/legal";
 import { hubHome, safePortalNext } from "@/lib/portal-paths";
 import { ACCOUNT_DELETION_INFO_HREF } from "@/lib/patient-user-profile-types";
+import { loadOnboardingInitial } from "@/lib/portal-onboarding-prefill-internal";
 import { PortalList } from "@/components/portal/ui/list";
 import { DeleteAccount } from "@/components/portal/profile/delete-account";
 import { PortalAuthFrame } from "@/components/portal/auth/auth-frame";
 import { PortalDenied } from "@/components/portal/auth/portal-denied";
-import { OnboardingForm, type OnboardingInitial } from "@/components/portal/auth/onboarding-form";
+import { OnboardingForm } from "@/components/portal/auth/onboarding-form";
 import { LegalUpdateForm } from "@/components/portal/auth/legal-update-form";
 import { portalLegalState, portalLegalWindowNotice } from "@/components/portal/auth/onboarding-gate";
 import {
@@ -50,14 +54,6 @@ const DECLINE_COPY = {
   // cuando esta pantalla existe): la hoja de baja lo explica según el flag.
   footer: "Podés dar de baja tu cuenta del portal sin aceptarla y, si querés, pedir que supriman tus datos.",
 } as const;
-
-/** «Lucía Fernández» → nombre «Lucía», apellido «Fernández» (solo como precarga: la persona lo corrige). */
-function splitFullName(full: string | null): { firstName: string; lastName: string } {
-  const parts = (full ?? "").trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return { firstName: "", lastName: "" };
-  if (parts.length === 1) return { firstName: parts[0], lastName: "" };
-  return { firstName: parts.slice(0, -1).join(" "), lastName: parts[parts.length - 1] };
-}
 
 export default async function PortalOnboardingPage({ searchParams }: { searchParams?: PortalSearchParams }) {
   const next = safePortalNext(firstParam(searchParams?.next));
@@ -103,16 +99,8 @@ export default async function PortalOnboardingPage({ searchParams }: { searchPar
     );
   }
 
-  const fromGoogle = splitFullName(me.fullName);
-  const initial: OnboardingInitial = {
-    firstName: row?.firstName ?? fromGoogle.firstName,
-    lastName: row?.lastName ?? fromGoogle.lastName,
-    documentId: row?.documentId ?? "",
-    phone: row?.phone ?? "",
-    // `@db.Date`: medianoche UTC, se lee con toISOString (AUDIT §5.11).
-    dateOfBirth: row?.dateOfBirth ? row.dateOfBirth.toISOString().slice(0, 10) : null,
-    expectedUpdatedAt: row ? row.updatedAt.toISOString() : null,
-  };
+  // `me` ya está verificado y no denegado (arriba): es la única identidad que decide qué ficha se lee.
+  const initial = await loadOnboardingInitial({ userId: me.id, googleFullName: me.fullName, next, profile: row });
 
   return (
     <PortalAuthFrame>

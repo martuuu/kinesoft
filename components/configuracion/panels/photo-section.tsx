@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * CF3b PH-U1 (M24, contrato FOTO en `wip-20/cf3-handoffs.md`) — sección «Tu foto» de Configuración › «Mi agenda».
+ * CF3b PH-U1 (M24, contrato FOTO en `wip-20/cf3-handoffs.md`) — sección «Tu foto» de Configuración › «Mi perfil»
+ * (CF6d, C-QF-PRF; antes al final de «Mi agenda», donde el Titular no la encontraba y quien no atiende no la tenía).
  *
  * - Vista previa con `PractitionerPhoto` (PH-U2): el MISMO marco que ven los pacientes en el turnero y la sede (fondo
  *   blanco, sombra con el color del consultorio, logo chico abajo a la derecha con `useTenantBrand().logoUrl`).
@@ -44,11 +45,18 @@ export function PhotoSection({
   initial,
   name,
   readOnly = false,
+  showPublicSwitch = true,
 }: {
   initial: PhotoSectionData;
   /** Nombre del profesional: las iniciales del marco sin foto. */
   name: string;
   readOnly?: boolean;
+  /**
+   * CF6d (C-QF-PRF): el switch «Mostrar mi foto…» es de `Practitioner.showPhotoPublic` de ESTE consultorio. Quien no
+   * atiende acá (Secretaria, Admin, Facturación, Titular que no atiende) no tiene turnero ni sede donde mostrarla: ve la
+   * foto sola (su avatar). `false` = sin el switch (la action igual lo rechazaría: `ownOnly`).
+   */
+  showPublicSwitch?: boolean;
 }) {
   const confirm = useConfirm();
   const { logoUrl } = useTenantBrand();
@@ -159,16 +167,18 @@ export function PhotoSection({
       </div>
       {photoSave.error && <ErrorBox>{photoSave.error}</ErrorBox>}
 
-      <div style={{ borderTop: "1px solid rgba(15,30,51,0.08)", paddingTop: 14, display: "grid", gap: 4 }}>
-        <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: sw.disabled ? "default" : "pointer" }}>
-          <Switch on={sw.on} onChange={() => void toggle()} disabled={sw.disabled} aria-label={COPY.publicLabel} aria-describedby={switchHintId} />
-          <span style={rowLabel}>{COPY.publicLabel}</span>
-        </label>
-        <div id={switchHintId} style={hintStyle} data-photo-public-hint>
-          {sw.hint}
+      {showPublicSwitch && (
+        <div style={{ borderTop: "1px solid rgba(15,30,51,0.08)", paddingTop: 14, display: "grid", gap: 4 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: sw.disabled ? "default" : "pointer" }}>
+            <Switch on={sw.on} onChange={() => void toggle()} disabled={sw.disabled} aria-label={COPY.publicLabel} aria-describedby={switchHintId} />
+            <span style={rowLabel}>{COPY.publicLabel}</span>
+          </label>
+          <div id={switchHintId} style={hintStyle} data-photo-public-hint>
+            {sw.hint}
+          </div>
+          {switchSave.error && <ErrorBox>{switchSave.error}</ErrorBox>}
         </div>
-        {switchSave.error && <ErrorBox>{switchSave.error}</ErrorBox>}
-      </div>
+      )}
     </div>
   );
 }

@@ -16,6 +16,8 @@ import {
   deleteHcrTenant,
   enableRecoveryOnlyTwoFactorFor,
   expectNoLeak,
+  formatLeakCounts,
+  hcrContext,
   hcrLogin,
   insertNote,
   liveGrants,
@@ -468,11 +470,11 @@ test("[HCR-E2E5] el Titular transfiere la historia clínica de quien se fue (2FA
     await acceptConfirm(t.page, confirmCopy.title, confirmCopy.confirmLabel);
     const custodyResponse = await custodyAction;
     expect(custodyResponse.status(), "action de custodia").toBe(200);
-    // ZG-4 de CF6a: acá no se puede esperar el cuerpo. `custodyResponse.finished()` no resolvía nunca (3 de 3 corridas,
-    // timeout de 180 s) y `custodyResponse.text()` tira «No data found for resource» (Network.getResponseBody). En el
-    // trace, ninguna action ni RSC de este contexto tiene `loadingFinished` (receive −1), aunque la UI muestra la
-    // custodia hecha. La espera queda en el 200 de arriba más el copy de éxito de abajo, que solo sale con el resultado
-    // de la action ya leído por el cliente. Lo que esto deja sin cubrir en `watchLeaks` está en ZG-5 de CF6a.
+    // ZG-4 de CF6a: acá no se espera el cuerpo desde Chromium (`custodyResponse.finished()` no resolvía nunca y
+    // `.text()` tiraba «No data found for resource»). Desde QF-HCR (ZG-5) el harness lee el cuerpo de la action en Node
+    // antes de entregarlo (`watchLeaks`: `route.fetch` + `fulfill`), así que `expectNoLeak` lo inspecciona entero. La
+    // espera queda en el 200 de arriba más el copy de éxito de abajo, que solo sale con el resultado ya leído por el
+    // cliente.
     await expect(t.page.getByText(custodySuccessCopy({ patients: 1, created: 1, superseded: 0 }, f.departed.fullName, f.p2.fullName))).toBeVisible();
 
     const custody = await liveGrants(f, { scope: "CUSTODY", granteePractitionerId: f.p2.practitionerId });
@@ -488,5 +490,74 @@ test("[HCR-E2E5] el Titular transfiere la historia clínica de quien se fue (2FA
     await expect(visibilityLine(b.page, f.departedNote.id).getByTestId("ficha-shared-by")).toHaveText(FICHA_VISIBILITY_COPY.custodyOf(f.departed.fullName));
   } finally {
     await closeAll(t, b);
+  }
+});
+
+// ── [CF6D-HCR1..2] el propio harness (ZG-5 de CF6a, QF-HCR) ─────────────────────────────────────────────────────────
+
+/**
+ * [CF6D-HCR1] Un cuerpo que no se puede leer NO es un cuerpo limpio: con la lectura simulada que falla (lo que Chromium
+ * hacía con casi todos los RSC y actions: «No data found for resource») o que no termina, `expectNoLeak` tiene que caer,
+ * aunque el centinela no esté en ningún lado. Antes la que fallaba se contaba como «» y daba verde. `/login` es pública:
+ * no hace falta sesión.
+ */
+for (const mode of ["fail", "hang"] as const) {
+  test(`[CF6D-HCR1] una lectura que ${mode === "fail" ? "falla" : "no termina"} hace fallar expectNoLeak (no se saltea)`, async ({ browser }) => {
+    const s = await hcrContext(browser, null, { simulateUnreadable: mode, guardMs: 1_000 });
+    try {
+      s.leaks.reset();
+      // El documento no se puede leer: el harness corta el pedido y la navegación falla (como fallaría sin el harness).
+      await s.page.goto("/login", { timeout: 15_000 }).catch(() => {});
+      expect(s.leaks.uninspected().length, "lecturas sin inspeccionar registradas").toBeGreaterThan(0);
+      expect(s.leaks.counts().document).toEqual({ inspected: 0, uninspected: expect.any(Number) });
+      await expect(expectNoLeak(s, [sentinel("harness", "hcr1")])).rejects.toThrow(/sin inspeccionar/);
+    } finally {
+      await closeAll(s);
+    }
+  });
+}
+
+/**
+ * [CF6D-HCR2] El harness lee de verdad el documento, los RSC y las actions (antes, casi ningún RSC ni action), y lo que
+ * lee trae los datos de la página: el centinela de una ficha PROPIA de P1 tiene que aparecer en el RSC de la navegación
+ * del cliente y en la action de la búsqueda de la timeline (`getPatientTimeline`). Si el harness no mirara esos cuerpos,
+ * un «no la ve» de otra ficha daría verde sin haberlos mirado.
+ */
+test("[CF6D-HCR2] el harness inspecciona documento, RSC y actions (conteo por tipo) y ve en ellos los datos de la página", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const f = fx!;
+  const S = sentinel("own", "p1");
+  const noteId = await insertNote(f, f.p1, { title: "Propia de P1 (harness)", body: `Control del harness ${S}` });
+  let a: HcrSession | null = null;
+  try {
+    a = await hcrLogin(browser, f.p1, null);
+    a.leaks.reset();
+    // Documento: la lista. RSC: el clic al perfil es una navegación del cliente (`<Link>`).
+    await a.page.goto("/pacientes");
+    await a.page.locator(`a[href="/pacientes/${f.patient.id}"]`).first().click();
+    await a.page.waitForURL(new RegExp(`/pacientes/${f.patient.id}`));
+    await expect(card(a.page, noteId)).toContainText(S);
+    // Action: la búsqueda de la timeline vuelve a leer la primera página por `getPatientTimeline`.
+    const search = a.page.waitForResponse((r) => r.request().headers()["next-action"] !== undefined && (r.request().postData() ?? "").includes(S), {
+      timeout: 30_000,
+    });
+    search.catch(() => {});
+    await a.page.getByRole("searchbox", { name: "Buscar en las fichas" }).fill(S);
+    expect((await search).status(), "action de la búsqueda").toBe(200);
+    await expect(card(a.page, noteId)).toContainText(S);
+    await a.page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
+
+    const entries = await a.leaks.entries();
+    const counts = a.leaks.counts();
+    console.log(`[CF6D-HCR2] ${formatLeakCounts(counts)}`);
+    expect(a.leaks.uninspected(), "sin inspeccionar").toEqual([]);
+    expect(counts.document.inspected, "documentos leídos").toBeGreaterThan(0);
+    expect(counts.rsc.inspected, "RSC leídos").toBeGreaterThan(0);
+    expect(counts.action.inspected, "actions leídas").toBeGreaterThan(0);
+    // Control positivo: lo leído trae la ficha (el chequeo de centinelas mira bytes de verdad, no cuerpos vacíos).
+    expect(entries.some((e) => e.kind === "rsc" && e.body.includes(S)), "la ficha en el RSC del perfil").toBe(true);
+    expect(entries.some((e) => e.kind === "action" && e.body.includes(S)), "la ficha en la action de la búsqueda").toBe(true);
+  } finally {
+    await closeAll(a);
   }
 });

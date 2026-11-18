@@ -771,7 +771,7 @@ for (const v of VARIANTS) {
  * NO ve lo ajeno). QA «cómo intentar romperlo» del anexo A, ítems 1, 2, 5 y 7 (en lo que es UI):
  *   1. A crea uno «Solo yo» por el alta (el radio arranca en «Todo el consultorio», D-CF6-A17): B no lo encuentra en la
  *      biblioteca, ni con «Del consultorio», ni por la URL del detalle (el 404 es el mismo que el de un slug inventado);
- *      la Titular lo ve con «Del consultorio» + «Privado de A», y en el detalle lee `notAuthor` sin «Editar».
+ *      la Titular lo ve con «Creado por A» (un solo chip, CF6d ZB-4), y en el detalle lee `notAuthor` sin «Editar».
  *   2. (`@390`) A crea uno «Todo el consultorio»: B lo ve «Del consultorio» (sin «Privado») y en el detalle lee
  *      `notAuthor` sin «Editar».
  *   3. Plantilla de A con un «Solo yo» suyo: B la abre, ve «Ejercicio privado · Privado de A» (el nombre real no llega
@@ -796,7 +796,7 @@ test.describe("[CF6-EJP-E2E] «Solo yo» / «Todo el consultorio» con Titular, 
   /** Tarjeta de la grilla de /biblioteca con ese nombre (`data-testid="exercise-card"`). */
   const cardOf = (page: Page, name: string) => page.getByTestId("exercise-card").filter({ hasText: name });
 
-  test("[CF6-EJP-E2E1] A crea uno «Solo yo»: B no lo ve ni por la URL; la Titular lo ve «Privado de A» y sin «Editar»", async ({ browser }) => {
+  test("[CF6-EJP-E2E1] A crea uno «Solo yo»: B no lo ve ni por la URL; la Titular lo ve «Creado por A» y sin «Editar»", async ({ browser }) => {
     test.setTimeout(180_000);
     const f = fx!;
     const name = `Plancha privada ${tag}`;
@@ -860,17 +860,17 @@ test.describe("[CF6-EJP-E2E] «Solo yo» / «Todo el consultorio» con Titular, 
       await b.ctx.close();
     }
 
-    // ── La Titular: lo ve («Del consultorio» + «Privado de A»), lee `notAuthor` y no tiene «Editar» ──
+    // ── La Titular: lo ve («Creado por A»), lee `notAuthor` y no tiene «Editar» ──
     const t = await cf6Page(browser, f.titular);
     try {
       await t.page.goto(`/biblioteca?q=${encodeURIComponent(name)}`);
       const card = cardOf(t.page, name);
       await expect(card).toHaveCount(1);
-      await expect(card.getByText("Del consultorio", { exact: true })).toBeVisible();
-      await expect(card.getByText(`Privado de ${EJP_NAMES.authorA}`, { exact: true })).toBeVisible();
+      await expect(card.getByText(`Creado por ${EJP_NAMES.authorA}`, { exact: true })).toBeVisible();
+      await expect(card.getByText("Del consultorio", { exact: true })).toHaveCount(0);
       await t.page.goto(`/biblioteca/${encodeURIComponent(slug)}`);
       await expect(t.page.getByRole("heading", { level: 1, name })).toBeVisible();
-      await expect(t.page.getByText(`Privado de ${EJP_NAMES.authorA}`, { exact: true })).toBeVisible();
+      await expect(t.page.getByText(`Creado por ${EJP_NAMES.authorA}`, { exact: true })).toBeVisible();
       await expect(t.page.getByTestId("exercise-readonly-reason")).toHaveText(EXERCISE_AUDIENCE_COPY.notAuthor);
       await expect(t.page.getByRole("button", { name: /^Editar (ejercicio|maniobra)$/ })).toHaveCount(0);
       await expect(t.page.getByRole("button", { name: "Agregar fotos" })).toHaveCount(0);

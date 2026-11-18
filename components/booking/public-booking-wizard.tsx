@@ -722,17 +722,21 @@ function Nav({
       <div className={s.navSpacer} />
       {/* VX2-d1 (AUDIT `turnero-texto-fijo-lun-sab`): antes «lun-sáb 8 a 19hs» fijo para todos. Ahora el resumen de
           las franjas reales (`summarizeOpeningHours`); sin franjas vigentes no se muestra nada. */}
+      {/* CF6d (C-QF-PUB, `error.jpeg` del 18-nov): en celular el horario baja a su propia fila, en UNA línea con
+          elipsis (antes partía en dos y, con el `flex-wrap`, la cápsula se hacía gigante). El texto completo sigue en
+          el DOM (el lector de pantalla lo lee entero) y en `title` (puntero). */}
       {clinic.openingSummary && (
-        <span className={s.navHours}>
+        <span className={s.navHours} title={clinic.openingSummary}>
           <IconClock size={14} />
           <span className="k-sr-only">Horario de atención: </span>
-          {clinic.openingSummary}
+          <span className={s.navHoursText}>{clinic.openingSummary}</span>
         </span>
       )}
       {/* VX-Z: «Iniciar sesión» lleva SIEMPRE al portal (ingreso por email o Google, con su propio criterio). Antes,
           con Google prendido, era un form POST directo a Google: quien no tiene Google se quedaba sin entrar, y el
-          mismo texto hacía dos cosas distintas según la config. Google sigue ofrecido en «Tus datos» (`DataStep`). */}
-      <Link href="/portal" className={s.navLink}>
+          mismo texto hacía dos cosas distintas según la config. Google sigue ofrecido en «Tus datos» (`DataStep`).
+          CF6d: `navLogin` lo deja en la primera fila, a la derecha del nombre, sin partirse. */}
+      <Link href="/portal" className={`${s.navLink} ${s.navLogin}`}>
         {session ? "Mis turnos" : "Iniciar sesión"}
       </Link>
     </header>
@@ -753,7 +757,8 @@ function Header({
 }) {
   return (
     <div className={s.head}>
-      <p className={s.eyebrow}>{clinic.name}</p>
+      {/* CF6d (C-QF-PUB): sin el eyebrow con el nombre del consultorio: repetía la marca del header, justo arriba, y en
+          celular empujaba el paso 1 fuera de la primera pantalla. */}
       {/* VX2-d1: sin «en 30 segundos» (§3: solo claims con evidencia; nadie lo midió). */}
       <h1 className={`k-display ${s.title}`}>{heading ?? "Reservá tu turno"}</h1>
       {onSeeOthers && (
@@ -766,29 +771,40 @@ function Header({
   );
 }
 
+/**
+ * CF6d (C-QF-PUB): en celular (< 561 px) el stepper es «Paso 1 de 4 · Profesional» + 4 puntos en una línea; antes las
+ * cuatro etiquetas no entraban y «4 Tus datos» bajaba a una segunda línea (`error.jpeg`). Es el mismo markup para todos
+ * los anchos (sin JS de medición): la línea compacta es `aria-hidden` (repite lo que dice la lista) y en celular las
+ * etiquetas de la lista quedan solo para el lector de pantalla (`.stepLabel`). Desde 561 px, el stepper de antes.
+ */
 function Steps({ step, hidePractitioner }: { step: Step; hidePractitioner: boolean }) {
   const items = STEPS.filter((_, i) => !(hidePractitioner && i === 0));
+  const offset = hidePractitioner ? 1 : 0;
+  const current = Math.min(Math.max(step - offset, 0), items.length - 1);
   return (
-    <ol className={s.steps} aria-label="Pasos de la reserva">
-      {items.map((label, idx) => {
-        const i = hidePractitioner ? idx + 1 : idx;
-        const done = step > i;
-        const active = step === i;
-        return (
-          <li
-            key={label}
-            className={`${s.step} ${active ? s.stepActive : done ? s.stepDone : ""}`}
-            aria-current={active ? "step" : undefined}
-          >
-            <span className={s.stepDot} aria-hidden>
-              {done ? <IconCheck size={12} stroke={3} /> : idx + 1}
-            </span>
-            {label}
-            {done && <span className="k-sr-only"> (listo)</span>}
-          </li>
-        );
-      })}
-    </ol>
+    <div className={s.stepsBar}>
+      <p className={s.stepsNow} aria-hidden="true">{`Paso ${current + 1} de ${items.length} · ${items[current]}`}</p>
+      <ol className={s.steps} aria-label="Pasos de la reserva">
+        {items.map((label, idx) => {
+          const i = idx + offset;
+          const done = step > i;
+          const active = step === i;
+          return (
+            <li
+              key={label}
+              className={`${s.step} ${active ? s.stepActive : done ? s.stepDone : ""}`}
+              aria-current={active ? "step" : undefined}
+            >
+              <span className={s.stepDot} aria-hidden>
+                {done ? <IconCheck size={12} stroke={3} /> : idx + 1}
+              </span>
+              <span className={s.stepLabel}>{label}</span>
+              {done && <span className="k-sr-only"> (listo)</span>}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 

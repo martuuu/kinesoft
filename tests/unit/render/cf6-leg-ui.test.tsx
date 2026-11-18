@@ -222,6 +222,38 @@ describe("[CF6-LEG-U3] con announced simulado por props: el botón aparece solo 
     expect(noticeAvailability({ next: DRAFT, today: "2027-01-01", completedOn: null }).kind).toBe("draft");
     expect(noticeAvailability({ next: null, today: "2027-01-01", completedOn: null }).kind).toBe("none");
     expect(noticeAvailability({ next: ANNOUNCED, today: "2027-03-20", completedOn: "2027-02-03" }).kind).toBe("completed");
+    // CF6d · LEG-UI-D2: el aviso a medias tarde se puede terminar (el núcleo solo chequea la fecha en el primer envío).
+    expect(noticeAvailability({ next: ANNOUNCED, today: "2027-03-17", completedOn: null, started: true }).kind).toBe("continue_late");
+  });
+
+  it("[CF6D-UIX4] aviso empezado y tarde: «Seguir mandando» con su texto; sin empezar, sigue sin botón (LEG-UI-D2)", () => {
+    // Empezado (hay reservas), no completo y a 11 días de la vigencia.
+    const html = view({ today: "2027-03-20", st: status({ reserved: 40, delivered: 40 }) });
+    const t = text(html);
+    expect(html).toContain('data-notice-state="continue_late"');
+    expect(html).toMatch(/<button[^>]*>Seguir mandando<\/button>/);
+    expect(t).not.toContain("Enviar aviso");
+    expect(t).toContain("a los que faltan les llega con menos de 15 días");
+    expect(t).toContain("31 de marzo de 2027");
+    // Mismo día, sin reservas (primer envío): too_soon, sin botón (la protección legal no cambia).
+    const first = view({ today: "2027-03-20" });
+    expect(first).toContain('data-notice-state="too_soon"');
+    expect(text(first)).not.toMatch(/Enviar aviso|Seguir mandando/);
+    // Reservas de OTRA versión no cuentan como «empezado».
+    expect(view({ today: "2027-03-20", st: status({ version: "2027-01-31", reserved: 40 }) })).toContain('data-notice-state="too_soon"');
+    // Empezado y todavía a tiempo: el «Enviar aviso» de siempre.
+    const onTime = view({ today: "2027-02-01", st: status({ reserved: 40, delivered: 40 }) });
+    expect(onTime).toContain('data-notice-state="ready"');
+    expect(onTime).toMatch(/<button[^>]*>Enviar aviso<\/button>/);
+  });
+
+  it("[CF6D-UIX4] el confirm de «Seguir mandando» es el que avisa los menos de 15 días, y va antes de `save.run`", () => {
+    const src = readFileSync("components/plataforma/legal/legal-notice-actions.tsx", "utf8");
+    const body = src.slice(src.indexOf("async function onSend()"), src.indexOf("async function onRetry()"));
+    expect(body).toContain("late ? LEGAL_ADMIN_COPY.continueConfirmTitle : LEGAL_ADMIN_COPY.confirmTitle");
+    expect(body).toContain("late ? LEGAL_ADMIN_COPY.continueConfirmMessage : LEGAL_ADMIN_COPY.confirmMessage");
+    expect(body.indexOf("await confirm(")).toBeGreaterThan(-1);
+    expect(body.indexOf("await confirm(")).toBeLessThan(body.indexOf("save.run("));
   });
 
   it("sin PHI: el DTO solo trae conteos y fechas (ni emails ni ids de cuentas en el HTML)", () => {
@@ -259,7 +291,7 @@ describe("[CF6-LEG-U4] el loop de tandas: llama hasta remaining 0 y muestra { se
     );
     // El rechazo a mitad del loop conserva el último conteo (antes `setProgress(null)` lo borraba).
     const src = readFileSync("components/plataforma/legal/legal-notice-actions.tsx", "utf8");
-    expect(src).toMatch(/out\.kind === "rejected" \|\| out\.kind === "thrown"\) setProgress\(last \? noticeStoppedText\(last\) : null\)/);
+    expect(src).toMatch(/out\.kind === "rejected" \|\| out\.kind === "thrown"\) setProgress\(last \? noticeStoppedText\(last, sendLabel\) : null\)/);
   });
 
   it("una tanda que reservó otra pestaña (0 enviados) pero bajó remaining sigue; la que no avanza para (stalled)", async () => {

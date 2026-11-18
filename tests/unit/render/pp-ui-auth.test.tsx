@@ -22,6 +22,8 @@ import { gzipSync } from "node:zlib";
  *   [PP-UI-AUTH10] bienvenida: consultorios con próximo turno en AR, pedidos de vínculo pendientes, «Ir a mis turnos».
  *   [PP-UI-AUTH11] /portal/vincular: marca del consultorio (PP0-c), sin sesión, rechazos H-ID-4, otro email, lista,
  *                  vencida con WhatsApp, inválida.
+ *   [CF6D-PORT1b]  CF6d QF-PORT: la página pinta la precarga de la ficha vinculada (la regla de privacidad se prueba contra
+ *                  la base en `tests/integration/cf6d-port.test.ts`), editable y sin ningún aviso de error.
  */
 
 const ext = vi.hoisted(() => ({
@@ -33,6 +35,8 @@ const ext = vi.hoisted(() => ({
   pending: [] as Array<{ tenantSlug: string; tenantName: string; createdAt: Date }>,
   ctx: null as unknown,
   patient: null as null | { userId: string | null },
+  /** CF6d QF-PORT: lo que devuelve la lectura de la ficha vinculada (`loadLinkedPatientPrefill`, un `$queryRaw`). */
+  linked: [] as Array<{ firstName: string; lastName: string; documentId: string | null; phone: string | null; inSlug: boolean }>,
   redirects: [] as string[],
 }));
 
@@ -62,6 +66,7 @@ vi.mock("@/lib/db", () => ({
   prismaService: {
     patientUserProfile: { findUnique: async () => ext.profile },
     patient: { findFirst: async () => ext.patient },
+    $queryRaw: async () => ext.linked,
   },
 }));
 class Redirect extends Error {}
@@ -97,6 +102,7 @@ beforeEach(() => {
   ext.pending = [];
   ext.ctx = null;
   ext.patient = null;
+  ext.linked = [];
   ext.redirects = [];
 });
 
@@ -344,6 +350,19 @@ describe("[PP-UI-AUTH9] /portal/incorporacion", () => {
     const pre = await html(OnboardingPage({}));
     expect(pre).toMatch(/id="ob-firstName"[^>]*value="Lu"/);
     expect(pre).toMatch(/id="ob-documentId"[^>]*value="34567890"/);
+  });
+
+  it("[CF6D-PORT1b] precarga de la ficha vinculada: nombre, apellido, DNI y celular editables, sin avisos de error", async () => {
+    me();
+    ext.linked = [{ firstName: "Lucía", lastName: "Fernández Paz", documentId: "34.567.890", phone: "+5491150234417", inSlug: false }];
+    const h = await html(OnboardingPage({}));
+    expect(h).toMatch(/id="ob-firstName"[^>]*value="Lucía"/);
+    expect(h).toMatch(/id="ob-lastName"[^>]*value="Fernández Paz"/);
+    expect(h).toMatch(/id="ob-documentId"[^>]*value="34.567.890"/);
+    expect(h).toMatch(/id="ob-phone"[^>]*value="11 5023-4417"/);
+    expect(h).not.toMatch(/readOnly|readonly|disabled=""/);
+    expect(h).not.toContain('role="alert"');
+    expect(h).toContain("Crear mi cuenta");
   });
 
   // Hallazgo 158 (W4R-4): todo el portal redirige a la incorporación hasta completarla; quien entró con la cuenta

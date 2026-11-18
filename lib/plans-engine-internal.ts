@@ -1281,8 +1281,9 @@ export async function createPlanInTx(
       })
     );
   await assertPlanManageInTx(tx, actor, caps, input.patientId);
-  // CF6a C-CZP4: el lock de estructura del paciente (C2 (0), sigue primero) y el archivo de la ficha en UNA sentencia
-  // (0 nuevas: el techo de 60 no se mueve). Antes el motor no miraba el archivo: el trigger de M33b solo frena TURNOS,
+  // CF6a C-CZP4 (enmendado en CF6d QF-LK, ZA-2): el lock de estructura del paciente (C2 (0), sigue primero) y DESPUÉS el
+  // archivo de la ficha `FOR KEY SHARE`, en dos sentencias (+1: 37 con 20 filas, techo 60). Antes el motor no miraba el
+  // archivo: el trigger de M33b solo frena TURNOS,
   // así que un plan sin turnos para un «Import deshecho» (o para un archivado a mano, D-CF6-A7) se creaba entero.
   const archive = await lockPlanPatientReadingArchive(tx, { tenantId, patientId: input.patientId });
 

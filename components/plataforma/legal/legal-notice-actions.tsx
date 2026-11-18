@@ -7,6 +7,10 @@
  *   confirma con `useConfirm` ANTES de `save.run` (regla CF5-E2E2) y llama `sendLegalNoticeBatch` en loop por tandas de
  *   40 (`runNoticeLoop`) hasta `remaining = 0`, mostrando `{ sent, failed, remaining }` acumulados en una región
  *   `aria-live`. El progreso es un `setState` DESPUÉS de cada `await` (no queda retenido por la transition del hook).
+ * - «Seguir mandando» (CF6d · LEG-UI-D2, `sendMode = "continue"`): el mismo botón y el mismo loop cuando el aviso ya
+ *   empezó y la vigencia quedó a menos de 15 días (`continue_late`). El `useConfirm` cambia: avisa que a los que faltan
+ *   les llega con menos de 15 días y que la vigencia se corre a 15 días del aviso completo. El núcleo lo deja (solo
+ *   chequea la fecha en el primer envío) y el push B sigue frenado por `pre.LEG.notice`.
  * - «Reintentar los fallidos» (`canRetry`: anunciada y con reservas sin entrega): `retryLegalNoticeFailed` con el mismo
  *   loop en modo `retry` (para cuando una vuelta no reenvía a nadie: los demás esperan sus 10 minutos).
  *
@@ -33,21 +37,35 @@ import {
   type NoticeCounts,
 } from "@/components/plataforma/legal/legal-admin-logic";
 
-export function LegalNoticeActions({ version, canSend, canRetry }: { version: string; canSend: boolean; canRetry: boolean }) {
+export function LegalNoticeActions({
+  version,
+  canSend,
+  canRetry,
+  sendMode = "send",
+}: {
+  version: string;
+  canSend: boolean;
+  canRetry: boolean;
+  /** `continue` = aviso empezado y con la vigencia a menos de 15 días (`continue_late`): «Seguir mandando». */
+  sendMode?: "send" | "continue";
+}) {
   const save = usePlatformSave({ errorTo: "inline" });
   const confirm = useConfirm();
   const [progress, setProgress] = useState<string | null>(null);
+  const late = sendMode === "continue";
+  const sendLabel = late ? LEGAL_ADMIN_COPY.continueLabel : LEGAL_ADMIN_COPY.sendLabel;
 
   async function onSend() {
     if (save.busy) return;
+    // Regla CF5-E2E2: el confirm va ANTES de `save.run` (en los dos modos).
     const ok = await confirm({
-      title: LEGAL_ADMIN_COPY.confirmTitle,
-      message: LEGAL_ADMIN_COPY.confirmMessage,
-      confirmLabel: "Enviar aviso",
+      title: late ? LEGAL_ADMIN_COPY.continueConfirmTitle : LEGAL_ADMIN_COPY.confirmTitle,
+      message: late ? LEGAL_ADMIN_COPY.continueConfirmMessage : LEGAL_ADMIN_COPY.confirmMessage,
+      confirmLabel: sendLabel,
       cancelLabel: "Volver",
     });
     if (!ok) return;
-    setProgress(LEGAL_ADMIN_COPY.sendingFirst);
+    setProgress(late ? LEGAL_ADMIN_COPY.sendingContinue : LEGAL_ADMIN_COPY.sendingFirst);
     // CF6c ZB-14 (W3-REV-8, INT-W3-D2): el último conteo sobrevive a un rechazo o excepción a mitad del loop.
     let last: NoticeCounts | null = null;
     const out = await save.run(
@@ -62,8 +80,8 @@ export function LegalNoticeActions({ version, canSend, canRetry }: { version: st
       // LEG-NOTICE-D3: con fallidos el aviso todavía no está completo (el `completed` espera al reintento).
       { key: "send", success: (d) => (d.remaining === 0 && d.failed === 0 ? "Aviso completo" : null) }
     );
-    if (out.kind === "ok") setProgress(noticeDoneText(out.data));
-    else if (out.kind === "rejected" || out.kind === "thrown") setProgress(last ? noticeStoppedText(last) : null);
+    if (out.kind === "ok") setProgress(noticeDoneText(out.data, sendLabel));
+    else if (out.kind === "rejected" || out.kind === "thrown") setProgress(last ? noticeStoppedText(last, sendLabel) : null);
     else if (out.kind === "cancelled") setProgress(null);
   }
 
@@ -87,7 +105,7 @@ export function LegalNoticeActions({ version, canSend, canRetry }: { version: st
       <div role="group" aria-label="Aviso de los legales nuevos" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {canSend && (
           <Button type="button" onClick={() => void onSend()} disabled={save.busy} busy={save.isBusy("send")} busyText="Mandando…">
-            Enviar aviso
+            {sendLabel}
           </Button>
         )}
         {canRetry && (

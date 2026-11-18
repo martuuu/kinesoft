@@ -101,7 +101,7 @@ function summary(over: Partial<ImportSummaryView> = {}): ImportSummaryView {
       noDni: 900,
       undecided: 0,
     },
-    tabCounts: { new: 4000, merged: 500, fill: 340, reactivate: 6, conflicts: 600, errors: 160 },
+    tabCounts: { new: 4000, merged: 500, fill: 340, imported: 0, reactivate: 6, conflicts: 600, errors: 160 },
     coverageGroups: [],
     assignPractitionerId: null,
     practitioners: [
@@ -261,7 +261,7 @@ describe("[IMP-U2b-3] qué bloquea «Importar», qué pestaña abre, progreso y 
   it("pestaña por defecto: conflictos sin decidir → «Conflictos»; frenados → su pestaña; si no, la primera con algo", () => {
     expect(defaultPreviewTab(summary({ counts: { ...summary().counts, undecided: 2 } }))).toBe("conflicts");
     expect(defaultPreviewTab(summary())).toBe("new");
-    expect(defaultPreviewTab(summary({ tabCounts: { new: 0, merged: 0, fill: 3, reactivate: 0, conflicts: 0, errors: 0 } }))).toBe("fill");
+    expect(defaultPreviewTab(summary({ tabCounts: { new: 0, merged: 0, fill: 3, imported: 0, reactivate: 0, conflicts: 0, errors: 0 } }))).toBe("fill");
     expect(defaultPreviewTab(summary({ status: "COMMITTING", needsReview: { units: 2, tab: "fill" } }))).toBe("fill");
     // Sin el campo en el DTO (handoff pendiente): «Errores y advertencias», donde se listan los avisos de NEEDS_REVIEW.
     expect(defaultPreviewTab(summary({ status: "COMMITTING" }))).toBe("errors");

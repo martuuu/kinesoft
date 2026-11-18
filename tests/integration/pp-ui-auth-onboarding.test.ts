@@ -103,14 +103,15 @@ describe.skipIf(!RUN)("PP-UI-AUTH · incorporación", () => {
     const me = await account();
     asUser(me);
     const r = await completePortalOnboarding(form({ ...OK, documentId: "12" }));
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.fieldErrors?.documentId?.length).toBeGreaterThan(0);
+    // CF6d QF-PORT: la action declara `| undefined` (lo que resuelve en el cliente al redirigir); un rechazo vuelve siempre.
+    expect(r?.ok).toBe(false);
+    if (r && !r.ok) expect(r.fieldErrors?.documentId?.length).toBeGreaterThan(0);
     expect((await row(me))?.termsAcceptedAt ?? null).toBeNull();
   });
 
   it("[PP-UI-AUTH-I4] sin sesión, superadmin o deshabilitada → rechazo sin escribir", async () => {
     asAnonymous();
-    expect((await completePortalOnboarding(form(OK))).ok).toBe(false);
+    expect((await completePortalOnboarding(form(OK)))?.ok).toBe(false);
     for (const extra of [{ isPlatformAdmin: true }, { disabledAt: new Date() }]) {
       const me = await account(extra);
       asUser(me);
@@ -140,7 +141,7 @@ describe.skipIf(!RUN)("PP-UI-AUTH · incorporación", () => {
     expect(await legalEvents(me)).toHaveLength(1); // [PP-INT-W4-6] reenviar no duplica la prueba
     // CAS viejo: «otra pestaña», sin escribir.
     const stale = await completePortalOnboarding(form({ ...OK, firstName: "Otra", expectedUpdatedAt: before!.updatedAt.toISOString() }));
-    expect(stale.ok).toBe(false);
+    expect(stale?.ok).toBe(false);
     expect((await row(me))?.firstName).toBe("Lucía");
   });
 

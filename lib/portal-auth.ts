@@ -174,8 +174,11 @@ const CodeVerifyInput = z.object({
  * Canjea el código. FormData: `email` (el mismo del pedido), `code`, `next` (opcional; se sanea con `safePortalNext`:
  * solo `/portal…`). Si sale bien NO vuelve: `redirect(next)` (303 en una action) con la sesión ya en las cookies. Si no,
  * `{ ok:false, error: "Código incorrecto o vencido" }`, siempre el mismo.
+ *
+ * CF6d QF-PORT (C-QF-PORT): `| undefined` declarado porque el `redirect` resuelve `undefined` en el cliente (Next 14);
+ * el form lo trata como «navegando» y no lee `.ok` (antes: TypeError → «Algo falló al guardar» hasta navegar).
  */
-export async function verifyPortalCode(formData: FormData): Promise<ActionResult<never>> {
+export async function verifyPortalCode(formData: FormData): Promise<ActionResult<never> | undefined> {
   const startedAt = Date.now();
   const parsed = CodeVerifyInput.safeParse({
     email: String(formData.get("email") ?? ""),

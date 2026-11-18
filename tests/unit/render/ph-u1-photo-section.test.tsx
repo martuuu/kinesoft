@@ -225,21 +225,24 @@ const DATA: ConfiguracionMiAgendaData = {
   photo: { url: PHOTO, showPublic: false },
 };
 
-// CF4 PNU (§31.4 punto 3): foto y matrícula siguen juntas, pero bajaron a «Tu perfil», al final de la pestaña.
-describe("[PH-U1-8] «Mi agenda»: «Tu foto» junto a la matrícula, en «Tu perfil» al final", () => {
-  it("orden: las secciones de la agenda primero, y «Tu perfil» (foto y matrícula en la misma fila) al final", () => {
+// CF4 PNU (§31.4 punto 3) bajó foto y matrícula a «Tu perfil», al final de «Mi agenda». CF6d (C-QF-PRF, hallazgo 4 de
+// §37.1): ahí el Titular no la encontraba y quien no atiende no la tenía; se mudaron a la pestaña «Mi perfil» (la fija
+// `cf6d-prf.test.tsx`) y en «Mi agenda» queda la línea con el link, al final, donde estaba la tarjeta.
+describe("[PH-U1-8] «Mi agenda»: «Tu foto» ya no está; al final, la línea que lleva a «Mi perfil»", () => {
+  it("orden: las secciones de la agenda y, al final, la línea de «Mi perfil»; sin la foto ni la matrícula", () => {
     const html = wrap(
       <TweaksProvider>
         <MiAgendaPanel data={DATA} agendaCatalog={{ locations: [], rooms: [] }} />
       </TweaksProvider>
     );
     const order = Array.from(html.matchAll(/data-mi-agenda-section="([^"]+)"/g), (m) => m[1]);
-    expect(order).toEqual(["servicios", "horarios", "excepciones", "turnero", "avisos", "perfil"]);
-    const sub = Array.from(html.matchAll(/data-mi-agenda-subsection="([^"]+)"/g), (m) => m[1]);
-    expect(sub).toEqual(["foto", "matricula"]);
-    expect(text(html)).toContain(PHOTO_COPY.section);
-    // La foto del loader llega a la sección.
-    expect(html).toContain(`src="${PHOTO}"`);
+    expect(order).toEqual(["servicios", "horarios", "excepciones", "turnero", "avisos", "mi-perfil"]);
+    expect(html).not.toContain("data-mi-agenda-subsection");
+    expect(html).not.toContain("data-photo-section");
+    expect(text(html)).not.toContain(PHOTO_COPY.intro);
+    // La foto del loader ya no se pinta acá (vive en «Mi perfil»).
+    expect(html).not.toContain(`src="${PHOTO}"`);
+    expect(html).toContain('href="/configuracion?tab=mi-perfil"');
   });
 });
 

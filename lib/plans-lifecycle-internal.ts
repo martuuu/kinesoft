@@ -275,7 +275,8 @@ export type PlanCancelMoney = {
 };
 
 /**
- * CF6b C-PSM11 (cancelar o archivar el plan, repreciar a «sin precio»): la seña PENDING del plan → WAIVED `plan_closed`,
+ * CF6b C-PSM11 (cancelar o archivar el plan, repreciar a «sin precio»; desde CF6d también finalizarlo, W2-REV-7): la seña
+ * PENDING del plan → WAIVED `plan_closed`,
  * en UNA sentencia y en la tx del cierre. `ids` = las que ya decidió `releaseOnPlanCancel` bajo `lockPlanMoneyInTx`
  * (vacío → 0 sentencias); sin `ids`, la del plan que siga PENDING (el UPDATE toma el lock de fila: paso 3 de C-PSM12,
  * con `lockPlanPatient` ya tomado por el caller, así que ningún cobro ni webhook de la seña corre en paralelo).
@@ -605,8 +606,14 @@ export async function applyProgramTransitionInTx(
   // CF6b C-PSM11 (P0-9): cancelar o archivar el plan perdona la seña PENDING (`plan_closed`) en la misma tx. Con P7
   // (`planMoney`) ya lo hizo `cancelPlanFutureWithMoneyInTx` bajo sus locks (y si no entró por la plata, no había seña
   // viva: el predicado la cuenta); si no (cancelar sin tocar los turnos, archivar con «dejarlos»), una sentencia acá.
+  // CF6d (W2-REV-7 de CF6b, decisión de Martin del 18-nov): pasar a Finalizado (COMPLETED) también la perdona, por la misma
+  // sentencia: «lo que el usuario interno finaliza ya supone que la seña se cae». Antes quedaba PENDING y el portal la
+  // seguía pidiendo en un plan terminado hasta archivarlo o perdonarla a mano. Finalizar nunca pasa por P7 (`planCancel`
+  // es solo de CANCELLED): con «cancelar los turnos», `cancelBookingsInTx` ya bloqueó los turnos (paso 2 de C-PSM12) y el
+  // UPDATE de abajo toma la seña (paso 3), bajo el `lockPlanPatient` del flujo (paso 1). Reactivar el plan finalizado
+  // (COMPLETED → ACTIVE) no la regenera: una seña perdonada no vuelve (D-CF6-B17).
   const depositsWaived =
-    o.to === "CANCELLED" || o.archive
+    o.to === "CANCELLED" || o.to === "COMPLETED" || o.archive
       ? (planMoney?.depositsWaived ??
         (await waivePlanDepositsOnCloseInTx(tx, { tenantId: actor.tenantId, programId: program.id, now: o.now })))
       : 0;
@@ -1058,7 +1065,8 @@ export async function archiveProgramFlow(
     } else {
       // CF6b C-PSM11: archivar un plan COMPLETED (o un CANCELLED de antes de M38) con la seña todavía PENDING la perdona
       // (`plan_closed`) en la misma tx, antes del CAS del plan (orden C-PSM12: seña, después el plan). Con
-      // `cancelFirst` lo hace `applyProgramTransitionInTx` (`archive: true`).
+      // `cancelFirst` lo hace `applyProgramTransitionInTx` (`archive: true`). Desde CF6d finalizar ya la perdona (W2-REV-7):
+      // acá solo llega PENDING la de un plan finalizado antes de CF6d (o cancelado antes de M38).
       depositsWaived = await waivePlanDepositsOnCloseInTx(tx, { tenantId: actor.tenantId, programId: program.id, now });
       updatedAt = await casProgramUpdateInTx(tx, actor.tenantId, program, { archivedAt: now });
       await assertProgramInvariantsInTx(tx, { tenantId: actor.tenantId, programId: program.id });

@@ -26,10 +26,9 @@
  *      el paciente» (`PractitionerPolicySection`, chunk diferido). Solo si el loader manda `bookingPolicy`.
  *   5. «Avisos»: UNA línea con el link a Configuración › «Avisos» (CF4, D-CF4-5). El mail y la notificación de
  *      turnos online y «Este dispositivo» se mudaron a esa pestaña (`avisos-panel.tsx`), junto con los avisos nuevos.
- *   6. «Tu perfil» (al final desde CF4): «Tu foto» (CF3b PH-U1, M24, `PhotoSection`) y «Matrícula» de la PERSONA (CF3b
- *      CT-L, M23, `LicenseSection`, opcional; la ve el Titular en Usuarios antes de dar «Co-titular»). Son datos de la
- *      cuenta, no de cómo se atiende: van juntos y después de la agenda. La matrícula va también con el consultorio en
- *      modo lectura (no es un dato del consultorio; ver la cabecera de `license-section.tsx`).
+ *   6. «Mi perfil»: UNA línea con el link a la pestaña «Mi perfil» (CF6d, C-QF-PRF). Hasta CF6d acá estaba la tarjeta
+ *      «Tu perfil» (foto y matrícula, al final desde CF4): el Titular entra por General y no la encontraba, y quien no
+ *      atiende no tiene esta pestaña. Foto y matrícula se mudaron a `mi-perfil-panel.tsx`, que ve todo el equipo.
  *
  * Bundle (techo de `/configuracion`): el panel ya es un chunk diferido; los tres editores pesados son además
  * `next/dynamic` propios (los mismos chunks que usa Profesionales: no se duplica código).
@@ -58,14 +57,10 @@ import type { LocationRow } from "@/lib/locations-schemas";
 import type { RoomCatalogEntry } from "@/lib/schedule-editor-state";
 import { OWN_TURNERO_OFF_HINT, PublicBookingSwitch } from "./practitioners/public-booking-switch";
 import { PractitionerLeadEditor } from "./practitioners/lead-editor";
-import { LicenseSection } from "./license-section";
-import { PhotoSection } from "./photo-section";
-import { USER_LICENSE_COPY as LICENSE_COPY } from "@/lib/user-license-logic";
 import {
   AVISOS_TAB_HREF,
   BOOKING_POLICY_UI_COPY as POLICY_COPY,
   MI_AGENDA_COPY as COPY,
-  PHOTO_COPY,
   insuredContactUiOf,
   insuredErrorOf,
   leadContactDirty,
@@ -81,6 +76,7 @@ import {
   type LeadContactErrors,
   type LeadContactSaved,
 } from "./mi-agenda-logic";
+import { MI_PERFIL_COPY, MI_PERFIL_TAB_HREF } from "./mi-perfil-logic";
 import { ErrorBox } from "../controls";
 import styles from "../configuracion.module.css";
 
@@ -124,13 +120,6 @@ const switchRow = (disabled: boolean): React.CSSProperties => ({
   cursor: disabled ? "default" : "pointer",
 });
 
-const personRow: React.CSSProperties = {
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 420px), 1fr))",
-  gap: 14,
-  minWidth: 0,
-};
-
 /** Sedes y salas para los editores de semana y excepciones. */
 export type MiAgendaCatalog = { locations: LocationRow[]; rooms: ReadonlyArray<RoomCatalogEntry> };
 
@@ -155,6 +144,7 @@ export function MiAgendaPanel({
   clinicName = "",
   agendaCatalog = null,
   onGoToAvisos,
+  onGoToPerfil,
 }: {
   data: ConfiguracionMiAgendaData;
   /** Consultorio en modo lectura: se ve todo, no se guarda (las actions lo rechazan igual). */
@@ -169,14 +159,17 @@ export function MiAgendaPanel({
    * `?tab=avisos` (la página arma la pestaña de nuevo).
    */
   onGoToAvisos?: () => void;
+  /**
+   * CF6d (C-QF-PRF): ídem con «Mi perfil» (la foto y la matrícula). Ausente = el link navega a `?tab=mi-perfil`.
+   */
+  onGoToPerfil?: () => void;
 }) {
   // Formularios en línea con dirty propio (servicios, anticipación, contacto): al padre sube el OR.
   const [servicesDirty, setServicesDirty] = useState(false);
   const [leadDirty, setLeadDirty] = useState(false);
   const [contactDirty, setContactDirty] = useState(false);
-  const [licenseDirty, setLicenseDirty] = useState(false);
   const [policyDirty, setPolicyDirty] = useState(false);
-  const dirty = servicesDirty || leadDirty || contactDirty || licenseDirty || policyDirty;
+  const dirty = servicesDirty || leadDirty || contactDirty || policyDirty;
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -267,30 +260,8 @@ export function MiAgendaPanel({
 
       <AvisosLine onGoToAvisos={onGoToAvisos} />
 
-      {/* CF4: «Tu perfil» al final. Foto y matrícula lado a lado desde ~900 px; abajo de eso (mobile 390) una sobre
-          otra (PH-U1). `min(100%, …)` evita que la columna mínima desborde a 320. */}
-      <Card style={{ padding: 20, display: "grid", gap: 14, minWidth: 0 }} data-mi-agenda-section="perfil">
-        <div>
-          <EyebrowLabel as="h2">{COPY.sectionProfile}</EyebrowLabel>
-          <p style={intro}>{COPY.profileIntro}</p>
-        </div>
-        <div style={personRow}>
-          <div style={{ display: "grid", gap: 10, minWidth: 0 }} data-mi-agenda-subsection="foto">
-            <div>
-              <h3 style={subTitle}>{PHOTO_COPY.section}</h3>
-              <p style={{ ...intro, margin: "4px 0 0" }}>{PHOTO_COPY.intro}</p>
-            </div>
-            <PhotoSection initial={data.photo} name={data.name} readOnly={readOnly} />
-          </div>
-          <div style={{ display: "grid", gap: 10, minWidth: 0 }} data-mi-agenda-subsection="matricula">
-            <div>
-              <h3 style={subTitle}>{LICENSE_COPY.section}</h3>
-              <p style={{ ...intro, margin: "4px 0 0" }}>{LICENSE_COPY.intro}</p>
-            </div>
-            <LicenseSection initial={data.license} onDirtyChange={setLicenseDirty} />
-          </div>
-        </div>
-      </Card>
+      {/* CF6d (C-QF-PRF): la tarjeta «Tu perfil» (foto y matrícula) se mudó a la pestaña «Mi perfil»; queda la línea. */}
+      <PerfilLine onGoToPerfil={onGoToPerfil} />
     </div>
   );
 }
@@ -795,19 +766,44 @@ export function LeadContactForm({
  * del navegador, sirve sin JS); con `onGoToAvisos` cambia de pestaña sin recargar.
  */
 function AvisosLine({ onGoToAvisos }: { onGoToAvisos?: () => void }) {
+  // CF5-R (E5): «… están en [Avisos].» (antes «Configuración › Avisos»: adentro de Configuración sobra).
+  return <TabLine section="avisos" text={COPY.avisosLine} href={AVISOS_TAB_HREF} link={COPY.avisosLink} onGo={onGoToAvisos} />;
+}
+
+/**
+ * CF6d (C-QF-PRF): «Tu foto y tu matrícula están en [Mi perfil].» El mismo molde que «Avisos» (el nombre de la pestaña
+ * es el link, sin «»: CF5-R E5). Va al final, donde antes estaba la tarjeta «Tu perfil»: quien la buscaba ahí la
+ * encuentra.
+ */
+function PerfilLine({ onGoToPerfil }: { onGoToPerfil?: () => void }) {
   return (
-    <Card style={{ padding: "14px 20px", minWidth: 0 }} data-mi-agenda-section="avisos">
+    <TabLine
+      section="mi-perfil"
+      text={MI_PERFIL_COPY.agendaLine}
+      href={MI_PERFIL_TAB_HREF}
+      link={MI_PERFIL_COPY.agendaLink}
+      onGo={onGoToPerfil}
+    />
+  );
+}
+
+/**
+ * Una línea con el link a otra pestaña de Configuración. `href` real (abre en otra pestaña del navegador, sirve sin JS);
+ * con `onGo` cambia de pestaña sin recargar (con el dirty-guard del padre).
+ */
+function TabLine({ section, text, href, link, onGo }: { section: string; text: string; href: string; link: string; onGo?: () => void }) {
+  return (
+    <Card style={{ padding: "14px 20px", minWidth: 0 }} data-mi-agenda-section={section}>
       <p style={{ ...intro, margin: 0, color: "var(--navy-700)" }}>
-        {/* CF5-R (E5): «… están en [Avisos].» (antes «Configuración › Avisos»: adentro de Configuración sobra). */}
-        {COPY.avisosLine}{" "}
+        {text}{" "}
         {/* MB2-CFG (R-MB-20): el link medía 17 px de alto. Caja de 44 con margen vertical negativo: se toca en 44 y la
             línea de texto no crece (es el único renglón de la tarjeta, con 14 px de aire arriba y abajo). */}
         <a
-          href={AVISOS_TAB_HREF}
+          href={href}
           onClick={(e) => {
-            if (!onGoToAvisos || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+            if (!onGo || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
             e.preventDefault();
-            onGoToAvisos();
+            onGo();
           }}
           style={{
             color: "var(--sky-700)",
@@ -820,7 +816,7 @@ function AvisosLine({ onGoToAvisos }: { onGoToAvisos?: () => void }) {
             verticalAlign: "middle",
           }}
         >
-          {COPY.avisosLink}
+          {link}
         </a>
         .
       </p>

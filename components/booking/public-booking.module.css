@@ -106,14 +106,7 @@
   max-width: 1280px;
   margin: 0 auto;
 }
-.eyebrow {
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  color: var(--sky-700);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  margin: 0;
-}
+/* CF6d: sin `.eyebrow` (repetía el nombre del consultorio que ya está en el header). */
 .title {
   font-size: var(--fs-xl);
   line-height: var(--lh-snug);
@@ -165,6 +158,10 @@
   background: var(--sky-700);
   color: #fff;
   border-color: transparent;
+}
+/* CF6d: «Paso 1 de 4 · Profesional», solo en celular (bloque «turnero en celular», al final). */
+.stepsNow {
+  display: none;
 }
 
 /* Form + resumen: 1 columna; a ≥ 1025 el resumen va al costado (360 px). */
@@ -238,6 +235,13 @@
 .grid2 {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+/* CF6d (C-QF-PUB): grilla de profesionales del paso 1, 2 columnas en todo ancho (desde 561 es lo que ya daba `.grid2`;
+   en celular era 1). Clase propia para no cambiar `.grid2`, que usan «Tus datos» y el filtro de sedes. */
+.proGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
 }
 .list {
@@ -931,4 +935,119 @@
 }
 .contactLink:hover {
   border-color: color-mix(in srgb, var(--navy-900) 28%, transparent);
+}
+
+/* ─── CF6d (C-QF-PUB) · turnero en celular (< 561 px) ───
+   Feedback del cliente del 18-nov (`error.jpeg`, TMP a 390 px): la cápsula del header (`border-radius: 999px` +
+   `flex-wrap`) con el horario en dos líneas y «Iniciar sesión» abajo se volvía un óvalo de 300 px de alto; el stepper
+   cortaba «4 Tus datos» a otra línea; y los profesionales iban de a uno por fila. Desde 561 px no cambia nada: todo lo
+   de celular vive en este bloque y las reglas de arriba quedan como estaban. Solo CSS (0 kB de JS) y tokens (sin rgba
+   ni hex: el conteo de respaldos celestes de [CF3-ZF4b1] no cambia). */
+@media (max-width: 560px) {
+  /* Header: tarjeta de radio --r-lg (no cápsula). Fila 1 = ← + marca + nombre + «Iniciar sesión»; fila 2 = horario. */
+  .nav {
+    border-radius: var(--r-lg);
+    gap: 0 var(--space-2);
+    padding: var(--space-1) var(--space-3) var(--space-2) var(--space-4);
+  }
+  /* Base 0: el corte de línea del flex se decide con el tamaño hipotético; con `auto` un nombre largo mandaba
+     «Iniciar sesión» a la fila de abajo en vez de achicarse con elipsis (`.navClinic`). */
+  .navBrand {
+    flex: 1 1 0;
+  }
+  .navSpacer {
+    display: none;
+  }
+  .navLogin {
+    flex: none;
+    white-space: nowrap;
+  }
+  /* `order` solo mueve la caja: el horario no es foco, así que el orden de tabulación (marca → «Iniciar sesión») no
+     cambia. */
+  .navHours {
+    order: 1;
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .navHours > svg {
+    flex: none;
+  }
+  .navHoursText {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Stepper: «Paso 1 de 4 · Profesional» a la izquierda y los 4 puntos a la derecha, en una línea. */
+  .stepsBar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .stepsNow {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--navy-700);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .steps {
+    flex: none;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .step {
+    gap: 0;
+  }
+  /* La etiqueta queda para el lector de pantalla (la lista con `aria-current` es la que se anuncia; la línea de arriba
+     es `aria-hidden`). Recorte visual, no `display: none`: eso la sacaría también del árbol de accesibilidad. */
+  .stepLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .stepDot {
+    width: 8px;
+    height: 8px;
+    font-size: 0;
+    background: var(--card-bg);
+    border-color: color-mix(in srgb, var(--navy-900) 28%, transparent);
+  }
+  .stepDot > svg {
+    display: none;
+  }
+  .stepDone .stepDot {
+    background: var(--sky-400);
+    border-color: transparent;
+  }
+  .stepActive .stepDot {
+    width: 20px;
+    border-radius: 999px;
+  }
+
+  /* Paso 1: tarjeta vertical (foto de 64 arriba, nombre y especialidad centrados) en la grilla de 2 (`.proGrid`). */
+  .proChoice {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-2);
+    text-align: center;
+  }
+  .proChoice .choiceMain {
+    flex: 0 1 auto;
+    width: 100%;
+  }
+  .proChoice .choiceTitle {
+    justify-content: center;
+    overflow-wrap: anywhere;
+  }
 }

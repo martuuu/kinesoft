@@ -15,7 +15,7 @@ import { EXERCISE_AUDIENCE_LABEL, type ExerciseAudience } from "@/lib/exercise-a
 export const EXERCISE_PRIVATE_ORPHAN_AUTHOR = "alguien que ya no está";
 
 export type ExerciseOwnershipChip = {
-  key: "catalog" | "mine" | "clinic" | "audience";
+  key: "catalog" | "mine" | "clinic" | "audience" | "author";
   label: string;
   tone: "soft" | "sky";
   outline: boolean;
@@ -30,34 +30,29 @@ export type ExerciseOwnershipInput = {
 };
 
 /**
- * C-EJP13 · chips de la tarjeta (y del detalle): uno de base y, si el propio es «Solo yo», uno de audiencia.
+ * C-EJP13 · chips de la tarjeta (y del detalle):
  *   - global de Plataforma → «Catálogo» (no tiene audiencia; M37 le prohíbe `AUTHOR`);
- *   - propio creado por el viewer → «Mío»; propio de otro (o sin autor) → «Del consultorio»;
- *   - más «Solo yo» si es mío y `AUTHOR`, o «Privado de <nombre>» si es `AUTHOR` ajeno. Un `AUTHOR` ajeno solo llega a
- *     Titular y Co-titular (C-EJP2); `authorName` null = el autor ya no tiene membresía (huérfano).
- * EJP-U2-D1: el contrato dice «más», así que el privado ajeno lleva «Del consultorio» Y «Privado de X» (es del
- * consultorio y no es mío; la segunda dice quién lo cerró).
+ *   - propio creado por el viewer → «Mío», más «Solo yo» si es `AUTHOR`;
+ *   - propio de otro (o sin autor) y de todo el consultorio → «Del consultorio»;
+ *   - «Solo yo» de otro → UN solo chip «Creado por <nombre>». Un `AUTHOR` ajeno solo llega a Titular y Co-titular
+ *     (C-EJP2); `authorName` null = el autor ya no tiene membresía (huérfano).
+ * CF6d · ZB-4 de CF6a (decisión de Martin del 18-nov, reemplaza EJP-U2-D1): antes el ajeno llevaba «Del consultorio» +
+ * «Privado de X». Dos chips para una sola idea, y «Del consultorio» chocaba con que justamente NO es para todo el
+ * consultorio; «privado» sonaba a que el Titular no debía verlo. Las plantillas y los errores para quien NO lo ve
+ * (`privateOf`, C-EJP8 / C-EJP14) siguen diciendo «Privado de X»: ahí sí es lo que no se puede abrir.
  */
 export function exerciseOwnershipChips(ex: ExerciseOwnershipInput): ExerciseOwnershipChip[] {
   if (!ex.isPrivate) return [{ key: "catalog", label: "Catálogo", tone: "soft", outline: false }];
-  const chips: ExerciseOwnershipChip[] = [
-    ex.isMine
-      ? { key: "mine", label: "Mío", tone: "sky", outline: false }
-      : { key: "clinic", label: "Del consultorio", tone: "soft", outline: true },
-  ];
-  if (ex.audience === "AUTHOR") {
-    chips.push(
-      ex.isMine
-        ? { key: "audience", label: EXERCISE_AUDIENCE_LABEL.AUTHOR, tone: "sky", outline: true }
-        : {
-            key: "audience",
-            label: `Privado de ${ex.authorName?.trim() || EXERCISE_PRIVATE_ORPHAN_AUTHOR}`,
-            tone: "soft",
-            outline: true,
-          }
-    );
+  if (ex.isMine) {
+    const mine: ExerciseOwnershipChip[] = [{ key: "mine", label: "Mío", tone: "sky", outline: false }];
+    if (ex.audience === "AUTHOR") mine.push({ key: "audience", label: EXERCISE_AUDIENCE_LABEL.AUTHOR, tone: "sky", outline: true });
+    return mine;
   }
-  return chips;
+  if (ex.audience === "AUTHOR") {
+    const author = ex.authorName?.trim() || EXERCISE_PRIVATE_ORPHAN_AUTHOR;
+    return [{ key: "author", label: `Creado por ${author}`, tone: "soft", outline: true }];
+  }
+  return [{ key: "clinic", label: "Del consultorio", tone: "soft", outline: true }];
 }
 
 /** Filtros de la URL de /biblioteca y /terapia-manual (los mismos nombres que leen las dos páginas). */

@@ -8,8 +8,13 @@
  * copy de `auth-copy.ts` (sin imports) y las tres actions (en el cliente son solo referencias).
  *
  * Escritura con `useLightSave` (AGENTS §5): un solo envío en vuelo (el doble toque no pide dos códigos ni quema el
- * contador de 3/h), «Enviando…» al instante y ningún throw al error boundary. El canje que sale bien NO vuelve: la
- * action hace `redirect(303)` al `next` ya saneado y `useLightSave` re-tira el NEXT_REDIRECT para que Next navegue.
+ * contador de 3/h), «Enviando…» al instante y ningún throw al error boundary. El canje que sale bien hace
+ * `redirect(303)` al `next` ya saneado.
+ *
+ * CF6d QF-PORT (C-QF-PORT): el comentario de antes decía que `useLightSave` re-tiraba el NEXT_REDIRECT; no: en Next 14 la
+ * action que redirige RESUELVE `undefined` en el cliente y la navegación llega después. Leer `r.ok` tiraba un TypeError
+ * y se veía «Algo falló al guardar» hasta que entraba. `undefined` = «navegando» (`redirectResultView`): sin mensaje,
+ * «Ingresando…» y el botón apagado hasta que cambie la página; el autocompletado del código no vuelve a canjear.
  *
  * Nada de auth en la URL ni en logs (C-PP6): el email y el código viven en el estado del componente y viajan solo en el
  * cuerpo del POST de la action; el form tiene `noValidate` y una action de cliente (sin JS no manda nada, en vez de un
@@ -30,6 +35,7 @@
 import { useEffect, useRef, useState, type Ref } from "react";
 import { useLightSave } from "@/hooks/use-light-save";
 import { requestPortalCode, requestPortalLink, verifyPortalCode } from "@/lib/portal-auth";
+import { redirectResultView } from "./redirect-result";
 import {
   PORTAL_AUTH_COPY as C,
   PORTAL_CODE_MIN,
@@ -72,6 +78,8 @@ export function EmailCodeForm({ mode, next, slug, section, inviteToken, social, 
   const [code, setCode] = useState("");
   const [msg, setMsg] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // El canje salió bien y la action redirigió: Next está navegando (QF-PORT).
+  const [navigating, setNavigating] = useState(false);
   const [resent, setResent] = useState(false);
   const [until, setUntil] = useState(0);
   const [now, setNow] = useState(0);
@@ -124,15 +132,18 @@ export function EmailCodeForm({ mode, next, slug, section, inviteToken, social, 
       started(r.data.message, PORTAL_RESEND_AFTER_SEC, "link", again);
     });
 
-  const verify = (value: string) =>
+  const verify = (value: string) => {
+    if (navigating) return;
     save.run("verify", async () => {
       const fd = new FormData();
       fd.set("email", email);
       fd.set("code", value);
       fd.set("next", next);
-      const r = await verifyPortalCode(fd);
-      if (!r.ok) setError(r.error);
+      const view = redirectResultView(await verifyPortalCode(fd), []);
+      if (view.navigating) return setNavigating(true);
+      if (view.general) setError(view.general);
     });
+  };
 
   if (step === "email") {
     return (
@@ -162,7 +173,9 @@ export function EmailCodeForm({ mode, next, slug, section, inviteToken, social, 
       error={shown}
       resent={resent}
       secondsLeft={left}
-      busyKey={save.busy ? (save.isBusy("verify") ? "verify" : save.isBusy("resend") ? "resend" : "other") : null}
+      busyKey={
+        navigating ? "verify" : save.busy ? (save.isBusy("verify") ? "verify" : save.isBusy("resend") ? "resend" : "other") : null
+      }
       social={!!social}
       staffHint={!staffHintInFoot}
       onChangeEmail={() => setStep("email")}

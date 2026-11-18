@@ -87,7 +87,10 @@ const OUT_DIR = process.env.PERF_OUT_DIR;
  * subir uno es una decisión con su motivo, no un ajuste para pasar.
  */
 const BUDGET = {
-  /** `plans.perf` `BUDGET.createPlanInTx` (§5 de PLANES; C-CZP4 «sigue en 60»). */
+  /**
+   * `plans.perf` `BUDGET.createPlanInTx` (§5 de PLANES; C-CZP4 «sigue en 60»). CF6d QF-LK (ZA-2): la primitiva del archivo
+   * pasó a 2 sentencias (advisory + lectura `FOR KEY SHARE`): el plan desde la plantilla mide 37 adentro (antes 36).
+   */
   createPlanInTx: 60,
   createPlanTx: 1,
   /** Medido 7 (6 en la tx + `getActor`): el alta de una plantilla con 3 ejercicios (uno «Solo yo» propio) como Profesional. */

@@ -36,6 +36,10 @@
  *   [CF6-PSM-PLAN7] «Aplicar la regla vigente» (C-PSM16): escribe la foto solo si es NULL, sin seña, con audit; el segundo
  *                   intento no cambia nada; plan archivado, sin responsable, regla sin multa o la Secretaria → rechazo.
  *   [CF6-PSM-PLAN8] después de aplicarla, marcar Ausente un turno del plan pregunta por el cargo de la regla aplicada.
+ *   [CF6D-PSM1]     CF6d · QF-PSM (W2-REV-7, decisión de Martin del 18-nov): pasar el plan a Finalizado (COMPLETED) perdona la
+ *                   seña PENDING (WAIVED `plan_closed`, misma tx, con y sin «cancelar los turnos»), como cancelar y archivar;
+ *                   reactivarlo no la regenera (D-CF6-B17) y el portal deja de pedirla. Pausar no la toca (control). Nació
+ *                   `it.fails` (la seña quedaba PENDING) y QF-PSM la dio vuelta en `applyProgramTransitionInTx`.
  *
  * API que la suite fija para C-PSM16 (P0-10, handoff PSM-T → PSM-PLAN; un solo input desde INT-W1, W1-REV-1):
  * `applyPlanPolicyRule({ programId, expectedUpdatedAt, expectedPlanRuleId })`
@@ -73,6 +77,8 @@ import { PLAN_PAY_COPY } from "@/lib/plan-payment-logic";
 import { PLAN_ENGINE_COPY } from "@/lib/plans-engine-internal";
 import { planMoneyByProgramInTx } from "@/lib/plan-payments-internal";
 import { applyOnlineChargeToBookingInTx } from "@/lib/booking-copago-internal";
+import { loadPortalAccount } from "@/lib/portal-account-internal";
+import type { TenantModule } from "@/lib/tenant-modules";
 import { runWithRls } from "@/lib/rls";
 import { asAnonymous, asUser } from "@/tests/helpers/actor";
 import { measure, type Measurement } from "@/tests/helpers/query-counter";
@@ -522,5 +528,72 @@ describe.skipIf(!RUN)("[CF6-PSM-PLAN] foto, seña al crear y ciclo de vida del p
     asAnonymous();
     expect(await db.planDeposit.findUniqueOrThrow({ where: { id: ld.id } })).toMatchObject({ status: "WAIVED", waiveReason: "plan_closed" });
     expect((await program(legacy.programId)).archivedAt).not.toBeNull();
+  }, T_OUT);
+
+  // ── CF6d · QF-PSM (decisión de Martin del 18-nov sobre W2-REV-7) ────────────────────────────────────────────────
+
+  /** Lo que el portal le pide de la seña a ese plan (`depositDueCents` del estado de cuenta: la oferta «Pagar la seña» de
+   *  Pagos sale de este mismo campo, `wantsDeposit` en `lib/portal-payments-page-internal.ts`). */
+  async function portalDepositDue(p: { programId: string; patientId: string }): Promise<number | undefined> {
+    const t = await db.tenant.findUniqueOrThrow({ where: { id: T.tenantId }, select: { id: true, slug: true, name: true, vertical: true, publicEmail: true } });
+    const account = await loadPortalAccount({ tenantId: T.tenantId, patientId: p.patientId, tenant: t, modules: new Set<TenantModule>(["planes" as TenantModule]) });
+    return account.plans.find((x) => x.programId === p.programId)?.depositDueCents;
+  }
+
+  it("[CF6D-PSM1] W2-REV-7: pasar el plan a Finalizado perdona la seña PENDING (WAIVED `plan_closed`, misma tx); reactivarlo no la regenera y el portal deja de pedirla", async () => {
+    // (a) Con turnos futuros y «cancelarlos» (la rama de `applyFutureBookingsInTx` que NO es P7: el lock del turno va antes
+    //     que el de la seña, paso 2 → 3 de C-PSM12).
+    const a = await newPlan({ sessions: 3, booked: true });
+    expect(a.bookingIds).toHaveLength(3);
+    const [da] = await deposits(a.programId);
+    expect(da).toMatchObject({ status: "PENDING", amountCents: 6_000_00 }); // 20 % de 3 × $10.000
+    expect(await portalDepositDue(a)).toBe(6_000_00); // control: antes de finalizar, el portal la pide
+    asUser(T.userId);
+    const pa = await program(a.programId);
+    const ra = await changePlanStatus({ programId: a.programId, expectedUpdatedAt: pa.updatedAt.toISOString(), to: "COMPLETED", futureBookings: "cancel" });
+    asAnonymous();
+    expect(ra).toMatchObject({ ok: true, data: { status: "COMPLETED" } });
+    const wa = await db.planDeposit.findUniqueOrThrow({ where: { id: da.id } });
+    expect(wa).toMatchObject({ status: "WAIVED", waiveReason: "plan_closed", waivedByUserId: null, paidVia: null, paidAt: null });
+    expect(wa.waivedAt).not.toBeNull();
+    expect(await db.booking.count({ where: { programId: a.programId, status: "CANCELLED" } })).toBe(3);
+    const audit = await db.auditEvent.findFirst({
+      where: { tenantId: T.tenantId, action: "program.status", entityId: a.programId },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(audit?.payload).toMatchObject({ from: "ACTIVE", to: "COMPLETED", planDepositsWaived: 1 });
+    expect(await portalDepositDue(a)).toBeUndefined();
+
+    // (b) Sin turnos y «dejarlos» (la otra rama: una sola sentencia, el UPDATE toma el lock de la seña).
+    const b = await newPlan({ sessions: 3 });
+    const [dbb] = await deposits(b.programId);
+    expect(dbb).toMatchObject({ status: "PENDING" });
+    asUser(T.userId);
+    const pb = await program(b.programId);
+    expect(await changePlanStatus({ programId: b.programId, expectedUpdatedAt: pb.updatedAt.toISOString(), to: "COMPLETED", futureBookings: "keep" })).toMatchObject({ ok: true });
+    asAnonymous();
+    expect(await db.planDeposit.findUniqueOrThrow({ where: { id: dbb.id } })).toMatchObject({ status: "WAIVED", waiveReason: "plan_closed" });
+
+    // (c) D-CF6-B17: reactivar el plan finalizado NO regenera la seña (sigue la misma fila WAIVED, ninguna PENDING nueva) y el
+    //     portal no la vuelve a pedir.
+    asUser(T.userId);
+    const pc = await program(b.programId);
+    expect(
+      await changePlanStatus({ programId: b.programId, expectedUpdatedAt: pc.updatedAt.toISOString(), to: "ACTIVE", confirm: true })
+    ).toMatchObject({ ok: true, data: { status: "ACTIVE" } });
+    asAnonymous();
+    const after = await deposits(b.programId);
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ id: dbb.id, status: "WAIVED", waiveReason: "plan_closed" });
+    expect(await portalDepositDue(b)).toBeUndefined();
+
+    // (d) Control: pausar NO es cerrar; la seña sigue PENDING (la letra de C-PSM11 + W2-REV-7: cancelar, archivar, finalizar).
+    const c = await newPlan({ sessions: 3 });
+    const [dc] = await deposits(c.programId);
+    asUser(T.userId);
+    const pp = await program(c.programId);
+    expect(await changePlanStatus({ programId: c.programId, expectedUpdatedAt: pp.updatedAt.toISOString(), to: "PAUSED", futureBookings: "keep" })).toMatchObject({ ok: true });
+    asAnonymous();
+    expect(await db.planDeposit.findUniqueOrThrow({ where: { id: dc.id } })).toMatchObject({ status: "PENDING" });
   }, T_OUT);
 });

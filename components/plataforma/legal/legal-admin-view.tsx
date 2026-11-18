@@ -6,7 +6,8 @@
  *  - «Versión vigente»: `LEGAL_VERSION` + label, con links a `/terminos` y `/privacidad`.
  *  - «Versión próxima»: `LEGAL_NEXT` (versión, label y estado Borrador / Anunciada) con la vista previa de los dos textos
  *    (C-LEG2) y, anunciada, las páginas públicas `/…/proxima`.
- *  - «Aviso de 15 días» (C-LEG3): qué pasa según `noticeAvailability` (sin versión, borrador, tarde, listo, completo), los
+ *  - «Aviso de 15 días» (C-LEG3): qué pasa según `noticeAvailability` (sin versión, borrador, tarde, listo, empezado y
+ *    tarde —«Seguir mandando», CF6d LEG-UI-D2—, completo), los
  *    conteos de `getLegalNoticeStatus` (reservados, entregados, sin entrega) y la fecha del aviso completo, que es la que
  *    el push B copia a `LEGAL_HISTORY.noticeCompletedOn` (LEG-NOTICE-H3).
  *  - «Historial» (`LEGAL_HISTORY`).
@@ -27,6 +28,7 @@ import {
   LEGAL_ADMIN_COPY,
   LEGAL_PREVIEW_PATHS,
   completedCopy,
+  continueLateCopy,
   dateLong,
   noticeAvailability,
   readyDeadlineCopy,
@@ -77,9 +79,12 @@ export function LegalAdminView({
 }) {
   const sameVersion = next !== null && status.version === next.version;
   const completedOn = sameVersion ? status.completedOn : null;
-  const avail = noticeAvailability({ next, today, completedOn });
+  // CF6d · LEG-UI-D2: «empezado» = ya hay reservas de esta versión (las mismas que mira el núcleo para saltear el
+  // chequeo de la fecha después del primer envío).
+  const started = sameVersion && status.reserved > 0;
+  const avail = noticeAvailability({ next, today, completedOn, started });
   const announced = next?.status === "announced";
-  const canSend = avail.kind === "ready";
+  const canSend = avail.kind === "ready" || avail.kind === "continue_late";
   const canRetry = Boolean(announced && sameVersion && status.failedPending > 0);
 
   return (
@@ -147,6 +152,7 @@ export function LegalAdminView({
         {avail.kind === "none" && <p style={P}>{LEGAL_ADMIN_COPY.noNext}</p>}
         {avail.kind === "draft" && <p style={P}>{LEGAL_ADMIN_COPY.draft}</p>}
         {avail.kind === "too_soon" && next && <p style={P}>{tooSoonCopy(next.version, avail.deadline)}</p>}
+        {avail.kind === "continue_late" && next && <p style={P}>{continueLateCopy(next.version)}</p>}
         {avail.kind === "ready" && (
           <>
             <p style={P}>{LEGAL_ADMIN_COPY.readyLead}</p>
@@ -167,7 +173,14 @@ export function LegalAdminView({
           </dl>
         )}
         {canRetry && <p style={P}>{LEGAL_ADMIN_COPY.retryLead}</p>}
-        {next && (canSend || canRetry) && <LegalNoticeActions version={next.version} canSend={canSend} canRetry={canRetry} />}
+        {next && (canSend || canRetry) && (
+          <LegalNoticeActions
+            version={next.version}
+            canSend={canSend}
+            sendMode={avail.kind === "continue_late" ? "continue" : "send"}
+            canRetry={canRetry}
+          />
+        )}
       </Card>
 
       <Section title="Historial" testId="legal-history">

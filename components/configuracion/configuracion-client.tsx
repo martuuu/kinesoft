@@ -21,6 +21,7 @@ import type {
   ConfiguracionBookingPolicyData,
   ConfiguracionDirectoryData,
   ConfiguracionMiAgendaData,
+  ConfiguracionMiPerfilData,
   ConfiguracionWhatsAppData,
 } from "@/lib/configuracion-page-loader";
 import { PageHeader } from "@/components/ui/page-header";
@@ -63,6 +64,7 @@ const PANEL_LOADERS = {
   plan: () => import("./panels/plan-tab"),
   facturacion: () => import("./panels/billing-panel"),
   "mis-fichas": () => import("./panels/fichas-panel"),
+  "mi-perfil": () => import("./panels/mi-perfil-panel"),
   "mi-agenda": () => import("./panels/mi-agenda-panel"),
   avisos: () => import("./panels/avisos-panel"),
   soporte: () => Promise.all([import("./panels/support-messages-panel"), import("./panels/support-access-panel")]),
@@ -115,6 +117,9 @@ const SupportAccessPanel = dynamic(() => import("./panels/support-access-panel")
 const FichasPanel = dynamic(() => import("./panels/fichas-panel").then((m) => m.FichasPanel), { loading: PanelSkeleton });
 // CF2 (T.C): «Mi agenda» (turnero propio, contacto dentro de la anticipación, avisos), su propio chunk.
 const MiAgendaPanel = dynamic(() => import("./panels/mi-agenda-panel").then((m) => m.MiAgendaPanel), { loading: PanelSkeleton });
+// CF6d (C-QF-PRF): «Mi perfil» (foto y, si atiende, matrícula), su propio chunk. Trae `PhotoSection` y
+// `LicenseSection`, que salieron del chunk de «Mi agenda».
+const MiPerfilPanel = dynamic(() => import("./panels/mi-perfil-panel").then((m) => m.MiPerfilPanel), { loading: PanelSkeleton });
 // CF4 PNU (D-CF4-5): «Avisos» (dispositivos, eventos de push y turnos online), su propio chunk.
 const AvisosPanel = dynamic(() => import("./panels/avisos-panel").then((m) => m.AvisosPanel), { loading: PanelSkeleton });
 const ExportPanel = dynamic(() => import("./panels/export-panel").then((m) => m.ExportPanel), { loading: PanelSkeleton });
@@ -233,6 +238,10 @@ type Props = {
    */
   miAgenda?: ConfiguracionMiAgendaData | null;
   /**
+   * CF6d (C-QF-PRF): «Mi perfil» del que mira (todo miembro). null/ausente = sin pestaña (el soporte; tests viejos).
+   */
+  miPerfil?: ConfiguracionMiPerfilData | null;
+  /**
    * CF4 PNU (D-CF4-5/6): «Avisos» de la persona (quien atiende, Titular y co-titular). null/ausente = sin pestaña. Trae
    * su propia clave pública VAPID (del loader).
    */
@@ -260,6 +269,7 @@ export function ConfiguracionClient(props: Props) {
   const myMp = props.myMp ?? null;
   const whatsapp = props.whatsapp ?? null;
   const miAgenda = props.miAgenda ?? null;
+  const miPerfil = props.miPerfil ?? null;
   const avisos = props.avisos ?? null;
   const access: ConfigTabAccess = {
     ...props.access,
@@ -270,6 +280,7 @@ export function ConfiguracionClient(props: Props) {
     myMp: myMp !== null,
     whatsapp: whatsapp !== null,
     miAgenda: miAgenda !== null,
+    miPerfil: miPerfil !== null,
     avisos: avisos !== null,
   };
   const visible = visibleConfigTabs(access, props.modules);
@@ -287,6 +298,8 @@ export function ConfiguracionClient(props: Props) {
   const [generalDirty, setGeneralDirty] = useState(false);
   // CF2 (T.C): la anticipación propia y el contacto de «Mi agenda» también se editan en línea.
   const [miAgendaDirty, setMiAgendaDirty] = useState(false);
+  // CF6d (C-QF-PRF): la matrícula de «Mi perfil» también se edita en línea (antes estaba en «Mi agenda»).
+  const [miPerfilDirty, setMiPerfilDirty] = useState(false);
   // CF3 (SD-C): la frase y la descripción de «Sitio web» también se editan en línea.
   const [siteDirty, setSiteDirty] = useState(false);
   // TP-3a: el aviso de `?mp=` es de la vuelta del callback: se ve una vez, en la pestaña a la que volvió, y se apaga al
@@ -309,7 +322,16 @@ export function ConfiguracionClient(props: Props) {
         }
         return true;
       }
-      if (generalDirty || practitionerDirty || directoryDirty || fichasDirty || paymentsDirty || miAgendaDirty || siteDirty) {
+      if (
+        generalDirty ||
+        practitionerDirty ||
+        directoryDirty ||
+        fichasDirty ||
+        paymentsDirty ||
+        miAgendaDirty ||
+        miPerfilDirty ||
+        siteDirty
+      ) {
         const where = generalDirty
           ? "General"
           : practitionerDirty
@@ -320,7 +342,9 @@ export function ConfiguracionClient(props: Props) {
                 ? "Mis fichas"
                 : miAgendaDirty
                   ? "Mi agenda"
-                  : siteDirty
+                  : miPerfilDirty
+                    ? "Mi perfil"
+                    : siteDirty
                     ? "Sitio web"
                     : "Cobros online";
         const ok = await confirm({
@@ -337,6 +361,7 @@ export function ConfiguracionClient(props: Props) {
         setFichasDirty(false);
         setPaymentsDirty(false);
         setMiAgendaDirty(false);
+        setMiPerfilDirty(false);
         setSiteDirty(false);
       }
       // Que la URL siga a la pestaña: un refresh (o el link copiado) vuelve a la misma. `replaceState` y no el router:
@@ -347,7 +372,7 @@ export function ConfiguracionClient(props: Props) {
       if (hash) scrollToConfigHash(hash);
       return true;
     },
-    [tab, generalDirty, practitionerDirty, directoryDirty, fichasDirty, paymentsDirty, miAgendaDirty, siteDirty, confirm]
+    [tab, generalDirty, practitionerDirty, directoryDirty, fichasDirty, paymentsDirty, miAgendaDirty, miPerfilDirty, siteDirty, confirm]
   );
   const can = (t: Tab) => visible.includes(t);
   // CF5-B: lo que usan los `PathHintLink` de los paneles. `canOpen` = la misma visibilidad de la barra: un link a una
@@ -470,7 +495,12 @@ export function ConfiguracionClient(props: Props) {
           agendaCatalog={props.access.tenantAdmin ? { locations: props.locations, rooms: props.rooms } : null}
           // CF4 PNU: la línea «Avisos» cambia de pestaña acá (con el dirty-guard), sin recargar la página.
           onGoToAvisos={can("avisos") ? () => void setTab("avisos") : undefined}
+          // CF6d (C-QF-PRF): ídem la línea «Tu foto y tu matrícula están en Mi perfil».
+          onGoToPerfil={can("mi-perfil") ? () => void setTab("mi-perfil") : undefined}
         />
+      )}
+      {tab === "mi-perfil" && can("mi-perfil") && miPerfil && (
+        <MiPerfilPanel data={miPerfil} readOnly={!!props.readOnly} onDirtyChange={setMiPerfilDirty} />
       )}
       {tab === "avisos" && can("avisos") && avisos && <AvisosPanel data={avisos} readOnly={!!props.readOnly} />}
       {tab === "cobros-online" && can("cobros-online") && onlinePayments && (

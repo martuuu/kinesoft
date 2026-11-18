@@ -7,7 +7,7 @@
  *   0. quién y dónde: nombre, rol y consultorio activo (solo con `userName`);
  *   1. secciones: lo que NO está en la barra (`moreNavFor`) + Plataforma para el superadmin;
  *   2. ajustes: Configuración, Apariencia, «Instalar la app» (`InstallEntry`, PWA) y Ayuda y soporte;
- *   3. cuenta: Cambiar de consultorio (2+), Mi perfil público y Cerrar sesión.
+ *   3. cuenta: Cambiar de consultorio (2+), Mi perfil (CF6d), Mi perfil público y Cerrar sesión.
  *
  * Por qué una hoja y no el Drawer lateral con el `SidebarBody` de antes: con la barra abajo, la mitad del nav repetía
  * destinos que ya estaban a un toque, y el Drawer de 300 px mandaba «Cerrar sesión» al fondo de una columna angosta;
@@ -41,6 +41,7 @@ import { InstallEntry } from "./install-entry";
 import { CONFIG_HREF, NAV_ICONS, PLATFORM_HREF, activeNavHref, useCapSet, useOnlinePayments } from "./sidebar";
 import { SUPPORT_HELP_HREF } from "./shell-links";
 import { PUBLIC_PROFILE_HREF, showsPublicProfileEntry } from "./topbar-account-menu";
+import { MY_PROFILE_HREF } from "./my-profile-href";
 import { CHOOSE_TENANT_HREF, useTenantChoice } from "./tenant-switcher";
 import { useTenantBrand } from "./tenant-brand-context";
 import { UserAvatar } from "./user-photo-context";
@@ -49,12 +50,29 @@ import styles from "./bottom-nav.module.css";
 
 type IconC = ComponentType<{ size?: number }>;
 
-/** Contenido de una fila: ícono en caja de 36, texto (con bajada opcional) y chevron (prototipo `.row`). */
-function RowBody({ Icon, label, sub, end, chevron = true }: { Icon: IconC; label: string; sub?: string; end?: ReactNode; chevron?: boolean }) {
+/**
+ * Contenido de una fila: ícono en caja de 36, texto (con bajada opcional) y chevron (prototipo `.row`). `glyph` (CF6d)
+ * reemplaza al ícono por otro nodo: «Mi perfil» lleva el avatar propio.
+ */
+function RowBody({
+  Icon,
+  glyph,
+  label,
+  sub,
+  end,
+  chevron = true,
+}: {
+  Icon?: IconC;
+  glyph?: ReactNode;
+  label: string;
+  sub?: string;
+  end?: ReactNode;
+  chevron?: boolean;
+}) {
   return (
     <>
       <span className={styles.rowIco} aria-hidden="true">
-        <Icon size={19} />
+        {glyph ?? (Icon ? <Icon size={19} /> : null)}
       </span>
       <span className={styles.rowTxt}>
         {label}
@@ -204,6 +222,17 @@ export function MobileNavDrawer({
               label="Cambiar de consultorio"
               end={<span className={styles.rowCount}>{options.length}</span>}
             />
+          </a>
+        )}
+        {/* CF6d (C-QF-PRF): la foto (y la matrícula si atiende) de todo miembro, arriba de «Mi perfil público». En la PWA
+            «Mi agenda» queda lejos y quien no atiende no la tiene: sin esto no había forma de llegar a subir la foto.
+            Mismo gate que «Configuración» (`memberOnly`). `<a>` y no `next/link`, a propósito: desde `/configuracion` en otra
+            pestaña, la navegación suave cambia la URL pero `ConfiguracionClient` conserva su estado (la pestaña inicial
+            sale de un `useState` con inicializador) y la pantalla no cambiaba (QF-PRF-H1). El ícono es el avatar propio
+            (la caja del ícono ya es `aria-hidden`). */}
+        {hasConfig && (
+          <a href={MY_PROFILE_HREF} className="k-sheet-row" data-my-profile onClick={onClose}>
+            <RowBody glyph={<UserAvatar name={userName ?? ""} size={22} />} label="Mi perfil" />
           </a>
         )}
         {showPublicProfile && (

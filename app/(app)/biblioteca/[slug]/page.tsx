@@ -113,8 +113,8 @@ export default async function Page({
     chips.push(<Tag key="read" tone="soft">{ex.article.readingMinutes} min de lectura</Tag>);
   }
   if (isManual) chips.push(<Tag key="man" tone="lime">Maniobra</Tag>);
-  // CF6a · C-EJP13: los mismos chips que la tarjeta de la grilla («Catálogo» / «Mío» / «Del consultorio», más «Solo
-  // yo» o «Privado de <nombre>»); antes era un «Propio» que no decía de quién ni para quién.
+  // CF6a · C-EJP13: los mismos chips que la tarjeta de la grilla («Catálogo» / «Mío» (+ «Solo yo») / «Del consultorio»,
+  // o «Creado por <nombre>»; CF6d ZB-4); antes era un «Propio» que no decía de quién ni para quién.
   for (const c of exerciseOwnershipChips(ex)) {
     chips.push(
       <Tag key={`own-${c.key}`} tone={c.tone} variant={c.outline ? "outline" : "fill"}>

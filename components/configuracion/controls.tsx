@@ -39,6 +39,10 @@ export function parseConfigTab(raw: string | string[] | null | undefined): Tab {
  *  - `fichas` (FC-3i, FC-UI-D3): «Mis fichas» = todo miembro CLÍNICO (atiende y tiene `Practitioner`: honorífico,
  *    matrícula, firma, carpeta de respaldo y diagnósticos propios). Es personal: no depende de «Configuración», así
  *    que un Profesional sin delegaciones la ve (junto con Soporte). Opcional; ausente = no se ve.
+ *  - `miPerfil` (CF6d, C-QF-PRF): «Mi perfil» = TODO miembro del consultorio (no una sesión de soporte): la foto, y el
+ *    switch «Mostrar mi foto…» y la matrícula si atiende. Lo decide el loader (`miPerfilTabFor`; `miPerfil` null = sin
+ *    pestaña). Existe porque la foto quedó al final de «Mi agenda» (CF4) y quien no atiende nunca tuvo dónde subirla.
+ *    Opcional; ausente = no se ve (los tests viejos no la ven).
  *  - `miAgenda` (CF2, T.C): «Mi agenda» = el mismo gate que `fichas` (el loader manda sus datos en null a la
  *    Secretaria, a Facturación y al soporte): switch propio del turnero, anticipación, contacto y avisos. Sin módulo:
  *    un consultorio General o con el turnero apagado también la ve (los avisos y la anticipación quedan listos).
@@ -77,6 +81,7 @@ export type ConfigTabAccess = {
   directory?: boolean;
   sensitive?: boolean;
   fichas?: boolean;
+  miPerfil?: boolean;
   miAgenda?: boolean;
   avisos?: boolean;
   onlinePayments?: boolean;
@@ -133,6 +138,9 @@ const TAB_DEFS: readonly TabDef[] = [
   // co-titular.
   { key: "plan", label: CONFIG_TAB_LABEL["plan"], visible: (a) => a.billing && !a.coOwner },
   { key: "facturacion", label: CONFIG_TAB_LABEL["facturacion"], visible: (a) => a.billing && !a.coOwner },
+  // CF6d (C-QF-PRF): la primera de las personales, antes de «Mi agenda». No cambia la inicial (`initialConfigTab`): el
+  // Titular sigue entrando a General y quien atiende sin «Configuración», a «Mi agenda».
+  { key: "mi-perfil", label: CONFIG_TAB_LABEL["mi-perfil"], visible: (a) => !!a.miPerfil },
   // CF2 (T.C): lo personal del turnero y los avisos, primera de las personales (antes de «Mis fichas»). CF3
   // (D-CF3-13): además servicios y precios, semana y excepciones propias; es la inicial de quien no tiene
   // «Configuración» (`initialConfigTab`). El Titular que atiende la ve además de las del consultorio.

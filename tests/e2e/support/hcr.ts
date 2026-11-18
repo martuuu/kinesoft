@@ -1,7 +1,16 @@
 import { createHmac } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { expect, type Browser, type BrowserContext, type Page, type Response } from "@playwright/test";
+import {
+  expect,
+  type APIResponse,
+  type Browser,
+  type BrowserContext,
+  type Page,
+  type Request,
+  type Response,
+  type Route,
+} from "@playwright/test";
 import type { PrismaClient } from "@prisma/client";
 import {
   addPatient,
@@ -252,12 +261,45 @@ export type HcrSession = { ctx: BrowserContext; page: Page; leaks: LeakWatch };
  * guarda en `.state/hcr-session-<id>.json` y se reusa. Si igual pega el límite, espera el minuto y reintenta una vez.
  */
 export async function hcrLogin(browser: Browser, u: User, viewport: { width: number; height: number } | null): Promise<HcrSession> {
-  const narrow = (viewport?.width ?? 1366) < 640;
   const statePath = sessionFile(u.id);
   const cached = existsSync(statePath);
+  const { ctx, page, leaks } = await hcrContext(browser, viewport, { storageState: cached ? statePath : undefined });
+  if (cached) {
+    await page.goto("/dashboard");
+    if (!/\/(login|verificar-acceso)/.test(new URL(page.url()).pathname)) return { ctx, page, leaks };
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.goto("/login");
+    await page.getByLabel("Email").fill(u.email);
+    await page.getByLabel("Contraseña", { exact: true }).fill(u.password);
+    await page.getByRole("button", { name: "Ingresar" }).click();
+    await page.waitForURL((url) => url.pathname.startsWith("/dashboard") || url.searchParams.has("error"));
+    const error = new URL(page.url()).searchParams.get("error");
+    if (error === "rate_limited" && attempt === 0) {
+      await page.waitForTimeout(61_000);
+      continue;
+    }
+    expect(error, `login de ${u.fullName}`).toBeNull();
+    break;
+  }
+  await ctx.storageState({ path: statePath });
+  return { ctx, page, leaks };
+}
+
+/**
+ * Contexto del E2E de HCR SIN loguear (lo usa `hcrLogin`; `[CF6D-HCR1]` lo usa solo, con `/login`, que es público): red
+ * local únicamente, sin service worker, sin las guías que tapan clics y con `watchLeaks` puesto ANTES de abrir la página.
+ * `simulateUnreadable` y `guardMs` existen solo para el test del propio harness (`[CF6D-HCR1]`).
+ */
+export async function hcrContext(
+  browser: Browser,
+  viewport: { width: number; height: number } | null,
+  opts: { storageState?: string } & LeakWatchOptions = {}
+): Promise<HcrSession> {
+  const narrow = (viewport?.width ?? 1366) < 640;
   const ctx = await browser.newContext({
     baseURL: E2E_BASE_URL,
-    storageState: cached ? statePath : { cookies: [], origins: [] },
+    storageState: opts.storageState ?? { cookies: [], origins: [] },
     locale: "es-AR",
     timezoneId: "America/Argentina/Buenos_Aires",
     viewport: viewport ?? { width: 1366, height: 768 },
@@ -286,38 +328,48 @@ export async function hcrLogin(browser: Browser, u: User, viewport: { width: num
     },
     [INSTALL_GUIDE_KEY_E2E, TIER_SUGGEST_KEY_E2E] as const
   );
-  const leaks = watchLeaks(ctx);
+  const leaks = await watchLeaks(ctx, opts);
   const page = await ctx.newPage();
-  if (cached) {
-    await page.goto("/dashboard");
-    if (!/\/(login|verificar-acceso)/.test(new URL(page.url()).pathname)) return { ctx, page, leaks };
-  }
-  for (let attempt = 0; attempt < 2; attempt++) {
-    await page.goto("/login");
-    await page.getByLabel("Email").fill(u.email);
-    await page.getByLabel("Contraseña", { exact: true }).fill(u.password);
-    await page.getByRole("button", { name: "Ingresar" }).click();
-    await page.waitForURL((url) => url.pathname.startsWith("/dashboard") || url.searchParams.has("error"));
-    const error = new URL(page.url()).searchParams.get("error");
-    if (error === "rate_limited" && attempt === 0) {
-      await page.waitForTimeout(61_000);
-      continue;
-    }
-    expect(error, `login de ${u.fullName}`).toBeNull();
-    break;
-  }
-  await ctx.storageState({ path: statePath });
   return { ctx, page, leaks };
 }
 
 // ── Anti-false-green: el centinela no llega NUNCA al cliente ───────────────────────────────────────────────────────
 
 /**
- * Junta el cuerpo de TODAS las respuestas del server local que ve el contexto (HTML con el payload RSC inline, los
- * `text/x-component` de navegaciones y server actions, JSON de las rutas). «No aparece en la página» se afirma con
- * `expectNoLeak`: ni en el DOM ni en ningún byte que haya viajado al navegador (C-HCR3: el PHI se nulifica en el server).
+ * Junta el cuerpo de TODAS las respuestas del server local que pide el contexto: documentos (HTML con el payload RSC
+ * inline), RSC de las navegaciones del cliente (`text/x-component`), server actions y los `fetch` de la app (JSON).
+ * «No aparece en la página» se afirma con `expectNoLeak`: ni en el DOM ni en ningún byte que haya viajado al navegador
+ * (C-HCR3: el PHI se nulifica en el server).
+ *
+ * CF6d · QF-HCR (ZG-5 de CF6a, decisión del 18-nov): los cuerpos se leen en Node ANTES de entregárselos a Chromium
+ * (`ctx.route` del mismo origen → `route.fetch` → `route.fulfill`). Antes se leían después con `response.text()` y
+ * Chromium no los tenía para casi ningún RSC ni action (una sonda contó 328 lecturas fallidas en una corrida: «No data
+ * found for resource»), y el `.catch(() => "")` las contaba como inspeccionadas y LIMPIAS: el chequeo de bodies de
+ * C-HCR3 casi no miraba RSC ni actions. Ahora una lectura que falla o vence queda «sin inspeccionar» y hace fallar
+ * `expectNoLeak` (`[CF6D-HCR1]`), y `counts()` dice cuántas se leyeron por tipo (`[CF6D-HCR2]`).
  */
-export type LeakWatch = { bodies: () => Promise<string[]>; uninspected: () => string[]; reset: () => void };
+export type LeakKind = "document" | "rsc" | "action" | "other";
+export type LeakCounts = Record<LeakKind, { inspected: number; uninspected: number }>;
+export type LeakEntry = { kind: LeakKind; method: string; path: string; status: number; body: string };
+export type LeakWatch = {
+  /** Cuerpos leídos desde el último `reset()` (espera los que están en vuelo, con el guard). */
+  bodies: () => Promise<string[]>;
+  entries: () => Promise<LeakEntry[]>;
+  /** Respuestas desde el último `reset()` que NO se pudieron leer: `<tipo> <método> <ruta> (<motivo>)`. */
+  uninspected: () => string[];
+  /** Leídas / sin leer por tipo desde el último `reset()`. */
+  counts: () => LeakCounts;
+  /** Lo mismo, de todo el contexto (no lo limpia `reset()`; sale en el log al cerrar el contexto). */
+  totals: () => LeakCounts;
+  reset: () => void;
+};
+
+export type LeakWatchOptions = {
+  /** Solo `[CF6D-HCR1]`: simula una lectura que falla (`fail`) o que nunca termina (`hang`). */
+  simulateUnreadable?: "fail" | "hang";
+  /** Solo `[CF6D-HCR1]`: el guard de la lectura en ms (default `LEAK_GUARD_MS`). */
+  guardMs?: number;
+};
 
 /**
  * Cuánto se espera el cuerpo de una respuesta antes de darla por «sin terminar» (C-CZP6). Eran 10 s fijos: ZG-4 de CZ
@@ -330,49 +382,155 @@ const LEAK_GUARD_MS = Number(process.env.HCR_LEAK_GUARD_MS ?? 20_000);
 // inspeccionar». Falla en rojo igual, pero con un motivo que no es el real.
 if (!Number.isFinite(LEAK_GUARD_MS) || LEAK_GUARD_MS <= 0) throw new Error(`HCR_LEAK_GUARD_MS inválido: ${process.env.HCR_LEAK_GUARD_MS}`);
 
-function watchLeaks(ctx: BrowserContext): LeakWatch {
-  let pending: Promise<string>[] = [];
-  // ZG: lo que no se pudo leer no puede contar como «sin centinela»: `expectNoLeak` falla si es de la página bajo prueba.
+const emptyCounts = (): LeakCounts => ({
+  document: { inspected: 0, uninspected: 0 },
+  rsc: { inspected: 0, uninspected: 0 },
+  action: { inspected: 0, uninspected: 0 },
+  other: { inspected: 0, uninspected: 0 },
+});
+
+export const formatLeakCounts = (c: LeakCounts): string =>
+  (Object.keys(c) as LeakKind[]).map((k) => `${k} ${c[k].inspected}/${c[k].uninspected}`).join(" · ") + " (leídas/sin leer)";
+
+/**
+ * Qué se intercepta. Solo lo que puede traer datos de la página: el documento, los RSC (header `RSC: 1`, también los
+ * prefetch del router), las actions (`Next-Action`) y los `fetch`/XHR de la app. Scripts, CSS, imágenes y fuentes siguen
+ * directo (no traen PHI y leerlos solo agrega memoria). EventSource y WebSocket no se tocan: no terminan por diseño y
+ * `route.fetch` los esperaría hasta el guard.
+ */
+function kindOf(req: Request): LeakKind | null {
+  const h = req.headers();
+  if (h["next-action"] !== undefined) return "action";
+  if (h["rsc"] !== undefined) return "rsc";
+  const type = req.resourceType();
+  if (type === "document") return "document";
+  if (type === "fetch" || type === "xhr") return "other";
+  return null;
+}
+
+function withGuard<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const guard = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`sin terminar a los ${ms} ms`)), ms);
+  });
+  return Promise.race([p, guard]).finally(() => clearTimeout(timer));
+}
+
+async function watchLeaks(ctx: BrowserContext, opts: LeakWatchOptions = {}): Promise<LeakWatch> {
+  const guardMs = opts.guardMs ?? LEAK_GUARD_MS;
+  let pending: Promise<LeakEntry | null>[] = [];
   let skipped: string[] = [];
+  let counts = emptyCounts();
+  const totals = emptyCounts();
   // Una respuesta de ANTES del último `reset()` (p. ej. el /dashboard del login) no cuenta para lo que se afirma después:
-  // tampoco está en `pending`. Sin esto, su timer caía en la lista nueva.
+  // tampoco está en `pending`. Sin esto, una lectura vieja que falla tarde caía en la lista nueva.
   let gen = 0;
   const origin = new URL(E2E_BASE_URL).origin;
-  ctx.on("response", (r: Response) => {
-    if (new URL(r.url()).origin !== origin) return;
-    const type = r.headers()["content-type"] ?? "";
-    if (!/text\/html|text\/x-component|application\/json|text\/plain/.test(type)) return;
-    // ZF2: una respuesta que nunca termina (long-poll / stream) colgaba `Promise.all` hasta el timeout del test (primera
-    // corrida: E2E1/2/3/5 vencían acá, sin leak). Lo que no termina en `LEAK_GUARD_MS` no se puede inspeccionar: se
-    // marca y se avisa.
-    // ZG: el timer se cancela cuando el cuerpo llega. Antes disparaba SIEMPRE a los 10 s (también con el cuerpo ya
-    // leído) y el aviso salía para cada respuesta: ruido que tapaba si alguna de verdad no terminaba.
-    // Un prefetch del router (links del menú: /caja, /reportes…) puede quedar sin terminar cuando el router lo descarta
-    // (corrida de ZG: solo esos). No es la página bajo prueba y no trae datos de la página (prefetch = hasta el
-    // `loading`): se avisa, pero no hace fallar. Cualquier otra respuesta sin leer SÍ falla en `expectNoLeak`.
-    const prefetch = r.request().headers()["next-router-prefetch"] !== undefined;
-    const myGen = gen;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const guard = new Promise<string>((res) => {
-      timer = setTimeout(() => {
-        const path = new URL(r.url()).pathname;
-        const req = r.request();
-        console.warn(
-          `[hcr] respuesta sin terminar, no inspeccionada${prefetch ? " (prefetch)" : ""}: ${req.method()} ${path} ${r.status()} ${type.split(";")[0]}${req.headers()["next-action"] ? " action" : ""}`
-        );
-        if (!prefetch && myGen === gen) skipped.push(path);
-        res("");
-      }, LEAK_GUARD_MS);
+  // Los pedidos que pasaron por la ruta. Cualquier otra respuesta del mismo origen de un tipo que la ruta debió tomar se
+  // marca «sin inspeccionar» (red de seguridad: si Playwright dejara pasar alguna, no queda como limpia en silencio).
+  const routed = new WeakSet<Request>();
+
+  const miss = (myGen: number, kind: LeakKind, req: Request, reason: string) => {
+    const line = `${kind} ${req.method()} ${new URL(req.url()).pathname} (${reason})`;
+    console.warn(`[hcr] respuesta sin inspeccionar: ${line}`);
+    totals[kind].uninspected += 1;
+    if (myGen !== gen) return;
+    counts[kind].uninspected += 1;
+    skipped.push(line);
+  };
+
+  const fetchBody = (route: Route): Promise<APIResponse> => {
+    if (opts.simulateUnreadable === "fail") return Promise.reject(new Error("lectura simulada que falla"));
+    if (opts.simulateUnreadable === "hang") return new Promise<APIResponse>(() => {});
+    return route.fetch({
+      // Las redirecciones las sigue el navegador (la URL de la página y sus cookies quedan como en la app): cada salto
+      // vuelve a pasar por acá.
+      maxRedirects: 0,
+      timeout: guardMs,
+      // Sin compresión: el cuerpo se entrega ya decodificado y un `content-encoding: gzip` que quedara en los headers
+      // haría que Chromium lo intente descomprimir de nuevo.
+      headers: { ...route.request().headers(), "accept-encoding": "identity" },
     });
-    pending.push(Promise.race([r.text().catch(() => ""), guard]).finally(() => clearTimeout(timer)));
+  };
+
+  await ctx.route(
+    (url) => url.origin === origin,
+    async (route) => {
+      const req = route.request();
+      const kind = kindOf(req);
+      if (kind === null) return route.continue();
+      routed.add(req);
+      const myGen = gen;
+      const path = new URL(req.url()).pathname;
+      const job = (async (): Promise<LeakEntry | null> => {
+        const inFlight = fetchBody(route);
+        // Si vence el guard, el fetch sigue en Node y puede rechazar después: que no salga como rechazo sin manejar.
+        inFlight.catch(() => {});
+        let res: APIResponse;
+        let buf: Buffer;
+        try {
+          res = await withGuard(inFlight, guardMs);
+          buf = await withGuard(res.body(), guardMs);
+        } catch (e) {
+          // Sin cuerpo no hay qué entregar: el pedido falla en el navegador (como fallaría sin el harness) y la
+          // afirmación de esta página cae en `expectNoLeak` (no se saltea, `[CF6D-HCR1]`).
+          miss(myGen, kind, req, e instanceof Error ? e.message.split("\n")[0] : String(e));
+          await route.abort("failed").catch(() => {});
+          return null;
+        }
+        totals[kind].inspected += 1;
+        if (myGen === gen) counts[kind].inspected += 1;
+        const headers = { ...res.headers() };
+        delete headers["content-encoding"];
+        delete headers["content-length"];
+        delete headers["transfer-encoding"];
+        // El cuerpo ya está leído e inspeccionado: si el navegador abandonó el pedido (navegó a otra página, el router
+        // descartó un prefetch), el `fulfill` falla y no importa.
+        await route.fulfill({ status: res.status(), headers, body: buf }).catch(() => {});
+        await res.dispose().catch(() => {});
+        return { kind, method: req.method(), path, status: res.status(), body: buf.toString("utf8") };
+      })();
+      pending.push(job);
+      await job;
+    }
+  );
+
+  // Red de seguridad para lo que no pase por la ruta (p. ej. el destino de una redirección que siguió el navegador:
+  // Playwright llama al handler solo con la primera URL). Se intenta leer como antes, desde Chromium, pero ahora una
+  // lectura que falla o vence queda «sin inspeccionar»: nunca como un cuerpo vacío y limpio.
+  ctx.on("response", (r: Response) => {
+    const req = r.request();
+    if (new URL(r.url()).origin !== origin || routed.has(req)) return;
+    const kind = kindOf(req);
+    if (kind === null) return;
+    const myGen = gen;
+    const job = (async (): Promise<LeakEntry | null> => {
+      try {
+        const body = await withGuard(r.text(), guardMs);
+        totals[kind].inspected += 1;
+        if (myGen === gen) counts[kind].inspected += 1;
+        return { kind, method: req.method(), path: new URL(r.url()).pathname, status: r.status(), body };
+      } catch (e) {
+        miss(myGen, kind, req, `no pasó por la ruta: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+        return null;
+      }
+    })();
+    pending.push(job);
   });
+  ctx.on("close", () => console.log(`[hcr] cuerpos del contexto: ${formatLeakCounts(totals)}`));
+
+  const settled = async () => (await Promise.all(pending)).filter((e): e is LeakEntry => e !== null);
   return {
-    bodies: () => Promise.all(pending),
+    bodies: async () => (await settled()).map((e) => e.body),
+    entries: settled,
     uninspected: () => [...skipped],
+    counts: () => structuredClone(counts),
+    totals: () => structuredClone(totals),
     reset: () => {
       gen += 1;
       pending = [];
       skipped = [];
+      counts = emptyCounts();
     },
   };
 }
@@ -382,19 +540,20 @@ export async function expectNoLeak(s: HcrSession, sentinels: readonly string[]):
   // Como `gotoSettled` (support/mb2.ts): que termine lo diferido (timeline, permisos), sin colgarse si algo sondea.
   await s.page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
   const html = await s.page.content();
-  const bodies = await s.leaks.bodies();
-  // ZG: falla si quedó sin leer una respuesta de la página bajo prueba (documento, RSC o action de ESA ruta). Las de una
-  // página que ya se dejó (p. ej. una action de /dashboard que el navegador cortó al navegar; corrida completa de ZG)
-  // no traen lo de esta página: se avisan en el log y no tumban la afirmación.
-  const here = new URL(s.page.url()).pathname;
-  expect(
-    s.leaks.uninspected().filter((path) => path === here),
-    "respuestas de la página bajo prueba sin inspeccionar (verde falso)"
-  ).toEqual([]);
+  const entries = await s.leaks.entries();
+  // QF-HCR (ZG-5): CUALQUIER respuesta sin leer desde el `reset()` hace fallar, sea o no de la ruta que se mira. Antes
+  // se perdonaban las de otra ruta (una action de /dashboard cortada al navegar), pero ahora el cuerpo se lee en Node
+  // aunque el navegador abandone el pedido: lo que queda sin leer es un server que no terminó o un fetch que falló.
+  expect(s.leaks.uninspected(), "respuestas del server sin inspeccionar desde el último reset (verde falso)").toEqual([]);
+  // Sin ninguna respuesta leída, «no está en ninguna respuesta» sería vacío.
+  expect(entries.length, "respuestas del server inspeccionadas desde el último reset").toBeGreaterThan(0);
   for (const x of sentinels) {
     await expect(s.page.getByText(x), `${x} en pantalla`).toHaveCount(0);
     expect(html.includes(x), `${x} en el DOM`).toBe(false);
-    expect(bodies.filter((b) => b.includes(x)).length, `${x} en una respuesta del server`).toBe(0);
+    expect(
+      entries.filter((e) => e.body.includes(x)).map((e) => `${e.kind} ${e.method} ${e.path} ${e.status}`),
+      `${x} en una respuesta del server`
+    ).toEqual([]);
   }
 }
 

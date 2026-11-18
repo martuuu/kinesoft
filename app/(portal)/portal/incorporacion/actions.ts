@@ -18,6 +18,12 @@
  *      resto del repo como prueba del consentimiento. El evento sale solo si el UPDATE cambió la fila (reenviar el form
  *      con los Términos vigentes no duplica la prueba);
  *   5. `redirect(303)` a la bienvenida con el `next` saneado (`safePortalNext`, solo `/portal…`).
+ *
+ * CF6d QF-PORT (C-QF-PORT): las dos actions de este archivo declaran `Promise<ActionResult<never> | undefined>`. Al
+ * redirigir, en el cliente resuelven `undefined` (Next 14) y la navegación llega después: leer `r.ok` ahí tiraba un
+ * TypeError que `useLightSave` pintaba como «Algo falló al guardar» durante ~1 s. Con el `| undefined` declarado, TS
+ * obliga al form a tratarlo como «navegando» (`components/portal/auth/redirect-result.ts`); lo custodia el ratchet
+ * `tests/unit/cf6d-redirect-result.test.ts`.
  * La fecha de nacimiento NO está en el form (no la pide el prototipo) pero el schema de ACC es «reemplazo completo»:
  * viaja oculta la que ya tenía la cuenta, para no borrarla.
  *
@@ -47,7 +53,7 @@ function text(fd: FormData, key: string): string {
   return typeof v === "string" ? v : "";
 }
 
-export async function completePortalOnboarding(formData: FormData): Promise<ActionResult<never>> {
+export async function completePortalOnboarding(formData: FormData): Promise<ActionResult<never> | undefined> {
   const me = await getPortalUser();
   if (!me || me.denied) return { ok: false, error: NO_SESSION };
 
@@ -108,7 +114,7 @@ const ReacceptInput = z
  *   4. `redirect(303)` al `next` saneado: un link directo a un turno pasa por esta pantalla y vuelve a ese turno.
  * Logs: solo el motivo (`portal.legal_reaccept.*`), nunca el email (C-PP6).
  */
-export async function acceptPortalLegalUpdate(formData: FormData): Promise<ActionResult<never>> {
+export async function acceptPortalLegalUpdate(formData: FormData): Promise<ActionResult<never> | undefined> {
   const me = await getPortalUser();
   if (!me || me.denied) return { ok: false, error: NO_SESSION };
 

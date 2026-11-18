@@ -121,7 +121,10 @@ export function PractitionerStep({
             : "Por ahora no hay profesionales con turnos online."}
         </EmptyBox>
       ) : (
-        <div className={s.grid2}>
+        // CF6d (C-QF-PUB): grilla propia (no `.grid2`, que usan «Tus datos» y el filtro de sedes): 2 profesionales por
+        // fila también en celular, con la foto arriba (antes 1 por fila con la foto al lado: a 390 px entraban dos por
+        // pantalla). «Primer turno disponible» sigue arriba y a todo el ancho (`.wide`).
+        <div className={s.proGrid}>
           {pros.length > 1 && (
             <button
               type="button"

@@ -82,6 +82,9 @@ const OUT = join(OUT_DIR, "plans.json");
  * roles dan el mismo conteo): subir uno es una decisión, no un ajuste.
  */
 const BUDGET = {
+  // CF6d QF-LK (ZA-2, 18-nov): `lockPlanPatientReadingArchive` pasó de 1 a 2 sentencias (advisory y DESPUÉS la lectura
+  // `FOR KEY SHARE` de la ficha, para no hacer deadlock con el turnero ni con el trigger de M30). `p.createPlan.20`: 36 → 37
+  // adentro de la tx; el techo no se mueve.
   createPlanInTx: 60,
   createPlanTx: 1,
   previewPlan: 30,

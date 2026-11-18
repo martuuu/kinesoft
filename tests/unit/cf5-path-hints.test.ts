@@ -84,6 +84,8 @@ const ALL_ACCESS: ConfigTabAccess = {
   directory: true,
   sensitive: true,
   fichas: true,
+  // CF6d (C-QF-PRF): la pestaña «Mi perfil» también tiene su hint (`PATH_HINTS["mi-perfil"]`).
+  miPerfil: true,
   miAgenda: true,
   avisos: true,
   onlinePayments: true,

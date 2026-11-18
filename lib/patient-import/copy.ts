@@ -15,9 +15,10 @@
  * emite): si un productor usa un código que no está acá, `importWarningLabel` cae en un texto genérico en vez de
  * mostrar el código crudo (y el reporte nunca vuelca texto libre, ver `report.ts`).
  */
+import { toARDateKey } from "@/lib/datetime-ar";
 import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 // Solo tipo: types.ts también importa tipos de acá; un ciclo `import type` no existe en runtime.
-import type { ImportBatchStatus, ImportDecision, ImportWarningCode } from "./types";
+import type { ImportBatchStatus, ImportDecision, ImportWarningCode, NOTE_KEPT_WARNING } from "./types";
 
 // ── Pantalla y pestañas (§B.6) ──────────────────────────────────────────────
 
@@ -32,7 +33,9 @@ export const IMPORT_COPY = {
   sourceDrapp: "Detectamos un archivo exportado de drapp.",
   sourceGeneric: "Revisá qué columna corresponde a cada dato.",
   mappingTitle: "Columnas",
-  mappingIgnore: "No importar",
+  // CF6d (C-QF-IMP9): era «No importar», que desde CF6d es la decisión de una FILA (`IMPORT_DECISION_COPY.DISCARD`).
+  // Con el mismo texto, «No importar» en el mapeo (una columna entera) y en la revisión (un paciente) se confundían.
+  mappingIgnore: "Ignorar columna",
   previewTitle: "Revisá antes de importar",
   confirmCta: "Importar pacientes",
   confirming: "Importando…",
@@ -42,7 +45,10 @@ export const IMPORT_COPY = {
   discardConfirm: "¿Descartar esta importación? No se guardó ningún paciente todavía.",
   discarded: "Importación descartada.",
   reportCta: "Descargar reporte",
-  reportHint: "El reporte lista cada fila y qué pasó con ella. No incluye nombres, DNI ni contactos.",
+  // CF6d (C-QF-IMP9): «Posponer» = «No importar» ahora y subirlos después en otra importación; el reporte es la lista.
+  reportHint:
+    "El reporte lista cada fila y qué pasó con ella. Los marcados «No importar» quedan listados: los podés importar " +
+    "después con otro archivo. No incluye nombres, DNI ni contactos.",
   acceptSuggestions: "Aceptar sugerencias",
   applyToAll: "Aplicar a todos",
   split: "Separar",
@@ -55,6 +61,8 @@ export const IMPORT_TABS = [
   { key: "new", label: "Nuevos" },
   { key: "merged", label: "Unificados" },
   { key: "fill", label: "Completar vacíos" },
+  // CF6d (C-QF-IMP2): los FILL/SAME con PREV_IMPORTED salen de «Completar vacíos» y van acá.
+  { key: "imported", label: "Ya importados" },
   { key: "reactivate", label: "Reactivar" },
   { key: "conflicts", label: "Conflictos" },
   { key: "errors", label: "Errores y advertencias" },
@@ -68,10 +76,56 @@ export const IMPORT_TAB_HINTS: Record<ImportTabKey, string> = {
     "teléfonos, emails y coberturas sumados. Si no son la misma persona, tocá «Separar».",
   fill:
     "Pacientes que ya estaban. Nunca pisamos lo que cargaste: solo completamos los datos vacíos, campo por campo.",
+  imported:
+    "Pacientes que ya entraron con una importación anterior. No se importan de nuevo: si querés completar sus datos " +
+    "vacíos, elegí «Completar vacíos».",
   reactivate: "Pacientes de una importación deshecha. Se vuelven a activar en vez de duplicarse.",
   conflicts: "Casos que tenés que decidir vos. Mientras haya alguno sin decidir no se puede importar.",
   errors: "Filas que no se pueden importar y avisos de formato (el dato se guarda igual, revisalo después).",
 };
+
+// ── «Ya importados» (CF6d, C-QF-IMP1/IMP2) ──────────────────────────────────
+
+/** `dd/mm/aaaa` en hora de Argentina (en Vercel el host es UTC: a la noche AR, la fecha UTC ya es la del día siguiente). */
+function arDateDmy(iso: string): string {
+  const [y, m, d] = toARDateKey(iso).split("-");
+  return `${d}/${m}/${y}`;
+}
+
+export const IMPORT_PREV_IMPORTED_COPY = {
+  /**
+   * Banner del borrador (C-QF-IMP2, literal): `units` = `summary.prevImported.units`, la fecha =
+   * `summary.prevImported.lastCommittedAtIso` (la importación anterior más reciente). Singular gramatical para 1.
+   */
+  banner: (units: number, lastCommittedAtIso: string) =>
+    units === 1
+      ? `1 paciente de este archivo ya se importó (el ${arDateDmy(lastCommittedAtIso)}). No se importa de nuevo salvo que elijas «Completar vacíos».`
+      : `${units} pacientes de este archivo ya se importaron (el ${arDateDmy(lastCommittedAtIso)}). No se importan de nuevo salvo que elijas «Completar vacíos».`,
+} as const;
+
+// ── «No importar» (CF6d, C-QF-IMP9) ─────────────────────────────────────────
+
+/**
+ * La decisión DISCARD de una fila o unidad. Antes era «Descartar», escondida en cada fila; Martin pidió «No importar» /
+ * «Posponer» (18-nov) y ya existía: se renombra para que se encuentre. La acción en sí es `IMPORT_DECISION_COPY.DISCARD`.
+ */
+export const IMPORT_DISCARD_COPY = {
+  /** Pastilla de una fila/unidad marcada. */
+  pill: "No se importa",
+  /** Vuelta atrás (manda `null`). */
+  undo: "Volver a incluir",
+  /** Vuelta atrás en «Ya importados»: el null deja la unidad como FILL/SAME, o sea «Completar vacíos». */
+  undoPrevImported: "Completar vacíos",
+} as const;
+
+// ── Nota de la fila (CF6d, C-QF-IMP5; la usa la revisión, QF-UR) ────────────
+
+export const IMPORT_ROW_NOTE_COPY = {
+  /** La ficha de la base ya tiene «Nota del consultorio»: el commit no la pisa (COALESCE) y la fila suma NOTE_KEPT. */
+  matchHasNote: "Ya tiene una nota del consultorio: la tuya no la reemplaza",
+  /** Una fila ERROR no se importa: no admite nota (C-QF-IMP3). */
+  errorRow: "Esa fila no se importa",
+} as const;
 
 // ── Asignación (C-IMP7) ─────────────────────────────────────────────────────
 
@@ -154,7 +208,9 @@ export const IMPORT_CONFLICT_COPY: Record<ImportConflictCode, { title: string; h
 export const IMPORT_DECISION_COPY: Record<ImportDecision, string> = {
   KEEP: "Quedarme con este",
   NO_DNI: "Crear sin DNI",
-  DISCARD: "Descartar",
+  // CF6d (C-QF-IMP9): era «Descartar». «No importar» = «Posponer»: la fila queda listada en el reporte y se importa
+  // después con otro archivo. Tiene que ser distinto de `IMPORT_COPY.mappingIgnore` («Ignorar columna»).
+  DISCARD: "No importar",
   SAME_PERSON: "Es la misma persona",
   REACTIVATE: "Reactivar y completar vacíos",
   CREATE: "Es otra persona: crear",
@@ -211,7 +267,13 @@ export { IMPORT_BADGES } from "./badges";
 // unificación) + los dos que va a escribir IMP-COMMIT. Tipado con la unión para que un aviso nuevo sin texto rompa
 // `tsc` (REV-W1 cerró IMP-RPT-1: los sinónimos DNI_CUIT/DNI_ALNUM/DNI_ODD_LENGTH/PHONE_RAW/SEX_UNKNOWN no los emitía
 // nadie y se podaron).
-export type ImportWarningCopyKey = ImportWarningCode | "NO_DNI" | "NEEDS_REVIEW_DUP_DNI" | "NEEDS_REVIEW_CHANGED";
+// CF6d: + NOTE_KEPT (lo escribe el commit, C-QF-IMP5). PREV_IMPORTED ya entra por `ImportWarningCode` (lo emite la subida).
+export type ImportWarningCopyKey =
+  | ImportWarningCode
+  | "NO_DNI"
+  | "NEEDS_REVIEW_DUP_DNI"
+  | "NEEDS_REVIEW_CHANGED"
+  | typeof NOTE_KEPT_WARNING;
 export const IMPORT_WARNING_COPY: Record<ImportWarningCopyKey, string> = {
   DNI_FROM_CUIT: "El documento parecía un CUIT: guardamos el DNI del medio.",
   DNI_UNUSUAL: "El DNI tiene un largo poco común: revisalo.",
@@ -232,6 +294,9 @@ export const IMPORT_WARNING_COPY: Record<ImportWarningCopyKey, string> = {
   NEEDS_REVIEW_DUP_DNI: "Mientras importabas, alguien cargó un paciente con el mismo DNI: revisalo.",
   // IMP-COMMIT (W2): la ficha de la vista previa se borró, se archivó a mano o cambió de nombre antes del tramo.
   NEEDS_REVIEW_CHANGED: "El paciente cambió mientras importabas: revisalo.",
+  // CF6d (C-QF-IMP9, literales).
+  PREV_IMPORTED: "Ya se importó en una importación anterior.",
+  NOTE_KEPT: "La ficha ya tenía una nota del consultorio: no la cambiamos.",
 };
 
 const WARNING_FALLBACK = "Revisá el formato de esta fila.";
@@ -253,7 +318,8 @@ export const IMPORT_RESULT_COPY = {
   filled: "Completó vacíos",
   same: "Ya estaba, sin cambios",
   reactivated: "Reactivado",
-  discarded: "Descartado",
+  // CF6d (C-QF-IMP9, literal): resultado de una fila con DISCARD (marcada a mano o propuesta por «Ya importado»).
+  discarded: "Marcado «No importar»",
   error: "No se importó",
   pending: "Pendiente",
   needsReview: "Para revisar",
@@ -270,7 +336,9 @@ export const IMPORT_UNDO_COPY = {
     // DEC-MIN (decisión 5, 13-nov): el criterio de §B.8 no cambia, pero en lo visible se dice «modificado», no «tocado».
     "Se archivan los pacientes que creó esta importación y que no se modificaron después (quedan en Archivados con " +
     "el motivo «Import deshecho» y se pueden restaurar). Los modificados (con turnos, historia clínica, archivos u " +
-    "otros cambios) se mantienen. Los datos que se completaron en pacientes que ya estaban no se revierten.",
+    // CF6d (C-QF-IMP6): la «Nota del consultorio» que el import puso en una ficha que ya estaba tampoco se revierte.
+    "otros cambios) se mantienen. Los datos y las notas del consultorio que se completaron en pacientes que ya " +
+    "estaban no se revierten.",
   confirmCta: "Deshacer",
   undoing: "Deshaciendo…",
   done: (archived: number, kept: number) =>

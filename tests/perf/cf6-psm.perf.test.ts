@@ -112,6 +112,7 @@ const BUDGET = {
   /**
    * `plans.perf` `BUDGET.createPlanInTx` (§5 de PLANES; C-CZP4 «sigue en 60»; B.0.5: medido 36 en CF6a con 20 filas).
    * Medido el 21-nov con 10 sesiones con turno: 34 con regla y seña, 33 con regla sin seña, 33 sin foto.
+   * CF6d QF-LK (ZA-2): +1 en toda alta (la primitiva del archivo son 2 sentencias): 37 con 20 filas; con 10, 35 / 34 / 34.
    */
   createPlanInTx: 60,
   createPlanTx: 1,

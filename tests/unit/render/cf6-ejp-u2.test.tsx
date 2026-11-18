@@ -1,6 +1,7 @@
 /**
  * CF6a · EJP-U2 (C-EJP13, ADR-053; D-CF6-A18 maniobras, D-CF6-A19 píldoras) · biblioteca, terapia manual y detalle:
- *   - [CF6-EJP-U2-1] chips de la tarjeta: «Catálogo», «Mío», «Del consultorio», más «Solo yo» o «Privado de <nombre>»;
+ *   - [CF6-EJP-U2-1] chips de la tarjeta: «Catálogo», «Mío», «Del consultorio», «Mío» + «Solo yo», o un solo «Creado por
+ *     <nombre>» para el «Solo yo» ajeno (CF6d · ZB-4, 18-nov; antes «Del consultorio» + «Privado de <nombre>»);
  *   - [CF6-EJP-U2-2] píldoras «Mis ejercicios» (`mineOnly`, `?mine=1`) y «Del consultorio» (`privateOnly`, `?priv=1`),
  *     también en maniobras; sin poder ser autor no se ofrece «Mis …»;
  *   - [CF6-EJP-U2-3] las dos páginas leen `?mine=1` y lo pasan a `listExercises` y al cliente, con `canAuthor` del viewer;
@@ -143,11 +144,9 @@ describe("[CF6-EJP-U2-1] chips de la tarjeta (C-EJP13)", () => {
     expect(labels({ isMine: true })).toEqual(["Mío"]);
     expect(labels({})).toEqual(["Del consultorio"]);
     expect(labels({ isMine: true, audience: "AUTHOR" })).toEqual(["Mío", "Solo yo"]);
-    expect(labels({ audience: "AUTHOR", authorName: "Ana Pérez" })).toEqual(["Del consultorio", "Privado de Ana Pérez"]);
-    expect(labels({ audience: "AUTHOR", authorName: null })).toEqual([
-      "Del consultorio",
-      "Privado de alguien que ya no está",
-    ]);
+    // CF6d · ZB-4 (18-nov): el «Solo yo» ajeno lleva un solo chip, sin «privado» (`[CF6D-UIX1]`).
+    expect(labels({ audience: "AUTHOR", authorName: "Ana Pérez" })).toEqual(["Creado por Ana Pérez"]);
+    expect(labels({ audience: "AUTHOR", authorName: null })).toEqual(["Creado por alguien que ya no está"]);
     expect(EXERCISE_PRIVATE_ORPHAN_AUTHOR).toBe(PLAN_TEMPLATE_PRIVATE_ORPHAN_AUTHOR);
     // Un global nunca lleva audiencia, aunque la fila viniera rara.
     expect(labels({ isPrivate: false, audience: "AUTHOR", isMine: true })).toEqual(["Catálogo"]);
@@ -168,15 +167,10 @@ describe("[CF6-EJP-U2-1] chips de la tarjeta (C-EJP13)", () => {
     expect(cardChips(html, "Ejercicio m")).toEqual(["Nivel 2", "Mío"]);
     expect(cardChips(html, "Ejercicio s")).toEqual(["Nivel 2", "Mío", "Solo yo"]);
     expect(cardChips(html, "Ejercicio c")).toEqual(["Nivel 2", "Del consultorio"]);
-    expect(cardChips(html, "Ejercicio p")).toEqual(["Nivel 2", "Del consultorio", "Privado de Ana Pérez"]);
+    expect(cardChips(html, "Ejercicio p")).toEqual(["Nivel 2", "Creado por Ana Pérez"]);
     // D-CF6-A18: maniobras propias igual.
-    expect(cardChips(html, "Ejercicio k")).toEqual([
-      "Nivel 2",
-      "Maniobra",
-      "Del consultorio",
-      "Privado de alguien que ya no está",
-    ]);
-    // Los chips de la tarjeta envuelven (390 px): un «Privado de <nombre largo>» no empuja la tarjeta.
+    expect(cardChips(html, "Ejercicio k")).toEqual(["Nivel 2", "Maniobra", "Creado por alguien que ya no está"]);
+    // Los chips de la tarjeta envuelven (390 px): un «Creado por <nombre largo>» no empuja la tarjeta.
     expect(html).toMatch(/flex-wrap:wrap;justify-content:flex-end/);
   });
 });
@@ -305,10 +299,11 @@ describe("[CF6-EJP-U2-4] detalle sin canEdit: motivo y sin «Editar» ni «Archi
 });
 
 describe("[CF6-EJP-U2-5] detalle: chips como la tarjeta; con canEdit no hay motivo", () => {
-  it("privado ajeno (Titular): «Del consultorio» + «Privado de Ana Pérez»; ya no dice «Propio»", async () => {
+  it("privado ajeno (Titular): un solo «Creado por Ana Pérez» (CF6d · ZB-4); ya no dice «Propio»", async () => {
     const html = await renderDetail(ownExercise({ audience: "AUTHOR", authorName: "Ana Pérez" }));
-    expect(html).toContain(">Del consultorio<");
-    expect(html).toContain(">Privado de Ana Pérez<");
+    expect(html).toContain(">Creado por Ana Pérez<");
+    expect(html).not.toContain(">Del consultorio<");
+    expect(html).not.toContain("Privado de");
     expect(html).not.toContain(">Propio<");
   });
 

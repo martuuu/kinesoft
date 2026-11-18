@@ -665,6 +665,10 @@ const TAB_KINDS: Record<Exclude<ImportTabKey, "errors">, ImportRowKind[]> = {
   merged: ["MERGED"],
   // SAME = «ya estaba, sin cambios»: va con los que ya estaban.
   fill: ["FILL", "SAME"],
+  // CF6d (QF-K, parche de tipos): «Ya importados» (C-QF-IMP2) no es una clase sino FILL/SAME con PREV_IMPORTED en la
+  // líder. Vacía hasta que QF-ACT (W2) sume el filtro por aviso (y lo saque de «fill»): `kind = ANY('{}')` no trae
+  // nada, así la pestaña existe con 0 y no duplica las filas de «Completar vacíos».
+  imported: [],
   reactivate: ["REACTIVATE"],
   conflicts: ["CONFLICT"],
 };

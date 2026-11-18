@@ -282,6 +282,28 @@ describe("[CF6-PSM-U-PLAN3] «Aplicar la regla vigente» (C-PSM16)", () => {
     );
   });
 
+  it("[CF6D-UIX3] ZB-18: el confirm nombra solo el motivo prendido de la regla; con los dos (o sin saberlo), el literal", () => {
+    const rule = (noShow: boolean, late: boolean) =>
+      ({ feeOnNoShow: noShow, feeOnLateCancel: late, feePercentBps: null }) as unknown as PlanPolicyForPlanView["rule"];
+    const fee = formatARS(8_000_00);
+    expect(applyRuleConfirmMessage(view({ rule: rule(true, false) }))).toBe(
+      `Desde ahora, si el paciente falta a una sesión de este plan, se puede cobrar un cargo de ${fee}. No se le pide seña.`
+    );
+    expect(applyRuleConfirmMessage(view({ rule: rule(false, true) }))).toBe(
+      `Desde ahora, si se cancela tarde una sesión de este plan, se puede cobrar un cargo de ${fee}. No se le pide seña.`
+    );
+    const both = `Desde ahora, si el paciente falta o se cancela tarde una sesión de este plan, se puede cobrar un cargo de ${fee}. No se le pide seña.`;
+    expect(applyRuleConfirmMessage(view({ rule: rule(true, true) }))).toBe(both);
+    // Sin la regla en la lectura (o una fila rara con los dos apagados; `hasFee` no la deja llegar): el literal de C-PSM16.
+    expect(applyRuleConfirmMessage(view({ rule: null }))).toBe(both);
+    expect(applyRuleConfirmMessage(view({ rule: rule(false, false) }))).toBe(both);
+    // Con %, el motivo y la frase del monto se combinan igual.
+    const pct = { feeOnNoShow: false, feeOnLateCancel: true, feePercentBps: 2_000 } as unknown as PlanPolicyForPlanView["rule"];
+    expect(applyRuleConfirmMessage(view({ feeFixedCents: null, rule: pct }))).toBe(
+      "Desde ahora, si se cancela tarde una sesión de este plan, se puede cobrar un cargo del 20 % del precio de la sesión. No se le pide seña."
+    );
+  });
+
   it("flujo: confirma ANTES de escribir; cancelar no escribe; manda la versión del plan y el `snapshotId` mostrado", async () => {
     const calls: string[] = [];
     let asked: ConfirmOptions | null = null;

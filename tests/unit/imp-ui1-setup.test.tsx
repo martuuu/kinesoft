@@ -102,7 +102,7 @@ function summary(o: Partial<ImportBatchSummary> = {}): ImportBatchSummary {
     mapping: { header, fields: header.map(() => null) },
     mappingErrors: [],
     counts: { rows: 6231, units: 5800, byKind: { NEW: 1, MERGED: 0, FILL: 0, SAME: 0, REACTIVATE: 0, CONFLICT: 0, ERROR: 0 }, withWarnings: 0, noDni: 0, undecided: 0 },
-    tabCounts: { new: 1, merged: 0, fill: 0, reactivate: 0, conflicts: 0, errors: 0 },
+    tabCounts: { new: 1, merged: 0, fill: 0, imported: 0, reactivate: 0, conflicts: 0, errors: 0 },
     coverageGroups: [],
     assignPractitionerId: null,
     practitioners: [],
@@ -169,9 +169,10 @@ describe("[IMP-U1-2] estado del paso de columnas = `validateMapping` del server"
     expect(validateMapping(m(fields))).toEqual([]);
   });
 
-  it("opciones: «No importar» primero, obligatorios marcados; valor desconocido = no importar", () => {
+  // CF6d (C-QF-IMP9): la opción de ignorar una columna es «Ignorar columna»; «No importar» es la decisión de una fila.
+  it("opciones: «Ignorar columna» primero, obligatorios marcados; valor desconocido = ignorar", () => {
     const opts = mappingOptions(IMPORT_COPY.mappingIgnore);
-    expect(opts[0]).toEqual({ value: "", label: "No importar" });
+    expect(opts[0]).toEqual({ value: "", label: "Ignorar columna" });
     expect(opts.find((o) => o.value === "firstName")?.label).toBe("Nombre (obligatorio)");
     expect(opts.find((o) => o.value === "coverage")?.label).toBe("Obra social");
     expect(fieldFromSelect("documentId")).toBe("documentId");
@@ -314,10 +315,10 @@ describe("[IMP-U1-6] borrador que pide columnas: el paso va en la página, sin �
     expect(t).toContain(IMPORT_COPY.mappingTitle);
     expect(t).toContain("Columna 2");
     expect((html.match(/<select/g) ?? []).length).toBe(3);
-    // El tercero arranca en DNI (lo guardado); los otros en «No importar».
+    // El tercero arranca en DNI (lo guardado); los otros en «Ignorar columna».
     const selects = html.split("<select").slice(1);
     expect(selects[2]).toMatch(/<option value="documentId" selected="">DNI<\/option>/);
-    expect(selects[0]).toMatch(/<option value="" selected="">No importar<\/option>/);
+    expect(selects[0]).toMatch(/<option value="" selected="">Ignorar columna<\/option>/);
     expect(t).toContain("Falta elegir: Nombre y Apellido.");
     expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled=""[^>]*>Guardar columnas y revisar<\/button>/);
     expect(html).not.toContain(`href="/pacientes/importar/${BATCH}"`);
