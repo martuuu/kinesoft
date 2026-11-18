@@ -8,7 +8,11 @@
  * Los rótulos de los 3 modos son COPIA de `PLAN_PAYMENT_MODE_COPY` (Configuración › «Cobro de planes», STAFF1): el
  * test `[PP-STAFF3-U1]` fija que son iguales, así el profesional ve en el plan las mismas palabras que el Titular eligió
  * para el consultorio.
+ *
+ * CF6b (PSM-PAYR, P0-12): el panel suma la seña del plan (`deposit`) y los cargos pendientes (`feesOwedCents`). Solo
+ * imports de TIPOS (0 bytes): el copy de la seña que pinta el server ya viene armado en `label`.
  */
+import type { PlanDepositPaidVia, PlanDepositStatus, PlanDepositWaiveReason } from "@/lib/plan-deposit-types";
 
 /** `TreatmentProgram.paymentMode` / `BookingPaymentPolicy.planPaymentMode` (M28: TEXT + CHECK). */
 export type StaffPlanPaymentMode = "PER_BOOKING" | "TOTAL" | "BOTH";
@@ -65,6 +69,49 @@ export type PlanPaymentPanelAllocation = {
   cents: number;
   /** El turno quedó PAID (cubierto entero; con el plan o con el plan + otra plata). */
   covered: boolean;
+  /**
+   * C-PSM15: el rótulo lo arma el server («Pagado con el plan» / «Parte paga con el plan $ X», más «Turno cancelado»),
+   * igual para la plata de un pago del plan y la de la seña (las dos son crédito del plan, C-PSM6). Opcional SOLO en el
+   * tipo (fixtures de antes de CF6b): `getPlanPaymentPanel` lo manda siempre.
+   */
+  label?: string;
+};
+
+/**
+ * CF6b (C-PSM3/4/5, P0-12): la seña del plan en el panel. La viva (PENDING o PAID) o, sin viva, la última perdonada
+ * (`PlanMoney.deposit`, D-CF6-B17: una perdonada no se regenera). Las banderas `can*` dicen qué botón mostrar; la
+ * decisión final la toma la action de PSM-DEP bajo los locks de C-PSM12 (la del panel puede quedar vieja).
+ */
+export type PlanPaymentPanelDeposit = {
+  id: string;
+  status: PlanDepositStatus;
+  /** El monto de la fila (fijo desde el alta). */
+  amountCents: number;
+  paidVia: PlanDepositPaidVia | null;
+  /** Lo que se pide = min(seña, falta pagar) si está PENDING (C-PSM3/5); 0 si no. */
+  requestedCents: number;
+  /** ISO: el `expectedUpdatedAt` de «Cobrar seña», «Anular cobro» y «Perdonar seña». */
+  updatedAt: string;
+  /** ISO; null si no se pagó. */
+  paidAt: string | null;
+  /** Medio del cobro a mano (`BookingPaymentMethod`, C-AS2); null por Mercado Pago o sin pagar. */
+  paymentMethod: string | null;
+  waiveReason: PlanDepositWaiveReason | null;
+  /** Estado armado por el server (`PLAN_DEPOSIT_PANEL_COPY.status`). */
+  label: string;
+  /** «Cobrar seña»: quien cobra el plan, la seña PENDING y sin bloqueo (`collectBlocked` = null). */
+  canCollect: boolean;
+  /**
+   * Por qué no se cobra a mano una seña PENDING (`planDepositCollectBlock`: pago del plan en proceso, o falta pagar menos
+   * que la seña —D-INT-W1-1, default hasta que decida Martin—). null = se puede (o no está PENDING).
+   */
+  collectBlocked: string | null;
+  /** «Anular cobro»: quien cobra el plan y la seña cobrada en el consultorio (si ya cubrió sesiones realizadas, rechaza la action). */
+  canUncollect: boolean;
+  /** «Perdonar seña» (C-PSM4, D-CF6-B11): el responsable del plan o el Titular, con la seña PENDING. */
+  canWaive: boolean;
+  /** «Link de la seña» (C-PSM5: el equipo lo genera siempre): quien cobra, plan cobrable, seña PENDING y ≥ $ 1 para pedir. */
+  canLink: boolean;
 };
 
 /**
@@ -86,7 +133,7 @@ export type PlanPaymentPanelDTO = {
   canCollect: boolean;
   /** Crédito del plan SIN aplicar (pagos del plan PAID − asignaciones vivas; E-2, derivado). */
   creditCents: number;
-  /** Σ pagos del plan PAID (asignado + crédito). */
+  /** Σ pagos del plan PAID + la seña del plan PAID a mano (CF6b, W2-REV-4; asignado + crédito). La seña por MP ya es un pago. */
   paidCents: number;
   /** Σ pagos del plan AUTHORIZED: Mercado Pago lo está procesando. */
   inProcessCents: number;
@@ -99,7 +146,44 @@ export type PlanPaymentPanelDTO = {
   allocations: PlanPaymentPanelAllocation[];
   /** P2/P6: el plan admite un link (ACTIVE o COMPLETED, sin archivar, con precio y responsable). El monto lo pone el server. */
   linkable: boolean;
+  /**
+   * CF6b: la seña del plan (null = el plan nunca tuvo). Opcional SOLO en el tipo (fixtures de antes de CF6b):
+   * `getPlanPaymentPanel` la manda siempre.
+   */
+  deposit?: PlanPaymentPanelDeposit | null;
+  /** C-PSM9: Σ cargos PENDING de los turnos del plan (no son «Pagado»; «Debe del plan» = «Falta pagar» + esto). */
+  feesOwedCents?: number;
+  /**
+   * CF6b (C-PSM16, PSM-PLAN-H2): la foto de la regla del plan (`TreatmentProgram.planRuleId`; null = el plan nació sin
+   * regla). PSM-U-PLAN muestra «Aplicar la regla vigente» solo con null y `hasFee` de `getPlanPolicyForPlan`. Opcional SOLO
+   * en el tipo (fixtures de antes de CF6b): `getPlanPaymentPanel` la manda siempre (+0, sale de la fila del plan que ya lee).
+   */
+  planRuleId?: string | null;
 };
+
+/**
+ * CF6b · copy de la seña en el panel (defaults de PSM-PAYR; los literales de contrato vienen de `PLAN_DEPOSIT_COPY`:
+ * «Seña del plan», «Seña pendiente»). Voseo, «Mercado Pago» completo, sin título del plan ni servicio (C-PSM13).
+ */
+export const PLAN_DEPOSIT_PANEL_COPY = {
+  title: "Seña del plan",
+  status: {
+    pending: (requested: string, amount: string) => (requested === amount ? `Seña pendiente: ${amount}` : `Seña pendiente: se piden ${requested} de ${amount}`),
+    pendingNothing: (amount: string) => `Seña pendiente de ${amount}: el plan ya está pago`,
+    paidManual: (amount: string) => `Seña cobrada en el consultorio: ${amount}`,
+    paidOnline: (amount: string) => `Seña pagada con Mercado Pago: ${amount}`,
+    waived: {
+      manual: (amount: string) => `Seña de ${amount} perdonada`,
+      plan_closed: (amount: string) => `Seña de ${amount} perdonada al cerrar el plan`,
+      refunded: (amount: string) => `Seña de ${amount} reintegrada por Mercado Pago`,
+    },
+  },
+  collect: "Cobrar seña",
+  uncollect: "Anular cobro",
+  waive: "Perdonar seña",
+  link: "Link de la seña",
+  feesOwed: (amount: string) => `Cargos por ausencia pendientes: ${amount}`,
+} as const;
 
 export const PLAN_PAYMENTS_PANEL_COPY = {
   title: "Pagos del plan",

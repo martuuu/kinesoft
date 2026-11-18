@@ -16,17 +16,16 @@
  *
  *   [CF6-PSM-RW1] (guarda) todo escritor de la foto está en la allowlist de lo que va a existir: `createPlanInTx` y la
  *                 action de C-PSM16 (`plans-edit.ts` / `plans-edit-internal.ts`). Verde hoy (nadie escribe).
- *   [CF6-PSM-RW2] (it.fails → PSM-PLAN) `createPlanInTx` escribe `planRuleId` en el INSERT del plan.
- *   [CF6-PSM-RW3] (it.fails → PSM-PLAN) la acción de C-PSM16 existe y escribe `planRuleId` solo si está NULL
- *                 (`"planRuleId" IS NULL` en el WHERE del UPDATE, o `planRuleId: null` en el `where` de Prisma).
+ *   [CF6-PSM-RW2] (PSM-PLAN, dado vuelta en W2c) `createPlanInTx` escribe `planRuleId` en el INSERT del plan.
+ *   [CF6-PSM-RW3] (PSM-PLAN, dado vuelta en W2c) la acción de C-PSM16 existe y escribe `planRuleId` solo si está NULL
+ *                 (`"planRuleId" IS NULL` en el WHERE del UPDATE, o `planRuleId: null` DENTRO del `where` de Prisma:
+ *                 W1-REV-4; `[CF6-PSM-RW4]` prueba que el detector no acepta el null en `data`).
  */
 import { describe, it, expect } from "vitest";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const ROOT = join(__dirname, "..", "..");
-/** `PSM_T_SHOW=1` corre los `it.fails` como `it` para leer POR QUÉ fallan hoy. */
-const itFails = process.env.PSM_T_SHOW === "1" ? it : it.fails;
 
 function walk(dir: string, acc: string[] = []): string[] {
   if (!existsSync(dir)) return acc;
@@ -186,17 +185,27 @@ describe("[CF6-PSM-RW] C-PSM2 + C-PSM16: quién escribe la foto del plan (`Treat
     expect(bad).toEqual([]);
   });
 
-  itFails("[CF6-PSM-RW2] PSM-PLAN: `createPlanInTx` escribe la foto en el INSERT del plan", () => {
+  it("[CF6-PSM-RW2] PSM-PLAN: `createPlanInTx` escribe la foto en el INSERT del plan", () => {
     const w = planRuleWriters().filter((x) => x.file === "lib/plans-engine-internal.ts" && x.fn === "createPlanInTx");
     expect(w.length).toBeGreaterThan(0);
   });
 
-  itFails("[CF6-PSM-RW3] PSM-PLAN: «Aplicar la regla vigente» (C-PSM16) escribe la foto solo si está NULL", () => {
+  it("[CF6-PSM-RW3] PSM-PLAN: «Aplicar la regla vigente» (C-PSM16) escribe la foto solo si está NULL", () => {
     const w = planRuleWriters().filter((x) => x.file === "lib/plans-edit-internal.ts" || x.file === "lib/plans-edit.ts");
     expect(w.length).toBeGreaterThan(0);
     for (const x of w) {
       expect(allowed(x), `${x.file}#${x.fn}`).toBe(true);
-      expect(x.text, `${x.file}#${x.fn}`).toMatch(/"planRuleId"\s+IS\s+NULL|planRuleId\s*:\s*null/);
+      // W1-REV-4: el null tiene que estar en el FILTRO (el `where` de Prisma o el WHERE del SQL). Antes bastaba
+      // `planRuleId: null` en cualquier lugar del argumento, y eso aceptaba un `data: { planRuleId: null }` (borrar la foto).
+      expect(x.text, `${x.file}#${x.fn}`).toMatch(/\bwhere:\s*\{[^}]*\bplanRuleId:\s*null\b|\bWHERE\b[\s\S]*"planRuleId"\s+IS\s+NULL/);
     }
+  });
+
+  it("[CF6-PSM-RW4] (W1-REV-4) el detector de RW3 exige el null en el filtro, no en `data`", () => {
+    const re = /\bwhere:\s*\{[^}]*\bplanRuleId:\s*null\b|\bWHERE\b[\s\S]*"planRuleId"\s+IS\s+NULL/;
+    expect(re.test("({ where: { planRuleId: null, id: p.id }, data: { planRuleId: r } })")).toBe(true);
+    expect(re.test('UPDATE "TreatmentProgram" SET "planRuleId" = $1 WHERE "id" = $2 AND "planRuleId" IS NULL')).toBe(true);
+    expect(re.test("({ where: { id: p.id }, data: { planRuleId: null } })")).toBe(false);
+    expect(re.test('UPDATE "TreatmentProgram" SET "planRuleId" = $1 WHERE "id" = $2')).toBe(false);
   });
 });

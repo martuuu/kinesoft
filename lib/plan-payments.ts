@@ -32,7 +32,15 @@ import { ONLINE_PAYMENTS_AUDIT } from "@/lib/online-payments-types";
 import { PAYMENT_LINK_EXTRA_COPY as X, linkAccountGate } from "@/lib/payment-links-logic";
 import { openPaymentLinkPreference, paymentLinkUrl } from "@/lib/payment-links-internal";
 import { PLAN_PAY_COPY } from "@/lib/plan-payment-logic";
-import { applyPlanCreditInTx, createPlanPaymentLinkInTx, type AppliedAllocation, type PlanLinkBlocked } from "@/lib/plan-payments-internal";
+import {
+  applyPlanCreditInTx,
+  createPlanDepositLinkInTx,
+  createPlanPaymentLinkInTx,
+  type AppliedAllocation,
+  type PlanDepositLinkBlocked,
+  type PlanLinkBlocked,
+} from "@/lib/plan-payments-internal";
+import { PLAN_DEPOSIT_COPY } from "@/lib/plan-deposit-types";
 import type { ActionResult } from "@/lib/validation";
 
 const CREATE_RATE = { limit: 30, windowMs: 10 * 60_000 } as const;
@@ -43,6 +51,11 @@ const CreateSchema = z
     /** UUID del drawer/hoja (replay = el mismo cobro). */
     idempotencyKey: z.string().uuid(),
     expiresInDays: z.union([z.literal(1), z.literal(3), z.literal(7), z.literal(15), z.literal(30)]).optional(),
+    /**
+     * CF6b (C-PSM5, PAY6 de §B.6): `deposit` = el link «Seña del plan» por `min(seña, falta pagar)`, concepto «Seña del
+     * plan» (sin título ni servicio). Ausente = `plan` (el saldo), como antes de M38: el cliente viejo no cambia.
+     */
+    purpose: z.enum(["plan", "deposit"]).optional(),
   })
   .strict();
 const ApplySchema = z.object({ programId: z.string().min(1).max(40).regex(/^[A-Za-z0-9_-]+$/) }).strict();
@@ -76,8 +89,10 @@ async function gatePlanInTx(tx: DbClient, actor: Actor, programId: string): Prom
   return { ok: true, caps };
 }
 
-function blockedCopy(b: PlanLinkBlocked): string {
+function blockedCopy(b: PlanLinkBlocked | PlanDepositLinkBlocked): string {
   switch (b.reason) {
+    case "deposit":
+      return PLAN_DEPOSIT_COPY.block[b.block];
     case "not-found":
       return PLAN_NOT_FOUND;
     case "account-gate":
@@ -89,11 +104,19 @@ function blockedCopy(b: PlanLinkBlocked): string {
   }
 }
 
-/** «Link de pago del plan» (staff). P6: siempre que el plan sea pagable, sin mirar el modo de cobro. */
+/**
+ * «Link de pago del plan» (staff). P6: siempre que el plan sea pagable, sin mirar el modo de cobro.
+ *
+ * CF6b (C-PSM5): con `purpose: "deposit"` es el link «Seña del plan» (`createPlanDepositLinkInTx`, PSM-PAY): el equipo lo
+ * genera siempre (sin mirar la política ni `chargeViaMp` de la foto), solo con la seña PENDING y por `min(seña, falta
+ * pagar)`. Mismo gate (cobro sobre el responsable), mismos locks (C-PSM12), misma idempotencia por hoja y mismo después
+ * del commit que el del saldo.
+ */
 export async function createPlanPaymentLink(raw: {
   programId: string;
   idempotencyKey: string;
   expiresInDays?: 1 | 3 | 7 | 15 | 30;
+  purpose?: "plan" | "deposit";
 }): Promise<
   ActionResult<{
     chargeId: string;
@@ -122,20 +145,21 @@ export async function createPlanPaymentLink(raw: {
     runWithRls(tenantId, async (tx) => {
       const g = await gatePlanInTx(tx, actor, input.programId);
       if (!g.ok) return { kind: "fail" as const, error: g.error };
-      const r = await createPlanPaymentLinkInTx(tx, {
+      const linkInput = {
         tenantId,
         programId: input.programId,
-        via: "staff",
+        via: "staff" as const,
         createdByUserId: actor.userId,
         sheetUuid: input.idempotencyKey,
         now,
         expiresInDays: input.expiresInDays,
-        gate: (account) => {
+        gate: (account: { kind: "PRACTITIONER" | "CLINIC"; practitionerId: string | null; linksDelegated: boolean }) => {
           const ownerName = account.kind === "CLINIC" ? actor.tenantName : "el profesional responsable";
           const gate = linkAccountGate(account, { practitionerId: actor.practitionerId ?? null, isAccountOwner: g.caps.has("account.owner") }, ownerName);
           return gate.ok ? null : gate.error;
         },
-      });
+      };
+      const r = input.purpose === "deposit" ? await createPlanDepositLinkInTx(tx, linkInput) : await createPlanPaymentLinkInTx(tx, linkInput);
       if (r.kind === "blocked") return { kind: "fail" as const, error: blockedCopy(r) };
       if (!r.replay && !r.reused) {
         // Audit sin concepto ni token (molde `paymentLink.create`): plan, monto y cuenta.
@@ -146,7 +170,8 @@ export async function createPlanPaymentLink(raw: {
           entity: "OnlineCharge",
           entityId: r.chargeId,
           payload: {
-            purpose: "plan",
+            // Sin concepto (C-PSM13): `deposit` dice que es la seña sin nombrar el plan ni el servicio.
+            purpose: input.purpose ?? "plan",
             kind: "FREE",
             amountCents: r.amountCents,
             programId: input.programId,

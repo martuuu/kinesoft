@@ -12,6 +12,8 @@ import "server-only";
  *   - `OnlineCharge` (seña, link, pago del plan) y «por realizar»: `c."patientId"` (NOT NULL).
  *   - Arancel de OS: el paciente del turno (la rama ya exige `patientId IS NOT NULL`).
  *   - Asignaciones realizadas del plan (reparto P5-e): `a."patientId"` (el del plan, NOT NULL).
+ *   - Cargo por ausencia a mano (BC3): `fm."patientId"` (el del cargo).
+ *   - Seña del plan a mano (CF6b, C-PSM10): `dm."patientId"` (el de la seña, NOT NULL).
  *
  * Por qué una copia y no un parámetro de `collectedLedgerInTx`: Caja e Inicio son de otras sesiones y SIGUEN contando
  * archivados (la plata entró a la caja: el arqueo tiene que cerrar). Hasta que el cierre del Bloque C decida si eso se
@@ -42,6 +44,7 @@ import {
 import type { RevenueSource } from "@/lib/revenue-share-types";
 import {
   manualFeeCollectedItemsSql,
+  manualPlanDepositCollectedItemsSql,
   insurerCollectedCentsSql,
   manualCollectedNetCentsSql,
   manualCollectedWhereSql,
@@ -144,6 +147,11 @@ export async function reportCollectedLedgerInTx(
         FROM ${manualFeeCollectedItemsSql($t, S, E)} fm
        WHERE fm."cents" > 0
          AND ${active(`fm."patientId"`)}
+      UNION ALL
+      SELECT dm."pid", 'manual', dm."method", dm."at", dm."cents", 'cash', false, NULL
+        FROM ${manualPlanDepositCollectedItemsSql($t, S, E)} dm
+       WHERE dm."cents" > 0
+         AND ${active(`dm."patientId"`)}
       UNION ALL
       SELECT b."practitionerId", 'insurer', NULL::text, b."insurerPaidAt", ${insurerCollectedCentsSql("b", $t)}::bigint, 'cash', false, NULL
         FROM "Booking" b

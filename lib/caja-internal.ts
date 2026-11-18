@@ -20,6 +20,9 @@ import "server-only";
  * y (C-AUS5) el cargo por ausencia cobrado a mano es una rama `manual` más (`manualFeeCollectedItemsSql`, fila = el
  * profesional del cargo, por `paidAt`, neta de la seña aplicada, con la regla de reparto `appliesManual`). Los dos
  * fragmentos viven en `lib/caja-collected-sql.ts` y los interpolan Ingresos y Reportes: no se copian.
+ * CF6b (M38, C-PSM10): la seña del plan cobrada a mano es otra rama `manual` (`manualPlanDepositCollectedItemsSql`, fila
+ * = el responsable al crearla, por `paidAt`, con la regla `appliesManual`). Sus asignaciones no forman grupo ni entran
+ * al reparto `plan` (P5): solo restan del cobro a mano del turno lo que cubrieron (`manualCollectedNetCentsSql`).
  * Σ grupos = lo que muestra el widget de Ingresos, tenant y por profesional (`tests/integration/cf2-caja.test.ts`
  * `[CF2-PS2-2]`). Si se cambia un predicado acá, se cambia allá (y al revés).
  *
@@ -57,6 +60,7 @@ import {
 import type { RevenueShareRuleView, RevenueSource } from "@/lib/revenue-share-types";
 import {
   manualFeeCollectedItemsSql,
+  manualPlanDepositCollectedItemsSql,
   insurerCollectedCentsSql,
   manualCollectedNetCentsSql,
   manualCollectedWhereSql,
@@ -181,6 +185,10 @@ export async function collectedLedgerInTx(
       SELECT fm."pid", 'manual', fm."method", fm."at", fm."cents", 'cash', false, NULL
         FROM ${manualFeeCollectedItemsSql($t, S, E)} fm
        WHERE fm."cents" > 0
+      UNION ALL
+      SELECT dm."pid", 'manual', dm."method", dm."at", dm."cents", 'cash', false, NULL
+        FROM ${manualPlanDepositCollectedItemsSql($t, S, E)} dm
+       WHERE dm."cents" > 0
       UNION ALL
       SELECT b."practitionerId", 'insurer', NULL::text, b."insurerPaidAt", ${insurerCollectedCentsSql("b", $t)}::bigint, 'cash', false, NULL
         FROM "Booking" b

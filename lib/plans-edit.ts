@@ -31,11 +31,13 @@ import { withTxConflictRetry } from "@/lib/plan-lock";
 import { afterBookingsCommitted, type BookingChangeRef } from "@/lib/booking-events-internal";
 import { expirePreferencesBestEffort } from "@/lib/mp-connect/account-client";
 import { PLAN_LIFECYCLE_COPY } from "@/lib/plans-lifecycle-state";
-import { PlanRejected, StalePlanPreview } from "@/lib/plans-engine-internal";
+import { PLAN_ENGINE_COPY, PlanRejected, StalePlanPreview } from "@/lib/plans-engine-internal";
 import { PlanPricingConflict } from "@/lib/plan-pricing-internal";
 import { ProgramInvariantViolation } from "@/lib/plan-invariants-internal";
+import { ApplyPlanPolicyRuleSchema, type ApplyPlanPolicyRuleInput } from "@/lib/plan-policy-types";
 import {
   addSessionsInTx,
+  applyPlanPolicyRuleInTx,
   archiveSessionsInTx,
   PlanEditNeedsConfirmation,
   PlanEditStale,
@@ -264,6 +266,44 @@ async function repricePlanImpl(raw: RepricePlanInput): Promise<RepricePlanResult
   if (!r.ok) return r;
   const { updatedAt, stampedBookings, sessionsChanged } = r.out;
   return { ok: true, data: { updatedAt, stampedBookings, sessionsChanged } };
+}
+
+// ─── «Aplicar la regla vigente» (CF6b C-PSM16) ───────────────────────────────
+
+/**
+ * Resultado de `applyPlanPolicyRule` (sin export: un `"use server"` exporta solo funciones; la UI usa
+ * `Awaited<ReturnType<typeof applyPlanPolicyRule>>`). `changed: false` = el plan ya tenía regla (no-op idempotente).
+ * `kind: "rule-changed"` = la vigente no es la que mostró el `useConfirm`: volver a pedir `getPlanPolicyForPlan` y preguntar
+ * con el monto nuevo.
+ */
+type ApplyPlanPolicyRuleResult =
+  | { ok: true; data: { updatedAt: string; planRuleId: string; changed: boolean } }
+  | NonNullable<ReturnType<typeof rejection>>
+  | { ok: false; kind: "rule-changed"; error: string };
+
+/**
+ * C-PSM16: «Aplicar la regla vigente» a un plan sin regla (responsable del plan o Titular). Escribe la foto
+ * (`planRuleId`) solo si está NULL y la vigente tiene la multa prendida; no genera seña. Input de W1-REV-1:
+ * `{ programId, expectedUpdatedAt, expectedPlanRuleId }` (`expectedPlanRuleId` = `getPlanPolicyForPlan().snapshotId`).
+ * Lo llama el botón del panel del plan (PSM-U-PLAN, W3).
+ */
+// BO3-F: el cuerpo va en `applyPlanPolicyRuleImpl`; el wrapper convierte el ReadOnlyModeError (modo lectura / soporte)
+// en `{ ok:false, error }` para que en prod Next no redacte el mensaje (lib/read-only-result.ts).
+export async function applyPlanPolicyRule(...args: Parameters<typeof applyPlanPolicyRuleImpl>): Promise<ApplyPlanPolicyRuleResult> {
+  return withReadOnlyResult(() => applyPlanPolicyRuleImpl(...args));
+}
+
+async function applyPlanPolicyRuleImpl(raw: ApplyPlanPolicyRuleInput): Promise<ApplyPlanPolicyRuleResult> {
+  const actor = await getActor();
+  const parsed = ApplyPlanPolicyRuleSchema.safeParse(raw);
+  if (!parsed.success) return invalidInput(parsed.error);
+  const r = await write(actor, async (tx) => {
+    const { caps } = await roleAndCapsInTx(tx, actor);
+    return applyPlanPolicyRuleInTx(tx, actor, caps, parsed.data);
+  });
+  if (!r.ok) return r;
+  if (r.out.kind === "changed") return { ok: false, kind: "rule-changed", error: PLAN_ENGINE_COPY.applyRuleChanged };
+  return { ok: true, data: { updatedAt: r.out.updatedAt, planRuleId: r.out.planRuleId, changed: r.out.kind === "applied" } };
 }
 
 // ─── Autorización de la OS ───────────────────────────────────────────────────

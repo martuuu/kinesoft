@@ -27,13 +27,21 @@ import { patientAccessFor } from "@/lib/visibility";
 import { assertPlanManageInTx } from "@/lib/plan-authz-internal";
 import { withReadOnlyResult } from "@/lib/read-only-result";
 import { displayMemberName } from "@/lib/display-name";
-import { planMoneyByProgramInTx, planMoneyOf } from "@/lib/plan-payments-internal";
+import { isActorPractitioner } from "@/lib/practitioner-scope";
+import { planMoneyByProgramInTx, planMoneyOf, pricingOfProgram, type PlanMoney } from "@/lib/plan-payments-internal";
 import { paymentLinkUrl } from "@/lib/payment-links-internal";
-import { asPlanPaymentMode, effectivePlanPaymentMode } from "@/lib/plan-payment-logic";
+import { PLAN_PAY_COPY, asPlanPaymentMode, effectivePlanPaymentMode, planPaymentView, type PlanProgramStatus } from "@/lib/plan-payment-logic";
+import { planDepositCollectBlock, planDepositRequestedCents } from "@/lib/plan-deposit-logic";
+import { PLAN_DEPOSIT_COPY, PLAN_DEPOSIT_MIN_CENTS, type PlanDepositWaiveReason } from "@/lib/plan-deposit-types";
+import { formatARS } from "@/lib/format";
 import {
+  PLAN_DEPOSIT_PANEL_COPY,
   PLAN_MODE_COPY,
+  PLAN_PAYMENTS_PANEL_COPY,
   STAFF_PLAN_PAYMENT_MODES,
   type PlanChargeDetailDTO,
+  type PlanPaymentPanelAllocation,
+  type PlanPaymentPanelDeposit,
   type PlanPaymentPanelResult,
 } from "@/lib/plan-payments-staff-types";
 import type { ActionResult } from "@/lib/validation";
@@ -64,8 +72,60 @@ function editsPlan(actor: Actor, caps: ReadonlySet<Capability>, access: string):
 }
 
 /**
+ * C-PSM15: el rótulo de un turno cubierto lo arma el server (el mismo para la plata de un pago del plan y la de la seña:
+ * las dos son crédito del plan, C-PSM6). Mismo texto que `allocationLine` del panel, que pasa a usar este.
+ */
+function planAllocationLabel(a: Pick<PlanPaymentPanelAllocation, "covered" | "cents" | "bookingStatus">): string {
+  const dead = a.bookingStatus === "CANCELLED" || a.bookingStatus === "NO_SHOW";
+  const base = a.covered ? PLAN_PAY_COPY.coveredByPlan : PLAN_PAY_COPY.partlyByPlan(a.cents);
+  return dead ? `${base} · ${PLAN_PAYMENTS_PANEL_COPY.allocationDead}` : base;
+}
+
+const WAIVE_REASONS: ReadonlySet<string> = new Set<PlanDepositWaiveReason>(["manual", "plan_closed", "refunded"]);
+
+/** Estado de la seña en el panel (armado por el server, C-PSM15). */
+function depositLabel(d: { status: string; amountCents: number; paidVia: string | null; requestedCents: number; waiveReason: PlanDepositWaiveReason | null }): string {
+  const C = PLAN_DEPOSIT_PANEL_COPY.status;
+  const amount = formatARS(d.amountCents);
+  if (d.status === "PENDING") return d.requestedCents === 0 ? C.pendingNothing(amount) : C.pending(formatARS(d.requestedCents), amount);
+  if (d.status === "PAID") return d.paidVia === "ONLINE" ? C.paidOnline(amount) : C.paidManual(amount);
+  return C.waived[d.waiveReason ?? "manual"](amount);
+}
+
+/**
+ * «Falta pagar» del plan para lo que se pide de la seña: la MISMA fórmula que el link (`planPaymentView` con el crédito y
+ * lo en proceso de `planMoneyByProgramInTx`, C-PSM6), sin sumar términos propios. Solo con la seña PENDING (+2).
+ */
+async function planDueForPanelInTx(
+  tx: DbClient,
+  o: { tenantId: string; programId: string; status: string; pricing: ReturnType<typeof pricingOfProgram>; money: PlanMoney }
+): Promise<number | null> {
+  const sessions = await tx.session.findMany({
+    where: { programId: o.programId, archivedAt: null, program: { tenantId: o.tenantId } },
+    select: { priceCents: true, completedAt: true },
+  });
+  const bookings = await tx.booking.findMany({
+    where: { tenantId: o.tenantId, programId: o.programId },
+    select: { status: true, paymentStatus: true, copagoCents: true, onlineDepositCents: true },
+  });
+  return planPaymentView({
+    pricing: o.pricing,
+    sessions: sessions.map((s) => ({ priceCents: s.priceCents, completed: s.completedAt != null })),
+    bookings,
+    programStatus: o.status as PlanProgramStatus,
+    planCreditCents: o.money.creditCents,
+    planChargesInProcessCents: o.money.inProcessCents,
+  }).dueCents;
+}
+
+/**
  * Panel «Pagos del plan» de la card (diferido: se pide al abrir la card). Sin PHI: montos, fechas de turnos y el modo.
  * Sentencias: plan + acceso + política + plata del plan + asignaciones + link vivo (6, una tx).
+ *
+ * CF6b (PSM-PAYR, P0-12): suma la seña (`deposit`) y los cargos pendientes (`feesOwedCents`), los dos de
+ * `planMoneyByProgramInTx` (única fuente, C-PSM6). Con seña: +1 (la fila, para `updatedAt`/medio/motivo); con la seña
+ * PENDING, +2 más (sesiones y turnos, para «falta pagar» y lo que se pide = min(seña, falta)). Sin seña: igual que antes.
+ * Las asignaciones se leen de las dos fuentes (sin JOIN al cobro, C-PSM14) y su rótulo lo arma el server (C-PSM15).
  */
 export async function getPlanPaymentPanel(raw: { programId: string }): Promise<PlanPaymentPanelResult> {
   const actor = await getActor();
@@ -84,7 +144,19 @@ export async function getPlanPaymentPanel(raw: { programId: string }): Promise<P
   const out = await runWithRls(tenantId, async (tx: DbClient) => {
     const program = await tx.treatmentProgram.findFirst({
       where: { id: programId, tenantId },
-      select: { id: true, patientId: true, practitionerId: true, status: true, archivedAt: true, pricingMode: true, paymentMode: true },
+      select: {
+        id: true,
+        patientId: true,
+        practitionerId: true,
+        status: true,
+        archivedAt: true,
+        pricingMode: true,
+        pricePerSessionCents: true,
+        totalPriceCents: true,
+        paymentMode: true,
+        // CF6b (PSM-PLAN-H2): la foto, para el botón de C-PSM16 (+0: misma fila).
+        planRuleId: true,
+      },
     });
     if (!program) return { ok: false as const, error: PLAN_MODE_COPY.notFound };
     const access = await patientAccessFor(actor, program.patientId, tx);
@@ -113,7 +185,18 @@ export async function getPlanPaymentPanel(raw: { programId: string }): Promise<P
           select: { id: true, status: true, amountCents: true, expiresAt: true, publicToken: true },
         })
       : null;
-    return { ok: true as const, program, policy, money, allocations, live, canCollect, canEditMode };
+    // CF6b: la fila de la seña (lo que `PlanMoney.deposit` no trae: `updatedAt` para el CAS de PSM-DEP, medio, motivo).
+    const depositRow = money.deposit
+      ? await tx.planDeposit.findFirst({
+          where: { id: money.deposit.id, tenantId, programId: program.id },
+          select: { updatedAt: true, paidAt: true, paymentMethod: true, waiveReason: true },
+        })
+      : null;
+    const dueCents =
+      money.deposit?.status === "PENDING"
+        ? await planDueForPanelInTx(tx, { tenantId, programId: program.id, status: program.status, pricing: pricingOfProgram(program), money })
+        : null;
+    return { ok: true as const, program, policy, money, allocations, live, depositRow, dueCents, canCollect, canEditMode };
   });
   if (!out.ok) return { ok: false, error: out.error, ...("code" in out ? { code: out.code } : {}) };
 
@@ -121,6 +204,45 @@ export async function getPlanPaymentPanel(raw: { programId: string }): Promise<P
   const own = asPlanPaymentMode(program.paymentMode);
   const clinic = asPlanPaymentMode(out.policy?.planPaymentMode) ?? "PER_BOOKING";
   const now = Date.now();
+  const linkable =
+    program.archivedAt == null &&
+    (program.status === "ACTIVE" || program.status === "COMPLETED") &&
+    program.pricingMode != null &&
+    program.practitionerId != null;
+  const inFlight = live?.status === "AUTHORIZED" || money.inProcessCents > 0;
+  let deposit: PlanPaymentPanelDeposit | null = null;
+  if (money.deposit && out.depositRow) {
+    const d = money.deposit;
+    const pending = d.status === "PENDING";
+    const requestedCents = pending ? planDepositRequestedCents({ amountCents: d.amountCents, dueCents: out.dueCents }) : 0;
+    const block = pending ? planDepositCollectBlock({ status: d.status, planChargeInFlight: inFlight, amountCents: d.amountCents, dueCents: out.dueCents }) : null;
+    const waiveReason = out.depositRow.waiveReason != null && WAIVE_REASONS.has(out.depositRow.waiveReason) ? (out.depositRow.waiveReason as PlanDepositWaiveReason) : null;
+    deposit = {
+      id: d.id,
+      status: d.status,
+      amountCents: d.amountCents,
+      paidVia: d.paidVia,
+      requestedCents,
+      updatedAt: out.depositRow.updatedAt.toISOString(),
+      paidAt: out.depositRow.paidAt?.toISOString() ?? null,
+      paymentMethod: out.depositRow.paymentMethod ?? null,
+      waiveReason,
+      label: depositLabel({ status: d.status, amountCents: d.amountCents, paidVia: d.paidVia, requestedCents, waiveReason }),
+      canCollect: out.canCollect && pending && block == null,
+      collectBlocked:
+        !pending || block == null || block === "not-pending"
+          ? null
+          : block === "covered"
+            ? PLAN_DEPOSIT_COPY.collectCovered
+            : PLAN_DEPOSIT_COPY.planPaymentInFlight,
+      canUncollect: out.canCollect && d.status === "PAID" && d.paidVia === "MANUAL",
+      // C-PSM4 / D-CF6-B11: el responsable del plan o el Titular (`account.manage`, también el co-titular). Soporte nunca.
+      // W2-REV-1: `isActorPractitioner` (`[IAM-4a]`), que ya exige un `practitionerId` no nulo de los dos lados.
+      canWaive: pending && !actor.support && (isActorPractitioner(actor, program.practitionerId) || caps.has("account.manage")),
+      // C-PSM5: «el equipo genera el link siempre» (sin política ni `chargeViaMp`); la cuenta y el resto los decide el server.
+      canLink: out.canCollect && pending && linkable && !inFlight && requestedCents >= PLAN_DEPOSIT_MIN_CENTS,
+    };
+  }
   return {
     ok: true,
     data: {
@@ -145,18 +267,19 @@ export async function getPlanPaymentPanel(raw: { programId: string }): Promise<P
                   : null,
             }
           : null,
-      allocations: out.allocations.map((a) => ({
-        bookingId: a.bookingId,
-        scheduledFor: a.scheduledFor.toISOString(),
-        bookingStatus: a.bookingStatus,
-        cents: a.cents,
-        covered: a.paymentStatus === "PAID",
-      })),
-      linkable:
-        program.archivedAt == null &&
-        (program.status === "ACTIVE" || program.status === "COMPLETED") &&
-        program.pricingMode != null &&
-        program.practitionerId != null,
+      allocations: out.allocations.map((a) => {
+        const row = { bookingStatus: a.bookingStatus, cents: a.cents, covered: a.paymentStatus === "PAID" };
+        return {
+          bookingId: a.bookingId,
+          scheduledFor: a.scheduledFor.toISOString(),
+          ...row,
+          label: planAllocationLabel(row),
+        };
+      }),
+      linkable,
+      deposit,
+      feesOwedCents: money.feesOwedCents,
+      planRuleId: program.planRuleId,
     },
   };
 }

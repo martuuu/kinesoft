@@ -15,6 +15,10 @@ import "server-only";
  *             seña). Va APARTE de `dueCents` a propósito: el estado de cuenta NO suma cargos (C-AUS5, el cargo nunca es el
  *             copago del turno), así que sumarlos a «Te falta pagar» sería mezclar dos números de Pagos; y sumarlos dos
  *             veces (fila de cargos + `dueCents`) no puede pasar porque `pendingCents` no los incluye.
+ *   - seña  ⇐ CF6b (C-PSM13): «Tenés que pagar la seña de tu plan: $X.». Sale del MISMO estado de cuenta (`depositDueCents`
+ *             de cada plan: min(seña, falta pagar), con la seña PENDING), +0 sentencias. Va en fila APARTE: la seña no es un
+ *             término del saldo (C-PSM6: cuando se paga entra por el crédito del plan), así que no está en `dueCents` y
+ *             sumarla ahí sería contarla dos veces el día que se cobre.
  * Las tres vuelven a pasar por `requirePortalPatient(slug)` (C-PP1; identidad en memo con el layout delante). Nada de HC
  * ni de evoluciones: ninguna de las lecturas las alcanza.
  */
@@ -32,6 +36,8 @@ export type ClinicHomeExtras = {
   dueCents: number;
   /** CZ (ZB-13): lo que debe de cargos por ausencia pendientes (centavos del server). 0 = nada que mostrar. */
   feeDueCents: number;
+  /** CF6b (C-PSM13): lo que se pide de la seña de los planes, aparte de `dueCents` (centavos del server). 0 = nada que mostrar. */
+  depositDueCents: number;
 };
 
 const positive = (n: number | null | undefined): number => {
@@ -60,5 +66,6 @@ export async function loadClinicHomeExtras(slug: string, opts: { plan: boolean }
     getPortalAccount(slug),
     portalFeeDueCents(slug),
   ]);
-  return { plan, dueCents: positive(account?.totals.pendingCents), feeDueCents: feeDue };
+  const depositDue = (account?.plans ?? []).reduce((a, p) => a + positive(p.depositDueCents), 0);
+  return { plan, dueCents: positive(account?.totals.pendingCents), feeDueCents: feeDue, depositDueCents: depositDue };
 }

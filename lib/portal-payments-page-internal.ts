@@ -19,7 +19,15 @@ import {
   type PlanPaymentMode,
   type PlanProgramStatus,
 } from "@/lib/plan-payment-logic";
-import { createPlanPaymentLinkInTx, pricingOfProgram, type PlanLinkBlocked } from "@/lib/plan-payments-internal";
+import { canPayPlanDeposit } from "@/lib/plan-deposit-logic";
+import { PLAN_DEPOSIT_COPY, type PlanDepositPayBlock } from "@/lib/plan-deposit-types";
+import {
+  createPlanDepositLinkInTx,
+  createPlanPaymentLinkInTx,
+  pricingOfProgram,
+  type PlanDepositLinkBlocked,
+  type PlanLinkBlocked,
+} from "@/lib/plan-payments-internal";
 import { requirePortalPatient, type PortalPatientRef } from "@/lib/portal-identity-internal";
 import { portalSectionsFor } from "@/lib/portal-nav";
 import {
@@ -67,8 +75,17 @@ type Tx = Prisma.TransactionClient;
 
 // ── Oferta «Pagar el plan» ──────────────────────────────────────────────────────────────────────────────────────────
 
-/** El plan como lo trae el estado de cuenta (P3): lo que la oferta necesita de él. */
-export type PortalPlanStatementInput = Pick<PortalPaymentsDTO["account"]["plans"][number], "programId" | "status" | "dueCents">;
+/** El plan como lo trae el estado de cuenta (P3): lo que la oferta necesita de él (CF6b: y lo que se pide de la seña). */
+export type PortalPlanStatementInput = Pick<PortalPaymentsDTO["account"]["plans"][number], "programId" | "status" | "dueCents"> & {
+  depositDueCents?: number;
+};
+
+/**
+ * CF6b (C-PSM5 / C-PSM13): la fila «Seña del plan» de Pagos. `amountCents` = lo que se pide (min(seña, falta pagar), del
+ * estado de cuenta); `pay` = «Pagar la seña» (`online`) si `canPayPlanDeposit` (vía portal) acepta AHORA, o «Se paga en el
+ * consultorio» (`clinic`) si no. La UI arma los textos con `PLAN_DEPOSIT_COPY` (`row`, `pay`, `payAtClinic`).
+ */
+export type PortalPlanDepositOffer = { amountCents: number; pay: "online" | "clinic" };
 
 export type PortalPlanPayOffer = {
   programId: string;
@@ -85,6 +102,12 @@ export type PortalPlanPayOffer = {
     | { kind: "payable"; amountCents: number; capped: boolean }
     | { kind: "blocked"; reason: Exclude<PlanPayBlock, "not-payable" | "mode" | "nothing-due">; message: string }
     | { kind: "none" };
+  /**
+   * CF6b (C-PSM13): la seña PENDING del plan («Seña del plan»). La clave viaja SOLO si hay algo que pedir: sin seña
+   * pendiente la oferta tiene la forma de siempre (los tests de PP-UI-PAY afirman la forma exacta con `toEqual`, y los
+   * fixtures de render la arman sin la clave). Ausente = nada que mostrar.
+   */
+  deposit?: PortalPlanDepositOffer;
 };
 
 /** P2: solo ACTIVE o COMPLETED con «Falta pagar» > 0 piden la lectura de la oferta (0 sentencias para el resto). */
@@ -92,9 +115,19 @@ function wantsOffer(p: PortalPlanStatementInput): boolean {
   return (p.status === "ACTIVE" || p.status === "COMPLETED") && p.dueCents != null && p.dueCents > 0;
 }
 
+/** CF6b: un plan con seña pendiente que pedir también lee la oferta (la de la seña), aunque el plan esté en pausa. */
+function wantsDeposit(p: PortalPlanStatementInput): boolean {
+  return (p.depositDueCents ?? 0) > 0;
+}
+
 /**
  * Oferta de cada plan del estado de cuenta (H-PPB-5). Sentencias: 0 sin planes con deuda; si no, 1 (planes) + 1
  * (política) + 1 por profesional (cuenta) + 1 por plan (en proceso). Un paciente real tiene uno o dos planes.
+ *
+ * CF6b (C-PSM5 / C-PSM13): la seña PENDING del plan sale en la misma oferta (`deposit`), con la MISMA decisión pura que el
+ * link (`canPayPlanDeposit` con `via: "portal"`: MP prendido, cuenta ACTIVE, política ≠ OFF y `chargeViaMp` de la foto, sin
+ * mirar `planPaymentMode`, D-CF6-B15). Cuesta +1 sentencia (la foto, `chargeViaMp`) SOLO si algún plan pide seña; sin seña
+ * pendiente, lo de siempre. «Pagar la seña» vuelve a decidir bajo los locks del plan (`startPortalPlanDepositPayment`).
  *
  * `surfacesOpen === false` (consultorio suspendido o de baja, BO2-D) → nada se ofrece: como el núcleo (`mp-off`).
  */
@@ -103,7 +136,7 @@ export async function loadPortalPlanPayOffers(
   plans: readonly PortalPlanStatementInput[]
 ): Promise<Record<string, PortalPlanPayOffer>> {
   const out: Record<string, PortalPlanPayOffer> = {};
-  const wanted = plans.filter(wantsOffer);
+  const wanted = plans.filter((p) => wantsOffer(p) || wantsDeposit(p));
   if (wanted.length === 0) {
     for (const p of plans) out[p.programId] = { programId: p.programId, mode: "PER_BOOKING", pay: { kind: "none" } };
     return out;
@@ -111,7 +144,7 @@ export async function loadPortalPlanPayOffers(
   const { tenantId, patientId } = ref;
   const ids = wanted.map((p) => p.programId);
 
-  const { programs, policy, inFlight } = await runWithRls(tenantId, async (tx) => {
+  const { programs, policy, inFlight, ruleChargeViaMp } = await runWithRls(tenantId, async (tx) => {
     const programs = await tx.treatmentProgram.findMany({
       // Defensa en profundidad sobre BYPASSRLS: del consultorio Y de esta ficha.
       where: { tenantId, patientId, id: { in: ids } },
@@ -124,8 +157,18 @@ export async function loadPortalPlanPayOffers(
         pricingMode: true,
         pricePerSessionCents: true,
         totalPriceCents: true,
+        // CF6b: la foto (C-PSM2), para `chargeViaMp` de la seña. Columna de la misma lectura.
+        planRuleId: true,
       },
     });
+    // CF6b (C-PSM5): `chargeViaMp` de la foto de los planes que piden seña, en UNA sentencia (0 si ninguno pide).
+    const depositPlanIds = new Set(wanted.filter(wantsDeposit).map((p) => p.programId));
+    const ruleIds = [...new Set(programs.filter((p) => depositPlanIds.has(p.id) && p.planRuleId).map((p) => p.planRuleId as string))];
+    const ruleChargeViaMp = new Map<string, boolean>();
+    if (ruleIds.length > 0) {
+      const rules = await tx.planPolicyRule.findMany({ where: { tenantId, id: { in: ruleIds } }, select: { id: true, chargeViaMp: true } });
+      for (const r of rules) ruleChargeViaMp.set(r.id, r.chargeViaMp);
+    }
     const policy = await tx.bookingPaymentPolicy.findUnique({
       where: { tenantId },
       select: { mode: true, useClinicAccount: true, planPaymentMode: true },
@@ -142,7 +185,7 @@ export async function loadPortalPlanPayOffers(
                                AND ${effectiveBookingSql("c", Prisma.sql`b."id"`)}))) AS "inFlight"`;
       if (r?.inFlight) inFlight.add(p.id);
     }
-    return { programs, policy, inFlight };
+    return { programs, policy, inFlight, ruleChargeViaMp };
   });
 
   // Cuenta que cobraría (la del responsable o la del consultorio con `useClinicAccount`), una por profesional.
@@ -156,20 +199,48 @@ export async function loadPortalPlanPayOffers(
   const open = ref.surfacesOpen !== false;
 
   const byId = new Map(programs.map((p) => [p.id, p]));
+  const connectMode = open ? mpConnectMode() : "off";
   for (const p of plans) {
     const row = byId.get(p.programId);
+    // CF6b (C-PSM13): la fila «Seña del plan». Con la seña pendiente la fila sale SIEMPRE (el paciente la debe): con
+    // «Pagar la seña» si el portal la puede cobrar ahora, o «Se paga en el consultorio» si no (sin MP, sin cuenta, política
+    // OFF, la foto no cobra por MP, plan en pausa o un pago del plan en proceso: decisión de sesión PSM-PORT-D2). El monto
+    // es el del estado de cuenta (min(seña, falta pagar)); como ya es ≤ «Falta pagar», pasarlo como monto de la seña da la
+    // misma cifra que `planDepositRequestedCents` con la fila real. El POST la vuelve a decidir bajo lock.
+    let deposit: PortalPlanDepositOffer | null = null;
+    if (row && wantsDeposit(p)) {
+      const asked = p.depositDueCents as number;
+      const d = canPayPlanDeposit({
+        via: "portal",
+        connectMode,
+        accountActive: !!row.practitionerId && accounts.get(row.practitionerId) === true,
+        policyMode: policy?.mode ?? null,
+        ruleChargeViaMp: row.planRuleId ? ruleChargeViaMp.get(row.planRuleId) === true : false,
+        program: {
+          status: row.status as PlanProgramStatus,
+          archived: row.archivedAt != null,
+          hasPrice: pricingOfProgram(row) != null,
+          practitionerId: row.practitionerId,
+        },
+        deposit: { status: "PENDING", amountCents: asked },
+        dueCents: p.dueCents,
+        inFlight: inFlight.has(row.id),
+      });
+      deposit = d.ok ? { amountCents: d.amountCents, pay: "online" } : { amountCents: asked, pay: "clinic" };
+    }
     if (!row || !wantsOffer(p)) {
       out[p.programId] = {
         programId: p.programId,
         mode: effectivePlanPaymentMode(policy?.planPaymentMode, row?.paymentMode ?? null),
         pay: { kind: "none" },
+        ...(deposit ? { deposit } : {}),
       };
       continue;
     }
     const mode = effectivePlanPaymentMode(policy?.planPaymentMode, row.paymentMode);
     const d = canPayPlan({
       via: "portal",
-      connectMode: open ? mpConnectMode() : "off",
+      connectMode,
       accountActive: !!row.practitionerId && accounts.get(row.practitionerId) === true && !portalPolicyOff,
       program: {
         status: row.status as PlanProgramStatus,
@@ -185,7 +256,7 @@ export async function loadPortalPlanPayOffers(
     if (d.ok) pay = { kind: "payable", amountCents: d.amountCents, capped: d.capped };
     else if (d.reason === "not-payable" || d.reason === "mode" || d.reason === "nothing-due") pay = { kind: "none" };
     else pay = { kind: "blocked", reason: d.reason, message: PLAN_PAY_COPY.block[d.reason] };
-    out[p.programId] = { programId: p.programId, mode, pay };
+    out[p.programId] = { programId: p.programId, mode, pay, ...(deposit ? { deposit } : {}) };
   }
   return out;
 }
@@ -264,14 +335,28 @@ export type PortalPlanPayFailure =
   | "busy";
 
 /**
- * Código del `?error=` (sin PHI): el de PAY tal cual, `plan-<motivo>` / `plan-not-payable-<detalle>`, o `fee-<motivo>`
- * (BC3, «Pagar» un cargo por ausencia, C-AUS8).
+ * CF6b (C-PSM5): por qué no sale «Pagar la seña». Los motivos de `canPayPlanDeposit` (salvo `not-payable`, que va como
+ * `plan-not-payable-<detalle>`, el mismo copy que el plan) y los del POST.
+ */
+export type PortalPlanDepositPayFailure =
+  | Exclude<PlanDepositPayBlock, "not-payable">
+  | "not-found"
+  | "invalid"
+  | "rate-limited"
+  | "closed"
+  | "preference-failed"
+  | "busy";
+
+/**
+ * Código del `?error=` (sin PHI): el de PAY tal cual, `plan-<motivo>` / `plan-not-payable-<detalle>`, `fee-<motivo>`
+ * (BC3, «Pagar» un cargo por ausencia, C-AUS8) o `sena-<motivo>` (CF6b, «Pagar la seña», C-PSM5).
  */
 export type PortalPayErrorCode =
   | PortalPayFailure
   | `plan-${PortalPlanPayFailure}`
   | `plan-not-payable-${PlanNotPayableDetail}`
-  | `fee-${PortalFeePayFailure}`;
+  | `fee-${PortalFeePayFailure}`
+  | `sena-${PortalPlanDepositPayFailure}`;
 
 export type StartPortalPaymentResult = { ok: true; checkoutUrl: string } | { ok: false; code: PortalPayErrorCode };
 
@@ -298,6 +383,14 @@ export function portalPayErrorMessage(code: string | null | undefined): string |
   if (code.startsWith("fee-")) {
     const r = code.slice("fee-".length);
     return own(PORTAL_FEE_SERVER_COPY, r) || own(PORTAL_FEE_COPY.unavailable, r) ? portalFeePayFailureCopy(r as PortalFeePayFailure) : null;
+  }
+  if (code.startsWith("sena-")) {
+    // CF6b: el copy de «Pagar la seña» (los motivos de la decisión, de `PLAN_DEPOSIT_COPY.block`; los del POST, los del plan).
+    const r = code.slice("sena-".length);
+    if (r === "not-payable") return null;
+    if (own(PLAN_DEPOSIT_COPY.block, r)) return PLAN_DEPOSIT_COPY.block[r as PlanDepositPayBlock];
+    if (own(PLAN_SERVER_COPY, r)) return PLAN_SERVER_COPY[r as keyof typeof PLAN_SERVER_COPY];
+    return null;
   }
   if (code.startsWith("plan-not-payable-")) {
     const detail = code.slice("plan-not-payable-".length);
@@ -326,7 +419,42 @@ export async function startPortalPlanPayment(
   raw: { programId: string; sheetUuid: string },
   now: Date = new Date()
 ): Promise<StartPortalPaymentResult> {
-  const fail = (r: PortalPlanPayFailure | `not-payable-${PlanNotPayableDetail}`): StartPortalPaymentResult => ({ ok: false, code: `plan-${r}` });
+  return startPortalPlanLink(slug, raw, now, "plan");
+}
+
+/**
+ * CF6b (C-PSM5) «Pagar la seña» desde el portal. El MISMO camino que «Pagar el plan» (identidad, módulo, cupo, el plan de
+ * ESTA ficha, replay por la hoja, vencer lo anulado y abrir la preferencia DESPUÉS del commit), con el núcleo de la seña
+ * (`createPlanDepositLinkInTx`): monto = min(seña, falta pagar) decidido bajo los locks del plan (C-PSM12), concepto «Seña
+ * del plan» (sin título ni servicio, C-PSM13), y la regla del portal de C-PSM5 (MP prendido, cuenta ACTIVE, política ≠ OFF
+ * y `chargeViaMp` de la foto, sin mirar `planPaymentMode`). Audit `paymentLinkCreate` con `purpose: "deposit"`, solo ids
+ * y centavos. Errores: `sena-<motivo>` (o `plan-not-payable-<detalle>`, el mismo copy que el plan).
+ */
+export async function startPortalPlanDepositPayment(
+  slug: string,
+  raw: { programId: string; sheetUuid: string },
+  now: Date = new Date()
+): Promise<StartPortalPaymentResult> {
+  return startPortalPlanLink(slug, raw, now, "deposit");
+}
+
+type PlanLinkOutcome =
+  | { kind: "blocked"; reason: "not-found" }
+  | PlanLinkBlocked
+  | PlanDepositLinkBlocked
+  | { kind: "ok"; r: Extract<Awaited<ReturnType<typeof createPlanPaymentLinkInTx>>, { kind: "ok" }>; status: string | null };
+
+async function startPortalPlanLink(
+  slug: string,
+  raw: { programId: string; sheetUuid: string },
+  now: Date,
+  purpose: "plan" | "deposit"
+): Promise<StartPortalPaymentResult> {
+  const fail = (
+    r: PortalPlanPayFailure | PortalPlanDepositPayFailure | `not-payable-${PlanNotPayableDetail}`
+  ): StartPortalPaymentResult =>
+    // `not-payable` lleva el mismo copy en los dos (`PLAN_PAY_COPY.notPayable`); el resto de la seña va con `sena-`.
+    ({ ok: false, code: (purpose === "deposit" && !r.startsWith("not-payable-") ? `sena-${r}` : `plan-${r}`) as PortalPayErrorCode });
   const parsed = PlanStartSchema.safeParse(raw);
   if (!parsed.success) return fail("invalid");
   const { programId, sheetUuid } = parsed.data;
@@ -339,13 +467,14 @@ export async function startPortalPlanPayment(
   if (!rl.ok) return fail("rate-limited");
 
   const run = () =>
-    runWithRls(tenantId, async (tx: Tx) => {
+    runWithRls(tenantId, async (tx: Tx): Promise<PlanLinkOutcome> => {
       const own = await tx.treatmentProgram.findFirst({ where: { id: programId, tenantId, patientId }, select: { id: true } });
       if (!own) return { kind: "blocked" as const, reason: "not-found" as const };
-      const r = await createPlanPaymentLinkInTx(tx, { tenantId, programId, via: "portal", createdByUserId: userId, sheetUuid, now });
+      const linkInput = { tenantId, programId, via: "portal" as const, createdByUserId: userId, sheetUuid, now };
+      const r = purpose === "deposit" ? await createPlanDepositLinkInTx(tx, linkInput) : await createPlanPaymentLinkInTx(tx, linkInput);
       if (r.kind === "blocked") return r;
       if (!r.replay && !r.reused) {
-        // Audit sin concepto ni token (C-PP6), como el del staff y el del turno desde el portal.
+        // Audit sin concepto ni token (C-PP6 / C-PSM13), como el del staff y el del turno desde el portal.
         await auditInTx(tx, {
           tenantId,
           actorId: userId,
@@ -354,7 +483,7 @@ export async function startPortalPlanPayment(
           entityId: r.chargeId,
           payload: {
             via: "portal",
-            purpose: "plan",
+            purpose,
             kind: "FREE",
             amountCents: r.amountCents,
             programId,
@@ -372,7 +501,7 @@ export async function startPortalPlanPayment(
       return { kind: "ok" as const, r, status };
     });
 
-  let outcome: Awaited<ReturnType<typeof run>>;
+  let outcome: PlanLinkOutcome;
   try {
     outcome = await withTxConflictRetry(run);
   } catch (e) {
@@ -392,8 +521,14 @@ export async function startPortalPlanPayment(
   }
 
   if (outcome.kind === "blocked") {
-    logger.info("portal.plan_pay.rejected", { tenantId, programId, reason: outcome.reason });
+    logger.info(purpose === "deposit" ? "portal.plan_deposit_pay.rejected" : "portal.plan_pay.rejected", {
+      tenantId,
+      programId,
+      reason: outcome.reason,
+      ...(outcome.reason === "deposit" ? { block: outcome.block } : {}),
+    });
     if (outcome.reason === "not-payable") return fail(`not-payable-${outcome.detail}`);
+    if (outcome.reason === "deposit") return fail(outcome.block);
     // `account-gate` es solo del staff (delegación): el portal no pasa `gate`. Si apareciera, es «sin cuenta».
     return fail(outcome.reason === "account-gate" ? "no-account" : outcome.reason);
   }
@@ -412,11 +547,25 @@ export async function startPortalPlanPayment(
 }
 
 /**
+ * La elección del POST: la de la hoja (`PayChoice`, `components/portal/payments/payments-logic.ts`) más «Pagar la seña»
+ * (CF6b). `deposit` vive acá hasta que PSM-U-PORT / INT-W3 la sume a `PayChoice` (con su `encode`/`parse`, handoff
+ * «PSM-PORT → W3»): entonces la unión no cambia nada.
+ */
+export type PortalPayChoice = PayChoice | { kind: "deposit"; programId: string };
+
+/**
  * Lo que hace el POST de la hoja con la elección ya parseada: el turno va al núcleo de PAY (C-PP-M1), el plan al de
  * arriba y el cargo por ausencia al de AUS-P (`startPortalFeePayment`). El monto NUNCA viene del form.
  */
-export async function startPortalPayment(slug: string, choice: PayChoice, sheetUuid: string, now: Date = new Date()): Promise<StartPortalPaymentResult> {
+export async function startPortalPayment(
+  slug: string,
+  choice: PortalPayChoice,
+  sheetUuid: string,
+  now: Date = new Date()
+): Promise<StartPortalPaymentResult> {
   if (choice.kind === "plan") return startPortalPlanPayment(slug, { programId: choice.programId, sheetUuid }, now);
+  // CF6b (C-PSM5): «Pagar la seña» de la fila «Seña del plan».
+  if (choice.kind === "deposit") return startPortalPlanDepositPayment(slug, { programId: choice.programId, sheetUuid }, now);
   // BC3 (C-AUS8, handoff AUS-P → AUS-U4): «Pagar» un cargo de «Cargos». El núcleo decide el monto bajo los locks de C-AUS6.
   if (choice.kind === "fee") {
     const r = await startPortalFeePayment(slug, { feeId: choice.feeId, sheetUuid }, now);

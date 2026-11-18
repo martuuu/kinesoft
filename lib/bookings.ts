@@ -2360,6 +2360,15 @@ async function toggleBilling(
       // plata está por volver y «Aplicar saldo a favor» tampoco la consume, §5.2.4) ni con un reintegro PARCIAL de MP
       // (fixer de PP-W2, M4: `planChargeCreditableSql`, la misma regla que el saldo del plan). Leídos con el turno ya bloqueado:
       // la asignación del webhook toma este turno primero, así que quien esperó ve lo que el webhook commiteó.
+      //
+      // CF6b (M38, C-PSM14 / P0-8; +0 sentencias, la MISMA): la seña del plan cobrada en el consultorio es una SEGUNDA
+      // fuente de asignaciones (`OnlineChargeAllocation.depositId`, `chargeId` NULL). Con el JOIN interno al cobro de
+      // antes, un turno cubierto por la seña se veía sin plata del plan (se podía desmarcar o cobrar otra vez: la
+      // recepción cobraba dos veces) y la seña cobrada sin asignar no era crédito (se cobraba el turno a mano encima de
+      // ella). Las dos lecturas van por LEFT JOIN a las dos fuentes, con el mismo predicado que `planMoneyByProgramInTx`
+      // (un pago del plan PAID, o la seña PAID a mano), y el crédito suma la seña PAID a mano. La seña saldada por
+      // Mercado Pago NO suma: su plata es la del pago del plan que la saldó (C-PSM6, contarla sería doble), y el guard de
+      // M38 no le deja asignaciones propias. La seña PENDING no es crédito (`[CF6-PSM-BK4]`).
       const programRef = row.programId;
       // BC3 (C-AUS9, +0 sentencias, la MISMA): `liveFee` = el turno tiene un cargo por ausencia vivo (PENDING o PAID). Su
       // plata va por el cargo (`BookingFee`, rama propia de Caja), nunca por el copago (C-AUS5): marcar el copago de un
@@ -2374,16 +2383,23 @@ async function toggleBilling(
           COALESCE((SELECT array_agg(c."id" ORDER BY c."id") FROM "OnlineCharge" c WHERE c."tenantId" = ${actor.tenantId} AND c."bookingId" = ${id} AND (c."origin" = 'LINK' OR (k."turneroToo" AND c."origin" = 'TURNERO')) AND c."status" = 'ACTIVE'), ARRAY[]::text[]) AS "liveLinkIds",
           k."turneroToo",
           COALESCE((SELECT sum(a."cents") FROM "OnlineChargeAllocation" a
-                      JOIN "OnlineCharge" p ON p."id" = a."chargeId" AND p."tenantId" = a."tenantId" AND p."status" = 'PAID'
-                     WHERE a."tenantId" = ${actor.tenantId} AND a."bookingId" = ${id} AND a."reversedAt" IS NULL), 0)::int AS "planAllocatedCents",
+                      LEFT JOIN "OnlineCharge" p ON p."id" = a."chargeId" AND p."tenantId" = a."tenantId"
+                      LEFT JOIN "PlanDeposit" d ON d."id" = a."depositId" AND d."tenantId" = a."tenantId"
+                     WHERE a."tenantId" = ${actor.tenantId} AND a."bookingId" = ${id} AND a."reversedAt" IS NULL
+                       AND (p."status" = 'PAID' OR (d."status" = 'PAID' AND d."paidVia" = 'MANUAL'))), 0)::int AS "planAllocatedCents",
           GREATEST(0,
             COALESCE((SELECT sum(p."amountCents") FROM "OnlineCharge" p
                        WHERE p."tenantId" = ${actor.tenantId} AND p."programId" = ${programRef} AND p."status" = 'PAID'
                          AND ${planChargeCreditableSql("p")}), 0)
+            + COALESCE((SELECT sum(d."amountCents") FROM "PlanDeposit" d
+                         WHERE d."tenantId" = ${actor.tenantId} AND d."programId" = ${programRef}
+                           AND d."status" = 'PAID' AND d."paidVia" = 'MANUAL'), 0)
             - COALESCE((SELECT sum(a."cents") FROM "OnlineChargeAllocation" a
-                         JOIN "OnlineCharge" p ON p."id" = a."chargeId" AND p."tenantId" = a."tenantId" AND p."status" = 'PAID'
+                         LEFT JOIN "OnlineCharge" p ON p."id" = a."chargeId" AND p."tenantId" = a."tenantId"
+                         LEFT JOIN "PlanDeposit" d ON d."id" = a."depositId" AND d."tenantId" = a."tenantId"
                         WHERE a."tenantId" = ${actor.tenantId} AND a."programId" = ${programRef} AND a."reversedAt" IS NULL
-                          AND ${planChargeCreditableSql("p")}), 0))::int AS "planCreditCents"
+                          AND ((p."status" = 'PAID' AND ${planChargeCreditableSql("p")})
+                               OR (d."status" = 'PAID' AND d."paidVia" = 'MANUAL'))), 0))::int AS "planCreditCents"
         FROM k`;
       if (mp.legacyStatus === "PAID" || mp.legacyStatus === "AUTHORIZED" || row.paymentStatus === "AUTHORIZED" || mp.paidOnline) {
         const { ONLINE_COLLECT_COPY } = await import("@/lib/online-payments-copy");

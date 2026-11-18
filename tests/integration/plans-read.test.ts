@@ -260,6 +260,10 @@ describe.skipIf(!RUN)("S14 · lecturas de Planes", () => {
       dueCents: 1_500_000,
       overpaidCents: 0,
       insurerPaidBookings: 1,
+      // CF6b (PSM-PAYR, C-PSM6/C-PSM9): sin seña ni cargos; «Debe del plan» = «Falta pagar».
+      feesOwedCents: 0,
+      owedCents: 1_500_000,
+      deposit: null,
     });
     // E2: la vigente, con usadas (realizadas ≥ inicio) y agendadas (turno activo ≥ inicio).
     expect(d.authorization).toEqual({

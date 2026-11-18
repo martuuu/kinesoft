@@ -169,7 +169,8 @@ export type BookingFeeStep =
 
 /**
  * Antes del UPDATE del turno, con todos los demás chequeos ya hechos. 0 sentencias en toda edición que no cierra un turno
- * con cargo posible (CONFIRMED, con paciente, fuera de plan: E9) ni reactiva uno con paciente fuera de plan.
+ * con cargo posible (CONFIRMED, con paciente) ni reactiva uno con paciente. CF6b (M38): un turno de plan ya no sale acá
+ * (E9 quedó para el plan sin foto, que se decide en los hechos): su multa es la de la foto del plan (C-PSM8).
  *
  *   - Cerrar (Ausente, o cancelar TARDE contra el plazo efectivo del profesional): `Booking FOR UPDATE` + CAS (C-AUS6) →
  *     `quoteFeeInTx` (AUS-FEE: hechos + regla, 2 sentencias) → sin multa aplicable o a tiempo: `none`; sin decisión o con
@@ -201,7 +202,12 @@ export async function prepareBookingFeeStepInTx(
   const tenantId = actor.tenantId;
   const closing = to !== row.status && (to === "NO_SHOW" || to === "CANCELLED");
   if (closing) {
-    if (bookingFeeEligibility({ fromStatus: row.status, programId: row.programId, patientId: row.patientId })) return { kind: "none" };
+    // CF6b (C-PSM8, handoff PSM-FEE → PSM-BK): un turno de plan se decide con la foto (`TreatmentProgram.planRuleId`), que
+    // viene en los hechos de `quoteFeeInTx` en la MISMA sentencia (sin foto → `none/plan`). Por eso acá el plan no corta:
+    // `programId: null` deja solo los cortes sin sentencias (invitado, no CONFIRMED). Costo: cerrar un turno de plan
+    // CONFIRMED con paciente pasa de 0 a +2 (lock + hechos), el techo de C-PSM15, aunque el plan no tenga foto
+    // (PSM-FEE-H3). Leer la foto acá ahorraría el +2 de los planes viejos pero sumaría una sentencia a todo cierre.
+    if (bookingFeeEligibility({ fromStatus: row.status, programId: null, patientId: row.patientId })) return { kind: "none" };
     if (!(await lockBookingCasInTx(tx, tenantId, row))) return { kind: "stale" };
     const { quote, facts } = await quoteFeeInTx(tx, {
       tenantId,
@@ -211,10 +217,20 @@ export async function prepareBookingFeeStepInTx(
       now,
     });
     if (quote.kind !== "fee" || !facts) return { kind: "none" };
-    if (!decision || !feeQuoteStillValid(decision.quoteCents, quote)) return { kind: "prompt", prompt: feePromptOf(row.id, quote, { copagoCollected: args.copagoCollected }) };
+    // CF6b (D-K1-2): `sessionPaid` va aparte de `copagoCollected` porque la cuota cubierta con el plan es MERCADO_PAGO sin
+    // quién cobró (`copagoCollected` da false) y la línea «La sesión ya está paga…» tiene que salir igual. Viene en los
+    // hechos (misma fila, +0).
+    if (!decision || !feeQuoteStillValid(decision.quoteCents, quote)) {
+      return { kind: "prompt", prompt: feePromptOf(row.id, quote, { copagoCollected: args.copagoCollected, sessionPaid: facts.sessionPaid }) };
+    }
     return decision.decision === "charge" ? { kind: "charge", quote, facts } : { kind: "skip", quote };
   }
-  if (isReactivation(row.status, to) && row.patientId != null && row.programId == null) {
+  // CF6b (C-PSM9, PSM-T-H1): desde M38 un turno de plan puede tener cargo, y reactivarlo lo perdona como a uno suelto
+  // (C-AUS7). Antes se salteaba con `programId == null` y quedaba un cargo vivo sobre un turno CONFIRMED. +2 sentencias
+  // al reactivar un turno de plan con paciente (lock + `BookingFee FOR UPDATE`), aunque no tenga cargo (PSM-FEE-H2). El
+  // orden de locks sigue siendo el de C-PSM12 (turno → cargo): `lockPlanReactivationInTx` ya tomó el turno (y después
+  // la sesión, que no está en la cadena de la plata), y volver a pedir el mismo turno no espera a nadie.
+  if (isReactivation(row.status, to) && row.patientId != null) {
     if (!(await lockBookingCasInTx(tx, tenantId, row))) return { kind: "stale" };
     // ZA-1 (C-AUS7 / D-AUS-1): reactivar perdona, así que pide lo mismo que «Perdonar» (el profesional del cargo o el
     // Titular), salvo que quien reactiva sea quien creó ese cargo (deshace su propia marca: el error de dedo de Recepción).
@@ -259,7 +275,9 @@ export async function applyBookingFeeStepInTx(
     const payload: BookingFeeAuditPayload = {
       bookingId: row.id,
       kind: step.quote.feeKind,
-      ruleId: step.quote.ruleId,
+      // CF6b (C-PSM8): el «No cobrar» de un turno de plan audita la foto (`planRuleId`), sin `ruleId`; el payload del turno
+      // suelto queda igual al carácter.
+      ...(step.quote.scope === "plan" ? { planRuleId: step.quote.planRuleId } : { ruleId: step.quote.ruleId }),
       quoteCents: step.quote.quoteCents,
       depositAppliedCents: step.quote.depositAppliedCents,
       owedCents: step.quote.owedCents,

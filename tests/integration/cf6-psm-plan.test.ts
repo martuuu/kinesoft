@@ -41,9 +41,20 @@
  * `applyPlanPolicyRule({ programId, expectedUpdatedAt, expectedPlanRuleId })`
  * en `lib/plans-edit.ts`, con `ActionResult`. Acciones reales (`createPlan`, `changePlanStatus`, `archivePlan`, `repricePlan`,
  * `removeBookingFromPlan`, `setBookingStatus`) con `getActor()` real; reglas, seña y asignaciones por el owner.
- * `PSM_T_SHOW=1` corre los `it.fails` como `it` para leer el motivo.
+ *
+ * PSM-PLAN (W2c) dio vuelta los 8 (`it.fails` → `it`) sin tocar aserciones: el alta escribe la foto y la seña
+ * (`lib/plans-engine-internal.ts`), cancelar/archivar/«sin precio» perdonan la PENDING (`lib/plans-lifecycle-internal.ts`,
+ * `lib/plans-edit-internal.ts`), sacar del plan rechaza el cargo vivo (`lib/plans-adopt-internal.ts`) y C-PSM16 es
+ * `applyPlanPolicyRule` (`lib/plans-edit.ts`, import estático desde que existe). `[CF6-PSM-PLAN9]` suma presupuestos y bordes.
  */
 import { vi, describe, it, expect, beforeAll, afterAll } from "vitest";
+
+// [CF6-PSM-PLAN9] el cliente real con un listener de `query` (no reemplaza nada del código bajo test).
+vi.mock("@/lib/db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db")>();
+  const { installQueryCounter } = await import("@/tests/helpers/query-counter");
+  return { ...actual, ...installQueryCounter() };
+});
 
 vi.mock("@/lib/rate-limit", () => ({
   rateLimit: async () => ({ ok: true, remaining: 99, retryAfterMs: 0 }),
@@ -54,15 +65,17 @@ import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { createPlan, previewPlan } from "@/lib/plans";
 import { changePlanStatus, archivePlan } from "@/lib/plans-lifecycle";
-import { repricePlan } from "@/lib/plans-edit";
+import { applyPlanPolicyRule, repricePlan } from "@/lib/plans-edit";
 import { removeBookingFromPlan } from "@/lib/plans-adopt";
 import type { PlanCreateInput, PlanPreview, PlanRowResolution } from "@/lib/plans-types";
 import { setBookingStatus } from "@/lib/bookings";
 import { PLAN_PAY_COPY } from "@/lib/plan-payment-logic";
+import { PLAN_ENGINE_COPY } from "@/lib/plans-engine-internal";
 import { planMoneyByProgramInTx } from "@/lib/plan-payments-internal";
 import { applyOnlineChargeToBookingInTx } from "@/lib/booking-copago-internal";
 import { runWithRls } from "@/lib/rls";
 import { asAnonymous, asUser } from "@/tests/helpers/actor";
+import { measure, type Measurement } from "@/tests/helpers/query-counter";
 import { addPlanSession } from "@/tests/helpers/plan-factory";
 import {
   addPatient,
@@ -75,7 +88,6 @@ import {
 } from "@/tests/helpers/tenant-factory";
 
 const RUN = process.env.INTEGRATION === "1";
-const itFails = process.env.PSM_T_SHOW === "1" ? it : it.fails;
 const T_OUT = 240_000;
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -85,18 +97,6 @@ const SENA = 20_000_00; // 20 % de 10 × $10.000
 const LUN_10 = { v: 1 as const, frequency: "weekly" as const, slots: [{ dow: 1 as const, startMin: 600 }] };
 let weekSeq = 80;
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AnyFn = (...args: any[]) => Promise<any>;
-async function w2(mod: string, name: string): Promise<AnyFn> {
-  let m: Record<string, unknown>;
-  try {
-    m = (await import(/* @vite-ignore */ mod)) as Record<string, unknown>;
-  } catch (e) {
-    throw new Error(`[PSM-T] falta el módulo ${mod} (${(e as Error).message.split("\n")[0]})`);
-  }
-  if (typeof m[name] !== "function") throw new Error(`[PSM-T] falta el export ${name} de ${mod}`);
-  return m[name] as AnyFn;
-}
 
 function acceptDefaults(p: PlanPreview): PlanRowResolution[] {
   return p.rows.map((r) => {
@@ -127,6 +127,12 @@ describe.skipIf(!RUN)("[CF6-PSM-PLAN] foto, seña al crear y ciclo de vida del p
     T = await createEphemeralTenant(db, { vertical: "KINESIOLOGY", plan: "PRO" });
     pro2 = await addPractitioner(db, T);
     sec = await addPractitioner(db, T, "ASSISTANT");
+    // PSM-PLAN (fixture, W2c): el servicio del tenant efímero es del profesional base; sin esta fila el alta de pro2
+    // (PLAN2, PLAN9) caía en «… no está habilitado para el profesional responsable» antes de llegar a la foto. Molde:
+    // `plans-engine-fixes.test.ts:141`.
+    await db.practitionerService.create({
+      data: { tenantId: T.tenantId, practitionerId: pro2.practitionerId, serviceId: T.serviceId, enabled: true },
+    });
     // Consultorio: seña 20 % y multa 100 % (por ausente y tardía, con MP). pro2: regla propia APAGADA (manda en bloque).
     clinicRule = await rule({ practitionerId: null, on: true });
     pro2Rule = await rule({ practitionerId: pro2.practitionerId, on: false });
@@ -159,7 +165,12 @@ describe.skipIf(!RUN)("[CF6-PSM-PLAN] foto, seña al crear y ciclo de vida del p
   }
 
   /** Alta por las actions reales (preview + commit), como Titular. `booked` = turnos para todas las sesiones. */
-  async function newPlan(o: { practitionerId?: string; sessions?: number; priced?: boolean; booked?: boolean } = {}) {
+  async function newPlan(o: { practitionerId?: string; sessions?: number; priced?: boolean; booked?: boolean } = {}): Promise<{
+    programId: string;
+    patientId: string;
+    bookingIds: string[];
+    m: Measurement;
+  }> {
     const patientId = await addPatient(db, T, { firstName: "Ana", lastName: "Pérez" });
     const n = o.sessions ?? 10;
     weekSeq += n + 1;
@@ -181,10 +192,12 @@ describe.skipIf(!RUN)("[CF6-PSM-PLAN] foto, seña al crear y ciclo de vida del p
     asUser(T.userId);
     const pv = await previewPlan(input);
     if (!pv.ok) throw new Error(pv.error);
-    const r = await createPlan({ ...input, stateToken: pv.preview.stateToken, rows: (o.booked ? acceptDefaults : allNone)(pv.preview) });
+    const { result: r, m } = await measure(() =>
+      createPlan({ ...input, stateToken: pv.preview.stateToken, rows: (o.booked ? acceptDefaults : allNone)(pv.preview) })
+    );
     if (!r.ok) throw new Error(`createPlan: ${JSON.stringify(r)}`);
     const bookings = await db.booking.findMany({ where: { programId: r.programId }, orderBy: { scheduledFor: "asc" } });
-    return { programId: r.programId, patientId, bookingIds: bookings.map((b) => b.id) };
+    return { programId: r.programId, patientId, bookingIds: bookings.map((b) => b.id), m };
   }
   /**
    * La foto y la seña como las deja el alta de C-PSM2/3. Tolerante: si el alta (PSM-PLAN) ya las escribió, usa esas; si no,
@@ -247,7 +260,7 @@ describe.skipIf(!RUN)("[CF6-PSM-PLAN] foto, seña al crear y ciclo de vida del p
 
   // ── alta (C-PSM2 / C-PSM3) ──────────────────────────────────────────────────────────────────────────────────────
 
-  itFails("[CF6-PSM-PLAN1] el alta deja la foto vigente y la seña PENDING de $20.000 con clave `plandep:<programId>`", async () => {
+  it("[CF6-PSM-PLAN1] el alta deja la foto vigente y la seña PENDING de $20.000 con clave `plandep:<programId>`", async () => {
     const p = await newPlan();
     asAnonymous();
     expect((await program(p.programId)).planRuleId).toBe(clinicRule);
@@ -265,7 +278,7 @@ describe.skipIf(!RUN)("[CF6-PSM-PLAN] foto, seña al crear y ciclo de vida del p
     });
   }, T_OUT);
 
-  itFails("[CF6-PSM-PLAN2] plan sin precio → foto y sin seña; profesional con regla propia apagada → sin foto y sin seña", async () => {
+  it("[CF6-PSM-PLAN2] plan sin precio → foto y sin seña; profesional con regla propia apagada → sin foto y sin seña", async () => {
     const free = await newPlan({ priced: false, sessions: 3 });
     expect((await program(free.programId)).planRuleId).toBe(clinicRule);
     expect(await deposits(free.programId)).toEqual([]);
@@ -277,7 +290,7 @@ describe.skipIf(!RUN)("[CF6-PSM-PLAN] foto, seña al crear y ciclo de vida del p
 
   // ── ciclo de vida (C-PSM11, P0-9) ───────────────────────────────────────────────────────────────────────────────
 
-  itFails("[CF6-PSM-PLAN3] cancelar o archivar el plan con la seña PENDING → WAIVED `plan_closed` en la misma tx", async () => {
+  it("[CF6-PSM-PLAN3] cancelar o archivar el plan con la seña PENDING → WAIVED `plan_closed` en la misma tx", async () => {
     const a = await newPlan({ sessions: 3 });
     const da = await ensureDeposit(a);
     const pa = await program(a.programId);
@@ -294,10 +307,14 @@ describe.skipIf(!RUN)("[CF6-PSM-PLAN] foto, seña al crear y ciclo de vida del p
     expect(await db.planDeposit.findUniqueOrThrow({ where: { id: dbb } })).toMatchObject({ status: "WAIVED", waiveReason: "plan_closed" });
   }, T_OUT);
 
-  itFails("[CF6-PSM-PLAN4] cancelar con la seña pagada en turnos futuros → asignaciones `released`, seña PAID, su plata a favor", async () => {
-    const p = await newPlan({ sessions: 3, booked: true });
-    expect(p.bookingIds).toHaveLength(3);
+  it("[CF6-PSM-PLAN4] cancelar con la seña pagada en turnos futuros → asignaciones `released`, seña PAID, su plata a favor", async () => {
+    // PSM-PLAN (fixture, W2c): 10 sesiones para que la seña que ahora nace en el alta sea la de $20.000 (`SENA`, 20 % de
+    // 10 × $10.000). Con 3 sesiones el alta la crea de $6.000 y las dos asignaciones de $10.000 de abajo superan la fuente
+    // (P0001 del guard de M38): el caso se escribió cuando la seña la insertaba `ensureDeposit` por SQL.
+    const p = await newPlan({ sessions: 10, booked: true });
+    expect(p.bookingIds).toHaveLength(10);
     const d = await ensureDeposit(p, { paid: true });
+    expect(await db.planDeposit.findUniqueOrThrow({ where: { id: d } })).toMatchObject({ amountCents: SENA });
     await allocPaid(p, d, p.bookingIds[0]);
     await allocPaid(p, d, p.bookingIds[1]);
     const pr = await program(p.programId);
@@ -311,7 +328,7 @@ describe.skipIf(!RUN)("[CF6-PSM-PLAN] foto, seña al crear y ciclo de vida del p
     expect(money).toMatchObject({ creditCents: SENA });
   }, T_OUT);
 
-  itFails("[CF6-PSM-PLAN5] «sin precio»: con la seña pagada se rechaza; con la seña pendiente se permite y la seña queda WAIVED `plan_closed`", async () => {
+  it("[CF6-PSM-PLAN5] «sin precio»: con la seña pagada se rechaza; con la seña pendiente se permite y la seña queda WAIVED `plan_closed`", async () => {
     const paid = await newPlan({ sessions: 3 });
     const dPaid = await ensureDeposit(paid, { paid: true });
     const pp = await program(paid.programId);
@@ -330,7 +347,7 @@ describe.skipIf(!RUN)("[CF6-PSM-PLAN] foto, seña al crear y ciclo de vida del p
     expect(await db.planDeposit.findUniqueOrThrow({ where: { id: dPend } })).toMatchObject({ status: "WAIVED", waiveReason: "plan_closed" });
   }, T_OUT);
 
-  itFails("[CF6-PSM-PLAN6] sacar del plan un turno con un cargo vivo → rechazo; sin cargo sale (control)", async () => {
+  it("[CF6-PSM-PLAN6] sacar del plan un turno con un cargo vivo → rechazo; sin cargo sale (control)", async () => {
     const p = await newPlan({ sessions: 3, booked: true });
     await db.$executeRawUnsafe(`UPDATE "TreatmentProgram" SET "planRuleId" = $2 WHERE id = $1 AND "planRuleId" IS NULL`, p.programId, clinicRule);
     const [withFee, control] = p.bookingIds;
@@ -356,12 +373,12 @@ describe.skipIf(!RUN)("[CF6-PSM-PLAN] foto, seña al crear y ciclo de vida del p
 
   // ── «Aplicar la regla vigente» (C-PSM16) ────────────────────────────────────────────────────────────────────────
 
-  itFails("[CF6-PSM-PLAN7] «Aplicar la regla vigente»: solo si es NULL, sin seña, con audit; segundo intento sin cambios; rechazos", async () => {
+  it("[CF6-PSM-PLAN7] «Aplicar la regla vigente»: solo si es NULL, sin seña, con audit; segundo intento sin cambios; rechazos", async () => {
     const p = await oldPlan();
     const archived = await oldPlan({ archived: true });
     const orphan = await oldPlan({ practitionerId: null });
     const ofPro2 = await oldPlan({ practitionerId: pro2.practitionerId }); // su regla vigente no tiene multa
-    const apply = await w2("@/lib/plans-edit", "applyPlanPolicyRule");
+    const apply = applyPlanPolicyRule;
     const at = async (id: string) => (await program(id)).updatedAt.toISOString();
 
     asUser(sec.userId);
@@ -388,17 +405,29 @@ describe.skipIf(!RUN)("[CF6-PSM-PLAN] foto, seña al crear y ciclo de vida del p
       expect(await apply({ programId: x.programId, expectedUpdatedAt: await at(x.programId), expectedPlanRuleId })).toMatchObject({ ok: false });
       expect((await program(x.programId)).planRuleId).toBeNull();
     }
+    // W2-REV-2 (INT-W2, default hasta que decida Martin): un plan cancelado o terminado tampoco (la foto rige solo con el
+    // plan vivo: `loadFeeFactsInTx` la ignora en uno cerrado). Sin foto ni audit nuevos.
+    for (const status of ["CANCELLED", "COMPLETED"] as const) {
+      const x = await oldPlan();
+      await db.treatmentProgram.update({ where: { id: x.programId }, data: { status } });
+      expect(await apply({ programId: x.programId, expectedUpdatedAt: await at(x.programId), expectedPlanRuleId: clinicRule })).toMatchObject({
+        ok: false,
+        error: PLAN_ENGINE_COPY.applyRuleClosed,
+      });
+      expect((await program(x.programId)).planRuleId).toBeNull();
+    }
+    expect(await db.auditEvent.count({ where: { tenantId: T.tenantId, action: "plan_policy_rule.apply" } })).toBe(1);
     asAnonymous();
   }, T_OUT);
 
-  itFails("[CF6-PSM-PLAN8] después de aplicar la regla, marcar Ausente un turno del plan pregunta por el cargo (100 % de la cuota)", async () => {
+  it("[CF6-PSM-PLAN8] después de aplicar la regla, marcar Ausente un turno del plan pregunta por el cargo (100 % de la cuota)", async () => {
     const p = await oldPlan();
     asUser(T.userId);
     const before = await setBookingStatus(p.booking.id, "NO_SHOW", p.booking.updatedAt.toISOString());
     expect(before).not.toHaveProperty("feePrompt"); // sin foto, no pregunta (sigue siendo un plan viejo)
     // El intento de arriba cerró el turno: se vuelve a CONFIRMED por SQL para repetir con la regla aplicada.
     await db.$executeRawUnsafe(`UPDATE "Booking" SET status = 'CONFIRMED', "noShowAt" = NULL, "noShowByUserId" = NULL WHERE id = $1`, p.booking.id);
-    const apply = await w2("@/lib/plans-edit", "applyPlanPolicyRule");
+    const apply = applyPlanPolicyRule;
     expect(
       await apply({ programId: p.programId, expectedUpdatedAt: (await program(p.programId)).updatedAt.toISOString(), expectedPlanRuleId: clinicRule })
     ).toMatchObject({ ok: true });
@@ -407,5 +436,70 @@ describe.skipIf(!RUN)("[CF6-PSM-PLAN] foto, seña al crear y ciclo de vida del p
     asAnonymous();
     expect(r).toMatchObject({ ok: false, feePrompt: { kind: "NO_SHOW", quoteCents: CUOTA, prepaidCents: 0, owedCents: CUOTA } });
     expect(await db.bookingFee.count({ where: { bookingId: b.id } })).toBe(0);
+  }, T_OUT);
+
+  // ── PSM-PLAN (W2c): presupuesto del alta y los otros caminos del cierre ──────────────────────────────────────────
+
+  it("[CF6-PSM-PLAN9] alta: la seña cuesta +1 sentencia (la regla ya se lee siempre) y el total sigue ≤ 60; cerrar el plan por P7 o archivar uno ya cancelado perdona la seña PENDING", async () => {
+    // (a) Mismo alta y mismo responsable (3 sesiones, sin turnos), con la regla del consultorio: con precio nace la seña;
+    //     sin precio hay foto pero no seña. La única diferencia es el INSERT de la seña (C-PSM15: +1 regla siempre, +1 si
+    //     nace la seña). No se compara con pro2: el aviso post-commit al responsable que no es quien crea suma lo suyo.
+    const withDep = await newPlan({ sessions: 3 });
+    const noDep = await newPlan({ sessions: 3, priced: false });
+    const noRule = await newPlan({ practitionerId: pro2.practitionerId, sessions: 3 });
+    asAnonymous();
+    console.info("[CF6-PSM-PLAN9] sentencias del alta", {
+      withDeposit: withDep.m.statements,
+      ruleWithoutDeposit: noDep.m.statements,
+      noRuleOtherPractitioner: noRule.m.statements,
+    });
+    expect(await deposits(withDep.programId)).toHaveLength(1);
+    expect(await deposits(noDep.programId)).toEqual([]);
+    expect((await program(noDep.programId)).planRuleId).toBe(clinicRule);
+    expect(withDep.m.transactions).toBe(1);
+    expect(withDep.m.statements - noDep.m.statements).toBe(1);
+    expect(withDep.m.statements).toBeLessThanOrEqual(60);
+
+    // (b) Cancelar cancelando los turnos (P7, `cancelPlanFutureWithMoneyInTx`): la seña PENDING sola ya entra por la plata
+    //     (P0-9) y se perdona con los ids de `releaseOnPlanCancel`, sin `waivedByUserId` (la perdona el cierre); el audit
+    //     del plan lo cuenta.
+    const booked = await newPlan({ sessions: 2, booked: true });
+    expect(booked.bookingIds).toHaveLength(2);
+    const [dep] = await deposits(booked.programId);
+    expect(dep).toMatchObject({ status: "PENDING" });
+    asUser(T.userId);
+    const pr = await program(booked.programId);
+    const r = await changePlanStatus({
+      programId: booked.programId,
+      expectedUpdatedAt: pr.updatedAt.toISOString(),
+      to: "CANCELLED",
+      futureBookings: "cancel",
+      confirm: true,
+    });
+    asAnonymous();
+    expect(r).toMatchObject({ ok: true });
+    expect(await db.planDeposit.findUniqueOrThrow({ where: { id: dep.id } })).toMatchObject({
+      status: "WAIVED",
+      waiveReason: "plan_closed",
+      waivedByUserId: null,
+      paidVia: null,
+    });
+    expect(await db.booking.count({ where: { programId: booked.programId, status: "CANCELLED" } })).toBe(2);
+    const audit = await db.auditEvent.findFirst({
+      where: { tenantId: T.tenantId, action: "program.status", entityId: booked.programId },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(audit?.payload).toMatchObject({ to: "CANCELLED", planDepositsWaived: 1 });
+
+    // (c) Archivar directo un plan que ya estaba CANCELLED con la seña todavía PENDING (dato de antes de M38): la perdona.
+    const legacy = await newPlan({ sessions: 2 });
+    const [ld] = await deposits(legacy.programId);
+    await db.$executeRawUnsafe(`UPDATE "TreatmentProgram" SET status = 'CANCELLED' WHERE id = $1`, legacy.programId);
+    asUser(T.userId);
+    const lp = await program(legacy.programId);
+    expect(await archivePlan({ programId: legacy.programId, expectedUpdatedAt: lp.updatedAt.toISOString() })).toMatchObject({ ok: true });
+    asAnonymous();
+    expect(await db.planDeposit.findUniqueOrThrow({ where: { id: ld.id } })).toMatchObject({ status: "WAIVED", waiveReason: "plan_closed" });
+    expect((await program(legacy.programId)).archivedAt).not.toBeNull();
   }, T_OUT);
 });

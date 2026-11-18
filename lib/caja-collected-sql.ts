@@ -26,6 +26,10 @@ import "server-only";
  *   - Rama manual de cargos por ausencia (C-AUS5, `manualFeeCollectedItemsSql`): `"BookingFee"` aparece SOLO acá
  *     (huella `[AUS-$7]`). Por MP el cargo ya cuenta en la rama online; cubierto por la seña, 0 plata nueva.
  *   - Lo que cuenta la OS (C-4B, `insurerCollectedCentsSql`): `COALESCE(insurerPaidCents, arancel resuelto al leer)`.
+ *
+ * CF6b (M38, sesión PSM-$, C-PSM10): la seña del plan cobrada a mano es otra rama manual ÚNICA de las tres sentencias
+ * (`manualPlanDepositCollectedItemsSql`): la tabla de la seña aparece SOLO adentro de ese fragmento (huella
+ * `[CF6-PSM-$4]`). Sus asignaciones a turnos no son plata nueva (ver el fragmento).
  */
 import { Prisma } from "@prisma/client";
 import { chargeSeenAtCollectSql, effectiveBookingSql, effectiveKindSql } from "@/lib/online-charge-effective-sql";
@@ -139,6 +143,37 @@ export function manualFeeCollectedItemsSql(tenantId: string, start: Prisma.Sql, 
        f."paidAt" AS "at", ${manualFeeNetCentsSql("f")}::bigint AS "cents", f."patientId" AS "patientId"
      FROM "BookingFee" f
     WHERE f."tenantId" = ${tenantId} AND ${manualFeeWhereSql("f")} AND f."paidAt" >= ${start} AND f."paidAt" < ${end})`;
+}
+
+/**
+ * [CF6-PSM-$] CF6b · C-PSM10 (ADR-052): la rama manual de la SEÑA DEL PLAN cobrada a mano, ÚNICA para Caja
+ * (`collectedLedgerInTx`), Ingresos (`revenueAmountsInTx`) y Reportes (`reportCollectedLedgerInTx`, con su predicado de
+ * archivados sobre `"patientId"`). La tabla de la seña aparece SOLO en el cuerpo de esta función (huella
+ * `[CF6-PSM-$4]`). Mismas columnas que `manualFeeCollectedItemsSql`, para que los tres consumidores la sumen igual:
+ *   - `pid` = `PlanDeposit.practitionerId` (el responsable del plan AL CREAR la seña, inmutable por el guard de M38: la
+ *     seña conserva su fila aunque el plan cambie de responsable, C-PSM11; con su regla de reparto `appliesManual`,
+ *     D-CF6-B12, sin «A transferir»);
+ *   - `method` = `paymentMethod` (el CHECK `PlanDeposit_paid_via_check` lo exige con MANUAL; `UNKNOWN` por las dudas);
+ *   - `at` = `paidAt` (día del cobro, el de la regla de reparto vigente);
+ *   - `cents` = `amountCents` ENTERO (la seña a mano pasa a PAID por su monto: D-INT-W1-1 bloquea cobrarla si falta
+ *     pagar menos que ella);
+ *   - `patientId` = el de la seña (para el predicado de archivados de Reportes).
+ * Por qué cuenta acá y no en las asignaciones: la plata entra a la caja UNA vez, cuando Recepción la cobra. Sus
+ * asignaciones (`OnlineChargeAllocation."depositId"`) NO son plata nueva: un turno cubierto entero queda PAID con
+ * MERCADO_PAGO sin quién cobró (`manualCollectedWhereSql` lo saca) y uno cubierto en parte resta lo asignado de su cobro
+ * a mano por `collectedInAdvanceCentsSql` (que suma asignaciones SIN mirar la fuente: no cambia). Tampoco entran al
+ * reparto `plan` de P5 (ni a «por realizar»): esas ramas van por JOIN interno a `OnlineCharge` (allowlist de C-PSM14), y
+ * con la seña contarían dos veces la misma plata. La seña saldada por MP (`paidVia = 'ONLINE'`) ya cuenta como el pago
+ * del plan que la saldó (rama online por `approvedAt`): acá no. «Anular cobro» (PAID → PENDING) la saca sola; una
+ * perdonada nunca fue PAID(MANUAL). Literal del índice parcial `PlanDeposit_tenantId_paidAt_manual_idx` (M38).
+ * `tenantId` a mano (en prod la conexión es BYPASSRLS); `start` / `end` son los bordes del caller en hora de pared UTC.
+ */
+export function manualPlanDepositCollectedItemsSql(tenantId: string, start: Prisma.Sql, end: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`(SELECT d."practitionerId" AS "pid", COALESCE(d."paymentMethod"::text, 'UNKNOWN') AS "method",
+       d."paidAt" AS "at", d."amountCents"::bigint AS "cents", d."patientId" AS "patientId"
+     FROM "PlanDeposit" d
+    WHERE d."tenantId" = ${tenantId} AND d."status" = 'PAID' AND d."paidVia" = 'MANUAL'
+      AND d."paidAt" >= ${start} AND d."paidAt" < ${end})`;
 }
 
 /**

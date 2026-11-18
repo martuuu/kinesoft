@@ -46,6 +46,7 @@ import { expirePreferencesBestEffort } from "@/lib/mp-connect/account-client";
 import { resolveChargeAccount } from "@/lib/mp-connect/accounts-internal";
 import { effectiveBookingWhere } from "@/lib/online-charge-effective-sql";
 import { PAYMENT_LINK_COPY } from "@/lib/online-payments-copy";
+import { PLAN_BOOKING_NO_DEPOSIT_COPY, perBookingDepositAllowed } from "@/lib/portal-payments-logic";
 import { ONLINE_PAYMENTS_AUDIT } from "@/lib/online-payments-types";
 import { CreatePaymentLinkSchema, type CreatePaymentLinkInput, type CreatePaymentLinkResult } from "@/lib/payment-links-types";
 import {
@@ -300,6 +301,12 @@ export async function createPaymentLink(raw: CreatePaymentLinkInput): Promise<Ac
       if (booking) {
         const block = bookingLinkBlock(bookingFacts(booking.b, booking.charges));
         if (block) return fail(block);
+        // CF6b (C-PSM7): un turno de plan no lleva seña por turno (la seña es del plan, y la cuota la cubre el crédito
+        // del plan por el motor de M28). Una seña por turno encima sumaría plata al turno por fuera del plan. Vale para
+        // todo plan, con foto o sin ella; el link del turno entero (REST/FULL) sigue como estaba. 0 sentencias (el
+        // `programId` vino en la lectura del turno) y antes que la cuenta: el rechazo no depende de la cuenta. Lo
+        // existente no se migra: un link DEPOSIT vivo se reusa por su key (replay, arriba) o se paga hasta vencer.
+        if (input.purpose === "DEPOSIT" && !perBookingDepositAllowed(booking.b)) return fail(PLAN_BOOKING_NO_DEPOSIT_COPY);
         // PP (diseño planpay §2.2, hallazgo 80 de PP): con el pago del PLAN vivo, un link del staff para un turno del plan
         // cobraría dos veces lo mismo (el plan, al acreditarse, cubre el turno y anula este link como `collected`, y un
         // pago posterior entra como duplicado con «Reintegrar»). Desde el staff se bloquea; el portal, en cambio, anula

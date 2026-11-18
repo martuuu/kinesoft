@@ -38,7 +38,9 @@ import { googleCalendarUrl } from "@/lib/calendar-links";
 import { bookingIcs, type ClinicBookingsView } from "@/lib/portal-paths";
 import { decideReschedule, needsClinicContact, portalReceptionMark } from "@/lib/portal-self-service-logic";
 import { loadEffectiveBookingPolicyInTx } from "@/lib/booking-policy-internal";
-import { bookingPolicyNotice } from "@/lib/booking-policy-logic";
+import { bookingPolicyNotice, planPolicyNotice } from "@/lib/booking-policy-logic";
+import { loadFeeFactsInTx } from "@/lib/booking-fees-internal";
+import { planFeeAmountCents } from "@/lib/plan-policy-logic";
 import type { PublicSlot, PublicSlotWindow } from "@/lib/public-booking-types";
 import type {
   CancelDecision,
@@ -151,6 +153,10 @@ export type PortalBookingDetailDTO = SelfServiceBookingDTO & {
    * (`lib/booking-policy-logic.ts`); la UI pinta las líneas tal cual. Solo de un turno PENDING / CONFIRMED que todavía no
    * empezó; si no, null. Sin precio: un % se muestra como «X % del precio de la sesión» (§H-8). Obligatorio desde el
    * integrador W3 (AUS-PORT-H5): el server la manda SIEMPRE (allow-list) y los fixtures la declaran.
+   *
+   * CF6b (C-PSM13): en un turno de PLAN el aviso es el DEL PLAN (`planPolicyNotice` con la foto y el monto en pesos), nunca
+   * la seña ni la multa por turno; sin foto o sin multa, null. Al invitado no se le muestra ninguno (B4: no se entera de que
+   * el turno es de un plan, y el aviso por turno sería falso).
    */
   policyNotice: string[] | null;
   /**
@@ -310,6 +316,26 @@ export async function resolveGuest(bookingId: string, cookieValue?: string | nul
   return { cookie: value, claims: v.claims };
 }
 
+/**
+ * CF6b (C-PSM13) · el aviso de política de un turno de PLAN: «Si no venís o avisás con menos de 24 h, se cobra un cargo de
+ * $X, que se suma a lo que debés del plan.». Rige SOLO la foto del plan (`TreatmentProgram.planRuleId`, D-CF6-B8), con el
+ * plazo efectivo del profesional del turno (C-AUS3 / E13) y el monto en pesos de `planFeeAmountCents` (K1, la única cuenta
+ * del monto: la misma que cobra el cierre, W1-REV-3). Los tres salen de `loadFeeFactsInTx` (PSM-FEE): UNA sentencia, sin
+ * locks, la misma lectura que cotiza el cargo al cerrar el turno, así el aviso y el cargo no pueden decir cifras distintas.
+ *
+ * Sin foto, multa NONE o monto 0 (PERCENT sin cuota ni precio Particular, o menos de $1) → null: no se promete un cargo que
+ * nunca se cobraría (W1-REV-3, resuelto acá sin tocar K1). El texto no lleva título del plan, servicio ni profesional.
+ */
+async function planNoticeOf(tenantId: string, bookingId: string): Promise<string[] | null> {
+  const facts = await loadFeeFactsInTx(prisma, tenantId, bookingId);
+  const rule = facts?.planRule ?? null;
+  if (!facts || !rule || rule.feeKind === "NONE") return null;
+  const feeQuoteCents = planFeeAmountCents(rule, facts.planFeeBase);
+  if (feeQuoteCents === 0) return null;
+  const lines = planPolicyNotice(rule, facts.cancelMinMinutes, { feeQuoteCents }).lines;
+  return lines.length > 0 ? lines : null;
+}
+
 type Viewer =
   | { kind: "patient"; ref: PortalPatientRef; slug: string }
   | ({ kind: "guest" } & PortalGuest);
@@ -354,13 +380,16 @@ async function detailFor(viewer: Viewer, bookingId: string): Promise<PortalBooki
     viewer.kind === "patient" ? { kind: "ref", ref: viewer.ref } : { kind: "guest", manageCookie: viewer.cookie };
   const who = await resolvePortalPrincipal(bookingId, principal, now);
   if ("error" in who) return null;
-  const [cancelRaw, audits, pay, money, policy] = await Promise.all([
+  const activeFuture = (b.status === "PENDING" || b.status === "CONFIRMED") && b.scheduledFor.getTime() > now.getTime();
+  const [cancelRaw, audits, pay, money, policy, planNotice] = await Promise.all([
     runWithRls(scope.tenantId, (tx) => readPortalCancelDecision(tx, { tenantId: scope.tenantId, bookingId, who, now })),
     portalRescheduleAudits(prisma, scope.tenantId, bookingId),
     getPortalBookingPayOptions(payerOf(viewer), bookingId, now),
     loadMoney({ ...scope, bookingId }, b.status === "CANCELLED", b.status === "CANCELLED" || b.status === "NO_SHOW"),
     // C-AUS1 / D-AUS-5: plazos del profesional del turno (1 sentencia; la decisión de cancelar lee el mismo resolver).
     loadEffectiveBookingPolicyInTx(prisma, scope.tenantId, b.practitionerId, { now }),
+    // CF6b (C-PSM13): el aviso del plan, +1 sentencia SOLO en un turno de plan activo y futuro visto por el paciente.
+    b.programId != null && !guest && activeFuture ? planNoticeOf(scope.tenantId, b.id) : Promise.resolve(null),
   ]);
   const windows = {
     cancelMinMinutes: policy?.cancelMinMinutes ?? null,
@@ -436,10 +465,14 @@ async function detailFor(viewer: Viewer, bookingId: string): Promise<PortalBooki
     refund: b.status === "CANCELLED" ? (guest ? money.ownRefund : money.refund) : null,
     pay: payDto,
     calendar: calendarOf({ ...scope, bookingId: b.id, b, clinicName: ctx.name, practitionerName, now }),
-    policyNotice:
-      policy && (b.status === "PENDING" || b.status === "CONFIRMED") && b.scheduledFor.getTime() > now.getTime()
-        ? bookingPolicyNotice(policy).lines
-        : null,
+    policyNotice: !activeFuture
+      ? null
+      : b.programId != null
+        ? // CF6b (C-PSM13): turno de plan → el aviso del plan (o nada). Nunca `bookingPolicyNotice` (seña y multa por turno).
+          planNotice
+        : policy
+          ? bookingPolicyNotice(policy).lines
+          : null,
     fee: money.fee,
   };
   // Allow-list explícita (no un spread de `ctx`): si ID suma un campo al contexto, no viaja solo al invitado.

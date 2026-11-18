@@ -22,8 +22,9 @@
  *   [CF6-PSM-$6] la seña no entra al reparto `plan` de P5: un turno de OTRO profesional cubierto por la seña y realizado no
  *                le suma nada a ese profesional; la plata queda en la fila del responsable.
  *
- * Fixtures por el owner (la seña PAID(MANUAL) y sus asignaciones como las deja PSM-DEP); lecturas reales. `PSM_T_SHOW=1`
- * corre los `it.fails` como `it` para leer el motivo.
+ * Fixtures por el owner (la seña PAID(MANUAL) y sus asignaciones como las deja PSM-DEP); lecturas reales.
+ * PSM-$ (W2a) los dio vuelta (`it.fails` → `it`, sin tocar aserciones): el fragmento `manualPlanDepositCollectedItemsSql`
+ * y las 3 sentencias que lo interpolan.
  */
 import { vi, describe, it, expect, beforeAll, afterAll } from "vitest";
 
@@ -56,7 +57,6 @@ import {
 } from "@/tests/helpers/tenant-factory";
 
 const RUN = process.env.INTEGRATION === "1";
-const itFails = process.env.PSM_T_SHOW === "1" ? it : it.fails;
 const T_OUT = 180_000;
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -191,7 +191,7 @@ describe.skipIf(!RUN)("[CF6-PSM-$] la seña del plan en Caja, Ingresos y Reporte
 
   // ── casos ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  itFails("[CF6-PSM-$1] seña a mano: Caja = Ingresos = Reportes, en la fila del responsable y con su medio", async () => {
+  it("[CF6-PSM-$1] seña a mano: Caja = Ingresos = Reportes, en la fila del responsable y con su medio", async () => {
     const w = await world();
     const a = await plan(w);
     await paidDeposit(w, a, "CASH");
@@ -211,7 +211,7 @@ describe.skipIf(!RUN)("[CF6-PSM-$] la seña del plan en Caja, Ingresos y Reporte
     expect(sumOf(await caja(w, w.B.practitionerId), "manual")).toBe($(15_000));
   }, T_OUT);
 
-  itFails("[CF6-PSM-$2] turno cubierto en parte por la seña y el resto en efectivo: la seña cuenta una vez ($20.000, no $25.000)", async () => {
+  it("[CF6-PSM-$2] turno cubierto en parte por la seña y el resto en efectivo: la seña cuenta una vez ($20.000, no $25.000)", async () => {
     const w = await world();
     const p = await plan(w, { bookings: [{ when: "future" }, { when: "future" }] });
     const d = await paidDeposit(w, p);
@@ -228,7 +228,7 @@ describe.skipIf(!RUN)("[CF6-PSM-$] la seña del plan en Caja, Ingresos y Reporte
     expect(sumOf(await report(w), "manual")).toBe($(20_000));
   }, T_OUT);
 
-  itFails("[CF6-PSM-$3] «Anular cobro» de la seña la saca de Caja, Ingresos y Reportes", async () => {
+  it("[CF6-PSM-$3] «Anular cobro» de la seña la saca de Caja, Ingresos y Reportes", async () => {
     const w = await world();
     const p = await plan(w);
     const d = await paidDeposit(w, p);
@@ -241,7 +241,7 @@ describe.skipIf(!RUN)("[CF6-PSM-$] la seña del plan en Caja, Ingresos y Reporte
     expect(sumOf(await report(w), "manual")).toBe(0);
   }, T_OUT);
 
-  itFails("[CF6-PSM-$4] huella: `\"PlanDeposit\"` solo en `manualPlanDepositCollectedItemsSql`; las 3 sentencias lo interpolan", () => {
+  it("[CF6-PSM-$4] huella: `\"PlanDeposit\"` solo en `manualPlanDepositCollectedItemsSql`; las 3 sentencias lo interpolan", () => {
     const read = (f: string) => readFileSync(path.join(process.cwd(), f), "utf8");
     const fragment = read("lib/caja-collected-sql.ts");
     expect(fragment).toMatch(/export function manualPlanDepositCollectedItemsSql\(/);
@@ -263,7 +263,7 @@ describe.skipIf(!RUN)("[CF6-PSM-$] la seña del plan en Caja, Ingresos y Reporte
     }
   });
 
-  itFails("[CF6-PSM-$5] paciente archivado: la seña sigue en Caja y sale de Reportes", async () => {
+  it("[CF6-PSM-$5] paciente archivado: la seña sigue en Caja y sale de Reportes", async () => {
     const w = await world();
     const x = await addPatient(db, w.T);
     const p = await plan(w, { patientId: x });
@@ -274,7 +274,7 @@ describe.skipIf(!RUN)("[CF6-PSM-$] la seña del plan en Caja, Ingresos y Reporte
     expect(sumOf(await report(w), "manual")).toBe(0);
   }, T_OUT);
 
-  itFails("[CF6-PSM-$6] la seña no entra al reparto `plan` de P5: el turno realizado de otro profesional no le suma nada", async () => {
+  it("[CF6-PSM-$6] la seña no entra al reparto `plan` de P5: el turno realizado de otro profesional no le suma nada", async () => {
     const w = await world();
     // Plan del Titular con la primera sesión atendida por B (P5) y ya realizada, cubierta entera por la seña.
     const p = await plan(w, { bookings: [{ pro: w.B.practitionerId, when: "past-completed" }, { when: "future" }] });

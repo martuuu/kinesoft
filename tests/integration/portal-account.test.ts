@@ -63,6 +63,8 @@ const ALLOWED_KEYS = new Set([
   "status",
   "dueCents",
   "overpaidCents",
+  // CF6b (C-PSM13): lo que se pide de la seña del plan; solo viaja con la seña pendiente
+  "depositDueCents",
   // looseBookings[]
   "id",
   "date",

@@ -34,6 +34,12 @@ import { capabilitiesForMembership, MEMBER_ACCESS_SELECT, type Capability } from
 import { assertPlanAuthorizeInTx, assertPlanManageInTx } from "@/lib/plan-authz-internal";
 import { lockPlanPatient } from "@/lib/plan-lock";
 import { planHasPaymentsInTx } from "@/lib/plan-payments-internal";
+import { waivePlanDepositsOnCloseInTx } from "@/lib/plans-lifecycle-internal";
+import { assertModule } from "@/lib/authz";
+import { isActorPractitioner } from "@/lib/practitioner-scope";
+import { loadPlanPolicyForPlanInTx } from "@/lib/plan-policy-internal";
+import { planRuleApplyDecision } from "@/lib/plan-policy-logic";
+import { PLAN_POLICY_AUDIT, type ApplyPlanPolicyRuleSchema } from "@/lib/plan-policy-types";
 import { PLAN_PAY_COPY } from "@/lib/plan-payment-logic";
 import { assertProgramInvariantsInTx } from "@/lib/plan-invariants-internal";
 import { cancelBookingsInTx } from "@/lib/bookings-cancel-internal";
@@ -248,6 +254,8 @@ export async function repricePlanInTx(
   // PP [E-4] (H-PPA-3, M28): un plan con pagos del plan (PAID o AUTHORIZED) no puede quedar SIN precio: el crédito y las
   // asignaciones se calculan contra la cuota, y sin cuota la plata ya cobrada quedaría sin a qué cubrir. +1 sentencia,
   // solo en ese camino (con el lock del paciente tomado: un pago que entra en el medio espera, §6).
+  // CF6b C-PSM11: `planHasPaymentsInTx` también cuenta la seña PAID (a mano o por MP): con ella, «sin precio» se rechaza
+  // con el mismo copy.
   if (input.pricing == null && (await planHasPaymentsInTx(tx, tenantId, program.id))) {
     throw new PlanRejected(PLAN_PAY_COPY.hasPlanPayments, "pricing");
   }
@@ -255,6 +263,12 @@ export async function repricePlanInTx(
   const rows = repriceRowsOf(program);
   const r = repricePlanPure({ pricing: input.pricing, sessions: rows, now });
   if (!r.ok) throw new PlanRejected(r.error, "pricing");
+  // CF6b C-PSM11 (`planDepositOnUnprice` = «waive»): un plan sin precio no tiene seña (C-PSM3), así que la PENDING pasa a
+  // WAIVED `plan_closed` en la misma tx (+1 sentencia, solo al pasar a «sin precio»). Bajo `lockPlanPatient`: ningún
+  // cobro ni webhook de la seña corre en paralelo. La PAID ya se rechazó arriba. Una perdonada no se regenera si el plan
+  // vuelve a tener precio (D-CF6-B17).
+  const depositsWaived =
+    input.pricing == null ? await waivePlanDepositsOnCloseInTx(tx, { tenantId, programId: program.id, now }) : 0;
   const sessions = sessionChangesOf(rows, r);
   const written = await writeRepriceInTx(tx, { tenantId, programId: program.id, sessions, stamps: r.stamps, now });
   const before = pricingJson(programPricingOf(program));
@@ -274,6 +288,7 @@ export async function repricePlanInTx(
       sessionsChanged: sessions.length,
       stampedBookingIds: written.stampedBookingIds,
       branches: countBranches(r.stamps),
+      ...(depositsWaived > 0 ? { planDepositsWaived: depositsWaived } : {}),
     },
   });
   return {
@@ -283,6 +298,79 @@ export async function repricePlanInTx(
     refs: written.refs,
     patientId: head.patientId,
   };
+}
+
+// ─── «Aplicar la regla vigente» (CF6b C-PSM16) ───────────────────────────────
+
+/** `changed`: la vigente no es la que mostró el `useConfirm` (CAS de la versión): no se escribe y se vuelve a preguntar. */
+export type ApplyPlanPolicyRuleTxResult =
+  | { kind: "applied" | "already"; patientId: string; updatedAt: string; planRuleId: string }
+  | { kind: "changed"; patientId: string };
+
+/**
+ * C-PSM16 (aprobado por Martin el 17-nov; P0-10, W1-REV-1): la ÚNICA excepción a C-PSM2. Escribe `planRuleId` con la
+ * versión vigente del responsable (o la del consultorio) SOLO si está NULL y la versión tiene la multa prendida
+ * (`planRuleApplyDecision`). Vale solo para la multa: NO genera `PlanDeposit` (la seña nace solo en el alta, C-PSM3).
+ *
+ * Orden: módulo → plan del tenant (`where tenantId` a mano; ajeno = «Plan inválido.», sin oráculo) → gate (responsable
+ * del plan o Titular/co-titular, `account.manage`, como perdonar la seña en PSM-DEP) → archivado / sin responsable →
+ * «ya tiene» (no-op idempotente: el doble clic no falla ni audita dos veces, aunque traiga el `updatedAt` viejo) → CAS
+ * del plan (`expectedUpdatedAt`) → la vigente en UNA sentencia (`loadPlanPolicyForPlanInTx`, el mismo resolutor que el
+ * alta y que el «$X» del diálogo) → decisión → UPDATE con `planRuleId: null` en el WHERE (cinturón del «solo si está
+ * NULL», `[CF6-PSM-RW3]`) + el mismo CAS → audit `plan_policy_rule.apply { programId, planRuleId }` (sin PHI).
+ *
+ * Sin `lockPlanPatient`: no mueve plata, turnos ni sesiones (C-PSM12 no aplica); la carrera con otra edición del plan
+ * la resuelve el CAS de `updatedAt`. El cargo de un turno de plan lee la foto al cotizar, así que un ausente marcado
+ * DESPUÉS del commit ya pregunta con esta regla (`[CF6-PSM-PLAN8]`); uno anterior no se toca.
+ */
+export async function applyPlanPolicyRuleInTx(
+  tx: DbClient,
+  actor: Actor,
+  caps: ReadonlySet<Capability>,
+  input: z.output<typeof ApplyPlanPolicyRuleSchema>
+): Promise<ApplyPlanPolicyRuleTxResult> {
+  assertModule(actor, "planes");
+  const tenantId = actor.tenantId;
+  const p = await tx.treatmentProgram.findFirst({
+    where: { id: input.programId, tenantId },
+    select: { id: true, patientId: true, practitionerId: true, status: true, archivedAt: true, planRuleId: true, updatedAt: true },
+  });
+  if (!p) throw new PlanRejected(PLAN_ENGINE_COPY.program, "programId");
+  if (!caps.has("account.manage") && !isActorPractitioner(actor, p.practitionerId)) {
+    throw new ForbiddenError(PLAN_ENGINE_COPY.applyRuleForbidden);
+  }
+  if (p.archivedAt) throw new PlanRejected(PLAN_ENGINE_COPY.applyRuleArchived, "programId");
+  // W2-REV-2 (INT-W2, default hasta que decida Martin): la foto rige solo con el plan vivo (`loadFeeFactsInTx` la ignora
+  // en un plan CANCELLED / COMPLETED), así que aplicarla a uno cerrado sería un no-op engañoso. +0 sentencias (misma fila).
+  if (p.status !== "ACTIVE" && p.status !== "PAUSED") throw new PlanRejected(PLAN_ENGINE_COPY.applyRuleClosed, "programId");
+  if (!p.practitionerId) throw new PlanRejected(PLAN_ENGINE_COPY.applyRuleNoPractitioner, "programId");
+  if (p.planRuleId != null) {
+    return { kind: "already", patientId: p.patientId, updatedAt: p.updatedAt.toISOString(), planRuleId: p.planRuleId };
+  }
+  if (+p.updatedAt !== +new Date(input.expectedUpdatedAt)) throw new PlanEditStale();
+
+  const policy = await loadPlanPolicyForPlanInTx(tx, tenantId, p.practitionerId);
+  const current = policy?.rule ?? null;
+  const decision = planRuleApplyDecision({ programPlanRuleId: p.planRuleId, current, expectedPlanRuleId: input.expectedPlanRuleId });
+  if (decision === "no-fee") throw new PlanRejected(PLAN_ENGINE_COPY.applyRuleNoFee, "programId");
+  if (decision === "changed") return { kind: "changed", patientId: p.patientId };
+  if (decision === "already" || !current) throw new PlanEditStale(); // inalcanzable: NULL leído arriba y `no-fee` sin regla
+
+  const res = await tx.treatmentProgram.updateMany({
+    where: { planRuleId: null, id: p.id, tenantId, updatedAt: p.updatedAt, archivedAt: null },
+    data: { planRuleId: current.id },
+  });
+  if (res.count !== 1) throw new PlanEditStale("program");
+  const after = await tx.treatmentProgram.findFirst({ where: { id: p.id, tenantId }, select: { updatedAt: true } });
+  await auditInTx(tx, {
+    tenantId,
+    actorId: actor.userId,
+    action: PLAN_POLICY_AUDIT.apply,
+    entity: "TreatmentProgram",
+    entityId: p.id,
+    payload: { programId: p.id, planRuleId: current.id },
+  });
+  return { kind: "applied", patientId: p.patientId, updatedAt: after!.updatedAt.toISOString(), planRuleId: current.id };
 }
 
 function countBranches(stamps: readonly RepriceStamp[]): Record<RepriceStamp["branch"], number> {

@@ -13,6 +13,15 @@ import { chargeFlagsOf } from "@/lib/online-charges-view";
 import { cancelLiveLinksForBookingInTx } from "@/lib/payment-links-internal";
 import { linkExpiresAt } from "@/lib/payment-links-logic";
 import { lockPlanPatient } from "@/lib/plan-lock";
+import { canPayPlanDeposit } from "@/lib/plan-deposit-logic";
+import { lockPlanDepositsInTx, type PlanDepositLockRow } from "@/lib/plan-deposit-settle-internal";
+import {
+  PLAN_DEPOSIT_CHARGE_CONCEPT,
+  type PlanDepositPaidVia,
+  type PlanDepositPayBlock,
+  type PlanDepositStatus,
+  type PlanDepositSummary,
+} from "@/lib/plan-deposit-types";
 import type { PlanPricing, PricingBookingStatus, PricingPaymentStatus } from "@/lib/plan-pricing";
 import { portalLinkExpiresAt } from "@/lib/portal-payments-logic";
 import { publicSurfacesOpenFor } from "@/lib/public-booking-internal";
@@ -30,6 +39,7 @@ import {
   planRefundBlocker,
   type AllocBooking,
   type AllocCharge,
+  type AllocDeposit,
   type AllocationInput,
   type AllocationPlan,
   type LiveAllocation,
@@ -76,8 +86,11 @@ export const PLAN_PAYMENT_NOTICE = {
 
 /** `toggleBilling` (lib/bookings.ts) con un turno que pagó o puede pagar el plan (diseño §3, fila `toggleBilling`). */
 export const PLAN_COLLECT_COPY = {
-  /** (a) Desmarcar o cambiar el medio de un turno cubierto por el plan: la plata entró por Mercado Pago. */
-  coveredByPlan: "Lo pagó el plan por Mercado Pago: no se puede desmarcar ni cambiar el medio.",
+  /**
+   * (a) Desmarcar o cambiar el medio de un turno cubierto por el plan. Neutro (CF6b, P0-17): la plata puede ser un pago del
+   * plan por Mercado Pago o la seña del plan cobrada en el consultorio (M38).
+   */
+  coveredByPlan: "Lo pagó el plan: no se puede desmarcar ni cambiar el medio.",
   /** (b) Cobrar a mano un turno de plan con crédito sin aplicar: se cobraría dos veces. */
   creditAvailable: (cents: number) => `El plan tiene ${formatARS(cents)} a favor: aplicalo antes de cobrar.`,
 } as const;
@@ -85,54 +98,107 @@ export const PLAN_COLLECT_COPY = {
 // ── Saldo del plan (una sentencia por lote) ─────────────────────────────────────────────────────────────────────────
 
 export type PlanMoney = {
-  /** Crédito sin aplicar: Σ pagos del plan PAID − Σ asignaciones vivas de esos pagos (E-2). */
+  /**
+   * Crédito sin aplicar: Σ fuentes acreditables − Σ sus asignaciones vivas (E-2). Fuentes (C-PSM6): los pagos del plan
+   * PAID que aportan crédito y la seña PAID **a mano** (M38). La seña saldada por Mercado Pago no suma acá: su plata es
+   * la del pago del plan que la saldó (contarla también sería el doble conteo que C-PSM6 prohíbe).
+   */
   creditCents: number;
   /** Σ pagos del plan AUTHORIZED (en proceso; no es Pagado). */
   inProcessCents: number;
-  /** Σ pagos del plan PAID (asignado + crédito). */
+  /** Σ plata del plan que entró (asignado + crédito): pagos del plan PAID + la seña PAID a mano (C-PSM6). */
   paidCents: number;
   /** El pago del plan vivo (ACTIVE o AUTHORIZED; el único parcial de M28 deja uno). */
   liveLinkId: string | null;
+  /**
+   * C-PSM6: la seña del plan (estado, monto, vía). La viva (PENDING o PAID) y, si no hay, la última perdonada (una
+   * perdonada no se regenera, D-CF6-B17: el panel puede decir por qué no hay seña). null = el plan nunca tuvo seña.
+   */
+  deposit: PlanDepositSummary | null;
+  /** C-PSM9: Σ de los cargos por ausencia PENDING de los turnos del plan («Debe del plan» = Falta pagar + esto). */
+  feesOwedCents: number;
 };
 
-const EMPTY_MONEY: PlanMoney = { creditCents: 0, inProcessCents: 0, paidCents: 0, liveLinkId: null };
+const EMPTY_MONEY: PlanMoney = { creditCents: 0, inProcessCents: 0, paidCents: 0, liveLinkId: null, deposit: null, feesOwedCents: 0 };
 
 /**
- * Plata de los pagos de un lote de planes en UNA sentencia (diseño §2.6: ir por las relaciones de Prisma sumaría dos
- * sentencias por lectura). Planes sin pagos → no están en el mapa (el caller usa `EMPTY_MONEY`). El crédito se recorta
- * en 0: el guard de M28 impide asignar más de lo cobrado, así que un negativo solo saldría de una fila rota, y mostrar
- * un «a favor» negativo sería peor que mostrar 0.
+ * Plata de un lote de planes en UNA sentencia (diseño §2.6: ir por las relaciones de Prisma sumaría dos sentencias por
+ * lectura). Es la ÚNICA fuente del crédito, de la seña y de los cargos del plan (C-PSM6): el saldo, el panel, el portal
+ * y el link la leen de acá. El crédito se recorta en 0: el guard de M28/M38 impide asignar más de lo cobrado por fuente,
+ * así que un negativo solo saldría de una fila rota, y mostrar un «a favor» negativo sería peor que mostrar 0.
  *
  * Fixer de PP-W2 (M4, fail-closed): el crédito cuenta solo los pagos que APORTAN crédito (`planChargeCreditableSql`: sin
  * reintegro pedido ni parcial de MP), y resta solo las asignaciones de ESOS pagos. Antes un pago con un reintegro
  * parcial seguía como «a favor» entero: el staff no podía cobrar a mano («aplicalo antes de cobrar») y el saldo del
  * plan mentía. `paidCents` sigue siendo Σ PAID (lo que entró), como siempre.
+ *
+ * CF6b (M38, P0-7): la sentencia PARTE DE LOS IDS (`unnest`), no de `"OnlineCharge"`. Antes un plan sin ningún pago
+ * online no entraba al mapa: con la seña cobrada en efectivo como única plata, perdía el crédito, la seña y los cargos.
+ * Ahora cada id pedido tiene su fila (los ajenos al consultorio dan todo en 0: cada subconsulta filtra `tenantId`).
+ * La resta de asignaciones va por LEFT JOIN a las DOS fuentes (C-PSM14): un JOIN interno al cobro dejaba afuera las de
+ * la seña y el crédito se inflaba en lo ya asignado.
  */
 export async function planMoneyByProgramInTx(tx: Tx, tenantId: string, programIds: readonly string[]): Promise<Map<string, PlanMoney>> {
   const ids = [...new Set(programIds)];
   const out = new Map<string, PlanMoney>();
   if (ids.length === 0) return out;
   const rows = await tx.$queryRaw<
-    { programId: string; paidCents: number; inProcessCents: number; liveLinkId: string | null; creditableCents: number; allocatedCents: number }[]
+    {
+      programId: string;
+      paidCents: number;
+      inProcessCents: number;
+      liveLinkId: string | null;
+      creditableCents: number;
+      allocatedCents: number;
+      depositId: string | null;
+      depositStatus: PlanDepositStatus | null;
+      depositAmountCents: number | null;
+      depositPaidVia: PlanDepositPaidVia | null;
+      feesOwedCents: number;
+    }[]
   >`
-    SELECT c."programId",
-      COALESCE(sum(c."amountCents") FILTER (WHERE c."status" = 'PAID'), 0)::int AS "paidCents",
-      COALESCE(sum(c."amountCents") FILTER (WHERE c."status" = 'AUTHORIZED'), 0)::int AS "inProcessCents",
-      (array_agg(c."id" ORDER BY c."id") FILTER (WHERE c."status" IN ('ACTIVE', 'AUTHORIZED')))[1] AS "liveLinkId",
-      COALESCE(sum(c."amountCents") FILTER (WHERE c."status" = 'PAID' AND ${planChargeCreditableSql("c")}), 0)::int AS "creditableCents",
+    SELECT x."id" AS "programId",
+      (ch."paidCents" + COALESCE(dp."manualPaidCents", 0))::int AS "paidCents",
+      ch."inProcessCents",
+      ch."liveLinkId",
+      (ch."creditableCents" + COALESCE(dp."manualPaidCents", 0))::int AS "creditableCents",
       COALESCE((SELECT sum(a."cents") FROM "OnlineChargeAllocation" a
-                  JOIN "OnlineCharge" p ON p."id" = a."chargeId" AND p."tenantId" = a."tenantId" AND p."status" = 'PAID'
-                 WHERE a."tenantId" = ${tenantId} AND a."programId" = c."programId" AND a."reversedAt" IS NULL
-                   AND ${planChargeCreditableSql("p")}), 0)::int AS "allocatedCents"
-      FROM "OnlineCharge" c
-     WHERE c."tenantId" = ${tenantId} AND c."programId" = ANY(${ids}::text[]) AND c."status" IN ('ACTIVE', 'AUTHORIZED', 'PAID')
-     GROUP BY c."programId"`;
+                  LEFT JOIN "OnlineCharge" p ON p."id" = a."chargeId" AND p."tenantId" = a."tenantId"
+                  LEFT JOIN "PlanDeposit" d ON d."id" = a."depositId" AND d."tenantId" = a."tenantId"
+                 WHERE a."tenantId" = ${tenantId} AND a."programId" = x."id" AND a."reversedAt" IS NULL
+                   AND ((p."status" = 'PAID' AND ${planChargeCreditableSql("p")})
+                        OR (d."status" = 'PAID' AND d."paidVia" = 'MANUAL'))), 0)::int AS "allocatedCents",
+      dp."id" AS "depositId", dp."status" AS "depositStatus", dp."amountCents" AS "depositAmountCents",
+      dp."paidVia" AS "depositPaidVia",
+      COALESCE((SELECT sum(f."amountCents" - f."depositAppliedCents") FROM "BookingFee" f
+                  JOIN "Booking" b ON b."id" = f."bookingId" AND b."tenantId" = f."tenantId"
+                 WHERE f."tenantId" = ${tenantId} AND f."status" = 'PENDING' AND b."programId" = x."id"), 0)::int AS "feesOwedCents"
+      FROM unnest(${ids}::text[]) AS x("id")
+      CROSS JOIN LATERAL (
+        SELECT COALESCE(sum(c."amountCents") FILTER (WHERE c."status" = 'PAID'), 0)::int AS "paidCents",
+               COALESCE(sum(c."amountCents") FILTER (WHERE c."status" = 'AUTHORIZED'), 0)::int AS "inProcessCents",
+               (array_agg(c."id" ORDER BY c."id") FILTER (WHERE c."status" IN ('ACTIVE', 'AUTHORIZED')))[1] AS "liveLinkId",
+               COALESCE(sum(c."amountCents") FILTER (WHERE c."status" = 'PAID' AND ${planChargeCreditableSql("c")}), 0)::int AS "creditableCents"
+          FROM "OnlineCharge" c
+         WHERE c."tenantId" = ${tenantId} AND c."programId" = x."id" AND c."status" IN ('ACTIVE', 'AUTHORIZED', 'PAID')) ch
+      LEFT JOIN LATERAL (
+        SELECT d."id", d."status", d."amountCents", d."paidVia",
+               CASE WHEN d."status" = 'PAID' AND d."paidVia" = 'MANUAL' THEN d."amountCents" ELSE 0 END AS "manualPaidCents"
+          FROM "PlanDeposit" d
+         WHERE d."tenantId" = ${tenantId} AND d."programId" = x."id"
+         ORDER BY (d."status" IN ('PENDING', 'PAID')) DESC, d."createdAt" DESC, d."id" DESC
+         LIMIT 1) dp ON true`;
   for (const r of rows) {
     out.set(r.programId, {
       creditCents: Math.max(0, r.creditableCents - r.allocatedCents),
       inProcessCents: r.inProcessCents,
       paidCents: r.paidCents,
       liveLinkId: r.liveLinkId,
+      deposit:
+        r.depositId != null && r.depositStatus != null && r.depositAmountCents != null
+          ? { id: r.depositId, status: r.depositStatus, amountCents: r.depositAmountCents, paidVia: r.depositPaidVia }
+          : null,
+      feesOwedCents: r.feesOwedCents,
     });
   }
   return out;
@@ -150,11 +216,16 @@ export function planMoneyOf(map: ReadonlyMap<string, PlanMoney> | undefined, pro
  * filas, cada una `ORDER BY id` (Postgres bloquea en el orden del Sort, así dos caminos con la invariante no se cruzan).
  * Los cobros de los TURNOS del plan no se bloquean acá: el que los anula (`cancelLiveLinksForBookingInTx`) ya tiene el
  * turno, y su webhook toma el turno antes que el cobro (M18): mismo orden.
+ *
+ * CF6b (C-PSM12): el paso 3 es la seña viva del plan (`PlanDeposit FOR UPDATE`, +1 sentencia), entre los turnos y los
+ * cobros: el guard de M38 toma turno → seña al insertar una asignación de la seña, y el webhook salda la seña antes de
+ * tocar el cobro. La fila bloqueada vuelve en `deposits` (última versión commiteada): el webhook y PSM-DEP deciden con
+ * ella sin releerla.
  */
 export async function lockPlanMoneyInTx(
   tx: Tx,
   o: { tenantId: string; patientId: string; programId: string; chargeIds?: readonly string[] }
-): Promise<{ bookingIds: string[]; chargeIds: string[] }> {
+): Promise<{ bookingIds: string[]; deposits: PlanDepositLockRow[]; chargeIds: string[] }> {
   await lockPlanPatient(tx, { tenantId: o.tenantId, patientId: o.patientId });
   const bookings = await tx.$queryRaw<{ id: string }[]>`
     SELECT b."id" FROM "Booking" b
@@ -164,6 +235,7 @@ export async function lockPlanMoneyInTx(
                            WHERE a."tenantId" = ${o.tenantId} AND a."programId" = ${o.programId} AND a."reversedAt" IS NULL))
      ORDER BY b."id"
      FOR UPDATE OF b`;
+  const deposits = await lockPlanDepositsInTx(tx, { tenantId: o.tenantId, programId: o.programId });
   const extra = [...new Set(o.chargeIds ?? [])];
   const charges = await tx.$queryRaw<{ id: string }[]>`
     SELECT c."id" FROM "OnlineCharge" c
@@ -171,7 +243,7 @@ export async function lockPlanMoneyInTx(
        AND ((c."programId" = ${o.programId} AND c."status" IN ('ACTIVE', 'AUTHORIZED', 'PAID')) OR c."id" = ANY(${extra}::text[]))
      ORDER BY c."id"
      FOR UPDATE`;
-  return { bookingIds: bookings.map((b) => b.id), chargeIds: charges.map((c) => c.id) };
+  return { bookingIds: bookings.map((b) => b.id), deposits, chargeIds: charges.map((c) => c.id) };
 }
 
 // ── Estado para la asignación (con los locks tomados) ────────────────────────────────────────────────────────────────
@@ -266,14 +338,39 @@ export async function loadPlanAllocationInTx(tx: Tx, o: { tenantId: string; prog
       OR b."id" IN (SELECT a."bookingId" FROM "OnlineChargeAllocation" a
                      WHERE a."tenantId" = ${tenantId} AND a."programId" = ${programId} AND a."reversedAt" IS NULL))`
   );
-  const charges = await tx.$queryRaw<
-    { id: string; amountCents: number; approvedAt: Date | null; createdAt: Date; rawPayload: unknown; mpPaymentId: string | null }[]
+  // CF6b (M38, C-PSM6): las fuentes van en UNA sentencia (los pagos PAID y la seña viva del plan, `src` las separa) para
+  // no sumar una lectura a cada asignación (webhook, E-1, «Aplicar saldo a favor», cancelar el plan). La seña entra
+  // PENDING también: `releaseOnPlanCancel` la necesita para `waiveDepositIds` (C-PSM11); fuente es solo PAID a mano, y eso
+  // lo decide la regla pura (`allocatePlanPayment`), no este SELECT.
+  const sources = await tx.$queryRaw<
+    {
+      src: "c" | "d";
+      id: string;
+      amountCents: number;
+      at: Date | null;
+      createdAt: Date;
+      rawPayload: unknown;
+      mpPaymentId: string | null;
+      status: PlanDepositStatus | null;
+      paidVia: PlanDepositPaidVia | null;
+    }[]
   >`
-    SELECT c."id", c."amountCents", c."approvedAt", c."createdAt", c."rawPayload", c."mpPaymentId"
+    SELECT 'c' AS "src", c."id", c."amountCents", c."approvedAt" AS "at", c."createdAt", c."rawPayload", c."mpPaymentId",
+           NULL::text AS "status", NULL::text AS "paidVia"
       FROM "OnlineCharge" c
-     WHERE c."tenantId" = ${tenantId} AND c."programId" = ${programId} AND c."status" = 'PAID'`;
+     WHERE c."tenantId" = ${tenantId} AND c."programId" = ${programId} AND c."status" = 'PAID'
+    UNION ALL
+    SELECT 'd', d."id", d."amountCents", d."paidAt", d."createdAt", NULL::jsonb, NULL::text, d."status", d."paidVia"
+      FROM "PlanDeposit" d
+     WHERE d."tenantId" = ${tenantId} AND d."programId" = ${programId} AND d."status" IN ('PENDING', 'PAID')`;
+  const charges = sources.filter((s) => s.src === "c");
+  const deposits = sources
+    .filter((s) => s.src === "d")
+    .map((d): AllocDeposit => ({ id: d.id, amountCents: d.amountCents, status: d.status!, paidVia: d.paidVia, paidAt: d.at }));
+  // M38: `depositId` también (la regla exige exactamente una fuente por viva: sin él, una asignación de la seña llegaba
+  // con `chargeId` NULL y `allocatePlanPayment` tiraba `RangeError`, PSM-T-H2).
   const live = await tx.$queryRaw<LiveAllocation[]>`
-    SELECT a."id", a."chargeId", a."bookingId", a."cents" FROM "OnlineChargeAllocation" a
+    SELECT a."id", a."chargeId", a."depositId", a."bookingId", a."cents" FROM "OnlineChargeAllocation" a
      WHERE a."tenantId" = ${tenantId} AND a."programId" = ${programId} AND a."reversedAt" IS NULL`;
   const refOf = new Map<string, BookingChangeRef>();
   for (const b of facts) {
@@ -287,7 +384,7 @@ export async function loadPlanAllocationInTx(tx: Tx, o: { tenantId: string; prog
         (c): AllocCharge => ({
           id: c.id,
           amountCents: c.amountCents,
-          approvedAt: c.approvedAt ?? c.createdAt,
+          approvedAt: c.at ?? c.createdAt,
           status: "PAID",
           // Fixer de PP-W2 (M4): un reintegro PARCIAL de MP (`refundedCents > 0`) se trata como pedido: no se consume
           // (fail-closed; misma regla que `planChargeCreditableSql` del saldo y de `toggleBilling`).
@@ -296,6 +393,7 @@ export async function loadPlanAllocationInTx(tx: Tx, o: { tenantId: string; prog
           ),
         })
       ),
+      deposits,
       live,
     },
     refOf,
@@ -346,7 +444,9 @@ export async function writeAllocationPlanInTx(
     await tx.onlineChargeAllocation.create({
       data: {
         tenantId,
-        chargeId: ins.chargeId,
+        // M38: exactamente una fuente (CHECK `OnlineChargeAllocation_source_check`); la regla pura ya la eligió.
+        chargeId: ins.chargeId ?? null,
+        depositId: ins.depositId ?? null,
         programId: o.programId,
         patientId: o.patientId,
         bookingId: ins.bookingId,
@@ -389,8 +489,10 @@ export async function writeAllocationPlanInTx(
 }
 
 /**
- * Aplica el crédito del plan a sus turnos (webhook, «Aplicar saldo a favor», E-1 en `commitPlanRowsInTx`). P5: turnos
- * de CUALQUIER profesional del plan. Idempotente (el crédito es derivado: con todo aplicado no escribe nada).
+ * Aplica el crédito del plan a sus turnos (webhook, «Aplicar saldo a favor», E-1 en `commitPlanRowsInTx`, y desde CF6b
+ * el cobro a mano de la seña de PSM-DEP). P5: turnos de CUALQUIER profesional del plan. Idempotente (el crédito es
+ * derivado: con todo aplicado no escribe nada). M38: reparte de las dos fuentes (pagos PAID y la seña PAID a mano,
+ * `depositId`), en el orden de `allocatePlanPayment` (por fecha de cobro; a igual fecha, la seña primero).
  *
  * `locked: true` = el caller YA cumplió la invariante de §6 (el motor, que tomó el paciente; el webhook, que llamó a
  * `lockPlanMoneyInTx`). Sin él, la toma acá (y entonces el caller no puede tener un lock de cupo tomado).
@@ -415,9 +517,14 @@ export async function applyPlanCreditAfterCommitRowsInTx(
   tx: Tx,
   o: { tenantId: string; programId: string; patientId: string; byUserId: string | null }
 ): Promise<AppliedAllocation | null> {
+  // CF6b (C-PSM6): la seña cobrada a mano también es plata del plan; misma sentencia (+0). Sin esto, un plan cuya única
+  // plata es la seña en efectivo generaba los turnos sin aplicarla ([CF6-PSM-PAY5]).
   const [hit] = await tx.$queryRaw<{ paid: boolean }[]>`
-    SELECT EXISTS (SELECT 1 FROM "OnlineCharge" c
-                    WHERE c."tenantId" = ${o.tenantId} AND c."programId" = ${o.programId} AND c."status" = 'PAID') AS "paid"`;
+    SELECT (EXISTS (SELECT 1 FROM "OnlineCharge" c
+                     WHERE c."tenantId" = ${o.tenantId} AND c."programId" = ${o.programId} AND c."status" = 'PAID')
+         OR EXISTS (SELECT 1 FROM "PlanDeposit" d
+                     WHERE d."tenantId" = ${o.tenantId} AND d."programId" = ${o.programId}
+                       AND d."status" = 'PAID' AND d."paidVia" = 'MANUAL')) AS "paid"`;
   if (!hit?.paid) return null;
   // El paciente ya está tomado (motor); los turnos y los pagos todavía no: se toman acá, DESPUÉS de los locks de agenda
   // del motor y como locks de FILA (orden C2 «… → filas»).
@@ -513,14 +620,13 @@ export async function settlePlanChargeInTx(
   const reversed = leaves ? await reversePlanChargeInTx(tx, { tenantId: o.tenantId, chargeId: o.chargeId }) : null;
   let cancelledPlanLinkIds: string[] = [];
   if (enters) {
-    const nowIso = new Date().toISOString();
-    const rows = await tx.$queryRaw<{ id: string }[]>`
-      UPDATE "OnlineCharge"
-         SET "status" = 'CANCELLED', "cancelledAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC'), "cancelledByUserId" = NULL,
-             "cancelReason" = 'collected', "updatedAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC')
-       WHERE "tenantId" = ${o.tenantId} AND "programId" = ${o.programId} AND "id" <> ${o.chargeId} AND "status" = 'ACTIVE'
-      RETURNING "id"`;
-    cancelledPlanLinkIds = rows.map((r) => r.id).sort();
+    cancelledPlanLinkIds = await cancelLivePlanLinksInTx(tx, {
+      tenantId: o.tenantId,
+      programId: o.programId,
+      exceptChargeId: o.chargeId,
+      byUserId: null,
+      now: new Date(),
+    });
   }
   const applied = await applyPlanCreditInTx(tx, {
     tenantId: o.tenantId,
@@ -536,6 +642,33 @@ export async function settlePlanChargeInTx(
     reversed.unmarked = reversed.unmarked.filter((id) => !recovered.has(id));
   }
   return { applied, reversed, cancelledPlanLinkIds };
+}
+
+/**
+ * Anula con `collected` el pago del plan ACTIVE (el link vivo; el único parcial de M28 deja uno), menos `exceptChargeId`.
+ * 1 sentencia. Devuelve los ids anulados, ordenados: el caller vence sus preferencias DESPUÉS del commit
+ * (`expirePreferencesBestEffort`), nunca adentro de la tx.
+ *
+ * Lo usan el webhook (`settlePlanChargeInTx`: otro pago del plan entró antes, el link vivo quedó con un monto viejo) y,
+ * desde CF6b, el cobro a mano de la seña (C-PSM4, PSM-DEP: el link vivo cobraría plata que ya entró por Recepción). Si
+ * aun así se paga, el webhook lo trata como duplicado (`collectedLink`) con «Reintegrar». Precondición: la invariante de
+ * C-PSM12 tomada (`lockPlanMoneyInTx`: los pagos del plan están bloqueados). Un AUTHORIZED no se toca (MP lo está
+ * procesando; lo resuelve su webhook).
+ */
+export async function cancelLivePlanLinksInTx(
+  tx: Tx,
+  o: { tenantId: string; programId: string; exceptChargeId?: string | null; byUserId: string | null; now: Date }
+): Promise<string[]> {
+  const nowIso = o.now.toISOString();
+  const except = o.exceptChargeId ?? null;
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    UPDATE "OnlineCharge"
+       SET "status" = 'CANCELLED', "cancelledAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC'), "cancelledByUserId" = ${o.byUserId},
+           "cancelReason" = 'collected', "updatedAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC')
+     WHERE "tenantId" = ${o.tenantId} AND "programId" = ${o.programId} AND "status" = 'ACTIVE'
+       AND (${except}::text IS NULL OR "id" <> ${except}::text)
+    RETURNING "id"`;
+  return rows.map((r) => r.id).sort();
 }
 
 // ── Link del pago del plan (C-PP-M5, P2, P6, fila 40, B6) ──────────────────────────────────────────────────────────
@@ -566,9 +699,10 @@ export type PlanLinkCreated = {
 
 /**
  * Plata del plan para «Falta pagar», con los turnos YA bloqueados (2 sentencias + la de `planMoneyByProgramInTx`).
- * La cifra sale de `planPaymentView` (K-PAY-2: una sola fórmula).
+ * La cifra sale de `planPaymentView` (K-PAY-2: una sola fórmula). Exportada (INT-W2 de CF6b, PSM-DEP-H2): «Cobrar seña»
+ * (`lib/plan-deposits-internal.ts`) usa esta misma lectura en vez de una copia.
  */
-async function planDueInTx(
+export async function planDueInTx(
   tx: Tx,
   o: { tenantId: string; programId: string; status: PlanProgramStatus; pricing: PlanPricing }
 ): Promise<{ dueCents: number | null; money: PlanMoney }> {
@@ -598,6 +732,21 @@ export function pricingOfProgram(p: { pricingMode: string | null; pricePerSessio
   return null;
 }
 
+type PlanLinkInput = {
+  tenantId: string;
+  programId: string;
+  via: "staff" | "portal";
+  /** Quien lo genera (staff o la cuenta del paciente): el CHECK de forma de M18 exige creador en un LINK. */
+  createdByUserId: string;
+  /** UUID de la hoja/drawer: replay = el mismo cobro. */
+  sheetUuid: string;
+  now: Date;
+  /** Solo staff: delegación de la cuenta (`linkAccountGate`). null = puede; string = el copy del rechazo. */
+  gate?: (account: { kind: "PRACTITIONER" | "CLINIC"; practitionerId: string | null; linksDelegated: boolean }) => string | null;
+  /** Solo staff: días de vencimiento del link (default 7, como los links del staff). El portal vence a las 24 h. */
+  expiresInDays?: 1 | 3 | 7 | 15 | 30;
+};
+
 /**
  * Genera (o reusa) el link del pago del plan, staff o portal, en la tx del caller. El monto lo decide SIEMPRE el server,
  * bajo los locks de §6: lo que falta del pactado (`planPaymentView`), con el tope de $ 1.000.000 (`canPayPlan`).
@@ -615,23 +764,55 @@ export function pricingOfProgram(p: { pricingMode: string | null; pricePerSessio
  * No abre la preferencia ni vence las anuladas: eso va DESPUÉS del commit (`openPaymentLinkPreference`,
  * `expirePreferencesBestEffort`), como en los links del staff.
  */
-export async function createPlanPaymentLinkInTx(
-  tx: Tx,
-  o: {
-    tenantId: string;
-    programId: string;
-    via: "staff" | "portal";
-    /** Quien lo genera (staff o la cuenta del paciente): el CHECK de forma de M18 exige creador en un LINK. */
-    createdByUserId: string;
-    /** UUID de la hoja/drawer: replay = el mismo cobro. */
-    sheetUuid: string;
-    now: Date;
-    /** Solo staff: delegación de la cuenta (`linkAccountGate`). null = puede; string = el copy del rechazo. */
-    gate?: (account: { kind: "PRACTITIONER" | "CLINIC"; practitionerId: string | null; linksDelegated: boolean }) => string | null;
-    /** Solo staff: días de vencimiento del link (default 7, como los links del staff). El portal vence a las 24 h. */
-    expiresInDays?: 1 | 3 | 7 | 15 | 30;
+export async function createPlanPaymentLinkInTx(tx: Tx, o: PlanLinkInput): Promise<PlanLinkCreated | PlanLinkBlocked> {
+  const r = await planLinkCoreInTx(tx, o, "plan");
+  // `purpose: "plan"` nunca decide con `canPayPlanDeposit`: el rechazo de la seña no puede salir de acá.
+  if (r.kind === "blocked" && r.reason === "deposit") throw new Error("createPlanPaymentLinkInTx: rechazo de seña en un pago del plan");
+  return r;
+}
+
+/** Por qué no sale el link «Seña del plan» (C-PSM5). `deposit` lleva el motivo de `canPayPlanDeposit` (copy: `PLAN_DEPOSIT_COPY.block`). */
+export type PlanDepositLinkBlocked =
+  | { kind: "blocked"; reason: "deposit"; block: Exclude<PlanDepositPayBlock, "not-payable"> }
+  | { kind: "blocked"; reason: "not-payable"; detail: PlanNotPayableDetail }
+  | { kind: "blocked"; reason: "not-found" }
+  | { kind: "blocked"; reason: "account-gate"; error: string };
+
+/**
+ * [CF6-PSM-PAY6] C-PSM5: el link «Seña del plan» (equipo o portal). Es un PAGO DEL PLAN de M28 (`OnlineCharge.programId`,
+ * LINK FREE sin turno) por `min(seña, falta pagar)` (`canPayPlanDeposit` → `planDepositRequestedCents`), con concepto
+ * `PLAN_DEPOSIT_CHARGE_CONCEPT` = «Seña del plan» (sin título ni servicio, C-PSM13). Mismo núcleo, mismos locks (C-PSM12),
+ * misma cuenta, mismo replay e idempotencia que `createPlanPaymentLinkInTx`; cambian la regla, el monto y el concepto:
+ *   - el equipo lo genera siempre (sin mirar la política ni `chargeViaMp`); el portal exige MP prendido, política ≠ OFF
+ *     y `chargeViaMp` de la foto, sin mirar `planPaymentMode` (D-CF6-B15);
+ *   - solo con la seña PENDING (la fila bloqueada en el paso 3: la última versión);
+ *   - el link vivo del plan se REUSA solo si es de la seña con el mismo monto; uno del saldo («Saldo del plan») se anula
+ *     (`manual`) y se crea el de la seña, como cuando cambia el monto (B6);
+ *   - NO anula los links de los turnos del plan (decisión PSM-PAY-D1): la seña cubre las primeras sesiones, no el plan
+ *     entero; cuando entra, la asignación anula con `collected` los links de los turnos que cubre (H-MIG2-4), como
+ *     cualquier pago del plan.
+ * Al pagarse, el webhook salda la seña (`settlePlanDepositForPlanChargeInTx`) y la plata entra al crédito del plan.
+ */
+export async function createPlanDepositLinkInTx(tx: Tx, o: PlanLinkInput): Promise<PlanLinkCreated | PlanDepositLinkBlocked> {
+  const r = await planLinkCoreInTx(tx, o, "deposit");
+  if (r.kind === "ok") return r;
+  switch (r.reason) {
+    case "deposit":
+    case "not-payable":
+    case "not-found":
+    case "account-gate":
+      return r;
+    default:
+      // `canPayPlan` no corre con `purpose: "deposit"`; sus motivos no pueden salir de acá.
+      throw new Error(`createPlanDepositLinkInTx: motivo inesperado ${r.reason}`);
   }
-): Promise<PlanLinkCreated | PlanLinkBlocked> {
+}
+
+async function planLinkCoreInTx(
+  tx: Tx,
+  o: PlanLinkInput,
+  purpose: "plan" | "deposit"
+): Promise<PlanLinkCreated | PlanLinkBlocked | Extract<PlanDepositLinkBlocked, { reason: "deposit" }>> {
   const { tenantId, programId } = o;
   const program = await tx.treatmentProgram.findFirst({
     where: { id: programId, tenantId },
@@ -645,6 +826,8 @@ export async function createPlanPaymentLinkInTx(
       pricePerSessionCents: true,
       totalPriceCents: true,
       paymentMode: true,
+      // CF6b: la foto (C-PSM2), para `chargeViaMp` de la seña desde el portal. Columna de la misma lectura.
+      planRuleId: true,
     },
   });
   if (!program) return { kind: "blocked", reason: "not-found" };
@@ -659,10 +842,12 @@ export async function createPlanPaymentLinkInTx(
   // staff sigue pudiendo (su acceso lo decide la sesión del panel).
   if (o.via === "portal") {
     const t = await tx.tenant.findFirst({ where: { id: tenantId }, select: TENANT_ACCESS_SELECT });
-    if (!t || !publicSurfacesOpenFor(t, o.now)) return { kind: "blocked", reason: "mp-off" };
+    if (!t || !publicSurfacesOpenFor(t, o.now)) {
+      return purpose === "deposit" ? { kind: "blocked", reason: "deposit", block: "mp-off" } : { kind: "blocked", reason: "mp-off" };
+    }
   }
 
-  await lockPlanMoneyInTx(tx, { tenantId, patientId: program.patientId, programId });
+  const locked = await lockPlanMoneyInTx(tx, { tenantId, patientId: program.patientId, programId });
   const pricing = pricingOfProgram(program);
   const { dueCents } = await planDueInTx(tx, { tenantId, programId, status: program.status as PlanProgramStatus, pricing });
 
@@ -682,44 +867,85 @@ export async function createPlanPaymentLinkInTx(
   const account = program.practitionerId
     ? await resolveChargeAccount({ tenantId, practitionerId: program.practitionerId, useClinicAccount: policy?.useClinicAccount ?? false })
     : null;
-  // Fila 40: el portal cobra como el turnero (política OFF o sin fila = no se cobra online desde el portal).
-  const portalPolicyOff = o.via === "portal" && (!policy || policy.mode === "OFF");
-  const decision = canPayPlan({
-    via: o.via,
-    connectMode: mpConnectMode(),
-    accountActive: !!account && account.status === "ACTIVE" && !portalPolicyOff,
-    program: {
-      status: program.status as PlanProgramStatus,
-      archived: program.archivedAt != null,
-      hasPrice: pricing != null,
-      practitionerId: program.practitionerId,
-    },
-    mode: effectivePlanPaymentMode(policy?.planPaymentMode, program.paymentMode),
-    dueCents,
-    inFlight: !!flight?.inFlight,
-  });
-  if (!decision.ok) {
-    return decision.reason === "not-payable"
-      ? { kind: "blocked", reason: "not-payable", detail: decision.detail }
-      : { kind: "blocked", reason: decision.reason };
+  const programFacts = {
+    status: program.status as PlanProgramStatus,
+    archived: program.archivedAt != null,
+    hasPrice: pricing != null,
+    practitionerId: program.practitionerId,
+  };
+  let decision: { amountCents: number; capped: boolean };
+  if (purpose === "deposit") {
+    // La seña viva, bloqueada en el paso 3 (C-PSM12). +1 sentencia SOLO desde el portal con foto: `chargeViaMp`.
+    const dep = locked.deposits.find((d) => d.status === "PENDING") ?? locked.deposits[0] ?? null;
+    const rule =
+      o.via === "portal" && program.planRuleId
+        ? await tx.planPolicyRule.findFirst({ where: { id: program.planRuleId, tenantId }, select: { chargeViaMp: true } })
+        : null;
+    const d = canPayPlanDeposit({
+      via: o.via,
+      connectMode: mpConnectMode(),
+      accountActive: !!account && account.status === "ACTIVE",
+      policyMode: policy?.mode ?? null,
+      ruleChargeViaMp: rule?.chargeViaMp ?? false,
+      program: programFacts,
+      deposit: dep ? { status: dep.status, amountCents: dep.amountCents } : null,
+      dueCents,
+      inFlight: !!flight?.inFlight,
+    });
+    if (!d.ok) {
+      return d.reason === "not-payable"
+        ? { kind: "blocked", reason: "not-payable", detail: d.detail }
+        : { kind: "blocked", reason: "deposit", block: d.reason };
+    }
+    decision = { amountCents: d.amountCents, capped: false };
+  } else {
+    // Fila 40: el portal cobra como el turnero (política OFF o sin fila = no se cobra online desde el portal).
+    const portalPolicyOff = o.via === "portal" && (!policy || policy.mode === "OFF");
+    const d = canPayPlan({
+      via: o.via,
+      connectMode: mpConnectMode(),
+      accountActive: !!account && account.status === "ACTIVE" && !portalPolicyOff,
+      program: programFacts,
+      mode: effectivePlanPaymentMode(policy?.planPaymentMode, program.paymentMode),
+      dueCents,
+      inFlight: !!flight?.inFlight,
+    });
+    if (!d.ok) {
+      return d.reason === "not-payable" ? { kind: "blocked", reason: "not-payable", detail: d.detail } : { kind: "blocked", reason: d.reason };
+    }
+    decision = { amountCents: d.amountCents, capped: d.capped };
   }
-  // `canPayPlan` ok ⇒ hay cuenta ACTIVE y responsable (si no, `no-account` / `no-practitioner`).
+  // Las dos reglas dan ok solo con cuenta ACTIVE y responsable (si no, `no-account` / `no-practitioner`).
   const acc = account!;
   if (o.gate) {
     const error = o.gate({ kind: acc.kind, practitionerId: acc.practitionerId, linksDelegated: acc.linksDelegated });
     if (error) return { kind: "blocked", reason: "account-gate", error };
   }
 
+  const concept = purpose === "deposit" ? PLAN_DEPOSIT_CHARGE_CONCEPT : PLAN_CHARGE_CONCEPT;
   const liveRow = await tx.onlineCharge.findFirst({
     where: { tenantId, programId, status: { in: ["ACTIVE", "AUTHORIZED"] } },
-    select: { id: true, status: true, amountCents: true, expiresAt: true, publicToken: true, mpAccount: { select: { kind: true } } },
+    select: {
+      id: true,
+      status: true,
+      amountCents: true,
+      expiresAt: true,
+      publicToken: true,
+      concept: true,
+      mpAccount: { select: { kind: true } },
+    },
   });
-  const action = planLinkAction({
+  let action = planLinkAction({
     liveLink: liveRow ? { id: liveRow.id, status: liveRow.status as "ACTIVE" | "AUTHORIZED", amountCents: liveRow.amountCents, expiresAt: liveRow.expiresAt } : null,
     amountCents: decision.amountCents,
     now: o.now,
   });
-  if (action.action === "blocked") return { kind: "blocked", reason: "in-flight" };
+  // CF6b (C-PSM5): el link vivo se reusa solo si es del MISMO propósito (concepto). Uno del saldo con el mismo monto que
+  // la seña (o al revés) se reemplaza: el paciente vería un concepto que no es lo que se le pidió.
+  if (action.action === "reuse" && liveRow && liveRow.concept !== concept) action = { action: "create", cancelChargeId: liveRow.id };
+  if (action.action === "blocked") {
+    return purpose === "deposit" ? { kind: "blocked", reason: "deposit", block: "in-flight" } : { kind: "blocked", reason: "in-flight" };
+  }
   if (action.action === "reuse" && liveRow?.publicToken) {
     return {
       kind: "ok",
@@ -748,16 +974,19 @@ export async function createPlanPaymentLinkInTx(
        WHERE "id" = ${replaceId} AND "tenantId" = ${tenantId} AND "status" = 'ACTIVE'`;
     if (n > 0) cancelled.push(replaceId);
   }
-  // §2.2: los links ACTIVE de los turnos del plan los iba a cubrir este pago (los turnos ya están bloqueados).
-  const bookingLinks = await tx.$queryRaw<{ id: string }[]>`
-    UPDATE "OnlineCharge"
-       SET "status" = 'CANCELLED', "cancelledAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC'),
-           "cancelledByUserId" = ${o.createdByUserId}, "cancelReason" = 'manual',
-           "updatedAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC')
-     WHERE "tenantId" = ${tenantId} AND "origin" = 'LINK' AND "status" = 'ACTIVE'
-       AND "bookingId" IN (SELECT b."id" FROM "Booking" b WHERE b."tenantId" = ${tenantId} AND b."programId" = ${programId})
-    RETURNING "id"`;
-  cancelled.push(...bookingLinks.map((r) => r.id));
+  if (purpose === "plan") {
+    // §2.2: los links ACTIVE de los turnos del plan los iba a cubrir este pago (los turnos ya están bloqueados). La seña
+    // no (PSM-PAY-D1, ver `createPlanDepositLinkInTx`).
+    const bookingLinks = await tx.$queryRaw<{ id: string }[]>`
+      UPDATE "OnlineCharge"
+         SET "status" = 'CANCELLED', "cancelledAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC'),
+             "cancelledByUserId" = ${o.createdByUserId}, "cancelReason" = 'manual',
+             "updatedAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC')
+       WHERE "tenantId" = ${tenantId} AND "origin" = 'LINK' AND "status" = 'ACTIVE'
+         AND "bookingId" IN (SELECT b."id" FROM "Booking" b WHERE b."tenantId" = ${tenantId} AND b."programId" = ${programId})
+      RETURNING "id"`;
+    cancelled.push(...bookingLinks.map((r) => r.id));
+  }
 
   const token = randomBytes(16).toString("base64url");
   const expiresAt = o.via === "portal" ? portalLinkExpiresAt(o.now) : linkExpiresAt(o.now, o.expiresInDays);
@@ -774,8 +1003,8 @@ export async function createPlanPaymentLinkInTx(
       programId,
       amountCents: decision.amountCents,
       copagoBasisCents: null,
-      // C-PP6: sin servicio ni título del plan (pueden ser datos clínicos).
-      concept: PLAN_CHARGE_CONCEPT,
+      // C-PP6 / C-PSM13: sin servicio ni título del plan (pueden ser datos clínicos).
+      concept,
       publicToken: token,
       expiresAt,
       idempotencyKey: key,
@@ -933,10 +1162,16 @@ export async function planConsumedChargeIdsInTx(
   return out;
 }
 
-/** [E-4] Reprecio a «sin precio» con pagos del plan → `has-plan-payments` (handoff a `repricePlanInTx`). +1 sentencia. */
+/**
+ * [E-4] Reprecio a «sin precio» con pagos del plan → `has-plan-payments` (handoff a `repricePlanInTx`). +1 sentencia.
+ * CF6b (C-PSM11): una seña PAID (a mano o por MP) también es un pago del plan: sin precio no habría contra qué
+ * imputarla. Misma sentencia (+0). Una seña PENDING no cuenta: el reprecio la perdona (`planDepositOnUnprice`, PSM-PLAN).
+ */
 export async function planHasPaymentsInTx(tx: Tx, tenantId: string, programId: string): Promise<boolean> {
   const [r] = await tx.$queryRaw<{ paid: boolean }[]>`
-    SELECT EXISTS (SELECT 1 FROM "OnlineCharge" c
-                    WHERE c."tenantId" = ${tenantId} AND c."programId" = ${programId} AND c."status" IN ('PAID', 'AUTHORIZED')) AS "paid"`;
+    SELECT (EXISTS (SELECT 1 FROM "OnlineCharge" c
+                     WHERE c."tenantId" = ${tenantId} AND c."programId" = ${programId} AND c."status" IN ('PAID', 'AUTHORIZED'))
+         OR EXISTS (SELECT 1 FROM "PlanDeposit" d
+                     WHERE d."tenantId" = ${tenantId} AND d."programId" = ${programId} AND d."status" = 'PAID')) AS "paid"`;
   return !!r?.paid;
 }

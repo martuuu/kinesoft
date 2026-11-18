@@ -59,7 +59,9 @@ import {
 import { lockTenantLocationsShared } from "@/lib/location-lock";
 import { assertProgramInvariantsInTx } from "@/lib/plan-invariants-internal";
 import { adoptableBookingWhere } from "@/lib/plan-predicates";
-import { distributePackage, priorPaidStamp, type PricingBooking } from "@/lib/plan-pricing";
+import { distributePackage, planAgreedCents, priorPaidStamp, type PricingBooking } from "@/lib/plan-pricing";
+import { loadPlanPolicyForPlanInTx } from "@/lib/plan-policy-internal";
+import { planDepositAmountCents, planDepositIdempotencyKey } from "@/lib/plan-deposit-logic";
 import { assignableExerciseWhere, exerciseViewerOf, resolveCapabilities } from "@/lib/plan-gating";
 import { clientExercisesAcceptedInTx } from "@/lib/plan-exercise-refs-internal";
 import { disciplineLabel } from "@/lib/plan-display";
@@ -159,6 +161,17 @@ export const PLAN_ENGINE_COPY = {
    */
   patientImportUndone: "Ese paciente está en Archivados (importación deshecha). Restauralo antes de armarle un plan.",
   patientArchived: "Ese paciente está archivado. Restauralo antes de armarle un plan.",
+  /**
+   * CF6b C-PSM16 (P0-10: el copy va acá) · «Aplicar la regla vigente» a un plan sin regla. Defaults de sesión (el
+   * contrato fija solo el texto del `useConfirm`, que arma PSM-U-PLAN); los revisa ZB.
+   */
+  applyRuleForbidden: "Solo el profesional responsable del plan o el Titular pueden aplicarle el cargo por ausencia.",
+  applyRuleArchived: "El plan está archivado: restauralo para aplicarle el cargo por ausencia.",
+  /** W2-REV-2 (INT-W2, default): un plan cancelado o terminado no cobra cargos (la foto rige solo con el plan vivo). */
+  applyRuleClosed: "El plan está cancelado o terminado: no se le aplica el cargo por ausencia.",
+  applyRuleNoPractitioner: "El plan no tiene profesional responsable: asignale uno antes de aplicarle el cargo por ausencia.",
+  applyRuleNoFee: "No hay un cargo por ausencia vigente para los planes de este profesional.",
+  applyRuleChanged: "La regla de los planes cambió mientras confirmabas. Revisá el monto y volvé a aplicarla.",
 } as const;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1304,6 +1317,13 @@ export async function createPlanInTx(
 
   const caseId = opts.clinicalCase ? await opts.clinicalCase(tx) : null;
   const title = input.title ?? `${disciplineLabel(input.discipline)} · ${rows.length} sesiones`;
+  // CF6b C-PSM2 (la foto): la versión VIGENTE de la regla del plan del responsable (la propia manda en bloque aunque esté
+  // NONE/NONE; si no tiene, la del consultorio) en UNA sentencia (+1, C-PSM15), con el mismo resolutor que la línea del
+  // alta (`getPlanPolicyForPlan`, P0-14): lo que el form mostró es lo que se escribe. `snapshotId` solo con seña o multa
+  // ≠ NONE (si no, NULL = el plan no tiene seña ni multa del plan). Va en el MISMO INSERT del plan: ningún otro camino
+  // escribe `planRuleId` salvo C-PSM16 (`[CF6-PSM-RW1..3]`). `refs.practitioner.id` ya está validado contra el tenant.
+  const policy = await loadPlanPolicyForPlanInTx(tx, tenantId, refs.practitioner.id);
+  const planRuleId = policy?.snapshotId ?? null;
   const program = await tx.treatmentProgram.create({
     data: {
       tenantId,
@@ -1326,6 +1346,7 @@ export async function createPlanInTx(
       pricePerSessionCents: input.pricing?.mode === "PER_SESSION" ? input.pricing.pricePerSessionCents : null,
       totalPriceCents: input.pricing?.mode === "PACKAGE" ? input.pricing.totalPriceCents : null,
       idempotencyKey: input.idempotencyKey,
+      planRuleId,
     },
     select: { id: true },
   });
@@ -1367,6 +1388,32 @@ export async function createPlanInTx(
     exercises,
   });
 
+  // CF6b C-PSM3 (nacimiento de la seña): en la MISMA tx del alta, si la foto tiene seña y el plan tiene precio, una fila
+  // PENDING con clave `plandep:<programId>` (+1 sentencia solo si nace, C-PSM15). Monto = `planDepositAmountCents`
+  // (FIXED tal cual; PERCENT sobre el pactado AL CREAR, half-up a pesos; tope el pactado; < $1 o sin precio = sin fila).
+  // Es inmutable (D-CF6-B4) y la cobra/perdona PSM-DEP. Del responsable al crear (la fila de Caja, C-PSM10; un traspaso
+  // posterior no la mueve, C-PSM11). `plan_deposit_guard` (M38) re-verifica foto con seña, precio, paciente y responsable.
+  // Va después de las filas: E-1 (`applyPlanCreditAfterCommitRowsInTx`) solo mira señas PAID, así que nada cambia ahí.
+  const depositCents =
+    planRuleId && policy?.rule
+      ? planDepositAmountCents({ rule: policy.rule, agreedCents: planAgreedCents(input.pricing ?? null, rows.length) })
+      : null;
+  if (planRuleId && depositCents != null) {
+    await tx.planDeposit.create({
+      data: {
+        tenantId,
+        programId: program.id,
+        patientId: input.patientId,
+        practitionerId: refs.practitioner.id,
+        planRuleId,
+        amountCents: depositCents,
+        idempotencyKey: planDepositIdempotencyKey(program.id),
+        createdByUserId: actor.userId,
+      },
+      select: { id: true },
+    });
+  }
+
   await assertProgramInvariantsInTx(tx, { tenantId, programId: program.id });
   // Audit en la tx (existe si y solo si el plan): ids y conteos, sin PHI.
   await auditInTx(tx, {
@@ -1387,6 +1434,10 @@ export async function createPlanInTx(
       pricingMode: input.pricing?.mode ?? null,
       hasAuthorization: !!input.authorization,
       origin: opts.origin ?? input.origin?.kind ?? "manual",
+      // CF6b (C-PSM2/3): la foto y la seña que nacieron (ids y centavos, sin PHI); solo si hay, para que el payload de
+      // un plan sin regla quede igual que antes.
+      ...(planRuleId ? { planRuleId } : {}),
+      ...(planRuleId && depositCents != null ? { planDepositCents: depositCents } : {}),
     },
   });
 

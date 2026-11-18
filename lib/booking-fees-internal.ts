@@ -23,6 +23,7 @@ import {
   collectManualPatch,
   copagoCollectedByHand,
   feeOwedCents,
+  feePromptOf,
   feeQuoteStillValid,
   feeReactivateDecision,
   feeWaiveDecision,
@@ -32,6 +33,8 @@ import {
   waivePatch,
   type AbsenceFeeQuote,
 } from "@/lib/absence-fee-logic";
+import { quotePlanAbsenceFee, type PlanFeeBase } from "@/lib/plan-policy-logic";
+import { isPlanFeeKind, type PlanFeeRule } from "@/lib/plan-policy-types";
 import { closedAtOf, feeCapableSource, isCancelSource } from "@/lib/booking-close-logic";
 import {
   BOOKING_FEE_AUDIT,
@@ -181,25 +184,75 @@ export type FeeBookingFacts = {
    * cargo» suman «El copago ya está cobrado.».
    */
   copagoCollected: boolean;
+  /**
+   * CF6b (C-PSM8, PSM-K1-H4 / D-K1-2): la cuota del turno ya está paga (`paymentStatus = 'PAID'`, con cualquier medio:
+   * a mano o cubierta con el crédito del plan, que es MERCADO_PAGO sin quién cobró y por eso `copagoCollected` da false).
+   * En un turno de plan la pregunta suma «La sesión ya está paga: queda para el turno que la reemplace.»
+   * (`feePromptOf(…, { sessionPaid })`). Escalar de la misma fila (+0).
+   */
+  sessionPaid: boolean;
+  /**
+   * CF6b (C-PSM8 / D-CF6-B8): la FOTO del plan del turno (`TreatmentProgram.planRuleId` → `PlanPolicyRule`, solo la parte
+   * multa). null = turno suelto o plan sin foto (planes de antes de M38: nunca cobran). Viene en la MISMA sentencia de los
+   * hechos (C-PSM15: cerrar un turno de plan con cargo posible es +2 = lock + hechos; la regla viene en los hechos).
+   */
+  planRule: PlanFeeRule | null;
+  /** CF6b (C-PSM8 / D-CF6-B7): la base del % de la multa del plan. Sin `programId`, `planHasPrice` false y cuota null. */
+  planFeeBase: PlanFeeBase;
   liveFee: { id: string; status: BookingFeeStatus; paidVia: BookingFeePaidVia | null } | null;
 };
 
-type FactsRow = Omit<FeeBookingFacts, "liveFee" | "prepaidCents" | "particularQuoteCents" | "cancelMinMinutes" | "copagoCollected"> & {
+type FactsRow = Omit<
+  FeeBookingFacts,
+  "liveFee" | "prepaidCents" | "particularQuoteCents" | "cancelMinMinutes" | "copagoCollected" | "sessionPaid" | "planRule" | "planFeeBase"
+> & {
   paymentStatus: string;
   copagoPaymentMethod: string | null;
   copagoCollectedById: string | null;
   prepaidCents: number | bigint | null;
   cancelMinMinutes: number | null;
   particularQuoteCents: number | null;
+  planRuleId: string | null;
+  planHasPrice: boolean | null;
+  sessionPriceCents: number | null;
+  planFeeKind: string | null;
+  planFeeFixedCents: number | null;
+  planFeePercentBps: number | null;
+  planFeeOnNoShow: boolean | null;
+  planFeeOnLateCancel: boolean | null;
+  planChargeViaMp: boolean | null;
   liveFeeId: string | null;
   liveFeeStatus: string | null;
   liveFeePaidVia: string | null;
 };
 
 /**
+ * La foto del plan como `PlanFeeRule`. Un `feeKind` fuera del CHECK (no debería existir: lo valida M38) se lee como NONE:
+ * fail-closed hacia el paciente (sin cargo), igual que la multa por turno sin regla.
+ */
+function planFeeRuleOf(r: FactsRow): PlanFeeRule | null {
+  if (!r.programId || !r.planRuleId) return null;
+  return {
+    id: r.planRuleId,
+    feeKind: isPlanFeeKind(r.planFeeKind) ? r.planFeeKind : "NONE",
+    feeFixedCents: r.planFeeFixedCents == null ? null : Number(r.planFeeFixedCents),
+    feePercentBps: r.planFeePercentBps == null ? null : Number(r.planFeePercentBps),
+    feeOnNoShow: r.planFeeOnNoShow === true,
+    feeOnLateCancel: r.planFeeOnLateCancel === true,
+    chargeViaMp: r.planChargeViaMp === true,
+  };
+}
+
+/**
  * UNA sentencia: el turno, lo pagado de antemano, el plazo efectivo, el precio particular, el cargo vivo y la huella de
  * reserva impaga. Sin lock (el caller ya tiene el turno si va a escribir). Los subselects van por índice
  * (`OnlineCharge_bookingId_idx` / `_imputedBookingId_idx`, `BookingFee_bookingId_live_key`).
+ *
+ * CF6b (C-PSM8 / C-PSM15): en la MISMA sentencia, la foto del plan del turno (`TreatmentProgram.planRuleId` → la versión
+ * de `PlanPolicyRule`), si el plan tiene precio (`pricingMode`) y la cuota de la sesión (`COALESCE(Session.priceCents,
+ * pricePerSessionCents)`). Tres LEFT JOIN por clave primaria; un turno suelto los trae en NULL. No toma ningún lock del
+ * plan (C-PSM12: el cargo de un turno de plan no mueve asignaciones). `Session` no tiene `tenantId`: se ata por el
+ * `programId` del turno, que ya está atado al consultorio por el JOIN del plan.
  */
 export async function loadFeeFactsInTx(tx: Tx, tenantId: string, bookingId: string): Promise<FeeBookingFacts | null> {
   const rows = await tx.$queryRaw<FactsRow[]>`
@@ -222,8 +275,19 @@ export async function loadFeeFactsInTx(tx: Tx, tenantId: string, bookingId: stri
            (EXISTS (SELECT 1 FROM "OnlineCharge" t WHERE t."tenantId" = b."tenantId" AND t."bookingId" = b."id" AND t."origin" = 'TURNERO')
             AND NOT EXISTS (SELECT 1 FROM "OnlineCharge" t WHERE t."tenantId" = b."tenantId" AND t."bookingId" = b."id"
                              AND t."origin" = 'TURNERO' AND t."status" IN ('PAID', 'REFUNDED'))) AS "unpaidPublicHold",
+           -- W2-REV-2 (INT-W2, default hasta que decida Martin; W0-REV-6): la foto rige solo con el plan VIVO (ACTIVE o
+           -- PAUSED, sin archivar). Un plan cancelado, terminado o archivado «dejando los turnos» da none/plan: sin pregunta,
+           -- sin cargo, sin «Generar cargo» y sin el aviso del portal (planNoticeOf lee estos mismos hechos). +0 sentencias.
+           CASE WHEN p."archivedAt" IS NULL AND p."status" IN ('ACTIVE', 'PAUSED') THEN p."planRuleId" END AS "planRuleId",
+           (p."pricingMode" IS NOT NULL) AS "planHasPrice",
+           COALESCE(s."priceCents", p."pricePerSessionCents") AS "sessionPriceCents",
+           pr."feeKind" AS "planFeeKind", pr."feeFixedCents" AS "planFeeFixedCents", pr."feePercentBps" AS "planFeePercentBps",
+           pr."feeOnNoShow" AS "planFeeOnNoShow", pr."feeOnLateCancel" AS "planFeeOnLateCancel", pr."chargeViaMp" AS "planChargeViaMp",
            lf."id" AS "liveFeeId", lf."status" AS "liveFeeStatus", lf."paidVia" AS "liveFeePaidVia"
       FROM "Booking" b
+      LEFT JOIN "TreatmentProgram" p ON p."id" = b."programId" AND p."tenantId" = b."tenantId"
+      LEFT JOIN "PlanPolicyRule" pr ON pr."id" = p."planRuleId" AND pr."tenantId" = p."tenantId"
+      LEFT JOIN "Session" s ON s."id" = b."sessionId" AND s."programId" = p."id"
       LEFT JOIN LATERAL (
         SELECT f."id", f."status", f."paidVia" FROM "BookingFee" f
          WHERE f."tenantId" = b."tenantId" AND f."bookingId" = b."id" AND f."status" IN ('PENDING', 'PAID')
@@ -252,6 +316,13 @@ export async function loadFeeFactsInTx(tx: Tx, tenantId: string, bookingId: stri
     particularQuoteCents: r.particularQuoteCents == null ? null : Number(r.particularQuoteCents),
     unpaidPublicHold: r.unpaidPublicHold === true,
     copagoCollected: copagoCollectedByHand(r),
+    sessionPaid: r.paymentStatus === "PAID",
+    planRule: planFeeRuleOf(r),
+    planFeeBase: {
+      planHasPrice: r.programId != null && r.planHasPrice === true,
+      sessionPriceCents: r.sessionPriceCents == null ? null : Number(r.sessionPriceCents),
+      particularQuoteCents: r.particularQuoteCents == null ? null : Number(r.particularQuoteCents),
+    },
     liveFee:
       r.liveFeeId && isBookingFeeStatus(r.liveFeeStatus)
         ? { id: r.liveFeeId, status: r.liveFeeStatus, paidVia: isBookingFeePaidVia(r.liveFeePaidVia) ? r.liveFeePaidVia : null }
@@ -266,6 +337,8 @@ export type FeeQuote = Extract<AbsenceFeeQuote, { kind: "fee" }>;
 /**
  * La cotización de un cierre (C-AUS1/2/3): 1 sentencia de hechos + 1 de la regla (`absenceRuleAtInTx`) solo si el turno es
  * elegible. `fromStatus` = el estado ANTES del cierre (el guard de M33 y E9 exigen CONFIRMED).
+ * CF6b (C-PSM8 / C-PSM15): un turno de plan cotiza SOLO por la foto que ya trajeron los hechos (`quotePlanAbsenceFee`):
+ * 1 sentencia en total, con foto o sin ella. Sin foto → `{ none, "plan" }` (planes de antes de M38).
  *  - `late: "check"` (default): para LATE_CANCEL decide «tarde» con el plazo efectivo y `cancelledAt ?? now` (E13);
  *    a tiempo → `{ kind: "none", reason: "on-time" }`.
  *  - `late: "assume"`: el caller ya sabe que es tarde (el portal con el reprogramado tarde A1).
@@ -292,8 +365,15 @@ async function quoteFromFactsInTx(
   o: { tenantId: string; kind: BookingFeeKind; fromStatus: BookingStatus; now: Date; late?: "check" | "assume"; cancelledAt?: Date },
   facts: FeeBookingFacts
 ): Promise<AbsenceFeeQuote | FeeQuoteNone> {
-  const ineligible = bookingFeeEligibility({ fromStatus: o.fromStatus, programId: facts.programId, patientId: facts.patientId });
+  const ineligible = bookingFeeEligibility({
+    fromStatus: o.fromStatus,
+    programId: facts.programId,
+    patientId: facts.patientId,
+    planRuleId: facts.planRule?.id ?? null,
+  });
   if (ineligible) return { kind: "none", reason: ineligible };
+  // «Tarde» es la misma regla para el turno suelto y el de plan (C-AUS3 / E13, C-PSM8): el plazo efectivo del profesional
+  // del turno, con `cancelledAt` real (o ahora).
   if (o.kind === "LATE_CANCEL" && (o.late ?? "check") === "check") {
     const late = isLateCancel({
       scheduledFor: facts.scheduledFor,
@@ -303,6 +383,16 @@ async function quoteFromFactsInTx(
       windowMinutes: facts.cancelMinMinutes,
     });
     if (!late) return { kind: "none", reason: "on-time" };
+  }
+  if (facts.programId != null) {
+    // C-PSM8 / D-CF6-B8: en un turno de plan rige SOLO la foto (ni la regla de hoy ni la multa por turno: 0 sentencias
+    // más). D-CF6-B9: lo pagado de antemano no se aplica (`prepaidCents = 0`; sigue contando en el saldo del plan).
+    return quotePlanAbsenceFee({
+      kind: o.kind,
+      booking: { fromStatus: o.fromStatus, programId: facts.programId, patientId: facts.patientId },
+      planRule: facts.planRule,
+      base: facts.planFeeBase,
+    });
   }
   const r = await absenceRuleAtInTx(tx, o.tenantId, { practitionerId: facts.practitionerId, at: facts.createdAt, now: o.now });
   return quoteAbsenceFee({
@@ -403,6 +493,10 @@ export async function createFeeInTx(
     booking?: { patientId: string | null; practitionerId: string; scheduledFor: Date };
   }
 ): Promise<CreateFeeOutcome> {
+  // C-PSM8: el paciente no cancela turnos de plan desde la app (C-AUS4): el cargo de un turno de plan nace del staff
+  // (STAFF al marcar, STAFF_LATER al generarlo después). Defensa en profundidad: hoy el portal no cotiza turnos de plan
+  // (`portal-booking-cancel-internal.ts`, `b.programId == null`), y si algún día lo hiciera no escribe un cargo.
+  if (o.quote.scope === "plan" && o.origin !== "STAFF" && o.origin !== "STAFF_LATER") throw new BookingFeeWriteError(failure("invalid"));
   const key = bookingFeeIdempotencyKey(o.origin, o.bookingId, o.idempotencyNonce);
   const prev = await tx.bookingFee.findFirst({ where: { tenantId: o.tenantId, idempotencyKey: key }, select: FEE_SELECT });
   if (prev) {
@@ -430,7 +524,11 @@ export async function createFeeInTx(
         patientId: b.patientId as string,
         practitionerId: b.practitionerId,
         kind: q.feeKind,
+        // CF6b (C-PSM9 / M38 `BookingFee_rule_source_check`): exactamente una regla. Turno suelto: la versión de
+        // `AbsenceFeeRule`; turno de plan: la foto (`planRuleId`), `ruleId` NULL, `depositAppliedCents` 0 y PENDING (lo
+        // exige `booking_fee_guard`; un error vuelve mapeado por `bookingFeeDbError`).
         ruleId: q.ruleId,
+        planRuleId: q.planRuleId,
         amountCents: q.quoteCents,
         depositAppliedCents: q.depositAppliedCents,
         status: q.status,
@@ -472,7 +570,9 @@ export async function createFeeInTx(
       bookingId: o.bookingId,
       kind: q.feeKind,
       origin: o.origin,
-      ruleId: q.ruleId,
+      // Turno suelto: el payload de BC3 al carácter (sin `planRuleId`). Turno de plan: la foto, sin `ruleId`.
+      ruleId: q.ruleId ?? undefined,
+      planRuleId: q.planRuleId ?? undefined,
       amountCents: q.quoteCents,
       depositAppliedCents: q.depositAppliedCents,
       owedCents: fee.owedCents,
@@ -832,7 +932,24 @@ export async function waiveFeeInTx(tx: Tx, actor: FeeActor, input: FeeTransition
 
 // ─── Generar después (C-AUS7, ≤ 30 días) ────────────────────────────────────────────────────────────────────────────
 
-export type FeeGenerateQuote = { kind: BookingFeeKind; quoteCents: number; prepaidCents: number; depositAppliedCents: number; owedCents: number };
+export type FeeGenerateQuote = {
+  kind: BookingFeeKind;
+  quoteCents: number;
+  prepaidCents: number;
+  depositAppliedCents: number;
+  owedCents: number;
+  /**
+   * CF6b (C-PSM8, B.0.5: los rótulos nuevos los arma el server): de dónde sale la regla. `"plan"` = la foto del plan
+   * (`prepaidCents` 0). Opcional SOLO en el tipo (los fixtures de render viejos no la traen): el server la manda siempre.
+   */
+  scope?: "booking" | "plan";
+  /**
+   * CF6b: la línea de la pregunta de «Generar cargo», la MISMA que la del cierre (`feePromptOf` con el copago cobrado a
+   * mano y la sesión paga de los hechos). En un turno de plan es «Se suma a lo que debe del plan: …» (+ «La sesión ya está
+   * paga: …»); PSM-U-AG la usa en lugar de armarla en el cliente. Opcional SOLO en el tipo, como `scope`.
+   */
+  line?: string | null;
+};
 
 export type GenerateFeeOutcome =
   | { kind: "created" | "replay"; fee: CreatedFee; after: FeeAfterCommit }
@@ -840,12 +957,14 @@ export type GenerateFeeOutcome =
 
 type GenerateCheck = { ok: true; kind: BookingFeeKind; quote: FeeQuote } | { ok: false; failure: FeeFailure };
 
-const generateQuoteOf = (q: FeeQuote): FeeGenerateQuote => ({
+const generateQuoteOf = (q: FeeQuote, facts: Pick<FeeBookingFacts, "id" | "copagoCollected" | "sessionPaid">): FeeGenerateQuote => ({
   kind: q.feeKind,
   quoteCents: q.quoteCents,
   prepaidCents: q.prepaidCents,
   depositAppliedCents: q.depositAppliedCents,
   owedCents: q.owedCents,
+  scope: q.scope,
+  line: feePromptOf(facts.id, q, { copagoCollected: facts.copagoCollected, sessionPaid: facts.sessionPaid }).line,
 });
 
 /**
@@ -893,7 +1012,7 @@ export async function generateBookingFeeInTx(tx: Tx, actor: FeeActor, input: Fee
   }
   const check = await generateCheckInTx(tx, actor.tenantId, facts, now);
   if (!check.ok) return { kind: "error", ...check.failure };
-  if (!feeQuoteStillValid(input.quoteCents, check.quote)) return err("quoteChanged", { quote: generateQuoteOf(check.quote) });
+  if (!feeQuoteStillValid(input.quoteCents, check.quote)) return err("quoteChanged", { quote: generateQuoteOf(check.quote, facts) });
   const r = await createFeeInTx(tx, {
     tenantId: actor.tenantId,
     bookingId: input.bookingId,
@@ -1188,7 +1307,7 @@ export async function bookingFeesInTx(
     const check = await generateCheckInTx(tx, actor.tenantId, facts, now);
     const closedAt = closedAtOf({ status: facts.status, cancelledAt: facts.cancelledAt, noShowAt: facts.noShowAt });
     if (check.ok && closedAt) {
-      generate = { ...generateQuoteOf(check.quote), deadline: new Date(closedAt.getTime() + 30 * DAY_MS).toISOString() };
+      generate = { ...generateQuoteOf(check.quote, facts), deadline: new Date(closedAt.getTime() + 30 * DAY_MS).toISOString() };
     }
   }
   // CZ (ZA-5): el copago cobrado a mano viaja con la sección (la pregunta de «Generar cargo» suma la línea).

@@ -41,6 +41,7 @@ import {
   recheckPlanCoverageInTx,
   settlePlanChargeInTx,
 } from "@/lib/plan-payments-internal";
+import { settlePlanDepositForPlanChargeInTx, type PlanDepositLockRow } from "@/lib/plan-deposit-settle-internal";
 // Ciclo de imports a propósito (solo llamadas en tiempo de ejecución, nada en el top-level): el reintegro pedido desde
 // la app entra por este consumidor, y este dispara el reintegro automático de duplicados.
 import {
@@ -121,6 +122,11 @@ import {
  *        turno que cubrió el plan no lo deja REFUNDED.
  *      - Regla M2 de PAY + fila 57: un link anulado del portal (`parsePortalChargeKey`) o un pago del plan anulado
  *        (reemplazado o `collected`) que igual se paga es `collectedLink` → duplicado (aviso + «Reintegrar»).
+ *
+ *      CF6b M38 (C-PSM5/12/14; `wip-20/cf6-design-psm.md` §B.3): `lockPlanMoneyInTx` suma el paso 3 (la seña viva del
+ *      plan FOR UPDATE, entre los turnos y los cobros). Un pago del plan que entra a PAID salda la seña PENDING
+ *      (PAID ONLINE, `paidAt` = `approvedAt`); si el que la saldó pasa a REFUNDED, la seña queda WAIVED `refunded` con el
+ *      rastro (`settlePlanDepositForPlanChargeInTx`, misma tx). `planCovered` ve también las asignaciones de la seña a mano.
  *
  *      BC3 M33 (AUS-MP; C-AUS2, C-AUS6, C-AUS8, D-AUS-17/18; diseño `wip-20/bc-design-aus.md`):
  *      - El link de un CARGO POR AUSENCIA (`feeId`, LINK FREE sin turno) bloquea en el orden de C-AUS6: el turno del cargo
@@ -453,7 +459,10 @@ export async function consumeConnectWebhook(o: {
     if (lockWindow) await lockAgendaKeysMany(tx, lateConfirmLockKeys(lockWindow));
     // PP M28 (§6): un pago del plan nunca tiene turno ni ventana (CHECK de forma de M28): paciente → turnos del plan →
     // pagos del plan (este incluido). El `FOR UPDATE` del cobro de abajo es re-entrante.
-    if (lockPlan) await lockPlanMoneyInTx(tx, { tenantId, ...lockPlan, chargeIds: [chargeId] });
+    // CF6b (C-PSM12): el paso 3 (la seña viva del plan, FOR UPDATE) va adentro; su fila vuelve acá para saldarla abajo
+    // sin releerla (C-PSM5).
+    let planDeposits: PlanDepositLockRow[] = [];
+    if (lockPlan) planDeposits = (await lockPlanMoneyInTx(tx, { tenantId, ...lockPlan, chargeIds: [chargeId] })).deposits;
     // Orden de locks de M18: turno (EFECTIVO desde M26) → cobro. El cobro a mano, la imputación y el reintegro pedido
     // desde la app también toman el turno primero.
     if (lockedBookingId) {
@@ -582,14 +591,18 @@ export async function consumeConnectWebhook(o: {
       if (from === "PAID" && eff.kind === "FULL" && bk.copagoPaymentMethod === "MERCADO_PAGO" && bk.copagoCollectedById === null) {
         // PP M28 (F15): además de otro FULL, una asignación viva de un pago del plan PAID también cubre el turno: el
         // reintegro de un FULL duplicado sobre un turno que pagó el plan no lo deja REFUNDED. Misma sentencia que el
-        // conteo de antes (+0).
+        // conteo de antes (+0). CF6b (C-PSM14): la asignación puede venir de la seña cobrada a mano (`depositId`); con
+        // el JOIN interno al cobro, un turno cubierto por la seña en efectivo quedaba REFUNDED al reintegrar su FULL
+        // duplicado, como si nadie lo hubiera pagado.
         const [o2] = await tx.$queryRaw<{ others: number; planCovered: boolean }[]>`
           SELECT (SELECT count(*) FROM "OnlineCharge" c
                    WHERE c."tenantId" = ${tenantId} AND c."status" = 'PAID' AND c."id" <> ${chargeId}
                      AND ${effectiveBookingSql("c", Prisma.sql`${bk.id}`)} AND ${effectiveKindSql("c", "FULL")})::int AS "others",
                  EXISTS (SELECT 1 FROM "OnlineChargeAllocation" a
-                           JOIN "OnlineCharge" p ON p."id" = a."chargeId" AND p."tenantId" = a."tenantId" AND p."status" = 'PAID'
-                          WHERE a."tenantId" = ${tenantId} AND a."bookingId" = ${bk.id} AND a."reversedAt" IS NULL) AS "planCovered"`;
+                           LEFT JOIN "OnlineCharge" p ON p."id" = a."chargeId" AND p."tenantId" = a."tenantId"
+                           LEFT JOIN "PlanDeposit" d ON d."id" = a."depositId" AND d."tenantId" = a."tenantId"
+                          WHERE a."tenantId" = ${tenantId} AND a."bookingId" = ${bk.id} AND a."reversedAt" IS NULL
+                            AND (p."status" = 'PAID' OR (d."status" = 'PAID' AND d."paidVia" = 'MANUAL'))) AS "planCovered"`;
         paidByMp = o2.others === 0 && !o2.planCovered;
       }
       const effectInput = {
@@ -826,6 +839,10 @@ export async function consumeConnectWebhook(o: {
     // ── PP M28: pago del plan (sin turno) → asignación o reversión, en esta misma tx ──
     let plan: Awaited<ReturnType<typeof settlePlanChargeInTx>> | null = null;
     if (c.programId && transition) {
+      // CF6b (C-PSM5): la seña del plan, en ESTA tx y después de escribir el cobro (su `approvedAt` es el `paidAt`): un pago
+      // del plan que entra a PAID salda la seña PENDING; el reintegro del que la saldó la deja WAIVED `refunded`. No
+      // mueve plata (la seña por MP no es fuente: lo es el cobro), así que el orden con la asignación no importa.
+      await settlePlanDepositForPlanChargeInTx(tx, { tenantId, programId: c.programId, chargeId, from, to, deposits: planDeposits, now });
       plan = await settlePlanChargeInTx(tx, { tenantId, programId: c.programId, patientId: c.patientId, chargeId, from, to });
     }
 

@@ -95,6 +95,13 @@ export const PLAN_ADOPT_COPY = {
     "El plan es un paquete y no le quedan sesiones sin turno: agregá sesiones desde el plan antes de sumar más turnos.",
   notInPlan: "Ese turno no es de un plan.",
   removeWithMoney: "Tiene un cobro registrado: no se puede sacar del plan.",
+  /**
+   * CF6b C-PSM9 (default de sesión; el contrato no fija el texto): un turno con un cargo por ausencia vivo (PENDING o
+   * PAID) no sale del plan ni se suma a uno. El cargo de un turno de plan lleva la foto del plan (`planRuleId`) y suma a
+   * «Debe del plan»: sacarlo lo dejaría colgado de un plan que ya no es el suyo. Lo revisa ZB.
+   */
+  removeWithFee: "Tiene un cargo por ausencia: no se puede sacar del plan. Perdonalo o anulá su cobro primero.",
+  adoptWithFee: "Ese turno tiene un cargo por ausencia: no se puede sumar al plan.",
   removeCompleted: 'Es un turno atendido: no se puede sacar del plan. Si fue un error, deshacé "Atendido" primero.',
   inconsistent: "El plan tiene datos inconsistentes y no se pudo guardar el cambio. Ya avisamos al equipo técnico.",
 } as const;
@@ -402,6 +409,10 @@ async function adoptCandidatesInTx(
         scheduledFor: true,
         updatedAt: true,
         service: { select: { discipline: true } },
+        // CF6b C-PSM9: un turno con cargo vivo no se adopta. Hoy no se alcanza (un adoptable está activo y reactivar
+        // perdona o rechaza el cargo, C-AUS7); es la defensa del contrato. La carrera la cubre el CAS de `updatedAt` del
+        // motor: generar un cargo exige el turno cerrado, y cerrarlo cambia su `updatedAt`.
+        _count: { select: { fees: { where: { status: { in: ["PENDING", "PAID"] } } } } },
       },
     }),
     tx.booking.findMany({
@@ -422,6 +433,7 @@ async function adoptCandidatesInTx(
     }
     if (b.programId || b.sessionId) throw new PlanAdoptStale(PLAN_ADOPT_COPY.otherPlan);
     if (!ACTIVE_FOR_SESSION(b.status)) throw new PlanAdoptStale(PLAN_ADOPT_COPY.inactive);
+    if (b._count.fees > 0) throw new PlanRejected(PLAN_ADOPT_COPY.adoptWithFee, "bookingId");
     if (!ok.has(b.id)) throw new PlanAdoptStale(PLAN_ADOPT_COPY.publicUnpaid);
     if (!sameInstant(item.expectedUpdatedAt, b.updatedAt)) throw new PlanAdoptStale(PLAN_ADOPT_COPY.bookingChanged);
     out.set(b.id, { id: b.id, scheduledFor: b.scheduledFor, status: b.status, expectedUpdatedAt: item.expectedUpdatedAt });
@@ -690,12 +702,16 @@ export async function removeBookingFromPlanInTx(
       practitionerId: true,
       scheduledFor: true,
       roomId: true,
+      // CF6b C-PSM9: ¿cargo vivo? Leído DESPUÉS del `FOR UPDATE` del turno (sentencia nueva = foto nueva): cerrar el turno
+      // y generar el cargo toman el turno primero (C-PSM12 paso 2 → 4), así que uno en curso ya commiteó o espera.
+      _count: { select: { fees: { where: { status: { in: ["PENDING", "PAID"] } } } } },
     },
   });
   if (!b || !b.programId || !b.sessionId) throw new PlanAdoptStale(PLAN_ADOPT_COPY.bookingChanged);
   if (!sameInstant(input.expectedUpdatedAt, b.updatedAt)) throw new PlanAdoptStale(PLAN_ADOPT_COPY.bookingChanged);
   // PD-08 / P6: con plata no se saca (mismo criterio que cancelar: `bookingHasMoney`).
   if (bookingHasMoney(b)) throw new PlanRejected(PLAN_ADOPT_COPY.removeWithMoney, "bookingId");
+  if (b._count.fees > 0) throw new PlanRejected(PLAN_ADOPT_COPY.removeWithFee, "bookingId");
   if (b.status === "COMPLETED") throw new PlanRejected(PLAN_ADOPT_COPY.removeCompleted, "bookingId");
 
   // CAS de desestampado: el where repite lo decidido (vínculo, updatedAt, sin

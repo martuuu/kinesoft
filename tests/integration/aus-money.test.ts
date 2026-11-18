@@ -337,6 +337,9 @@ describe.skipIf(!RUN)("[AUS-$] el cargo por ausencia en Caja, Ingresos y Reporte
       // Interpola un export del fragmento con «Fee» en el nombre; nunca copia la tabla a mano.
       expect(src, consumer).toMatch(/import\s*(type\s*)?\{[^}]*\b\w*Fee\w*\b[^}]*\}\s*from\s*"@\/lib\/caja-collected-sql"/);
       expect(src, consumer).not.toMatch(/"BookingFee"/);
+      // CF6b (PSM-$, P0-17): la seña del plan a mano sigue el mismo molde (fragmento único, huella completa en `[CF6-PSM-$4]`).
+      expect(src, consumer).toMatch(/import\s*\{[^}]*\bmanualPlanDepositCollectedItemsSql\b[^}]*\}\s*from\s*"@\/lib\/caja-collected-sql"/);
+      expect(src, consumer).not.toMatch(/"PlanDeposit"/);
     }
   });
 

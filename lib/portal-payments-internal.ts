@@ -890,6 +890,12 @@ type FeeLockRow = {
  * E10) y crea el LINK FREE con `feeId` (sin turno ni plan, `practitionerId` = el del cargo, monto = lo que se debe, 24 h,
  * como los links del portal: C-PP-M1). El guard de M33 vuelve a exigir cargo PENDING, misma ficha y profesional y monto ≤
  * lo que se debe.
+ *
+ * CF6b (C-PSM14, literal): el cargo se lee con LEFT JOIN a las DOS reglas y `COALESCE(r."chargeViaMp", pr."chargeViaMp",
+ * false)`: el cargo de un turno de plan (`planRuleId` = la foto, `ruleId` NULL, C-PSM9) se paga por «Pagar» como uno suelto
+ * (C-PSM9: «link vale como C-AUS8»). Con el JOIN interno de BC3 salía `not-found`. `FOR UPDATE OF f` bloquea solo el cargo
+ * (el lado no anulable del outer join). El concepto sigue siendo `bookingFeeConcept` (fecha y hora, sin plan ni servicio,
+ * C-PSM13) y el audit, solo ids y centavos.
  */
 export async function createPortalFeePaymentInTx(
   tx: Tx,
@@ -911,10 +917,12 @@ export async function createPortalFeePaymentInTx(
   await tx.$queryRaw`SELECT "id" FROM "Booking" WHERE "id" = ${head.bookingId} AND "tenantId" = ${i.tenantId} FOR UPDATE`;
   const [fee] = await tx.$queryRaw<FeeLockRow[]>`
     SELECT f."id", f."bookingId", f."patientId", f."practitionerId", f."status", f."amountCents", f."depositAppliedCents",
-           b."scheduledFor", r."chargeViaMp", COALESCE(p."useClinicAccount", false) AS "useClinicAccount"
+           b."scheduledFor", COALESCE(r."chargeViaMp", pr."chargeViaMp", false) AS "chargeViaMp",
+           COALESCE(p."useClinicAccount", false) AS "useClinicAccount"
       FROM "BookingFee" f
       JOIN "Booking" b ON b."id" = f."bookingId" AND b."tenantId" = f."tenantId"
-      JOIN "AbsenceFeeRule" r ON r."id" = f."ruleId" AND r."tenantId" = f."tenantId"
+      LEFT JOIN "AbsenceFeeRule" r ON r."id" = f."ruleId" AND r."tenantId" = f."tenantId"
+      LEFT JOIN "PlanPolicyRule" pr ON pr."id" = f."planRuleId" AND pr."tenantId" = f."tenantId"
       LEFT JOIN "BookingPaymentPolicy" p ON p."tenantId" = f."tenantId"
      WHERE f."id" = ${i.feeId} AND f."tenantId" = ${i.tenantId} AND f."patientId" = ${i.patientId}
        FOR UPDATE OF f`;

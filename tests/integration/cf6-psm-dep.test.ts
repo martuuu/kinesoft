@@ -27,6 +27,15 @@
  *   [CF6-PSM-DEP9] (INT-W1, W1-REV-2; default hasta que decida Martin) falta pagar del plan < la seña → cobrar a mano se
  *                  rechaza con `PLAN_DEPOSIT_COPY.collectCovered` (`planDepositCollectBlock` = `covered`), 0 filas; perdonar sí.
  *
+ *   [CF6-PSM-DEP10] (PSM-DEP) idempotencia por `idempotencyKey`: el reintento de la misma apertura vuelve `ok` con `replayed`
+ *                  (cobrar, anular y perdonar), sin segundo efecto; otra apertura con la versión vieja → `stale`, 0 filas.
+ *   [CF6-PSM-DEP11] (PSM-DEP) perdonar anula el link «Seña del plan» ACTIVE (`manual`) y no toca el del saldo; un id de seña
+ *                  de OTRO consultorio da «no encontrada» y no cambia nada (`tenantId` a mano: prod es BYPASSRLS).
+ *   [CF6-PSM-DEP12] (PSM-DEP) presupuesto de sentencias medido (`measure`, incluye `getActor`): cobrar con 3 turnos, anular y
+ *                  perdonar. Techos = lo medido el 20-nov; subirlos exige medir y explicar.
+ *
+ * PSM-DEP (W2b) dio vuelta DEP1..DEP9 (`itFails` → `it`, aserciones intactas) y sumó DEP10..DEP12.
+ *
  * API que la suite fija para PSM-DEP (`lib/plan-deposits.ts`, `"use server"`; handoff PSM-T → PSM-DEP):
  *   `collectPlanDeposit({ depositId, method, expectedUpdatedAt })`, `uncollectPlanDeposit({ depositId, expectedUpdatedAt })` y
  *   `waivePlanDeposit({ depositId, expectedUpdatedAt })`, con `ActionResult` (`{ ok: true, … } | { ok: false, error, code? }`).
@@ -36,6 +45,13 @@
  * `getActor()` real (`asUser`). Corre en `test:integration` (rol app), `:owner` y `:service`.
  */
 import { vi, describe, it, expect, beforeAll, afterAll } from "vitest";
+
+// [CF6-PSM-DEP12] el cliente real con un listener de `query` (no reemplaza nada del código bajo test).
+vi.mock("@/lib/db", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/db")>();
+  const { installQueryCounter } = await import("@/tests/helpers/query-counter");
+  return { ...actual, ...installQueryCounter() };
+});
 
 vi.mock("@/lib/rate-limit", () => ({
   rateLimit: async () => ({ ok: true, remaining: 99, retryAfterMs: 0 }),
@@ -47,6 +63,7 @@ import type { PrismaClient } from "@prisma/client";
 import { runWithRls } from "@/lib/rls";
 import { applyOnlineChargeToBookingInTx } from "@/lib/booking-copago-internal";
 import { asAnonymous, asUser } from "@/tests/helpers/actor";
+import { measure } from "@/tests/helpers/query-counter";
 import { addPlanSession } from "@/tests/helpers/plan-factory";
 import {
   addPatient,
@@ -68,6 +85,17 @@ const NOW_SQL = `(now() AT TIME ZONE 'UTC')`;
 const CUOTA = 10_000_00;
 const SENA15 = 15_000_00;
 const UNDO_USED = "La seña ya se usó en sesiones realizadas: no se puede anular";
+/**
+ * [CF6-PSM-DEP12] techos MEDIDOS el 20-nov (sentencias reales, sin BEGIN/COMMIT ni set_config; incluyen `getActor` = 1).
+ *   - cobrar (seña $15.000, 3 turnos de $10.000 → 2 asignaciones, 1 mark-paid) = 20: seña 1 + `lockPlanMoneyInTx` 4
+ *     (advisory, turnos, seña, cobros) + plan 1 + permisos 1 + «falta pagar» 3 (sesiones, turnos, plata del plan) +
+ *     UPDATE … RETURNING 1 + `applyPlanCreditInTx` 3 lecturas + 2 INSERT + 1 mark-paid + link del plan 1 + audit 1.
+ *     Crece +1 por asignación y +1 por turno que queda PAID: la seña cubre a lo sumo las sesiones que paga.
+ *   - anular (las mismas 2 asignaciones, 1 turno a desmarcar) = 17: seña 1 + lock 4 + plan 1 + permisos 1 + estado de la
+ *     asignación 3 + reversión 1 + `recheckPlanCoverageInTx` por turno (2 lecturas + 1 unmark) + UPDATE 1 + audit 1.
+ *   - perdonar = 9: seña 1 + advisory 1 + seña FOR UPDATE 1 + plan 1 + permisos 1 + UPDATE 1 + link «Seña del plan» 1 + audit 1.
+ */
+const BUDGET = { collect: 20, uncollect: 17, waive: 9 } as const;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyFn = (...args: any[]) => Promise<any>;
@@ -257,13 +285,13 @@ describe.skipIf(!RUN)("[CF6-PSM-DEP] la seña del plan a mano: cobrar, anular y 
     }
   }
   /** Un pago del plan (LINK FREE con `programId`), ACTIVE o llevado a AUTHORIZED. */
-  async function planCharge(p: Plan, status: "ACTIVE" | "AUTHORIZED", amount = SENA15): Promise<string> {
+  async function planCharge(p: Plan, status: "ACTIVE" | "AUTHORIZED", amount = SENA15, concept = "Pago del plan"): Promise<string> {
     const id = `psmt-oc-${uniqueSuffix()}`;
     await db.$executeRaw`
       INSERT INTO "OnlineCharge" (id, "tenantId", origin, kind, status, "mpAccountId", "practitionerId", "patientId", "programId",
         "amountCents", currency, concept, "publicToken", "createdByUserId", "expiresAt", "idempotencyKey", "createdAt", "updatedAt")
       VALUES (${id}, ${T.tenantId}, 'LINK'::"OnlineChargeOrigin", 'FREE'::"OnlineChargeKind", 'ACTIVE'::"OnlineChargeStatus",
-        ${accountId}, ${T.practitionerId}, ${p.patientId}, ${p.programId}, ${amount}, 'ARS', 'Pago del plan',
+        ${accountId}, ${T.practitionerId}, ${p.patientId}, ${p.programId}, ${amount}, 'ARS', ${concept},
         ${randomBytes(16).toString("base64url")}, ${T.userId}, now() AT TIME ZONE 'UTC' + interval '7 days',
         ${`plan:${p.programId}:${randomUUID()}`}, now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC')`;
     if (status === "AUTHORIZED") {
@@ -286,7 +314,7 @@ describe.skipIf(!RUN)("[CF6-PSM-DEP] la seña del plan a mano: cobrar, anular y 
 
   // ── cobrar (C-PSM4) ─────────────────────────────────────────────────────────────────────────────────────────────
 
-  itFails("[CF6-PSM-DEP1] cobrar a mano: PAID(MANUAL) con medio y quién; turno 1 PAID con el plan, turno 2 cubierto en parte; audit sin PHI", async () => {
+  it("[CF6-PSM-DEP1] cobrar a mano: PAID(MANUAL) con medio y quién; turno 1 PAID con el plan, turno 2 cubierto en parte; audit sin PHI", async () => {
     const p = await plan({ planRuleId: rule15, bookings: 3 });
     const d = await deposit(p);
     const v = await version(d);
@@ -315,7 +343,7 @@ describe.skipIf(!RUN)("[CF6-PSM-DEP] la seña del plan a mano: cobrar, anular y 
 
   // ── anular el cobro (C-PSM4) ────────────────────────────────────────────────────────────────────────────────────
 
-  itFails("[CF6-PSM-DEP2] anular el cobro: asignaciones `refunded`, turnos de vuelta a UNPAID, seña PENDING limpia", async () => {
+  it("[CF6-PSM-DEP2] anular el cobro: asignaciones `refunded`, turnos de vuelta a UNPAID, seña PENDING limpia", async () => {
     const p = await plan({ planRuleId: rule15, bookings: 3 });
     const d = await deposit(p, { paid: true });
     await alloc(p, d, p.bookingIds[0], CUOTA, true);
@@ -335,7 +363,7 @@ describe.skipIf(!RUN)("[CF6-PSM-DEP] la seña del plan a mano: cobrar, anular y 
     expect(await depRow(d)).toMatchObject({ status: "PENDING", paidAt: null, paidVia: null, paymentMethod: null, collectedById: null });
   }, T_OUT);
 
-  itFails("[CF6-PSM-DEP3] anular con una sesión realizada cubierta → «La seña ya se usó en sesiones realizadas: no se puede anular», 0 filas", async () => {
+  it("[CF6-PSM-DEP3] anular con una sesión realizada cubierta → «La seña ya se usó en sesiones realizadas: no se puede anular», 0 filas", async () => {
     const p = await plan({ planRuleId: rule15, bookings: 3, past: 1, completedPast: 1 });
     const d = await deposit(p, { paid: true });
     await alloc(p, d, p.bookingIds[0], CUOTA, true);
@@ -358,7 +386,7 @@ describe.skipIf(!RUN)("[CF6-PSM-DEP] la seña del plan a mano: cobrar, anular y 
 
   // ── perdonar (C-PSM4, D-CF6-B11) ────────────────────────────────────────────────────────────────────────────────
 
-  itFails("[CF6-PSM-DEP4] perdonar por rol: Secretaria y profesional ajeno no; el Titular y el responsable sí (WAIVED `manual`)", async () => {
+  it("[CF6-PSM-DEP4] perdonar por rol: Secretaria y profesional ajeno no; el Titular y el responsable sí (WAIVED `manual`)", async () => {
     const mine = await plan({ planRuleId: rule15 });
     const dMine = await deposit(mine);
     const ofPro2 = await plan({ planRuleId: clinicRule, practitionerId: pro2.practitionerId });
@@ -388,7 +416,7 @@ describe.skipIf(!RUN)("[CF6-PSM-DEP] la seña del plan a mano: cobrar, anular y 
 
   // ── replay y carrera ────────────────────────────────────────────────────────────────────────────────────────────
 
-  itFails("[CF6-PSM-DEP5] replay: el mismo cobro otra vez no cobra dos veces (una fila PAID, un audit, las mismas asignaciones)", async () => {
+  it("[CF6-PSM-DEP5] replay: el mismo cobro otra vez no cobra dos veces (una fila PAID, un audit, las mismas asignaciones)", async () => {
     const p = await plan({ planRuleId: rule15, bookings: 3 });
     const d = await deposit(p);
     const input = { depositId: d, method: "CASH", expectedUpdatedAt: await version(d) };
@@ -404,7 +432,7 @@ describe.skipIf(!RUN)("[CF6-PSM-DEP] la seña del plan a mano: cobrar, anular y 
     expect(await audits(d, "plan_deposit.collect")).toHaveLength(1);
   }, T_OUT);
 
-  itFails("[CF6-PSM-DEP6] dos cobros a la vez con la misma versión → uno solo (Σ asignaciones = la seña, un audit)", async () => {
+  it("[CF6-PSM-DEP6] dos cobros a la vez con la misma versión → uno solo (Σ asignaciones = la seña, un audit)", async () => {
     const p = await plan({ planRuleId: rule15, bookings: 3 });
     const d = await deposit(p);
     const v = await version(d);
@@ -423,7 +451,7 @@ describe.skipIf(!RUN)("[CF6-PSM-DEP] la seña del plan a mano: cobrar, anular y 
 
   // ── el pago del plan en vuelo y el link vivo ────────────────────────────────────────────────────────────────────
 
-  itFails("[CF6-PSM-DEP7] con un pago del plan AUTHORIZED no se cobra a mano; con el link ACTIVE, cobrar lo anula `collected`", async () => {
+  it("[CF6-PSM-DEP7] con un pago del plan AUTHORIZED no se cobra a mano; con el link ACTIVE, cobrar lo anula `collected`", async () => {
     const inFlight = await plan({ planRuleId: rule15, bookings: 2 });
     const dIn = await deposit(inFlight);
     await planCharge(inFlight, "AUTHORIZED");
@@ -440,7 +468,7 @@ describe.skipIf(!RUN)("[CF6-PSM-DEP] la seña del plan a mano: cobrar, anular y 
     expect(await db.onlineCharge.findUniqueOrThrow({ where: { id: link } })).toMatchObject({ status: "CANCELLED", cancelReason: "collected" });
   }, T_OUT);
 
-  itFails("[CF6-PSM-DEP8] permisos y medio: profesional ajeno no cobra; sin medio no cobra; el Titular cobra con transferencia", async () => {
+  it("[CF6-PSM-DEP8] permisos y medio: profesional ajeno no cobra; sin medio no cobra; el Titular cobra con transferencia", async () => {
     const p = await plan({ planRuleId: rule15, bookings: 1 });
     const d = await deposit(p);
     const collect = await dep("collectPlanDeposit");
@@ -458,7 +486,7 @@ describe.skipIf(!RUN)("[CF6-PSM-DEP] la seña del plan a mano: cobrar, anular y 
 
   // ── W1-REV-2 (INT-W1): falta pagar menos que la seña → no se cobra entera (dejaría plata «a favor») ───────────────────
 
-  itFails("[CF6-PSM-DEP9] falta pagar $10.000 y la seña es $15.000: cobrar a mano se rechaza con `collectCovered`; perdonarla sí", async () => {
+  it("[CF6-PSM-DEP9] falta pagar $10.000 y la seña es $15.000: cobrar a mano se rechaza con `collectCovered`; perdonarla sí", async () => {
     const p = await plan({ planRuleId: rule15, bookings: 10 });
     // 9 cuotas de $10.000 cobradas a mano: del pactado de $100.000 falta $10.000 (< la seña de $15.000).
     for (const id of p.bookingIds.slice(0, 9)) {
@@ -485,5 +513,106 @@ describe.skipIf(!RUN)("[CF6-PSM-DEP] la seña del plan a mano: cobrar, anular y 
     expect(await waive({ depositId: d, expectedUpdatedAt: await version(d) })).toMatchObject({ ok: true });
     asAnonymous();
     expect(await depRow(d)).toMatchObject({ status: "WAIVED", waiveReason: "manual" });
+  }, T_OUT);
+  // ── PSM-DEP: idempotencia por clave, el link de la seña al perdonar, otro consultorio y presupuesto ─────────────────
+
+  it("[CF6-PSM-DEP10] `idempotencyKey`: el reintento de la misma apertura vuelve `ok` (replayed) sin segundo efecto; otra apertura vieja → stale", async () => {
+    const p = await plan({ planRuleId: rule15, bookings: 3 });
+    const d = await deposit(p);
+    const collect = await dep("collectPlanDeposit");
+    const uncollect = await dep("uncollectPlanDeposit");
+    const waive = await dep("waivePlanDeposit");
+    const key = randomUUID();
+    const v0 = await version(d);
+    asUser(T.userId);
+    const first = await collect({ depositId: d, method: "CASH", expectedUpdatedAt: v0, idempotencyKey: key });
+    expect(first).toMatchObject({ ok: true, data: { status: "PAID", replayed: false, coveredBookings: 2, markedPaid: 1 } });
+    const after1 = { dep: await depRow(d), live: (await liveAllocs(d)).map((a) => [a.id, a.cents]) };
+    expect(first.data.updatedAt).toBe(after1.dep.updatedAt.toISOString());
+    // Misma apertura (misma clave, versión vieja): éxito leído, nada escrito.
+    expect(await collect({ depositId: d, method: "CASH", expectedUpdatedAt: v0, idempotencyKey: key })).toMatchObject({
+      ok: true,
+      data: { status: "PAID", replayed: true },
+    });
+    // Otra apertura con la versión vieja: «cambió», nada escrito.
+    expect(await collect({ depositId: d, method: "CASH", expectedUpdatedAt: v0, idempotencyKey: randomUUID() })).toMatchObject({
+      ok: false,
+      code: "stale",
+    });
+    expect(await depRow(d)).toEqual(after1.dep);
+    expect((await liveAllocs(d)).map((a) => [a.id, a.cents])).toEqual(after1.live);
+    expect(await audits(d, "plan_deposit.collect")).toHaveLength(1);
+
+    const k2 = randomUUID();
+    const v1 = await version(d);
+    expect(await uncollect({ depositId: d, expectedUpdatedAt: v1, idempotencyKey: k2 })).toMatchObject({ ok: true, data: { status: "PENDING", replayed: false } });
+    expect(await uncollect({ depositId: d, expectedUpdatedAt: v1, idempotencyKey: k2 })).toMatchObject({ ok: true, data: { replayed: true } });
+    expect(await audits(d, "plan_deposit.uncollect")).toHaveLength(1);
+    expect(await liveAllocs(d)).toEqual([]);
+
+    const k3 = randomUUID();
+    const v2 = await version(d);
+    expect(await waive({ depositId: d, expectedUpdatedAt: v2, idempotencyKey: k3 })).toMatchObject({ ok: true, data: { status: "WAIVED", replayed: false } });
+    expect(await waive({ depositId: d, expectedUpdatedAt: v2, idempotencyKey: k3 })).toMatchObject({ ok: true, data: { status: "WAIVED", replayed: true } });
+    expect(await waive({ depositId: d, expectedUpdatedAt: v2 })).toMatchObject({ ok: false, code: "notPending" });
+    asAnonymous();
+    expect(await audits(d, "plan_deposit.waive")).toHaveLength(1);
+    // Los payloads llevan la clave (es lo que hace el replay) y nada de PHI.
+    for (const a of await audits(d)) expect(JSON.stringify(a.payload)).not.toMatch(/Ana|Pérez|Plan PSM-T|Kine/);
+  }, T_OUT);
+
+  it("[CF6-PSM-DEP11] perdonar anula el link «Seña del plan» ACTIVE y no el del saldo; un id de otro consultorio → no encontrada", async () => {
+    const p = await plan({ planRuleId: rule15, bookings: 1 });
+    const d = await deposit(p);
+    const depLink = await planCharge(p, "ACTIVE", SENA15, "Seña del plan");
+    const other = await plan({ planRuleId: rule15, bookings: 1 });
+    const dOther = await deposit(other);
+    const balanceLink = await planCharge(other, "ACTIVE", 50_000_00, "Saldo del plan");
+    const waive = await dep("waivePlanDeposit");
+    const collect = await dep("collectPlanDeposit");
+
+    // Otro consultorio: el id de la seña no existe para él (y nada cambia).
+    const B = await createEphemeralTenant(db, { vertical: "KINESIOLOGY", plan: "PRO" });
+    try {
+      asUser(B.userId);
+      expect(await waive({ depositId: d, expectedUpdatedAt: await version(d) })).toMatchObject({ ok: false, code: "notFound" });
+      expect(await collect({ depositId: d, method: "CASH", expectedUpdatedAt: await version(d) })).toMatchObject({ ok: false, code: "notFound" });
+      expect(await depRow(d)).toMatchObject({ status: "PENDING" });
+    } finally {
+      asAnonymous();
+      await B.cleanup();
+    }
+
+    asUser(T.userId);
+    expect(await waive({ depositId: d, expectedUpdatedAt: await version(d) })).toMatchObject({ ok: true });
+    expect(await waive({ depositId: dOther, expectedUpdatedAt: await version(dOther) })).toMatchObject({ ok: true });
+    asAnonymous();
+    expect(await db.onlineCharge.findUniqueOrThrow({ where: { id: depLink } })).toMatchObject({ status: "CANCELLED", cancelReason: "manual" });
+    expect(await db.onlineCharge.findUniqueOrThrow({ where: { id: balanceLink } })).toMatchObject({ status: "ACTIVE" });
+    expect((await audits(d, "plan_deposit.waive"))[0].payload).toMatchObject({ cancelledLinks: 1, reason: "manual" });
+  }, T_OUT);
+
+  it("[CF6-PSM-DEP12] presupuesto de sentencias (con getActor): cobrar con 3 turnos, anular y perdonar", async () => {
+    const p = await plan({ planRuleId: rule15, bookings: 3 });
+    const d = await deposit(p);
+    const collect = await dep("collectPlanDeposit");
+    const uncollect = await dep("uncollectPlanDeposit");
+    const waive = await dep("waivePlanDeposit");
+    asUser(T.userId);
+    const v0 = await version(d);
+    const c = await measure(() => collect({ depositId: d, method: "CASH", expectedUpdatedAt: v0 }));
+    expect(c.result).toMatchObject({ ok: true, data: { coveredBookings: 2, markedPaid: 1 } });
+    const v1 = await version(d);
+    const u = await measure(() => uncollect({ depositId: d, expectedUpdatedAt: v1 }));
+    expect(u.result).toMatchObject({ ok: true, data: { unmarked: 1 } });
+    const v2 = await version(d);
+    const w = await measure(() => waive({ depositId: d, expectedUpdatedAt: v2 }));
+    expect(w.result).toMatchObject({ ok: true });
+    asAnonymous();
+    console.info("[CF6-PSM-DEP12] sentencias", { collect: c.m.statements, uncollect: u.m.statements, waive: w.m.statements });
+    expect(c.m.transactions).toBe(1);
+    expect(c.m.statements).toBeLessThanOrEqual(BUDGET.collect);
+    expect(u.m.statements).toBeLessThanOrEqual(BUDGET.uncollect);
+    expect(w.m.statements).toBeLessThanOrEqual(BUDGET.waive);
   }, T_OUT);
 });

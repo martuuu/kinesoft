@@ -488,7 +488,9 @@ describe.skipIf(!RUN)("[PP-PLANPAY-a] pago del plan: link, webhook, crédito, to
     expect(await applyPlanCredit({ programId: plan.programId })).toEqual({ ok: true, data: { markedPaid: 1, coveredBookings: 1, creditAfterCents: CUOTA } });
     const covered = await bookingRow(direct.id);
     expect(covered).toMatchObject({ paymentStatus: "PAID", copagoPaymentMethod: "MERCADO_PAGO" });
-    // (a) desmarcar o cambiar el medio → «Lo pagó el plan».
+    // (a) desmarcar o cambiar el medio → «Lo pagó el plan». CF6b (P0-17): el copy pasa a ser NEUTRO (sin «Mercado Pago»),
+    // porque la misma rama rechaza también un turno cubierto por la seña del plan cobrada en el consultorio
+    // (`[CF6-PSM-BK2]`); se afirma por la constante, así que el literal lo cambia INT-W2 sin tocar este caso.
     expect(await setBookingCopagoPaid(direct.id, { paid: false }, covered.updatedAt.toISOString())).toEqual({ ok: false, error: PLAN_COLLECT_COPY.coveredByPlan });
     expect(await setBookingCopagoPaid(direct.id, CASH, covered.updatedAt.toISOString())).toEqual({ ok: false, error: PLAN_COLLECT_COPY.coveredByPlan });
     expect(await bookingRow(direct.id)).toMatchObject({ paymentStatus: "PAID", copagoPaymentMethod: "MERCADO_PAGO" });

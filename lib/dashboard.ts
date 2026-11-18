@@ -62,6 +62,7 @@ import type { ActionResult } from "@/lib/validation";
 import { Prisma } from "@prisma/client";
 import {
   manualFeeCollectedItemsSql,
+  manualPlanDepositCollectedItemsSql,
   insurerCollectedCentsSql,
   manualCollectedNetCentsSql,
   manualCollectedWhereSql,
@@ -939,6 +940,8 @@ function cashTodayForDesk(ledger: { groups: readonly CollectedGroup[]; plan: Pla
  *   fuente online no podía costar una sentencia más (`pf2-dashboard-budget`).
  *   - Cargos por ausencia cobrados a mano (BC3, C-AUS5): la rama única de
  *     `lib/caja-collected-sql.ts`, sumada a «a mano» (ver abajo).
+ *   - Seña del plan cobrada a mano (CF6b, C-PSM10): ídem, con su rama única
+ *     `manualPlanDepositCollectedItemsSql`; sumada a «a mano».
  *   - Obra social (BC3, C-4B; antes 2 consultas Prisma aparte): turnos con
  *     `insurerPaidAt` en el período × lo que pagó la OS (`insurerPaidCents`)
  *     o, si es NULL, el arancel (`Insurer.fixedFeeCents`) de la cobertura
@@ -987,8 +990,19 @@ async function revenueAmountsInTx(
   // `insurerCollectedCentsSql` = `COALESCE(insurerPaidCents, arancel resuelto al leer)`, el fragmento de Caja y Reportes
   // (−1/−2 sentencias por período; sin OS, `withInsurer` false, la subconsulta ni se evalúa). `::bigint` + `Number`:
   // un `sum()::int` se desbordaba en $21,4 M por período (molde de `collectedLedgerInTx`).
+  // CF6b [CF6-PSM-$] (C-PSM10): la seña del plan cobrada A MANO es la rama `manualPlanDepositCollectedItemsSql`, la
+  // MISMA que interpolan Caja y Reportes (fila = el responsable al crearla, por `paidAt`); suma en «a mano», en la misma
+  // sentencia (+0). Sus asignaciones a turnos ya restan del cobro a mano del turno (`manualCollectedNetCentsSql`); la
+  // saldada por MP cuenta como el pago del plan en `onlineMp`.
   const [money] = await tx.$queryRaw<
-    { legacyMp: bigint | number; onlineMp: bigint | number; manualNet: bigint | number; feeManual: bigint | number; insurer: bigint | number }[]
+    {
+      legacyMp: bigint | number;
+      onlineMp: bigint | number;
+      manualNet: bigint | number;
+      feeManual: bigint | number;
+      depositManual: bigint | number;
+      insurer: bigint | number;
+    }[]
   >`
     SELECT
       COALESCE((SELECT sum(p."amountCents") FROM "Payment" p JOIN "Booking" b ON b."id" = p."bookingId"
@@ -1004,12 +1018,14 @@ async function revenueAmountsInTx(
            AND ${manualCollectedWhereSql("b")}), 0)::bigint AS "manualNet",
       COALESCE((SELECT sum(fm."cents") FROM ${manualFeeCollectedItemsSql($t, S, E)} fm
          WHERE (${$prof}::text IS NULL OR fm."pid" = ${$prof})), 0)::bigint AS "feeManual",
+      COALESCE((SELECT sum(dm."cents") FROM ${manualPlanDepositCollectedItemsSql($t, S, E)} dm
+         WHERE (${$prof}::text IS NULL OR dm."pid" = ${$prof})), 0)::bigint AS "depositManual",
       COALESCE((SELECT sum(${insurerCollectedCentsSql("b", $t)}) FROM "Booking" b
          WHERE ${withInsurer}::boolean AND b."tenantId" = ${$t} AND (${$prof}::text IS NULL OR b."practitionerId" = ${$prof})
            AND b."patientId" IS NOT NULL AND b."insurerPaidAt" >= ${S} AND b."insurerPaidAt" < ${E}), 0)::bigint AS "insurer"`;
   return {
     mpCents: Number(money?.legacyMp ?? 0) + Number(money?.onlineMp ?? 0),
-    manualCents: Number(money?.manualNet ?? 0) + Number(money?.feeManual ?? 0),
+    manualCents: Number(money?.manualNet ?? 0) + Number(money?.feeManual ?? 0) + Number(money?.depositManual ?? 0),
     insurerCents: Number(money?.insurer ?? 0),
   };
 }

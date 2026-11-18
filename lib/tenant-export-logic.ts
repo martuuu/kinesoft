@@ -180,6 +180,10 @@ export const EXPORT_FIELDS = {
   onlineChargeAllocations: [
     "id", "chargeId", "programId", "patientId", "bookingId", "cents", "createdByUserId", "createdAt", "reversedAt",
     "reversedByUserId", "reverseReason",
+    // CF6b M38 (P0-18, ADR-052): la segunda FUENTE de una asignación (la seña del plan cobrada a mano). Exactamente una de
+    // `chargeId` / `depositId` (CHECK de M38): sin esta columna, una asignación de la seña salía con `chargeId` vacío y
+    // sin decir de dónde vino la plata. La tabla `PlanDeposit` no se exporta, igual que `BookingFee` desde BC3 (P0B-H13).
+    "depositId",
   ],
   clinicalCases: ["id", "authorId", "patientId", "selectedZones", "refinements", "notes", "createdAt"],
   // OJO (hallazgo 10 de T4): `diagnoses` es el resultado del ASISTENTE de diagnóstico (`Diagnosis`); los diagnósticos
@@ -189,6 +193,9 @@ export const EXPORT_FIELDS = {
     "id", "patientId", "caseId", "title", "totalSessions", "frequency", "startDate", "status", "discipline",
     "practitionerId", "serviceId", "locationId", "templateId", "durationMin", "schedule", "pricingMode",
     "pricePerSessionCents", "totalPriceCents", "notes", "archivedAt", "createdAt", "updatedAt",
+    // CF6b M38 (P0-18): la FOTO de la regla del plan (seña y multa) al crearlo; id opaco de `PlanPolicyRule` (la tabla no
+    // se exporta, como `AbsenceFeeRule`). NULL = el plan no tiene seña ni multa del plan.
+    "planRuleId",
   ],
   programAuthorizations: [
     "id", "programId", "code", "authorizedSessions", "startsOn", "expiresOn", "createdById", "createdAt",

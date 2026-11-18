@@ -172,6 +172,22 @@ describe.skipIf(!RUN)("[PP-PLANPAY-b] Caja, Ingresos, Reparto, P7 y estado de cu
   /** «Atendido» (estado de partida; el realtime y la sesión no son lo que se prueba acá). */
   const complete = (ids: string[]) => db.booking.updateMany({ where: { id: { in: ids } }, data: { status: "COMPLETED" } });
   const bookingRow = (id: string) => db.booking.findUniqueOrThrow({ where: { id } });
+  /**
+   * CF6b (C-PSM7, PSM-PAYR-H3): corre `fn` con el turno de plan suelto un instante (sin plan, sesión ni precio del plan;
+   * `Booking_plan_link_check` / `Booking_priced_by_plan_check` piden los tres juntos) y lo vuelve a atar al plan. Sirve
+   * para fabricar un link DEPOSIT del equipo «de antes de M38» sobre un turno de plan: hoy la action lo rechaza, y los
+   * links existentes no se migran. Lo demás del turno (estado, plata) no se toca.
+   */
+  async function asLegacyLooseBooking<T>(bookingId: string, fn: () => Promise<T>): Promise<T> {
+    const b = await bookingRow(bookingId);
+    await db.$executeRaw`UPDATE "Booking" SET "programId" = NULL, "sessionId" = NULL, "pricedByPlan" = false WHERE "id" = ${bookingId}`;
+    try {
+      return await fn();
+    } finally {
+      await db.$executeRaw`UPDATE "Booking" SET "programId" = ${b.programId}, "sessionId" = ${b.sessionId}, "pricedByPlan" = ${b.pricedByPlan}
+                             WHERE "id" = ${bookingId}`;
+    }
+  }
   const ledger = (range: { start: Date; end: Date } = WIDE, practitionerId: string | null = null): Promise<CollectedLedger> =>
     runWithRls(T.tenantId, (tx) => collectedLedgerInTx(tx, T.tenantId, range, { includeInsurer: true, practitionerId }));
   const creditOf = async (programId: string) =>
@@ -437,7 +453,9 @@ describe.skipIf(!RUN)("[PP-PLANPAY-b] Caja, Ingresos, Reparto, P7 y estado de cu
     const plan = await newPlan({ sessions: 2 });
     const [b1, b2] = plan.bookingIds;
     const link = async (bookingId: string, purpose: "DEPOSIT" | "REST", amountCents?: number) => {
-      const r = await createPaymentLink({
+      // CF6b (C-PSM7, PSM-PAYR-H3): la action ya no crea una seña por turno en un turno de plan; el test quiere un link
+      // DEPOSIT vivo «de antes» (lo existente no se migra), así que se crea con el turno suelto un instante.
+      const create = () => createPaymentLink({
         patientId: plan.patientId,
         bookingId,
         practitionerId: T.practitionerId,
@@ -446,6 +464,7 @@ describe.skipIf(!RUN)("[PP-PLANPAY-b] Caja, Ingresos, Reparto, P7 y estado de cu
         concept: "Sesión",
         idempotencyKey: randomUUID(),
       });
+      const r = purpose === "DEPOSIT" ? await asLegacyLooseBooking(bookingId, create) : await create();
       if (!r.ok) throw new Error(`createPaymentLink ${purpose}: ${r.error}`);
       return db.onlineCharge.findUniqueOrThrow({ where: { id: r.data.chargeId } });
     };
@@ -482,7 +501,9 @@ describe.skipIf(!RUN)("[PP-PLANPAY-b] Caja, Ingresos, Reparto, P7 y estado de cu
     const plan = await newPlan({ sessions: 2 });
     const [b1, b2] = plan.bookingIds;
     const link = async (bookingId: string, purpose: "DEPOSIT" | "REST", amountCents?: number) => {
-      const r = await createPaymentLink({
+      // CF6b (C-PSM7, PSM-PAYR-H3): la action ya no crea una seña por turno en un turno de plan; el test quiere un link
+      // DEPOSIT vivo «de antes» (lo existente no se migra), así que se crea con el turno suelto un instante.
+      const create = () => createPaymentLink({
         patientId: plan.patientId,
         bookingId,
         practitionerId: T.practitionerId,
@@ -491,6 +512,7 @@ describe.skipIf(!RUN)("[PP-PLANPAY-b] Caja, Ingresos, Reparto, P7 y estado de cu
         concept: "Sesión",
         idempotencyKey: randomUUID(),
       });
+      const r = purpose === "DEPOSIT" ? await asLegacyLooseBooking(bookingId, create) : await create();
       if (!r.ok) throw new Error(`createPaymentLink ${purpose}: ${r.error}`);
       return db.onlineCharge.findUniqueOrThrow({ where: { id: r.data.chargeId } });
     };

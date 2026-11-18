@@ -3,6 +3,8 @@ import type { Prisma } from "@prisma/client";
 import type { DbClient } from "@/lib/rls";
 import { planBalance, type PlanPricing } from "@/lib/plan-pricing";
 import { planMoneyByProgramInTx, planMoneyOf, type PlanMoney } from "@/lib/plan-payments-internal";
+import { planOwedCents } from "@/lib/plan-payment-logic";
+import { planDepositRequestedCents } from "@/lib/plan-deposit-logic";
 import type { PlanBalanceDTO } from "@/lib/plans-read-types";
 
 /**
@@ -141,6 +143,9 @@ function pricingOf(p: Pick<RawPlan, "pricingMode" | "pricePerSessionCents" | "to
  * Saldo P7 con el `planBalance` puro (S16p, sin editarlo). `insurerPaidAt` NO
  * entra en "cobrado" (copago del paciente ≠ arancel de la OS: ver la decisión
  * en `PlanBalanceDTO`); se cuenta aparte.
+ *
+ * CF6b: con la plata del plan (`money: true`) suma la seña (`deposit`, con lo que se pide = min(seña, falta pagar)),
+ * los cargos pendientes (`feesOwedCents`) y «Debe del plan» (`owedCents`). +0 sentencias: todo viene de `planMoney`.
  */
 export function balanceOf(p: RawPlan): PlanBalanceDTO {
   const live = p.sessions.filter((s) => s.archivedAt == null);
@@ -158,5 +163,21 @@ export function balanceOf(p: RawPlan): PlanBalanceDTO {
       ? { planCreditCents: p.planMoney.creditCents, planChargesInProcessCents: p.planMoney.inProcessCents }
       : {}),
   });
-  return { ...b, insurerPaidBookings: p.bookings.filter((x) => x.insurerPaidAt != null).length };
+  const out: PlanBalanceDTO = { ...b, insurerPaidBookings: p.bookings.filter((x) => x.insurerPaidAt != null).length };
+  if (!p.planMoney) return out;
+  // CF6b (C-PSM6/C-PSM9, P0-12): la seña y los cargos salen de `planMoneyByProgramInTx` (la única fuente), sin sumar
+  // términos propios: la seña ya entró al saldo por el crédito (arriba) y los cargos van aparte, como «Debe del plan».
+  const m = p.planMoney;
+  out.feesOwedCents = m.feesOwedCents;
+  out.owedCents = planOwedCents({ dueCents: b.dueCents, feesOwedCents: m.feesOwedCents });
+  out.deposit = m.deposit
+    ? {
+        status: m.deposit.status,
+        amountCents: m.deposit.amountCents,
+        paidVia: m.deposit.paidVia,
+        requestedCents:
+          m.deposit.status === "PENDING" ? planDepositRequestedCents({ amountCents: m.deposit.amountCents, dueCents: b.dueCents }) : 0,
+      }
+    : null;
+  return out;
 }

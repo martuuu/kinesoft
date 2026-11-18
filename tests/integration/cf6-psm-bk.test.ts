@@ -20,6 +20,10 @@
  *                 crea el link (control: el rechazo es por el plan, no por la cuenta).
  *   [CF6-PSM-BK4] presupuesto: marcar a mano un turno de plan (sin crédito) sigue en ≤ 11 + 1 sentencias. GUARDA (`it`).
  *
+ * PSM-BK (W2b): BK1 y BK3 dados vuelta; BK1b nuevo (el crédito resta lo asignado de la seña). BK2 lo dio vuelta INT-W2
+ * con el copy neutro de `PLAN_COLLECT_COPY.coveredByPlan` (`lib/plan-payments-internal.ts`, handoff «PSM-BK → INT-W2»),
+ * sin tocar aserciones.
+ *
  * Símbolos REALES (`setBookingCopagoPaid`, `createPaymentLink`) con `getActor()` real y el MP falso; seña y asignaciones por
  * el owner. `PSM_T_SHOW=1` corre los `it.fails` como `it` para leer el motivo.
  */
@@ -42,6 +46,7 @@ import { setBookingCopagoPaid } from "@/lib/bookings";
 import { createPaymentLink } from "@/lib/payment-links";
 import { applyOnlineChargeToBookingInTx } from "@/lib/booking-copago-internal";
 import { PLAN_COLLECT_COPY } from "@/lib/plan-payments-internal";
+import { PLAN_BOOKING_NO_DEPOSIT_COPY } from "@/lib/portal-payments-logic";
 import { measure } from "@/tests/helpers/query-counter";
 import { asAnonymous, asUser } from "@/tests/helpers/actor";
 import { connectFakeAccount, installFakeMp, type InstalledFakeMp } from "@/tests/helpers/mp-connect-fake";
@@ -167,7 +172,7 @@ describe.skipIf(!RUN)("[CF6-PSM-BK] cobro a mano y link del equipo con la seña 
 
   // ── casos ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  itFails("[CF6-PSM-BK1] cobrar a mano con la seña cobrada sin asignar → «El plan tiene $20.000 a favor: aplicalo antes de cobrar.»", async () => {
+  it("[CF6-PSM-BK1] cobrar a mano con la seña cobrada sin asignar → «El plan tiene $20.000 a favor: aplicalo antes de cobrar.»", async () => {
     const p = await plan(2);
     await deposit(p, true);
     asUser(T.userId);
@@ -177,7 +182,19 @@ describe.skipIf(!RUN)("[CF6-PSM-BK] cobro a mano y link del equipo con la seña 
     expect(await row(p.bookingIds[0])).toMatchObject({ paymentStatus: "UNPAID", copagoCollectedById: null });
   }, T_OUT);
 
-  itFails("[CF6-PSM-BK2] desmarcar o cambiar el medio de un turno «Pagado con el plan» por la seña → rechazo con copy neutro", async () => {
+  it("[CF6-PSM-BK1b] PSM-BK: el crédito RESTA lo ya asignado de la seña (LEFT JOIN a las dos fuentes): $20.000 − $10.000 = $10.000 a favor", async () => {
+    // Sin la resta por la fuente seña (el JOIN interno de antes), el crédito diría $20.000 con una cuota ya cubierta.
+    const p = await plan(2);
+    const d = await deposit(p, true);
+    await allocPaid(p, d, p.bookingIds[0]);
+    asUser(T.userId);
+    const r = await setBookingCopagoPaid(p.bookingIds[1], { paid: true, method: "CASH" }, await v(p.bookingIds[1]));
+    asAnonymous();
+    expect(r).toEqual({ ok: false, error: PLAN_COLLECT_COPY.creditAvailable(SENA - CUOTA) });
+    expect(await row(p.bookingIds[1])).toMatchObject({ paymentStatus: "UNPAID", copagoCollectedById: null });
+  }, T_OUT);
+
+  it("[CF6-PSM-BK2] desmarcar o cambiar el medio de un turno «Pagado con el plan» por la seña → rechazo con copy neutro", async () => {
     const p = await plan(2);
     const d = await deposit(p, true);
     await allocPaid(p, d, p.bookingIds[0]);
@@ -196,7 +213,7 @@ describe.skipIf(!RUN)("[CF6-PSM-BK] cobro a mano y link del equipo con la seña 
     expect(await row(p.bookingIds[0])).toMatchObject({ paymentStatus: "PAID", copagoPaymentMethod: before.copagoPaymentMethod, onlineDepositCents: CUOTA });
   }, T_OUT);
 
-  itFails("[CF6-PSM-BK3] link DEPOSIT del equipo para un turno de plan → rechazo y 0 cobros (un turno suelto sí lo crea)", async () => {
+  it("[CF6-PSM-BK3] link DEPOSIT del equipo para un turno de plan → rechazo y 0 cobros (un turno suelto sí lo crea)", async () => {
     const p = await plan(1);
     const loose = await db.booking.create({
       data: {
@@ -223,6 +240,8 @@ describe.skipIf(!RUN)("[CF6-PSM-BK] cobro a mano y link del equipo con la seña 
     expect(control).toMatchObject({ ok: true });
     expect(r).toMatchObject({ ok: false });
     expect((r as { error?: string }).error ?? "").not.toBe("");
+    // PSM-BK: el copy es el de K2 (C-PSM7 no fija el texto; default de PSM-K2).
+    expect(r).toEqual({ ok: false, error: PLAN_BOOKING_NO_DEPOSIT_COPY });
     expect(await db.onlineCharge.count({ where: { tenantId: T.tenantId, bookingId: p.bookingIds[0] } })).toBe(0);
   }, T_OUT);
 
@@ -232,6 +251,7 @@ describe.skipIf(!RUN)("[CF6-PSM-BK] cobro a mano y link del equipo con la seña 
     asUser(T.userId);
     const { result, m } = await measure(() => setBookingCopagoPaid(p.bookingIds[0], { paid: true, method: "CASH" }, undefined));
     asAnonymous();
+    console.log(`[CF6-PSM-BK4] setBookingCopagoPaid (marcar, turno de plan, seña PENDING): ${m.statements} sentencias, ${m.transactions} tx`);
     expect(result).toMatchObject({ ok: true });
     expect(m.statements).toBeLessThanOrEqual(MARK_BUDGET);
     expect(m.transactions).toBe(1);

@@ -269,6 +269,8 @@ describe.skipIf(!RUN)("[AS-1c] cobros del copago con medio de pago", () => {
     expect(result.ok).toBe(true);
     console.log(`[AS-1c] setBookingCopagoPaid (marcar, Titular): ${m.statements} sentencias (antes ${BASELINE_MARK_STATEMENTS}), ${m.transactions} tx`);
     // T3-Z B3: +1 aceptado, el `SELECT … FOR UPDATE` del turno que serializa el cobro manual con el webhook de MP.
+    // CF6b PSM-BK (C-PSM14 / C-PSM15, +0): la seña del plan entra en la MISMA sentencia de `toggleBilling` (LEFT JOIN a las
+    // dos fuentes de asignación); medido antes y después del cambio: 11 aquí y 11 / 13 en `[TP-2e]`. El techo no se mueve.
     expect(m.statements).toBeLessThanOrEqual(BASELINE_MARK_STATEMENTS + 1);
     expect(m.transactions).toBe(1);
   });

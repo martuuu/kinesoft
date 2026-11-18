@@ -266,7 +266,39 @@ export type PlanCancelMoney = {
    * (PP-W3F1, M1) los ACTIVE de los turnos que el plan canceló (`booking_cancelled`).
    */
   expireChargeIds: string[];
+  /**
+   * CF6b C-PSM11: señas PENDING que pasaron a WAIVED `plan_closed` en esta tx (0 o 1: una viva por plan). Con P7 en
+   * curso lo decide `releaseOnPlanCancel(...).waiveDepositIds` con las señas bloqueadas; `applyProgramTransitionInTx`
+   * no la vuelve a buscar.
+   */
+  depositsWaived: number;
 };
+
+/**
+ * CF6b C-PSM11 (cancelar o archivar el plan, repreciar a «sin precio»): la seña PENDING del plan → WAIVED `plan_closed`,
+ * en UNA sentencia y en la tx del cierre. `ids` = las que ya decidió `releaseOnPlanCancel` bajo `lockPlanMoneyInTx`
+ * (vacío → 0 sentencias); sin `ids`, la del plan que siga PENDING (el UPDATE toma el lock de fila: paso 3 de C-PSM12,
+ * con `lockPlanPatient` ya tomado por el caller, así que ningún cobro ni webhook de la seña corre en paralelo).
+ * Sin `waivedByUserId` (columna NULL = «el sistema», M38): la perdona el cierre del plan, no una persona; quién cerró el
+ * plan queda en el audit del plan. El `status = 'PENDING'` del WHERE repite lo decidido (una PAID nunca se perdona acá:
+ * `plan_deposit_guard` lo rechazaría igual). Devuelve cuántas perdonó.
+ */
+export async function waivePlanDepositsOnCloseInTx(
+  tx: DbClient,
+  o: { tenantId: string; programId: string; now: Date; ids?: readonly string[] }
+): Promise<number> {
+  if (o.ids && o.ids.length === 0) return 0;
+  const res = await tx.planDeposit.updateMany({
+    where: {
+      tenantId: o.tenantId,
+      programId: o.programId,
+      status: "PENDING",
+      ...(o.ids ? { id: { in: [...o.ids] } } : {}),
+    },
+    data: { status: "WAIVED", waiveReason: "plan_closed", waivedAt: o.now, waivedByUserId: null },
+  });
+  return res.count;
+}
 
 /** Copy del aviso de P7 (voseo; sin PHI). */
 export const PLAN_CANCEL_MONEY_COPY = {
@@ -314,15 +346,20 @@ async function cancelPlanFutureWithMoneyInTx(
     creditAfterCents: 0,
     moneyToResolve: [],
     expireChargeIds: [],
+    depositsWaived: 0,
   };
   const extraRefs: BookingChangeRef[] = [];
 
-  // 1. Plata del plan.
+  // 1. Plata del plan. CF6b P0-9 (C-PSM11): también una seña PENDING o PAID. Sin esto, un plan cuya única plata es la seña
+  //    (pendiente, o cobrada a mano y todavía sin asignar) no entraba acá: la PENDING no pasaba a WAIVED `plan_closed` y
+  //    la PAID no se veía como crédito. Misma sentencia (+0).
   const [hit] = await tx.$queryRaw<{ money: boolean }[]>`
     SELECT (EXISTS (SELECT 1 FROM "OnlineCharge" c
                      WHERE c."tenantId" = ${tenantId} AND c."programId" = ${o.programId} AND c."status" = 'PAID')
          OR EXISTS (SELECT 1 FROM "OnlineChargeAllocation" a
-                     WHERE a."tenantId" = ${tenantId} AND a."programId" = ${o.programId} AND a."reversedAt" IS NULL)) AS "money"`;
+                     WHERE a."tenantId" = ${tenantId} AND a."programId" = ${o.programId} AND a."reversedAt" IS NULL)
+         OR EXISTS (SELECT 1 FROM "PlanDeposit" d
+                     WHERE d."tenantId" = ${tenantId} AND d."programId" = ${o.programId} AND d."status" IN ('PENDING', 'PAID'))) AS "money"`;
   let allocation: ReturnType<typeof releaseOnPlanCancel>["allocation"] | null = null;
   let refOf: ReadonlyMap<string, BookingChangeRef> = new Map();
   if (hit?.money) {
@@ -348,6 +385,9 @@ async function cancelPlanFutureWithMoneyInTx(
     planMoney.unmarkedPaid = r.unmarkPaid.length;
     planMoney.creditAfterCents = r.creditAfterCents;
     allocation = r.allocation;
+    // CF6b C-PSM11: la seña PENDING → WAIVED `plan_closed` en la misma tx, con las señas ya `FOR UPDATE` (paso 3 de
+    // C-PSM12, lo tomó `lockPlanMoneyInTx`). La PAID no se toca: su plata ya siguió las reglas de arriba.
+    planMoney.depositsWaived = await waivePlanDepositsOnCloseInTx(tx, { tenantId, programId: o.programId, now: o.now, ids: r.waiveDepositIds });
   }
 
   // 3. Los que quedaron sin plata. PP-W3F1 (M1 del revisor de W3): con `liveCharges`, como la agenda (TP-ZF1,
@@ -562,6 +602,15 @@ export async function applyProgramTransitionInTx(
     planMoney = r.planMoney;
   }
 
+  // CF6b C-PSM11 (P0-9): cancelar o archivar el plan perdona la seña PENDING (`plan_closed`) en la misma tx. Con P7
+  // (`planMoney`) ya lo hizo `cancelPlanFutureWithMoneyInTx` bajo sus locks (y si no entró por la plata, no había seña
+  // viva: el predicado la cuenta); si no (cancelar sin tocar los turnos, archivar con «dejarlos»), una sentencia acá.
+  const depositsWaived =
+    o.to === "CANCELLED" || o.archive
+      ? (planMoney?.depositsWaived ??
+        (await waivePlanDepositsOnCloseInTx(tx, { tenantId: actor.tenantId, programId: program.id, now: o.now })))
+      : 0;
+
   const updatedAt = await casProgramUpdateInTx(tx, actor.tenantId, program, {
     status: o.to,
     ...(o.archive ? { archivedAt: o.now } : {}),
@@ -586,6 +635,8 @@ export async function applyProgramTransitionInTx(
             moneyToResolve: planMoney.moneyToResolve.length,
           }
         : {}),
+      // CF6b C-PSM11: solo si se perdonó una seña (el payload de un plan sin seña queda igual que antes).
+      ...(depositsWaived > 0 ? { planDepositsWaived: depositsWaived } : {}),
       ...(o.auditExtra ?? {}),
     },
   });
@@ -988,6 +1039,7 @@ export async function archiveProgramFlow(
     let refs: BookingChangeRef[] = [];
     let planMoney: PlanCancelMoney | undefined;
     let status: ProgramStatusValue = program.status;
+    let depositsWaived = 0;
     if (d.cancelFirst) {
       const r = await applyProgramTransitionInTx(tx, actor, {
         program,
@@ -1004,6 +1056,10 @@ export async function archiveProgramFlow(
       planMoney = r.planMoney;
       status = "CANCELLED";
     } else {
+      // CF6b C-PSM11: archivar un plan COMPLETED (o un CANCELLED de antes de M38) con la seña todavía PENDING la perdona
+      // (`plan_closed`) en la misma tx, antes del CAS del plan (orden C-PSM12: seña, después el plan). Con
+      // `cancelFirst` lo hace `applyProgramTransitionInTx` (`archive: true`).
+      depositsWaived = await waivePlanDepositsOnCloseInTx(tx, { tenantId: actor.tenantId, programId: program.id, now });
       updatedAt = await casProgramUpdateInTx(tx, actor.tenantId, program, { archivedAt: now });
       await assertProgramInvariantsInTx(tx, { tenantId: actor.tenantId, programId: program.id });
     }
@@ -1013,7 +1069,7 @@ export async function archiveProgramFlow(
       action: "program.archive",
       entity: "TreatmentProgram",
       entityId: program.id,
-      payload: { status, cancelledFirst: d.cancelFirst != null },
+      payload: { status, cancelledFirst: d.cancelFirst != null, ...(depositsWaived > 0 ? { planDepositsWaived: depositsWaived } : {}) },
     });
     const notice = bookingsNotice(bookings, planMoney);
     return {

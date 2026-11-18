@@ -7,6 +7,8 @@
  * (sin comentarios, sin espacios de más, sin las líneas del predicado `active(…)`): tienen que ser IGUALES. Si se pone
  * rojo, llevá el cambio de Caja a `reportCollectedLedgerInTx` (con el predicado en cada rama que toque un paciente).
  * La prueba con datos es `[DEC-REP1]` (`tests/integration/rep-dec-archived.test.ts`).
+ * CF6b (PSM-$, P0-17): la rama de la seña del plan a mano (`manualPlanDepositCollectedItemsSql`) entra en las dos
+ * sentencias; G1 sigue exigiendo cuerpos iguales y G2 cuenta 8 ramas con el predicado (`[CF6-PSM-$5]` con datos).
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -44,12 +46,14 @@ describe("[DEC-REP-G] la copia de Reportes = la sentencia de Caja + el predicado
     expect(normalize(report, "reportCollectedLedgerInTx")).toBe(normalize(caja, "collectedLedgerInTx"));
   });
 
-  it("[DEC-REP-G2] el predicado está en las 7 ramas que tocan un paciente, y Caja no lo tiene", () => {
+  it("[DEC-REP-G2] el predicado está en las 8 ramas que tocan un paciente, y Caja no lo tiene", () => {
     const uses = report.split("\n").filter((l) => /AND \$\{active\(`[a-z_]+\."patientId"`\)\}/.test(l)).map((l) => l.trim());
     // Payment legado, OnlineCharge, cobro a mano, cargo por ausencia a mano (BC3 [AUS-$], `fm."patientId"` = el del
-    // cargo), arancel de OS, asignaciones del plan, «por realizar».
-    expect(uses).toHaveLength(7);
+    // cargo), seña del plan a mano (CF6b [CF6-PSM-$5], `dm."patientId"` = el de la seña), arancel de OS, asignaciones del
+    // plan, «por realizar».
+    expect(uses).toHaveLength(8);
     expect(uses).toContain('AND ${active(`fm."patientId"`)}');
+    expect(uses).toContain('AND ${active(`dm."patientId"`)}');
     expect(caja).not.toContain("archivedAt");
   });
 });

@@ -272,12 +272,56 @@ describe.skipIf(!RUN)("[AUS-FEE] núcleo y acciones del cargo por ausencia (C-AU
     expect(g.result.quote).toEqual({ kind: "none", reason: "guest" });
     expect(g.m.statements).toBe(1);
 
-    // Plan.
+    // Plan (CF6b, P0-17: cambia de signo). SIN foto (`planRuleId` NULL, los planes de antes de M38) nunca cotiza, aunque el
+    // consultorio tenga multa por turno; 1 sentencia (la foto viene en los hechos, C-PSM15).
     const pp = await patient();
     const plan = await createPlan(db, T, { patientId: pp, sessions: 1 });
     const pb = await addPlanBooking(db, T, { patientId: pp, programId: plan.programId, sessionId: plan.sessionIds[0], scheduledFor: new Date(Date.now() - 3 * HOUR) });
-    const pq = await runWithRls(T.tenantId, (tx) => quoteFeeInTx(tx, { tenantId: T.tenantId, bookingId: pb, kind: "NO_SHOW", fromStatus: "CONFIRMED", now }));
-    expect(pq.quote).toEqual({ kind: "none", reason: "plan" });
+    const pm = await measure(() =>
+      runWithRls(T.tenantId, (tx) => quoteFeeInTx(tx, { tenantId: T.tenantId, bookingId: pb, kind: "NO_SHOW", fromStatus: "CONFIRMED", now }))
+    );
+    expect(pm.result.quote).toEqual({ kind: "none", reason: "plan" });
+    expect(pm.m.statements).toBe(1);
+    // CON foto: cotiza SOLO por la regla del plan (C-PSM8 / D-CF6-B8): 50 % de la cuota ($5.000) = $2.500, no la multa por
+    // turno ($5.000) ni lo pagado de antemano (D-CF6-B9: `prepaidCents` 0 aunque el turno tenga una seña PAID). 1 sentencia.
+    const planRule = `ausfee-prule-${uniqueSuffix()}`;
+    await db.$executeRawUnsafe(
+      `INSERT INTO "PlanPolicyRule" (id, "tenantId", "practitionerId", "depositKind", "depositFixedCents", "depositPercentBps",
+         "feeKind", "feeFixedCents", "feePercentBps", "feeOnNoShow", "feeOnLateCancel", "chargeViaMp", "effectiveFrom", "createdByUserId")
+       VALUES ($1, $2, $3, 'NONE', NULL, NULL, 'PERCENT', NULL, 5000, true, false, false, '2026-01-01 00:00:00'::timestamp, $4)`,
+      planRule,
+      T.tenantId,
+      pro2.practitionerId, // de OTRO profesional: la foto manda aunque no sea la regla vigente del responsable
+      T.userId
+    );
+    const pf = await patient();
+    const fplan = await createPlan(db, T, { patientId: pf, sessions: 1, data: { planRuleId: planRule } });
+    const fb = await addPlanBooking(db, T, { patientId: pf, programId: fplan.programId, sessionId: fplan.sessionIds[0], scheduledFor: new Date(Date.now() - 3 * HOUR) });
+    await paid({ bookingId: fb, patientId: pf, kind: "DEPOSIT", amount: 1000_00 });
+    const fm = await measure(() =>
+      runWithRls(T.tenantId, (tx) => quoteFeeInTx(tx, { tenantId: T.tenantId, bookingId: fb, kind: "NO_SHOW", fromStatus: "CONFIRMED", now }))
+    );
+    expect(fm.result.quote).toEqual({
+      kind: "fee",
+      scope: "plan",
+      feeKind: "NO_SHOW",
+      ruleId: null,
+      planRuleId: planRule,
+      quoteCents: 2500_00,
+      prepaidCents: 0,
+      depositAppliedCents: 0,
+      owedCents: 2500_00,
+      status: "PENDING",
+      paidVia: null,
+      chargeViaMp: false,
+    });
+    expect(fm.result.facts).toMatchObject({ prepaidCents: 1000_00, sessionPaid: false, planFeeBase: { planHasPrice: true, sessionPriceCents: 500_000 } });
+    expect(fm.m.statements).toBe(1);
+    // La foto no cobra la tardía → sin cargo; invitado / no CONFIRMED siguen afuera.
+    const fl = await runWithRls(T.tenantId, (tx) => quoteFeeInTx(tx, { tenantId: T.tenantId, bookingId: fb, kind: "LATE_CANCEL", fromStatus: "CONFIRMED", now }));
+    expect(fl.quote).toEqual({ kind: "none", reason: "kind-off" });
+    const fp = await runWithRls(T.tenantId, (tx) => quoteFeeInTx(tx, { tenantId: T.tenantId, bookingId: fb, kind: "NO_SHOW", fromStatus: "PENDING", now }));
+    expect(fp.quote).toEqual({ kind: "none", reason: "not-confirmed" });
 
     // Tardía: a 5 días es a tiempo; a 3 h, tarde; `assume` saltea el chequeo (A1 del portal).
     const far = await booking({ inMs: 5 * DAY });

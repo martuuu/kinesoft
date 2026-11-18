@@ -26,6 +26,7 @@ import { z } from "zod";
 import type { Discipline } from "@/lib/plans-constants";
 import type { PlanBalance } from "@/lib/plan-pricing";
 import type { PlanScheduleV1 } from "@/lib/plans-types";
+import type { PlanDepositPaidVia, PlanDepositStatus } from "@/lib/plan-deposit-types";
 import type { DayKey } from "@/lib/availability/types";
 
 export type { PlanBalance } from "@/lib/plan-pricing";
@@ -141,6 +142,34 @@ export type PlanAuthorizationDTO = {
 export type PlanBalanceDTO = PlanBalance & {
   /** Turnos del plan (cualquier estado) con `insurerPaidAt`: solo informativo. */
   insurerPaidBookings: number;
+  /**
+   * CF6b (C-PSM9): Σ de los cargos por ausencia PENDING de los turnos del plan (`PlanMoney.feesOwedCents`). Van APARTE
+   * del saldo: no son pactado ni pagado, y un cargo cobrado no es «Pagado» del plan (no entra en `collectedCents`).
+   *
+   * Las tres claves de CF6b son opcionales SOLO en el tipo: `balanceOf` las pone siempre que la lectura pidió la plata
+   * del plan (`loadPlansInTx(…, { money: true })`, todos los lectores del saldo). Ausentes = una lectura sin la plata
+   * (la de la agenda, que no muestra el saldo) o un fixture de antes de M38.
+   */
+  feesOwedCents?: number;
+  /** C-PSM9: «Debe del plan» = «Falta pagar» + cargos pendientes (`planOwedCents`; sin precio, solo los cargos). */
+  owedCents?: number;
+  /** C-PSM6: la seña del plan (la viva, o la última perdonada); null = el plan nunca tuvo seña. */
+  deposit?: PlanBalanceDeposit | null;
+};
+
+/**
+ * CF6b (C-PSM3/5/6): la seña del plan en el saldo. Sin id ni fechas (la acción sobre la seña va por el panel diferido
+ * «Pagos del plan», que trae lo que necesita). La seña NO es un término del saldo: la pagada a mano ya está en
+ * `collectedCents` por el crédito del plan, y la pagada por Mercado Pago, por el pago del plan que la saldó.
+ */
+export type PlanBalanceDeposit = {
+  status: PlanDepositStatus;
+  /** El monto de la fila (fijo desde el alta, D-CF6-B4). */
+  amountCents: number;
+  /** MANUAL (en el consultorio) u ONLINE (Mercado Pago); null si no se pagó. */
+  paidVia: PlanDepositPaidVia | null;
+  /** Lo que se le pide al paciente = min(seña, falta pagar) si está PENDING (`planDepositRequestedCents`); 0 si no. */
+  requestedCents: number;
 };
 
 /** Próxima sesión con turno activo en el futuro (o `null`). */

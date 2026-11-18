@@ -148,6 +148,11 @@ export async function loadPortalAccount(
     const b = balanceOf(p);
     // Un plan cancelado sin plata en juego no aporta nada a un estado de cuenta.
     if (p.status === "CANCELLED" && b.collectedCents + b.pendingCents + b.creditCents + b.inProcessCents + b.overpaidCents === 0) continue;
+    // CF6b (C-PSM3 / C-PSM13): lo que se pide de la seña sale de `balanceOf` (min(seña, falta pagar), la misma cuenta que el
+    // panel del plan y el link), +0 sentencias: viene de `planMoneyByProgramInTx`. Un plan cancelado no pide seña (la
+    // PENDING pasa a WAIVED `plan_closed` en la tx de cancelar, C-PSM11; esto es la defensa si una fila vieja quedara).
+    const depositDueCents =
+      p.status !== "CANCELLED" && b.deposit?.status === "PENDING" && b.deposit.requestedCents > 0 ? b.deposit.requestedCents : 0;
     plans.push({
       programId: p.id,
       title: p.title,
@@ -162,6 +167,8 @@ export async function loadPortalAccount(
       // P3: `null` = sin precio pactado (a confirmar), nunca $0.
       dueCents: b.dueCents,
       overpaidCents: b.overpaidCents,
+      // Solo si hay algo que pedir: sin seña pendiente, la fila tiene la forma de siempre (ver el tipo).
+      ...(depositDueCents > 0 ? { depositDueCents } : {}),
     });
   }
 
@@ -226,6 +233,12 @@ type RawFeeRow = Omit<PortalFeeRow, "live"> & { live: { id: string; status: stri
  * sentencia: el turno (fecha), la regla (`chargeViaMp`), la cuenta que cobraría (EXISTS sobre `MpAccount` con la regla del
  * turnero: la del profesional o la del consultorio con `useClinicAccount`) y los links vivos del cargo (JSON).
  *
+ * CF6b (C-PSM14, literal del contrato): LEFT JOIN a las DOS reglas con `COALESCE(r."chargeViaMp", pr."chargeViaMp", false)`.
+ * El cargo de un turno de plan tiene `planRuleId` (la foto) y `ruleId` NULL (C-PSM9); con el JOIN interno a
+ * `AbsenceFeeRule` de BC3 ese cargo no salía en «Cargos» y el paciente no tenía cómo verlo ni pagarlo. La base exige
+ * exactamente una de las dos (`BookingFee_rule_source_check`), así que el COALESCE nunca mezcla; el `false` final es la
+ * defensa ante una fila sin regla (no se ofrece Mercado Pago). Lo custodia `[CF6-PSM-JG2]`.
+ *
  * Canal del caller (`runWithRls(tenantId)` o service): `tenantId` y `patientId` a mano en cada tabla, la única barrera en
  * prod (BYPASSRLS). Sin locks: es lectura; «Pagar» vuelve a decidir con el turno y el cargo bloqueados.
  */
@@ -237,7 +250,8 @@ export async function loadPortalFeesInTx(
   const since = new Date(now.getTime() - PORTAL_FEES_PAID_DAYS * 86_400_000);
   const rows = await tx.$queryRaw<RawFeeRow[]>(Prisma.sql`
     SELECT f."id", f."bookingId", f."patientId", f."practitionerId", f."kind", f."status", f."paidVia",
-           f."amountCents", f."depositAppliedCents", f."createdAt", b."scheduledFor", r."chargeViaMp",
+           f."amountCents", f."depositAppliedCents", f."createdAt", b."scheduledFor",
+           COALESCE(r."chargeViaMp", pr."chargeViaMp", false) AS "chargeViaMp",
            EXISTS (SELECT 1 FROM "MpAccount" a
                     WHERE a."tenantId" = f."tenantId" AND a."status" = 'ACTIVE'
                       AND (a."practitionerId" = f."practitionerId"
@@ -249,7 +263,8 @@ export async function loadPortalFeesInTx(
              WHERE c."tenantId" = f."tenantId" AND c."feeId" = f."id" AND c."status" IN ('ACTIVE', 'AUTHORIZED')) AS "live"
       FROM "BookingFee" f
       JOIN "Booking" b ON b."id" = f."bookingId" AND b."tenantId" = f."tenantId"
-      JOIN "AbsenceFeeRule" r ON r."id" = f."ruleId" AND r."tenantId" = f."tenantId"
+      LEFT JOIN "AbsenceFeeRule" r ON r."id" = f."ruleId" AND r."tenantId" = f."tenantId"
+      LEFT JOIN "PlanPolicyRule" pr ON pr."id" = f."planRuleId" AND pr."tenantId" = f."tenantId"
       LEFT JOIN "BookingPaymentPolicy" p ON p."tenantId" = f."tenantId"
      WHERE f."tenantId" = ${ref.tenantId} AND f."patientId" = ${ref.patientId}
        AND (f."status" = 'PENDING' OR (f."status" = 'PAID' AND f."createdAt" >= (${since.toISOString()}::timestamptz AT TIME ZONE 'UTC')))

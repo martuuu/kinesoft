@@ -28,6 +28,13 @@ export type PortalAccountDTO = {
     dueCents: number | null;
     /** P3 «Saldo a favor» = max(0, pagado − pactado): solo se muestra si es > 0. */
     overpaidCents: number;
+    /**
+     * CF6b (C-PSM3 / C-PSM13): lo que se le pide de la seña del plan = min(seña, «Falta pagar»), solo con la seña PENDING.
+     * Fila APARTE: no está en `pendingCents` ni en `dueCents` (la seña no es un término del saldo, C-PSM6) y nunca se suma a
+     * «Te falta pagar». La clave viaja SOLO si es > 0: un plan sin seña pendiente tiene la misma forma que antes de M38 (el
+     * test de forma del estado de cuenta y los fixtures afirman la forma exacta).
+     */
+    depositDueCents?: number;
   }[];
   looseBookings: {
     id: string;

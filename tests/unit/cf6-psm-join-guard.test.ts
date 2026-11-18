@@ -12,15 +12,15 @@
  *
  *   [CF6-PSM-JG1] (guarda) fuera de los dos archivos del portal, ninguna sentencia une `BookingFee` con `AbsenceFeeRule` por
  *                 JOIN interno. Verde hoy: es el ratchet para que nadie sume una tercera.
- *   [CF6-PSM-JG2] (it.fails → PSM-PORT) los dos del portal pasan a LEFT JOIN a `AbsenceFeeRule` y a `PlanPolicyRule` con
+ *   [CF6-PSM-JG2] (PSM-PORT, dado vuelta en W2c) los dos del portal pasan a LEFT JOIN a `AbsenceFeeRule` y a `PlanPolicyRule` con
  *                 `COALESCE(r."chargeViaMp", pr."chargeViaMp", false)`.
  *   [CF6-PSM-JG3] (guarda) todo JOIN interno de `OnlineChargeAllocation` con `OnlineCharge` (por `chargeId`, en cualquier
  *                 orientación) está en ALLOW (reparto P5 de Caja y de Reportes) o en MUST_FIX (los que W2 cambia). Uno nuevo
  *                 rompe el test. Verde hoy.
- *   [CF6-PSM-JG4] (it.fails → PSM-PAY) `planMoneyByProgramInTx` (`lib/plan-payments-internal.ts`) y el `planCovered` del
+ *   [CF6-PSM-JG4] (PSM-PAY, dado vuelta en W2a) `planMoneyByProgramInTx` (`lib/plan-payments-internal.ts`) y el `planCovered` del
  *                 webhook (`consumeConnectWebhook`, `lib/mp-connect/consume.ts`) ya no unen la asignación con el cobro por
  *                 JOIN interno (ven la fuente `depositId`).
- *   [CF6-PSM-JG5] (it.fails → PSM-BK) el cobro a mano de `toggleBilling` (`lib/bookings.ts`, `planAllocatedCents` y
+ *   [CF6-PSM-JG5] (PSM-BK; lo dio vuelta PSM-PORT, dueña del archivo, en W2c) el cobro a mano de `toggleBilling` (`lib/bookings.ts`, `planAllocatedCents` y
  *                 `planCreditCents`) tampoco.
  *
  * Las lecturas por `chargeId` sin JOIN (P0-8: `plan-payments-staff.ts:249`, `plan-payments-internal.ts:852/:895/:483`, …)
@@ -31,8 +31,8 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const ROOT = join(__dirname, "..", "..");
-/** `PSM_T_SHOW=1` corre los `it.fails` como `it` para leer POR QUÉ fallan hoy (PSM-T lo usó para verificar cada uno). */
-const itFails = process.env.PSM_T_SHOW === "1" ? it : it.fails;
+// CF6b W2: los `it.fails` de PSM-T (JG2 / JG4 / JG5) ya están dados vuelta (JG4 PSM-PAY; JG2 y JG5 PSM-PORT, dueña del
+// archivo: JG5 pasaba desde PSM-BK). Sin pendientes, sin `itFails`.
 
 function walk(dir: string, acc: string[] = []): string[] {
   if (!existsSync(dir)) return acc;
@@ -209,7 +209,7 @@ describe("[CF6-PSM-JG] C-PSM14: lecturas que tienen que ver los cargos de plan y
     expect(bad).toEqual([]);
   });
 
-  itFails("[CF6-PSM-JG2] PSM-PORT: los dos lectores del portal pasan a LEFT JOIN a las dos reglas con el COALESCE de `chargeViaMp`", () => {
+  it("[CF6-PSM-JG2] PSM-PORT: los dos lectores del portal pasan a LEFT JOIN a las dos reglas con el COALESCE de `chargeViaMp`", () => {
     const hits = feeRuleJoins().filter((h) => (PORTAL_FEE_READERS as readonly string[]).includes(h.file));
     expect(hits.filter((h) => h.kind === "inner")).toEqual([]);
     for (const f of PORTAL_FEE_READERS) {
@@ -225,12 +225,12 @@ describe("[CF6-PSM-JG] C-PSM14: lecturas que tienen que ver los cargos de plan y
     expect(unknown).toEqual([]);
   });
 
-  itFails("[CF6-PSM-JG4] PSM-PAY: `planMoneyByProgramInTx` y el `planCovered` del webhook ya no unen por JOIN interno", () => {
+  it("[CF6-PSM-JG4] PSM-PAY: `planMoneyByProgramInTx` y el `planCovered` del webhook ya no unen por JOIN interno", () => {
     const bad = allocChargeJoins().filter((h) => h.kind === "inner" && ALLOC_CHARGE_MUST_FIX[key(h)] === "PSM-PAY");
     expect(bad).toEqual([]);
   });
 
-  itFails("[CF6-PSM-JG5] PSM-BK: el cobro a mano de `toggleBilling` (`planAllocatedCents`, `planCreditCents`) ya no une por JOIN interno", () => {
+  it("[CF6-PSM-JG5] PSM-BK: el cobro a mano de `toggleBilling` (`planAllocatedCents`, `planCreditCents`) ya no une por JOIN interno", () => {
     const bad = allocChargeJoins().filter((h) => h.kind === "inner" && ALLOC_CHARGE_MUST_FIX[key(h)] === "PSM-BK");
     expect(bad).toEqual([]);
   });

@@ -27,6 +27,14 @@
  *   [CF6-PSM-PAY6] el link «Seña del plan» del equipo (`createPlanPaymentLink({ …, purpose: "deposit" })`): concepto «Seña del
  *                  plan» y monto `min(seña, falta pagar)` ($20.000; y $10.000 cuando falta menos que la seña).
  *   [CF6-PSM-PAY7] `lockPlanMoneyInTx` toma la seña `FOR UPDATE` (paso 3 de C-PSM12): espera detrás de quien la tiene.
+ *   [CF6-PSM-PAY6a] (PSM-PAY, W2a) el núcleo del link de la seña (`createPlanDepositLinkInTx`, el símbolo que llaman la
+ *                  action del equipo y el portal) con las mismas aserciones que PAY6, más: reusa el suyo, reemplaza el del
+ *                  saldo aunque tenga el mismo monto, y sin seña PENDING no hay link. PAY6 entra por la action
+ *                  (`createPlanPaymentLink`, de PSM-PAYR); lo dio vuelta INT-W2 cuando su zod aceptó `purpose`.
+ *
+ * Dadas vuelta por PSM-PAY (W2a): PAY1, PAY3, PAY4, PAY5 y PAY7. PAY2 (de PSM-PAYR según el handoff de PSM-T) también
+ * quedó verde con solo el mapa nuevo (el panel y el portal ya leen `creditCents` de `planMoneyByProgramInTx`): se da
+ * vuelta acá y PAYR lo re-verifica.
  *
  * Por la ruta REAL del webhook (`app/api/webhooks/mercadopago/route.ts`) contra el MP falso. `PSM_T_SHOW=1` corre los
  * `it.fails` como `it` para leer el motivo. Contrato de API que la suite fija (handoff PSM-T → PSM-PAY): `purpose: "deposit"`
@@ -49,7 +57,7 @@ import { setBookingCopagoPaid } from "@/lib/bookings";
 import { refundOnlineCharge } from "@/lib/online-charge-actions";
 import { createPlanPaymentLink } from "@/lib/plan-payments";
 import { getPlanPaymentPanel } from "@/lib/plan-payments-staff";
-import { lockPlanMoneyInTx, planMoneyByProgramInTx } from "@/lib/plan-payments-internal";
+import { createPlanDepositLinkInTx, lockPlanMoneyInTx, planMoneyByProgramInTx } from "@/lib/plan-payments-internal";
 import { balanceOf, loadPlansInTx } from "@/lib/plans-read-internal";
 import { loadPortalAccount } from "@/lib/portal-account-internal";
 import type { TenantModule } from "@/lib/tenant-modules";
@@ -203,7 +211,7 @@ describe.skipIf(!RUN)("[CF6-PSM-PAY] la seña en la plata del plan: saldo, webho
 
   // ── saldo (C-PSM6) ──────────────────────────────────────────────────────────────────────────────────────────────
 
-  itFails("[CF6-PSM-PAY1] `planMoneyByProgramInTx`: la seña a mano es crédito; trae `deposit` y `feesOwedCents` en la misma sentencia", async () => {
+  it("[CF6-PSM-PAY1] `planMoneyByProgramInTx`: la seña a mano es crédito; trae `deposit` y `feesOwedCents` en la misma sentencia", async () => {
     const p = await plan({ bookings: 0 });
     await deposit(p, { paid: true });
     // Un turno de plan ausente con su cargo PENDING (fila de C-PSM9, como la deja PSM-FEE).
@@ -231,7 +239,7 @@ describe.skipIf(!RUN)("[CF6-PSM-PAY] la seña en la plata del plan: saldo, webho
     expect(JSON.stringify(m?.deposit)).toContain("MANUAL");
   }, T_OUT);
 
-  itFails("[CF6-PSM-PAY2] Pactado / Pagado / Falta pagar iguales en `balanceOf`, el panel y el portal: $100.000 / $20.000 / $80.000", async () => {
+  it("[CF6-PSM-PAY2] Pactado / Pagado / Falta pagar iguales en `balanceOf`, el panel y el portal: $100.000 / $20.000 / $80.000", async () => {
     const p = await plan({ bookings: 0 });
     await deposit(p, { paid: true });
     const [raw] = await runWithRls(T.tenantId, (tx) => loadPlansInTx(tx, T.tenantId, { id: p.programId }, { money: true }));
@@ -245,7 +253,7 @@ describe.skipIf(!RUN)("[CF6-PSM-PAY] la seña en la plata del plan: saldo, webho
 
   // ── webhook y reintegro (C-PSM5) ────────────────────────────────────────────────────────────────────────────────
 
-  itFails("[CF6-PSM-PAY3] el webhook de un pago del plan deja la seña PENDING en PAID(ONLINE, `paidChargeId`, `paidAt` = `approvedAt`)", async () => {
+  it("[CF6-PSM-PAY3] el webhook de un pago del plan deja la seña PENDING en PAID(ONLINE, `paidChargeId`, `paidAt` = `approvedAt`)", async () => {
     const p = await plan({ bookings: 0 });
     const d = await deposit(p);
     const l = await planLink(p.programId);
@@ -257,7 +265,7 @@ describe.skipIf(!RUN)("[CF6-PSM-PAY] la seña en la plata del plan: saldo, webho
     expect(row.paidAt?.toISOString()).toBe(c.approvedAt?.toISOString());
   }, T_OUT);
 
-  itFails("[CF6-PSM-PAY4] el reintegro total de ese pago deja la seña WAIVED `refunded` con el rastro del cobro", async () => {
+  it("[CF6-PSM-PAY4] el reintegro total de ese pago deja la seña WAIVED `refunded` con el rastro del cobro", async () => {
     const p = await plan({ bookings: 0 });
     const d = await deposit(p);
     const l = await planLink(p.programId);
@@ -274,7 +282,7 @@ describe.skipIf(!RUN)("[CF6-PSM-PAY] la seña en la plata del plan: saldo, webho
 
   // ── E-1 (C-PSM6 + motor de M28) ─────────────────────────────────────────────────────────────────────────────────
 
-  itFails("[CF6-PSM-PAY5] E-1: generar los turnos de un plan con la seña a mano consume su crédito en la misma tx", async () => {
+  it("[CF6-PSM-PAY5] E-1: generar los turnos de un plan con la seña a mano consume su crédito en la misma tx", async () => {
     const patientId = await addPatient(db, T);
     weekSeq += 12;
     const start = new Date(Date.UTC(2031, 0, 6) + weekSeq * 7 * DAY);
@@ -320,7 +328,7 @@ describe.skipIf(!RUN)("[CF6-PSM-PAY] la seña en la plata del plan: saldo, webho
 
   // ── link «Seña del plan» (C-PSM5) ───────────────────────────────────────────────────────────────────────────────
 
-  itFails("[CF6-PSM-PAY6] link «Seña del plan» del equipo por `min(seña, falta pagar)`, sin título ni servicio", async () => {
+  it("[CF6-PSM-PAY6] link «Seña del plan» del equipo por `min(seña, falta pagar)`, sin título ni servicio", async () => {
     const p = await plan({ bookings: 0 });
     await deposit(p);
     const l = await planLink(p.programId, { purpose: "deposit" });
@@ -338,9 +346,41 @@ describe.skipIf(!RUN)("[CF6-PSM-PAY] la seña en la plata del plan: saldo, webho
     expect(l2.charge).toMatchObject({ concept: "Seña del plan", amountCents: CUOTA });
   }, T_OUT);
 
+  it("[CF6-PSM-PAY6a] núcleo del link de la seña: `min(seña, falta)`, concepto «Seña del plan», reuso por propósito y solo con la seña PENDING", async () => {
+    const link = (programId: string, sheetUuid: string = randomUUID()) =>
+      runWithRls(T.tenantId, (tx) =>
+        createPlanDepositLinkInTx(tx, { tenantId: T.tenantId, programId, via: "staff", createdByUserId: T.userId, sheetUuid, now: new Date() })
+      );
+    const p = await plan({ bookings: 0 });
+    // Un link vivo del SALDO del plan ($100.000): el de la seña lo reemplaza (`manual`), no lo reusa.
+    const saldo = await planLink(p.programId);
+    expect(saldo.charge).toMatchObject({ concept: "Saldo del plan", amountCents: 10 * CUOTA, status: "ACTIVE" });
+    // Sin seña PENDING no hay link de la seña.
+    expect(await link(p.programId)).toMatchObject({ kind: "blocked", reason: "deposit", block: "not-pending" });
+    await deposit(p);
+    const r = await link(p.programId);
+    if (r.kind !== "ok") throw new Error(`createPlanDepositLinkInTx: ${JSON.stringify(r)}`);
+    expect(r).toMatchObject({ amountCents: SENA, reused: false, capped: false, cancelledChargeIds: [saldo.chargeId] });
+    const c = await db.onlineCharge.findUniqueOrThrow({ where: { id: r.chargeId } });
+    expect(c).toMatchObject({ concept: "Seña del plan", programId: p.programId, bookingId: null, amountCents: SENA, status: "ACTIVE", kind: "FREE" });
+    expect(await db.onlineCharge.findUniqueOrThrow({ where: { id: saldo.chargeId } })).toMatchObject({ status: "CANCELLED", cancelReason: "manual" });
+    // Otra hoja: reusa el link vivo de la seña (mismo monto y mismo propósito).
+    expect(await link(p.programId)).toMatchObject({ kind: "ok", chargeId: r.chargeId, reused: true, replay: false });
+
+    // Falta menos que la seña: plan de 2 × $10.000, seña fija de $20.000 y una sesión ya cobrada → $10.000.
+    const r20 = await rule({ deposit: { kind: "FIXED", cents: SENA }, closed: true });
+    const small = await plan({ sessions: 2, bookings: 1, planRuleId: r20 });
+    await deposit(small, { planRuleId: r20, amount: SENA });
+    const b = await db.booking.findUniqueOrThrow({ where: { id: small.bookingIds[0] } });
+    expect(await setBookingCopagoPaid(b.id, { paid: true, method: "CASH" }, b.updatedAt.toISOString())).toMatchObject({ ok: true });
+    const r2 = await link(small.programId);
+    if (r2.kind !== "ok") throw new Error(`createPlanDepositLinkInTx: ${JSON.stringify(r2)}`);
+    expect(await db.onlineCharge.findUniqueOrThrow({ where: { id: r2.chargeId } })).toMatchObject({ concept: "Seña del plan", amountCents: CUOTA });
+  }, T_OUT);
+
   // ── locks (C-PSM12) ─────────────────────────────────────────────────────────────────────────────────────────────
 
-  itFails("[CF6-PSM-PAY7] `lockPlanMoneyInTx` toma la seña FOR UPDATE: espera detrás de quien la tiene", async () => {
+  it("[CF6-PSM-PAY7] `lockPlanMoneyInTx` toma la seña FOR UPDATE: espera detrás de quien la tiene", async () => {
     const p = await plan({ bookings: 1 });
     const d = await deposit(p);
     let release!: () => void;
