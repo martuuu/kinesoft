@@ -201,8 +201,9 @@ describe.skipIf(!RUN)("[CF6-MIG39] M39: PatientErasureRequest (constancia del pe
     expect(md5(body!)).toBe(GUARD_MD5);
     expect(EXPECTED_MD5.patient_erasure_request_guard).toBe(GUARD_MD5);
     // Después de M38 y cuarta de las pendientes de CF6, con el sha256 = el del archivo (= el checksum del Docker, [MIG39-6]).
+    // Desde CF6d W0 (QF-MIG) le sigue M40: se fija el prefijo (la que viene después la fija cf6d-mig / inf-prod-precheck).
     expect(M39_NAME > M38_NAME).toBe(true);
-    expect(PENDING_MIGRATIONS.map((m) => m.key)).toEqual(["M36", "M37", "M38", "M39"]);
+    expect(PENDING_MIGRATIONS.map((m) => m.key).slice(0, 4)).toEqual(["M36", "M37", "M38", "M39"]);
     expect(PENDING_MIGRATIONS[3]).toEqual({ key: "M39", name: M39_NAME, sha256: sha(M39_NAME) });
   });
 
@@ -586,7 +587,8 @@ describe.skipIf(!RUN)("[CF6-MIG39] M39: PatientErasureRequest (constancia del pe
     expect(by["post.M39.rls"]).toMatchObject({ status: "PASS", detail: "1 tablas con ENABLE + FORCE; 0 policies exactas" });
     expect(by["post.M39.ppNoHardDelete"]).toMatchObject({ status: "PASS", detail: `md5 = ${PP_NO_HARD_DELETE_MD5}` });
     expect(by["post.migrate.checksums"].status).toBe("PASS");
-    expect(by["post.migrate.checksums"].detail).toMatch(/M38, M39 con el checksum verificado$/);
+    // Desde CF6d W0 la lista termina en M40 (armada desde PENDING_MIGRATIONS, como cf6-gd-mig / cf6-ejp-mig).
+    expect(by["post.migrate.checksums"].detail).toMatch(new RegExp(`M38, M39${PENDING_MIGRATIONS.slice(4).map((m) => `, ${m.key}`).join("")} con el checksum verificado$`));
     expect(by["post.grants.app"].status).toBe("PASS");
     const [ck] = await db.$queryRaw<{ c: string }[]>`SELECT checksum AS c FROM _prisma_migrations WHERE migration_name = ${M39_NAME}`;
     expect(ck.c).toBe(PENDING_MIGRATIONS[3].sha256);

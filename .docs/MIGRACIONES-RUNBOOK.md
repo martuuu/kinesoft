@@ -31,6 +31,7 @@
   | M37 | `20261119120000_cf6_ejercicios_autor` | CF6a | `Exercise.audience` + CHECK (sin backfill) | ACCESS EXCLUSIVE breve sobre `Exercise` |
   | M38 | `20261120120000_cf6_plan_sena_multa` | CF6b | `PlanPolicyRule`, `PlanDeposit`, `TreatmentProgram.planRuleId`, segunda fuente de asignaciones, cargo de turno de plan; 3 funciones reemplazadas | ACCESS EXCLUSIVE sobre `TreatmentProgram`, `BookingFee` y `OnlineChargeAllocation`: **fuera del horario del turnero** |
   | M39 | `20261121120000_cf6_supresion` | CF6c | `PatientErasureRequest` (constancia del pedido) | SHARE ROW EXCLUSIVE breve sobre `SupportThread` |
+  | M40 | `20261122120000_cf6d_nota_consultorio` | CF6d | `Patient.officeNote*` («Nota del consultorio»), `PatientImportRow.note`, 3 CHECK y el parcial de «Ya importados» (ver «M40 en prod») | ACCESS EXCLUSIVE breve sobre `PatientImportRow` y después `Patient`: **sin importaciones abiertas** (`pre.M40.activity`) |
 
   Cada una nace **sola en el W0 de su tanda**: se aplica en local (`dotenv -e .env.local -- npx prisma migrate deploy`),
   se verifica objeto por objeto y el DOC de cierre de esa tanda escribe su «M36 en prod» … «M39 en prod».
@@ -192,6 +193,7 @@ El deploy sale con `WHATSAPP_MODE`, `SAAS_BILLING_MODE`, `MP_CONNECT_MODE` y `DI
 | `20261119120000_cf6_ejercicios_autor` (**M37**) | EJP-MIG (CF6a, ola W0b, sola) | **aplicada en local el 19-nov; ⏳ pendiente en prod (push de CF6)**. sha256 = `0ca37a6c0abbdbe94f115b13859b2d69d2a06d8135a9b51c472051129449edb0`. SQL literal de `wip-20/cf6-design-a.md` §A.4 (ADR-053). Aditiva: 1 columna (`Exercise.audience` text NOT NULL DEFAULT 'TENANT', solo catálogo: `atthasmissing = t`, sin reescritura ni UPDATE; las 74 filas del Docker quedaron TENANT con su `updatedAt`) y 1 CHECK (`Exercise_audience_check`: 'AUTHOR' | 'TENANT', y 'AUTHOR' exige `tenantId` y `createdById`). RLS sin cambios (exercise_read / exercise_write), Exercise sin triggers, sin FK ni índice nuevos (D-CF6-A9). Drift aceptado: el CHECK. Verificada objeto por objeto (psql + `[CF6-EJP-MIG1..7]`, 3 roles; `--post` 152 PASS). Orden: «M37 en prod» |
 | `20261120120000_cf6_plan_sena_multa` (**M38**) | PSM-MIG (CF6b, ola W0, sola) | **aplicada en local con W0 (`44e5d84`), re-verificada en el gate ZG de CF6b (18-nov); ⏳ pendiente en prod (push de CF6)**. sha256 = `ceb07de479b33ea896dee125938201dc42c45cae5008fad1ddc80e0fbeb3aa95`. SQL literal de `wip-20/cf6-design-psm.md` §B.2 (ADR-052). Aditiva (expand): tablas `PlanPolicyRule` (regla del plan versionada, 2 únicos parciales de vigentes, `plan_policy_rule_guard`) y `PlanDeposit` (seña del plan, una viva por plan, `plan_deposit_guard`), las 2 con RLS ENABLE + FORCE + policy de tenant; `TreatmentProgram.planRuleId` (la foto); `OnlineChargeAllocation.depositId` + `chargeId` DROP NOT NULL + CHECK de fuente; `BookingFee.planRuleId` + `ruleId` DROP NOT NULL + CHECK de regla; 9 CHECK, 12 FK (8 compuestas), 8 parciales, 4 triggers; `booking_fee_guard` (`f38062009eaf6729dc0684decee14797`), `booking_online_deposit_total` (`8b9297672e94bed0481d9f1f6b78f223`) y `online_charge_allocation_guard` (`ae228c88c85287b377099c5bdb7623e1`) reemplazadas (M28/M33 LITERAL + ramas nuevas); `plan_policy_rule_guard` `6387cd30090fe7242bd4eead1da5e529`, `plan_deposit_guard` `03f7c1e27fbd864583909526e97a2188`. ACCESS EXCLUSIVE sobre `TreatmentProgram`, `BookingFee` y `OnlineChargeAllocation`: fuera del horario del turnero. Drift aceptado: CHECKs, parciales, las 3 FK compuestas, funciones, triggers y policies. Verificada objeto por objeto (psql + `[CF6-MIG38-1..9]`, 3 roles; `--post` 164 PASS). Orden: «M38 en prod» |
 | `20261121120000_cf6_supresion` (**M39**) | SUP-MIG (CF6c, ola W0, sola) | **aplicada en local el 18-nov (el timestamp dice 21-nov, W0-REV-4); ⏳ pendiente en prod (push de CF6)**. sha256 = `dbc3e3c74c1339251137960ddaea8001c939ad290463aa4532f1d57a3180fa86`. SQL literal de `wip-20/cf6-design-sup-leg.md` §C.2 (ADR-054). Aditiva: tabla `PatientErasureRequest` (constancia y estado del pedido de supresión, sin PHI; SERVICE_ONLY: RLS ENABLE + FORCE sin policies), 22 columnas, 6 CHECK (forma de cada estado), FK RESTRICT a `SupportThread`, la PK y 5 índices (3 únicos parciales: un pedido vivo por cuenta y por ticket, una supresión por cuenta), `patient_erasure_request_guard` `6371257304f762b236cf2d8d34e464b4` y 2 triggers (nunca se borra; CLOSED congelado; EXECUTED solo los 2 sellos). No toca `pp_no_hard_delete` (`cb3b6ac3…`). SHARE ROW EXCLUSIVE breve sobre `SupportThread`. Drift aceptado: CHECKs, parciales, función, triggers y ENABLE/FORCE (`migrate diff` no suma nada: 41). Verificada objeto por objeto (psql + `[CF6-MIG39-1..6]`, 3 roles; `--post` 170 PASS). Orden: «M39 en prod» |
+| `20261122120000_cf6d_nota_consultorio` (**M40**) | QF-MIG (CF6d, ola W0, sola) | **aplicada en local el 18-nov (el timestamp dice 22-nov); ⏳ pendiente en prod (push único de CF6, última: M36 → M40)**. sha256 = `c476db7b0143c43e14088995c21d91bd376f0d6894b484653f88643fbeb5a9ca`. SQL literal del §37.9 D.1 del plan (ADR-055; enmienda ADR-047, C-IMP5). Aditiva: `Patient.officeNote` / `officeNoteUpdatedAt` (`timestamp(3)`) / `officeNoteUpdatedByUserId` (sin FK) y `PatientImportRow.note`, 4 columnas NULL sin DEFAULT (solo catálogo, sin reescritura), 3 CHECK (`Patient_officeNote_check`, `Patient_officeNote_stamp_check`, `PatientImportRow_note_check`) y el índice PARCIAL `PatientImportRow_tenantId_resultPatientId_applied_idx`. ACCESS EXCLUSIVE breve sobre `PatientImportRow` y después `Patient`; **sin importaciones abiertas** (`pre.M40.activity`). Drift aceptado: los 3 CHECK y el parcial (`migrate diff` sigue en 41). Verificada objeto por objeto (catálogo + `[CF6D-MIG1..6]`, 3 roles; `--post` 174 PASS). Orden: «M40 en prod» |
 
 **M6 en prod (IAM-1).** Prod conserva sus datos (decisiones del 14-oct: sin reset y sin staging), así que M6 se aplica
 sobre la base viva:
@@ -2956,6 +2958,105 @@ constancia (nadie los ve hasta volver a deployar). Si con el código nuevo ya se
 el rollback (ni debe: es a pedido del titular); la constancia queda en la tabla. Restaurar un backup anterior a una supresión
 la revive: seguir [«Repetir supresiones después de un restore»](#repetir-supresiones), abajo. Sacarla = migración nueva con
 DROP de la tabla y la función: pierde las constancias; no se hace sin decisión de Martin.
+
+**M40 en prod (QF-MIG, tanda CF6d · ola W0, 18-nov —el timestamp dice 22-nov—; plan §37.9 «Anexo D» D.1/D.2 y `wip-20/cf6d-design.md` §1-§2, ADR-055).**
+
+⚠️ **Una migración nueva** (`20261122120000_cf6d_nota_consultorio` = M40, sola en su ola W0; en `develop`, **pendiente en prod**).
+**Estado (W0 de CF6d, 18-nov):** aplicada solo en el Docker local (`migrate status` al día, 68; `--post` local 174 PASS · 0 WARN
+· 0 FAIL · 3 SKIP; `migrate diff` = las 41 sentencias de siempre, M40 no suma nada). **No se aplica sola:** sale en la ventana
+del push único de CF6, **quinta y última** (M36 → M37 → M38 → M39 → M40), con el `--pre` → mensaje a TMP → backup → deploy →
+`--post` de abajo y **antes** del push del código. **Aditiva**: 4 columnas NULL sin DEFAULT, 3 CHECK y 1 índice parcial; ningún
+DROP, sin backfill, sin trigger, sin FK, sin tabla nueva (`guard:isolation` sin impacto). SQL LITERAL de D.1, con `BEGIN` /
+`SET LOCAL lock_timeout = '5s'` / `COMMIT`.
+Compatible con el código de prod previo al push: el cliente de Prisma viejo lista SUS columnas y las nuevas nacen NULL; nada
+viejo las lee ni las escribe. **El rollback de código es seguro.**
+Objetos:
+- **`Patient.officeNote`** (TEXT): la «Nota del consultorio», interna y NO clínica (no es `notes`, la HC congelada de M32). La ve y
+  la edita todo el que abre el perfil; nunca el paciente. **`officeNoteUpdatedAt`** (`timestamp(3)`) y
+  **`officeNoteUpdatedByUserId`** (TEXT, id de UserProfile **sin FK**, rastro): la última edición («Editada por <nombre> · dd/mm»).
+- **`PatientImportRow.note`** (TEXT): la nota de la fila mientras se revisa una importación (la purga y la supresión la ponen en NULL).
+- **3 CHECK:** `Patient_officeNote_check` y `PatientImportRow_note_check` (NULL, o ≤ 2000 caracteres con al menos uno visible:
+  rechazan '', blancos y saltos solos) y `Patient_officeNote_stamp_check` (fecha y autor juntos; una nota no nula exige el
+  sello; nota NULL con sello = «la borró X»).
+- **Índice PARCIAL** `PatientImportRow_tenantId_resultPatientId_applied_idx` (`tenantId`, `resultPatientId`) WHERE
+  `resultPatientId IS NOT NULL AND status = 'APPLIED'`: la pestaña «Ya importados» («¿a este paciente ya lo importó un lote
+  confirmado?»). No es único.
+Drift aceptado (bloque «CF6d M40: DRIFT ACEPTADO» de `schema.prisma`; si `migrate dev` / `migrate diff` lo propone borrar, no se
+acepta): los 3 CHECK y el parcial. Las 4 columnas sí están en el schema (sin drift).
+**Locks (hasta el COMMIT):** primero ACCESS EXCLUSIVE sobre `PatientImportRow` (staging, fría: ALTER + validación del CHECK + el
+CREATE INDEX, sin CONCURRENTLY porque Prisma corre la migración en una tx) y **al final** sobre `Patient` (ALTER + 2 CHECK sobre
+columnas recién creadas, todas NULL: la tabla caliente queda tomada lo mínimo, molde M36). Una subida, una confirmación o un
+deshacer de una importación en curso toman las dos tablas en el otro orden: **candidato a 40P01** → la ventana va **sin
+importaciones abiertas** (`pre.M40.activity`). `lock_timeout` 5 s. `pre.activity.locks` mira `PatientImportRow` (justo después de
+`Patient`).
+**Verificada en QF-MIG (18-nov), contra el Docker local:**
+- `migrate deploy`: 68 (aplicó M40). `npx prisma generate` con los 4 campos.
+- Objeto por objeto (catálogo): `officeNote` / `officeNoteUpdatedByUserId` / `note` = `text YES` sin DEFAULT, `officeNoteUpdatedAt`
+  = `timestamp YES` precisión 3, sin DEFAULT (`atthasmissing` false: solo catálogo); los 3 CHECK convalidados con la definición de
+  `M40_CHECK_DEFS` (`CHECK (((note IS NULL) OR ((char_length(note) <= 2000) AND (note ~ '\S'::text))))`, ídem `"officeNote"`, y
+  `CHECK (((("officeNoteUpdatedAt" IS NULL) = ("officeNoteUpdatedByUserId" IS NULL)) AND (("officeNote" IS NULL) OR
+  ("officeNoteUpdatedAt" IS NOT NULL))))`); el índice válido, no único, con la definición de `M40_INDEX_DEFS` (`… USING btree
+  ("tenantId", "resultPatientId") WHERE (("resultPatientId" IS NOT NULL) AND (status = 'APPLIED'::text))`); 0 FK nuevas.
+- Sin reescritura: `[CF6D-MIG2]` deshace M40 en una tx con ROLLBACK, re-corre el DDL literal y ni `Patient` ni `PatientImportRow`
+  cambian de `relfilenode` ni sus filas de `xmin`.
+- `[CF6D-MIG1..6]` (`tests/integration/cf6d-mig.test.ts`) en los 3 roles (app, owner, service), más `inf-prod-precheck`,
+  `imp-mig`, `cf6-sup-mig`, `cf6-psm-mig`, `cf6-gd-mig` y `cf6-ejp-mig` con la expectativa acumulada; `[CF6D-MIG4]`: el EXPLAIN de
+  la consulta de «Ya importados» (LATERAL de C-QF-IMP1) usa el índice nuevo.
+- sha256 de `migration.sql` = checksum de `_prisma_migrations` = `PENDING_MIGRATIONS`:
+  `c476db7b0143c43e14088995c21d91bd376f0d6894b484653f88643fbeb5a9ca`.
+- `--post` local: 174 PASS · 0 WARN · 0 FAIL · 3 SKIP (`post.M40.*` y `post.M30.columns` / `post.M30.checks` acumulados:
+  PatientImportRow con 22 columnas y 8 CHECK). `--pre` local con M40 aplicada: `pre.state.M40` WARN «ya aplicada» y sus 5 gates
+  en SKIP (el único FAIL local es `pre.pgdump.version`: el `pg_dump` del PATH de la máquina es más viejo que el server, P0-PRE-H4);
+  con M40 DESHECHA en una tx con ROLLBACK, `pre.M40.absent` y `pre.M40.targets` en PASS (`[CF6D-MIG6]`).
+**Orden, sin saltear (parte del push de CF6, «Estado y orden vigente»):** `db:prod:precheck -- --pre` → mensaje a TMP (con
+`pre.M40.info`; pedir que **no importen pacientes** durante la ventana) → `db:prod:backup` → `db:prod:deploy` (M36 → M37 → M38 →
+M39 → M40, fuera del horario del turnero por M38) → `db:prod:status` → `db:prod:precheck -- --post` (inmediatamente) → push.
+1. **Precheck** (`--pre`, solo lectura). Gates de M40 (FAIL frena): `pre.state.M40` PASS «pendiente: la aplica este deploy»;
+   `pre.M40.absent` PASS («ninguno de los 8 objetos existe todavía»: las 4 columnas, los 3 CHECK y el índice, por nombre);
+   `pre.M40.lastMigration` PASS («última = 20261117120000_bc_guardas_import_autor (M36 → M37 → M38 → M39 → M40 van juntas, en ese
+   orden)» en el push único; si M36..M39 ya estuvieran aplicadas, «última = 20261121120000_cf6_supresion»); `pre.M40.targets` PASS
+   («PatientImportRow.tenantId, PatientImportRow.resultPatientId, PatientImportRow.status son text · PatientImportRow_status_check =
+   el de M30 · PatientImportRow con las 21 columnas de M30»). **`pre.M40.activity`** (WARN, nunca FAIL, solo números): «N
+   confirmándose · N deshaciéndose · N en revisión (tocados hace menos de 30 min) · N borradores viejos»; con un lote COMMITTING /
+   UNDOING o un borrador tocado hace menos de 30 minutos, **esperá a que termine o pedile a TMP que no importe**: no se deploya con
+   una importación en curso. **`pre.M40.info`** (informativo, sin PHI): «N importaciones confirmadas en N consultorios · N fichas
+   vivas que la próxima importación marcaría «Ya importados»». `pre.activity.locks` mira además `PatientImportRow`. A mano:
+   ```sql
+   SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public'
+      AND ((table_name = 'Patient' AND column_name LIKE 'officeNote%') OR (table_name = 'PatientImportRow' AND column_name = 'note'));  -- 0
+   SELECT count(*) FROM pg_constraint WHERE conname IN ('Patient_officeNote_check', 'Patient_officeNote_stamp_check',
+     'PatientImportRow_note_check');                                                                  -- 0
+   SELECT to_regclass('public."PatientImportRow_tenantId_resultPatientId_applied_idx"');              -- NULL
+   SELECT status, count(*) FROM "PatientImportBatch" WHERE status IN ('DRAFT', 'COMMITTING', 'UNDOING') GROUP BY 1;  -- ninguno en curso
+   ```
+2. **Mensaje a TMP** antes de la ventana: la «Nota del consultorio» en el perfil del paciente (interna, el paciente no la ve) y,
+   al importar, la nota por fila, «No importar» y la pestaña «Ya importados»; **que no importen pacientes durante la ventana**.
+3. **Backup:** el mismo de la ventana (`npm run db:prod:backup`, verificar con `pg_restore -l`).
+4. **Deploy:** `npm run db:prod:deploy` (… M39 → M40) → `npm run db:prod:status` → «Database schema is up to date!».
+5. **Postcheck** (`--post`, inmediatamente): PASS en `post.migrate.checksums` (… M39, M40), `post.M40.columns` («4 columnas exactas
+   (NULL, sin DEFAULT; solo catálogo) · sin FK (el autor es un rastro)»), `post.M40.checks` («3 CHECK validados · definiciones = las
+   del SQL de M40»), `post.M40.index` («PatientImportRow_tenantId_resultPatientId_applied_idx válido y exacto (parcial: drift
+   aceptado)»), `post.M40.rows` (informativo: «0 fichas con nota del consultorio · 0 con la nota borrada · 0 filas del import con
+   nota» recién migrado) y los ACUMULADOS `post.M30.columns` (título «… (PatientImportRow con la nota de M40)») y `post.M30.checks`
+   («… las 2 tablas con sus 8 CHECK y ninguno de más (+1 de M40)»). **FAIL** = no pushees, pegá la salida. A mano:
+   ```sql
+   SELECT checksum FROM _prisma_migrations WHERE migration_name = '20261122120000_cf6d_nota_consultorio';
+   -- c476db7b0143c43e14088995c21d91bd376f0d6894b484653f88643fbeb5a9ca
+   SELECT conname, convalidated FROM pg_constraint WHERE conname IN ('Patient_officeNote_check', 'Patient_officeNote_stamp_check',
+     'PatientImportRow_note_check') ORDER BY 1;                                                       -- 3 filas, t
+   SELECT indisvalid, indisunique, pg_get_indexdef(indexrelid) FROM pg_index
+    WHERE indexrelid = to_regclass('public."PatientImportRow_tenantId_resultPatientId_applied_idx"');  -- t, f, … WHERE …
+   ```
+6. **Push** (Martin) del código. Nada en Supabase ni en Vercel **por M40**.
+**Si M40 cae por `lock_timeout` (`55P03`) o deadlock (`40P01`):** M40 vuelve atrás ENTERA (P3009; nada quedó creado); M36..M39
+ya quedaron aplicadas. `npm run db:prod:precheck -- --pre` otra vez (`pre.state.M40` «pendiente», `pre.M40.absent` PASS y
+`pre.M40.lastMigration` PASS con «última = 20261121120000_cf6_supresion»; mirá `pre.M40.activity` y `pre.activity.locks` /
+`longTx`: una importación en curso es la causa típica) → `npx prisma migrate resolve --rolled-back
+20261122120000_cf6d_nota_consultorio` (con el `.env.prod.local`, §2.4) → reintentar `npm run db:prod:deploy` (aplica M40
+**sola**). Se reintenta sin backup nuevo.
+**Rollback:** revertir el código sin tocar M40. El código viejo no la lee ni la escribe: las notas ya cargadas quedan en la base
+(nadie las ve hasta volver a deployar) y las filas de importaciones en revisión conservan su nota. Sacarla = migración nueva con
+DROP de las 4 columnas y el índice: pierde las notas; no se hace sin decisión de Martin.
 
 ### <a id="repetir-supresiones"></a>Repetir supresiones después de un restore
 

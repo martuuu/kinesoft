@@ -12,7 +12,9 @@
  * `cf6_plan_sena_multa`, CF6b W0, sesión PSM-MIG: `pre.M38.*` y `post.M38.*`, más los gates de M28/M33 que pasan a depender
  * de si M38 está aplicada —`chargeId` / `ruleId` nullable, una columna, un CHECK y un índice de más—, enmienda P0-3; M39
  * `cf6_supresion`, CF6c W0, sesión SUP-MIG: `pre.M39.*` (con `pre.M39.info` informativo) y `post.M39.*`, más
- * `pre.LEG.portalTerms`, que no depende de ninguna migración y corre siempre):
+ * `pre.LEG.portalTerms`, que no depende de ninguna migración y corre siempre; M40 `cf6d_nota_consultorio`, CF6d W0, sesión
+ * QF-MIG: `pre.M40.*` (con `pre.M40.activity` WARN y `pre.M40.info` informativo) y `post.M40.*`, más `post.M30.columns` y
+ * `post.M30.checks` acumulados —PatientImportRow con `note` y su CHECK—):
  *  - el `--pre` exige las 23 PRESENTES (aplicadas con su checksum y con sus objetos: `pre.state.*` y `pre.<key>.present`)
  *    y corre lo que no depende de una migración (`pre.M22.reservedSlugs`, actividad, `pg_dump`, Storage). Los gates de
  *    aplicación de M25..M33b (`pre.M25.absent` … `pre.M33b.bookingTriggers`, los R1..R9 de M32, liveHolds, depositDrift,
@@ -123,6 +125,10 @@ export const PENDING_MIGRATIONS = [
   // CF6c W0 (SUP-MIG, 21-nov): constancia del pedido de supresión (ADR-054; SQL LITERAL de wip-20/cf6-design-sup-leg.md §C.2,
   // P0C-1). Mismo literal: `PendingKey` pasa a "M36" | "M37" | "M38" | "M39". Última del push único de CF6.
   { key: "M39", name: "20261121120000_cf6_supresion", sha256: "dbc3e3c74c1339251137960ddaea8001c939ad290463aa4532f1d57a3180fa86" },
+  // CF6d W0 (QF-MIG, 22-nov): «Nota del consultorio» + la nota de la fila del import + el índice parcial de «Ya importados»
+  // (ADR-055; SQL LITERAL del §37.9 D.1 del plan). Mismo literal: `PendingKey` pasa a "M36" | … | "M40". Va ÚLTIMA del push
+  // único (M36 → M40), antes del deploy del código y sin importaciones abiertas (`pre.M40.activity`).
+  { key: "M40", name: "20261122120000_cf6d_nota_consultorio", sha256: "c476db7b0143c43e14088995c21d91bd376f0d6894b484653f88643fbeb5a9ca" },
 ] as const satisfies readonly { key: string; name: string; sha256: string }[];
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
@@ -1195,6 +1201,15 @@ const M30_TABLE_COLUMN_SHAPE: Record<(typeof M30_TABLES)[number], Record<string,
     appliedAt: "timestamp YES -",
   },
 };
+/**
+ * La forma de las 2 tablas de M30 que exige `post.M30.columns`: la de M30 y, con M40 aplicada (CF6d), `PatientImportRow.note`
+ * (22 columnas). Lista acumulada, molde `m28AllocColumnShape`: la constante de M30 no se edita (`pre.M40.targets` exige las 21
+ * de M30 ANTES del deploy).
+ */
+export function m30TableColumnShape(m40Applied: boolean): Record<(typeof M30_TABLES)[number], Record<string, string>> {
+  if (!m40Applied) return M30_TABLE_COLUMN_SHAPE;
+  return { ...M30_TABLE_COLUMN_SHAPE, PatientImportRow: { ...M30_TABLE_COLUMN_SHAPE.PatientImportRow, note: "text YES -" } };
+}
 const M30_CHECK_DEFS = {
   Patient_sex_check: `CHECK ((sex = ANY (ARRAY['FEMALE'::text, 'MALE'::text, 'X'::text, 'UNDISCLOSED'::text])))`,
   Patient_other_contacts_check: `CHECK (((cardinality("otherPhones") <= 5) AND (cardinality("otherEmails") <= 5)))`,
@@ -3186,6 +3201,335 @@ export async function m39RlsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "de
   return rlsAndPolicies(tx, { [M39_TABLE]: [] });
 }
 
+// ─── M40 (CF6d · QF-MIG: «Nota del consultorio», la nota de la fila del import y «Ya importados», ADR-055) ─────────────
+// RUNBOOK «M40 en prod». Aditiva: 4 columnas NULL sin DEFAULT (solo catálogo), 3 CHECK y 1 índice PARCIAL; sin tabla, sin
+// FK, sin trigger. Definiciones EXACTAS (`pg_get_*def` del Docker tras `migrate deploy`, 22-nov), como M37..M39. Locks:
+// ACCESS EXCLUSIVE breve primero sobre PatientImportRow y al final sobre Patient (por eso `ACTIVITY_LOCK_TABLES` suma
+// PatientImportRow y `pre.M40.activity` avisa de una importación en vuelo: toma las dos en el otro orden → 40P01).
+
+export const M40_TABLES = ["Patient", "PatientImportRow"] as const;
+export const M40_COLUMNS = [
+  "Patient.officeNote",
+  "Patient.officeNoteUpdatedAt",
+  "Patient.officeNoteUpdatedByUserId",
+  "PatientImportRow.note",
+] as const;
+/** «udt NULLABLE default» (information_schema del Docker tras `migrate deploy`); el timestamp con precisión 3. */
+export const M40_COLUMN_SHAPE: Record<(typeof M40_COLUMNS)[number], string> = {
+  "Patient.officeNote": "text YES -",
+  "Patient.officeNoteUpdatedAt": "timestamp YES -",
+  "Patient.officeNoteUpdatedByUserId": "text YES -",
+  "PatientImportRow.note": "text YES -",
+};
+/**
+ * Los 3 CHECK con su definición EXACTA (`pg_get_constraintdef` del Docker, 22-nov). `'\S'` = al menos un carácter visible
+ * (rechaza '', espacios y saltos solos); `char_length` cuenta code points (la app cuenta con `[...s].length`). El sello: fecha
+ * y autor juntos, y una nota no nula exige sello (nota NULL con sello = «la borró X»).
+ */
+export const M40_CHECK_DEFS = {
+  PatientImportRow_note_check: `CHECK (((note IS NULL) OR ((char_length(note) <= 2000) AND (note ~ '\\S'::text))))`,
+  Patient_officeNote_check:
+    `CHECK ((("officeNote" IS NULL) OR ((char_length("officeNote") <= 2000) AND ("officeNote" ~ '\\S'::text))))`,
+  Patient_officeNote_stamp_check:
+    `CHECK (((("officeNoteUpdatedAt" IS NULL) = ("officeNoteUpdatedByUserId" IS NULL)) AND (("officeNote" IS NULL) OR ` +
+    `("officeNoteUpdatedAt" IS NOT NULL))))`,
+} as const;
+export const M40_CHECKS = Object.keys(M40_CHECK_DEFS) as (keyof typeof M40_CHECK_DEFS)[];
+/** El índice PARCIAL (drift aceptado: NO se borra) con su definición exacta. No es único. */
+export const M40_INDEX_DEFS = {
+  PatientImportRow_tenantId_resultPatientId_applied_idx:
+    `CREATE INDEX "PatientImportRow_tenantId_resultPatientId_applied_idx" ON public."PatientImportRow" USING btree ` +
+    `("tenantId", "resultPatientId") WHERE (("resultPatientId" IS NOT NULL) AND (status = 'APPLIED'::text))`,
+} as const;
+export const M40_INDEXES = Object.keys(M40_INDEX_DEFS) as (keyof typeof M40_INDEX_DEFS)[];
+/** Lo que el índice parcial lee y M40 no toca: tiene que ser `text` (`pre.M40.targets`). */
+export const M40_TARGET_COLUMNS = ["PatientImportRow.tenantId", "PatientImportRow.resultPatientId", "PatientImportRow.status"] as const;
+
+/**
+ * `pre.M40.absent`: ni las 4 columnas, ni los 3 CHECK (por nombre, en cualquier tabla: el nombre es el contrato), ni el
+ * índice (por nombre). Exportado (como los `pre.M40.*` de abajo) para que [CF6D-MIG6] lo corra con M40 deshecha en ROLLBACK.
+ */
+export async function m40AbsentCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const cols = await existingColumns(tx, M40_COLUMNS);
+  const cons = await rows<{ n: string }>(
+    tx,
+    `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[]) ORDER BY 1`,
+    [...M40_CHECKS]
+  );
+  const idx = await rows<{ n: string }>(
+    tx,
+    `SELECT relname AS n FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relname = ANY($1::text[]) ORDER BY 1`,
+    [...M40_INDEXES]
+  );
+  const found = [...cols.map((c) => `columna ${c}`), ...cons.map((c) => `CHECK ${c.n}`), ...idx.map((i) => `índice ${i.n}`)];
+  const total = M40_COLUMNS.length + M40_CHECKS.length + M40_INDEXES.length;
+  return found.length === 0
+    ? pass(`ninguno de los ${total} objetos existe todavía`)
+    : fail(`ya existen (alguien los creó a mano o la migración quedó a medias): ${list(found)}`);
+}
+
+/**
+ * `pre.M40.targets`: lo que el índice parcial lee es `text` (tenantId, resultPatientId, status), el CHECK de estados de la
+ * fila es el de M30 (el WHERE del índice depende de 'APPLIED') y PatientImportRow tiene EXACTAMENTE las 21 columnas de M30
+ * (una de más, creada a mano, haría fallar el ADD COLUMN o dejaría una forma que el `--post` no espera).
+ */
+export async function m40TargetsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(
+    async () => {
+      const r = await rows<{ n: string; t: string }>(
+        tx,
+        `SELECT table_name || '.' || column_name AS n, udt_name AS t FROM information_schema.columns
+          WHERE table_schema = 'public' AND (table_name || '.' || column_name) = ANY($1::text[])`,
+        [...M40_TARGET_COLUMNS]
+      );
+      const bad = M40_TARGET_COLUMNS.filter((c) => r.find((x) => x.n === c)?.t !== "text");
+      return bad.length === 0
+        ? pass(`${M40_TARGET_COLUMNS.join(", ")} son text`)
+        : fail(`no existen o no son text: ${list(bad.map((c) => `${c} (${r.find((x) => x.n === c)?.t ?? "no existe"})`))}`);
+    },
+    async () => {
+      const r = await rows<{ def: string; v: boolean }>(
+        tx,
+        `SELECT pg_get_constraintdef(oid) AS def, convalidated AS v FROM pg_constraint
+          WHERE contype = 'c' AND conrelid = to_regclass('public."PatientImportRow"') AND conname = 'PatientImportRow_status_check'`
+      );
+      return r[0]?.v && r[0].def === M30_CHECK_DEFS.PatientImportRow_status_check
+        ? pass("PatientImportRow_status_check = el de M30")
+        : fail(`PatientImportRow_status_check ${r[0] ? "distinto al de M30 o sin validar" : "no existe"}: el WHERE del índice parcial supone 'APPLIED'`);
+    },
+    async () => {
+      const r = await rows<{ c: string }>(
+        tx,
+        `SELECT column_name AS c FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'PatientImportRow'`
+      );
+      const want = Object.keys(M30_TABLE_COLUMN_SHAPE.PatientImportRow);
+      const extra = r.map((x) => x.c).filter((c) => !want.includes(c)).sort();
+      const missing = want.filter((c) => !r.find((x) => x.c === c));
+      return extra.length === 0 && missing.length === 0
+        ? pass(`PatientImportRow con las ${want.length} columnas de M30`)
+        : fail(`PatientImportRow: ${extra.length ? `de más ${list(extra)}` : ""}${extra.length && missing.length ? " · " : ""}${missing.length ? `faltan ${list(missing)}` : ""}`);
+    }
+  );
+}
+
+export type M40Activity = { draft: number; draftRecent: number; committing: number; undoing: number };
+/**
+ * Lo que `pre.M40.activity` cuenta (solo números, SIN PHI): lotes abiertos por estado y los DRAFT tocados en los últimos 30
+ * minutos (alguien revisando un archivo). Los timestamps son UTC sin zona (Prisma): se comparan contra `now()` en UTC.
+ */
+export async function m40ActivityCounts(tx: Tx): Promise<M40Activity> {
+  const [x] = await rows<Record<string, unknown>>(
+    tx,
+    `SELECT count(*) FILTER (WHERE status = 'DRAFT') AS draft,
+            count(*) FILTER (WHERE status = 'DRAFT'
+                               AND greatest("createdAt", "updatedAt") > (now() AT TIME ZONE 'UTC') - interval '30 minutes') AS draft_recent,
+            count(*) FILTER (WHERE status = 'COMMITTING') AS committing,
+            count(*) FILTER (WHERE status = 'UNDOING') AS undoing
+       FROM "PatientImportBatch" WHERE status IN ('DRAFT', 'COMMITTING', 'UNDOING')`
+  );
+  return { draft: num(x?.draft), draftRecent: num(x?.draft_recent), committing: num(x?.committing), undoing: num(x?.undoing) };
+}
+/**
+ * `pre.M40.activity` (WARN, NUNCA FAIL; molde `pre.M38.activity`): una subida, una confirmación o un deshacer en curso toman
+ * Patient y PatientImportRow en el orden inverso al de M40 → candidato a 40P01 (o a 55P03 por el lock_timeout). Con un lote
+ * COMMITTING / UNDOING o un DRAFT de menos de 30 minutos, WARN: esperar o pedirle a TMP que no importe durante la ventana.
+ * Un DRAFT viejo (abandonado) no toma locks: solo se informa. Si la consulta tira, WARN con el motivo.
+ */
+export async function m40ActivityCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  await tx.$executeRawUnsafe(`SAVEPOINT m40_activity`);
+  try {
+    const a = await m40ActivityCounts(tx);
+    await tx.$executeRawUnsafe(`RELEASE SAVEPOINT m40_activity`);
+    const detail =
+      `${a.committing} confirmándose · ${a.undoing} deshaciéndose · ${a.draftRecent} en revisión (tocados hace menos de 30 min) · ` +
+      `${a.draft - a.draftRecent} borradores viejos`;
+    return a.committing + a.undoing + a.draftRecent > 0
+      ? warn(`${detail}: hay una importación en curso (candidata a 40P01 / 55P03); esperá a que termine o pedí que no importen durante la ventana`)
+      : pass(detail);
+  } catch (e) {
+    await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT m40_activity`);
+    return warn(`no se pudo contar (no frena): ${errLine(e)}`);
+  }
+}
+
+export type M40Info = { committedBatches: number; tenants: number; prevImportedPatients: number };
+/**
+ * Lo que `pre.M40.info` cuenta (solo números, SIN PHI): lotes COMMITTED y las fichas vivas con una fila APPLIED en uno de ellos
+ * (las que la próxima importación marcaría «Ya importados», C-QF-IMP1).
+ */
+export async function m40Info(tx: Tx): Promise<M40Info> {
+  const [x] = await rows<Record<string, unknown>>(
+    tx,
+    `SELECT (SELECT count(*) FROM "PatientImportBatch" WHERE status = 'COMMITTED') AS batches,
+            (SELECT count(DISTINCT "tenantId") FROM "PatientImportBatch" WHERE status = 'COMMITTED') AS tenants,
+            (SELECT count(DISTINCT p.id) FROM "PatientImportRow" r
+               JOIN "PatientImportBatch" b ON b.id = r."batchId" AND b."tenantId" = r."tenantId" AND b.status = 'COMMITTED'
+               JOIN "Patient" p ON p.id = r."resultPatientId" AND p."tenantId" = r."tenantId" AND p."archivedAt" IS NULL
+              WHERE r.status = 'APPLIED' AND r."resultPatientId" IS NOT NULL) AS prev`
+  );
+  return { committedBatches: num(x?.batches), tenants: num(x?.tenants), prevImportedPatients: num(x?.prev) };
+}
+/** `pre.M40.info` (informativo para el mensaje a TMP, nunca FAIL; si la consulta tira, WARN con el motivo). */
+export async function m40InfoCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  await tx.$executeRawUnsafe(`SAVEPOINT m40_info`);
+  try {
+    const d = await m40Info(tx);
+    await tx.$executeRawUnsafe(`RELEASE SAVEPOINT m40_info`);
+    return pass(
+      `${d.committedBatches} importaciones confirmadas en ${d.tenants} consultorios · ${d.prevImportedPatients} fichas vivas que la ` +
+        `próxima importación marcaría «Ya importados»`
+    );
+  } catch (e) {
+    await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT m40_info`);
+    return warn(`no se pudo contar (informativo, no frena): ${errLine(e)}`);
+  }
+}
+
+/**
+ * `post.M40.columns`: las 4 columnas con su forma exacta (el timestamp con precisión 3), sin DEFAULT, y ninguna FK ni índice
+ * que no sea el parcial sobre ellas (el autor es un rastro sin FK, molde `archivedByUserId`).
+ */
+export async function m40ColumnsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ n: string; t: string; nullable: string; d: string | null; prec: number | null }>(
+    tx,
+    `SELECT table_name || '.' || column_name AS n, udt_name AS t, is_nullable AS nullable, column_default AS d,
+            datetime_precision::int AS prec
+       FROM information_schema.columns WHERE table_schema = 'public' AND (table_name || '.' || column_name) = ANY($1::text[])`,
+    [...M40_COLUMNS]
+  );
+  const shape = (x: (typeof r)[number] | undefined) => (x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe");
+  const bad: string[] = [];
+  for (const col of M40_COLUMNS) {
+    const x = r.find((y) => y.n === col);
+    if (shape(x) !== M40_COLUMN_SHAPE[col]) bad.push(`${col}: ${shape(x)} (≠ ${M40_COLUMN_SHAPE[col]})`);
+    if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${col}: precisión ${x.prec} (≠ 3)`);
+  }
+  if (bad.length) return fail(list(bad));
+  const fk = await rows<{ n: string }>(
+    tx,
+    `SELECT c.conname AS n FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+      WHERE c.contype IN ('f', 'u', 'p') AND c.conrelid IN (to_regclass('public."Patient"'), to_regclass('public."PatientImportRow"'))
+        AND a.attname IN ('officeNote', 'officeNoteUpdatedAt', 'officeNoteUpdatedByUserId', 'note')
+      ORDER BY 1`
+  );
+  if (fk.length) return fail(`FK / únicos sobre las columnas nuevas (M40 no crea ninguno): ${list(fk.map((x) => x.n))}`);
+  return pass(`${M40_COLUMNS.length} columnas exactas (NULL, sin DEFAULT; solo catálogo) · sin FK (el autor es un rastro)`);
+}
+/** `post.M40.checks`: los 3 CHECK convalidados con su definición exacta (que PatientImportRow no tenga de más lo exige `post.M30.checks`). */
+export async function m40ChecksCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(
+    () => constraintsByName(tx, M40_CHECKS, "c"),
+    async () => {
+      const r = await rows<{ n: string; def: string; t: string }>(
+        tx,
+        `SELECT conname AS n, pg_get_constraintdef(oid) AS def, conrelid::regclass::text AS t FROM pg_constraint
+          WHERE contype = 'c' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+        [...M40_CHECKS]
+      );
+      const bad = M40_CHECKS.filter((n) => {
+        const x = r.find((y) => y.n === n);
+        return !x || x.def !== M40_CHECK_DEFS[n] || x.t !== `"${n.startsWith("PatientImportRow_") ? "PatientImportRow" : "Patient"}"`;
+      });
+      return bad.length === 0 ? pass("definiciones = las del SQL de M40") : fail(`definición o tabla distinta a la del repo (¿creado a mano?): ${list(bad)}`);
+    }
+  );
+}
+/** `post.M40.index`: el parcial válido, no único y con su definición exacta (con el WHERE). */
+export async function m40IndexCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ n: string; def: string; v: boolean; u: boolean }>(
+    tx,
+    `SELECT c.relname AS n, pg_get_indexdef(i.indexrelid) AS def, i.indisvalid AS v, i.indisunique AS u
+       FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[])`,
+    [...M40_INDEXES]
+  );
+  const missing = M40_INDEXES.filter((n) => !r.find((x) => x.n === n && x.v));
+  if (missing.length) return fail(`falta o quedó inválido (indisvalid = false): ${list(missing)}`);
+  const badDef = M40_INDEXES.filter((n) => r.find((x) => x.n === n)?.def !== M40_INDEX_DEFS[n]);
+  if (badDef.length) return fail(`con otra definición (¿sin el WHERE?): ${list(badDef)}`);
+  const unique = r.filter((x) => x.u).map((x) => x.n);
+  if (unique.length) return fail(`es ÚNICO (no debe): ${list(unique)}`);
+  return pass(`${M40_INDEXES.join(", ")} válido y exacto (parcial: drift aceptado)`);
+}
+/** `post.M40.rows` (informativo): fichas con nota del consultorio y filas del import con nota (recién migrado, 0 y 0). */
+export async function m40RowsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const [x] = await rows<{ p: unknown; s: unknown; r: unknown }>(
+    tx,
+    `SELECT (SELECT count(*) FROM "Patient" WHERE "officeNote" IS NOT NULL) AS p,
+            (SELECT count(*) FROM "Patient" WHERE "officeNote" IS NULL AND "officeNoteUpdatedAt" IS NOT NULL) AS s,
+            (SELECT count(*) FROM "PatientImportRow" WHERE note IS NOT NULL) AS r`
+  );
+  return pass(`${num(x?.p)} fichas con nota del consultorio · ${num(x?.s)} con la nota borrada · ${num(x?.r)} filas del import con nota`);
+}
+
+/**
+ * `post.M30.columns` (lista ACUMULADA): las 8 columnas de Patient y las de las 2 tablas de M30; con M40 aplicada,
+ * `PatientImportRow` con 22 (`m30TableColumnShape`). Exportado para que [CF6D-MIG5] lo haga caer en ROLLBACK y muestre que
+ * sin la acumulación el `--post` daría FAIL después de M40.
+ */
+export async function m30ColumnsCheck(tx: Tx, m40Applied: boolean): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ n: string; t: string; nullable: string; d: string | null; prec: number | null }>(
+    tx,
+    `SELECT table_name || '.' || column_name AS n, udt_name AS t, is_nullable AS nullable, column_default AS d,
+            datetime_precision::int AS prec
+       FROM information_schema.columns
+      WHERE table_schema = 'public' AND ((table_name || '.' || column_name) = ANY($1::text[]) OR table_name = ANY($2::text[]))`,
+    [...M30_COLUMNS],
+    [...M30_TABLES]
+  );
+  const bad: string[] = [];
+  const shape = (x: (typeof r)[number] | undefined) => (x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe");
+  for (const col of M30_COLUMNS) {
+    const got = shape(r.find((y) => y.n === col));
+    if (got !== M30_COLUMN_SHAPE[col]) bad.push(`${col}: ${got} (≠ ${M30_COLUMN_SHAPE[col]})`);
+  }
+  const tables = m30TableColumnShape(m40Applied);
+  for (const t of M30_TABLES) {
+    const want = tables[t];
+    const got = r.filter((y) => y.n.startsWith(`${t}.`));
+    for (const [col, w] of Object.entries(want)) {
+      const x = got.find((y) => y.n === `${t}.${col}`);
+      if (shape(x) !== w) bad.push(`${t}.${col}: ${shape(x)} (≠ ${w})`);
+      if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${t}.${col}: precisión ${x.prec} (≠ 3)`);
+    }
+    if (got.length !== Object.keys(want).length) bad.push(`${t}: ${got.length} columnas (≠ ${Object.keys(want).length})`);
+  }
+  if (bad.length > 0) return fail(list(bad));
+  // Informativo: los 3 DEFAULT constantes quedaron en el catálogo (atthasmissing) y Patient no se reescribió; una
+  // reescritura posterior (VACUUM FULL, otro ALTER) lo pone en false sin que sea un error.
+  const m = await rows<{ n: unknown }>(
+    tx,
+    `SELECT count(*) AS n FROM pg_attribute WHERE attrelid = to_regclass('public."Patient"') AND atthasmissing
+        AND attname IN ('otherPhones', 'otherEmails', 'autoAssignOnFirstBooking')`
+  );
+  return pass(`tipos, nulabilidad y DEFAULT como el SQL de M30; DEFAULT solo de catálogo: ${num(m[0]?.n) === 3 ? "sí" : "no (Patient se reescribió después)"}`);
+}
+/**
+ * `post.M30.checks` (lista ACUMULADA): los 12 CHECK de M30 por nombre y definición, y las 2 tablas sin CHECK de más; con M40
+ * aplicada, PatientImportRow suma `PatientImportRow_note_check` (+1). Exportado para [CF6D-MIG5].
+ */
+export async function m30ChecksCheck(tx: Tx, m40Applied: boolean): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(
+    () => constraintsByName(tx, M30_CHECKS, "c"),
+    async () => {
+      const r = await rows<{ n: string; def: string }>(
+        tx,
+        `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+          WHERE contype = 'c' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+        [...M30_CHECKS]
+      );
+      const bad = M30_CHECKS.filter((n) => r.find((x) => x.n === n)?.def !== M30_CHECK_DEFS[n]);
+      return bad.length === 0 ? pass("definiciones = las del SQL de M30") : fail(`definición distinta a la del repo (¿creado a mano?): ${list(bad)}`);
+    },
+    async () => {
+      // Ninguno de más en las 2 tablas nuevas (uno creado a mano con otro nombre no lo vería el chequeo por nombre).
+      const want = M30_CHECKS.filter((n) => n.startsWith("PatientImport")).length + (m40Applied ? 1 : 0);
+      const v = await checkCount(tx, M30_TABLES, want);
+      return v.status === "PASS" ? pass(`las 2 tablas con sus ${want} CHECK y ninguno de más${m40Applied ? " (+1 de M40)" : ""}`) : v;
+    }
+  );
+}
+
 /**
  * `pre.LEG.portalTerms` (P0C-6, LEG; corre siempre, no depende de M39): toda cuenta del portal que aceptó los legales lo hizo
  * con la versión vigente del repo (`LEGAL_VERSION`). Es lo que hace INERTE al gate por versión del portal de LEG-GATE el día
@@ -3464,9 +3808,12 @@ async function commonChecks(c: Collector, tx: Tx, o: PrecheckOptions, phase: str
  * Tablas de `pre.activity.locks` (C-P0-2 de CF6a): las que tocan M36 (Booking, PatientFile, Patient), M37 (Exercise) y M38
  * (enmienda P0-4: ACCESS EXCLUSIVE sobre TreatmentProgram, BookingFee y OnlineChargeAllocation; SHARE ROW EXCLUSIVE breve
  * sobre Practitioner y Tenant por las FK de las tablas nuevas) y M39 (P0C-3: SHARE ROW EXCLUSIVE breve sobre SupportThread por la
- * FK de PatientErasureRequest; un ticket abierto en /plataforma/mensajes o un lead de /contacto en vuelo es la causa típica).
+ * FK de PatientErasureRequest; un ticket abierto en /plataforma/mensajes o un lead de /contacto en vuelo es la causa típica) y
+ * M40 (ACCESS EXCLUSIVE breve sobre PatientImportRow y Patient; una importación en curso es la causa típica, `pre.M40.activity`).
+ * PatientImportRow va JUSTO DESPUÉS de Patient (las dos de M40 juntas), no al final: las regex de `cf6-sup-mig` y `cf6-psm-mig`
+ * fijan la cola «…, Tenant, SupportThread)».
  */
-const ACTIVITY_LOCK_TABLES = ["Booking", "PatientFile", "Patient", "Exercise", ...M38_LOCK_TABLES, "SupportThread"] as const;
+const ACTIVITY_LOCK_TABLES = ["Booking", "PatientFile", "Patient", "PatientImportRow", "Exercise", ...M38_LOCK_TABLES, "SupportThread"] as const;
 
 async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState): Promise<void> {
   await c.check("pre.migrations.failed", "base", "_prisma_migrations: ninguna fallida", async () => {
@@ -3520,7 +3867,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     await c.check(`pre.${m.key}.present`, m.key, `${m.key}: sus objetos existen`, () => appliedObjectsCheck(tx, m.key));
   }
 
-  // Pendientes (CF6: M36, M37, M38 y M39): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
+  // Pendientes (CF6: M36, M37, M38 y M39; CF6d: M40): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
   for (const m of PENDING_MIGRATIONS) {
     const row = ms.db.find((r) => r.migration_name === m.name && r.finished_at && !r.rolled_back_at);
     c.add(
@@ -3617,6 +3964,23 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     m39SupportThreadCheck(tx)
   );
   await gate("pre.M39.info", "M39", "M39 (informativo, sin PHI): tickets de privacidad abiertos y cuentas del portal archivadas", () => m39InfoCheck(tx));
+  // M40 (CF6d W0, QF-MIG; RUNBOOK «M40 en prod»): «Nota del consultorio», la nota de la fila del import y el parcial de «Ya
+  // importados». FAIL frena el deploy; `activity` es WARN (una importación en curso toma Patient y PatientImportRow en el otro
+  // orden: candidato a 40P01) e `info` es informativo para el mensaje a TMP (solo conteos). `lastMigration` espera M39, o M33b
+  // en el push único (M36 → M40 juntas).
+  await gate("pre.M40.absent", "M40", "M40: no existen las 4 columnas (Patient.officeNote*, PatientImportRow.note), sus 3 CHECK ni el índice parcial de «Ya importados»", () =>
+    m40AbsentCheck(tx)
+  );
+  await gate("pre.M40.lastMigration", "M40", "M40: la última aplicada es M39 (o M33b si M36 → M40 van juntas)", lastMigrationGate("M40"));
+  await gate("pre.M40.targets", "M40", "M40: PatientImportRow.tenantId / resultPatientId / status son text, su CHECK de estados es el de M30 y tiene las 21 columnas de M30", () =>
+    m40TargetsCheck(tx)
+  );
+  await gate("pre.M40.activity", "M40", "M40 (WARN, sin PHI): importaciones en curso (COMMITTING / UNDOING o un borrador tocado hace menos de 30 min)", () =>
+    m40ActivityCheck(tx)
+  );
+  await gate("pre.M40.info", "M40", "M40 (informativo, sin PHI): importaciones confirmadas y fichas que la próxima marcaría «Ya importados»", () =>
+    m40InfoCheck(tx)
+  );
 
   // LEG (P0C-6 de CF6c): no depende de una migración, corre siempre (como `pre.M22.reservedSlugs`). `pre.LEG.notice` lo sumó
   // INT-W1 (handoff de LEG-K).
@@ -4590,62 +4954,13 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   await c.check("post.M30.objects", "M30", "M30: PatientImportBatch, PatientImportRow, 8 columnas en Patient y las 3 funciones", () =>
     present(tx, { tables: M30_TABLES, columns: M30_COLUMNS, procs: M30_PROCS })
   );
-  await c.check("post.M30.columns", "M30", "M30: las 8 columnas de Patient (DEFAULT constante, solo catálogo) y las de las 2 tablas", async () => {
-    const r = await rows<{ n: string; t: string; nullable: string; d: string | null; prec: number | null }>(
-      tx,
-      `SELECT table_name || '.' || column_name AS n, udt_name AS t, is_nullable AS nullable, column_default AS d,
-              datetime_precision::int AS prec
-         FROM information_schema.columns
-        WHERE table_schema = 'public' AND ((table_name || '.' || column_name) = ANY($1::text[]) OR table_name = ANY($2::text[]))`,
-      [...M30_COLUMNS],
-      [...M30_TABLES]
-    );
-    const bad: string[] = [];
-    const shape = (x: (typeof r)[number] | undefined) => (x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe");
-    for (const col of M30_COLUMNS) {
-      const got = shape(r.find((y) => y.n === col));
-      if (got !== M30_COLUMN_SHAPE[col]) bad.push(`${col}: ${got} (≠ ${M30_COLUMN_SHAPE[col]})`);
-    }
-    for (const t of M30_TABLES) {
-      const want = M30_TABLE_COLUMN_SHAPE[t];
-      const got = r.filter((y) => y.n.startsWith(`${t}.`));
-      for (const [col, w] of Object.entries(want)) {
-        const x = got.find((y) => y.n === `${t}.${col}`);
-        if (shape(x) !== w) bad.push(`${t}.${col}: ${shape(x)} (≠ ${w})`);
-        if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${t}.${col}: precisión ${x.prec} (≠ 3)`);
-      }
-      if (got.length !== Object.keys(want).length) bad.push(`${t}: ${got.length} columnas (≠ ${Object.keys(want).length})`);
-    }
-    if (bad.length > 0) return fail(list(bad));
-    // Informativo: los 3 DEFAULT constantes quedaron en el catálogo (atthasmissing) y Patient no se reescribió; una
-    // reescritura posterior (VACUUM FULL, otro ALTER) lo pone en false sin que sea un error.
-    const m = await rows<{ n: unknown }>(
-      tx,
-      `SELECT count(*) AS n FROM pg_attribute WHERE attrelid = to_regclass('public."Patient"') AND atthasmissing
-          AND attname IN ('otherPhones', 'otherEmails', 'autoAssignOnFirstBooking')`
-    );
-    return pass(`tipos, nulabilidad y DEFAULT como el SQL de M30; DEFAULT solo de catálogo: ${num(m[0]?.n) === 3 ? "sí" : "no (Patient se reescribió después)"}`);
-  });
-  await c.check("post.M30.checks", "M30", `M30: ${M30_CHECKS.length} CHECK por nombre y con su definición exacta`, () =>
-    allOf(
-      () => constraintsByName(tx, M30_CHECKS, "c"),
-      async () => {
-        const r = await rows<{ n: string; def: string }>(
-          tx,
-          `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
-            WHERE contype = 'c' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
-          [...M30_CHECKS]
-        );
-        const bad = M30_CHECKS.filter((n) => r.find((x) => x.n === n)?.def !== M30_CHECK_DEFS[n]);
-        return bad.length === 0 ? pass("definiciones = las del SQL de M30") : fail(`definición distinta a la del repo (¿creado a mano?): ${list(bad)}`);
-      },
-      async () => {
-        // Ninguno de más en las 2 tablas nuevas (uno creado a mano con otro nombre no lo vería el chequeo por nombre).
-        const want = M30_CHECKS.filter((n) => n.startsWith("PatientImport")).length;
-        const v = await checkCount(tx, M30_TABLES, want);
-        return v.status === "PASS" ? pass(`las 2 tablas con sus ${want} CHECK y ninguno de más`) : v;
-      }
-    )
+  // CF6d M40: `PatientImportRow` suma `note` y `PatientImportRow_note_check` → las dos filas acumulan (molde M28/M38, P0-3).
+  const m40Applied = ms.applied.has(migrationName("M40"));
+  await c.check("post.M30.columns", "M30", `M30: las 8 columnas de Patient (DEFAULT constante, solo catálogo) y las de las 2 tablas${m40Applied ? " (PatientImportRow con la nota de M40)" : ""}`, () =>
+    m30ColumnsCheck(tx, m40Applied)
+  );
+  await c.check("post.M30.checks", "M30", `M30: ${M30_CHECKS.length} CHECK por nombre y con su definición exacta${m40Applied ? " (+1 de M40 en PatientImportRow)" : ""}`, () =>
+    m30ChecksCheck(tx, m40Applied)
   );
   await c.check("post.M30.fks", "M30", `M30: ${M30_FKS.length} FK (3 compuestas por consultorio) con su definición exacta`, () =>
     allOf(
@@ -5347,6 +5662,19 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   );
   await c.check("post.M39.rls", "M39", "M39: PatientErasureRequest con RLS ENABLE + FORCE y CERO policies (SERVICE_ONLY)", () => m39RlsCheck(tx));
   await c.check("post.M39.ppNoHardDelete", "M39", "M39: pp_no_hard_delete() sin cambios (md5 de M27)", () => md5Check(tx, "pp_no_hard_delete"));
+
+  // M40 (CF6d · QF-MIG; RUNBOOK «M40 en prod»): definiciones EXACTAS, como M37. Las 4 columnas (sin FK), los 3 CHECK y el
+  // parcial; que PatientImportRow tenga 22 columnas y 8 CHECK lo acumulan `post.M30.columns` / `post.M30.checks`.
+  await c.check("post.M40.columns", "M40", "M40: Patient.officeNote / officeNoteUpdatedAt / officeNoteUpdatedByUserId y PatientImportRow.note, NULL sin DEFAULT; sin FK", () =>
+    m40ColumnsCheck(tx)
+  );
+  await c.check("post.M40.checks", "M40", `M40: ${M40_CHECKS.length} CHECK validados con su definición exacta`, () => m40ChecksCheck(tx));
+  await c.check("post.M40.index", "M40", "M40: PatientImportRow_tenantId_resultPatientId_applied_idx válido, no único y exacto (con su WHERE)", () =>
+    m40IndexCheck(tx)
+  );
+  await c.check("post.M40.rows", "M40", "M40 (informativo): fichas con nota del consultorio y filas del import con nota (recién migrado, 0)", () =>
+    m40RowsCheck(tx)
+  );
 }
 
 /**

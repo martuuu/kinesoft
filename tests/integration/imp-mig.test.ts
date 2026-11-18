@@ -35,7 +35,9 @@
  *               consultorio, el de externalId (incluye archivados: la reimportación reactiva) y el de (lote, fila).
  *   [IMP-MIG11] Objetos con su definición exacta: columnas (sin reescribir Patient: DEFAULT constante = catálogo), CHECKs,
  *               FKs, índices (expresión y parciales), funciones (IMMUTABLE la del DNI; INVOKER + search_path las del
- *               trigger), triggers, RLS + FORCE + policies y 0 GRANT a anon/authenticated.
+ *               trigger), triggers, RLS + FORCE + policies y 0 GRANT a anon/authenticated. Desde CF6d W0 (QF-MIG, M40)
+ *               PatientImportRow suma `note`, `PatientImportRow_note_check` y el parcial de «Ya importados» (sus
+ *               definiciones exactas las fija `cf6d-mig.test.ts`).
  *   [IMP-MIG12] Precheck de prod: `--post` da PASS en cada `post.M30.*`; el `--pre` exige M30 aplicada (`pre.state.M30` +
  *               `pre.M30.present`). El `--pre` forzado, los `pre.M30.*` (absent, targets, contactKeys, dniDuplicates) y el
  *               caso del DNI repetido forzado (`m30DniDuplicatesCheck`) se podaron en CF6a Paso 0 (C-P0-2/C-P0-4): M30 está
@@ -790,6 +792,8 @@ describe.skipIf(!RUN)("M30 bc_import_pacientes", () => {
       status: "text NO 'PENDING'::text",
       resultPatientId: "text YES",
       appliedAt: "timestamp YES",
+      // CF6d M40 (QF-MIG): la nota de la fila mientras se revisa la importación (C-QF-IMP3).
+      note: "text YES",
     });
     const prec = await db.$queryRaw<{ n: number }[]>`
       SELECT count(*)::int AS n FROM information_schema.columns
@@ -822,6 +826,8 @@ describe.skipIf(!RUN)("M30 bc_import_pacientes", () => {
       "PatientImportBatch_status_check",
       "PatientImportRow_decision_check",
       "PatientImportRow_kind_check",
+      // CF6d M40 (QF-MIG): ≤ 2000 y al menos un carácter visible (la definición exacta la fija cf6d-mig).
+      "PatientImportRow_note_check",
       "PatientImportRow_status_check",
     ]);
     expect(checks.PatientImportBatch_rowCount_check).toBe(`CHECK ((("rowCount" >= 1) AND ("rowCount" <= 10000)))`);
@@ -875,7 +881,12 @@ describe.skipIf(!RUN)("M30 bc_import_pacientes", () => {
       "PatientImportRow_batch_row_key",
       "PatientImportRow_batch_status_idx",
       "PatientImportRow_pkey",
+      // CF6d M40 (QF-MIG): el PARCIAL de «Ya importados» (C-QF-IMP1).
+      "PatientImportRow_tenantId_resultPatientId_applied_idx",
     ]);
+    expect((await partialIndexes(db, ["PatientImportRow"])).PatientImportRow_tenantId_resultPatientId_applied_idx).toBe(
+      `("tenantId", "resultPatientId") WHERE (("resultPatientId" IS NOT NULL) AND (status = 'APPLIED'::text))`
+    );
 
     const procs = await db.$queryRaw<{ n: string; vol: string; secdef: boolean; cfg: string | null; lang: string }[]>`
       SELECT p.proname AS n, p.provolatile::text AS vol, p.prosecdef AS secdef, array_to_string(p.proconfig, ';') AS cfg,

@@ -3,7 +3,7 @@
  * siempre conecta con el owner, como el script con DIRECT_URL). El SCRIPT no se corre: lo corre Martin contra prod.
  *
  * Qué se fija:
- *  - `--post` sobre la base local (las 67 del repo aplicadas: las 63 de prod más M36, M37, M38 y M39) da PASS en todo; los únicos SKIP admitidos son el de la
+ *  - `--post` sobre la base local (las 68 del repo aplicadas: las 63 de prod más M36, M37, M38, M39 y M40) da PASS en todo; los únicos SKIP admitidos son el de la
  *    Data API (en el Docker no existen los roles `anon`/`authenticated` de Supabase), el de Storage y, desde CF6a Paso 0,
  *    los dos backfills de un solo uso (`post.M32.backfill`, `post.M33.f2Backfill`) con el sello del push del 16-nov.
  *  - `--pre` (CF6a Paso 0, 17-nov: M12..M33b ya están en prod —reset del 29/30-oct y los pushes del 02-nov, 05-nov y
@@ -31,6 +31,11 @@
  *    `pre.state.M39` WARN y sus `pre.M39.*` salteados; el `--post` corre los `post.M39.*`. `pre.activity.locks` suma
  *    `SupportThread` al final (P0C-3) y `pre.LEG.portalTerms` corre siempre (P0C-6; PASS en el Docker sin cuentas del portal
  *    con otra versión). Sus gates los fija `cf6-sup-mig.test.ts`.
+ *  - CF6d W0 (QF-MIG, 22-nov): M40 `cf6d_nota_consultorio` es la quinta PENDIENTE (mismo literal). Aplicada en el Docker:
+ *    `pre.state.M40` WARN y sus `pre.M40.*` salteados; el `--post` corre los `post.M40.*` y `post.M30.columns` /
+ *    `post.M30.checks` exigen la forma acumulada (PatientImportRow con 22 columnas y 8 CHECK). `pre.activity.locks` suma
+ *    `PatientImportRow` JUSTO DESPUÉS de `Patient` (la cola «…, Tenant, SupportThread)» no cambia). Sus gates los fija
+ *    `cf6d-mig.test.ts`.
  *  - CF6c INT-W1 (handoff de LEG-K, P0C-6): `pre.LEG.notice` corre siempre; con la versión inicial da PASS («versión
  *    inicial: no hay aviso que exigir»). [CF6-LEG-PRE1] simula el bump del push B con `legNoticeCheck(tx, opts)` (ROLLBACK).
  *  - (B-4) `depositDriftCheck` (la fórmula de M28, la del `--post`) da FAIL con un drift forzado (ROLLBACK).
@@ -82,8 +87,8 @@ const APPLIED_KEYS = [
   "M12", "M14", "M18", "M17", "M15", "M16", "M19", "M20", "M21", "M22", "M23", "M24",
   "M25", "M26", "M27", "M28", "M30", "M31", "M32", "M33", "M34", "M35", "M33b",
 ];
-/** Las pendientes de CF6 (CF6a W0a suma M36, W0b M37, CF6b W0 M38, CF6c W0 M39). */
-const PENDING_KEYS = ["M36", "M37", "M38", "M39"];
+/** Las pendientes de CF6 (CF6a W0a suma M36, W0b M37, CF6b W0 M38, CF6c W0 M39) y de CF6d (W0 M40). */
+const PENDING_KEYS = ["M36", "M37", "M38", "M39", "M40"];
 const TRACKED_KEYS = [...APPLIED_KEYS, ...PENDING_KEYS];
 /** Booking con M36 aplicada (lista acumulada: M30 + M33 + M33b + M36). */
 const FOUR = "Booking: Booking_close_stamp, Booking_import_autoassign, Booking_reject_import_undone, Booking_reject_import_undone_reopen";
@@ -277,9 +282,10 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     expect(pre.rows.find((r) => r.id === "pre.server.version")?.status).toBe("PASS");
     // La actividad mira las tablas de CF6 (M36: Booking, PatientFile, Patient; M37: Exercise; M38, P0-4: TreatmentProgram,
     // BookingFee y OnlineChargeAllocation con ACCESS EXCLUSIVE, Practitioner y Tenant por las FK nuevas; M39, P0C-3:
-    // SupportThread por la FK de PatientErasureRequest), no las del Bloque C.
+    // SupportThread por la FK de PatientErasureRequest; M40 de CF6d: PatientImportRow, justo después de Patient), no las del
+    // Bloque C.
     expect(pre.rows.find((r) => r.id === "pre.activity.locks")?.title).toMatch(
-      /\(Booking, PatientFile, Patient, Exercise, TreatmentProgram, BookingFee, OnlineChargeAllocation, Practitioner, Tenant, SupportThread\)$/
+      /\(Booking, PatientFile, Patient, PatientImportRow, Exercise, TreatmentProgram, BookingFee, OnlineChargeAllocation, Practitioner, Tenant, SupportThread\)$/
     );
     // P0C-6 de CF6c: corre siempre (no depende de una migración) y en el Docker da PASS.
     expect(pre.rows.find((r) => r.id === "pre.LEG.portalTerms")).toMatchObject({ group: "LEG", status: "PASS" });
@@ -297,7 +303,7 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
   // ═══════════════════════════════════════════════════════════════════
   // [CF6-P0-PRE1..5] CF6a Paso 0: M25..M33b pasan a «aplicadas» (C-P0-1..4 de wip-20/cf6-design-a.md)
   // ═══════════════════════════════════════════════════════════════════
-  it("[CF6-P0-PRE1] APPLIED con las 23 en orden y su sha256 (= _prisma_migrations del Docker), PENDING = M36, M37, M38, M39 (desde W0a / W0b / CF6b W0 / CF6c W0), LAST_APPLIED = M33b", async () => {
+  it("[CF6-P0-PRE1] APPLIED con las 23 en orden y su sha256 (= _prisma_migrations del Docker), PENDING = M36, M37, M38, M39, M40 (desde W0a / W0b / CF6b W0 / CF6c W0 / CF6d W0), LAST_APPLIED = M33b", async () => {
     expect(APPLIED_MIGRATIONS.map((m) => m.key)).toEqual(APPLIED_KEYS);
     // CF6a W0a (GD-MIG) y W0b (EJP-MIG): las pendientes de CF6, en orden. Antes de W0a esto era `[]` (Paso 0).
     expect(PENDING_MIGRATIONS.map((m) => m.key)).toEqual(PENDING_KEYS);
@@ -322,6 +328,12 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
       key: "M39",
       name: "20261121120000_cf6_supresion",
       sha256: "dbc3e3c74c1339251137960ddaea8001c939ad290463aa4532f1d57a3180fa86",
+    });
+    // CF6d W0 (QF-MIG): M40, con el sha256 = `_prisma_migrations.checksum` del Docker tras `migrate deploy`.
+    expect(PENDING_MIGRATIONS[4]).toEqual({
+      key: "M40",
+      name: "20261122120000_cf6d_nota_consultorio",
+      sha256: "c476db7b0143c43e14088995c21d91bd376f0d6894b484653f88643fbeb5a9ca",
     });
     expect(TRACKED_MIGRATIONS.map((m) => m.key)).toEqual(TRACKED_KEYS);
     expect(LAST_APPLIED_BEFORE_PENDING).toBe("20261117120000_bc_guardas_import_autor");
@@ -356,6 +368,7 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     expect(migrationName("M37")).toBe("20261119120000_cf6_ejercicios_autor");
     expect(migrationName("M38")).toBe("20261120120000_cf6_plan_sena_multa");
     expect(migrationName("M39")).toBe("20261121120000_cf6_supresion");
+    expect(migrationName("M40")).toBe("20261122120000_cf6d_nota_consultorio");
     // `as never`: con una pendiente, la clave es una unión literal y "M99" ya no compila (eso es lo que se quiere en el
     // código); acá se fuerza para probar el throw en runtime.
     expect(() => migrationName("M99" as never)).toThrow(/migración desconocida para el precheck: M99/);
@@ -448,7 +461,7 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     ]);
   });
 
-  it("[CF6-P0-PRE5] el --post entero sin FAIL (las 23 objeto por objeto, M33b incluida, M36, M37 y M38) y la lista acumulada de Booking en 4", () => {
+  it("[CF6-P0-PRE5] el --post entero sin FAIL (las 23 objeto por objeto, M33b incluida, M36 … M40) y la lista acumulada de Booking en 4", () => {
     const fails = post.rows.filter((r) => r.status === "FAIL");
     expect(fails, JSON.stringify(fails, null, 2)).toEqual([]);
     expect(post.failed).toBe(false);
@@ -466,6 +479,11 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     const m37 = post.rows.filter((r) => r.group === "M37");
     expect(m37.map((r) => r.id).sort()).toEqual(["post.M37.audience", "post.M37.checks", "post.M37.columns", "post.M37.rls"]);
     for (const r of m37) expect(r.status, `${r.id}: ${r.detail}`).toBe("PASS");
+    // M40 (CF6d W0): sus 4 post en PASS y los de M30 acumulados (el detalle exacto lo fija cf6d-mig.test.ts).
+    const m40 = post.rows.filter((r) => r.group === "M40");
+    expect(m40.map((r) => r.id).sort()).toEqual(["post.M40.checks", "post.M40.columns", "post.M40.index", "post.M40.rows"]);
+    for (const r of m40) expect(r.status, `${r.id}: ${r.detail}`).toBe("PASS");
+    expect(post.rows.find((r) => r.id === "post.M30.checks")?.detail).toMatch(/las 2 tablas con sus 8 CHECK y ninguno de más \(\+1 de M40\)$/);
     // M38 (CF6b W0): sus post y los md5 de sus 2 funciones nuevas en PASS (el detalle exacto lo fija cf6-psm-mig.test.ts).
     const m38 = post.rows.filter((r) => r.group === "M38");
     expect(m38.map((r) => r.id).sort()).toEqual([

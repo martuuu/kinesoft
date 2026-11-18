@@ -753,6 +753,17 @@ model Patient {
   archivedByUserId         String?
   portalUnlinkedUserId     String?
   portalUnlinkedAt         DateTime?
+  // CF6d M40 (cf6d_nota_consultorio, ADR-055): «Nota del consultorio». Nota INTERNA y NO clínica de la ficha: la ve y la
+  // edita todo el que abre el perfil (full, admin o basic; soporte solo la ve); NUNCA el paciente (portal, mails), ni la
+  // agenda, ni Recepción, ni Reportes. No es `notes` (HC congelada desde M32, C-HCR8; fuerza la conservación en la
+  // supresión): esta no. La escriben SOLO `setPatientOfficeNote` y el commit del import (C-QF-NOTE1), siempre con el sello.
+  //   officeNoteUpdatedAt / officeNoteUpdatedByUserId = la ÚLTIMA edición («Editada por <nombre> · dd/mm»); el id es de
+  //   UserProfile, SIN FK (rastro, molde archivedByUserId). Borrar la nota conserva el sello («Borrada por…»).
+  //   CHECKs en la base (drift aceptado, ver «CF6d M40: DRIFT ACEPTADO» al final): Patient_officeNote_check (≤ 2000
+  //   caracteres y al menos uno visible) y Patient_officeNote_stamp_check (fecha y autor juntos; nota ⇒ sello).
+  officeNote                String?
+  officeNoteUpdatedAt       DateTime?
+  officeNoteUpdatedByUserId String? // sin FK (rastro)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -4299,6 +4310,12 @@ model PatientImportRow {
   status           String    @default("PENDING")
   resultPatientId  String?
   appliedAt        DateTime?
+  // CF6d M40 (C-QF-IMP3..6): la «Nota del consultorio» de la fila mientras se revisa la importación; el commit la pasa a
+  // Patient.officeNote SOLO si la ficha no tenía. La purga y la supresión la ponen en NULL. CHECK PatientImportRow_note_check
+  // (≤ 2000 y al menos un carácter visible) y el índice PARCIAL PatientImportRow_tenantId_resultPatientId_applied_idx
+  // (tenantId, resultPatientId) WHERE resultPatientId IS NOT NULL AND status = 'APPLIED' («Ya importados»): drift
+  // aceptado, NO se modelan (Prisma no expresa WHERE) y NO se borran si `migrate diff` / `migrate dev` lo propone.
+  note             String?
 
   batch PatientImportBatch @relation(fields: [batchId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: NoAction, map: "PatientImportRow_batch_fkey")
 
@@ -4627,3 +4644,11 @@ model PatientErasureRequest {
 //       (BEFORE UPDATE OR DELETE: DELETE → P0001, identidad inmutable, CLOSED congelado, EXECUTED solo los 2 sellos una vez) y
 //       "PatientErasureRequest_no_truncate" (BEFORE TRUNCATE).
 //   • RLS ENABLE + FORCE SIN policies (SERVICE_ONLY, `scripts/guard-tenant-isolation.mjs`). NO toca pp_no_hard_delete().
+
+// CF6d M40: DRIFT ACEPTADO (`cf6d_nota_consultorio`, 22-nov, ADR-055; NO borrar si `migrate diff` / `migrate dev` lo
+// propone; migrate dev prohibido, AGENTS §4.3). Las 4 columnas SÍ están arriba (Patient.officeNote* y PatientImportRow.note):
+//   • CHECKs Patient_officeNote_check y PatientImportRow_note_check (NULL, o ≤ 2000 caracteres con al menos uno visible)
+//       y Patient_officeNote_stamp_check (fecha y autor de la última edición juntos; una nota no nula exige el sello).
+//   • Índice PARCIAL PatientImportRow_tenantId_resultPatientId_applied_idx (tenantId, resultPatientId) WHERE
+//       resultPatientId IS NOT NULL AND status = 'APPLIED' («¿a este paciente ya lo importó un lote confirmado?»).
+//   • Sin FK: officeNoteUpdatedByUserId es un rastro (molde archivedByUserId).

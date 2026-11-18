@@ -4988,6 +4988,11 @@ máquina estaba cargada (otro proyecto corría 3 `tsc`, load ~10).
 | P0-DOC2-H1 | El bucket `exercise-media` de prod solo acepta JPEG/PNG de ≤ 2 MB: la media del catálogo de Plataforma (video, GIF, WebP, hasta 50 MB) no sube | **Ampliarlo en la consola** (7 tipos, 50 MB), sin código ([EXTERNAL-CONFIG §0.21](EXTERNAL-CONFIG.md#f1)) |
 | P0-PRE-H4 | Con el `PATH` por defecto, `pg_dump` es la 14 y el `--pre` da FAIL en `pre.pgdump.version` (prod es 16/17) | Antes del backup de la ventana de CF6: `export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"` |
 
+**Decidido por Martin el 18-nov** (se ejecuta en CF6d, plan §37.2): **ZG-5** se arregla ahora (harness de HCR: lectura
+fallida = sin inspeccionar; bodies con `route.fetch`); **ZB-4** un solo chip **«Creado por X»** (sin «privado»; cambia el
+literal de C-EJP13); **ZB-12** texto completo; **ZA-2** se arregla ahora con esfuerzo alto y repro primero (los planes
+todavía no se usan en prod); **P0-DOC2-H1** y **P0-PRE-H4**: los hace Martin en la consola antes del push.
+
 <a id="cf6a-cierres"></a>**Cierres de filas de rondas anteriores.**
 
 | ID (ronda) | Qué cerró | Evidencia |
@@ -5143,6 +5148,11 @@ el código**; si no contesta, queda el default salvo donde la recomendación dic
 | **ZB-18 · W3-REV-10** (copy de plata) | El `useConfirm` de «Aplicar la regla vigente» dice «si el paciente falta **o** se cancela tarde» aunque la regla cobre un solo motivo: con solo Ausente, promete un cobro por cancelación tardía que no existe | **El literal de C-PSM16** (aprobado el 17-nov) | **Adaptar solo la condición al motivo prendido** (ZB): «si el paciente falta a una sesión de este plan» / «si se cancela tarde una sesión de este plan»; con los dos, el literal |
 | PSM-K2-H1 (default de sesión) | Tope de la seña del plan | $1.000.000 (techo de `PlanDeposit_amount_check` y de un pago de MP; antes un 50 % de $3.000.000 abortaba el **alta** del plan con 23514), además del tope del pactado | **Mantener** |
 | D-K1-1 · PSM-K1-H3 (default de sesión) | Multa PERCENT en un plan con precio cuya sesión no tiene cuota (NULL, o 0 en una de cortesía) | Sin cargo (no cae al precio Particular; letra de C-PSM8) | **Mantener**; el aviso del portal tampoco promete nada (PSM-PORT-H6) |
+
+**Decidido por Martin el 18-nov** (plan §37.2): se mantienen D-INT-W1-1, D-INT-W2-1 + ZA-4, PSM-DEP-D3, PSM-PAYR-D6,
+PSM-K2-H1 y D-K1-1. Cambian en CF6d: **W2-REV-7** (Finalizado perdona la seña PENDING, «el usuario interno que lo
+finaliza ya sabe que la seña se cae»), **ZA-3** (la línea de ZA: solo ACTIVE/AUTHORIZED → PAID salda la seña) y
+**ZB-18** (el confirm según el motivo prendido).
 
 <a id="cf6b-cierres"></a>**Cierres de filas de rondas anteriores.**
 
@@ -5312,6 +5322,12 @@ contesta, queda el default salvo donde la recomendación dice otra cosa).
 | LEG-NOTICE-D4 (default de sesión) | «Tope de 3» del reintento del aviso | 3 **reenvíos** por persona (4 intentos en total) | **Mantener** (es una constante si se prefiere 3 en total) |
 | LEG-UI-D2 (default de sesión) | Un aviso empezado y no completo, con la vigencia ya a menos de 15 días | No se ofrece «Enviar aviso»: hay que mover la vigencia (un push A nuevo) | **Mantener.** Seguir mandando daría menos de 15 días a los que faltan |
 | ZG-5 | `error.jpeg` (captura del turnero de prod) en la raíz, sin seguimiento | Sin tocar | Excluirlo del commit (`':!error.jpeg'`) o sacarlo del repo |
+
+**Decidido por Martin el 18-nov** (plan §37.2): se mantienen INT-W2-D1, INT-W2-D2, LEG-NOTICE-H2, LEG-NOTICE-D3 y
+LEG-NOTICE-D4; **ZA-1 aprobado**; **ZA-3**: Martin setea `PLATFORM_INBOX_EMAIL` en Production antes del push. Cambian en
+CF6d: **ZB-2** (enmienda de C-SUP12, el texto de ZB), **SUP-ERASE-H3** (ahora, por contenido del encabezado: el
+encabezado es la fila 1 y nunca entra al staging) y **LEG-UI-D2** (un aviso empezado se puede terminar de mandar aunque
+falten menos de 15 días, con confirmación; el primer envío y el push B conservan los 15 días).
 
 <a id="cf6c-cierres"></a>**Cierres de filas de rondas anteriores.**
 
