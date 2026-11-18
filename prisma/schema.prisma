@@ -1500,11 +1500,14 @@ model SupportThread {
   platformTakenAt   DateTime?
   platformTakenById String?
 
-  tenant         Tenant?             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  messages       SupportMessage[]    @relation("SupportMessageThread")
-  tenantMessages SupportMessage[]    @relation("SupportMessageThreadTenant")
-  reads          SupportThreadRead[]
-  notes          SupportTicketNote[]
+  tenant          Tenant?                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  messages        SupportMessage[]        @relation("SupportMessageThread")
+  tenantMessages  SupportMessage[]        @relation("SupportMessageThreadTenant")
+  reads           SupportThreadRead[]
+  notes           SupportTicketNote[]
+  // CF6 M39 (cf6_supresion, ADR-054): los pedidos de supresión que cuelgan de este ticket (hilo LEAD con origen PRIVACY;
+  // la ligadura con LEAD la valida el código, P0C-7). RESTRICT: el pedido es la constancia y no se borra nunca.
+  erasureRequests PatientErasureRequest[]
 
   @@unique([id, tenantId])
   @@index([tenantId, createdAt])
@@ -4576,3 +4579,51 @@ model PlanDeposit {
 //       online_charge_allocation_guard() (M28 LITERAL + la fuente depositId) REEMPLAZADAS; triggers
 //       "PlanPolicyRule_{guard,no_truncate}" y "PlanDeposit_{guard,no_truncate}".
 //   • RLS ENABLE + FORCE de PlanPolicyRule y PlanDeposit y sus policies <Tabla>_tenant_isolation.
+
+/// CF6 M39 (cf6_supresion, ADR-054, C-SUP1/C-SUP2): constancia y estado del pedido de SUPRESIÓN a pedido expreso del titular
+/// (Ley 25.326 art. 16). SERVICE_ONLY (ENABLE + FORCE, cero policies): sin tenantId ni GUC de usuario; la escriben y leen solo
+/// `lib/patient-erasure-*-internal.ts`, `lib/portal-erasure.ts` y `lib/platform-privacy.ts` por el canal service. Sin PHI: ids,
+/// hashes, estados, fechas y conteos (`result`, zod estricto). `userId` = la CUENTA (UserProfile.id) SIN FK: la fila sobrevive
+/// a la supresión. Estados OPEN → AWAITING (link mandado) → CONFIRMED (EMAIL_LINK | PORTAL_SESSION) → EXECUTED, o CLOSED con
+/// motivo; la forma de cada estado la exigen 6 CHECK y el trigger congela CLOSED y EXECUTED (este último admite solo los sellos
+/// `authDeletedAt` / `noticeSentAt`, una vez). Las transiciones las hace el CAS de la app (P0C-H21). Nunca se borra.
+/// Un pedido VIVO por cuenta y por ticket, y una cuenta se suprime UNA vez: únicos PARCIALES (drift aceptado, abajo).
+model PatientErasureRequest {
+  id               String    @id @default(cuid())
+  threadId         String
+  userId           String // la CUENTA; sin FK (la fila sobrevive a la supresión)
+  status           String    @default("OPEN") // OPEN | AWAITING | CONFIRMED | EXECUTED | CLOSED
+  identityVia      String? // EMAIL_LINK | PORTAL_SESSION
+  confirmTokenHash String? // sha256 hex; el token crudo solo viaja en el mail
+  confirmSentAt    DateTime?
+  confirmExpiresAt DateTime?
+  confirmSends     Int       @default(0)
+  confirmAttempts  Int       @default(0)
+  confirmedAt      DateTime?
+  openedByUserId   String? // superadmin que vinculó; NULL = nació de la sesión del portal (sin FK)
+  executedAt       DateTime?
+  executedByUserId String? // sin FK
+  result           Json? // { v: 1, account, records, scrubbed } (zod .strict(), ≤ 16 KiB)
+  authDeletedAt    DateTime?
+  noticeSentAt     DateTime?
+  closedAt         DateTime?
+  closedByUserId   String? // sin FK
+  closeReason      String? // not_confirmed | expired | staff_account | withdrawn | duplicate | account_restored
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  thread SupportThread @relation(fields: [threadId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "PatientErasureRequest_threadId_fkey")
+
+  @@index([threadId])
+  @@index([status, createdAt])
+}
+
+// CF6 M39: DRIFT ACEPTADO (`cf6_supresion`, 21-nov, ADR-054; NO borrar si `migrate diff` / `migrate dev` lo propone;
+// migrate dev prohibido, AGENTS §4.3):
+//   • CHECKs PatientErasureRequest_{status,identity,token,counters,executed,closed}_check (6: la forma de cada estado).
+//   • Únicos PARCIALES PatientErasureRequest_userId_live_key y PatientErasureRequest_threadId_live_key (WHERE status IN
+//       ('OPEN','AWAITING','CONFIRMED')) y PatientErasureRequest_userId_executed_key (WHERE status = 'EXECUTED').
+//   • Función patient_erasure_request_guard() (search_path fijo, INVOKER) y sus triggers "PatientErasureRequest_guard"
+//       (BEFORE UPDATE OR DELETE: DELETE → P0001, identidad inmutable, CLOSED congelado, EXECUTED solo los 2 sellos una vez) y
+//       "PatientErasureRequest_no_truncate" (BEFORE TRUNCATE).
+//   • RLS ENABLE + FORCE SIN policies (SERVICE_ONLY, `scripts/guard-tenant-isolation.mjs`). NO toca pp_no_hard_delete().

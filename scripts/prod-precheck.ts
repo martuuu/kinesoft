@@ -5,17 +5,18 @@
  *
  * Lo corre Martin, nunca un agente (decisión 1 del 22-oct). Pega la salida en el chat y el agente la verifica antes
  * de cada paso:
- *   1. `--pre`  → backup (`db:prod:backup`) → `db:prod:deploy`. Estado al 20-nov (CF6b W0): prod tiene las 63
+ *   1. `--pre`  → backup (`db:prod:backup`) → `db:prod:deploy`. Estado al 21-nov (CF6c W0): prod tiene las 63
  *      migraciones del repo (M12..M24 de antes, y M25 → … → M35 → M33b con el push único del Bloque C del 16-nov, `f843f84`)
- *      y las pendientes son M36 `cf6_guardas` (CF6a W0a), M37 `cf6_ejercicios_autor` (CF6a W0b) y M38 `cf6_plan_sena_multa`
- *      (CF6b W0), en ese orden: el `--pre` exige las 23 aplicadas PRESENTES (`pre.state.*` + `pre.<key>.present`) y corre los
- *      `pre.M36.*`, `pre.M37.*` y `pre.M38.*` (`pre.M37.authors` y `pre.M38.planBookingDeposits` son informativos, solo
- *      conteos, nunca FAIL; `pre.M38.activity` es WARN); con una ya aplicada saltea los suyos («ya aplicada»). Los gates de
- *      aplicación de M25..M33b se podaron (C-P0-2 de `wip-20/cf6-design-a.md`). Secciones «M36 en prod», «M37 en prod» y
- *      «M38 en prod» del RUNBOOK (M38: deploy FUERA del horario del turnero; con 55P03 / 40P01, `migrate resolve
- *      --rolled-back 20261120120000_cf6_plan_sena_multa` y reintentar sola).
+ *      y las pendientes son M36 `cf6_guardas` (CF6a W0a), M37 `cf6_ejercicios_autor` (CF6a W0b), M38 `cf6_plan_sena_multa`
+ *      (CF6b W0) y M39 `cf6_supresion` (CF6c W0), en ese orden: el `--pre` exige las 23 aplicadas PRESENTES (`pre.state.*` +
+ *      `pre.<key>.present`) y corre los `pre.M36.*` … `pre.M39.*` (`pre.M37.authors`, `pre.M38.planBookingDeposits` y
+ *      `pre.M39.info` son informativos, solo conteos, nunca FAIL; `pre.M38.activity` es WARN); con una ya aplicada saltea los
+ *      suyos («ya aplicada»). `pre.LEG.portalTerms` corre siempre (no depende de una migración). Los gates de aplicación de
+ *      M25..M33b se podaron (C-P0-2 de `wip-20/cf6-design-a.md`). Secciones «M36 en prod» … «M39 en prod» del RUNBOOK (M38:
+ *      deploy FUERA del horario del turnero; con 55P03 / 40P01, `migrate resolve --rolled-back <la que cayó>` y reintentar
+ *      sola).
  *   2. `--post` → push. `--booking-relfilenode=<el que imprimió el --pre>` es opcional (ninguna migración aplicada
- *      reescribe "Booking"). Verifica las 23, M36, M37 y M38 objeto por objeto (con M38, las formas de M28/M33 que cambia van
+ *      reescribe "Booking"). Verifica las 23 y M36 … M39 objeto por objeto (con M38, las formas de M28/M33 que cambia van
  *      acumuladas: enmienda P0-3 de CF6b); `post.M32.backfill` y `post.M33.f2Backfill` salen SKIP con
  *      el sello «verificado en el push del 16-nov» (comparaban contra el instante del deploy: con prod viva darían FAIL
  *      falso). El flag `--f2-deferred` se borró con ellos.

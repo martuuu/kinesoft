@@ -27,6 +27,8 @@
  * PP-MIG2 (M28 pp_cobro_plan) suma `OnlineChargeAllocation` en la categoría por defecto (la escriben el webhook por el
  * canal service y las actions con runWithRls): sin su policy de tenant, el guard falla; no va en SERVICE_ONLY ni en
  * TENANT_READONLY.
+ * SUP-MIG (CF6 M39 cf6_supresion, P0C-4/P0C-5) suma SERVICE_ONLY `PatientErasureRequest` (constancia del pedido de
+ * supresión, de la cuenta y del ticket LEAD de privacidad, sin tenantId): 14 → 15.
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -136,6 +138,11 @@ model PortalLinkRequest {
 model OnlineChargeAllocation {
   id       String @id
   tenantId String
+}
+model PatientErasureRequest {
+  id       String @id
+  threadId String
+  userId   String
 }
 ${WA_M16_MODELS.map((m) => `model ${m} {\n  id       String @id\n  tenantId String\n}`).join("\n")}
 ${extra}
@@ -265,6 +272,10 @@ ALTER TABLE "OnlineChargeAllocation" FORCE ROW LEVEL SECURITY;
 CREATE POLICY "OnlineChargeAllocation_tenant_isolation" ON "OnlineChargeAllocation"
   USING ("tenantId" = app_current_tenant_id()) WITH CHECK ("tenantId" = app_current_tenant_id());`;
 
+// SUP-MIG (CF6 M39): el pedido de supresión no lo ve la app con ningún GUC (SERVICE_ONLY, sin tenantId; P0C-5).
+const M39 = `ALTER TABLE "PatientErasureRequest" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "PatientErasureRequest" FORCE ROW LEVEL SECURITY;  -- sin policies a propósito: SERVICE_ONLY`;
+
 let dirs: string[] = [];
 afterEach(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
@@ -281,6 +292,7 @@ function runGuard(p: {
   m21?: string;
   m27?: string;
   m28?: string;
+  m39?: string;
   extraMigration?: string;
 }) {
   const root = mkdtempSync(join(tmpdir(), "guard-iso-"));
@@ -304,6 +316,7 @@ function runGuard(p: {
   mig("20261102120000_cf2_profesional_caja", p.m21 ?? M21);
   mig("20261111120000_pp_portal_paciente", p.m27 ?? M27);
   mig("20261111130000_pp_cobro_plan", p.m28 ?? M28);
+  mig("20261121120000_cf6_supresion", p.m39 ?? M39);
   if (p.extraMigration) mig("20261016000000_extra", p.extraMigration);
   const r = spawnSync(process.execPath, [SCRIPT], {
     env: { ...process.env, GUARD_ISOLATION_ROOT: root, NO_COLOR: "1" },
@@ -316,13 +329,13 @@ describe("guard de aislamiento · SERVICE_ONLY / TENANT_READONLY (BO0)", () => {
   it("control: el repo de juguete con M7 tal cual pasa", () => {
     const r = runGuard({});
     expect(r.out).toContain("GLOBAL_READONLY (7): ENABLE + FORCE, SELECT-only policies");
-    expect(r.out).toContain("SERVICE_ONLY (14): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
+    expect(r.out).toContain("SERVICE_ONLY (15): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
     expect(r.code).toBe(0);
   });
 
   it("[TP-M] MpAccount TENANT_READONLY y MpCredential SERVICE_ONLY en el guard", () => {
     const ok = runGuard({});
-    expect(ok.out).toContain("SERVICE_ONLY (14): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
+    expect(ok.out).toContain("SERVICE_ONLY (15): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
     expect(ok.code).toBe(0);
     // La app no escribe cuentas: una policy de escritura en MpAccount rompe el contrato.
     const w = runGuard({
@@ -344,7 +357,7 @@ describe("guard de aislamiento · SERVICE_ONLY / TENANT_READONLY (BO0)", () => {
 
   it("[WA-M] WhatsApp{Account,Template,Message,Inbound} y SaasAdjustment TENANT_READONLY; WhatsAppCredential SERVICE_ONLY", () => {
     const ok = runGuard({});
-    expect(ok.out).toContain("SERVICE_ONLY (14): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
+    expect(ok.out).toContain("SERVICE_ONLY (15): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
     expect(ok.code).toBe(0);
     // La app no encola ni marca mensajes: una policy de escritura en la cola rompe el contrato.
     const w = runGuard({
@@ -371,7 +384,7 @@ describe("guard de aislamiento · SERVICE_ONLY / TENANT_READONLY (BO0)", () => {
 
   it("[TK-M] SupportTicketNote SERVICE_ONLY: cualquier policy o la falta de FORCE rompe el contrato", () => {
     const ok = runGuard({});
-    expect(ok.out).toContain("SERVICE_ONLY (14): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
+    expect(ok.out).toContain("SERVICE_ONLY (15): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
     expect(ok.code).toBe(0);
     // Las notas internas no las ve el consultorio con ningún GUC: ni una policy de lectura.
     const r = runGuard({
@@ -386,7 +399,7 @@ describe("guard de aislamiento · SERVICE_ONLY / TENANT_READONLY (BO0)", () => {
 
   it("[CF2-MIG] PushSubscription SERVICE_ONLY; PractitionerRevenueShare sin policy de tenant rompe el guard", () => {
     const ok = runGuard({});
-    expect(ok.out).toContain("SERVICE_ONLY (14): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
+    expect(ok.out).toContain("SERVICE_ONLY (15): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
     expect(ok.code).toBe(0);
     // Los dispositivos de push no los ve la app con ningún GUC: ni una policy de lectura «por usuario».
     const r = runGuard({
@@ -405,7 +418,7 @@ describe("guard de aislamiento · SERVICE_ONLY / TENANT_READONLY (BO0)", () => {
 
   it("[PP-MIG] cuenta del paciente y desafíos del código SERVICE_ONLY; compartidos y pedidos de vínculo sin policy rompen el guard", () => {
     const ok = runGuard({});
-    expect(ok.out).toContain("SERVICE_ONLY (14): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
+    expect(ok.out).toContain("SERVICE_ONLY (15): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
     expect(ok.code).toBe(0);
     // El perfil (DNI, nacimiento, facturación) y los domicilios son de la PERSONA: ni una policy «por usuario».
     for (const t of ["PatientUserProfile", "PatientUserAddress", "PortalOtpChallenge"]) {
@@ -426,13 +439,31 @@ describe("guard de aislamiento · SERVICE_ONLY / TENANT_READONLY (BO0)", () => {
 
   it("[PP-MIG2] OnlineChargeAllocation sin su policy de tenant (o sin ENABLE) rompe el guard; con ella pasa en la categoría por defecto", () => {
     const ok = runGuard({});
-    expect(ok.out).toContain("SERVICE_ONLY (14): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
+    expect(ok.out).toContain("SERVICE_ONLY (15): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
     expect(ok.code).toBe(0);
     const n = runGuard({ m28: M28.replace(/CREATE POLICY "OnlineChargeAllocation_tenant_isolation"[^;]*;/, "") });
     expect(n.code).toBe(1);
     expect(n.out).toMatch(/NO RLS policy and are NOT allowlisted:[\s\S]*OnlineChargeAllocation/);
     const e = runGuard({ m28: M28.replace(`ALTER TABLE "OnlineChargeAllocation" ENABLE ROW LEVEL SECURITY;`, "") });
     expect(e.code, "sin ENABLE").toBe(1);
+  });
+
+  it("[CF6-MIG39] PatientErasureRequest SERVICE_ONLY: cualquier policy, la falta de FORCE o sacarla del schema rompe el guard", () => {
+    const ok = runGuard({});
+    expect(ok.out).toContain("SERVICE_ONLY (15): ENABLE + FORCE, zero policies. TENANT_READONLY (10)");
+    expect(ok.code).toBe(0);
+    // El pedido guarda el hash del token y el resultado del borrado: ni una policy «por usuario» ni de lectura.
+    const r = runGuard({
+      extraMigration: `CREATE POLICY "PatientErasureRequest_read" ON "PatientErasureRequest" FOR SELECT USING (true);`,
+    });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/PatientErasureRequest: policy "PatientErasureRequest_read" \(FOR SELECT\)/);
+    const f = runGuard({ m39: M39.replace(`ALTER TABLE "PatientErasureRequest" FORCE ROW LEVEL SECURITY;`, "") });
+    expect(f.code).toBe(1);
+    expect(f.out).toMatch(/PatientErasureRequest: RLS not FORCEd/);
+    const e = runGuard({ m39: M39.replace(`ALTER TABLE "PatientErasureRequest" ENABLE ROW LEVEL SECURITY;`, "") });
+    expect(e.code).toBe(1);
+    expect(e.out).toMatch(/PatientErasureRequest: RLS not ENABLEd/);
   });
 
   it("[PL-0] falla si una tabla de cobro gana una policy de escritura (la app no puede marcar un pago)", () => {

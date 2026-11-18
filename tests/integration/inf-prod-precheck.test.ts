@@ -3,7 +3,7 @@
  * siempre conecta con el owner, como el script con DIRECT_URL). El SCRIPT no se corre: lo corre Martin contra prod.
  *
  * Qué se fija:
- *  - `--post` sobre la base local (las 66 del repo aplicadas: las 63 de prod más M36, M37 y M38) da PASS en todo; los únicos SKIP admitidos son el de la
+ *  - `--post` sobre la base local (las 67 del repo aplicadas: las 63 de prod más M36, M37, M38 y M39) da PASS en todo; los únicos SKIP admitidos son el de la
  *    Data API (en el Docker no existen los roles `anon`/`authenticated` de Supabase), el de Storage y, desde CF6a Paso 0,
  *    los dos backfills de un solo uso (`post.M32.backfill`, `post.M33.f2Backfill`) con el sello del push del 16-nov.
  *  - `--pre` (CF6a Paso 0, 17-nov: M12..M33b ya están en prod —reset del 29/30-oct y los pushes del 02-nov, 05-nov y
@@ -27,6 +27,10 @@
  *    `pre.state.M38` WARN y sus `pre.M38.*` salteados; el `--post` corre los `post.M38.*` y los gates de M28/M33 que M38
  *    cambia (P0-3) exigen la forma acumulada. `pre.activity.locks` suma las 5 tablas de M38 (P0-4). Los títulos y las regex
  *    de pendientes se arman desde PENDING_MIGRATIONS (con M39 no hay que tocarlas). Sus gates los fija `cf6-psm-mig.test.ts`.
+ *  - CF6c W0 (SUP-MIG, 21-nov): M39 `cf6_supresion` es la cuarta PENDIENTE (mismo literal; P0C-4). Aplicada en el Docker:
+ *    `pre.state.M39` WARN y sus `pre.M39.*` salteados; el `--post` corre los `post.M39.*`. `pre.activity.locks` suma
+ *    `SupportThread` al final (P0C-3) y `pre.LEG.portalTerms` corre siempre (P0C-6; PASS en el Docker sin cuentas del portal
+ *    con otra versión). Sus gates los fija `cf6-sup-mig.test.ts`.
  *  - (B-4) `depositDriftCheck` (la fórmula de M28, la del `--post`) da FAIL con un drift forzado (ROLLBACK).
  *  - [ARC-PRE4] `m35CollisionsCheck` (`post.M35.collisions`) da FAIL con un choque forzado (ROLLBACK).
  *  - [CF3-MIG6] `pre.M22.reservedSlugs` da FAIL si un consultorio o un alias usa un slug que CF3 reserva.
@@ -74,8 +78,8 @@ const APPLIED_KEYS = [
   "M12", "M14", "M18", "M17", "M15", "M16", "M19", "M20", "M21", "M22", "M23", "M24",
   "M25", "M26", "M27", "M28", "M30", "M31", "M32", "M33", "M34", "M35", "M33b",
 ];
-/** Las pendientes de CF6 (CF6a W0a suma M36, W0b M37, CF6b W0 M38; las siguientes las suma su sesión de MIG). */
-const PENDING_KEYS = ["M36", "M37", "M38"];
+/** Las pendientes de CF6 (CF6a W0a suma M36, W0b M37, CF6b W0 M38, CF6c W0 M39). */
+const PENDING_KEYS = ["M36", "M37", "M38", "M39"];
 const TRACKED_KEYS = [...APPLIED_KEYS, ...PENDING_KEYS];
 /** Booking con M36 aplicada (lista acumulada: M30 + M33 + M33b + M36). */
 const FOUR = "Booking: Booking_close_stamp, Booking_import_autoassign, Booking_reject_import_undone, Booking_reject_import_undone_reopen";
@@ -268,10 +272,13 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     expect(pre.rows.find((r) => r.id === "pre.role.bypassrls")?.status).toBe("PASS");
     expect(pre.rows.find((r) => r.id === "pre.server.version")?.status).toBe("PASS");
     // La actividad mira las tablas de CF6 (M36: Booking, PatientFile, Patient; M37: Exercise; M38, P0-4: TreatmentProgram,
-    // BookingFee y OnlineChargeAllocation con ACCESS EXCLUSIVE, Practitioner y Tenant por las FK nuevas), no las del Bloque C.
+    // BookingFee y OnlineChargeAllocation con ACCESS EXCLUSIVE, Practitioner y Tenant por las FK nuevas; M39, P0C-3:
+    // SupportThread por la FK de PatientErasureRequest), no las del Bloque C.
     expect(pre.rows.find((r) => r.id === "pre.activity.locks")?.title).toMatch(
-      /\(Booking, PatientFile, Patient, Exercise, TreatmentProgram, BookingFee, OnlineChargeAllocation, Practitioner, Tenant\)$/
+      /\(Booking, PatientFile, Patient, Exercise, TreatmentProgram, BookingFee, OnlineChargeAllocation, Practitioner, Tenant, SupportThread\)$/
     );
+    // P0C-6 de CF6c: corre siempre (no depende de una migración) y en el Docker da PASS.
+    expect(pre.rows.find((r) => r.id === "pre.LEG.portalTerms")).toMatchObject({ group: "LEG", status: "PASS" });
     // Las filas de actividad (tx largas, locks) dependen de quién más usa el Docker en este momento (otras sesiones
     // corren sus integraciones en paralelo): fuera de esas, ningún FAIL.
     const fails = pre.rows.filter((r) => r.status === "FAIL" && !r.id.startsWith("pre.activity."));
@@ -281,7 +288,7 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
   // ═══════════════════════════════════════════════════════════════════
   // [CF6-P0-PRE1..5] CF6a Paso 0: M25..M33b pasan a «aplicadas» (C-P0-1..4 de wip-20/cf6-design-a.md)
   // ═══════════════════════════════════════════════════════════════════
-  it("[CF6-P0-PRE1] APPLIED con las 23 en orden y su sha256 (= _prisma_migrations del Docker), PENDING = M36, M37, M38 (desde W0a / W0b / CF6b W0), LAST_APPLIED = M33b", async () => {
+  it("[CF6-P0-PRE1] APPLIED con las 23 en orden y su sha256 (= _prisma_migrations del Docker), PENDING = M36, M37, M38, M39 (desde W0a / W0b / CF6b W0 / CF6c W0), LAST_APPLIED = M33b", async () => {
     expect(APPLIED_MIGRATIONS.map((m) => m.key)).toEqual(APPLIED_KEYS);
     // CF6a W0a (GD-MIG) y W0b (EJP-MIG): las pendientes de CF6, en orden. Antes de W0a esto era `[]` (Paso 0).
     expect(PENDING_MIGRATIONS.map((m) => m.key)).toEqual(PENDING_KEYS);
@@ -300,6 +307,12 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
       key: "M38",
       name: "20261120120000_cf6_plan_sena_multa",
       sha256: "ceb07de479b33ea896dee125938201dc42c45cae5008fad1ddc80e0fbeb3aa95",
+    });
+    // CF6c W0 (SUP-MIG): M39, con el sha256 = `_prisma_migrations.checksum` del Docker tras `migrate deploy`.
+    expect(PENDING_MIGRATIONS[3]).toEqual({
+      key: "M39",
+      name: "20261121120000_cf6_supresion",
+      sha256: "dbc3e3c74c1339251137960ddaea8001c939ad290463aa4532f1d57a3180fa86",
     });
     expect(TRACKED_MIGRATIONS.map((m) => m.key)).toEqual(TRACKED_KEYS);
     expect(LAST_APPLIED_BEFORE_PENDING).toBe("20261117120000_bc_guardas_import_autor");
@@ -333,6 +346,7 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     expect(migrationName("M36")).toBe("20261118120000_cf6_guardas");
     expect(migrationName("M37")).toBe("20261119120000_cf6_ejercicios_autor");
     expect(migrationName("M38")).toBe("20261120120000_cf6_plan_sena_multa");
+    expect(migrationName("M39")).toBe("20261121120000_cf6_supresion");
     // `as never`: con una pendiente, la clave es una unión literal y "M99" ya no compila (eso es lo que se quiere en el
     // código); acá se fuerza para probar el throw en runtime.
     expect(() => migrationName("M99" as never)).toThrow(/migración desconocida para el precheck: M99/);

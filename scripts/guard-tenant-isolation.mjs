@@ -127,6 +127,12 @@ const SERVICE_ONLY = new Set([
   "PatientUserProfile",
   "PatientUserAddress",
   "PortalOtpChallenge",
+  // CF6 M39 (cf6_supresion, ADR-054; P0C-5 de wip-20/cf6-design-sup-leg.md): constancia del pedido de supresión a pedido
+  // del titular, sin tenantId ni GUC (es de la CUENTA, que puede tener fichas en N consultorios, y del ticket LEAD de
+  // privacidad). Guarda el hash del token de confirmación y el resultado del borrado: ningún consultorio lo ve con ningún
+  // GUC. Solo el canal service: la escriben `lib/patient-erasure-*-internal.ts`, `lib/portal-erasure.ts` y
+  // `lib/platform-privacy.ts` (detrás de requirePlatformAdmin / getPortalUser).
+  "PatientErasureRequest",
 ]);
 
 // BO0 (M7): tablas con tenantId que el consultorio LEE pero que solo escribe la

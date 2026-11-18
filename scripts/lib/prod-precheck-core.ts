@@ -10,7 +10,9 @@
  * listas ACUMULADAS de `post.M27.noHardDelete` y `post.M33/M34.bookingTriggers`, verifican la base después del deploy; M37
  * `cf6_ejercicios_autor`, CF6a W0b, sesión EJP-MIG: `pre.M37.*` y `post.M37.*`, con `pre.M37.authors` informativo; M38
  * `cf6_plan_sena_multa`, CF6b W0, sesión PSM-MIG: `pre.M38.*` y `post.M38.*`, más los gates de M28/M33 que pasan a depender
- * de si M38 está aplicada —`chargeId` / `ruleId` nullable, una columna, un CHECK y un índice de más—, enmienda P0-3):
+ * de si M38 está aplicada —`chargeId` / `ruleId` nullable, una columna, un CHECK y un índice de más—, enmienda P0-3; M39
+ * `cf6_supresion`, CF6c W0, sesión SUP-MIG: `pre.M39.*` (con `pre.M39.info` informativo) y `post.M39.*`, más
+ * `pre.LEG.portalTerms`, que no depende de ninguna migración y corre siempre):
  *  - el `--pre` exige las 23 PRESENTES (aplicadas con su checksum y con sus objetos: `pre.state.*` y `pre.<key>.present`)
  *    y corre lo que no depende de una migración (`pre.M22.reservedSlugs`, actividad, `pg_dump`, Storage). Los gates de
  *    aplicación de M25..M33b (`pre.M25.absent` … `pre.M33b.bookingTriggers`, los R1..R9 de M32, liveHolds, depositDrift,
@@ -45,6 +47,9 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Prisma, PrismaClient } from "@prisma/client";
+// P0C-6 de CF6c (`pre.LEG.portalTerms`): `lib/legal.ts` es PURO y sin imports (lo exige `[CF6-LEG-K5]`), así que traerlo por
+// ruta relativa no arrastra nada de Next ni de `server-only` al `tsx` del precheck.
+import { LEGAL_VERSION } from "../../lib/legal";
 
 export type CheckStatus = "PASS" | "WARN" | "FAIL" | "SKIP";
 export type CheckRow = { id: string; group: string; title: string; status: CheckStatus; detail: string };
@@ -115,6 +120,9 @@ export const PENDING_MIGRATIONS = [
   // CF6b W0 (PSM-MIG, 20-nov): seña y multa propias del plan (ADR-052; SQL LITERAL de wip-20/cf6-design-psm.md §B.2). Mismo
   // literal: `PendingKey` pasa a "M36" | "M37" | "M38". En el push único de CF6 van M36 → M37 → M38 → M39 juntas.
   { key: "M38", name: "20261120120000_cf6_plan_sena_multa", sha256: "ceb07de479b33ea896dee125938201dc42c45cae5008fad1ddc80e0fbeb3aa95" },
+  // CF6c W0 (SUP-MIG, 21-nov): constancia del pedido de supresión (ADR-054; SQL LITERAL de wip-20/cf6-design-sup-leg.md §C.2,
+  // P0C-1). Mismo literal: `PendingKey` pasa a "M36" | "M37" | "M38" | "M39". Última del push único de CF6.
+  { key: "M39", name: "20261121120000_cf6_supresion", sha256: "dbc3e3c74c1339251137960ddaea8001c939ad290463aa4532f1d57a3180fa86" },
 ] as const satisfies readonly { key: string; name: string; sha256: string }[];
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
@@ -195,6 +203,10 @@ export const EXPECTED_MD5 = {
   // deploy` (20-nov).
   plan_policy_rule_guard: "6387cd30090fe7242bd4eead1da5e529",
   plan_deposit_guard: "03f7c1e27fbd864583909526e97a2188",
+  // CF6c M39 (SUP-MIG, SQL LITERAL de wip-20/cf6-design-sup-leg.md §C.2): el guard del pedido de supresión (nunca se borra,
+  // identidad inmutable, CLOSED congelado, EXECUTED solo los 2 sellos una vez). md5 del Docker local tras `migrate deploy`
+  // (21-nov; = el previsto en C.00.2, md5 del cuerpo entre los `$$` del migration.sql).
+  patient_erasure_request_guard: "6371257304f762b236cf2d8d34e464b4",
 } as const;
 
 /**
@@ -2917,6 +2929,285 @@ export async function m38SourcesCheck(tx: Tx): Promise<Pick<CheckRow, "status" |
   );
 }
 
+// ─── M39 (CF6c · SUP-MIG: constancia del pedido de supresión, ADR-054) ────────────────────────────────────────────────
+// RUNBOOK «M39 en prod». 1 tabla SERVICE_ONLY (`PatientErasureRequest`: ENABLE + FORCE, CERO policies), 22 columnas, 6 CHECK
+// (la forma de cada estado; P0C-2: el «7» de §C.2 era un error de conteo), 1 FK a SupportThread (RESTRICT, la única razón del
+// SHARE ROW EXCLUSIVE breve sobre esa tabla), 5 índices + la PK (3 únicos PARCIALES: un pedido vivo por cuenta y por ticket,
+// una cuenta se suprime una vez), 1 función y 2 triggers (nunca se borra; CLOSED congelado; EXECUTED solo los 2 sellos).
+// Definiciones EXACTAS (`pg_get_*def` del Docker local tras `migrate deploy`, 21-nov), como M38: los CHECK y los parciales son
+// lo que impide confirmar sin identidad, ejecutar dos veces o reabrir un pedido cerrado. NO toca pp_no_hard_delete().
+
+export const M39_TABLE = "PatientErasureRequest";
+export const M39_PROCS = ["patient_erasure_request_guard"] as const;
+/** «udt NULLABLE default» de las 22 columnas, en el orden del SQL (timestamps con precisión 3). */
+export const M39_COLUMN_SHAPE: Record<string, string> = {
+  id: "text NO -",
+  threadId: "text NO -",
+  userId: "text NO -",
+  status: "text NO 'OPEN'::text",
+  identityVia: "text YES -",
+  confirmTokenHash: "text YES -",
+  confirmSentAt: "timestamp YES -",
+  confirmExpiresAt: "timestamp YES -",
+  confirmSends: "int4 NO 0",
+  confirmAttempts: "int4 NO 0",
+  confirmedAt: "timestamp YES -",
+  openedByUserId: "text YES -",
+  executedAt: "timestamp YES -",
+  executedByUserId: "text YES -",
+  result: "jsonb YES -",
+  authDeletedAt: "timestamp YES -",
+  noticeSentAt: "timestamp YES -",
+  closedAt: "timestamp YES -",
+  closedByUserId: "text YES -",
+  closeReason: "text YES -",
+  createdAt: "timestamp NO CURRENT_TIMESTAMP",
+  updatedAt: "timestamp NO -",
+};
+export const M39_CHECK_DEFS = {
+  PatientErasureRequest_status_check: `CHECK ((status = ANY (ARRAY['OPEN'::text, 'AWAITING'::text, 'CONFIRMED'::text, 'EXECUTED'::text, 'CLOSED'::text])))`,
+  PatientErasureRequest_identity_check:
+    `CHECK (COALESCE((((status = ANY (ARRAY['OPEN'::text, 'AWAITING'::text])) AND ("identityVia" IS NULL) AND ` +
+    `("confirmedAt" IS NULL)) OR ((status = ANY (ARRAY['CONFIRMED'::text, 'EXECUTED'::text])) AND ("identityVia" = ANY ` +
+    `(ARRAY['EMAIL_LINK'::text, 'PORTAL_SESSION'::text])) AND ("confirmedAt" IS NOT NULL)) OR ((status = 'CLOSED'::text) ` +
+    `AND (("identityVia" IS NULL) = ("confirmedAt" IS NULL)) AND (("identityVia" IS NULL) OR ("identityVia" = ANY ` +
+    `(ARRAY['EMAIL_LINK'::text, 'PORTAL_SESSION'::text]))))), false))`,
+  PatientErasureRequest_token_check:
+    `CHECK (COALESCE((((status = 'AWAITING'::text) AND ("confirmTokenHash" ~ '^[0-9a-f]{64}$'::text) AND ("confirmSentAt" ` +
+    `IS NOT NULL) AND ("confirmExpiresAt" IS NOT NULL) AND ("confirmExpiresAt" > "confirmSentAt") AND ("confirmExpiresAt" ` +
+    `<= ("confirmSentAt" + '7 days'::interval))) OR ((status <> 'AWAITING'::text) AND ("confirmTokenHash" IS NULL))), ` +
+    `false))`,
+  PatientErasureRequest_counters_check:
+    `CHECK (((("confirmSends" >= 0) AND ("confirmSends" <= 3)) AND (("confirmAttempts" >= 0) AND ("confirmAttempts" <= ` +
+    `10))))`,
+  PatientErasureRequest_executed_check:
+    `CHECK (COALESCE((((status = 'EXECUTED'::text) AND ("executedAt" IS NOT NULL) AND ("executedByUserId" IS NOT NULL) AND ` +
+    `(result IS NOT NULL) AND (jsonb_typeof(result) = 'object'::text) AND (octet_length((result)::text) <= 16384)) OR ` +
+    `((status <> 'EXECUTED'::text) AND ("executedAt" IS NULL) AND ("executedByUserId" IS NULL) AND (result IS NULL) AND ` +
+    `("authDeletedAt" IS NULL) AND ("noticeSentAt" IS NULL))), false))`,
+  PatientErasureRequest_closed_check:
+    `CHECK (COALESCE((((status = 'CLOSED'::text) AND ("closedAt" IS NOT NULL) AND ("closeReason" = ANY ` +
+    `(ARRAY['not_confirmed'::text, 'expired'::text, 'staff_account'::text, 'withdrawn'::text, 'duplicate'::text, ` +
+    `'account_restored'::text]))) OR ((status <> 'CLOSED'::text) AND ("closedAt" IS NULL) AND ("closedByUserId" IS NULL) ` +
+    `AND ("closeReason" IS NULL))), false))`,
+} as const;
+export const M39_CHECKS = Object.keys(M39_CHECK_DEFS) as (keyof typeof M39_CHECK_DEFS)[];
+export const M39_FK_DEFS = {
+  PatientErasureRequest_threadId_fkey: `FOREIGN KEY ("threadId") REFERENCES "SupportThread"(id) ON DELETE RESTRICT`,
+} as const;
+const M39_LIVE = `(status = ANY (ARRAY['OPEN'::text, 'AWAITING'::text, 'CONFIRMED'::text]))`;
+/** La PK y los 5 índices de M39 con su definición exacta (los 3 parciales son drift aceptado: NO se borran). */
+export const M39_INDEX_DEFS = {
+  PatientErasureRequest_pkey: m32Idx(M39_TABLE, "PatientErasureRequest_pkey", "id", { unique: true }),
+  PatientErasureRequest_threadId_idx: m32Idx(M39_TABLE, "PatientErasureRequest_threadId_idx", `"threadId"`),
+  PatientErasureRequest_status_createdAt_idx: m32Idx(M39_TABLE, "PatientErasureRequest_status_createdAt_idx", `status, "createdAt"`),
+  PatientErasureRequest_userId_live_key: m32Idx(M39_TABLE, "PatientErasureRequest_userId_live_key", `"userId"`, { unique: true, where: M39_LIVE }),
+  PatientErasureRequest_threadId_live_key: m32Idx(M39_TABLE, "PatientErasureRequest_threadId_live_key", `"threadId"`, { unique: true, where: M39_LIVE }),
+  PatientErasureRequest_userId_executed_key: m32Idx(M39_TABLE, "PatientErasureRequest_userId_executed_key", `"userId"`, {
+    unique: true,
+    where: `(status = 'EXECUTED'::text)`,
+  }),
+} as const;
+export const M39_INDEXES = Object.keys(M39_INDEX_DEFS) as (keyof typeof M39_INDEX_DEFS)[];
+/** Los 3 únicos PARCIALES (`pre.M39.absent` los busca por nombre en cualquier tabla). */
+export const M39_PARTIAL_INDEXES = M39_INDEXES.filter((n) => M39_INDEX_DEFS[n].includes(" WHERE "));
+export const M39_TRIGGER_DEFS = {
+  PatientErasureRequest_guard:
+    `CREATE TRIGGER "PatientErasureRequest_guard" BEFORE DELETE OR UPDATE ON public."PatientErasureRequest" FOR EACH ROW EXECUTE FUNCTION patient_erasure_request_guard()`,
+  PatientErasureRequest_no_truncate:
+    `CREATE TRIGGER "PatientErasureRequest_no_truncate" BEFORE TRUNCATE ON public."PatientErasureRequest" FOR EACH STATEMENT EXECUTE FUNCTION patient_erasure_request_guard()`,
+} as const;
+export const M39_TRIGGERS = Object.keys(M39_TRIGGER_DEFS) as (keyof typeof M39_TRIGGER_DEFS)[];
+/**
+ * Lo que M39 y C-SUP4 (paso 10: el ticket se limpia con centinelas) / C-SUP11 leen de SupportThread: la PK (destino de la FK)
+ * y estas columnas (`pre.M39.supportThread`). `createdById` no tiene FK (historia).
+ */
+export const M39_SUPPORT_THREAD_COLUMNS = [
+  "id", "kind", "subject", "status", "createdById", "leadName", "leadEmail", "leadPhone", "leadClinicName", "source", "closedAt",
+].map((c) => `SupportThread.${c}`);
+
+/**
+ * `pre.M39.absent`: no existen la tabla, la función, los 2 triggers (por nombre, en cualquier tabla) ni los 3 parciales (por
+ * nombre). Exportado (como los `pre.M39.*` de abajo) para que [CF6-MIG39-6] lo corra con M39 deshecha en ROLLBACK.
+ */
+export async function m39AbsentCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const base = await absent(tx, { tables: [M39_TABLE], procs: M39_PROCS });
+  const trg = await rows<{ n: string }>(
+    tx,
+    `SELECT tgname AS n FROM pg_trigger WHERE NOT tgisinternal AND tgname = ANY($1::text[]) ORDER BY 1`,
+    [...M39_TRIGGERS]
+  );
+  const idx = await rows<{ n: string }>(
+    tx,
+    `SELECT relname AS n FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'i' AND relname = ANY($1::text[]) ORDER BY 1`,
+    [...M39_PARTIAL_INDEXES]
+  );
+  const more = [...trg.map((x) => `trigger ${x.n}`), ...idx.map((x) => `índice ${x.n}`)];
+  const total = 1 + M39_PROCS.length + M39_TRIGGERS.length + M39_PARTIAL_INDEXES.length;
+  if (base.status !== "PASS") return more.length ? fail(`${base.detail}; además: ${list(more)}`) : base;
+  return more.length === 0
+    ? pass(`ninguno de los ${total} objetos existe todavía`)
+    : fail(`ya existen (alguien los creó a mano o la migración quedó a medias): ${list(more)}`);
+}
+/** `pre.M39.supportThread`: el destino de la FK (`SupportThread_pkey`, único y válido) y las columnas que lee C-SUP4 paso 10. */
+export async function m39SupportThreadCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const [pk] = await rows<{ u: boolean; v: boolean; p: boolean }>(
+    tx,
+    `SELECT i.indisunique AS u, i.indisvalid AS v, i.indisprimary AS p FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relname = 'SupportThread_pkey'`
+  );
+  if (!pk || !pk.u || !pk.v || !pk.p) return fail("SupportThread_pkey falta, no es la PK o quedó inválida: la FK de M39 no se puede crear");
+  const cols = await present(tx, { columns: M39_SUPPORT_THREAD_COLUMNS });
+  return cols.status === "PASS" ? pass(`SupportThread_pkey válida · ${M39_SUPPORT_THREAD_COLUMNS.length} columnas de C-SUP4 presentes`) : cols;
+}
+export type M39Info = { privacyLeadOpen: number; privacyTenantOpen: number; portalSelf: number; platform: number };
+/**
+ * Lo que `pre.M39.info` cuenta (solo números, SIN PHI): tickets de privacidad abiertos (LEAD, los que la supresión puede
+ * vincular, y TENANT, que la base acepta pero el código no vincula: P0C-7) y cuentas del portal archivadas por la persona
+ * («Eliminar mi cuenta», `portal_self`) o por Plataforma (`platform`): son las candidatas a un pedido después del deploy.
+ */
+export async function m39Info(tx: Tx): Promise<M39Info> {
+  const [x] = await rows<Record<string, unknown>>(
+    tx,
+    `SELECT (SELECT count(*) FROM "SupportThread" WHERE kind = 'LEAD' AND source = 'PRIVACY' AND status = 'OPEN') AS lead_open,
+            (SELECT count(*) FROM "SupportThread" WHERE kind = 'TENANT' AND source = 'PRIVACY' AND status = 'OPEN') AS tenant_open,
+            (SELECT count(*) FROM "UserProfile" WHERE "archivedReason" = 'portal_self') AS portal_self,
+            (SELECT count(*) FROM "UserProfile" WHERE "archivedReason" = 'platform') AS platform`
+  );
+  return {
+    privacyLeadOpen: num(x?.lead_open),
+    privacyTenantOpen: num(x?.tenant_open),
+    portalSelf: num(x?.portal_self),
+    platform: num(x?.platform),
+  };
+}
+/** `pre.M39.info` (informativo, nunca FAIL; si la consulta tira, WARN con el motivo). */
+export async function m39InfoCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  // SAVEPOINT propio (molde m38PlanBookingDepositsCheck): sin él, una consulta que tira deja la tx abortada.
+  await tx.$executeRawUnsafe(`SAVEPOINT m39_info`);
+  try {
+    const d = await m39Info(tx);
+    await tx.$executeRawUnsafe(`RELEASE SAVEPOINT m39_info`);
+    return pass(
+      `${d.privacyLeadOpen} tickets de privacidad abiertos de la web (LEAD) · ${d.privacyTenantOpen} de un consultorio (TENANT, no se ` +
+        `vinculan) · ${d.portalSelf} cuentas del portal dadas de baja por la persona · ${d.platform} archivadas por Plataforma`
+    );
+  } catch (e) {
+    await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT m39_info`);
+    return warn(`no se pudo contar (informativo, no frena): ${errLine(e)}`);
+  }
+}
+
+/** `post.M39.objects`: la tabla con sus 22 columnas exactas (timestamps con precisión 3) y la FK a SupportThread exacta. */
+export async function m39ObjectsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ c: string; t: string; nullable: string; d: string | null; prec: number | null }>(
+    tx,
+    `SELECT column_name AS c, udt_name AS t, is_nullable AS nullable, column_default AS d, datetime_precision::int AS prec
+       FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
+    M39_TABLE
+  );
+  if (r.length === 0) return fail(`${M39_TABLE} no existe`);
+  const shape = (x: (typeof r)[number] | undefined) => (x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe");
+  const bad: string[] = [];
+  for (const [col, w] of Object.entries(M39_COLUMN_SHAPE)) {
+    const x = r.find((y) => y.c === col);
+    if (shape(x) !== w) bad.push(`${col}: ${shape(x)} (≠ ${w})`);
+    if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${col}: precisión ${x.prec} (≠ 3)`);
+  }
+  const want = Object.keys(M39_COLUMN_SHAPE).length;
+  if (r.length !== want) bad.push(`${r.length} columnas (≠ ${want})`);
+  if (bad.length) return fail(list(bad));
+  const fk = await rows<{ n: string; def: string; v: boolean }>(
+    tx,
+    `SELECT conname AS n, pg_get_constraintdef(oid) AS def, convalidated AS v FROM pg_constraint
+      WHERE contype = 'f' AND conrelid = to_regclass('public."PatientErasureRequest"')`
+  );
+  const fks = Object.keys(M39_FK_DEFS) as (keyof typeof M39_FK_DEFS)[];
+  const badFk = fks.filter((n) => !fk.find((x) => x.n === n && x.v && x.def === M39_FK_DEFS[n]));
+  if (badFk.length || fk.length !== fks.length) return fail(`FK distinta, sin validar o de más: ${list(fk.map((x) => x.n))} (≠ ${fks.join(", ")})`);
+  return pass(`${M39_TABLE}: ${want} columnas exactas · FK a SupportThread RESTRICT (sin FK a UserProfile: el pedido sobrevive a la supresión)`);
+}
+/** `post.M39.checks`: los 6 CHECK validados con su definición exacta y ninguno de más (P0C-2). */
+export async function m39ChecksCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(
+    () => constraintsByName(tx, M39_CHECKS, "c"),
+    async () => {
+      const r = await rows<{ n: string; def: string }>(
+        tx,
+        `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+          WHERE contype = 'c' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+        [...M39_CHECKS]
+      );
+      const bad = M39_CHECKS.filter((n) => r.find((x) => x.n === n)?.def !== M39_CHECK_DEFS[n]);
+      return bad.length === 0 ? pass("definiciones = las del SQL de M39") : fail(`definición distinta a la del repo (¿creado a mano?): ${list(bad)}`);
+    },
+    async () => {
+      const v = await checkCount(tx, [M39_TABLE], M39_CHECKS.length);
+      return v.status === "PASS" ? pass(`la tabla con sus ${M39_CHECKS.length} CHECK y ninguno de más`) : v;
+    }
+  );
+}
+/** `post.M39.indexes`: la PK y los 5 índices válidos y exactos (los 3 parciales con su WHERE); ninguno de más. */
+export async function m39IndexesCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ n: string; def: string; v: boolean; u: boolean }>(
+    tx,
+    `SELECT c.relname AS n, pg_get_indexdef(i.indexrelid) AS def, i.indisvalid AS v, i.indisunique AS u
+       FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+      WHERE i.indrelid = to_regclass('public."PatientErasureRequest"')`
+  );
+  const missing = M39_INDEXES.filter((n) => !r.find((x) => x.n === n && x.v));
+  if (missing.length) return fail(`faltan o quedaron inválidos (indisvalid = false): ${list(missing)}`);
+  const badDef = M39_INDEXES.filter((n) => r.find((x) => x.n === n)?.def !== M39_INDEX_DEFS[n]);
+  if (badDef.length) return fail(`con otra definición (¿sin el WHERE?): ${list(badDef)}`);
+  const extra = r.filter((x) => !(M39_INDEXES as string[]).includes(x.n));
+  if (extra.length) return fail(`índices de más: ${list(extra.map((x) => x.n))}`);
+  const unique = M39_INDEXES.filter((n) => M39_INDEX_DEFS[n].startsWith("CREATE UNIQUE"));
+  return pass(`la PK y ${M39_INDEXES.length - 1} índices válidos y exactos; ${unique.length} únicos; ${M39_PARTIAL_INDEXES.length} parciales (drift aceptado)`);
+}
+/** `post.M39.guard`: md5 de patient_erasure_request_guard() (INVOKER, search_path fijo) y los 2 triggers exactos, los únicos. */
+export async function m39GuardCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(
+    () => md5Check(tx, "patient_erasure_request_guard"),
+    () => invokerWithSearchPath(tx, M39_PROCS),
+    async () => {
+      const r = await rows<{ n: string; def: string }>(
+        tx,
+        `SELECT tgname AS n, pg_get_triggerdef(oid) AS def FROM pg_trigger
+          WHERE tgrelid = to_regclass('public."PatientErasureRequest"') AND NOT tgisinternal AND tgenabled <> 'D'`
+      );
+      const bad = M39_TRIGGERS.filter((n) => r.find((x) => x.n === n)?.def !== M39_TRIGGER_DEFS[n]);
+      if (bad.length) return fail(`faltan, deshabilitados o distintos: ${list(bad)}`);
+      return r.length === M39_TRIGGERS.length ? pass(M39_TRIGGERS.join(", ")) : fail(`${r.length} triggers en la tabla (≠ ${M39_TRIGGERS.length})`);
+    }
+  );
+}
+/** `post.M39.rls`: ENABLE + FORCE y CERO policies (SERVICE_ONLY: ningún GUC la abre). */
+export async function m39RlsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return rlsAndPolicies(tx, { [M39_TABLE]: [] });
+}
+
+/**
+ * `pre.LEG.portalTerms` (P0C-6, LEG; corre siempre, no depende de M39): toda cuenta del portal que aceptó los legales lo hizo
+ * con la versión vigente del repo (`LEGAL_VERSION`). Es lo que hace INERTE al gate por versión del portal de LEG-GATE el día
+ * del deploy: una cuenta con otra versión (o sin versión) caería en la pantalla de «volver a aceptar» apenas se deploye.
+ * Solo conteos y las versiones distintas (no son PHI). Exportado para [CF6-MIG39-6].
+ */
+export async function legPortalTermsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ v: string | null; n: unknown }>(
+    tx,
+    `SELECT "termsVersion" AS v, count(*) AS n FROM "PatientUserProfile"
+      WHERE "termsAcceptedAt" IS NOT NULL AND "termsVersion" IS DISTINCT FROM $1 GROUP BY 1 ORDER BY 1 NULLS FIRST`,
+    LEGAL_VERSION
+  );
+  const total = await scalar(tx, `SELECT count(*) AS n FROM "PatientUserProfile" WHERE "termsAcceptedAt" IS NOT NULL`);
+  if (r.length === 0) return pass(`${total} cuentas del portal con los legales aceptados, todas con la versión vigente (${LEGAL_VERSION})`);
+  const off = r.reduce((a, x) => a + num(x.n), 0);
+  return fail(
+    `${off} de ${total} cuentas del portal aceptaron otra versión (${list(r.map((x) => `${x.v ?? "sin versión"}: ${num(x.n)}`))}; vigente ` +
+      `${LEGAL_VERSION}): con el gate por versión del portal volverían a la pantalla de aceptación al deployar. Frená y revisá`
+  );
+}
+
 /**
  * Los choques de cada único nuevo de M35 sobre los datos (§B.2): grupos con más de una fila VIVA por clave. Antes de M34
  * no existe `archivedAt` en Insurer / ScheduleException (en Patient sí, de siempre): `archivedColumn` = false cuenta todas
@@ -3001,7 +3292,7 @@ const M16_PARTIAL = ["SaasSubscription_pendingPlan_idx", "SaasSubscription_cance
 /** Tablas nuevas de la tanda: las que el rol de la app tiene que poder leer (DEFAULT PRIVILEGES) y anon nunca. */
 const NEW_TABLES = [
   ...M14_TABLES, ...M18_TABLES, "ReceptionDisplay", ...M15_TABLES, "SaasAdjustment", ...M21_TABLES, ...M27_TABLES, M28_TABLE,
-  ...M30_TABLES, M31_TABLE, ...M32_TABLES, ...M33_TABLES, ...M38_TABLES,
+  ...M30_TABLES, M31_TABLE, ...M32_TABLES, ...M33_TABLES, ...M38_TABLES, M39_TABLE,
 ] as const;
 
 /** Buckets privados que el código usa (EXTERNAL-CONFIG §0.11 y PL-2b). Límites solo donde el RUNBOOK los fija. */
@@ -3109,9 +3400,10 @@ async function commonChecks(c: Collector, tx: Tx, o: PrecheckOptions, phase: str
 /**
  * Tablas de `pre.activity.locks` (C-P0-2 de CF6a): las que tocan M36 (Booking, PatientFile, Patient), M37 (Exercise) y M38
  * (enmienda P0-4: ACCESS EXCLUSIVE sobre TreatmentProgram, BookingFee y OnlineChargeAllocation; SHARE ROW EXCLUSIVE breve
- * sobre Practitioner y Tenant por las FK de las tablas nuevas).
+ * sobre Practitioner y Tenant por las FK de las tablas nuevas) y M39 (P0C-3: SHARE ROW EXCLUSIVE breve sobre SupportThread por la
+ * FK de PatientErasureRequest; un ticket abierto en /plataforma/mensajes o un lead de /contacto en vuelo es la causa típica).
  */
-const ACTIVITY_LOCK_TABLES = ["Booking", "PatientFile", "Patient", "Exercise", ...M38_LOCK_TABLES] as const;
+const ACTIVITY_LOCK_TABLES = ["Booking", "PatientFile", "Patient", "Exercise", ...M38_LOCK_TABLES, "SupportThread"] as const;
 
 async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState): Promise<void> {
   await c.check("pre.migrations.failed", "base", "_prisma_migrations: ninguna fallida", async () => {
@@ -3165,7 +3457,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     await c.check(`pre.${m.key}.present`, m.key, `${m.key}: sus objetos existen`, () => appliedObjectsCheck(tx, m.key));
   }
 
-  // Pendientes (CF6: M36, M37 y M38): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
+  // Pendientes (CF6: M36, M37, M38 y M39): la que ya está aplicada no tiene nada que aplicar y sus prechecks se saltean.
   for (const m of PENDING_MIGRATIONS) {
     const row = ms.db.find((r) => r.migration_name === m.name && r.finished_at && !r.rolled_back_at);
     c.add(
@@ -3251,6 +3543,22 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   await gate("pre.M38.activity", "M38", "M38 (WARN): pagos del plan ACTIVE / AUTHORIZED (un webhook en vuelo es el candidato a 40P01)", () => m38ActivityCheck(tx));
   await gate("pre.M38.planBookingDeposits", "M38", "M38 (informativo, sin PHI): turnos de plan con seña por turno pagada y links de seña vivos de turnos de plan", () =>
     m38PlanBookingDepositsCheck(tx)
+  );
+  // M39 (CF6c W0, SUP-MIG; RUNBOOK «M39 en prod»): constancia del pedido de supresión. FAIL frena el deploy; `info` es
+  // informativo para el mensaje a TMP (solo conteos). `lastMigration` espera M38, o M33b en el push único (M36 → M39 juntas).
+  await gate("pre.M39.absent", "M39", "M39: no existen PatientErasureRequest, patient_erasure_request_guard(), sus 2 triggers ni sus 3 únicos parciales", () =>
+    m39AbsentCheck(tx)
+  );
+  await gate("pre.M39.lastMigration", "M39", "M39: la última aplicada es M38 (o M33b si M36 → M39 van juntas)", lastMigrationGate("M39"));
+  await gate("pre.M39.supportThread", "M39", "M39: SupportThread_pkey (destino de la FK) y las columnas del ticket que limpia la supresión", () =>
+    m39SupportThreadCheck(tx)
+  );
+  await gate("pre.M39.info", "M39", "M39 (informativo, sin PHI): tickets de privacidad abiertos y cuentas del portal archivadas", () => m39InfoCheck(tx));
+
+  // LEG (P0C-6 de CF6c): no depende de una migración, corre siempre (como `pre.M22.reservedSlugs`). `pre.LEG.notice` lo suma
+  // INT-W1 (handoff de LEG-K).
+  await c.check("pre.LEG.portalTerms", "LEG", "LEG: las cuentas del portal con los legales aceptados tienen la versión vigente (lo que hace inerte al gate por versión)", () =>
+    legPortalTermsCheck(tx)
   );
 
   // No depende de M22 (la lista la reserva el CÓDIGO de CF3) pero la consecuencia es de M22 (la sede en /<slug>): corre
@@ -4959,6 +5267,20 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   await c.check("post.M38.sources", "M38", "M38: cargos y asignaciones con exactamente una regla / fuente (y cuántas usan las del plan, informativo)", () =>
     m38SourcesCheck(tx)
   );
+
+  // M39 (CF6c · SUP-MIG; RUNBOOK «M39 en prod»): definiciones EXACTAS, como M38. 6 CHECK (P0C-2), la PK y 5 índices con el
+  // WHERE de los 3 parciales, el guard con su md5 y sus 2 triggers, SERVICE_ONLY (ENABLE + FORCE, cero policies) y
+  // pp_no_hard_delete() intacta (M39 dice no tocarla; su md5 lo exigen también `post.M27.noHardDelete` y `pre.M36.targets`).
+  await c.check("post.M39.objects", "M39", "M39: PatientErasureRequest con sus 22 columnas exactas y la FK a SupportThread (RESTRICT)", () => m39ObjectsCheck(tx));
+  await c.check("post.M39.checks", "M39", `M39: ${M39_CHECKS.length} CHECK validados con su definición exacta y ninguno de más`, () => m39ChecksCheck(tx));
+  await c.check("post.M39.indexes", "M39", `M39: la PK y ${M39_INDEXES.length - 1} índices válidos y exactos (3 únicos parciales con su WHERE)`, () =>
+    m39IndexesCheck(tx)
+  );
+  await c.check("post.M39.guard", "M39", "M39: md5 de patient_erasure_request_guard() (INVOKER, search_path fijo) y sus 2 triggers exactos", () =>
+    m39GuardCheck(tx)
+  );
+  await c.check("post.M39.rls", "M39", "M39: PatientErasureRequest con RLS ENABLE + FORCE y CERO policies (SERVICE_ONLY)", () => m39RlsCheck(tx));
+  await c.check("post.M39.ppNoHardDelete", "M39", "M39: pp_no_hard_delete() sin cambios (md5 de M27)", () => md5Check(tx, "pp_no_hard_delete"));
 }
 
 /**
@@ -5239,7 +5561,9 @@ export function formatPrecheckTable(r: PrecheckResult): string {
   const lines: string[] = [];
   // Agrupado por bloque (Base y después M12 → M27 en orden de aplicación), estable dentro de cada uno: los chequeos
   // se ejecutan en el orden que conviene a la tx, pero se leen por migración.
-  const rank = (g: string) => (g === "base" || g === "roles" ? 0 : 1 + TRACKED_MIGRATIONS.findIndex((m) => m.key === g));
+  // «LEG» (P0C-6 de CF6c) no es una migración: va al final, después de las de CF6.
+  const rank = (g: string) =>
+    g === "base" || g === "roles" ? 0 : g === "LEG" ? 1 + TRACKED_MIGRATIONS.length : 1 + TRACKED_MIGRATIONS.findIndex((m) => m.key === g);
   const sorted = r.rows.map((row, i) => ({ row, i })).sort((a, b) => rank(a.row.group) - rank(b.row.group) || a.i - b.i);
   const counts = { PASS: 0, WARN: 0, FAIL: 0, SKIP: 0 } as Record<CheckStatus, number>;
   let group = "";
