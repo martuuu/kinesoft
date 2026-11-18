@@ -18,6 +18,8 @@
  * "legal_update_notice"`, `entity: "LegalNotice"`, `entityId: "<versión>:<userId>"`. Devuelve `{ sent, failed, remaining }`.
  * Con `remaining = 0` escribe `platform.legal.notice.completed`. `retryLegalNoticeFailed` reenvía a los reservados sin
  * `EmailLog` en `sent`, con tope de 3. Plantilla sin PHI ni nombres de consultorios.»
+ * INT-W3 (defaults reversibles de LEG-NOTICE-H2 / D3): el paciente es «sin membresías HABILITADAS» (`[CF6-LEG-N5]`) y el
+ * `completed` exige además 0 fallidos pendientes de reintento (`[CF6-LEG-N4]`).
  *
  * La base es COMPARTIDA con las otras suites: el aviso le llega a toda cuenta habilitada del Docker. Por eso se afirma
  * sobre las cuentas de este archivo (las que tienen que estar y las que no) y sobre la unicidad, no sobre el total.
@@ -200,13 +202,17 @@ describe.skipIf(!RUN)("[CF6-LEG-N] aviso de 15 días de los legales (C-LEG3)", (
     const both = await portalUser({ terms: true });
     await db.membership.create({ data: { userId: both, tenantId: A.tenantId, role: "ASSISTANT", clinical: false, acceptedAt: new Date() } });
     yes.set(both, "team");
-    // Paciente con una membresía suspendida: no es equipo habilitado y tiene membresías (C-LEG3 literal: «sin
-    // membresías»). LEG-NOTICE-H2: queda sin aviso; lo decide Martin/ZA.
+    // Paciente con una membresía suspendida: no es equipo habilitado. INT-W3 (LEG-NOTICE-H2, default reversible): recibe
+    // el aviso de PACIENTE («sin membresías habilitadas»; el gate del portal igual le va a pedir la re-aceptación). Lo
+    // mismo una invitación sin aceptar o una membresía archivada.
     const pausedStaff = await portalUser({ terms: true });
     await db.membership.create({
       data: { userId: pausedStaff, tenantId: A.tenantId, role: "ASSISTANT", clinical: false, acceptedAt: new Date(), disabledAt: new Date(), disabledReason: "MANUAL" },
     });
-    no.set(pausedStaff, "paciente con una membresía (suspendida): C-LEG3 «sin membresías»");
+    yes.set(pausedStaff, "patient");
+    const invitedPatient = await portalUser({ terms: true });
+    await db.membership.create({ data: { userId: invitedPatient, tenantId: B.tenantId, role: "ASSISTANT", clinical: false, acceptedAt: null } });
+    yes.set(invitedPatient, "patient");
 
     // Más de una tanda: 42 personas del equipo de A (deleteTenantDeep las borra con A).
     const s = uniqueSuffix();
@@ -376,6 +382,9 @@ describe.skipIf(!RUN)("[CF6-LEG-N] aviso de 15 días de los legales (C-LEG3)", (
     mail.failFor.add(emailOf(x));
     const rounds = await drain(v);
     expect(rounds.reduce((n, r) => n + r.failed, 0)).toBe(1);
+    // INT-W3 (LEG-NOTICE-D3): con `remaining = 0` pero `x` (falló) e `y` (sin mail) pendientes de reintento, el aviso NO
+    // queda completo: si no, el reintento de días después le llegaría a `x` con menos de 15 días hasta la vigencia.
+    expect(await completedEvents(v)).toEqual([]);
     expect(mailsTo(v, x)).toHaveLength(1);
     expect(mailsTo(v, y)).toHaveLength(0);
     const xLog = await db.emailLog.findMany({ where: { entity: "LegalNotice", entityId: `${v}:${x}` }, select: { status: true, kind: true } });
@@ -388,6 +397,7 @@ describe.skipIf(!RUN)("[CF6-LEG-N] aviso de 15 días de los legales (C-LEG3)", (
     await backdate({ action: "platform.legal.notice.sent", version: v, userIds: [x, y] }, LEGAL_NOTICE_RETRY_AFTER_MIN + 1);
     expect(okData(await retry(v))).toEqual({ sent: 1, failed: 1, remaining: 1 });
     expect(mailsTo(v, y)).toHaveLength(1);
+    expect(await completedEvents(v)).toEqual([]);
     expect(mailsTo(v, x)).toHaveLength(2);
 
     for (let i = 2; i <= LEGAL_NOTICE_MAX_RETRIES; i += 1) {
@@ -399,6 +409,18 @@ describe.skipIf(!RUN)("[CF6-LEG-N] aviso de 15 días de los legales (C-LEG3)", (
     await backdate({ action: "platform.legal.notice.retried", version: v, userIds: [x] }, LEGAL_NOTICE_RETRY_AFTER_MIN + 1);
     expect(okData(await retry(v))).toEqual({ sent: 0, failed: 0, remaining: 0 });
     expect(mailsTo(v, x)).toHaveLength(1 + LEGAL_NOTICE_MAX_RETRIES);
+    // LEG-NOTICE-D3: con los reenvíos de `x` agotados ya no hay fallidos pendientes: el aviso queda completo. Lo escribe el
+    // reintento; si otra suite sumó una cuenta en el medio (base compartida), lo escribe la tanda que la cubre.
+    if ((await completedEvents(v)).length === 0) await drain(v);
+    const done = await completedEvents(v);
+    expect(done).toHaveLength(1);
+    const lastTry = await db.platformAuditEvent.findFirst({
+      where: { action: "platform.legal.notice.retried", targetUserId: x, payload: { path: ["version"], equals: v } },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    });
+    // El `completed` es posterior a los reenvíos (los últimos se fecharon hacia atrás; su fecha real es anterior a ahora).
+    expect(done[0].createdAt.getTime()).toBeGreaterThanOrEqual(lastTry!.createdAt.getTime());
     const retried = await db.platformAuditEvent.findMany({
       where: { action: "platform.legal.notice.retried", targetUserId: x, payload: { path: ["version"], equals: v } },
       select: { idempotencyKey: true },

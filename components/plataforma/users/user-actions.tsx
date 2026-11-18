@@ -20,6 +20,10 @@
  *   bloque de deshabilitar se reemplaza por «Cuenta archivada · Restaurar cuenta» (`restorePortalAccount`): «Habilitar»
  *   sobre una archivada el server lo rechaza (`ARCHIVE_COPY.accountRestoreFirst`) porque dejaría la cuenta a medias
  *   (sin domicilios ni fichas re-vinculadas). PHI: de las fichas, solo cuántas; nunca de qué consultorio.
+ * - Archivar la cuenta del portal (CF6c SUP-UI-USR, C-SUP10 / C-SUP11): el espejo de «Restaurar cuenta», a pedido del
+ *   titular (formulario de privacidad). Solo para cuentas del portal vivas (`canOfferPortalArchive`: el mismo corte que
+ *   el núcleo); `useConfirm` antes de `usePlatformSave` (`user.disable`, high) y el rechazo del server inline. Al volver
+ *   la página con `archive`, el bloque cede su lugar a «Cuenta archivada · Restaurar cuenta».
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -32,7 +36,9 @@ import { useToast } from "@/components/ui/toast";
 // riesgo high y, con MFA en enforce, piden el código otra vez).
 import { usePlatformAction } from "@/components/plataforma/reauth-modal";
 import { usePlatformSave } from "@/components/plataforma/use-platform-save";
+import type { SaveAction, SaveOutcome } from "@/hooks/use-save-action";
 import {
+  archivePortalAccount,
   resetPlatformUserTwoFactor,
   restorePortalAccount,
   sendPlatformAccessLink,
@@ -50,8 +56,11 @@ import {
   accessLinkMessage,
   ARCHIVED_ACCOUNT_FIRST,
   canOfferEmailSync,
+  canOfferPortalArchive,
   formatDateTimeAR,
   ONE_TIME_LINK_COPY,
+  portalArchiveConfirm,
+  portalArchiveToast,
   superadminConfirmReady,
   superadminCopy,
   toggleMessage,
@@ -372,6 +381,82 @@ function AccountArchiveAction({ user, archive }: { user: PlatformUserDetail; arc
   );
 }
 
+// ── Archivar la cuenta del portal a pedido (CF6c SUP-UI-USR, C-SUP10 / C-SUP11) ─────
+
+const PORTAL_ARCHIVE_SAVE = {
+  key: "archiveAccount",
+  success: portalArchiveToast,
+  errorTitle: "No se pudo archivar",
+  // Inline y no toast: el rechazo del núcleo (cuenta del equipo, ya archivada, no encontrada) es el porqué de que no se
+  // pueda, y tiene que quedar a la vista al lado del botón, como «Deshabilitar».
+  errorTo: "inline",
+} as const;
+
+/**
+ * El flujo de «Archivar cuenta» (exportado para el test, que lo corre sobre el núcleo real `runSave`): confirmar ANTES
+ * de `run` (la regla de `useSaveAction`: nunca un diálogo adentro de la transition, CF5-ZF6) y recién ahí la action.
+ * `run` = `save.run` de `usePlatformSave` (riesgo high: re-verificación de Plataforma + step-up). Cancelar = null.
+ */
+export async function archivePortalAccountWithConfirm({
+  confirm,
+  run,
+  userId,
+  disabled,
+}: {
+  confirm: (o: ReturnType<typeof portalArchiveConfirm>) => Promise<boolean>;
+  run: SaveAction["run"];
+  userId: string;
+  disabled: boolean;
+}): Promise<SaveOutcome<{ unlinked: number }> | null> {
+  const ok = await confirm(portalArchiveConfirm(disabled));
+  if (!ok) return null;
+  return run(() => archivePortalAccount({ userId }), PORTAL_ARCHIVE_SAVE);
+}
+
+/** Presentacional (exportado para el render test): el bloque con su botón y el error del server debajo. */
+export function PortalArchiveBlock({
+  busy,
+  pending,
+  error,
+  onArchive,
+}: {
+  busy: boolean;
+  pending: boolean;
+  error: string | null;
+  onArchive: () => void;
+}) {
+  return (
+    <ActionBlock
+      title="Archivar cuenta del portal"
+      // Sin «Restaurar cuenta» en la bajada: ese texto es el del bloque de la cuenta ya archivada (`[ARC-U-PLAT2]`); el
+      // cómo se deshace lo dice el confirm.
+      hint="Si la persona pidió la baja de su cuenta (por el formulario de privacidad), la archivás desde acá: pierde el acceso al portal y le avisamos por mail. Se puede deshacer."
+      action={
+        <Button variant="ghost" onClick={onArchive} disabled={busy} busy={pending} busyText="Archivando…">
+          Archivar cuenta
+        </Button>
+      }
+    >
+      {error && <ErrorText>{error}</ErrorText>}
+    </ActionBlock>
+  );
+}
+
+function PortalArchiveAction({ user }: { user: PlatformUserDetail }) {
+  // Sin `router.refresh()`: la action hace `revalidatePath("/plataforma", "layout")` y la página vuelve con `archive`,
+  // que reemplaza este bloque por «Cuenta archivada · Restaurar cuenta» (ida y vuelta, QA C.7 (11)).
+  const confirm = useConfirm();
+  const save = usePlatformSave();
+  return (
+    <PortalArchiveBlock
+      busy={save.busy}
+      pending={save.isBusy(PORTAL_ARCHIVE_SAVE.key)}
+      error={save.error}
+      onArchive={() => void archivePortalAccountWithConfirm({ confirm, run: save.run, userId: user.id, disabled: user.disabled })}
+    />
+  );
+}
+
 // ── Superadmin ────────────────────────────────────────────────────────────────
 
 /**
@@ -663,6 +748,7 @@ export function UserActions({
       <SyncEmailAction user={user} />
       <AccessLinkAction user={user} archived={archived} />
       {!archive && <DisableAction user={user} isSelf={isSelf} />}
+      {canOfferPortalArchive(user, { archived, isSelf }) && <PortalArchiveAction user={user} />}
       <TwoFactorResetAction user={user} isSelf={isSelf} />
       <SuperadminAction user={user} archived={archived} />
     </div>

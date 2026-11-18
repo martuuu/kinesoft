@@ -11,6 +11,12 @@
  * la respuesta. Responder también toma el ticket (lo hace el server, TK-S2).
  *
  * El email del lead se muestra como DATO en la tarjeta («Email», con link `mailto:`), nunca como nombre (decisión 19).
+ *
+ * CF6c · SUP-UI: en un ticket LEAD con origen PRIVACY, el loader pasa `privacy` (`getPrivacyErasure`) y se monta la
+ * tarjeta «Supresión de datos» (C-SUP11) debajo de «Contacto», con sus actions por prop (`privacyActions`). Sus plantillas de respuesta se pegan en ESTE cuadro de
+ * respuesta (`withTemplate`: no pisan lo que ya estaba escrito). La `key` = pedido + estado: cuando una action cambia el
+ * pedido (vincular, confirmar, cerrar, ejecutar) la tarjeta arranca limpia, sin una vista previa ni un email tipeado
+ * del estado anterior.
  */
 import Link from "next/link";
 import { useState } from "react";
@@ -25,18 +31,37 @@ import { TicketActions } from "@/components/plataforma/inbox/ticket-actions";
 import { TicketContactCard } from "@/components/plataforma/inbox/ticket-contact-card";
 import { TicketNotes } from "@/components/plataforma/inbox/ticket-notes";
 import { INBOX_PATH, STAGE_TAG_TONE, replyMailMessage } from "@/components/plataforma/inbox/inbox-logic";
+import { PrivacyErasureCard, type PrivacyCardActions } from "@/components/plataforma/inbox/privacy-erasure-card";
+import { withTemplate, type PrivacyCardData } from "@/components/plataforma/inbox/privacy-erasure-logic";
 import { replyInboxThread } from "@/lib/platform-inbox";
 import { TICKET_SOURCE_LABEL } from "@/lib/support-ticket-sources";
 import { NO_PATIENT_DATA_COPY, TICKET_STAGE_LABEL, type TicketDetail } from "@/lib/support-threads-types";
 
 const GENERIC_ERROR = "No pudimos guardar. Probá de nuevo en unos minutos.";
+const REPLY_FORM_ID = "ticket-reply";
 
-export function InboxThreadView({ thread }: { thread: TicketDetail }) {
+export function InboxThreadView({
+  thread,
+  privacy = null,
+  privacyActions,
+}: {
+  thread: TicketDetail;
+  privacy?: PrivacyCardData | null;
+  /** Las actions de la tarjeta, por prop desde el loader (este módulo no importa `lib/platform-privacy.ts`). */
+  privacyActions?: PrivacyCardActions;
+}) {
   const runPlatform = usePlatformAction();
   const toast = useToast();
   const [reply, setReply] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  /** SUP-UI: una plantilla de la tarjeta de supresión va al cuadro de respuesta (se revisa y se manda a mano). */
+  function onTemplate(text: string) {
+    setReply((cur) => withTemplate(cur, text));
+    toast.info("Plantilla copiada al cuadro de respuesta");
+    document.querySelector<HTMLTextAreaElement>(`#${REPLY_FORM_ID} textarea`)?.focus();
+  }
 
   async function onReply(e: React.FormEvent) {
     e.preventDefault();
@@ -83,12 +108,22 @@ export function InboxThreadView({ thread }: { thread: TicketDetail }) {
 
       <TicketContactCard thread={thread} />
 
+      {privacy && privacyActions && (
+        <PrivacyErasureCard
+          key={`${privacy.request?.id ?? "none"}:${privacy.request?.status ?? ""}`}
+          data={privacy}
+          actions={privacyActions}
+          leadEmail={thread.lead?.email ?? thread.contact.email}
+          onTemplate={onTemplate}
+        />
+      )}
+
       <Card style={{ padding: 20 }}>
         <SupportMessageList messages={thread.messages} />
       </Card>
 
       <Card style={{ padding: 20 }}>
-        <form onSubmit={onReply} style={{ display: "grid", gap: 10 }}>
+        <form id={REPLY_FORM_ID} onSubmit={onReply} style={{ display: "grid", gap: 10 }}>
           <FormField
             as="textarea"
             label={thread.kind === "LEAD" ? "Responder a quien consultó (le llega por mail)" : "Responder al consultorio"}

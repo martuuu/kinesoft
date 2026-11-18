@@ -21,6 +21,8 @@ vi.mock("@/lib/platform-users", () => ({
   repairSyncProfileEmail: vi.fn(),
   resetPlatformUserTwoFactor: vi.fn(),
   restorePortalAccount: vi.fn(),
+  // CF6c SUP-UI-USR: `UserActions` importa también «Archivar cuenta del portal».
+  archivePortalAccount: vi.fn(),
 }));
 vi.mock("@/lib/platform-team", () => ({
   platformInviteTeamMember: vi.fn(),

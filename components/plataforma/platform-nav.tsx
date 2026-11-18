@@ -75,6 +75,9 @@ export const PLATFORM_NAV_GROUPS: readonly PlatformNavGroup[] = [
       { href: "/plataforma/whatsapp", label: "WhatsApp", match: "/plataforma/whatsapp", icon: IconMail },
       { href: "/plataforma/salud", label: "Salud", match: "/plataforma/salud", icon: IconActivity },
       { href: "/plataforma/auditoria", label: "Auditoría", match: "/plataforma/auditoria", icon: IconFile },
+      // CF6c LEG-UI (C-LEG2 / C-LEG3): Plataforma › Legales (versiones, vista previa y el aviso de 15 días). Sin permiso
+      // extra: el layout de `(platform)` ya exige superadmin; la página lee con `platform.read` y el aviso exige `legal.notice`.
+      { href: "/plataforma/legales", label: "Legales", match: "/plataforma/legales", icon: IconFile },
       { href: "/plataforma/sistema", label: "Sistema", match: "/plataforma/sistema", icon: IconSettings },
     ],
   },

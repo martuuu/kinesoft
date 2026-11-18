@@ -37,6 +37,8 @@ vi.mock("@/lib/portal-identity-internal", async (orig) => ({
 vi.mock("@/lib/session-user", () => ({ getVerifiedSessionUser: async () => null, getSessionUser: async () => null }));
 vi.mock("@/lib/portal-claim", () => ({ listPendingPortalLinkRequests: async () => [] }));
 vi.mock("@/lib/portal", () => ({ searchMyPortalPatients: vi.fn() }));
+// CF6c INT-W3 (SUP-UI-PORT-H4): la hoja «Eliminar mi cuenta» importa también la supresión (frontera del server action).
+vi.mock("@/lib/portal-erasure", () => ({ requestAccountErasure: vi.fn() }));
 vi.mock("@/lib/patient-user-profile", () => ({
   getMyAccount: vi.fn(),
   updateMyProfile: vi.fn(),

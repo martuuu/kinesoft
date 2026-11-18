@@ -176,7 +176,7 @@ export const PRIVACY_COPY = {
   noAccount:
     "No hay ninguna cuenta del portal con ese email. Si la persona no tiene cuenta, sus datos los tiene su consultorio: respondele con la plantilla «Sin cuenta».",
   threadBusy: "Este ticket ya tiene un pedido en curso para otra cuenta: cerralo antes de vincular otra.",
-  accountBusy: "Esa cuenta ya tiene un pedido de supresión en curso en otro ticket: seguilo desde ahí o cerrá este como duplicado.",
+  accountBusy: "Esa cuenta ya tiene un pedido de supresión en curso en otro ticket: seguilo desde ahí y marcá este ticket como resuelto.",
   busy: "Hay actividad sobre ese pedido en este momento. Probá de nuevo en un minuto.",
   emailMismatch: "Para confirmar, escribí exactamente el email de la cuenta.",
   notLive: "Este pedido ya se ejecutó o se cerró: no hay alcance para revisar.",

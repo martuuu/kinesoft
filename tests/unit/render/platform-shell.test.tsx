@@ -47,6 +47,8 @@ describe("[BO3-A] PlatformShell", () => {
       "WhatsApp",
       "Salud",
       "Auditoría",
+      // CF6c LEG-UI (INT-W3): Plataforma › Legales, después de Auditoría.
+      "Legales",
       "Sistema",
       "Ejercicios",
       "Tags",

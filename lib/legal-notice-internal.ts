@@ -27,15 +27,16 @@ import "server-only";
  *  - D1 «Equipo» = toda membresía con `acceptedAt`, sin `disabledAt` ni `archivedAt`, de un usuario sin `disabledAt` ni
  *    `archivedAt`, en un consultorio con `status <> CLOSED` («dado de baja» = CLOSED, `platform-tenant-lifecycle.ts`; un
  *    consultorio SUSPENDIDO sigue con su equipo y recibe). «Cuenta habilitada» del paciente = `UserProfile` sin
- *    `disabledAt` ni `archivedAt` y `PatientUserProfile` sin `archivedAt`. «Sin membresías» se toma literal: ninguna
- *    fila de `Membership`, en cualquier estado (LEG-NOTICE-H2).
+ *    `disabledAt` ni `archivedAt` y `PatientUserProfile` sin `archivedAt`. «Sin membresías» era literal (ninguna fila de
+ *    `Membership`); desde INT-W3 es «sin membresías HABILITADAS» (LEG-NOTICE-H2, ver `RECIPIENTS`).
  *  - D2 La reserva lleva `targetUserId` = la cuenta, `entity "LegalNotice"`, `entityId "<versión>:<userId>"` y payload
  *    `{ version, audience }` (enums; `platformPayload` suma `platform`). El ACTOR es siempre el superadmin (P0C-10 c:
  *    ningún `auditPlatform*InTx` lleva al paciente como actor; su email quedaría como foto en una tabla solo inserción).
  *  - D3 `completed`: `payload: { version }` en el PRIMER nivel (LEG-K-H2: `legNoticeCheck` filtra por
  *    `payload->>'version'`), con `idempotencyKey = legal-notice-completed:<versión>` (dos pestañas que terminan a la vez
  *    escriben uno). Se escribe DESPUÉS de mandar la última tanda: su fecha es la del aviso completo, la que cuenta el gate.
- *    `remaining` cuenta personas sin reserva: un mail fallido no frena el `completed` (lo cubre el reintento).
+ *    `remaining` cuenta personas sin reserva. Desde INT-W3 (LEG-NOTICE-D3, ver `writeCompleted`) además hacen falta 0
+ *    fallidos pendientes de reintento: un mail fallido SÍ frena el `completed` hasta que se entregue o agote reenvíos.
  *  - D4 «Tope de 3» = hasta 3 REENVÍOS por persona (1 envío + 3 reintentos). Cada reenvío reserva su propia fila
  *    `platform.legal.notice.retried` con `idempotencyKey = legal-notice-retry:<versión>:<userId>:<n>`: dos pestañas que
  *    reintentan a la vez calculan el mismo `n` y la segunda ve `inserted: false` (un mail por intento, no dos).
@@ -131,7 +132,14 @@ function announcedVersion(p: LegalNoticeRunInput): { version: string } | { refus
 
 /**
  * Destinatarios de C-LEG3 (D1), una fila por persona: el equipo primero (quien es equipo y paciente recibe el del
- * equipo) y los pacientes con cuenta y sin membresías. Las dos ramas son disjuntas (`NOT EXISTS` de membresía).
+ * equipo) y los pacientes con cuenta y sin membresías HABILITADAS. Las dos ramas son disjuntas (`NOT EXISTS` de `team`).
+ *
+ * CF6c INT-W3 (LEG-NOTICE-H2, default reversible que recomendó INT-W2; lo confirma Martin/ZA): la rama `patient` excluía
+ * a quien tuviera CUALQUIER fila en `Membership` («sin membresías», leído literal). Así, un paciente con cuenta y una
+ * invitación sin aceptar, una membresía suspendida o archivada, o en un consultorio CLOSED, se quedaba SIN aviso, aunque
+ * el gate del portal (LEG-GATE) igual le iba a pedir la re-aceptación: no le llegaban los 15 días. Ahora queda afuera
+ * solo quien ya recibe el del equipo. Para volver al literal: `NOT EXISTS (SELECT 1 FROM "Membership" m WHERE
+ * m."userId" = p."userId")` y la expectativa de `pausedStaff` en `[CF6-LEG-N5]`.
  */
 const RECIPIENTS = Prisma.sql`
   WITH team AS (
@@ -148,7 +156,7 @@ const RECIPIENTS = Prisma.sql`
       JOIN "UserProfile" u ON u.id = p."userId"
      WHERE p."termsAcceptedAt" IS NOT NULL AND p."archivedAt" IS NULL
        AND u."disabledAt" IS NULL AND u."archivedAt" IS NULL
-       AND NOT EXISTS (SELECT 1 FROM "Membership" m WHERE m."userId" = p."userId")
+       AND NOT EXISTS (SELECT 1 FROM team WHERE team."userId" = p."userId")
   ), recipient AS (
     SELECT "userId", 'team'::text AS audience FROM team
     UNION ALL
@@ -255,20 +263,34 @@ export async function runLegalNoticeBatch(p: LegalNoticeRunInput): Promise<Legal
 
   const { sent, failed } = await deliver(version, p.actor, reserved);
   const remaining = await countPending(version);
-  if (remaining === 0) {
-    await prismaService.$transaction((tx) =>
-      auditPlatformGlobalInTx(tx, {
-        actor: p.actor,
-        action: COMPLETED,
-        entity: ENTITY,
-        entityId: version,
-        payload: { version },
-        idempotencyKey: `legal-notice-completed:${version}`,
-      })
-    );
-  }
+  if (remaining === 0 && (await retryCandidates(version)).length === 0) await writeCompleted(version, p.actor);
   logger.info("legal.notice.batch", { version, reserved: reserved.length, skipped: batch.length - reserved.length, sent, failed, remaining });
   return { ok: true, data: { sent, failed, remaining } };
+}
+
+/**
+ * `platform.legal.notice.completed` (la fecha que el push B copia a `LEGAL_HISTORY.noticeCompletedOn` y desde la que
+ * `pre.LEG.notice` cuenta los 15 días). Clave por versión: si dos pestañas terminan a la vez, queda uno.
+ *
+ * CF6c INT-W3 (LEG-NOTICE-D3, default reversible que recomendó INT-W2; lo confirma Martin/ZA): se escribe solo con
+ * `remaining = 0` (nadie sin reserva) Y 0 fallidos pendientes de reintento (`retryCandidates` vacío: sin mails sin
+ * entregar que todavía tengan reenvíos, incluidos los que esperan sus 10 min o están en vuelo en otra pestaña). Antes
+ * bastaba `remaining = 0`: una persona cuyo mail falló y salía por el reintento días después recibía el aviso con menos
+ * de 15 días hasta la vigencia, y el `completed` ya contaba desde antes. Por eso lo escribe también el reintento que deja
+ * todo entregado (o con los reenvíos agotados). Para volver al literal: sacar la condición de `retryCandidates` en
+ * `runLegalNoticeBatch` y la llamada de `runLegalNoticeRetry`; `[CF6-LEG-N4]` afirma este orden.
+ */
+async function writeCompleted(version: string, actor: PlatformActorRef): Promise<void> {
+  await prismaService.$transaction((tx) =>
+    auditPlatformGlobalInTx(tx, {
+      actor,
+      action: COMPLETED,
+      entity: ENTITY,
+      entityId: version,
+      payload: { version },
+      idempotencyKey: `legal-notice-completed:${version}`,
+    })
+  );
 }
 
 type RetryRow = Recipient & { tries: number; due: boolean };
@@ -341,6 +363,8 @@ export async function runLegalNoticeRetry(p: LegalNoticeRunInput): Promise<Legal
 
   const { sent, failed } = await deliver(version, p.actor, reserved);
   const remaining = (await retryCandidates(version)).length;
+  // LEG-NOTICE-D3: el reintento que deja todo entregado (o agotado) cierra el aviso, si no queda nadie sin reserva.
+  if (remaining === 0 && (await countPending(version)) === 0) await writeCompleted(version, p.actor);
   logger.info("legal.notice.retry", { version, reserved: reserved.length, sent, failed, remaining });
   return { ok: true, data: { sent, failed, remaining } };
 }

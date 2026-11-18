@@ -17,6 +17,8 @@ vi.mock("@/lib/platform-users", () => ({
   repairSyncProfileEmail: vi.fn(),
   // BC4 ARC-U-PLAT: `UserActions` importa `restorePortalAccount` (cuenta archivada).
   restorePortalAccount: vi.fn(),
+  // CF6c SUP-UI-USR: `UserActions` importa también «Archivar cuenta del portal».
+  archivePortalAccount: vi.fn(),
   resetPlatformUserTwoFactor: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));

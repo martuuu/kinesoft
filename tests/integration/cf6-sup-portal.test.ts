@@ -238,10 +238,12 @@ describe.skipIf(!RUN)("[CF6-PORT] supresión pedida desde la sesión del portal 
     const inbox = mail.sent.find((m) => m.kind === "lead_received")!;
     expect(inbox).toMatchObject({ tenantId: null, entity: "SupportThread", entityId: th.id });
 
-    // Con la cuenta archivada la sesión ya no vale: un segundo envío no escribe nada.
+    // Con la cuenta archivada, un segundo envío no escribe nada. [CF6-INT3-PORT]: responde «already» (el pedido ya está
+    // hecho), igual que el envío que pierde un doble clic: el server no distingue «después» de «al mismo tiempo». En prod
+    // la sesión real ya se revocó con la baja (BC4 ZA-5), así que este caso solo aparece en la carrera.
     mail.sent.length = 0;
     const again = await requestAccountErasure({ confirm: true, message: null });
-    expect(again.ok).toBe(false);
+    expect(again).toEqual({ ok: true, data: { status: "archived", erasure: "already" } });
     expect(await requestsOf(acc.userId)).toHaveLength(1);
     expect(await threadsOf(acc.userId)).toHaveLength(1);
     expect(mail.sent).toEqual([]);
@@ -358,6 +360,31 @@ describe.skipIf(!RUN)("[CF6-PORT] supresión pedida desde la sesión del portal 
     expect(await securityEvents(acc2.userId, "portal.account.archive")).toHaveLength(1);
     expect(mail.sent.filter((m) => m.kind === "lead_received")).toHaveLength(1);
     expect(mail.sent.filter((m) => m.kind === "portal_account_archived")).toHaveLength(1);
+
+    // (c) [CF6-INT3-PORT] El envío que llega DESPUÉS de que el otro archivó la cuenta (con la suite cargada pasaba a veces
+    // dentro del Promise.all de (b): `getPortalUser` ya la ve `denied: "disabled"`): «already», no «Tu sesión venció», y sin
+    // escribir nada (ni otro pedido, ni otro evento, ni otro mail).
+    mail.sent.length = 0;
+    expect(await requestAccountErasure({ confirm: true })).toEqual({ ok: true, data: { status: "archived", erasure: "already" } });
+    expect(await requestsOf(acc2.userId)).toHaveLength(1);
+    expect(await threadsOf(acc2.userId)).toHaveLength(1);
+    expect(await securityEvents(acc2.userId, "privacy.erasure.confirmed")).toHaveLength(1);
+    expect(mail.sent).toEqual([]);
+
+    // (d) [CF6-INT3-PORT] Deshabilitada por Plataforma (sin archivar) con un pedido OPEN vivo: la sesión NO lo confirma.
+    const accD = await account();
+    const tD = await db.supportThread.create({
+      data: { kind: "LEAD", tenantId: null, subject: "Privacidad · Consulta", status: "OPEN", leadName: "Titular", leadEmail: accD.email, source: "PRIVACY" },
+      select: { id: true },
+    });
+    threads.push(tD.id);
+    const openD = await db.patientErasureRequest.create({ data: { threadId: tD.id, userId: accD.userId, status: "OPEN", openedByUserId: superId } });
+    await db.userProfile.update({ where: { id: accD.userId }, data: { disabledAt: new Date(), disabledReason: "platform" } });
+    asUser(accD.userId);
+    const rD = await requestAccountErasure({ confirm: true });
+    expect(rD.ok).toBe(false);
+    expect(await requestsOf(accD.userId)).toMatchObject([{ id: openD.id, status: "OPEN", identityVia: null, confirmedAt: null }]);
+    expect(await securityEvents(accD.userId, "privacy.erasure.confirmed")).toEqual([]);
   });
 
   // ── [CF6-PORT3] ───────────────────────────────────────────────────────────────────────────────────────────────────

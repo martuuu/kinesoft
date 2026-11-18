@@ -26,7 +26,7 @@ describe("[BO3-A] PlatformNav", () => {
     pathname = "/plataforma";
   });
 
-  it("muestra los 14 links (DIR-3e: Directorio después de Precios; WA-U6: WhatsApp después de Directorio) en el orden del plan (PL-2d: Mensajes después de Usuarios; PL-3c: Facturación y Precios después de Mensajes), con el separador «Catálogo global» antes de Ejercicios", () => {
+  it("muestra los 15 links (CF6c LEG-UI: Legales después de Auditoría; DIR-3e: Directorio después de Precios; WA-U6: WhatsApp después de Directorio) en el orden del plan (PL-2d: Mensajes después de Usuarios; PL-3c: Facturación y Precios después de Mensajes), con el separador «Catálogo global» antes de Ejercicios", () => {
     const html = render("/plataforma");
     expect(html).toMatch(/<nav[^>]*aria-label="Secciones de Plataforma"/);
     const links = [...html.matchAll(/<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [m[1], m[2].replace(/<[^>]+>/g, "")]);
@@ -41,16 +41,22 @@ describe("[BO3-A] PlatformNav", () => {
       ["/plataforma/whatsapp", "WhatsApp"],
       ["/plataforma/salud", "Salud"],
       ["/plataforma/auditoria", "Auditoría"],
+      ["/plataforma/legales", "Legales"],
       ["/plataforma/sistema", "Sistema"],
       ["/plataforma/ejercicios", "Ejercicios"],
       ["/plataforma/tags", "Tags"],
       ["/plataforma/catalogo/prestadoras", "Catálogo"],
     ]);
-    expect(PLATFORM_NAV_ITEMS).toHaveLength(14);
+    expect(PLATFORM_NAV_ITEMS).toHaveLength(15);
     const sep = html.indexOf('role="separator"');
     expect(sep).toBeGreaterThan(html.indexOf('href="/plataforma/sistema"'));
     expect(sep).toBeLessThan(html.indexOf('href="/plataforma/ejercicios"'));
     expect(html).toContain("Catálogo global");
+  });
+
+  it("[CF6-INT3-NAV] /plataforma/legales y sus vistas previas activan solo Legales", () => {
+    expect(activeLabels(render("/plataforma/legales"))).toEqual(["Legales"]);
+    expect(activeLabels(render("/plataforma/legales/vista-previa/terminos"))).toEqual(["Legales"]);
   });
 
   it("/plataforma activa solo Resumen (match exacto, no prefijo)", () => {

@@ -50,6 +50,8 @@ vi.mock("@/lib/portal-vincular", () => ({ submitPortalInvite: vi.fn() }));
 vi.mock("@/app/(portal)/portal/incorporacion/actions", () => ({ completePortalOnboarding: vi.fn(), acceptPortalLegalUpdate: vi.fn() }));
 // CF6c INT-W2 (W2-REV-2): la re-aceptación ofrece la hoja «Eliminar mi cuenta» (su action, como referencia).
 vi.mock("@/lib/patient-user-profile", () => ({ requestAccountDeletion: vi.fn() }));
+// CF6c INT-W3 (SUP-UI-PORT-H4): la hoja «Eliminar mi cuenta» importa también la supresión (frontera del server action).
+vi.mock("@/lib/portal-erasure", () => ({ requestAccountErasure: vi.fn() }));
 vi.mock("@/lib/portal-claim", () => ({ listPendingPortalLinkRequests: async () => ext.pending }));
 vi.mock("@/lib/portal-identity-internal", () => ({
   getPortalUser: async () => ext.me,

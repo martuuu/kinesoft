@@ -112,7 +112,51 @@ export const DELETE_COPY = {
   back: "Volver",
   done: "Diste de baja tu cuenta y cerramos tu sesión. Si fue un error, escribinos desde el formulario de privacidad.",
   home: "Ir al inicio",
+  // ── CF6c SUP-UI-PORT (C-SUP11 + C-SUP2 `PORTAL_SESSION`): la casilla de supresión. Con ella la hoja llama a
+  // `requestAccountErasure` (baja de BC4 + pedido de supresión CONFIRMED que ejecuta Plataforma). Veraz con el borrado de
+  // fichas APAGADO (`TENANT_RECORD_ERASURE_ENABLED = false`, C-SUP12): se promete suprimir la CUENTA, nunca las fichas;
+  // sobre ellas, el mail de resultado (`privacy_erasure_done`), que hoy dice «pedíselo a tu consultorio». Sin plazo
+  // (los 5 días hábiles de la ley los vigila Plataforma: prometerlos acá es decisión de ZB). Defaults de SUP-UI-PORT.
+  /** Etiqueta literal de C-SUP11. */
+  eraseCheck: "Además quiero que supriman mis datos",
+  eraseHint: "En vez de quedar archivada, tu cuenta se borra del todo.",
+  /** Reemplaza a `archived` con la casilla tildada («queda archivada… la recuperamos» deja de ser cierto). */
+  eraseAccount:
+    "Tu cuenta se da de baja ahora y después la suprimimos: borramos tu perfil, tus domicilios y tus datos de facturación. Una vez suprimida, ya no se puede recuperar.",
+  /** Reemplaza a `records`: no promete borrar fichas (hoy no se borran); lo de cada consultorio va por mail. */
+  eraseRecords:
+    "Sobre tus fichas en cada consultorio te escribimos por mail. Las que tienen historia clínica o cobros las conserva el consultorio, como pide la ley (Ley 26.529).",
+  checkErase: "Entiendo que mi cuenta se da de baja ahora y que después se suprime.",
+  sendErase: "Dar de baja y suprimir",
+  /**
+   * Rechazo con la casilla tildada: una cuenta con historial de profesional o de soporte (sin membresía) entra al portal
+   * y se puede dar de baja, pero no suprimir (C-SUP1 c, SUP-PORT-D4). La action devuelve `PORTAL_ACCOUNT_COPY.staff`;
+   * la hoja lo reconoce por `staffRefusalLead` (sin importar el módulo de tipos, que trae zod a la isla). Quien tiene
+   * membresía ni llega a la hoja (`PortalDenied`).
+   */
+  staffRefusalLead: "Esta cuenta también es del equipo de un consultorio",
+  eraseRefusedHint: "Si querés solo dar de baja tu cuenta, destildá «Además quiero que supriman mis datos».",
+  /**
+   * CF6c INT-W3 (W3-REV-1): va EN LUGAR del rechazo de la action con la casilla tildada. El copy de la action
+   * («…no se puede dar de baja desde el portal…») es el de BC4 para la cuenta con membresía y acá era falso: la baja de
+   * BC4 SÍ acepta la cuenta con historial de profesional o de soporte; lo que no se puede es suprimirla desde el portal.
+   */
+  eraseRefusedStaff:
+    "Esta cuenta tiene historial en el equipo de un consultorio: se puede dar de baja, pero no suprimir desde el portal. Si querés solo dar de baja tu cuenta, destildá «Además quiero que supriman mis datos». Para la supresión, escribinos desde el formulario de privacidad.",
+  doneErase: "También registramos tu pedido de supresión. Te escribimos por mail cuando esté hecho.",
+  doneEraseAlready: "Ya teníamos tu pedido de supresión: sigue en curso. Te escribimos por mail cuando esté hecho.",
 } as const;
+
+/**
+ * Qué dice la hoja según la casilla de supresión (pura). Sin tildar = el copy de BC4 literal; tildada = el de la
+ * supresión. Los avisos de los turnos y el resto no cambian.
+ */
+export function deleteSheetCopy(erase: boolean): { archived: string; records: string; check: string; send: string } {
+  const c = DELETE_COPY;
+  return erase
+    ? { archived: c.eraseAccount, records: c.eraseRecords, check: c.checkErase, send: c.sendErase }
+    : { archived: c.archived, records: c.records, check: c.check, send: c.send };
+}
 
 /**
  * BC4 (C-ARC8): «Domicilios quitados» en Ajustes. Solo los que quitó el paciente (`archivedReason` user o NULL, máx. 20,

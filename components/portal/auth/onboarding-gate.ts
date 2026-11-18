@@ -24,8 +24,8 @@ import "server-only";
  * única barrera es el `userId` de la sesión verificada, que entra como argumento (nunca del navegador).
  */
 import { prismaService } from "@/lib/db";
-import { LEGAL_NEXT, LEGAL_VERSION, TERMS_PATH } from "@/lib/legal";
-import { legalDateLong } from "@/components/legal/next/legal-next";
+import { LEGAL_NEXT, LEGAL_VERSION } from "@/lib/legal";
+import { legalAcceptWindowNotice } from "@/components/legal/legal-next-route";
 
 /**
  * - `missing`: sin fila o sin Términos aceptados → incorporación completa (datos + casilla);
@@ -57,10 +57,13 @@ export async function portalNeedsOnboarding(userId: string): Promise<boolean> {
  * re-acepta dentro de la ventana de aviso queda avisado al aceptar. El portal no usa `LegalAcceptCheckbox` (que lleva
  * C-LEG5 para el resto, LEG-PUB): por eso va acá. Se arma en el server y viaja como strings: cero bytes en el cliente.
  * El parámetro existe para el test (LEG-GATE no sube `LEGAL_NEXT`).
+ *
+ * CF6c INT-W3 (LEG-GATE-H3 / LEG-PUB-H2): delega en `legalAcceptWindowNotice` de LEG-PUB, la MISMA regla de la casilla
+ * (`LegalAcceptCheckbox`), con la constante `TERMS_NEXT_PATH`: una sola fuente para la fecha y la ruta `/terminos/proxima`
+ * (antes era el literal `${TERMS_PATH}/proxima`, duplicado). Mismo resultado `{ date, href }` (`[CF6-LEG-G5]`).
  */
 export function portalLegalWindowNotice(
   next: { version: string; label: string; status: "draft" | "announced" } | null = LEGAL_NEXT
 ): { date: string; href: string } | null {
-  if (!next || next.status !== "announced") return null;
-  return { date: legalDateLong(next.version), href: `${TERMS_PATH}/proxima` };
+  return legalAcceptWindowNotice(next);
 }

@@ -146,6 +146,14 @@ async function confirmInTx(tx: Tx, userId: string): Promise<Outcome> {
     select: { id: true, status: true },
   });
   if (live) {
+    // INT-W3 (orquestador, 18-nov; se vio como intermitente de [CF6-PORT2] con la suite cargada): con la cuenta ya
+    // apagada, el pedido vivo se informa pero NUNCA se promueve. Archivada (`portal_self`) = el otro envío simultáneo ganó
+    // el lock, creó el pedido y dio de baja la cuenta: «already», que es lo que ese envío ya devolvió. Deshabilitada por
+    // Plataforma sin archivar: la sesión no prueba nada (el superadmin la apagó), se rechaza como sesión vencida.
+    if (acc!.archived || acc!.disabled) {
+      if (!acc!.archived) throw new PortalErasureRefused(COPY.noSession, "inactive");
+      return { kind: "already", requestId: live.id };
+    }
     // INT-W2 (W2-REV-1, refuerza SUP-PORT-D1): un pedido OPEN / AWAITING (el ticket de /contacto que Plataforma vinculó, con
     // o sin el link por mail ya enviado) pasa a CONFIRMED / PORTAL_SESSION: la sesión ya probó la identidad. Si se dejaba
     // como estaba, la cuenta se archivaba igual y Plataforma tenía que mandar el link a una cuenta dada de baja. CAS por
@@ -296,7 +304,10 @@ export async function requestAccountErasure(
   const me = await getPortalUser();
   if (!me) return { ok: false, error: COPY.noSession };
   if (me.denied === "staff" || me.denied === "platform-admin") return { ok: false, error: PORTAL_ACCOUNT_COPY.staff };
-  if (me.isStaff) return { ok: false, error: COPY.noSession };
+  // `denied: "disabled"` (cuenta apagada) NO corta acá: en un doble envío (dos pestañas) el otro pudo archivar la cuenta
+  // antes de esta lectura, y la respuesta tiene que ser la del pedido ya hecho, no «Tu sesión venció». Lo decide la tx
+  // bajo el lock de la cuenta: sin pedido vivo, o deshabilitada por Plataforma, rechaza con el mismo copy; nunca escribe.
+  if (me.isStaff && me.denied !== "disabled") return { ok: false, error: COPY.noSession };
   const parsed = RequestAccountDeletionInput.safeParse(input);
   if (!parsed.success) {
     // Solo el copy propio del schema (la casilla «Entiendo…», el largo del mensaje); una clave de más o un tipo raro es

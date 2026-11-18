@@ -66,25 +66,11 @@ const ALLOWLIST: Record<string, string> = {
   // llama la tarjeta «Planes: seña y multa» (`plan-policy-card.tsx`); `getPlanPolicyForPlan`, las 3 de `lib/plan-deposits.ts`
   // y `applyPlanPolicyRule`, el panel del plan y el alta (`plan-payments-panel.tsx`, `plan-editor-drawer.tsx`, por `import()`).
   "lib/plans-adopt.ts#adoptBookingSeries": "Adoptar una serie de turnos a un plan (todo o nada): motor listo y testeado, su UI no llegó. Gate getActor + safeParse + capacidades del actor en la tx (adoptSeriesInTx), withReadOnlyResult.",
-  // CF6c W2 (INT-W2, LEG-NOTICE): C-LEG3, el aviso de 15 días de los legales nuevos; nacen sin llamador porque su pantalla
-  // es de W3 (LEG-UI: Plataforma › Legales, `app/(platform)/plataforma/legales/**`). SALEN en W3 (guard (b)).
-  "lib/platform-legal.ts#retryLegalNoticeFailed": "CF6c LEG-NOTICE (C-LEG3): reenvía el aviso a los reservados sin EmailLog en sent (tope 3 reenvíos, 10 min de espera); la llama Plataforma › Legales en W3 (LEG-UI). Gate requirePlatformAdmin(\"legal.notice\") + zod .strict() ({ version }) + LEGAL_NEXT del repo (draft/null → se niega).",
-  "lib/platform-legal.ts#sendLegalNoticeBatch": "CF6c LEG-NOTICE (C-LEG3): una tanda de 40 del aviso (reserva por persona en PlatformAuditEvent + mail); la llama Plataforma › Legales en W3 (LEG-UI). Gate requirePlatformAdmin(\"legal.notice\") + zod .strict() ({ version }) + LEGAL_NEXT del repo (draft/null → se niega; vigencia < hoy + 15 → se niega).",
-  // CF6c W2 (INT-W2, P0C-12): actions de la supresión a pedido (SUP-PLAT) que nacen sin llamador porque su UI es de W3
-  // (SUP-UI: la tarjeta «Supresión de datos» del ticket; SUP-UI-USR: «Archivar cuenta del portal» en Usuarios). SALEN en
-  // W3, en el mismo cambio que las importa (guard (b)). La octava (`archivePortalAccount`) va abajo, en su orden.
-  "lib/platform-privacy.ts#closeErasureRequest": "CF6c SUP-PLAT (C-SUP8): la tarjeta de W3 (SUP-UI). Gate requirePlatformAdmin(\"privacy.manage\") primero + zod .strict() (motivo del CHECK); CAS sobre el estado bajo FOR UPDATE y audit en la tx.",
-  "lib/platform-privacy.ts#executeErasure": "CF6c SUP-PLAT (C-SUP8): la tarjeta de W3 (SUP-UI). Gate requirePlatformAdmin(\"privacy.erase\") (high: re-verificación) + zod .strict() + email de la cuenta tipeado (confirmEmailMatches) antes de tocar nada.",
-  "lib/platform-privacy.ts#getErasureScope": "CF6c SUP-PLAT (C-SUP8): la tarjeta de W3 (SUP-UI). Gate requirePlatformAdmin(\"privacy.read\") + zod .strict(); sale por publicErasureScope (sin nombre, DNI ni patientId) y audita scope_view.",
-  "lib/platform-privacy.ts#getPrivacyErasure": "CF6c SUP-PLAT (C-SUP8): el loader de /plataforma/mensajes/[id] (SUP-UI, W3). Gate requirePlatformAdmin(\"privacy.read\") primero; solo hilos LEAD + PRIVACY (P0C-7); sin datos de fichas.",
-  "lib/platform-privacy.ts#linkPrivacyTicketAccount": "CF6c SUP-PLAT (C-SUP8): la tarjeta de W3 (SUP-UI). Gate requirePlatformAdmin(\"privacy.manage\") + zod .strict(); solo hilos LEAD + PRIVACY (P0C-7), lock del hilo y audit en la tx.",
-  "lib/platform-privacy.ts#requestErasureConfirmation": "CF6c SUP-PLAT (C-SUP8): la tarjeta de W3 (SUP-UI). Gate requirePlatformAdmin(\"privacy.manage\") + zod .strict(); el núcleo de SUP-TOK manda el link solo a UserProfile.email, audit por el hook inTx.",
-  "lib/platform-privacy.ts#retryErasureCleanup": "CF6c SUP-PLAT (C-SUP8): la tarjeta de W3 (SUP-UI). Gate requirePlatformAdmin(\"privacy.erase\") (high) + zod .strict(); solo pedidos EXECUTED, sin reenviar mails; audita cleanup_retry.",
+  // CF6c W3 (INT-W3, P0C-12): las 11 actions de W2 ya salieron (guard (b)): las 2 de `lib/platform-legal.ts` las llama
+  // Plataforma › Legales (`legal-notice-actions.tsx`); las 7 de `lib/platform-privacy.ts`, el loader de
+  // `/plataforma/mensajes/[id]` (las pasa por prop a la tarjeta, SUP-UI-D1); `archivePortalAccount`, Usuarios
+  // (`user-actions.tsx`), y `requestAccountErasure`, la hoja «Eliminar mi cuenta» del portal (`delete-account.tsx`).
   "lib/platform-support.ts#listSupportSessionsForTenant": "PF2-d: la pestaña «Accesos de soporte» la carga configuracion-page-loader en su tx única; la action queda para tests. Gate getActor, rechaza soporte.",
-  "lib/platform-users.ts#archivePortalAccount": "CF6c SUP-PLAT (C-SUP10): «Archivar cuenta del portal» de Usuarios (SUP-UI-USR, W3). Gate requirePlatformAdmin(\"user.disable\") (high) + zod .strict(); staff y superadmin rechazados por el núcleo; audit en la misma tx.",
-  // CF6c W2 (INT-W2, SUP-PORT): C-SUP2 `PORTAL_SESSION`; nace sin llamador porque su UI es de W3 (SUP-UI-PORT: la casilla
-  // «Además quiero que supriman mis datos» en `components/portal/profile/delete-account.tsx`). SALE en W3 (guard (b)).
-  "lib/portal-erasure.ts#requestAccountErasure": "CF6c SUP-PORT (C-SUP2 PORTAL_SESSION): «Eliminar mi cuenta» + supresión; la hoja del portal la llama en W3 (SUP-UI-PORT). Gate getPortalUser (staff/superadmin → rechazo) + zod .strict() (RequestAccountDeletionInput) + userId de la sesión, lock de la cuenta y un solo pedido vivo (único parcial).",
   "lib/portal-vincular.ts#linkPortalByInvite": "Contrato §3.4 del portal (devuelve el slug); la página usa submitPortalInvite. Gate token firmado + getPortalUser no-staff + rate limit 10/h (linkByInvite).",
   "lib/portal.ts#getPortalAuth": "PP UI-CLI / UI-HUB (W4): el Inicio viejo del consultorio y el hub viejo eran sus únicos llamadores; el layout nuevo lee loadPortalClinicShell y el hub loadPortalHubContext. Queda para PP-Z (borrar con lib/portal.ts). Gate getPortalUser no-staff (C-PP1).",
   "lib/practitioner-schedule.ts#getPractitionerScheduleSummary": "PF2-d: el resumen de horarios lo arma configuracion-page-loader en su tx única; la action queda para tests. Gate requireCapability agenda.viewAll.",

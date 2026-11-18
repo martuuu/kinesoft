@@ -14,6 +14,7 @@ import { SUPABASE_LINK_TTL_COPY } from "@/lib/email/templates";
 import type {
   PlatformAccessLinkResult,
   PlatformUserAuthState,
+  PlatformUserDetail,
   PlatformUserKind,
   PlatformUserKindFilter,
   PlatformUserMembership,
@@ -193,6 +194,54 @@ export function authStateLines(auth: PlatformUserAuthState): AuthStateLine[] {
 
 /** BC4 ZB-10 (b): motivo de las acciones que piden «habilitar» en una cuenta archivada (solo se restaura). */
 export const ARCHIVED_ACCOUNT_FIRST = "Es una cuenta archivada: restaurala primero.";
+
+// ── Archivar la cuenta del portal a pedido (CF6c SUP-UI-USR, C-SUP10 / C-SUP11) ─────────────────────────────
+
+/**
+ * ¿Se ofrece «Archivar cuenta del portal»? El mismo corte que el núcleo (`archivePatientAccount`, D-ARC-15): ni
+ * superadmin ni ninguna membresía (aceptada, pendiente, suspendida o archivada: el detalle las trae todas), sin archivar
+ * y nunca la propia cuenta (la action lo rechaza: «No podés archivar tu propia cuenta»). Se mira `memberships` e
+ * `isPlatformAdmin` además del `kind`, así un DTO armado a mano no ofrece un botón que el server siempre rechaza.
+ * `orphan` («Sin acceso») entra: es una cuenta del portal que se quedó sin fichas vinculadas (o nunca las tuvo) y su
+ * titular también puede pedir la baja por el formulario de privacidad; el núcleo la acepta igual.
+ */
+export function canOfferPortalArchive(
+  u: Pick<PlatformUserDetail, "kind" | "isPlatformAdmin" | "memberships">,
+  o: { archived: boolean; isSelf: boolean }
+): boolean {
+  if (o.archived || o.isSelf) return false;
+  if (u.kind === "team" || u.isPlatformAdmin || u.memberships.length > 0) return false;
+  return true;
+}
+
+/**
+ * Confirmación de «Archivar cuenta» (molde «Restaurar cuenta» de BC4: `useConfirm`, sin email tipeado). Dice lo que
+ * hace el núcleo con `reason: "platform"` (C-SUP10): corta el acceso, desvincula las fichas del portal (los consultorios
+ * las conservan), borra los dispositivos con avisos push y manda el mail de baja; y cómo se deshace. Sin nombre ni
+ * email de la persona (la ficha ya los muestra arriba). SUP-ARCH-H2: si ya estaba deshabilitada (por otro motivo),
+ * restaurarla después la habilita: se avisa acá, que es cuando se decide.
+ */
+export function portalArchiveConfirm(disabled: boolean): { title: string; message: string; confirmLabel: string; tone: "danger" } {
+  const base =
+    "La persona deja de poder entrar al portal, se desvinculan sus fichas del portal (cada consultorio las conserva) y se borran los dispositivos donde recibía avisos. Le llega el mail «Dimos de baja tu cuenta a tu pedido». Se deshace con «Restaurar cuenta». Hacelo solo si confirmaste que es la persona quien lo pide.";
+  return {
+    title: "¿Archivar la cuenta del portal?",
+    message: disabled ? `${base} Ya está deshabilitada: si después la restaurás, queda habilitada.` : base,
+    confirmLabel: "Archivar cuenta",
+    tone: "danger",
+  };
+}
+
+/** Toast de «Archivar cuenta» con lo que devolvió `archivePortalAccount` (solo el conteo; nunca de qué consultorio). */
+export function portalArchiveToast(d: { unlinked: number }): { title: string; description: string } {
+  const description =
+    d.unlinked === 0
+      ? "No tenía fichas vinculadas al portal."
+      : d.unlinked === 1
+        ? "Se desvinculó 1 ficha del portal."
+        : `Se desvincularon ${d.unlinked} fichas del portal.`;
+  return { title: "Cuenta archivada", description };
+}
 
 /** Se ofrece «Sincronizar email» solo si Auth respondió y el email difiere. */
 export function canOfferEmailSync(auth: PlatformUserAuthState): boolean {

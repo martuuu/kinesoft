@@ -36,7 +36,8 @@ function refOf(actor: PlatformActor): PlatformActorRef {
 
 /**
  * C-LEG3: una tanda de 40 del aviso (reserva por persona y mail). `remaining` = personas que todavía no tienen su aviso;
- * con 0, el núcleo escribe `platform.legal.notice.completed` (lo lee `pre.LEG.notice` antes del push B).
+ * con 0 y sin fallidos pendientes de reintento (LEG-NOTICE-D3), el núcleo escribe `platform.legal.notice.completed` (lo
+ * lee `pre.LEG.notice` antes del push B); si quedan fallidos, lo escribe el reintento que los entrega o los agota.
  */
 export async function sendLegalNoticeBatch(raw: unknown): Promise<ActionResult<LegalNoticeCounts>> {
   const actor = await requirePlatformAdmin("legal.notice");
