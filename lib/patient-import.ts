@@ -814,7 +814,9 @@ export async function getPatientImportBatch(batchId: string): Promise<ActionResu
         orderBy: { createdAt: "asc" },
       }),
       tx.insurer.findMany({
-        where: { tenantId, isParticular: false },
+        // BC4 (C-ARC4) + CF6d QF-UC-H1: una archivada no se ofrece para «Vincular» ni cuenta como viva en «Usar la
+        // sugerida» (el server la rechaza en `validateInsurerDecisionsInTx` y, en «Aplicar a todas», el tramo entero).
+        where: { tenantId, isParticular: false, archivedAt: null },
         select: { id: true, name: true, active: true },
         orderBy: { name: "asc" },
       }),

@@ -90,8 +90,9 @@ export type ExistingPatientSnapshot = {
   externalId: string | null;
   /**
    * CF6d · C-QF-IMP1 («Ya importado»): el lote CONFIRMADO más reciente (distinto del que se sube) que dejó una fila
-   * `APPLIED` con este paciente como `resultPatientId`. Lo arma la foto de la subida (`loadExistingSnapshotInTx`, LEFT
-   * JOIN LATERAL por el índice parcial de M40). Opcional: sin el dato (tests viejos, fixtures) no hay «Ya importado».
+   * `APPLIED` con este paciente como `resultPatientId`. Lo arma la foto de la subida (`loadExistingSnapshotInTx`, CTE
+   * con un mapa `jsonb` por paciente; ver `existingSnapshotSql`, INT-W2-H1 / QF-STG2). Opcional: sin el dato (tests
+   * viejos, fixtures) no hay «Ya importado».
    */
   prevImport?: PrevImport | null;
 };

@@ -12,21 +12,33 @@
  *
  * `router.refresh()`: las actions de import NO hacen `revalidatePath` (el lote no es una ruta cacheada), así que sin
  * refresh la página seguiría mostrando la decisión vieja.
+ *
+ * CF6d (QF-UR, C-QF-IMP3): la nota de cada fila (`setImportRowNote`) también sube `version` del lote, así que va por
+ * el MISMO guardado y la misma versión que las decisiones (`saveNote`). Con un `useSaveAction` propio del Drawer, una
+ * nota guardada justo antes de una decisión (o al revés) dejaba a la segunda con la versión vieja → «Alguien más cambió
+ * esta importación».
  */
 import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { useSaveAction } from "@/hooks/use-save-action";
-import { setImportDecisions } from "@/lib/patient-import";
-import { ACCEPT_SUGGESTIONS, type ImportDecisionsInput } from "@/lib/patient-import-types";
+import type { SaveOutcome } from "@/hooks/use-save-action";
+import { setImportDecisions, setImportRowNote } from "@/lib/patient-import";
+import { ACCEPT_SUGGESTIONS, type ImportDecisionsInput, type ImportVersionResult } from "@/lib/patient-import-types";
 import { IMPORT_COPY } from "@/lib/patient-import/copy";
 import type { ImportConflict, ImportDecision } from "@/lib/patient-import/types";
 import { useOptionalImportCommit } from "@/components/patients/import/commit/commit-provider";
-import { REVIEW_COPY, decisionLabel } from "./review-logic";
+import { REVIEW_COPY, decisionLabel, toggleItems } from "./review-logic";
 import styles from "./import-review.module.css";
 
 type ReviewSave = {
   decide(input: ImportDecisionsInput, key: string, success?: string): void;
+  /**
+   * Nota de una fila (C-QF-IMP3). `raw` va CRUDO: el server normaliza (`normalizeOfficeNote`) y `""` = borrar.
+   * `willClear` (lo que da la normalización en el cliente) solo elige el toast. El error vuelve en el `SaveOutcome`
+   * (`errorTo: "none"`): lo pinta el Drawer, que queda abierto.
+   */
+  saveNote(rowNumber: number, raw: string, willClear: boolean): Promise<SaveOutcome<ImportVersionResult>>;
   busy: boolean;
   isBusy(key: string): boolean;
 };
@@ -75,6 +87,24 @@ export function ReviewSaveProvider({
         { key, success },
       );
     },
+    saveNote(rowNumber, raw, willClear) {
+      return save.run(
+        async () => {
+          const r = await setImportRowNote(batchId, rowNumber, raw, currentVersion());
+          if (r.ok) {
+            rememberVersion(r.data.version);
+            // refresh-ok: setImportRowNote no revalida (staging del lote, sin ruta cacheada); sin esto «Con nota» no cambia.
+            router.refresh();
+          }
+          return r;
+        },
+        {
+          key: noteSaveKey(rowNumber),
+          success: willClear ? REVIEW_COPY.noteCleared : REVIEW_COPY.noteSaved,
+          errorTo: "none",
+        },
+      );
+    },
     busy: save.busy,
     isBusy: (key) => save.isBusy(key),
   };
@@ -82,7 +112,12 @@ export function ReviewSaveProvider({
   return <ReviewSaveContext.Provider value={value}>{children}</ReviewSaveContext.Provider>;
 }
 
-function useReviewSave(): ReviewSave {
+/** `key` del botón «Guardar» del Drawer de la nota de la fila `rowNumber` («Guardando…» en ese y en ningún otro). */
+export function noteSaveKey(rowNumber: number): string {
+  return `note:${rowNumber}`;
+}
+
+export function useReviewSave(): ReviewSave {
   const ctx = useContext(ReviewSaveContext);
   if (!ctx) throw new Error("ReviewSaveProvider falta arriba de los controles de la vista previa");
   return ctx;
@@ -147,10 +182,10 @@ export function DecisionChoices({
 }
 
 /**
- * Un interruptor de una sola decisión con su vuelta atrás: «Descartar» ↔ «Incluir de nuevo» (unidad) o «Separar» ↔
- * «Volver a unificar» (fila de un unificado). La vuelta atrás manda `null` para TODAS las filas en juego: en un
- * unificado borrar la decisión es por fila (`setImportDecisions`), así que mandar solo la líder dejaría el resto
- * descartado.
+ * Un interruptor de una sola decisión con su vuelta atrás: «No importar» ↔ «Volver a incluir» (unidad; en «Ya
+ * importados» la vuelta atrás es «Completar vacíos») o «Separar» ↔ «Volver a unificar» (fila de un unificado). La
+ * vuelta atrás manda `null` para TODAS las filas en juego (`toggleItems`): en un unificado borrar la decisión es por fila
+ * (`setImportDecisions`), así que mandar solo la líder dejaría el resto sin importar.
  */
 export function DecisionToggle({
   decision,
@@ -182,12 +217,7 @@ export function DecisionToggle({
         busy={s.isBusy(key)}
         busyText="Guardando…"
         disabled={s.busy}
-        onClick={() =>
-          s.decide(
-            rowNumbers.map((rowNumber) => ({ rowNumber, decision: active ? null : decision })),
-            key,
-          )
-        }
+        onClick={() => s.decide(toggleItems(rowNumbers, decision, active), key)}
       >
         {active ? undoLabel : decisionLabel(decision, null)}
       </Button>

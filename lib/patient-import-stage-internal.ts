@@ -186,7 +186,7 @@ type SnapshotRow = {
   covEmpty: boolean | null;
   insName: string | null;
   insParticular: boolean | null;
-  /** CF6d · C-QF-IMP1 (LATERAL `prev`): NULL = nunca lo aplicó otro lote confirmado. */
+  /** CF6d · C-QF-IMP1 (CTE `prev`): NULL = nunca lo aplicó otro lote confirmado. */
   prevBatchId: string | null;
   prevCommittedAt: Date | null;
 };
@@ -194,41 +194,69 @@ type SnapshotRow = {
 /**
  * La sentencia de la foto (exportada para que `[CF6D-STG3]` haga EXPLAIN de EXACTAMENTE esta, no de una copia).
  *
- * CF6d · C-QF-IMP1: el `LEFT JOIN LATERAL prev` trae, por paciente, el lote CONFIRMADO más reciente (distinto de
- * `batchId`) con una fila `APPLIED` cuyo `resultPatientId` es él («Ya importado»). +0 sentencias: va en la misma.
- *   - `r.status = 'APPLIED'` va como LITERAL, NO como parámetro (handoff QF-MIG → QF-STG, QF-MIG-H1): el índice
- *     `PatientImportRow_tenantId_resultPatientId_applied_idx` de M40 es PARCIAL (`WHERE "resultPatientId" IS NOT NULL
- *     AND "status" = 'APPLIED'`) y el planner solo puede usarlo si PRUEBA el predicado con la consulta; un `$n` no se
- *     prueba con un plan genérico (Prisma prepara las sentencias: desde la 6.ª ejecución puede quedar el genérico).
- *     `r."resultPatientId" = p.id` (operador estricto) prueba el `IS NOT NULL`.
- *   - `b."tenantId" = r."tenantId"` y `r."tenantId" = p."tenantId"` a mano (BYPASSRLS en prod; un `resultPatientId`
- *     no tiene FK y podría repetirse en otro consultorio).
+ * CF6d · C-QF-IMP1: por paciente, el lote CONFIRMADO más reciente (distinto de `batchId`) con una fila `APPLIED` cuyo
+ * `resultPatientId` es él («Ya importado»). +0 sentencias: va en la misma.
+ *
+ * FORMA (CF6d W3, QF-STG2; enmienda de FORMA de C-QF-IMP1, no de su semántica, por INT-W2-H1):
+ *   - La letra del contrato pedía un `LEFT JOIN LATERAL … ORDER BY b."committedAt" DESC LIMIT 1` POR PACIENTE. Con
+ *     `'APPLIED'` literal el planner PODÍA usar el parcial de M40, pero no estaba obligado: en 1 de 9 corridas de
+ *     INT-W2, con estadísticas viejas (el caso de prod justo después de confirmar un lote grande), eligió
+ *     `PatientImportRow_batchId_resultPatientId_idx [("resultPatientId" = p.id)]` = el índice de M33b ENTERO por
+ *     paciente, O(pacientes × filas).
+ *   - Se probó (y se descartó, medido en `[CF6D-STG3]`) el CTE `DISTINCT ON` + `LEFT JOIN prev ON prev."resultPatientId"
+ *     = p.id` esperando un hash join: con las tablas recién llenadas y estadísticas de tabla vacía el planner estima
+ *     1 fila en el CTE y elige `Nested Loop` con `CTE Scan on prev` del lado interno (loops 6.000): 4,0-4,2 s con 6.000,
+ *     PEOR que la LATERAL. El tipo de join depende de las estadísticas; no hay forma de fijarlo en una sola sentencia.
+ *   - Lo que quedó NO depende del planner: el CTE `prev` lee `PatientImportRow` UNA vez (`DISTINCT ON
+ *     ("resultPatientId")` ordenado por `committedAt DESC`; `batchId DESC` solo desempata dos lotes del mismo instante,
+ *     que la LATERAL dejaba al azar) y lo agrega en UN `jsonb` `{ resultPatientId: [batchId, committedAt] }`. La foto lo
+ *     toma con un sub-SELECT no correlacionado (`(SELECT m FROM prev)` = InitPlan: se evalúa una vez por sentencia) y
+ *     busca la clave del paciente (`-> p.id`, búsqueda binaria en el objeto jsonb). No hay join con `prev`: no hay
+ *     plan que lo recorra por paciente. Costo: O(filas aplicadas) + O(pacientes × log filas).
+ *   - `committedAt` vuelve con `::timestamp(3)` (el jsonb lo guarda ISO, `2026-11-18T19:14:24.123`, sin zona como la
+ *     columna; la entrada ISO no depende de `DateStyle`): el mismo valor que antes, hasta el milisegundo.
+ *   - Misma semántica: los mismos casos de `[CF6D-STG1]` (más reciente, UNDONE no, fila no APPLIED no, otro consultorio
+ *     no, el lote actual no).
+ *
+ * Además:
+ *   - `r.status = 'APPLIED'` sigue como LITERAL y `r."resultPatientId" IS NOT NULL` explícito (QF-MIG-H1): así el
+ *     planner puede probar el predicado del índice PARCIAL de M40 (`WHERE "resultPatientId" IS NOT NULL AND "status" =
+ *     'APPLIED'`) también con un plan genérico (Prisma prepara: desde la 6.ª ejecución puede quedar el genérico), y
+ *     leer solo las filas aplicadas del consultorio.
+ *   - `r."tenantId" = $tenant` y `b."tenantId" = r."tenantId"` a mano (BYPASSRLS en prod; `resultPatientId` no tiene FK y
+ *     podría repetirse en otro consultorio): el mapa es de UN consultorio y se consulta con los ids de ese consultorio.
  *   - `b.status = 'COMMITTED'`: un lote deshecho (UNDONE) no cuenta (sus fichas se archivan con `import_undo` y vuelven
- *     como REACTIVATE), ni uno en curso (COMMITTING/UNDOING) ni el borrador actual.
- *   - Medido en `[CF6D-STG3]` (6.000 fichas recién confirmadas, sin ANALYZE): ver el comentario de ese test.
+ *     como REACTIVATE), ni uno en curso (COMMITTING/UNDOING) ni el borrador actual (`r."batchId" <> $batch`).
+ *   - Medido en `[CF6D-STG3]` (6.000 fichas recién confirmadas, sin ANALYZE y con estadísticas desfasadas, plan a medida
+ *     y genérico): ver la cabecera de ese test.
  */
 export function existingSnapshotSql(tenantId: string, batchId: string): Prisma.Sql {
   return Prisma.sql`
+    WITH prev AS MATERIALIZED (
+      SELECT jsonb_object_agg(x."resultPatientId", jsonb_build_array(x."batchId", x."committedAt")) AS m
+        FROM (
+          SELECT DISTINCT ON (r."resultPatientId") r."resultPatientId", r."batchId", b."committedAt"
+            FROM "PatientImportRow" r
+            JOIN "PatientImportBatch" b ON b.id = r."batchId" AND b."tenantId" = r."tenantId"
+           WHERE r."tenantId" = ${tenantId} AND r."resultPatientId" IS NOT NULL AND r.status = 'APPLIED'
+             AND b.status = 'COMMITTED' AND r."batchId" <> ${batchId}
+           ORDER BY r."resultPatientId", b."committedAt" DESC, r."batchId" DESC
+        ) x
+    )
     SELECT p."id", p."firstName", p."lastName", p."documentId", p."dateOfBirth", p."sex", p."email", p."phone",
            p."otherPhones", p."otherEmails", p."archivedAt", p."archivedReason", p."externalSource", p."externalId",
            c."insurer" AS "covInsurer", c."planName" AS "covPlan", c."memberId" AS "covMember",
            (c."planName" IS NULL AND c."memberId" IS NULL AND c."copagoCents" IS NULL AND c."payerPlanId" IS NULL
              AND c."validUntil" IS NULL) AS "covEmpty",
            i."name" AS "insName", i."isParticular" AS "insParticular",
-           prev."batchId" AS "prevBatchId", prev."committedAt" AS "prevCommittedAt"
+           ((SELECT m FROM prev) -> p.id) ->> 0 AS "prevBatchId",
+           (((SELECT m FROM prev) -> p.id) ->> 1)::timestamp(3) AS "prevCommittedAt"
       FROM "Patient" p
       LEFT JOIN LATERAL (
         SELECT cv."insurer", cv."insurerId", cv."planName", cv."memberId", cv."copagoCents", cv."payerPlanId", cv."validUntil"
           FROM "Coverage" cv WHERE cv."patientId" = p."id" ORDER BY cv."id" DESC LIMIT 1
       ) c ON true
       LEFT JOIN "Insurer" i ON i."id" = c."insurerId" AND i."tenantId" = p."tenantId"
-      LEFT JOIN LATERAL (
-        SELECT r."batchId", b."committedAt" FROM "PatientImportRow" r
-          JOIN "PatientImportBatch" b ON b.id = r."batchId" AND b."tenantId" = r."tenantId"
-         WHERE r."tenantId" = p."tenantId" AND r."resultPatientId" = p.id AND r.status = 'APPLIED'
-           AND b.status = 'COMMITTED' AND r."batchId" <> ${batchId}
-         ORDER BY b."committedAt" DESC LIMIT 1
-      ) prev ON true
      WHERE p."tenantId" = ${tenantId}`;
 }
 

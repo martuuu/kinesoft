@@ -13,6 +13,7 @@ import type {
   PatientAdminCore,
   PatientBookingSummary,
   PatientBookingFull,
+  PatientOfficeNoteField,
 } from "@/lib/patients-types";
 import type { PatientPlanBalances, PlanDTO } from "@/lib/plans-read-types";
 import type { Capability } from "@/lib/capabilities";
@@ -216,7 +217,11 @@ export function pickProfilePlans(plans: readonly PlanDTO[]) {
 }
 
 export type PatientProfileProps = {
-  patientCore: PatientCore;
+  /**
+   * CF6d (C-QF-NOTE2/5): la página pasa el core `full` entero, que trae la vista de la «Nota del consultorio»
+   * (`PatientFullCore`). Opcional en el tipo: los fixtures de `PatientCore` de los tests no la necesitan.
+   */
+  patientCore: PatientCore & Partial<PatientOfficeNoteField>;
   recentBookings: PatientBookingSummary[];
   billableCount: number;
   insurers?: InsurerOption[];
@@ -268,6 +273,8 @@ export type PatientProfileProps = {
    * celular. Opcional: sin él el hero no muestra la fila.
    */
   nextBooking?: HeroNextBookingData | null;
+  /** CF6d (C-QF-NOTE5): `!actor.support && writableError(actor) === null`, calculado en la página. */
+  canEditOfficeNote?: boolean;
 };
 
 export function PatientProfile({
@@ -293,6 +300,7 @@ export function PatientProfile({
   onlinePayments = false,
   whatsappActive = false,
   nextBooking = null,
+  canEditOfficeNote = false,
 }: PatientProfileProps) {
   const modules = useTenantModules();
   const toast = useToast();
@@ -649,6 +657,9 @@ export function PatientProfile({
         capabilities={capabilities}
         viewerPractitionerId={viewerPractitionerId}
         nextBooking={nextBooking}
+        // CF6d (C-QF-NOTE5): la nota va aparte de `patient` (que es el tipo de las pestañas: ninguna la lee).
+        officeNoteView={patientCore.officeNoteView ?? null}
+        canEditOfficeNote={canEditOfficeNote}
       />
 
       <TabsBar
@@ -889,6 +900,7 @@ export function PatientAdminProfile({
   insurers = [],
   onlinePayments = false,
   whatsappActive = false,
+  canEditOfficeNote = false,
 }: {
   patient: PatientAdminCore;
   initialBookings: AdminBookingsPage;
@@ -909,6 +921,8 @@ export function PatientAdminProfile({
   onlinePayments?: boolean;
   /** WA-U3: consentimiento de WhatsApp en «Editar datos». */
   whatsappActive?: boolean;
+  /** CF6d (C-QF-NOTE5): la nota la edita todo el que abre el perfil (no es `patients.editAdmin`); lo calcula la página. */
+  canEditOfficeNote?: boolean;
 }) {
   const plansEnabled = useTenantModules().has("planes");
   const canEdit = capabilities.includes("patients.editAdmin");
@@ -993,6 +1007,7 @@ export function PatientAdminProfile({
         insurers={insurers}
         whatsappActive={whatsappActive}
         paymentLink={phonePaymentLink}
+        canEditOfficeNote={canEditOfficeNote}
       />
 
       <TabsBar

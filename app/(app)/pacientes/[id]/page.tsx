@@ -1,7 +1,7 @@
 import { displayMemberName } from "@/lib/display-name";
 import { notFound } from "next/navigation";
 import { canWriteClinicalNotes } from "@/lib/clinical-notes-logic";
-import { getActor } from "@/lib/session";
+import { getActor, writableError } from "@/lib/session";
 import { getMemberAccess, memberCapabilitiesForActor } from "@/lib/authz";
 import { listInsurers } from "@/lib/insurers";
 import { modulesFor } from "@/lib/tenant-modules";
@@ -50,6 +50,11 @@ export default async function PatientPage({
   const noteBookingId = profileNoteBookingId(actor, searchParams);
   const data = await loadPatientProfilePage(actor, params.id, noteBookingId);
   if (data.access === "none") notFound();
+  // CF6d (C-QF-NOTE5, decisión de Martin del 18-nov): la «Nota del consultorio» la edita todo el que abre el perfil
+  // (full, admin y basic; Secretaria y Facturación incluidas, sin `patients.editAdmin`); soporte y un consultorio en
+  // solo lectura la ven sin «Editar». Es solo para no ofrecer un botón que falla: `setPatientOfficeNote` corta igual.
+  // La vista de la nota viaja dentro de `data.core` (C-QF-NOTE8: la página no la nombra).
+  const canEditOfficeNote = !actor.support && writableError(actor) === null;
 
   // P0-S07v · nivel `admin` (PD-13): rol sin `clinical.read` (Secretaria,
   // BILLING). Va ANTES del corte de "no full": antes caía a la vista básica
@@ -86,6 +91,7 @@ export default async function PatientPage({
             .map((i) => ({ id: i.id, name: i.name, payerId: i.payerId }))}
           onlinePayments={mpConnectMode() !== "off"}
           whatsappActive={whatsappActive}
+          canEditOfficeNote={canEditOfficeNote}
         />
       </div>
     );
@@ -97,7 +103,7 @@ export default async function PatientPage({
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <PatientBreadcrumbs name={`${data.core.firstName} ${data.core.lastName}`} />
-        <PatientBasicView patient={data.core} />
+        <PatientBasicView patient={data.core} canEditOfficeNote={canEditOfficeNote} />
       </div>
     );
   }
@@ -160,6 +166,7 @@ export default async function PatientPage({
         whatsappActive={whatsappActive}
         // MB2-PAC: el próximo turno que el loader ya trae (CF3, sin sentencias nuevas) para el hero del celular.
         nextBooking={data.nextBooking}
+        canEditOfficeNote={canEditOfficeNote}
         noteBooking={
           noteBookingRow
             ? {

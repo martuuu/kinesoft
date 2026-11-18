@@ -90,6 +90,9 @@ vi.mock("@/lib/session", () => ({
     // PL-1 (H1b-17): el miembro viaja en el Actor; la página ya no lo lee con una query.
     membership: member.current,
   }),
+  // CF6d (C-QF-NOTE5, QF-UP-H1): la página calcula `canEditOfficeNote` con `writableError(actor)`; el Actor de este test
+  // no es de solo lectura.
+  writableError: () => null,
 }));
 // `getMemberAccess`/`memberCapabilitiesForActor` con la lógica real (capabilitiesForMember sobre el miembro del
 // Actor): se mockea solo la frontera de `server-only`, no el cálculo de capacidades.

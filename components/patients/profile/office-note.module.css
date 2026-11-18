@@ -1,0 +1,130 @@
+/*
+ * CF6d · QF-UP (C-QF-NOTE5): «Nota del consultorio» en el perfil. Discreta a propósito: es un recordatorio del equipo
+ * (no clínico) debajo de los datos del hero, no una tarjeta más. El texto respeta los saltos que escribió quien la cargó
+ * (`pre-wrap`; la normalización ya dejó como mucho una línea en blanco seguida) y el sello va MUY en chico y en el color
+ * secundario (decisión de Martin: «Editada por <nombre> · dd/mm»).
+ */
+.note {
+  margin-top: 12px;
+  padding: 10px 12px;
+  max-width: 640px;
+  border-radius: var(--r-sm);
+  background: rgba(246, 249, 253, 0.7);
+  border: 1px solid rgba(15, 30, 51, 0.06);
+  min-width: 0;
+}
+/* Vista `basic`: adentro de la tarjeta, separada del «Próximo turno». */
+.noteCard {
+  margin: 0 0 18px;
+}
+/* Sin nota: solo el título y «Agregar nota», sin caja (no compite con los datos del paciente). */
+.noteEmpty {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+}
+.title {
+  margin: 0;
+  font-size: 9.5px;
+  color: var(--navy-300);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+}
+.text {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--navy-900);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.stamp {
+  margin: 4px 0 0;
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--navy-500);
+}
+
+/* Drawer */
+.form {
+  display: grid;
+  gap: 16px;
+}
+.counter {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--navy-500);
+  text-align: right;
+}
+.counterOver {
+  color: var(--danger-fg);
+  font-weight: 600;
+}
+.error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--danger-fg);
+}
+.latest {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+}
+.latestTitle {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--warn-fg);
+}
+.latestBody {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--navy-700);
+}
+.footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+  background: var(--card-bg);
+}
+
+/* Celular: el hero es una grilla (`.info` es `display: contents`): la nota ocupa la fila entera, al final. Los botones
+   llegan a 44 de alto como el resto de las acciones del perfil (MB-Z-F3). */
+@media (max-width: 767px) {
+  .note {
+    order: 9;
+    grid-column: 1 / -1;
+    margin-top: 0;
+    max-width: none;
+  }
+  .text {
+    font-size: 14px;
+  }
+  .stamp {
+    font-size: 11px;
+  }
+  .action {
+    min-height: 44px;
+  }
+}
+@media (--k-tablet) {
+  .action {
+    min-height: 44px;
+  }
+}

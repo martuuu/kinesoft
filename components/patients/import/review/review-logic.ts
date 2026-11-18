@@ -17,8 +17,14 @@ import type {
   ImportPreviewRow,
   ImportPreviewUnit,
 } from "@/lib/patient-import-types";
-import { IMPORT_DECISION_COPY, IMPORT_RESULT_COPY, type ImportTabKey } from "@/lib/patient-import/copy";
-import type { ImportConflict, ImportDecision, NormalizedRow } from "@/lib/patient-import/types";
+import {
+  IMPORT_DECISION_COPY,
+  IMPORT_DISCARD_COPY,
+  IMPORT_RESULT_COPY,
+  type ImportTabKey,
+} from "@/lib/patient-import/copy";
+import { PREV_IMPORTED_WARNING, type ImportConflict, type ImportDecision, type NormalizedRow } from "@/lib/patient-import/types";
+import { OFFICE_NOTE_MAX_CHARS, OFFICE_NOTE_RAW_MAX, normalizeOfficeNote } from "@/lib/patient-office-note-logic";
 
 /**
  * Textos de la vista previa que `lib/patient-import/copy.ts` (de IMP-RPT, no de esta sesión) todavía no tiene. Mismo
@@ -35,8 +41,11 @@ export const REVIEW_COPY = {
   colWarnings: "Avisos",
   undecided: "Sin decidir",
   suggested: "Sugerido",
-  discarded: "Descartado",
-  include: "Incluir de nuevo",
+  // CF6d (C-QF-IMP9, QF-K-H2): eran «Descartado» / «Incluir de nuevo». Una sola fuente con el resto del import.
+  discarded: IMPORT_DISCARD_COPY.pill,
+  include: IMPORT_DISCARD_COPY.undo,
+  /** En «Ya importados» la vuelta atrás de «No importar» deja la unidad como FILL/SAME: eso es «Completar vacíos». */
+  includePrevImported: IMPORT_DISCARD_COPY.undoPrevImported,
   splitDone: "Separado",
   unsplit: "Volver a unificar",
   importAsIs: "Se importa",
@@ -63,7 +72,96 @@ export const REVIEW_COPY = {
   rowFallback: (row: number) => `Fila ${row}`,
   decisionFor: (row: number) => `Qué hacemos con la fila ${row}`,
   decisionForUnit: (row: number) => `Qué hacemos con el paciente de la fila ${row}`,
+  // CF6d (C-QF-IMP3 desde la UI): nota por paciente. «Con nota» = el mismo rótulo que la columna del reporte (C-QF-IMP7).
+  noteButton: "Nota",
+  noteAria: (row: number) => `Nota del paciente de la fila ${row}`,
+  hasNote: "Con nota",
+  noteFor: (row: number) => `Paciente de la fila ${row} del archivo. Al importar, la nota queda en su ficha.`,
+  noteSave: "Guardar",
+  noteCancel: "Cancelar",
+  noteSaved: "Nota guardada.",
+  noteCleared: "Nota borrada.",
 } as const;
+
+// ── CF6d · «Ya importados», «No importar» y la nota de la fila ─────────────
+
+/**
+ * ¿La unidad ya entró con un lote confirmado anterior (C-QF-IMP1)? La subida deja `PREV_IMPORTED` en la líder y
+ * `data.prevImport`; se miran los dos porque `prevImport` falta en lotes subidos antes de CF6d y en DTO armados a mano.
+ */
+export function isPrevImportedUnit(unit: Pick<ImportPreviewUnit, "rows" | "prevImport">): boolean {
+  if (unit.prevImport) return true;
+  const lead = unit.rows.find((r) => r.isLead) ?? unit.rows[0];
+  return lead?.warnings.includes(PREV_IMPORTED_WARNING) ?? false;
+}
+
+/** La vuelta atrás de «No importar»: «Completar vacíos» en un ya importado, «Volver a incluir» en el resto. */
+export function discardUndoLabel(unit: Pick<ImportPreviewUnit, "rows" | "prevImport">): string {
+  return isPrevImportedUnit(unit) ? REVIEW_COPY.includePrevImported : REVIEW_COPY.include;
+}
+
+/**
+ * Lo que manda un interruptor de una sola decisión. La vuelta atrás manda `null` en TODAS las filas en juego: en un
+ * unificado o en un «ya importado» (DISCARD precargado en cada fila, QF-STG) mandar solo la líder dejaría el resto
+ * sin importar; con `null` en todas, la unidad vuelve a FILL/SAME («Completar vacíos», C-QF-IMP2).
+ */
+export function toggleItems(rowNumbers: readonly number[], decision: ImportDecision, active: boolean): ImportDecisionItem[] {
+  return rowNumbers.map((rowNumber) => ({ rowNumber, decision: active ? null : decision }));
+}
+
+/** Fila líder de la unidad (la que lleva la decisión de unidad y la nota del paciente). */
+export function unitLeadRow(unit: Pick<ImportPreviewUnit, "rows" | "leadRowNumber">): number | null {
+  return unit.rows.find((r) => r.isLead)?.rowNumber ?? unit.rows[0]?.rowNumber ?? unit.leadRowNumber ?? null;
+}
+
+/**
+ * ¿Esta fila lleva el botón «Nota»? Una nota por PACIENTE que se va a crear o completar (C-QF-IMP5: nota de cada
+ * paciente = la primera no nula de sus filas): la líder de la unidad, cada fila separada (SPLIT crea otra ficha) y cada
+ * fila de un conflicto del archivo (cada una es su propia persona). Nunca en ERROR (el server lo rechaza: «Esa fila no
+ * se importa») y solo en borrador (confirmando, `setImportRowNote` responde `closed`). Una fila que YA trae nota también
+ * (p. ej. la separaron, le pusieron nota y la volvieron a unificar): si no, esa nota quedaría sin forma de borrarse.
+ */
+export function canNoteRow(unit: ImportPreviewUnit, row: ImportPreviewRow, mode: ReviewMode): boolean {
+  if (mode !== "draft") return false;
+  if (unit.kind === "ERROR" || row.kind === "ERROR") return false;
+  return (
+    row.rowNumber === unitLeadRow(unit) ||
+    row.decision === "SPLIT" ||
+    isFileConflict(unit) ||
+    (row.note ?? null) !== null
+  );
+}
+
+/** Decisiones con las que la fila termina en una ficha NUEVA: la nota de la ficha de la base no le aplica. */
+const CREATES_NEW: readonly (ImportDecision | null)[] = ["SPLIT", "NO_DNI", "CREATE"];
+
+/**
+ * ¿La nota de esta fila choca con la «Nota del consultorio» que la ficha ya tiene? El commit hace
+ * `COALESCE("officeNote", nota)` (C-QF-IMP5): la de la ficha queda y la fila suma `NOTE_KEPT`. Solo el booleano
+ * `match.hasOfficeNote` (C-QF-NOTE8): el texto de la ficha nunca llega al import.
+ */
+export function rowNoteMatchWarning(unit: Pick<ImportPreviewUnit, "match" | "kind" | "conflict">, row: Pick<ImportPreviewRow, "decision">): boolean {
+  if (unit.match?.hasOfficeNote !== true) return false;
+  if (isFileConflict(unit)) return false;
+  return !CREATES_NEW.includes(row.decision);
+}
+
+/** `2000` → `2.000` (sin `toLocale*`: no depende del locale del host). */
+function thousands(n: number): string {
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
+/**
+ * Contador del Drawer de la nota: mide el texto NORMALIZADO (`normalizeOfficeNote`, la misma función del server) en
+ * code points, así «2.000» es lo mismo que el CHECK de M40. Un CRLF de una planilla o espacios de más no cuentan. Más
+ * de 2.000 (o un texto crudo de más de 4.000, que el zod del server rechazaría con «Datos inválidos», W2-REV-7) = `over`.
+ */
+export function rowNoteCounter(raw: string): { count: number; over: boolean; label: string } {
+  const n = normalizeOfficeNote(raw);
+  const count = n.ok ? [...(n.note ?? "")].length : [...raw.trim()].length;
+  const over = !n.ok || raw.length > OFFICE_NOTE_RAW_MAX;
+  return { count, over, label: `${thousands(count)} / ${thousands(OFFICE_NOTE_MAX_CHARS)}` };
+}
 
 /** Qué se puede hacer en la vista previa según el estado del lote. */
 export type ReviewMode = "draft" | "review" | "readonly";

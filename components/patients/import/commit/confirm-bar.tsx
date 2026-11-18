@@ -12,6 +12,8 @@
  * - Retomable: si se recarga a mitad, el lote queda COMMITTING y esta barra dice «Retomar» (IMP-UNDO-3: un lote
  *   trabado ocupa el único «lote abierto» del consultorio). Repetir un tramo es seguro: no duplica.
  * - Si el usuario se va de la página, el loop corta entre tramos (no sigue escribiendo sin nadie mirando); se retoma.
+ * - CF6d · C-QF-IMP8: lo que promete sale de las DECISIONES (`summary.ready`): «No importar» y «Ya importados» no
+ *   suman a «nuevos» y se nombran aparte («X no se importan»).
  *
  * Todo el loop corre adentro de UN `save.run`: el botón dice «Importando…» desde el clic, los demás controles de la
  * página se apagan (`save.busy` compartido) y el `router.refresh()` del final queda dentro de la transition.
@@ -26,6 +28,7 @@ import { IconAlert } from "@/components/ui/icons";
 import { commitPatientImportChunk, prepareImportInsurers } from "@/lib/patient-import-commit";
 import type { CommitChunkResult } from "@/lib/patient-import-commit-types";
 import { IMPORT_COPY, IMPORT_INSURER_COPY, IMPORT_UNDO_COPY } from "@/lib/patient-import/copy";
+import type { ImportReadyCounts } from "@/lib/patient-import/ready-counts";
 import { COMMIT_COPY } from "./commit-copy";
 import { batchHref, commitProgress, runCommitLoop, type ConfirmBlocker, type CommitLoopOutcome } from "./commit-logic";
 import { useImportCommit } from "./commit-provider";
@@ -41,7 +44,12 @@ export function ConfirmBar({
   status: "DRAFT" | "COMMITTING";
   blocker: ConfirmBlocker;
   totalUnits: number;
-  ready: { created: number; filled: number; reactivated: number; conflicts: number };
+  /**
+   * CF6d · C-QF-IMP8: `readyBarCounts(summary)` (`summary.ready` del server). Mientras la página siga pasando
+   * `readySummary(byKind)` (handoff «QF-UC → INT-W3») llega sin `notImported`/`prevImportedSkipped`: se leen como 0.
+   */
+  ready: Pick<ImportReadyCounts, "created" | "filled" | "reactivated" | "conflicts"> &
+    Partial<Pick<ImportReadyCounts, "notImported" | "prevImportedSkipped">>;
   /** COMMITTING: unidades frenadas (si el DTO lo trae; si no, `null` y la barra solo ofrece «Retomar»). */
   needsReviewUnits: number | null;
 }) {
@@ -132,7 +140,16 @@ export function ConfirmBar({
           </p>
         ) : (
           <p className={s.confirmLine}>
-            <strong>{COMMIT_COPY.readyLine(ready.created, ready.filled, ready.reactivated, ready.conflicts)}</strong>
+            <strong>
+              {COMMIT_COPY.readyLine(
+                ready.created,
+                ready.filled,
+                ready.reactivated,
+                ready.conflicts,
+                // «No importar» del usuario + «Ya importados» que propuso el sistema: los dos quedan afuera.
+                (ready.notImported ?? 0) + (ready.prevImportedSkipped ?? 0),
+              )}
+            </strong>
             <span className={s.confirmHint}>{COMMIT_COPY.readyHint}</span>
           </p>
         )}

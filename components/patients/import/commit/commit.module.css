@@ -199,6 +199,23 @@ label.choice,
   gap: var(--space-3);
   min-width: 0;
 }
+/*
+ * CF6d · «Aplicar a todas» (C-QF-IMP10): una fila de botones chicos arriba de la leyenda. `flex-wrap` en vez de un
+ * breakpoint: a 390 los tres botones bajan solos debajo del rótulo (sin @media crudo, ratchet mb2-tier).
+ */
+.bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.bulkLabel {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--navy-700);
+  margin-right: 2px;
+}
 /* Qué significa cada opción, una sola vez arriba de la lista. */
 .legend {
   margin: 0;

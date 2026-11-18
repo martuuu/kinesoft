@@ -227,6 +227,9 @@ function humanizeAction(action: string): string {
     "hc.confirm": "Confirmó una sesión",
     // PP-STAFF2: domicilio de la ficha (el audit no lleva el domicilio, solo si se borró) y ejercicios compartidos (XS).
     "patient.address.update": "Domicilio actualizado",
+    // CF6d (C-QF-NOTE4): la «Nota del consultorio» (perfil o import). El payload es `{ length, cleared, source,
+    // batchId? }`: nunca lleva el texto, así que el rótulo tampoco lo dice (ni si se borró: «ver detalle» lo muestra).
+    "patient.officeNote.update": "Nota del consultorio actualizada",
     "patient.exerciseShare.share": "Ejercicio compartido",
     "patient.exerciseShare.update": "Indicación del ejercicio compartido cambiada",
     "patient.exerciseShare.revoke": "Ejercicio compartido quitado",

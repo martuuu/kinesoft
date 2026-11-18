@@ -12,7 +12,11 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }) }));
-vi.mock("@/lib/patient-import", () => ({ setImportDecisions: vi.fn(async () => ({ ok: true, data: { version: 1, undecided: 0 } })) }));
+vi.mock("@/lib/patient-import", () => ({
+  setImportDecisions: vi.fn(async () => ({ ok: true, data: { version: 1, undecided: 0 } })),
+  // CF6d (QF-UR): la nota de la fila va por el mismo provider (`saveNote`).
+  setImportRowNote: vi.fn(async () => ({ ok: true, data: { version: 1 } })),
+}));
 
 import { ToastProvider } from "@/components/ui/toast";
 import { ImportReview } from "@/components/patients/import/review/import-review";

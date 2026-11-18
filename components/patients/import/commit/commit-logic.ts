@@ -16,8 +16,9 @@
  */
 import { IMPORT_ERROR_COPY, IMPORT_TABS, IMPORT_CONFLICT_PENDING, type ImportTabKey } from "@/lib/patient-import/copy";
 import type { CommitChunkResult, PrepareInsurersResult } from "@/lib/patient-import-commit-types";
-import type { ImportBatchSummary } from "@/lib/patient-import-types";
-import type { ImportBatchStatus, InsurerDecision } from "@/lib/patient-import/types";
+import type { ImportBatchSummary, ImportCoverageGroupView } from "@/lib/patient-import-types";
+import { emptyReadyCounts, type ImportReadyCounts } from "@/lib/patient-import/ready-counts";
+import type { ImportBatchStatus, InsurerDecision, InsurerMap } from "@/lib/patient-import/types";
 import type { ActionResult } from "@/lib/validation";
 import { COMMIT_COPY } from "./commit-copy";
 
@@ -99,6 +100,22 @@ export function confirmBlocker(s: Pick<ImportSummaryView, "status" | "needsMappi
 }
 
 /**
+ * CF6d · C-QF-IMP8: lo que la barra de «Importar» promete. Con `summary.ready` (lo calcula el server en DRAFT con las
+ * DECISIONES, `readyCountsFrom` de QF-K) se usa tal cual; el bug que corrige (hallazgo 1b del §37.1): con
+ * `readySummary(byKind)` un paciente marcado «No importar» seguía saliendo como «nuevo» (`byKind` es la clasificación
+ * de la subida, no sabe de decisiones) y con «Ya importados» (DISCARD precargado) el desfase iba a ser de cientos.
+ * - `ready: null` (fuera de DRAFT): nada que prometer; la barra en COMMITTING no muestra la línea.
+ * - `ready` ausente (DTO armado a mano, p. ej. un test viejo; `getPatientImportBatch` siempre lo trae): respaldo con la
+ *   clasificación, como antes (`lib/patient-import-types.ts`: «sin él, la barra sigue con `readySummary`»).
+ */
+export function readyBarCounts(s: Pick<ImportSummaryView, "counts" | "ready">): ImportReadyCounts {
+  if (s.ready) return s.ready;
+  if (s.ready === null) return emptyReadyCounts();
+  return { ...emptyReadyCounts(), ...readySummary(s.counts.byKind) };
+}
+
+/**
+ * Respaldo de `readyBarCounts` cuando el DTO no trae `ready` (no lo uses para la barra: cuenta a los «No importar»).
  * Lo que la vista previa promete (UNIDADES): nuevos (incluye unificados), completan vacíos, se reactivan y conflictos
  * decididos. ZB-5: sin los conflictos la barra prometía «5.186 nuevos» y la importación terminaba con 5.556 (los
  * conflictos decididos como «Crear» / «Sin DNI» / «Mantener» también crean). El DTO no trae el conteo por decisión, así
@@ -183,6 +200,95 @@ export function insurerTally(decisions: InsurerDecision[]): { link: number; crea
     else t.none++;
   }
   return t;
+}
+
+// ── «Aplicar a todas» (CF6d · C-QF-IMP10) ──────────────────────────────────────────────────────────────────────────
+
+/**
+ * Tope de grupos por llamado a `setImportInsurerMap`: el mismo número que su zod (`InsurerMapInput`,
+ * `lib/patient-import.ts`, «Demasiadas obras sociales.»). Vive acá porque el server no lo exporta (handoff QF-UC-H2);
+ * `[CF6D-UC2]` lee el literal del server para que no se desincronicen.
+ */
+export const IMPORT_INSURER_MAP_MAX = 2000;
+
+/** «Usar la sugerida» · «Dejar como texto» · «Particular (sin obra social)». */
+export type BulkInsurerMode = "suggested" | "text" | "none";
+
+type LiveIds = ReadonlySet<string> | readonly string[];
+const asSet = (ids: LiveIds): ReadonlySet<string> => (ids instanceof Set ? ids : new Set(ids as readonly string[]));
+
+/**
+ * La decisión de «Usar la sugerida» para un grupo: `g.suggestion`, salvo un LINK a una obra social que ya no está viva
+ * (se archivó entre la subida y ahora) → TEXT. Por qué: el server valida el mapa TODO O NADA
+ * (`validateInsurerDecisionsInTx`: un LINK a una archivada = «Datos inválidos.» para el tramo entero), así que una sola
+ * sugerida vieja tiraba abajo «Aplicar a todas»; TEXT conserva el nombre en la cobertura y rige Particular (el default
+ * de §B.4). CREATE se manda igual: el payer lo valida el server y no hay forma de saber acá si se archivó.
+ */
+function suggestedFor(g: Pick<ImportCoverageGroupView, "suggestion">, live: ReadonlySet<string>): InsurerDecision {
+  const s = g.suggestion;
+  return s.action === "LINK" && !live.has(s.insurerId) ? { action: "TEXT" } : s;
+}
+
+/** Cuántas sugeridas apuntan a una obra social que ya no está viva (las que «Usar la sugerida» deja como texto). */
+export function staleSuggestionCount(groups: readonly Pick<ImportCoverageGroupView, "suggestion">[], liveInsurerIds: LiveIds): number {
+  const live = asSet(liveInsurerIds);
+  return groups.filter((g) => g.suggestion.action === "LINK" && !live.has(g.suggestion.insurerId)).length;
+}
+
+/**
+ * C-QF-IMP10 (literal): el mapa de «Aplicar a todas» para TODOS los grupos del archivo, partido en tramos de
+ * ≤ `IMPORT_INSURER_MAP_MAX` (cada tramo = un llamado a `setImportInsurerMap`, que MEZCLA con lo guardado). Se mandan
+ * todos los grupos, también los que ya tenían esa decisión: «a todas» quiere decir a todas, y el server no cobra nada
+ * por una clave igual. Después se cambia cualquier grupo como siempre (de a uno).
+ */
+export function bulkInsurerMaps(
+  groups: readonly Pick<ImportCoverageGroupView, "key" | "suggestion">[],
+  mode: BulkInsurerMode,
+  liveInsurerIds: LiveIds,
+): InsurerMap[] {
+  const live = asSet(liveInsurerIds);
+  const out: InsurerMap[] = [];
+  let cur: InsurerMap = {};
+  let n = 0;
+  for (const g of groups) {
+    if (n === IMPORT_INSURER_MAP_MAX) {
+      out.push(cur);
+      cur = {};
+      n = 0;
+    }
+    cur[g.key] = mode === "suggested" ? suggestedFor(g, live) : mode === "text" ? { action: "TEXT" } : { action: "NONE" };
+    n++;
+  }
+  if (n > 0) out.push(cur);
+  return out;
+}
+
+export type BulkInsurerDeps = {
+  batchId: string;
+  maps: readonly InsurerMap[];
+  /** La versión del provider (`useImportCommit().version`): se lee ANTES de cada tramo. */
+  version: () => number;
+  setVersion: (v: number) => void;
+  send: (batchId: string, map: InsurerMap, expectedVersion: number) => Promise<ActionResult<{ version: number }>>;
+};
+
+/**
+ * Un llamado por tramo, en serie y con la versión que devolvió el anterior (cada escritura sube `version`: en paralelo
+ * el segundo saldría con la vieja, «Alguien más cambió esta importación»). Un error corta y vuelve tal cual (el copy del
+ * server); lo de los tramos anteriores ya quedó guardado y el `refresh` de la página lo muestra. Con ≤ 2.000 obras
+ * sociales (todo archivo real: ~200) es UN llamado.
+ */
+export async function runBulkInsurerApply(d: BulkInsurerDeps): Promise<ActionResult<{ calls: number; groups: number }>> {
+  let calls = 0;
+  let groups = 0;
+  for (const map of d.maps) {
+    const r = await d.send(d.batchId, map, d.version());
+    calls++;
+    if (!r.ok) return r;
+    d.setVersion(r.data.version);
+    groups += Object.keys(map).length;
+  }
+  return { ok: true, data: { calls, groups } };
 }
 
 // ── Loop de confirmar ───────────────────────────────────────────────────────────────────────────────────────────────

@@ -17,7 +17,7 @@ import {
   selfCreatedTooltip,
   type PatientAddressColumnsLike,
 } from "@/lib/patient-address-display";
-import type { PatientAdminCore } from "@/lib/patients-types";
+import type { PatientAdminCore, PatientOfficeNoteView } from "@/lib/patients-types";
 import { SharePatientButton } from "@/components/patients/share-patient-button";
 import type { ArchivePatientResult } from "@/components/patients/archive-patient-dialog";
 import { DisciplineChip } from "@/components/planes/discipline-chip";
@@ -30,6 +30,7 @@ import { formatDateAR } from "@/lib/format";
 import { toARDateKey } from "@/lib/datetime-ar";
 import type { ContactPaymentLinkInput } from "@/components/patients/contact-actions-logic";
 import { PATIENT_SEX_LABELS, isPatientSex } from "@/lib/patient-sex";
+import { OfficeNote } from "./office-note";
 import type { PatientWithRelations, InsurerOption, PractitionerOption } from "./types";
 
 import heroStyles from "./hero.module.css";
@@ -143,6 +144,8 @@ export function PatientHero({
   capabilities = [],
   viewerPractitionerId = null,
   nextBooking = null,
+  officeNoteView = null,
+  canEditOfficeNote = false,
 }: PatientHeroProps & {
   /**
    * MB2-PAC (C-MB2-SCR): el próximo turno real (futuro, no cancelado ni ausente) que ya carga el loader
@@ -165,6 +168,13 @@ export function PatientHero({
   capabilities?: readonly Capability[];
   /** CF3 (SH-U): `actor.practitionerId` (`billing.collectOwn` cobra solo lo suyo). */
   viewerPractitionerId?: string | null;
+  /**
+   * CF6d (C-QF-NOTE5): la «Nota del consultorio» de la vista `full` (`patientCoreInTx`). Va aparte de `patient` porque
+   * `PatientWithRelations` es el tipo de las pestañas y la nota solo se pinta acá.
+   */
+  officeNoteView?: PatientOfficeNoteView | null;
+  /** CF6d: `!actor.support && writableError(actor) === null`, calculado en la página. */
+  canEditOfficeNote?: boolean;
 }) {
   // Modals lifted here — outside the <Card glass> — so backdrop-filter
   // on the card doesn't create a stacking context that traps position:fixed.
@@ -251,6 +261,8 @@ export function PatientHero({
               }
             />
           </div>
+          {/* CF6d (C-QF-NOTE5): debajo de los datos (domicilio, cobertura, profesional); en el celular, fila entera. */}
+          <OfficeNote patientId={patient.id} officeNoteView={officeNoteView} canEdit={canEditOfficeNote} />
           <HeroNextBooking booking={nextBooking} />
         </div>
         <PatientHeroActions
@@ -327,6 +339,7 @@ export function PatientAdminHero({
   insurers = [],
   whatsappActive = false,
   paymentLink = null,
+  canEditOfficeNote = false,
 }: {
   patient: PatientAdminCore;
   canBook: boolean;
@@ -340,6 +353,11 @@ export function PatientAdminHero({
    * miembro. null = sin link de pago. El portal no se ofrece: exige `full`.
    */
   paymentLink?: ContactPaymentLinkInput | null;
+  /**
+   * CF6d (C-QF-NOTE5): la «Nota del consultorio» la edita todo el que abre el perfil, Facturación incluida (no es
+   * `patients.editAdmin`, que es el permiso de los DATOS): `!actor.support && writableError(actor) === null`.
+   */
+  canEditOfficeNote?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const age = patient.dateOfBirth
@@ -397,6 +415,8 @@ export function PatientAdminHero({
             <HeroFact secondary label="Cobertura" value={coverageLabel} />
             <HeroFact secondary label={PRACTITIONER_FACT_LABEL} value={patient.assignedPractitionerName ?? "Consultorio común"} />
           </div>
+          {/* CF6d (C-QF-NOTE5): la proyección `admin` trae la vista de la nota (nunca el texto crudo de la columna). */}
+          <OfficeNote patientId={patient.id} officeNoteView={patient.officeNoteView} canEdit={canEditOfficeNote} />
           <HeroNextBooking
             booking={patient.nextBookingAt ? { startsAt: new Date(patient.nextBookingAt).toISOString() } : null}
           />

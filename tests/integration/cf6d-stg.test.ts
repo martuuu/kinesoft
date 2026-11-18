@@ -10,6 +10,9 @@
  *    un `LEFT JOIN LATERAL` (`r.tenantId = p.tenantId AND r.resultPatientId = p.id AND r.status = 'APPLIED' AND b.status
  *    = 'COMMITTED' AND r.batchId <> $batch ORDER BY b.committedAt DESC LIMIT 1`, por el índice nuevo; +0 sentencias). No
  *    suma a `counts.withWarnings`. Se recalcula en cada re-mapeo.»
+ *    Enmienda de FORMA (CF6d W3, QF-STG2, por INT-W2-H1): la LATERAL por paciente pasó a un CTE que lee
+ *    `PatientImportRow` una vez y arma un mapa `jsonb` (ver `existingSnapshotSql`). La semántica es la misma: estos
+ *    casos son su red y no cambiaron.
  *  - C-QF-IMP4 · Re-mapeo. «`stageImportRowsInTx({ replace: true })` guarda `{ rowNumber, note }` antes del `deleteMany`
  *    y las repone por `rowNumber`. Las decisiones se reinician como hoy; el DISCARD de «Ya importado» se recalcula.»
  *

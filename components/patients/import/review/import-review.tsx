@@ -9,7 +9,17 @@
  *
  * Qué se muestra de cada paciente: nombre, DNI, nacimiento y teléfono (lo mínimo para decidir si dos filas son la
  * misma persona). Nada clínico. La tabla es densa en escritorio y pasa a tarjetas debajo de 768 px (CSS, sin JS).
+ *
+ * CF6d (QF-UR):
+ * - «Ya importados» (C-QF-IMP2): la pestaña sale de `IMPORT_TABS`; en borrador, un banner con cuántos y la fecha de la
+ *   importación anterior. Cada unidad llega con «No importar» precargado y su vuelta atrás es «Completar vacíos».
+ * - «No importar» (C-QF-IMP9) va en la FILA del paciente (la líder), no en el detalle de abajo: Martin pidió verlo «en
+ *   cada fila» (§37.1, 1b: «Descartar» existía pero no se encontraba). Los conflictos lo tienen entre sus opciones.
+ * - Nota por paciente (C-QF-IMP3): «Con nota» y el botón «Nota» en la celda del paciente (`RowNote`, isla cliente); el
+ *   texto no se pinta en la tabla. Si la ficha de la base ya tiene «Nota del consultorio», el detalle avisa que la del
+ *   archivo no la reemplaza (C-QF-IMP5).
  */
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { PatientsPagination } from "@/components/patients/patients-pagination";
 import { cn } from "@/lib/cn";
@@ -27,6 +37,8 @@ import {
   IMPORT_COPY,
   IMPORT_FIELD_LABELS,
   IMPORT_FILL_COPY,
+  IMPORT_PREV_IMPORTED_COPY,
+  IMPORT_ROW_NOTE_COPY,
   IMPORT_TAB_HINTS,
   IMPORT_TABS,
   importWarningLabel,
@@ -34,9 +46,12 @@ import {
 } from "@/lib/patient-import/copy";
 import type { ImportDecision, NormalizedRow } from "@/lib/patient-import/types";
 import { AcceptSuggestionsButton, DecisionChoices, DecisionToggle, ReviewSaveProvider } from "./review-actions";
+import { RowNote } from "./row-note-drawer";
 import {
   REVIEW_COPY,
+  canNoteRow,
   decisionLabel,
+  discardUndoLabel,
   formatImportDob,
   importRowName,
   isFileConflict,
@@ -44,11 +59,13 @@ import {
   reviewHref,
   reviewMode,
   rowResultLabel,
+  rowNoteMatchWarning,
   rowResultTone,
   unitControls,
   unitDecision,
   unitDecisionItems,
   unitKeyRow,
+  unitLeadRow,
   type ReviewMode,
 } from "./review-logic";
 import styles from "./import-review.module.css";
@@ -71,6 +88,8 @@ export function ImportReview(props: {
   const needsReview =
     summary.needsReview !== undefined ? (summary.needsReview?.units ?? 0) : (summary.counts.byStatus?.NEEDS_REVIEW ?? 0);
   const empty = rows.tab === "errors" ? rows.rows.length === 0 : rows.units.length === 0;
+  // C-QF-IMP2: el server lo manda solo en DRAFT; se vuelve a mirar el estado por si llega un DTO armado a mano.
+  const prev = summary.status === "DRAFT" && summary.prevImported && summary.prevImported.units > 0 ? summary.prevImported : null;
 
   return (
     <ReviewSaveProvider batchId={batchId} version={summary.version}>
@@ -80,6 +99,12 @@ export function ImportReview(props: {
         </h2>
 
         <ReviewTabs batchId={batchId} active={tab} counts={summary.tabCounts} undecided={mode === "draft" ? undecided : 0} />
+
+        {prev && (
+          <p className={styles.bannerInfo} role="status">
+            {IMPORT_PREV_IMPORTED_COPY.banner(prev.units, prev.lastCommittedAtIso)}
+          </p>
+        )}
 
         {mode === "review" && needsReview > 0 && (
           <p className={styles.banner} role="status">
@@ -165,7 +190,7 @@ function ReviewTabs({
 
 // ── Celdas comunes ──────────────────────────────────────────────────────────
 
-function PersonCells({ row, data }: { row: number; data: NormalizedRow | null }) {
+function PersonCells({ row, data, extra }: { row: number; data: NormalizedRow | null; extra?: ReactNode }) {
   const dob = formatImportDob(data?.dateOfBirth);
   const phones = data?.phones ?? [];
   return (
@@ -175,6 +200,7 @@ function PersonCells({ row, data }: { row: number; data: NormalizedRow | null })
       </td>
       <td className={styles.cName} data-label={REVIEW_COPY.colPatient}>
         <span className={styles.name}>{importRowName(data, row)}</span>
+        {extra}
       </td>
       <td className={styles.cDni} data-label={REVIEW_COPY.colDni}>
         {data?.documentId ? (
@@ -263,17 +289,37 @@ function UnitBody({ unit, mode, started }: { unit: ImportPreviewUnit; mode: Revi
     reviewWarnings.length > 0 ||
     (multi && (unit.kind === "MERGED" || controls.unit.length > 0));
   const unitCtl = <UnitDecision unit={unit} mode={mode} started={started} options={controls.unit} current={current} />;
+  // CF6d (C-QF-IMP9): en borrador, el «No importar» de una unidad sin conflicto (su única decisión de unidad) va en la
+  // fila líder, a la vista, y no abajo en el detalle. Los conflictos y el modo «para revisar» siguen eligiendo entre
+  // varias opciones en el detalle (ahí «No importar» ya es una de las opciones a la vista).
+  const discardInRow = mode === "draft" && unit.kind !== "CONFLICT" && controls.unit.length > 0;
+  const leadRow = unitLeadRow(unit);
   // El conflicto del archivo se decide fila por fila: su detalle no lleva control de unidad.
   const showUnitCtl =
-    !isFileConflict(unit) && (controls.unit.length > 0 || (!started && (current !== null || unit.kind === "CONFLICT")));
+    !discardInRow &&
+    !isFileConflict(unit) &&
+    (controls.unit.length > 0 || (!started && (current !== null || unit.kind === "CONFLICT")));
+  // C-QF-IMP5 / C-QF-NOTE8: la ficha de la base ya tiene «Nota del consultorio» y alguna fila que la completaría trae
+  // nota → el commit deja la de la ficha. Solo el booleano `hasOfficeNote`; el texto de la ficha nunca llega acá.
+  // Implica `unit.match` (`rowNoteMatchWarning` lo exige): la unidad ya tiene detalle.
+  const noteKept = unit.rows.some((r) => (r.note ?? null) !== null && rowNoteMatchWarning(unit, r));
 
   return (
     <tbody className={styles.unit} data-undecided={undecided ? "" : undefined} data-kind={unit.kind}>
       {unit.rows.map((r) => {
         const rowOpts = controls.row(r);
+        const inLead = discardInRow && r.rowNumber === leadRow;
+        const note = r.note ?? null;
+        const noteSlot = canNoteRow(unit, r, mode) ? (
+          <RowNote rowNumber={r.rowNumber} note={note} matchHasNote={rowNoteMatchWarning(unit, r)} />
+        ) : note !== null ? (
+          <span className={styles.noteCell}>
+            <span className={styles.pillSky}>{REVIEW_COPY.hasNote}</span>
+          </span>
+        ) : null;
         return (
-          <tr key={r.rowNumber} className={styles.row}>
-            <PersonCells row={r.rowNumber} data={r.data} />
+          <tr key={r.rowNumber} className={styles.row} data-row={r.rowNumber}>
+            <PersonCells row={r.rowNumber} data={r.data} extra={noteSlot} />
             <td className={styles.cDecision} data-label={REVIEW_COPY.colDecision}>
               {rowOpts.length > 0 ? (
                 isFileConflict(unit) ? (
@@ -290,20 +336,25 @@ function UnitBody({ unit, mode, started }: { unit: ImportPreviewUnit; mode: Revi
                     />
                   </div>
                 ) : (
-                  <DecisionToggle
-                    decision={rowOpts[0]}
-                    active={r.decision === rowOpts[0]}
-                    activeLabel={REVIEW_COPY.splitDone}
-                    undoLabel={REVIEW_COPY.unsplit}
-                    rowNumbers={[r.rowNumber]}
-                    keyPrefix={`r${r.rowNumber}`}
-                    ariaLabel={REVIEW_COPY.decisionFor(r.rowNumber)}
-                  />
+                  <div className={styles.unitChoices}>
+                    <DecisionToggle
+                      decision={rowOpts[0]}
+                      active={r.decision === rowOpts[0]}
+                      activeLabel={REVIEW_COPY.splitDone}
+                      undoLabel={REVIEW_COPY.unsplit}
+                      rowNumbers={[r.rowNumber]}
+                      keyPrefix={`r${r.rowNumber}`}
+                      ariaLabel={REVIEW_COPY.decisionFor(r.rowNumber)}
+                    />
+                    {inLead && unitCtl}
+                  </div>
                 )
               ) : showResult ? (
                 <ResultPill row={r} />
               ) : isFileConflict(unit) ? (
                 <ReadOnlyDecision row={r} unit={unit} />
+              ) : inLead ? (
+                unitCtl
               ) : !hasDetail ? (
                 unitCtl
               ) : (
@@ -331,6 +382,7 @@ function UnitBody({ unit, mode, started }: { unit: ImportPreviewUnit; mode: Revi
                 ))}
                 {unit.kind === "MERGED" && multi && <p className={styles.note}>{REVIEW_COPY.mergedSummary(unit.rows.length)}</p>}
                 {unit.match && <MatchLine match={unit.match} />}
+                {noteKept && <p className={styles.noteWarn}>{IMPORT_ROW_NOTE_COPY.matchHasNote}</p>}
                 {relatedRow !== null && <p className={styles.note}>{REVIEW_COPY.relatedRow(relatedRow)}</p>}
                 {unit.kind === "SAME" && <p className={styles.note}>{REVIEW_COPY.sameNoChanges}</p>}
                 {unit.fill.length > 0 && <FillList fill={unit.fill} />}
@@ -346,7 +398,7 @@ function UnitBody({ unit, mode, started }: { unit: ImportPreviewUnit; mode: Revi
   );
 }
 
-/** Decisión de la unidad entera: elegir entre opciones (conflictos, revisión) o el interruptor «Descartar». */
+/** Decisión de la unidad entera: elegir entre opciones (conflictos, revisión) o el interruptor «No importar». */
 function UnitDecision({
   unit,
   mode,
@@ -390,14 +442,15 @@ function UnitDecision({
       </div>
     );
   }
-  // Clases sin conflicto: la única decisión de unidad es «Descartar» (con «Incluir de nuevo»).
+  // Clases sin conflicto: la única decisión de unidad es «No importar» (con «Volver a incluir»; en «Ya importados»,
+  // «Completar vacíos»: la unidad llega con DISCARD precargado y la vuelta atrás la deja como FILL/SAME).
   const d = options[0];
   return (
     <DecisionToggle
       decision={d}
       active={current === d}
       activeLabel={REVIEW_COPY.discarded}
-      undoLabel={REVIEW_COPY.include}
+      undoLabel={discardUndoLabel(unit)}
       rowNumbers={unitDecisionItems(unit, null, mode).map((i) => i.rowNumber)}
       keyPrefix={unit.unitKey}
       ariaLabel={label}

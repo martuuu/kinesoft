@@ -28,7 +28,7 @@ import {
   confirmBlocker,
   defaultPreviewTab,
   parsePreviewParams,
-  readySummary,
+  readyBarCounts,
   showsPreview,
   type ImportSummaryView,
 } from "@/components/patients/import/commit/commit-logic";
@@ -162,7 +162,7 @@ export default async function ImportBatchPage({
               status={status}
               blocker={confirmBlocker(summary)}
               totalUnits={summary.counts.units}
-              ready={readySummary(summary.counts.byKind)}
+              ready={readyBarCounts(summary)}
               needsReviewUnits={summary.needsReview === undefined ? null : (summary.needsReview?.units ?? 0)}
             />
           </>

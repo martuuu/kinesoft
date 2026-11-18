@@ -67,17 +67,44 @@ export const COMMIT_COPY = {
   showAllInsurers: (n: number) => `Ver ${plural(n, "obra social más", "obras sociales más")}`,
   showFewerInsurers: "Ver menos",
 
+  // «Aplicar a todas» (CF6d · C-QF-IMP10). Las otras dos opciones son las de cada select (`IMPORT_INSURER_COPY.keepText`
+  // / `.particular`): mismo texto arriba y en cada fila.
+  // El nombre del grupo NO puede ser el de una obra social: el e2e [IMP-E2E-1] busca el select con `getByLabel(/^galeno$/i)`.
+  bulkLabel: "Aplicar a todas",
+  bulkSuggested: "Usar la sugerida",
+  bulkConfirmTitle: "¿Aplicar a todas las obras sociales?",
+  bulkConfirmBody: (mode: "suggested" | "text" | "none", groups: number, stale: number) => {
+    const subject = groups === 1 ? "La obra social del archivo" : `Las ${fmtCount(groups)} obras sociales del archivo`;
+    const what =
+      mode === "suggested"
+        ? `${groups === 1 ? "vuelve" : "vuelven"} a la opción sugerida.` +
+          (stale > 0
+            ? ` ${stale === 1 ? "1 apuntaba" : `${fmtCount(stale)} apuntaban`} a una obra social que ya no está en tu ` +
+              `catálogo: ${stale === 1 ? "queda" : "quedan"} como texto.`
+            : "")
+        : `${groups === 1 ? "queda" : "quedan"} en «${mode === "text" ? "Dejar como texto" : "Particular (sin obra social)"}».`;
+    return `${subject} ${what} Después podés cambiar cualquiera.`;
+  },
+  bulkConfirmCta: "Aplicar a todas",
+  bulkDone: "Obras sociales actualizadas",
+  bulkBusy: "Aplicando…",
+
   // Barra de confirmar.
-  readyLine: (created: number, filled: number, reactivated: number, conflicts = 0) =>
-    [
+  // CF6d · C-QF-IMP8: `notImported` = «No importar» + «Ya importados» que quedan afuera (`summary.ready`); se nombran
+  // aparte («X no se importan») y nunca dentro de «nuevos». Los SAME («sin cambios») no se nombran: el resultado («Qué
+  // se importó») tampoco tiene esa cifra.
+  readyLine: (created: number, filled: number, reactivated: number, conflicts = 0, notImported = 0) => {
+    const live = [
       created ? `${fmtCount(created)} ${created === 1 ? "nuevo" : "nuevos"}` : null,
       filled ? `${fmtCount(filled)} ${filled === 1 ? "completa" : "completan"} vacíos` : null,
       reactivated ? `${fmtCount(reactivated)} ${reactivated === 1 ? "se reactiva" : "se reactivan"}` : null,
       // ZB-5: los conflictos decididos también se importan (o no, según la decisión); sin este tramo la barra no cerraba.
       conflicts ? `${fmtCount(conflicts)} ${conflicts === 1 ? "conflicto decidido" : "conflictos decididos"}` : null,
-    ]
-      .filter(Boolean)
-      .join(" · ") || "No hay pacientes para importar.",
+    ].filter(Boolean);
+    const skipped = notImported ? `${fmtCount(notImported)} ${notImported === 1 ? "no se importa" : "no se importan"}` : null;
+    if (live.length === 0) return skipped ? `No hay pacientes para importar: ${skipped}.` : "No hay pacientes para importar.";
+    return [...live, skipped].filter(Boolean).join(" · ");
+  },
   readyHint: "Podés deshacerla durante 7 días.",
   confirmTitle: "¿Importar los pacientes?",
   confirmBody:

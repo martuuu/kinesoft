@@ -3,7 +3,7 @@
  * (la tabla es server-rendered: nada de JS para el cambio de layout). Mismos tokens y medidas que el directorio de
  * pacientes (`patients-directory.module.css`): encabezado de 10 px en mayúsculas, filas de 13 px, bordes navy suaves.
  *
- * Color nunca solo (AGENTS §5): «Sin decidir», «Falta DNI», «Descartado» y el resultado de cada fila llevan su texto;
+ * Color nunca solo (AGENTS §5): «Sin decidir», «Falta DNI», «No se importa» y el resultado de cada fila llevan su texto;
  * la barra ámbar de la izquierda en las unidades sin decidir es un refuerzo, no el dato.
  */
 
@@ -107,6 +107,18 @@
   border: 1px solid var(--warn-border);
   background: var(--warn-bg);
   color: var(--warn-fg);
+  font-size: 13px;
+  font-weight: 600;
+}
+/* CF6d (C-QF-IMP2): «N pacientes de este archivo ya se importaron…». Informativo (sky), no un aviso a resolver (ámbar):
+   por default no se importan y no frenan la confirmación. */
+.bannerInfo {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--sky-200);
+  background: var(--sky-50);
+  color: var(--sky-800);
   font-size: 13px;
   font-weight: 600;
 }
@@ -400,6 +412,54 @@
   .detailDecision .unitChoices {
     flex-wrap: nowrap;
   }
+}
+
+/* ── CF6d · nota por paciente (C-QF-IMP3) ── */
+.noteCell {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+/* La ficha ya tiene su nota y la del archivo no la reemplaza: texto + ámbar suave (color nunca solo). */
+.noteWarn {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  font-size: 12px;
+  font-weight: 600;
+}
+.noteForm {
+  display: grid;
+  gap: 12px;
+}
+.noteFor {
+  margin: 0;
+  font-size: 13px;
+  color: var(--navy-700);
+}
+.noteCounter,
+.noteCounterOver {
+  margin-top: -6px;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--navy-500);
+}
+.noteCounterOver {
+  color: var(--danger-fg);
+  font-weight: 700;
+}
+.noteFooter {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
 }
 
 /* ── «Errores y advertencias» ── */

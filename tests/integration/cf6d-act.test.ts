@@ -424,4 +424,32 @@ describe.skipIf(!RUN)("[CF6D-ACT] QF-ACT · «Ya importados», nota de la fila, 
     expect((await db.patient.findUnique({ where: { id: piaId }, select: { officeNote: true } }))!.officeNote).toBe(DB_NOTE);
     expect(logged.join("\n")).not.toContain(DB_NOTE);
   });
+
+  // ── [CF6D-INT3-1] QF-UC-H1 (preexistente de BC4): una obra social archivada no viaja en el DTO del lote ──────────────
+  // Sin el filtro, salía como «Vincular: X (inactiva)» en cada select y contaba como viva para «Usar la sugerida»; el server
+  // la rechaza (`validateInsurerDecisionsInTx`) y, en «Aplicar a todas», tiraba abajo el tramo entero.
+  it("[CF6D-INT3-1] summary.insurers trae las vivas (activas o inactivas), nunca las archivadas ni «Particular»", async () => {
+    const mk = (name: string, extra: object = {}) =>
+      db.insurer.create({ data: { tenantId: T.tenantId, name, ...extra }, select: { id: true } });
+    const viva = await mk("CF6D INT3 Viva");
+    const inactiva = await mk("CF6D INT3 Inactiva", { active: false });
+    const archivada = await mk("CF6D INT3 Archivada", {
+      active: false,
+      archivedAt: new Date("2026-11-10T12:00:00.000Z"),
+      archivedByUserId: T.userId,
+    });
+    try {
+      const ids = ok(await getPatientImportBatch(batchId)).insurers.map((i) => i.id);
+      expect(ids).toContain(viva.id);
+      expect(ids).toContain(inactiva.id);
+      expect(ids).not.toContain(archivada.id);
+      // Control positivo: la archivada existe en el consultorio (si no, el «no contiene» no prueba nada).
+      expect(await db.insurer.count({ where: { id: archivada.id, tenantId: T.tenantId } })).toBe(1);
+    } finally {
+      await db.insurer.updateMany({
+        where: { id: { in: [viva.id, inactiva.id, archivada.id] } },
+        data: { active: false, archivedAt: new Date(), archivedByUserId: T.userId },
+      });
+    }
+  });
 });

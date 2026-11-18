@@ -14,18 +14,41 @@
  *
  * ~200 grupos en el archivo real: se muestran los primeros (los de más pacientes, el orden de `groupImportCoverages`)
  * y el resto detrás de «Ver N más», para que el paso no tape la vista previa.
+ *
+ * CF6d · C-QF-IMP10 «Aplicar a todas» (pedido de Martin: con ~200 obras sociales, elegir de a una era el cuello del
+ * import): «Usar la sugerida» · «Dejar como texto» · «Particular (sin obra social)» en el encabezado. `useConfirm`
+ * ANTES de `save.run` (CF5-ZF6), después un llamado a `setImportInsurerMap` por tramo de ≤ 2.000 (`bulkInsurerMaps` +
+ * `runBulkInsurerApply`, puros y probados en `[CF6D-UC2..3]`); el server no cambia (valida todo o nada). Después se
+ * cambia cualquier grupo como siempre. Es un grupo de botones con `aria-labelledby` «Aplicar a todas», no un <label>:
+ * el e2e [IMP-E2E-1] encuentra el select de cada obra social con `getByLabel(/^galeno$/i)`.
  */
 import { useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { setImportInsurerMap } from "@/lib/patient-import";
 import type { ImportCoverageGroupView } from "@/lib/patient-import-types";
 import { IMPORT_INSURER_COPY } from "@/lib/patient-import/copy";
 import type { InsurerDecision } from "@/lib/patient-import/types";
 import { COMMIT_COPY } from "./commit-copy";
-import { insurerOptionValue, insurerTally, parseInsurerOption } from "./commit-logic";
+import {
+  bulkInsurerMaps,
+  insurerOptionValue,
+  insurerTally,
+  parseInsurerOption,
+  runBulkInsurerApply,
+  staleSuggestionCount,
+  type BulkInsurerMode,
+} from "./commit-logic";
 import { useImportCommit } from "./commit-provider";
 import s from "./commit.module.css";
 
 const VISIBLE = 6;
+
+const BULK_MODES: { mode: BulkInsurerMode; label: string }[] = [
+  { mode: "suggested", label: COMMIT_COPY.bulkSuggested },
+  { mode: "text", label: IMPORT_INSURER_COPY.keepText },
+  { mode: "none", label: IMPORT_INSURER_COPY.particular },
+];
 
 export function InsurerStep({
   version,
@@ -37,11 +60,15 @@ export function InsurerStep({
   insurers: { id: string; name: string; active: boolean }[];
 }) {
   const { batchId, save, version: currentVersion, setVersion, refresh } = useImportCommit();
-  const [optimistic, setOptimistic] = useState<{ at: number; key: string; decision: InsurerDecision } | null>(null);
+  const confirm = useConfirm();
+  // Parche optimista: lo elegido se ve al instante y vale hasta que el refresh trae la versión nueva (`at`). Un mapa
+  // (no una sola clave) para que «Aplicar a todas» se vea en todas las filas a la vez.
+  const [optimistic, setOptimistic] = useState<{ at: number; map: Record<string, InsurerDecision> } | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const bulkLabelId = useId();
 
   const decisionOf = (g: ImportCoverageGroupView): InsurerDecision =>
-    optimistic && optimistic.at === version && optimistic.key === g.key ? optimistic.decision : g.decision;
+    (optimistic && optimistic.at === version ? optimistic.map[g.key] : undefined) ?? g.decision;
   const tally = insurerTally(groups.map(decisionOf));
   const visible = showAll ? groups : groups.slice(0, VISIBLE);
   const hidden = groups.length - visible.length;
@@ -49,7 +76,7 @@ export function InsurerStep({
   function choose(key: string, raw: string) {
     const decision = parseInsurerOption(raw);
     if (!decision || save.busy) return;
-    setOptimistic({ at: version, key, decision });
+    setOptimistic({ at: version, map: { [key]: decision } });
     void save
       .run(
         async () => {
@@ -67,12 +94,56 @@ export function InsurerStep({
       });
   }
 
+  async function applyAll(mode: BulkInsurerMode) {
+    if (save.busy || groups.length === 0) return;
+    const live = insurers.map((i) => i.id);
+    // CF5-ZF6: el diálogo va ANTES de `save.run` (adentro de la transition async quedaría colgado).
+    const ok = await confirm({
+      title: COMMIT_COPY.bulkConfirmTitle,
+      message: COMMIT_COPY.bulkConfirmBody(mode, groups.length, mode === "suggested" ? staleSuggestionCount(groups, live) : 0),
+      confirmLabel: COMMIT_COPY.bulkConfirmCta,
+    });
+    if (!ok) return;
+    const maps = bulkInsurerMaps(groups, mode, live);
+    setOptimistic({ at: version, map: Object.assign({}, ...maps) as Record<string, InsurerDecision> });
+    const out = await save.run(
+      async () => {
+        const r = await runBulkInsurerApply({ batchId, maps, version: currentVersion, setVersion, send: setImportInsurerMap });
+        // También con error: un tramo anterior pudo haber quedado guardado; la página muestra lo del server.
+        refresh();
+        return r;
+      },
+      // «En lote → toast» (reglas de `useSaveAction`); el error, en toast como el de cada fila (default).
+      { key: `insurers-all-${mode}`, success: COMMIT_COPY.bulkDone },
+    );
+    if (out.kind !== "ok") setOptimistic(null);
+  }
+
   return (
     <div className={s.insurers}>
       <p className={s.stepLead}>
         {IMPORT_INSURER_COPY.intro}{" "}
         <span className={s.muted}>{COMMIT_COPY.insurersSummary(groups.length, tally.link, tally.create, tally.text)}</span>
       </p>
+      {groups.length > 1 ? (
+        <div className={s.bulk} role="group" aria-labelledby={bulkLabelId}>
+          <span className={s.bulkLabel} id={bulkLabelId}>{COMMIT_COPY.bulkLabel}</span>
+          {BULK_MODES.map((b) => (
+            <Button
+              key={b.mode}
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={save.busy}
+              busy={save.isBusy(`insurers-all-${b.mode}`)}
+              busyText={COMMIT_COPY.bulkBusy}
+              onClick={() => void applyAll(b.mode)}
+            >
+              {b.label}
+            </Button>
+          ))}
+        </div>
+      ) : null}
       <dl className={s.legend}>
         <div>
           <dt>{IMPORT_INSURER_COPY.link}</dt>

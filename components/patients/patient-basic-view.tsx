@@ -8,14 +8,20 @@
  * the owner for access.
  *
  * No PHI fields, no plan, no clinical history.
+ *
+ * CF6d (C-QF-NOTE2/5, decisión de Martin del 18-nov): la «Nota del consultorio» también se ve (y se edita) acá: la ve
+ * todo el que abre el perfil. Es interna y no clínica, así que no rompe el «sin historia clínica» de esta vista.
  */
 import { Card } from "@/components/ui/card";
 import { Avatar } from "@/components/ui/avatar";
 import { Tag } from "@/components/ui/tag";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
+import { OfficeNote } from "@/components/patients/profile/office-note";
+import type { PatientOfficeNoteView } from "@/lib/patients-types";
 
 export function PatientBasicView({
   patient,
+  canEditOfficeNote = false,
 }: {
   patient: {
     id: string;
@@ -23,7 +29,11 @@ export function PatientBasicView({
     lastName: string;
     documentId: string | null;
     nextBookingAt: Date | null;
+    /** CF6d: la vista de la nota (`PatientBasic`); opcional para los fixtures viejos. */
+    officeNoteView?: PatientOfficeNoteView | null;
   };
+  /** CF6d (C-QF-NOTE5): `!actor.support && writableError(actor) === null`, calculado en la página. */
+  canEditOfficeNote?: boolean;
 }) {
   const fullName = `${patient.firstName} ${patient.lastName}`;
   // EV1-C2: «profesional» vale para las dos verticales; plan y evolución solo
@@ -48,6 +58,14 @@ export function PatientBasicView({
         </div>
         <Tag tone="soft">Sin acceso</Tag>
       </div>
+
+      {/* CF6d (C-QF-NOTE5): debajo de los datos del paciente, antes del próximo turno. */}
+      <OfficeNote
+        patientId={patient.id}
+        officeNoteView={patient.officeNoteView ?? null}
+        canEdit={canEditOfficeNote}
+        placement="card"
+      />
 
       <div
         style={{

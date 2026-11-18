@@ -1,35 +1,48 @@
 /**
- * CF6d W2 · QF-STG — `[CF6D-STG3]`: la foto de la subida con «Ya importado» (C-QF-IMP1) justo después de confirmar un
- * lote GRANDE, sin ANALYZE (QF-MIG-H1; molde `[IMP-UNDO-PERF]`).
+ * CF6d · `[CF6D-STG3]`: la foto de la subida con «Ya importado» (C-QF-IMP1) justo después de confirmar un lote GRANDE
+ * (QF-MIG-H1, INT-W2-H1; molde `[IMP-UNDO-PERF]`).
  *
- * Por qué existe: la LATERAL de `existingSnapshotSql` busca, por CADA paciente del consultorio, su último lote
- * confirmado. Con el índice parcial de M40 (`PatientImportRow_tenantId_resultPatientId_applied_idx`) es una búsqueda
- * por paciente; si el planner eligiera el índice de M33b `PatientImportRow_batchId_resultPatientId_idx` (`resultPatientId`
- * es su 2.ª columna) o un seq scan DENTRO de la LATERAL, serían O(pacientes × filas) = 36 M de entradas con 6.000 y
- * 6.000. QF-MIG-H1 lo vio con la tabla chica y sin estadísticas en la primera corrida de `[CF6D-MIG4]`.
+ * Historia (por qué el test es así):
+ *   - W2 (QF-STG) escribió C-QF-IMP1 tal cual su letra: un `LEFT JOIN LATERAL … ORDER BY b."committedAt" DESC LIMIT 1`
+ *     por paciente, con `r.status = 'APPLIED'` LITERAL para que el planner pudiera usar el índice parcial de M40. El
+ *     literal HABILITA el parcial, pero no obliga al planner a elegirlo: en 1 de 9 corridas de INT-W2 (con las
+ *     estadísticas que dejaron otros archivos) eligió `Index Scan using PatientImportRow_batchId_resultPatientId_idx
+ *     [("resultPatientId" = p.id)] (loops 6000)` = el índice de M33b ENTERO por paciente, O(pacientes × filas): el caso de
+ *     prod justo después de confirmar un lote grande (INT-W2-H1).
+ *   - W3 (QF-STG2) cambió la FORMA, no la semántica (enmienda de forma de C-QF-IMP1, decisión técnica del orquestador):
+ *     PRIMERO se probó el CTE `DISTINCT ON ("resultPatientId")` + `LEFT JOIN prev ON prev."resultPatientId" = p.id`
+ *     esperando un hash join, y este test lo tumbó: con estadísticas de tabla vacía el planner estimó 1 fila en el CTE
+ *     y eligió `Nested Loop` con `CTE Scan on CTE prev` del lado INTERNO (loops 6.000): 4,0-4,2 s, peor que la LATERAL.
+ *     Lo que quedó no deja nada al planner: el CTE lee `PatientImportRow` UNA vez y lo agrega en un `jsonb`
+ *     `{ resultPatientId: [batchId, committedAt] }`; la foto lo toma con un sub-SELECT no correlacionado (InitPlan, una
+ *     vez por sentencia) y busca `-> p.id`. No hay join con `prev`, así que no hay plan que lo recorra por paciente.
  *
- * Se mide la sentencia REAL (`existingSnapshotSql`, la misma que corre la subida) bajo `runWithRls` (en los tres
- * roles), sin `enable_seqscan = off` ni ANALYZE (W0-REV-4: eso prueba que el índice es elegible, no que se elija), con
- * el plan a medida (lo que corre las primeras 5 veces) y con el GENÉRICO (`plan_cache_mode = force_generic_plan`: lo
- * que Prisma puede terminar usando desde la 6.ª): el literal `'APPLIED'` es lo que deja probar el predicado del parcial
- * con un plan genérico. Y la subida real de un archivo chico contra esos 6.000.
+ * Qué afirma, en los dos escenarios de estadísticas que importan (y en los tres roles):
+ *   (a) 6.000 fichas + 6.000 filas APPLIED recién insertadas, SIN ANALYZE;
+ *   (b) estadísticas DESFASADAS: ANALYZE con las tablas chicas (sin el lote) y DESPUÉS insertar las 6.000 (lo que ve
+ *       prod entre la confirmación del lote y el próximo autovacuum);
+ * con el plan a medida (las primeras 5 ejecuciones de Prisma) y el GENÉRICO (`plan_cache_mode = force_generic_plan`,
+ * lo que puede quedar cacheado desde la 6.ª): NINGÚN `Nested Loop` lleva `PatientImportRow` (ni el CTE `prev`) de su
+ * lado interno, ningún nodo de `PatientImportRow` corre más de una vez (`quadraticAccess`), y techo de 2 s por sentencia
+ * (molde `[IMP-UNDO-PERF]`). Más la subida real de un archivo chico contra esos 6.000 (≤ 3 s, marca «Ya importado»).
+ * No se fija el nombre del índice ni el tipo de join (cambian con las estadísticas): se fija lo que no puede pasar.
+ * Se corrió 10 veces seguidas en `kinesoft_app` (todas verdes) + `:owner` y `:service`.
  *
  * `npm run test:integration -- cf6d-stg-perf` (kinesoft_app), `:owner` y `:service`.
  *
- * EXPLAIN medido (18-nov, Docker local postgres:16, 6.000 + 6.000 recién insertadas, sin ANALYZE; la salida del test
- * imprime el plan entero):
- *   - a medida y genérico, en los 3 roles, la mayoría de las corridas: `Index Scan using
- *     PatientImportRow_tenantId_resultPatientId_applied_idx [("tenantId" = p."tenantId") AND ("resultPatientId" = p.id)]`,
- *     6.000 loops, ~0,006 ms por loop; la sentencia entera 45-190 ms (la mayor parte es Patient + Coverage, como antes de
- *     CF6d). Con otras estadísticas en el Docker (autovacuum entre corridas) el planner eligió en cambio `Index Scan
- *     using PatientImportRow_batchId_resultPatientId_idx [("batchId" = b.id) AND ("resultPatientId" = p.id)]` (lote
- *     primero: pacientes × lotes CONFIRMADOS del consultorio, 50-90 ms): también acotado. Una corrida suelta dio 1,28 s
- *     con el Docker compartido con otras sesiones: por eso el techo es 2 s (molde `[IMP-UNDO-PERF]`) y lo que se afirma
- *     es que NINGÚN acceso a `PatientImportRow` sea O(N²) (`unboundedImportRowAccess`), no el nombre del índice.
- *   - contraprueba con `status` como `$n` y plan genérico: el parcial NO puede aparecer; el planner va por
- *     `PatientImportRow_batchId_resultPatientId_idx`, a veces `[("batchId" = b.id) AND …]` (barato) y a veces solo
- *     `[("resultPatientId" = p.id)]` = el índice ENTERO por paciente (1,4 s con 6.000: el O(N²) de QF-MIG-H1, que crece
- *     al cuadrado con el consultorio). Con el literal, ese plan deja de ser el único camino.
+ * EXPLAIN medido (18-nov, Docker local postgres:16; la salida del test imprime el plan entero). Los dos escenarios, a
+ * medida y genérico, los 3 roles, 10 corridas seguidas en `kinesoft_app`: siempre la misma forma
+ *     Result                                                           loops 1
+ *       (InitPlan) Aggregate → Unique → (Incremental) Sort → Nested Loop loops 1   ← el CTE `prev`, UNA vez
+ *          Index Scan on PatientImportRow using PatientImportRow_tenantId_resultPatientId_applied_idx [("tenantId" = …)]
+ *            (el parcial de M40; con otras estadísticas, `PatientImportRow_batch_status_idx [("batchId" = b.id) AND
+ *            (status = 'APPLIED')]` por lote) loops 1
+ *          PatientImportBatch (Seq Scan con la tabla vacía para el planner; por fila del import, no por paciente)
+ *       (InitPlan) CTE Scan on CTE prev ×2                               loops 1   (1 fila: el mapa)
+ *       Nested Loop (Patient ⟕ LATERAL Coverage ⟕ Insurer)               (como antes de CF6d)
+ *   sentencia entera 38-100 ms (el CTE + el mapa 15-40 ms); la subida de 1 fila contra los 6.000, `stageMs` 100-150.
+ *   La forma anterior (LATERAL por paciente) daba en este test `Nested Loop → inner Index Scan on PatientImportRow
+ *   … [("tenantId" = p."tenantId") AND ("resultPatientId" = p.id)] (loops 6000)`: rojo por la razón correcta.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Prisma, type PrismaClient } from "@prisma/client";
@@ -44,67 +57,90 @@ import { asUser } from "@/tests/helpers/actor";
 const RUN = process.env.INTEGRATION === "1";
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const PARTIAL = "PatientImportRow_tenantId_resultPatientId_applied_idx";
+const N = 6000;
+const CEILING_MS = 2_000;
 
 type PlanNode = {
   "Node Type": string;
+  "Parent Relationship"?: string;
+  "Subplan Name"?: string;
+  "CTE Name"?: string;
   "Index Name"?: string;
   "Index Cond"?: string;
+  "Hash Cond"?: string;
+  "Merge Cond"?: string;
   "Relation Name"?: string;
   "Actual Loops"?: number;
-  "Actual Rows"?: number;
   "Actual Total Time"?: number;
   Plans?: PlanNode[];
 };
+type Explained = { Plan: PlanNode; "Execution Time"?: number };
+
 const flatten = (n: PlanNode): PlanNode[] => [n, ...(n.Plans ?? []).flatMap(flatten)];
-/** Una línea por nodo que lee `PatientImportRow` (para el mensaje del test y el comentario). */
-const importRowAccess = (root: PlanNode) =>
-  flatten(root)
-    .filter((n) => n["Relation Name"] === "PatientImportRow")
-    .map(
-      (n) =>
-        `${n["Node Type"]}${n["Index Name"] ? ` using ${n["Index Name"]}` : ""}${n["Index Cond"] ? ` [${n["Index Cond"]}]` : ""} (loops ${n["Actual Loops"] ?? "-"})`,
-    );
+const label = (n: PlanNode) =>
+  `${n["Node Type"]}${n["Relation Name"] ? ` on ${n["Relation Name"]}` : ""}${n["CTE Name"] ? ` on CTE ${n["CTE Name"]}` : ""}` +
+  `${n["Index Name"] ? ` using ${n["Index Name"]}` : ""}${n["Index Cond"] ? ` [${n["Index Cond"]}]` : ""}`;
+/** Lo que se lee del lado de «Ya importado»: la tabla de filas o el CTE que la resume. */
+const touchesImportRows = (n: PlanNode) => n["Relation Name"] === "PatientImportRow" || n["CTE Name"] === "prev";
 
 /**
- * Accesos a `PatientImportRow` que NO están acotados por paciente: un Seq Scan, o un índice cuya condición no fija ni
- * el paciente por el parcial ni el lote (`"batchId" = …`). Ese es el O(pacientes × filas) de QF-MIG-H1. Con el bitmap,
- * la condición está en el hijo `Bitmap Index Scan` (que no trae `Relation Name`).
+ * Los accesos O(pacientes × filas) de INT-W2-H1 / QF-MIG-H1, en cualquiera de sus formas:
+ *   - un `Nested Loop` cuyo lado INTERNO (`Parent Relationship = "Inner"`) lee `PatientImportRow` o el CTE `prev`
+ *     (también tras un `Materialize`: re-recorrerlo por paciente es el mismo O(N²), aunque sea en memoria);
+ *   - cualquier nodo sobre `PatientImportRow` o `prev` que corra más de una vez (`Actual Loops > 1`).
+ * Los `InitPlan` / CTE cuelgan del nodo que los usa con su propia relación (no "Inner"): no cuentan como lado interno.
  */
-const unboundedImportRowAccess = (root: PlanNode): string[] => {
-  const bounded = (n: PlanNode) => n["Index Name"] === PARTIAL || (n["Index Cond"] ?? "").includes(`"batchId" =`);
-  return flatten(root)
-    .filter((n) => n["Relation Name"] === "PatientImportRow")
-    .filter((n) => {
-      if (n["Node Type"] === "Bitmap Heap Scan") return !(n.Plans ?? []).flatMap(flatten).some((c) => c["Node Type"] === "Bitmap Index Scan" && bounded(c));
-      if (n["Node Type"] === "Index Scan" || n["Node Type"] === "Index Only Scan") return !bounded(n);
-      return true; // Seq Scan (o cualquier otro) dentro de la LATERAL
-    })
-    .map((n) => `${n["Node Type"]}${n["Index Name"] ? ` using ${n["Index Name"]}` : ""}${n["Index Cond"] ? ` [${n["Index Cond"]}]` : ""}`);
+const quadraticAccess = (root: PlanNode): string[] => {
+  const out: string[] = [];
+  /** `PatientImportRow` leída POR LOTE (`"batchId" = b.id`, sin nada del paciente): son pocos lotes, no pacientes. */
+  const perBatch = (n: PlanNode) => {
+    const conds = [n, ...(n.Plans ?? []).flatMap(flatten).filter((c) => c["Node Type"] === "Bitmap Index Scan")].map((c) => c["Index Cond"] ?? "");
+    return n["Relation Name"] === "PatientImportRow" && conds.some((c) => c.includes(`"batchId" =`)) && !conds.some((c) => /\bp\./.test(c));
+  };
+  for (const n of flatten(root)) {
+    if (n["Node Type"] === "Nested Loop") {
+      const inner = (n.Plans ?? []).find((c) => c["Parent Relationship"] === "Inner");
+      const hit = inner ? flatten(inner).filter((h) => touchesImportRows(h) && !perBatch(h)) : [];
+      for (const h of hit) out.push(`Nested Loop → inner ${label(h)} (loops ${h["Actual Loops"] ?? "-"})`);
+    }
+    if (touchesImportRows(n) && (n["Actual Loops"] ?? 1) > 1) out.push(`${label(n)} loops ${n["Actual Loops"]}`);
+  }
+  return out;
 };
 
 /** El plan entero, una línea por nodo con su tiempo (documenta en la salida del test qué se midió). */
 const planLines = (n: PlanNode, depth = 0): string[] => [
-  `${"  ".repeat(depth)}${n["Node Type"]}${n["Relation Name"] ? ` on ${n["Relation Name"]}` : ""}${n["Index Name"] ? ` using ${n["Index Name"]}` : ""} · loops ${n["Actual Loops"] ?? "-"} · ${n["Actual Total Time"] ?? "-"} ms`,
+  `${"  ".repeat(depth)}${n["Parent Relationship"] ? `(${n["Parent Relationship"]}) ` : ""}${label(n)}` +
+    `${n["Hash Cond"] ? ` hash ${n["Hash Cond"]}` : ""}${n["Merge Cond"] ? ` merge ${n["Merge Cond"]}` : ""}` +
+    ` · loops ${n["Actual Loops"] ?? "-"} · ${n["Actual Total Time"] ?? "-"} ms`,
   ...(n.Plans ?? []).flatMap((c) => planLines(c, depth + 1)),
 ];
 
 describe.skipIf(!RUN)("[CF6D-STG3] «Ya importado»: la foto con 6.000 fichas recién confirmadas", () => {
   let db: PrismaClient;
-  let A: EphemeralTenant;
-  let batch: string;
-  const N = 6000;
+  let A: EphemeralTenant | undefined;
+  let B: EphemeralTenant | undefined;
 
-  beforeAll(async () => {
+  beforeAll(() => {
     db = ownerClient();
-    A = await createEphemeralTenant(db);
-    // Lote confirmado de 6.000 fichas, como lo deja el commit (molde [IMP-UNDO-PERF]); sin ANALYZE después.
-    batch = `cf6dperf-${uniqueSuffix()}`;
+  });
+  afterAll(async () => {
+    await A?.cleanup();
+    await B?.cleanup();
+    await db?.$disconnect();
+  });
+  beforeEach(() => {
+    __rateLimitInternals.reset();
+  });
+
+  /** Lote confirmado de `N` fichas, como lo deja el commit (molde [IMP-UNDO-PERF]). Sin ANALYZE después. */
+  async function seedCommittedBatch(t: EphemeralTenant): Promise<string> {
+    const batch = `cf6dperf-${uniqueSuffix()}`;
     const T = new Date(Math.floor((Date.now() - HOUR) / 1000) * 1000);
     await db.patientImportBatch.create({
       data: {
         id: batch,
-        tenantId: A.tenantId,
+        tenantId: t.tenantId,
         status: "COMMITTED",
         source: "drapp",
         fileKind: "csv",
@@ -112,96 +148,67 @@ describe.skipIf(!RUN)("[CF6D-STG3] «Ya importado»: la foto con 6.000 fichas re
         fileSha256: "0".repeat(64),
         rowCount: N,
         counts: { byKind: { NEW: N } },
-        createdById: A.userId,
+        createdById: t.userId,
         createdAt: new Date(T.getTime() - 10 * 60_000),
         committedAt: T,
-        committedById: A.userId,
+        committedById: t.userId,
         undoUntil: new Date(T.getTime() + 7 * DAY),
         purgeAfter: new Date(T.getTime() + 7 * DAY),
       },
     });
     await db.$executeRaw`
       INSERT INTO "Patient" (id, "tenantId", "firstName", "lastName", "documentId", "importBatchId", "externalSource", "externalId", "createdAt", "updatedAt")
-      SELECT ${batch} || '-p' || lpad(g::text, 5, '0'), ${A.tenantId}, 'Perf', 'Apellido ' || g, (30000000 + g)::text, ${batch},
+      SELECT ${batch} || '-p' || lpad(g::text, 5, '0'), ${t.tenantId}, 'Perf', 'Apellido ' || g, (30000000 + g)::text, ${batch},
              'drapp', ${batch} || '-e' || g, ${T}, ${T}
         FROM generate_series(1, ${N}::int) g`;
     await db.$executeRaw`
       INSERT INTO "PatientImportRow" (id, "tenantId", "batchId", "rowNumber", "unitKey", "externalId", "data", kind, "plannedPatientId", status, "resultPatientId", "appliedAt")
-      SELECT ${batch} || '-r' || g, ${A.tenantId}, ${batch}, g + 1, 'u' || (g + 1), ${batch} || '-e' || g, '{"appliedCoverage":null}'::jsonb, 'NEW',
+      SELECT ${batch} || '-r' || g, ${t.tenantId}, ${batch}, g + 1, 'u' || (g + 1), ${batch} || '-e' || g, '{"appliedCoverage":null}'::jsonb, 'NEW',
              ${batch} || '-p' || lpad(g::text, 5, '0'), 'APPLIED', ${batch} || '-p' || lpad(g::text, 5, '0'), ${T}
         FROM generate_series(1, ${N}::int) g`;
-  }, 120_000);
+    return batch;
+  }
 
-  afterAll(async () => {
-    await A?.cleanup();
-    await db?.$disconnect();
-  });
-  beforeEach(() => {
-    __rateLimitInternals.reset();
-  });
-
-  it("[CF6D-STG3] 6.000 fichas recién confirmadas sin ANALYZE: la LATERAL nunca recorre PatientImportRow entera por paciente (parcial de M40 o lote fijado; plan a medida y genérico), con `status` como parámetro el parcial no se puede usar, y la foto + la subida quedan dentro del presupuesto", async () => {
-    const other = `cf6dperf-draft-${uniqueSuffix()}`;
-    const sql = existingSnapshotSql(A.tenantId, other);
-
-    // 1) Plan a medida (las primeras ejecuciones): EXPLAIN ANALYZE de la sentencia real, bajo RLS.
-    const custom = await runWithRls(A.tenantId, async (tx) => {
-      const r = await tx.$queryRaw<{ "QUERY PLAN": { Plan: PlanNode; "Execution Time": number }[] }[]>(
-        Prisma.sql`EXPLAIN (ANALYZE, FORMAT JSON) ${sql}`,
-      );
+  /** EXPLAIN ANALYZE de la sentencia REAL, bajo RLS: plan a medida y plan GENÉRICO (PREPARE + force_generic_plan). */
+  async function explainBoth(tenantId: string, batchId: string): Promise<{ custom: Explained; generic: Explained }> {
+    const sql = existingSnapshotSql(tenantId, batchId);
+    const custom = await runWithRls(tenantId, async (tx) => {
+      const r = await tx.$queryRaw<{ "QUERY PLAN": Explained[] }[]>(Prisma.sql`EXPLAIN (ANALYZE, FORMAT JSON) ${sql}`);
       return r[0]["QUERY PLAN"][0];
     });
-    // 2) Plan GENÉRICO: PREPARE + force_generic_plan (los parámetros quedan como $1/$2, como en un plan cacheado).
-    // `analyze = false` solo para la contraprueba: su plan malo (el índice entero por paciente) puede tardar más que el
-    // timeout de 5 s de la tx interactiva; ahí alcanza con la FORMA del plan.
-    const genericPlan = (text: string, values: readonly unknown[], analyze = true) =>
-      runWithRls(A.tenantId, async (tx) => {
-        const name = `cf6d_stg3_${uniqueSuffix().replace(/[^a-z0-9]/gi, "")}`;
-        await tx.$executeRawUnsafe(`SET LOCAL plan_cache_mode = force_generic_plan`);
-        await tx.$executeRawUnsafe(`PREPARE ${name} AS ${text}`);
-        try {
-          const r = await tx.$queryRawUnsafe<{ "QUERY PLAN": { Plan: PlanNode; "Execution Time"?: number }[] }[]>(
-            `EXPLAIN (${analyze ? "ANALYZE, " : ""}FORMAT JSON) EXECUTE ${name}(${values.map((v) => `'${String(v).replace(/'/g, "''")}'`).join(", ")})`,
-          );
-          return r[0]["QUERY PLAN"][0];
-        } finally {
-          // PREPARE no es transaccional: vive en la conexión del pool hasta el DEALLOCATE.
-          await tx.$executeRawUnsafe(`DEALLOCATE ${name}`);
-        }
-      });
-    const generic = await genericPlan(sql.text, sql.values);
-    // eslint-disable-next-line no-console
-    console.info(`[CF6D-STG3] plan a medida:\n${planLines(custom.Plan).join("\n")}`);
-    const customAccess = importRowAccess(custom.Plan);
-    const genericAccess = importRowAccess(generic.Plan);
-    // eslint-disable-next-line no-console
-    console.info(`[CF6D-STG3] a medida ${custom["Execution Time"].toFixed(1)} ms: ${customAccess.join(" | ")}`);
-    // eslint-disable-next-line no-console
-    console.info(`[CF6D-STG3] genérico ${(generic["Execution Time"] ?? NaN).toFixed(1)} ms: ${genericAccess.join(" | ")}`);
-    // Lo que se afirma: ningún acceso O(N²) (el parcial, o el de M33b con el lote fijado) y el techo de tiempo. Cuál de
-    // los dos elige el planner depende de las estadísticas del momento (ver la cabecera): no se fija el nombre.
-    expect(unboundedImportRowAccess(custom.Plan), customAccess.join(" | ")).toEqual([]);
-    expect(unboundedImportRowAccess(generic.Plan), genericAccess.join(" | ")).toEqual([]);
-    expect(customAccess.length).toBeGreaterThan(0);
-    expect(genericAccess.length).toBeGreaterThan(0);
-    expect(custom["Execution Time"]).toBeLessThan(2_000);
-    expect(generic["Execution Time"] ?? Infinity).toBeLessThan(2_000);
+    const generic = await runWithRls(tenantId, async (tx) => {
+      const name = `cf6d_stg3_${uniqueSuffix().replace(/[^a-z0-9]/gi, "")}`;
+      await tx.$executeRawUnsafe(`SET LOCAL plan_cache_mode = force_generic_plan`);
+      await tx.$executeRawUnsafe(`PREPARE ${name} AS ${sql.text}`);
+      try {
+        const values = sql.values.map((v) => `'${String(v).replace(/'/g, "''")}'`).join(", ");
+        const r = await tx.$queryRawUnsafe<{ "QUERY PLAN": Explained[] }[]>(`EXPLAIN (ANALYZE, FORMAT JSON) EXECUTE ${name}(${values})`);
+        return r[0]["QUERY PLAN"][0];
+      } finally {
+        // PREPARE no es transaccional: vive en la conexión del pool hasta el DEALLOCATE.
+        await tx.$executeRawUnsafe(`DEALLOCATE ${name}`);
+      }
+    });
+    return { custom, generic };
+  }
 
-    // Contraprueba del handoff QF-MIG → QF-STG: con `status` como PARÁMETRO, el plan genérico ya no puede probar el
-    // predicado del parcial (no aparece en el plan). Es lo que fija el literal `'APPLIED'` en `existingSnapshotSql`.
-    expect(sql.text).toContain(`r.status = 'APPLIED'`);
-    const asParam = await genericPlan(
-      sql.text.replace(`r.status = 'APPLIED'`, `r.status = $${sql.values.length + 1}`),
-      [...sql.values, "APPLIED"],
-      false,
-    );
-    const paramAccess = importRowAccess(asParam.Plan);
-    // eslint-disable-next-line no-console
-    console.info(`[CF6D-STG3] contraprueba (status como $n, sin ejecutar): ${paramAccess.join(" | ")}`);
-    expect(paramAccess.join(" | ")).not.toContain(PARTIAL);
+  function assertLinear(scenario: string, { custom, generic }: { custom: Explained; generic: Explained }) {
+    for (const [kind, e] of [
+      ["a medida", custom],
+      ["genérico", generic],
+    ] as const) {
+      // eslint-disable-next-line no-console
+      console.info(`[CF6D-STG3] ${scenario} · ${kind} ${(e["Execution Time"] ?? NaN).toFixed(1)} ms:\n${planLines(e.Plan).join("\n")}`);
+      expect(quadraticAccess(e.Plan), `${scenario} · ${kind}`).toEqual([]);
+      // Que el plan efectivamente lea las filas del import (si no, el test no estaría midiendo nada).
+      expect(flatten(e.Plan).some((n) => n["Relation Name"] === "PatientImportRow"), `${scenario} · ${kind}`).toBe(true);
+      expect(e["Execution Time"] ?? Infinity, `${scenario} · ${kind}`).toBeLessThan(CEILING_MS);
+    }
+  }
 
-    // 3) La subida real de un archivo chico contra los 6.000: la foto es la parte que crece con el consultorio.
-    asUser(A.userId);
+  /** La subida real de un archivo chico contra los 6.000: la foto es la parte que crece con el consultorio. */
+  async function uploadOne(t: EphemeralTenant, batch: string) {
+    asUser(t.userId);
     const csv =
       [DRAPP_HEADER.join(","), ["Perf", "Apellido 17", "30000017", "", "", "", "", "", `${batch}-e17`, "AR", "", "", ""].join(",")].join("\n") + "\n";
     const fd = new FormData();
@@ -214,5 +221,30 @@ describe.skipIf(!RUN)("[CF6D-STG3] «Ya importado»: la foto con 6.000 fichas re
     const row = await db.patientImportRow.findFirstOrThrow({ where: { batchId: r.data.batchId } });
     expect(row).toMatchObject({ kind: "SAME", decision: "DISCARD", decidedById: null, warnings: ["PREV_IMPORTED"] });
     expect((row.data as { prevImport?: unknown }).prevImport).toEqual({ batchId: batch, committedAtIso: expect.any(String) });
+  }
+
+  it("[CF6D-STG3] (a) 6.000 fichas recién confirmadas SIN ANALYZE: ningún Nested Loop lleva PatientImportRow (ni el CTE) del lado interno ni lo recorre por paciente, plan a medida y genérico, dentro del techo; la subida lo marca «Ya importado»", async () => {
+    A = await createEphemeralTenant(db);
+    const batch = await seedCommittedBatch(A);
+    expect(existingSnapshotSql(A.tenantId, "x").text).toContain(`r.status = 'APPLIED'`); // el parcial de M40 sigue elegible
+    assertLinear("sin ANALYZE", await explainBoth(A.tenantId, `cf6dperf-draft-${uniqueSuffix()}`));
+    await uploadOne(A, batch);
+  }, 120_000);
+
+  it("[CF6D-STG3] (b) estadísticas DESFASADAS (ANALYZE con las tablas chicas y después 6.000 fichas + 6.000 filas APPLIED): lo mismo, plan a medida y genérico", async () => {
+    // Las tablas «chicas»: sin las 6.000 del caso (a). ANALYZE fuera de toda tx (persiste, como el autovacuum en prod
+    // antes de confirmar el lote grande); después se inserta el lote y NO se vuelve a analizar.
+    await A?.cleanup();
+    A = undefined;
+    await db.$executeRawUnsafe(`ANALYZE "Patient", "Coverage", "PatientImportRow", "PatientImportBatch"`);
+    const before = await db.$queryRaw<{ relname: string; reltuples: number }[]>`
+      SELECT relname, reltuples::float8 AS reltuples FROM pg_class
+       WHERE relname IN ('Patient', 'PatientImportRow', 'PatientImportBatch') ORDER BY relname`;
+    // eslint-disable-next-line no-console
+    console.info(`[CF6D-STG3] reltuples al analizar: ${before.map((r) => `${r.relname}=${r.reltuples}`).join(" · ")}`);
+    B = await createEphemeralTenant(db);
+    const batch = await seedCommittedBatch(B);
+    assertLinear("estadísticas desfasadas", await explainBoth(B.tenantId, `cf6dperf-draft-${uniqueSuffix()}`));
+    await uploadOne(B, batch);
   }, 120_000);
 });

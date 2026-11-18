@@ -1,0 +1,258 @@
+"use client";
+
+/**
+ * CF6d · QF-UP (C-QF-NOTE5, ADR-055): la «Nota del consultorio» (`Patient.officeNote`) en el perfil del paciente.
+ *
+ * Decisiones de Martin (18-nov) que esto pinta:
+ *  - Se ve SOLO acá (perfil), debajo de los datos del hero, en los tres niveles: `full` (`PatientHero`), `admin`
+ *    (`PatientAdminHero`, Secretaria y Facturación) y `basic` (`PatientBasicView`). La edita todo el que abre el perfil;
+ *    soporte (y un consultorio en solo lectura) la ve sin «Editar»: `canEdit` lo calcula la página
+ *    (`!actor.support && writableError(actor) === null`) y la action lo vuelve a cortar.
+ *  - Debajo, MUY en chico, «Editada por <nombre> · dd/mm» o «Borrada por <nombre> · dd/mm» (`officeNoteStampLabel`,
+ *    fecha de Argentina: en Vercel el host es UTC y a la noche un `getDate()` diría el día siguiente).
+ *  - Nota interna y NO clínica: lo dice el hint del Drawer, literal.
+ *
+ * Por qué el Drawer va en otro módulo y por `next/dynamic` (con precarga en hover/foco, como «Editar paciente»):
+ *  - `/pacientes/[id]` vive a pocos kB de su techo de 180 (hero.tsx, CF3/FC-3d): el Drawer, el FormField, el
+ *    `useSaveAction` y la server action entran recién cuando alguien va a editar. Lo que se ve (la nota y el sello) es
+ *    solo texto y sale en el SSR.
+ *  - Los render tests que montan el hero no mockean `@/lib/patient-office-note` ("use server" → `lib/session`, que usa
+ *    `React.cache`): con el import estático todos esos archivos se caían al importar.
+ *
+ * C-QF-NOTE8: en `components/**` solo se nombra la VISTA (`officeNoteView`, armada por el server con el nombre ya
+ * resuelto), nunca las columnas crudas; y solo en los 4 componentes del perfil. El Drawer recibe `current`.
+ */
+import dynamic from "next/dynamic";
+import { useEffect, useId, useState } from "react";
+import { Button } from "@/components/ui/button";
+import type { ConfirmOptions } from "@/components/ui/confirm-dialog";
+import type { SaveAction } from "@/hooks/use-save-action";
+import type { PatientOfficeNoteView, SetPatientOfficeNoteInputRaw } from "@/lib/patients-types";
+import type { setPatientOfficeNote } from "@/lib/patient-office-note";
+import {
+  OFFICE_NOTE_COPY,
+  OFFICE_NOTE_MAX_CHARS,
+  normalizeOfficeNote,
+  officeNoteStampLabel,
+} from "@/lib/patient-office-note-logic";
+import styles from "./office-note.module.css";
+
+/** Copy de la UI de la nota (lo de la action y el hint viven en `OFFICE_NOTE_COPY`, una sola fuente con el server). */
+export const OFFICE_NOTE_UI_COPY = {
+  add: "Agregar nota",
+  edit: "Editar",
+  label: "Nota",
+  placeholder: "Ej.: prefiere turnos a la mañana; avisarle por WhatsApp el día anterior.",
+  save: "Guardar",
+  clear: "Borrar nota",
+  busy: "Guardando…",
+  cancel: "Cancelar",
+  savedToast: "Nota guardada",
+  clearedToast: "Nota borrada",
+  dirty: "Tenés cambios en la nota sin guardar. Si cerrás, se pierden.",
+  clearConfirmTitle: "¿Borrar la nota del consultorio?",
+  clearConfirmBody: "Nadie del equipo la va a ver más. Queda registrado quién la borró y cuándo.",
+  clearConfirmLabel: "Borrar nota",
+  reload: "Recargar",
+  reloading: "Recargando…",
+  latestTitle: "Última versión",
+  latestBody: "Esta es la nota que está guardada ahora. Si guardás, la tuya la reemplaza.",
+  latestEmpty: "Ahora no hay nota guardada.",
+} as const;
+
+/** Lo que pinta el bloque de la nota según la vista y si se puede editar. */
+export type OfficeNoteDisplay =
+  | { kind: "none" }
+  | { kind: "empty" }
+  | { kind: "note"; text: string; stamp: string }
+  | { kind: "cleared"; stamp: string };
+
+/**
+ * `null` = nunca se escribió (sin sello): vacío discreto con «Agregar nota» si puede editar, y nada si no (soporte no
+ * ve un bloque vacío). `text: null` con sello = alguien la borró: el «Borrada por…» se ve igual (es un rastro).
+ */
+export function officeNoteDisplay(view: PatientOfficeNoteView | null, canEdit: boolean): OfficeNoteDisplay {
+  if (!view) return canEdit ? { kind: "empty" } : { kind: "none" };
+  const stamp = officeNoteStampLabel({
+    cleared: view.text === null,
+    editedByName: view.editedByName,
+    editedAtIso: view.editedAtIso,
+  });
+  return view.text === null ? { kind: "cleared", stamp } : { kind: "note", text: view.text, stamp };
+}
+
+/**
+ * Contador del Drawer en code points, como el CHECK de M40 (`char_length`) y `normalizeOfficeNote`: con `.length` un
+ * emoji contaba 2 y la UI decía «pasado» con una nota que el server acepta. Cuenta lo que se GUARDARÍA (sin CRLF,
+ * invisibles ni espacios de los bordes); si ya se pasó del tope, cuenta el texto recortado tal cual.
+ */
+export function officeNoteCount(draft: string): { count: number; over: boolean } {
+  const n = normalizeOfficeNote(draft);
+  const count = n.ok ? [...(n.note ?? "")].length : [...draft.trim()].length;
+  return { count, over: count > OFFICE_NOTE_MAX_CHARS };
+}
+
+/**
+ * Dirty-guard del Drawer: ¿lo escrito cambia la nota guardada? Compara la nota NORMALIZADA (lo que guardaría el server)
+ * con la que se abrió: un CRLF pegado o un espacio al final no son un cambio (cerrar no pregunta y «Guardar» sigue
+ * apagado). Pasada del tope cuenta como cambio: cerrar tiene que avisar que se pierde.
+ */
+export function officeNoteDirty(draft: string, baseText: string | null): boolean {
+  const n = normalizeOfficeNote(draft);
+  if (!n.ok) return true;
+  return n.note !== (baseText ?? null);
+}
+
+/**
+ * Después de «Recargar» (CAS perdido): ¿ya llegó la versión nueva? Llega cuando el sello de la vista del perfil deja de
+ * ser el que el Drawer tenía como base (otro guardó, o la borró). Hasta entonces el botón dice «Recargando…».
+ */
+export function officeNoteStaleResolved(baseStamp: string | null, current: PatientOfficeNoteView | null): boolean {
+  return (current?.stamp ?? null) !== baseStamp;
+}
+
+/** Lo que devuelve `setPatientOfficeNote` cuando guarda (la vista nueva, con el nombre ya resuelto por el server). */
+export type OfficeNoteSaved = Extract<Awaited<ReturnType<typeof setPatientOfficeNote>>, { ok: true }>["data"];
+
+export type OfficeNoteSubmitResult =
+  | { next: "close"; data: OfficeNoteSaved }
+  | { next: "stay"; stale: boolean }
+  | { next: "cancelled" };
+
+/**
+ * El submit del Drawer (exportado para el test, que lo corre con `confirm`, `run` y la action falsos):
+ *  1. Si lo escrito BORRA una nota que había, pregunta ANTES de `save.run` (CF5-E2E2: un `useConfirm` adentro de la
+ *     transition de `useSaveAction` se cuelga). Borrar no se deshace (solo queda el «Borrada por…»).
+ *  2. Guarda por `useSaveAction` con el texto crudo (el server normaliza: una sola regla) y el sello de la vista que
+ *     se abrió como `expectedStamp` (C-QF-NOTE3: CAS sobre `officeNoteUpdatedAt`; `null` = la ficha nunca tuvo nota).
+ *  3. El error va inline (el Drawer queda abierto). Si es el del CAS, el Drawer ofrece «Recargar».
+ */
+export async function submitOfficeNote(o: {
+  patientId: string;
+  draft: string;
+  baseStamp: string | null;
+  hadText: boolean;
+  confirm: (opts: ConfirmOptions) => Promise<boolean>;
+  run: SaveAction["run"];
+  action: (raw: SetPatientOfficeNoteInputRaw) => ReturnType<typeof setPatientOfficeNote>;
+}): Promise<OfficeNoteSubmitResult> {
+  const n = normalizeOfficeNote(o.draft);
+  const clearing = n.ok && n.note === null;
+  if (clearing && o.hadText) {
+    const yes = await o.confirm({
+      title: OFFICE_NOTE_UI_COPY.clearConfirmTitle,
+      message: OFFICE_NOTE_UI_COPY.clearConfirmBody,
+      confirmLabel: OFFICE_NOTE_UI_COPY.clearConfirmLabel,
+      tone: "danger",
+    });
+    if (!yes) return { next: "cancelled" };
+  }
+  const out = await o.run(
+    () => o.action({ patientId: o.patientId, note: o.draft, expectedStamp: o.baseStamp }),
+    {
+      key: "office-note",
+      errorTo: "inline",
+      success: clearing ? OFFICE_NOTE_UI_COPY.clearedToast : OFFICE_NOTE_UI_COPY.savedToast,
+    }
+  );
+  if (out.kind === "ok") return { next: "close", data: out.data };
+  if (out.kind === "rejected") return { next: "stay", stale: out.error === OFFICE_NOTE_COPY.stale };
+  return { next: "stay", stale: false };
+}
+
+const loadOfficeNoteDrawer = () => import("./office-note-drawer");
+function preloadOfficeNoteDrawer() {
+  void loadOfficeNoteDrawer().catch(() => {});
+}
+const OfficeNoteDrawer = dynamic(() => loadOfficeNoteDrawer().then((m) => m.OfficeNoteDrawer), {
+  ssr: false,
+  loading: () => null,
+});
+
+/**
+ * El bloque de la nota. `officeNoteView` es la del server (`patientCoreInTx`); se copia en estado para pintar la nota
+ * nueva apenas guarda (la action devuelve la vista con el nombre resuelto) y se re-sincroniza cuando la revalidación
+ * trae otra (por sello y texto: el objeto cambia de identidad en cada render del padre).
+ */
+export function OfficeNote({
+  patientId,
+  officeNoteView = null,
+  canEdit,
+  placement = "hero",
+}: {
+  patientId: string;
+  officeNoteView?: PatientOfficeNoteView | null;
+  canEdit: boolean;
+  /**
+   * `hero` = debajo de los datos del hero (`full` y `admin`; en el celular, fila entera de su grilla). `card` = adentro
+   * de la tarjeta de la vista `basic`, con el aire de abajo que separa el «Próximo turno».
+   */
+  placement?: "hero" | "card";
+}) {
+  const [view, setView] = useState<PatientOfficeNoteView | null>(officeNoteView);
+  const syncKey = officeNoteView ? `${officeNoteView.stamp}|${officeNoteView.text ?? ""}` : "";
+  useEffect(() => {
+    setView(officeNoteView);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- se sincroniza por contenido (`syncKey`), no por identidad
+  }, [syncKey]);
+  const [editing, setEditing] = useState(false);
+  const titleId = useId();
+  const display = officeNoteDisplay(view, canEdit);
+  if (display.kind === "none") return null;
+
+  const openLabel = display.kind === "note" ? OFFICE_NOTE_UI_COPY.edit : OFFICE_NOTE_UI_COPY.add;
+  const openButton = canEdit ? (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className={styles.action}
+      onClick={() => setEditing(true)}
+      onPointerEnter={preloadOfficeNoteDrawer}
+      onFocus={preloadOfficeNoteDrawer}
+    >
+      {openLabel}
+    </Button>
+  ) : null;
+
+  return (
+    <>
+      <section
+        className={[styles.note, placement === "card" && styles.noteCard, display.kind === "empty" && styles.noteEmpty]
+          .filter(Boolean)
+          .join(" ")}
+        aria-labelledby={titleId}
+        data-testid="office-note"
+      >
+        <div className={styles.head}>
+          <h2 id={titleId} className={styles.title}>
+            {OFFICE_NOTE_COPY.title}
+          </h2>
+          {openButton}
+        </div>
+        {display.kind === "note" && (
+          <p className={styles.text} data-testid="office-note-text">
+            {display.text}
+          </p>
+        )}
+        {(display.kind === "note" || display.kind === "cleared") && (
+          <p className={styles.stamp} data-testid="office-note-stamp">
+            {display.stamp}
+          </p>
+        )}
+      </section>
+      {/* El Drawer porta a `body` (`OverlayPortal`): montarlo adentro del Card glass del hero no lo atrapa. */}
+      {editing && canEdit && (
+        <OfficeNoteDrawer
+          patientId={patientId}
+          current={view}
+          onClose={() => setEditing(false)}
+          onSaved={(d) => {
+            setView(d.officeNoteView);
+            setEditing(false);
+          }}
+        />
+      )}
+    </>
+  );
+}
