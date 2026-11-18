@@ -11,9 +11,10 @@
  *    en el preheader (se ven con el teléfono bloqueado y en los listados del proveedor). `EmailLog` guarda solo el host.
  *  - `privacy_erasure_done` (C-SUP7): qué se suprimió de la cuenta, en cuántos consultorios se borró la ficha y cuáles la
  *    conservan, por NOMBRE DEL CONSULTORIO (D-CF6-C6) con el motivo genérico (ley 26.529 / registros de cobro) y cómo
- *    pedirle copia. Con el flag de C-SUP12 apagado, las fichas borrables salen `TERMS_PENDING`: «le avisamos a tu
- *    consultorio; pedíselo a él». El consultorio que BORRÓ no se nombra: el conteo alcanza y el nombre sería un dato más
- *    de la persona en un mail que puede reenviarse.
+ *    pedirle copia. Con el flag de C-SUP12 apagado, las fichas borrables salen `TERMS_PENDING`: «se conserva hasta que
+ *    habilitemos el borrado y le avisamos a tu consultorio» (ZB-2, ver `PRIVACY_ERASURE_TERMS_PENDING_COPY`). El
+ *    consultorio que BORRÓ no se nombra: el conteo alcanza y el nombre sería un dato más de la persona en un mail que
+ *    puede reenviarse.
  *  - `privacy_erasure_platform` (C-SUP6.6): la constancia a `PLATFORM_INBOX_EMAIL` con `requestId`, `userId` y fecha, para
  *    repetir la supresión si se restaura un backup anterior (C.7, riesgo «restore»).
  *
@@ -76,9 +77,14 @@ export type PrivacyErasureDoneSummary = {
   pending: { tenantName: string }[];
 };
 
-/** C-SUP12 (literal): lo que dice el mail de las fichas que se conservan solo por el flag. */
+/**
+ * C-SUP12 enmendado por ZB-2 (decisión de Martin del 18-nov, plan §37.2; CF6d QF-SUP): lo que dice el mail de las fichas
+ * que se conservan solo por el flag. El literal anterior («…le avisamos a tu consultorio; pedíselo a él.») le mandaba al
+ * titular a pedirle al consultorio algo que el consultorio no puede hacer: en la app «eliminar» es archivar (ADR-050) y el
+ * borrado de fichas lo habilita solo `TENANT_RECORD_ERASURE_ENABLED`. La campana al Titular ya lo decía (CF6c ZF1).
+ */
 export const PRIVACY_ERASURE_TERMS_PENDING_COPY =
-  "En estos consultorios tu ficha no tiene historia clínica ni registros de cobro, pero todavía no la podemos borrar nosotros: le avisamos a tu consultorio; pedíselo a él.";
+  "En estos consultorios tu ficha no tiene historia clínica ni registros de cobro, pero todavía no la podemos borrar: se conserva hasta que habilitemos el borrado y le avisamos a tu consultorio.";
 
 const MOTIVE_COPY: Record<PrivacyRetainMotive, string> = {
   HC: "conserva tu historia clínica, como lo exige la ley 26.529.",

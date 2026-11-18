@@ -34,6 +34,10 @@ const plain = (status: number, body: string, headers: Record<string, string> = {
  *      purgado → 410 («solo hasta la purga»: sin `data` no cambia el reporte, pero el diseño lo corta ahí);
  *   6. evento de seguridad `patientImport.report` ANTES del primer byte; si el audit falla → 503 sin cuerpo (molde C-FC7).
  * Nombre del archivo: la fecha AR de la importación, nunca el `fileName` subido (puede traer el nombre de una persona).
+ *
+ * CF6d (C-QF-IMP7, literal): «Columna «Con nota» («Sí» o vacío) por una segunda consulta de `rowNumber` con nota; el
+ * texto nunca se lee.» La nota es texto libre del consultorio (un teléfono, un diagnóstico, un apodo) y este CSV se baja
+ * y se reenvía: la consulta principal NO suma `note` y la segunda solo trae los números de fila (`note IS NOT NULL`).
  */
 export async function GET(req: Request, ctx: { params: { batchId: string } }) {
   if ((await readIdleShellState()).kind === "expired") return plain(401, "Unauthorized");
@@ -72,7 +76,12 @@ export async function GET(req: Request, ctx: { params: { batchId: string } }) {
       },
       orderBy: { rowNumber: "asc" },
     });
-    return { batch, rows };
+    const withNote = await tx.patientImportRow.findMany({
+      where: { batchId, tenantId: actor.tenantId, note: { not: null } },
+      select: { rowNumber: true },
+    });
+    const noted = new Set(withNote.map((r) => r.rowNumber));
+    return { batch, rows: rows.map((r) => ({ ...r, hasNote: noted.has(r.rowNumber) })) };
   });
   if (!found.batch) return plain(404, "Not found");
   if (found.batch.purgedAt) return plain(410, "Gone");

@@ -611,6 +611,12 @@ export async function createErasureFixture(db: PrismaClient, opts: ErasureFixtur
 
   // ── A (borrable) ──
   const pA = await addLinkedPatient(db, tA, { userId, sentinel: S.A, link });
+  // CF6d (C-QF-NOTE7 / C-QF-IMP6): «Nota del consultorio» con el centinela. No fuerza la conservación (no es HC ni plata):
+  // se va con la ficha. Con su sello (CHECK `Patient_officeNote_stamp_check`: nota ⇒ fecha y autor).
+  await db.patient.update({
+    where: { id: pA },
+    data: { officeNote: `Nota del consultorio ${S.A}`, officeNoteUpdatedAt: new Date(), officeNoteUpdatedByUserId: tA.userId },
+  });
   await db.coverage.create({ data: { patientId: pA, insurer: `OS ${S.A}`, planName: `Plan ${S.A}`, memberId: `Socio ${S.A}` } });
   await db.emergencyContact.create({ data: { patientId: pA, name: `Contacto ${S.A}`, relation: `Madre ${S.A}`, phone: `11-${S.A}` } });
   await db.patientChangeRequest.create({ data: { tenantId: tA.tenantId, patientId: pA, changes: { phone: `11-${S.A}` }, requestedByUserId: userId } });
@@ -695,6 +701,8 @@ export async function createErasureFixture(db: PrismaClient, opts: ErasureFixtur
       source: { firstName: `Ana ${S.A}`, identification: `DNI-${S.A}` },
       data: { firstName: `Ana ${S.A}`, documentId: `DNI-${S.A}` },
       kind: "NEW",
+      // CF6d (C-QF-IMP6): la nota de la fila del import; la supresión la pone en NULL.
+      note: `Nota de la fila ${S.A}`,
       plannedPatientId: pA,
       matchPatientId: pA,
       fillFields: [],
@@ -771,6 +779,11 @@ export async function createErasureFixture(db: PrismaClient, opts: ErasureFixtur
 
   // ── B (HC) ──
   const pB = await addLinkedPatient(db, tB, { userId, sentinel: S.B, link, legacyText: true });
+  // CF6d (C-QF-NOTE7): en una ficha que se conserva, la nota del consultorio queda (C-SUP5: solo se desvincula).
+  await db.patient.update({
+    where: { id: pB },
+    data: { officeNote: `Nota del consultorio ${S.B}`, officeNoteUpdatedAt: new Date(), officeNoteUpdatedByUserId: tB.userId },
+  });
   await db.coverage.create({ data: { patientId: pB, insurer: `OS ${S.B}`, memberId: `Socio ${S.B}` } });
   const noteB = await clinicalNote(db, tB, pB, `Evolución ${S.B}`);
   const bookingB = await addSentinelBooking(db, tB, pB, { sentinel: S.B, status: "COMPLETED", days: -7 });

@@ -100,6 +100,7 @@ const adminPatient: PatientAdminCore = {
   otherEmails: ["familia@example.com"],
   archivedAt: null,
   archivedReason: null,
+  officeNoteView: null,
   access: "admin",
 };
 

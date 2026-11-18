@@ -166,6 +166,41 @@ export type PatientCore = Prisma.PatientGetPayload<{
   include: { coverages: true; emergency: true };
 }>;
 
+/**
+ * CF6d · QF-PAT (C-QF-NOTE2, ADR-055): la «Nota del consultorio» (`Patient.officeNote`) como la ve el PERFIL, en los
+ * tres niveles (`full`, `admin` y `basic`; decisión de Martin del 18-nov: la ve y la edita todo el que abre el perfil,
+ * Secretaria incluida; soporte la ve y no la edita). Es una nota INTERNA y NO clínica: ninguna otra lectura la trae
+ * (ni el portal, ni la agenda, ni Recepción, ni Reportes, ni el CSV; C-QF-NOTE8).
+ *  - `null` = nunca se escribió (sin sello). Con sello y `text: null` = la última edición la BORRÓ («Borrada por…»):
+ *    borrar conserva quién y cuándo (M40, `Patient_officeNote_stamp_check`).
+ *  - `stamp` = `officeNoteUpdatedAt` en ISO exacto (ms): es el `expectedStamp` del CAS de `setPatientOfficeNote`
+ *    (C-QF-NOTE3; no `Patient.updatedAt`, que mueven los datos del paciente). `editedAtIso` es el mismo instante, para
+ *    el «· dd/mm» (la UI lo pinta en hora AR con `officeNoteStampLabel`). Son dos claves aunque hoy valgan lo mismo:
+ *    el token del CAS es opaco para la UI y no tiene que parsearse como fecha.
+ *  - `editedByName` = `displayMemberName` del que editó, por su membresía EN ESTE consultorio; `null` si no hay (un id
+ *    sin membresía acá no le pone nombre de otro consultorio).
+ */
+export type PatientOfficeNoteView = {
+  text: string | null;
+  stamp: string;
+  editedAtIso: string;
+  editedByName: string | null;
+};
+
+/** Lo que suma C-QF-NOTE2 a las tres proyecciones del perfil (`patientCoreInTx`). */
+export type PatientOfficeNoteField = { officeNoteView: PatientOfficeNoteView | null };
+
+/**
+ * Entrada de `setPatientOfficeNote` (C-QF-NOTE3). `note` es el texto CRUDO (≤ `OFFICE_NOTE_RAW_MAX`; el server lo pasa
+ * por `normalizeOfficeNote`; `null` o vacío = borrar). `expectedStamp` = el `stamp` de la vista que se editó (`null` si
+ * la ficha nunca tuvo nota).
+ */
+export type SetPatientOfficeNoteInputRaw = {
+  patientId: string;
+  note: string | null;
+  expectedStamp: string | null;
+};
+
 export type PatientProgramLite = {
   id: string;
   title: string;
@@ -252,6 +287,8 @@ export type PatientBasic = {
   // Next upcoming booking time, ISO string for serialisability. null if
   // there's no future booking.
   nextBookingAt: Date | null;
+  /** CF6d (C-QF-NOTE2): la «Nota del consultorio» también en `basic` (decisión de Martin: la ve todo el que abre el perfil). */
+  officeNoteView: PatientOfficeNoteView | null;
   // Hint for the UI to render the "ask for access" affordance.
   access: "basic";
 };
@@ -317,10 +354,12 @@ export type PatientAdminCore = {
    */
   archivedAt: Date | null;
   archivedReason: string | null;
+  /** CF6d (C-QF-NOTE2): «Nota del consultorio» (interna, no clínica; la Secretaria la ve y la edita). */
+  officeNoteView: PatientOfficeNoteView | null;
   access: "admin";
 };
 
 export type PatientCoreWithAccess =
-  | (PatientCore & { access: "full" })
+  | (PatientCore & PatientOfficeNoteField & { access: "full" })
   | PatientAdminCore
   | PatientBasic;

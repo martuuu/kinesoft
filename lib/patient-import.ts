@@ -19,6 +19,11 @@
  * antes (copy claro) y un P2002 de la carrera vuelve con el mismo copy.
  *
  * Logs y audit: solo ids y conteos (nunca nombre, DNI ni contacto). El nombre del archivo tampoco (puede ser «Pérez.csv»).
+ *
+ * CF6d (QF-ACT, §37.9 Anexo D): la nota de cada fila (`setImportRowNote`, C-QF-IMP3), la pestaña «Ya importados» y la
+ * lista de «Errores y advertencias» sin los avisos que son solo PREV_IMPORTED (C-QF-IMP2), lo que promete la barra de
+ * confirmar (`summary.ready`, C-QF-IMP8) y el booleano «la ficha ya tiene nota del consultorio» (C-QF-NOTE8: el texto de
+ * `Patient.officeNote` nunca sale por el import; tampoco el de `PatientImportRow.note` a un log ni a un audit).
  */
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -33,13 +38,16 @@ import { logger } from "@/lib/logger";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { withReadOnlyResult } from "@/lib/read-only-result";
 import { bookablePractitionerWhere } from "@/lib/practitioner-scope";
-import { IMPORT_ERROR_COPY, IMPORT_TABS, type ImportTabKey } from "@/lib/patient-import/copy";
+import { IMPORT_ERROR_COPY, IMPORT_ROW_NOTE_COPY, IMPORT_TABS, type ImportTabKey } from "@/lib/patient-import/copy";
+import { normalizeOfficeNote, OFFICE_NOTE_RAW_MAX } from "@/lib/patient-office-note-logic";
+import { readyCountsFrom, type ImportReadyCounts } from "@/lib/patient-import/ready-counts";
 import { validateMapping } from "@/lib/patient-import/columns";
 import { validateInsurerDecisionsInTx } from "@/lib/patient-import/payer-match-internal";
 import {
   IMPORT_DECISIONS,
   IMPORT_FIELDS,
   IMPORT_LIMITS,
+  PREV_IMPORTED_WARNING,
   type FillField,
   type ImportConflict,
   type ImportDecision,
@@ -605,6 +613,71 @@ async function setImportDecisionsImpl(
   );
 }
 
+// ── Nota de la fila (CF6d, C-QF-IMP3) ───────────────────────────────────────
+
+const RowNoteInput = z
+  .object({
+    rowNumber: z.number().int().min(2).max(1_000_000),
+    // C-QF-IMP3: tope sobre el texto CRUDO (≤ 4000 unidades) antes de normalizar; el de 2000 code points lo pone
+    // `normalizeOfficeNote` (= CHECK `PatientImportRow_note_check` de M40, así la base nunca rechaza con un 23514).
+    note: z.string().max(OFFICE_NOTE_RAW_MAX).nullable(),
+  })
+  .strict();
+
+/**
+ * C-QF-IMP3 (literal): «`importGate` → `limited("decide")` → zod (`note` crudo ≤ 4000) → `normalizeOfficeNote` →
+ * `lockDraft` (en COMMITTING, `closed`) → CAS de versión. Fila inexistente → `ROW_GONE`; `kind = ERROR` → «Esa fila no
+ * se importa». Sin audit (es staging), sin texto en logs.»
+ *
+ * La nota es del STAGING: el commit (QF-COMMIT) la pasa a `Patient.officeNote` solo si la ficha no tenía. Por qué
+ * COMMITTING cierra (a diferencia de las decisiones NEEDS_REVIEW): un tramo ya pudo haber aplicado la fila y una nota
+ * cambiada a mitad quedaría en el staging sin llegar nunca a la ficha. `null`, `""` o solo espacios = sin nota. Una
+ * fila de una unidad descartada admite nota (si la vuelven a incluir, la nota sigue); una ERROR no se importa nunca.
+ * Ni log ni audit: el texto es libre (puede traer un teléfono o un diagnóstico) y la acción es tan frecuente como una
+ * decisión; queda la versión del lote como rastro.
+ */
+export async function setImportRowNote(
+  batchId: string,
+  rowNumber: number,
+  note: string | null,
+  expectedVersion: number,
+): Promise<ActionResult<ImportVersionResult>> {
+  return withReadOnlyResult(() => setImportRowNoteImpl(batchId, rowNumber, note, expectedVersion));
+}
+
+async function setImportRowNoteImpl(
+  batchIdRaw: string,
+  rowNumberRaw: unknown,
+  noteRaw: unknown,
+  versionRaw: number,
+): Promise<ActionResult<ImportVersionResult>> {
+  const gate = await importGate();
+  if (!gate.ok) return gate;
+  const { actor } = gate;
+  const rl = await limited("decide", actor);
+  if (rl) return { ok: false, error: rl };
+  const id = BatchId.safeParse(batchIdRaw);
+  const v = Version.safeParse(versionRaw);
+  const input = RowNoteInput.safeParse({ rowNumber: rowNumberRaw, note: noteRaw });
+  if (!id.success || !v.success || !input.success) return { ok: false, error: BAD_INPUT };
+  const normalized = normalizeOfficeNote(input.data.note);
+  if (!normalized.ok) return { ok: false, error: normalized.error };
+  const rowNumber = input.data.rowNumber;
+
+  return runWithRls(actor.tenantId, async (tx): Promise<ActionResult<ImportVersionResult>> => {
+    const c = await lockDraft(tx, actor.tenantId, id.data, v.data);
+    if (!c.ok) return c;
+    const where = { batchId: id.data, tenantId: actor.tenantId, rowNumber };
+    const row = await tx.patientImportRow.findFirst({ where, select: { kind: true } });
+    if (!row) return { ok: false, error: ROW_GONE };
+    if (row.kind === "ERROR") return { ok: false, error: IMPORT_ROW_NOTE_COPY.errorRow };
+    await tx.patientImportRow.updateMany({ where, data: { note: normalized.note } });
+    const version = c.batch.version + 1;
+    await tx.patientImportBatch.update({ where: { id: id.data, tenantId: actor.tenantId }, data: { version } });
+    return { ok: true, data: { version } };
+  });
+}
+
 // ── Descartar ───────────────────────────────────────────────────────────────
 
 /**
@@ -665,13 +738,44 @@ const TAB_KINDS: Record<Exclude<ImportTabKey, "errors">, ImportRowKind[]> = {
   merged: ["MERGED"],
   // SAME = «ya estaba, sin cambios»: va con los que ya estaban.
   fill: ["FILL", "SAME"],
-  // CF6d (QF-K, parche de tipos): «Ya importados» (C-QF-IMP2) no es una clase sino FILL/SAME con PREV_IMPORTED en la
-  // líder. Vacía hasta que QF-ACT (W2) sume el filtro por aviso (y lo saque de «fill»): `kind = ANY('{}')` no trae
-  // nada, así la pestaña existe con 0 y no duplica las filas de «Completar vacíos».
-  imported: [],
+  // CF6d (C-QF-IMP2): «Ya importados» no es una clase sino FILL/SAME con PREV_IMPORTED en la líder (`TAB_PREV`).
+  imported: ["FILL", "SAME"],
   reactivate: ["REACTIVATE"],
   conflicts: ["CONFLICT"],
 };
+
+/**
+ * CF6d (C-QF-IMP2): las dos pestañas que reparten FILL/SAME según el aviso PREV_IMPORTED de la LÍDER: «Completar
+ * vacíos» solo las que NO lo traen (si no, un paciente «ya importado» saldría dos veces) y «Ya importados» las que sí.
+ * Las demás pestañas no miran el aviso (la subida solo lo pone en FILL/SAME, C-QF-IMP1).
+ */
+const TAB_PREV: Partial<Record<Exclude<ImportTabKey, "errors">, boolean>> = { fill: false, imported: true };
+
+/** ¿Una unidad con este `kind` y este aviso en la líder va en esta pestaña? (= `TAB_KINDS` + `TAB_PREV`, en JS). */
+function inTab(tab: Exclude<ImportTabKey, "errors">, kind: string, prev: boolean): boolean {
+  const wantsPrev = TAB_PREV[tab];
+  return TAB_KINDS[tab].includes(kind as ImportRowKind) && (wantsPrev === undefined || prev === wantsPrev);
+}
+
+/** Filtro SQL de `TAB_PREV` sobre la líder (`'PREV_IMPORTED'` = `PREV_IMPORTED_WARNING`, como literal). */
+function prevImportedSql(tab: Exclude<ImportTabKey, "errors">): Prisma.Sql {
+  const prev = TAB_PREV[tab];
+  if (prev === undefined) return Prisma.empty;
+  return prev ? Prisma.sql`AND 'PREV_IMPORTED' = ANY("warnings")` : Prisma.sql`AND NOT ('PREV_IMPORTED' = ANY("warnings"))`;
+}
+
+/**
+ * CF6d (C-QF-IMP2): «Errores y advertencias» = filas ERROR o con algún aviso que NO sea solo PREV_IMPORTED (=
+ * `hasListedWarning`; el «ya importado» tiene su pestaña y no es un problema del archivo). Prisma no tiene `<@`: «no es
+ * exactamente `{PREV_IMPORTED}`» equivale porque la subida nunca repite un código en `warnings`. Una fila «ya importada»
+ * con otro aviso más (celda cortada, contactos de más) sigue listada; los `NEEDS_REVIEW_*` del tramo, también.
+ */
+const LISTED_ROWS_WHERE = {
+  OR: [
+    { kind: "ERROR" },
+    { AND: [{ warnings: { isEmpty: false } }, { NOT: { warnings: { equals: [PREV_IMPORTED_WARNING as string] } } }] },
+  ],
+} satisfies Prisma.PatientImportRowWhereInput;
 
 /** Resumen del lote: estado, mapeo, conteos por pestaña, obras sociales y opciones de asignación. */
 export async function getPatientImportBatch(batchId: string): Promise<ActionResult<ImportBatchSummary>> {
@@ -688,14 +792,22 @@ export async function getPatientImportBatch(batchId: string): Promise<ActionResu
     // BC1 (INT-W3, handoffs IMP-UI2b-1 e IMP-UI1-1): tres lecturas CONDICIONALES por estado (en cada estado corre a lo
     // sumo una): motivos de lo mantenido (UNDONE), unidades frenadas (COMMITTING) y ejemplos de columnas (needsMapping).
     const wantsSamples = readStoredCounts(batch.counts).needsMapping && batch.status === "DRAFT";
-    const [kinds, errors, practitioners, insurers, keptRows, reviewRows, sampleRows] = await Promise.all([
-      tx.$queryRaw<{ kind: string; n: number }[]>`
-        SELECT "kind", count(*)::int AS "n" FROM "PatientImportRow"
+    // CF6d (C-QF-IMP8): la barra de confirmar solo existe en el borrador; en los demás estados no se consulta.
+    const wantsReady = batch.status === "DRAFT";
+    const [kinds, errors, practitioners, insurers, keptRows, reviewRows, sampleRows, readyRows] = await Promise.all([
+      // CF6d (C-QF-IMP2): agrupado también por «la líder trae PREV_IMPORTED» (reparte FILL/SAME entre «Completar vacíos»
+      // y «Ya importados») y, de esas, los lotes anteriores y la fecha del más reciente (`data.prevImport`, QF-STG) para
+      // el banner: +0 sentencias. Los ids de lote se juntan en JS (distintos entre FILL y SAME).
+      tx.$queryRaw<{ kind: string; prev: boolean; n: number; prevBatches: string[] | null; prevLast: string | null }[]>`
+        SELECT "kind", ('PREV_IMPORTED' = ANY("warnings")) AS "prev", count(*)::int AS "n",
+               array_agg(DISTINCT "data"->'prevImport'->>'batchId')
+                 FILTER (WHERE 'PREV_IMPORTED' = ANY("warnings") AND "data"->'prevImport'->>'batchId' IS NOT NULL)
+                 AS "prevBatches",
+               max("data"->'prevImport'->>'committedAtIso') FILTER (WHERE 'PREV_IMPORTED' = ANY("warnings")) AS "prevLast"
+          FROM "PatientImportRow"
          WHERE "batchId" = ${id.data} AND "tenantId" = ${tenantId} AND "unitKey" = 'u' || "rowNumber"
-         GROUP BY "kind"`,
-      tx.patientImportRow.count({
-        where: { batchId: id.data, tenantId, OR: [{ kind: "ERROR" }, { warnings: { isEmpty: false } }] },
-      }),
+         GROUP BY 1, 2`,
+      tx.patientImportRow.count({ where: { batchId: id.data, tenantId, ...LISTED_ROWS_WHERE } }),
       tx.practitioner.findMany({
         where: bookablePractitionerWhere(tenantId, { includeDisabledFilter: true }),
         select: { id: true, user: { select: { fullName: true } } },
@@ -713,12 +825,19 @@ export async function getPatientImportBatch(batchId: string): Promise<ActionResu
              WHERE "batchId" = ${id.data} AND "tenantId" = ${tenantId} AND "resultPatientId" IS NOT NULL
              GROUP BY r ORDER BY 2 DESC, 1`
         : Promise.resolve([] as { reason: string; patients: number }[]),
+      // CF6d (C-QF-IMP2): con «Ya importados», FILL/SAME viven en dos pestañas según el aviso de la LÍDER; sin mirarlo, un
+      // «ya importado» que el usuario volvió a «Completar vacíos» y el tramo frenó mandaba a «Completar vacíos», donde no
+      // está. Por eso `prev` sale de la líder de la unidad (la fila frenada puede no ser la líder).
       batch.status === "COMMITTING"
-        ? tx.$queryRaw<{ kind: string; n: number }[]>`
-            SELECT "kind", count(DISTINCT "unitKey")::int AS "n" FROM "PatientImportRow"
-             WHERE "batchId" = ${id.data} AND "tenantId" = ${tenantId} AND "status" = 'NEEDS_REVIEW'
-             GROUP BY "kind"`
-        : Promise.resolve([] as { kind: string; n: number }[]),
+        ? tx.$queryRaw<{ kind: string; prev: boolean; n: number }[]>`
+            SELECT r."kind", coalesce('PREV_IMPORTED' = ANY(l."warnings"), false) AS "prev",
+                   count(DISTINCT r."unitKey")::int AS "n"
+              FROM "PatientImportRow" r
+              LEFT JOIN "PatientImportRow" l
+                ON l."batchId" = r."batchId" AND l."tenantId" = r."tenantId" AND 'u' || l."rowNumber" = r."unitKey"
+             WHERE r."batchId" = ${id.data} AND r."tenantId" = ${tenantId} AND r."status" = 'NEEDS_REVIEW'
+             GROUP BY 1, 2`
+        : Promise.resolve([] as { kind: string; prev: boolean; n: number }[]),
       wantsSamples
         ? tx.patientImportRow.findMany({
             where: { batchId: id.data, tenantId },
@@ -727,14 +846,14 @@ export async function getPatientImportBatch(batchId: string): Promise<ActionResu
             take: MAPPING_SAMPLE_SCAN,
           })
         : Promise.resolve([] as { source: Prisma.JsonValue }[]),
+      wantsReady ? readyShapesInTx(tx, tenantId, id.data) : Promise.resolve(null),
     ]);
-    const byKind = new Map(kinds.map((k) => [k.kind, k.n]));
+    const tabCount = (tab: Exclude<ImportTabKey, "errors">) =>
+      kinds.filter((k) => inTab(tab, k.kind, k.prev)).reduce((s, k) => s + k.n, 0);
     const tabCounts = Object.fromEntries(
-      IMPORT_TABS.map((t) => [
-        t.key,
-        t.key === "errors" ? errors : TAB_KINDS[t.key].reduce((s, k) => s + (byKind.get(k) ?? 0), 0),
-      ]),
+      IMPORT_TABS.map((t) => [t.key, t.key === "errors" ? errors : tabCount(t.key)]),
     ) as Record<ImportTabKey, number>;
+    const prevImported = prevImportedSummary(kinds, tabCounts.imported);
     const counts = readStoredCounts(batch.counts);
     const insurerMap = readStoredInsurerMap(batch.insurerMap);
     const { needsMapping, mappingErrors, coverageGroups, ...importCounts } = counts;
@@ -744,10 +863,11 @@ export async function getPatientImportBatch(batchId: string): Promise<ActionResu
       committed?: { patientsCreated?: number };
       undo?: { archived?: number; kept?: number; restored?: number };
     };
-    const reviewByKind = new Map(reviewRows.map((r) => [r.kind, r.n]));
     const reviewUnits = reviewRows.reduce((s, r) => s + r.n, 0);
     const reviewTab = (IMPORT_TABS.find(
-      (t) => t.key !== "errors" && TAB_KINDS[t.key].some((k) => (reviewByKind.get(k) ?? 0) > 0),
+      (t) =>
+        t.key !== "errors" &&
+        reviewRows.some((r) => inTab(t.key as Exclude<ImportTabKey, "errors">, r.kind, r.prev) && r.n > 0),
     )?.key ?? "errors") as ImportTabKey;
     return {
       ok: true,
@@ -781,9 +901,106 @@ export async function getPatientImportBatch(batchId: string): Promise<ActionResu
         keptByReason: keptRows,
         needsReview: reviewUnits > 0 ? { units: reviewUnits, tab: reviewTab } : null,
         mappingSamples: wantsSamples ? mappingSamplesFrom(mapping.header.length, sampleRows) : null,
+        prevImported,
+        ready: readyRows,
       },
     };
   });
+}
+
+/**
+ * C-QF-IMP2: `summary.prevImported = { units, batches, lastCommittedAtIso }` (null si no hay). Solo cuentan las líderes
+ * FILL/SAME (las de la pestaña); `committedAtIso` es ISO de `toISOString` (mismo largo y zona), así que `max` de texto en
+ * SQL y la comparación de strings acá dan la fecha más reciente.
+ */
+function prevImportedSummary(
+  kinds: { kind: string; prev: boolean; prevBatches: string[] | null; prevLast: string | null }[],
+  units: number,
+): ImportBatchSummary["prevImported"] {
+  if (units === 0) return null;
+  const batches = new Set<string>();
+  let last = "";
+  for (const k of kinds) {
+    if (!k.prev || !TAB_KINDS.imported.includes(k.kind as ImportRowKind)) continue;
+    for (const b of k.prevBatches ?? []) batches.add(b);
+    if (k.prevLast && k.prevLast > last) last = k.prevLast;
+  }
+  // Sin `data.prevImport` (no debería pasar: la subida lo escribe junto con el aviso) no se inventa una fecha.
+  if (!last) return null;
+  return { units, batches: batches.size, lastCommittedAtIso: last };
+}
+
+/**
+ * C-QF-IMP8: lo que la barra de confirmar promete, en el server y con las DECISIONES (la clasificación de la subida no
+ * sabe de «No importar»: `readySummary` del cliente contaba a los descartados como nuevos). Una sentencia: agrupa las filas
+ * por unidad (kind y conflicto de la líder, si la líder trae PREV_IMPORTED y cuántas filas hay con cada decisión) y
+ * después las unidades iguales con su cantidad; llegan decenas de «formas» y `readyCountsFrom` (QF-K, mismas reglas que
+ * `planUnit` del commit) las reduce. SQL = el del handoff «QF-K → W2». Solo filas PENDING (en DRAFT, todas).
+ *
+ * `noteFill` (QF-COMMIT-H1, SQL corregido por W2-REV-1): el commit escribe la nota de un SAME cuya ficha no tiene y lo
+ * cuenta como «completó vacíos» (C-QF-IMP5), así que la barra mira lo mismo. Del JOIN a `Patient` sale solo el BOOLEANO
+ * `p."officeNote" IS NULL` (C-QF-NOTE8: el texto no sale de la base). `p.id IS NOT NULL` porque sin ficha matcheada el
+ * LEFT JOIN da NULL y «no tiene nota» sería TRUE; todas las columnas de la fila van con `r.` porque `"tenantId"` a secas
+ * es ambiguo con `Patient` (42702).
+ */
+async function readyShapesInTx(tx: Prisma.TransactionClient, tenantId: string, batchId: string): Promise<ImportReadyCounts> {
+  const rows = await tx.$queryRaw<
+    {
+      kind: string;
+      conflict: string | null;
+      prevImported: boolean;
+      noteFill: boolean | null;
+      none: number;
+      keep: number;
+      noDni: number;
+      discard: number;
+      samePerson: number;
+      reactivate: number;
+      create: number;
+      split: number;
+      units: number;
+    }[]
+  >`
+    SELECT "kind", "conflict", "prevImported", "noteFill", "none", "keep", "noDni", "discard", "samePerson", "reactivate",
+           "create", "split", count(*)::int AS "units"
+      FROM (
+        SELECT max(r."kind") FILTER (WHERE r."unitKey" = 'u' || r."rowNumber") AS "kind",
+               max(r."conflict") FILTER (WHERE r."unitKey" = 'u' || r."rowNumber") AS "conflict",
+               bool_or(r."unitKey" = 'u' || r."rowNumber" AND 'PREV_IMPORTED' = ANY(r."warnings")) AS "prevImported",
+               bool_or(r."note" IS NOT NULL AND r."decision" IS NULL AND p.id IS NOT NULL AND p."officeNote" IS NULL) AS "noteFill",
+               count(*) FILTER (WHERE r."decision" IS NULL)::int          AS "none",
+               count(*) FILTER (WHERE r."decision" = 'KEEP')::int         AS "keep",
+               count(*) FILTER (WHERE r."decision" = 'NO_DNI')::int       AS "noDni",
+               count(*) FILTER (WHERE r."decision" = 'DISCARD')::int      AS "discard",
+               count(*) FILTER (WHERE r."decision" = 'SAME_PERSON')::int  AS "samePerson",
+               count(*) FILTER (WHERE r."decision" = 'REACTIVATE')::int   AS "reactivate",
+               count(*) FILTER (WHERE r."decision" = 'CREATE')::int       AS "create",
+               count(*) FILTER (WHERE r."decision" = 'SPLIT')::int        AS "split"
+          FROM "PatientImportRow" r
+          LEFT JOIN "Patient" p ON p.id = r."matchPatientId" AND p."tenantId" = r."tenantId"
+         WHERE r."batchId" = ${batchId} AND r."tenantId" = ${tenantId} AND r."status" = 'PENDING'
+         GROUP BY r."unitKey"
+      ) u
+     GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12`;
+  return readyCountsFrom(
+    rows.map((r) => ({
+      kind: r.kind as ImportRowKind,
+      conflict: r.conflict as ImportConflict | null,
+      prevImported: r.prevImported === true,
+      noteFill: r.noteFill === true,
+      units: r.units,
+      rows: {
+        NONE: r.none,
+        KEEP: r.keep,
+        NO_DNI: r.noDni,
+        DISCARD: r.discard,
+        SAME_PERSON: r.samePerson,
+        REACTIVATE: r.reactivate,
+        CREATE: r.create,
+        SPLIT: r.split,
+      },
+    })),
+  );
 }
 
 /** Filas que se miran para juntar ejemplos (las primeras; una planilla con huecos igual da 3 por columna). */
@@ -824,6 +1041,7 @@ type StagedRow = {
   matchPatientId: string | null;
   fillFields: string[];
   data: Prisma.JsonValue;
+  note: string | null;
 };
 
 const STAGED_SELECT = {
@@ -837,6 +1055,8 @@ const STAGED_SELECT = {
   matchPatientId: true,
   fillFields: true,
   data: true,
+  // CF6d (C-QF-IMP3): la nota de la fila la ve quien importa (gate C-IMP2) para editarla; nunca a un log ni al reporte.
+  note: true,
 } as const;
 
 function storedData(json: Prisma.JsonValue): StoredRowData | null {
@@ -856,6 +1076,7 @@ function toPreviewRow(r: StagedRow): ImportPreviewRow {
     warnings: r.warnings as ImportPreviewRow["warnings"],
     isLead: r.unitKey === `u${r.rowNumber}`,
     data: d?.row ?? null,
+    note: r.note,
   };
 }
 
@@ -903,7 +1124,7 @@ export async function listPatientImportRows(
     if (!batch) return { ok: false, error: NOT_FOUND };
 
     if (t === "errors") {
-      const errWhere = { ...where, OR: [{ kind: "ERROR" }, { warnings: { isEmpty: false } }] };
+      const errWhere = { ...where, ...LISTED_ROWS_WHERE };
       const [total, rows] = await Promise.all([
         tx.patientImportRow.count({ where: errWhere }),
         tx.patientImportRow.findMany({
@@ -921,15 +1142,16 @@ export async function listPatientImportRows(
     }
 
     const kinds = TAB_KINDS[t];
+    const prevSql = prevImportedSql(t);
     const [totalRows, leads] = await Promise.all([
       tx.$queryRaw<{ n: number }[]>`
         SELECT count(*)::int AS "n" FROM "PatientImportRow"
          WHERE "batchId" = ${bId} AND "tenantId" = ${tenantId} AND "kind" = ANY(${kinds}::text[])
-           AND "unitKey" = 'u' || "rowNumber"`,
+           AND "unitKey" = 'u' || "rowNumber" ${prevSql}`,
       tx.$queryRaw<{ unitKey: string }[]>`
         SELECT "unitKey" FROM "PatientImportRow"
          WHERE "batchId" = ${bId} AND "tenantId" = ${tenantId} AND "kind" = ANY(${kinds}::text[])
-           AND "unitKey" = 'u' || "rowNumber"
+           AND "unitKey" = 'u' || "rowNumber" ${prevSql}
          ORDER BY "rowNumber" LIMIT ${IMPORT_PAGE_SIZE} OFFSET ${skip}`,
     ]);
     const total = totalRows[0]?.n ?? 0;
@@ -942,19 +1164,26 @@ export async function listPatientImportRows(
         })
       : [];
     const matchIds = [...new Set(rows.map((r) => r.matchPatientId).filter((x): x is string => !!x))];
+    // CF6d (C-QF-NOTE8): SQL y no `findMany` para traer «ya tiene nota del consultorio» como BOOLEANO calculado en la
+    // base: el texto de `Patient.officeNote` ni siquiera llega al proceso (un `select: { officeNote: true }` lo traería
+    // y un refactor lo podría devolver). La revisión avisa «Ya tiene una nota del consultorio: la tuya no la reemplaza».
     const matches = matchIds.length
-      ? await tx.patient.findMany({
-          where: { tenantId, id: { in: matchIds } },
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            documentId: true,
-            dateOfBirth: true,
-            archivedAt: true,
-            archivedReason: true,
-          },
-        })
+      ? await tx.$queryRaw<
+          {
+            id: string;
+            firstName: string;
+            lastName: string;
+            documentId: string | null;
+            dateOfBirth: Date | null;
+            archivedAt: Date | null;
+            archivedReason: string | null;
+            hasOfficeNote: boolean;
+          }[]
+        >`
+          SELECT "id", "firstName", "lastName", "documentId", "dateOfBirth", "archivedAt", "archivedReason",
+                 ("officeNote" IS NOT NULL) AS "hasOfficeNote"
+            FROM "Patient"
+           WHERE "tenantId" = ${tenantId} AND "id" = ANY(${matchIds}::text[])`
       : [];
     const matchById = new Map<string, ImportPreviewMatch>(
       matches.map((m) => [
@@ -968,6 +1197,7 @@ export async function listPatientImportRows(
           dateOfBirth: m.dateOfBirth ? m.dateOfBirth.toISOString().slice(0, 10) : null,
           archived: m.archivedAt !== null,
           importUndone: m.archivedReason === "import_undo",
+          hasOfficeNote: m.hasOfficeNote === true,
         },
       ]),
     );
@@ -987,6 +1217,8 @@ export async function listPatientImportRows(
         relatedUnitKey: d?.related ?? null,
         match: lead?.matchPatientId ? (matchById.get(lead.matchPatientId) ?? null) : null,
         fill: lead && (lead.kind === "FILL" || lead.kind === "REACTIVATE") ? fillValues(lead.fillFields, d?.unit ?? null) : [],
+        // C-QF-IMP1: el lote confirmado anterior (lo escribe la subida en la líder; ausente en lotes previos a CF6d).
+        prevImport: d?.prevImport ?? null,
       };
     });
     return {

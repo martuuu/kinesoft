@@ -59,6 +59,9 @@ const ALLOWLIST: Record<string, string> = {
   // W3). CZ-SEC (INT-W3-H2, decisión 7 del 15-nov) borró `setPatientShares` / `getPatientShareList`, que habían quedado
   // sin llamador al pasar «Compartir mi historia clínica con…» a K-GRANT; sus 6 tests de integración usan
   // `shareAuthorClinicalRecord` / `revokeAllClinicalGrants`.
+  // CF6d W2 (INT-W2, QF-ACT-H2 / handoff QF-PAT → INT-W2): las 2 actions de W2 sin UI todavía; INT-W3 las saca al montarlas.
+  "lib/patient-import.ts#setImportRowNote": "CF6d W2 (C-QF-IMP3): nota de una fila del import; su UI (row-note-drawer, QF-UR) llega en W3 y la saca. Gate importGate (Titular/co-titular, sin soporte ni solo lectura) + limited(decide) + zod + normalizeOfficeNote + lockDraft (DRAFT y versión).",
+  "lib/patient-office-note.ts#setPatientOfficeNote": "CF6d W2 (C-QF-NOTE3): «Nota del consultorio» del perfil; su UI (office-note.tsx, QF-UP) llega en W3 y la saca. Gate soporte (solo ve) + writableError + rateLimit pnote 30/min + zod/normalizeOfficeNote + patientAccessFor ≠ none + where tenantId + CAS por officeNoteUpdatedAt.",
   "lib/patients.ts#getPatientName":"Diagnóstico en pausa (CF): vuelve con la guía. Su único llamador era /diagnostico (deep-link C10). Gate getActor + where tenantId, sin audit.",
   "lib/patients.ts#getPatientBillableCount": "PF2-b: el perfil del paciente lo carga patient-profile-loader en una tx (patients-profile-internal); la action queda para tests. Gate patientAccessFor + seesBookings.",
   "lib/patients.ts#getPatientCore": "PF2-b: el perfil del paciente usa patientCoreInTx desde su loader; la action queda para tests. Gate patientAccessFor (none → null) y escribe el audit patient.read.",

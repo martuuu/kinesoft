@@ -168,6 +168,7 @@ const core: PatientAdminCore = {
   otherEmails: [],
   archivedAt: null,
   archivedReason: null,
+  officeNoteView: null,
   access: "admin",
 };
 

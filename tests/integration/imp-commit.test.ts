@@ -14,7 +14,8 @@
  *   [IMP-COMMIT2]  reanudar: un tramo que falla no deja nada; el siguiente sigue donde quedó.
  *   [IMP-COMMIT3]  carrera con `createPatient` del mismo DNI (antes del tramo y EN VUELO) → NEEDS_REVIEW, sin duplicar.
  *   [IMP-COMMIT4]  dos pestañas a la vez: se serializan con el lock y cada fila se aplica una vez.
- *   [IMP-COMMIT5]  completar vacíos nunca pisa (ni notas, diagnóstico, asignación); lo distinto va a «Otros».
+ *   [IMP-COMMIT5]  completar vacíos nunca pisa (ni notas, diagnóstico, nota del consultorio ni asignación); lo distinto va
+ *                  a «Otros» (CF6d, C-QF-IMP5: la nota que ya estaba queda y la fila suma NOTE_KEPT).
  *   [IMP-COMMIT6]  0 `Notification` y audit sin PHI (solo nombres de campo, ids y conteos).
  *   [IMP-COMMIT7]  obras sociales: Vincular / Crear en tu catálogo / Dejar como texto / Particular; huella para deshacer.
  *   [IMP-COMMIT8]  asignación: «Consultorio común» + el trigger al primer turno; profesional elegido; profesional que
@@ -306,7 +307,10 @@ describe.skipIf(!RUN)("[IMP-COMMIT] confirmar importación por tramos", () => {
 
   // ── [IMP-COMMIT5] y [IMP-COMMIT6] ──────────────────────────────────────────────────────────────────────────────
 
-  it("[IMP-COMMIT5] completar vacíos nunca pisa: nacimiento, contacto, notas, diagnóstico y asignación quedan; lo distinto va a «Otros»", async () => {
+  // CF6d (C-QF-IMP5, enmienda literal de C-IMP5): «Nunca escribe `notes`, `diagnosis*` ni HC; escribe `officeNote` solo
+  // si está vacía, desde `PatientImportRow.note`, con sello = (T, el que importa)». Acá la ficha YA tiene nota del
+  // consultorio: queda la suya (con su sello), la fila suma NOTE_KEPT y `patient.import.fill` no suma "officeNote".
+  it("[IMP-COMMIT5] completar vacíos nunca pisa: nacimiento, contacto, notas, diagnóstico, nota del consultorio y asignación quedan; lo distinto va a «Otros»", async () => {
     const A = await tenant();
     const kine2 = await addPractitioner(db, A, "PRACTITIONER");
     const s = uniqueSuffix();
@@ -326,6 +330,11 @@ describe.skipIf(!RUN)("[IMP-COMMIT] confirmar importación por tramos", () => {
       data: { dateOfBirth: new Date("1980-01-01T00:00:00Z"), diagnosisTitle: "Lumbalgia", diagnosisNote: "dx" },
     });
     await db.coverage.create({ data: { patientId: pid, insurer: osName, insurerId: ins.id } });
+    const noteStamp = new Date("2026-11-01T12:00:00.000Z");
+    await db.patient.update({
+      where: { id: pid },
+      data: { officeNote: "Nota interna de antes", officeNoteUpdatedAt: noteStamp, officeNoteUpdatedByUserId: kine2.userId },
+    });
 
     const { batchId, version } = await upload(A, [
       {
@@ -342,6 +351,8 @@ describe.skipIf(!RUN)("[IMP-COMMIT] confirmar importación por tramos", () => {
     ]);
     const rowBefore = (await rowsOf(batchId))[0];
     expect(rowBefore).toMatchObject({ kind: "FILL", matchPatientId: pid });
+    // La nota de la fila (lo que deja `setImportRowNote`): no reemplaza la que la ficha ya tiene.
+    await db.patientImportRow.updateMany({ where: { batchId, rowNumber: rowBefore.rowNumber }, data: { note: "Nota del archivo" } });
     // Asignación del lote a otro profesional: NO alcanza a los existentes (C-IMP7 / §B.7).
     const asg = await setImportAssignment(batchId, kine2.practitionerId, version);
     expect(asg.ok).toBe(true);
@@ -360,6 +371,9 @@ describe.skipIf(!RUN)("[IMP-COMMIT] confirmar importación por tramos", () => {
       notes: "nota del consultorio",
       diagnosisTitle: "Lumbalgia",
       diagnosisNote: "dx",
+      officeNote: "Nota interna de antes",
+      officeNoteUpdatedAt: noteStamp,
+      officeNoteUpdatedByUserId: kine2.userId,
       assignedPractitionerId: A.practitionerId,
       autoAssignOnFirstBooking: false,
       importBatchId: null,
@@ -374,7 +388,10 @@ describe.skipIf(!RUN)("[IMP-COMMIT] confirmar importación por tramos", () => {
       batchId,
       fields: ["sex", "otherPhones", "otherEmails", "memberId", "planName", "externalId"],
     });
-    expect((await rowsOf(batchId))[0]).toMatchObject({ status: "APPLIED", resultPatientId: pid });
+    const rowAfter = (await rowsOf(batchId))[0];
+    expect(rowAfter).toMatchObject({ status: "APPLIED", resultPatientId: pid });
+    expect(rowAfter.warnings).toContain("NOTE_KEPT");
+    expect(await db.auditEvent.count({ where: { tenantId: A.tenantId, action: "patient.officeNote.update" } })).toBe(0);
   });
 
   it("[IMP-COMMIT6] sin campana ni push: 0 Notification; el audit no lleva nombre, DNI ni contacto", async () => {

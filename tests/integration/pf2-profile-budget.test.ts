@@ -49,6 +49,7 @@ import { getPatientPlans, getPatientPlanBalances } from "@/lib/plans-read";
 import { getPatientClinicalHome, getPatientClinicalSummary, getPatientTimeline } from "@/lib/clinical-notes-read";
 import { listInsurers } from "@/lib/insurers";
 import { loadPatientProfilePage, profileNoteBookingId } from "@/lib/patient-profile-loader";
+import type { PatientOfficeNoteField } from "@/lib/patients-types";
 
 const RUN = process.env.INTEGRATION === "1";
 const BUDGET = 3;
@@ -77,6 +78,12 @@ const HOME_TX_STATEMENTS = 12;
  * completa). Decide Martin si se unifica el scope entre tx (W2-REV-4: volvería a 41).
  */
 const FULL_PROFILE_STATEMENTS = 42;
+/**
+ * CF6d · QF-PAT (C-QF-NOTE2, plan §37.9 D.6): la «Nota del consultorio» viaja en la MISMA sentencia que lee el paciente
+ * (+0) y el nombre del último editor es +1 SOLO si la ficha tiene sello. El fixture de arriba no tiene nota, así que
+ * `FULL_PROFILE_STATEMENTS` sigue en 42; con nota, cada nivel suma exactamente 1 (`[CF6D-PAT2]` de abajo).
+ */
+const OFFICE_NOTE_STAMP_STATEMENTS = 1;
 
 /** Claves exactas de `PatientAdminCore` (congelado) y de la proyección básica. */
 const ADMIN_CORE_KEYS = [
@@ -88,10 +95,15 @@ const ADMIN_CORE_KEYS = [
   "sex", "otherPhones", "otherEmails",
   // BC1 (IMP-UI4 → INT-W3): fecha y motivo de archivo («Import deshecho» en el hero `admin`), mismo select.
   "archivedAt", "archivedReason",
+  // CF6d (C-QF-NOTE2): «Nota del consultorio» (interna, no clínica), en las tres ramas.
+  "officeNoteView",
 ].sort();
-const BASIC_CORE_KEYS = ["access", "documentId", "firstName", "id", "lastName", "nextBookingAt"].sort();
+const BASIC_CORE_KEYS = ["access", "documentId", "firstName", "id", "lastName", "nextBookingAt", "officeNoteView"].sort();
 
 type Staff = { userId: string; practitionerId: string };
+
+/** La vista de la nota en cualquier rama (el tipo `full` del loader la suma con el handoff QF-PAT → INT-W2). */
+const noteOf = (core: unknown) => (core as PatientOfficeNoteField).officeNoteView;
 
 /** Sentencias de la última `measure` (el recorder de tests/helpers/query-counter.ts es global). */
 const recorded = () =>
@@ -349,6 +361,41 @@ describe.skipIf(!RUN)("PF2-b · perfil del paciente en ≤ 3 tx, misma visibilid
     expect(r.balances).toBeNull();
     expect(r).not.toHaveProperty("evaScores");
     expect(m.transactions).toBeLessThanOrEqual(BUDGET);
+  });
+
+  it(`[CF6D-PAT2] con «Nota del consultorio»: admin, basic y full suman EXACTAMENTE ${OFFICE_NOTE_STAMP_STATEMENTS} sentencia (el nombre del editor) y siguen en 1 / ${BUDGET} tx`, async () => {
+    const p = await addPatient(db, A, { assignedPractitionerId: kineACargo.practitionerId });
+    const levels = [
+      [secretaria.userId, "admin", 1],
+      [kineBasico.userId, "basic", 1],
+      [kineACargo.userId, "full", BUDGET],
+    ] as const;
+    const before = new Map<string, number>();
+    for (const [who, access] of levels) {
+      asUser(who);
+      await pageLoad(p); // calentamiento: el primer `getActor` de cada usuario resuelve la sesión en frío
+      const { result, m } = await measure(() => pageLoad(p));
+      expect(result.access).toBe(access);
+      expect(result.access !== "none" && noteOf(result.core)).toBeNull();
+      before.set(who, m.statements);
+    }
+    // Sello de la Secretaria (como lo deja `setPatientOfficeNote`).
+    await db.patient.update({
+      where: { id: p },
+      data: { officeNote: "Prefiere la mañana", officeNoteUpdatedAt: new Date(), officeNoteUpdatedByUserId: secretaria.userId },
+    });
+    for (const [who, access, tx] of levels) {
+      asUser(who);
+      const { result, m } = await measure(() => pageLoad(p));
+      console.log(`[CF6D-PAT2] perfil ${access} con nota: ${m.transactions} tx · ${before.get(who)} → ${m.statements} sentencias`);
+      if (result.access === "none") throw new Error("esperaba acceso");
+      expect(noteOf(result.core)?.text).toBe("Prefiere la mañana");
+      expect(noteOf(result.core)?.editedByName).toMatch(/^Kine /);
+      expect(m.transactions).toBe(tx);
+      expect(m.statements, access).toBe(before.get(who)! + OFFICE_NOTE_STAMP_STATEMENTS);
+      // El nombre sale de la membresía de ESTE consultorio en una sola sentencia (JOIN), no de un `include`.
+      expect(recorded().filter((e) => /FROM "Membership" m\s+JOIN "UserProfile" u/.test(e.query))).toHaveLength(1);
+    }
   });
 
   it("[PF2-b] paciente de otro consultorio: none (la página da 404)", async () => {

@@ -616,3 +616,130 @@ describe("IMP-CLS · clasificación (C-IMP4)", () => {
     expect(osde.spellings.map((s) => s.name)).toContain(osde.label);
   });
 });
+
+// ─── CF6d · QF-STG: «Ya importado» (C-QF-IMP1) ──────────────────────────────────────────────────────────────────────
+//
+// C-QF-IMP1 (literal): «Una unidad FILL o SAME cuyo paciente tiene una fila `APPLIED` en un lote `COMMITTED` distinto de
+// este: aviso `PREV_IMPORTED` en la líder, `data.prevImport = { batchId, committedAtIso }` (el más reciente) y `DISCARD`
+// precargado en todas sus filas con `decidedById`/`decidedAt` NULL («lo propuso el sistema»). Nunca REACTIVATE (el lote
+// de un «Import deshecho» está UNDONE), CONFLICT, NEW ni MERGED. […] No suma a `counts.withWarnings`. Se recalcula en
+// cada re-mapeo.» La foto (`prevImport` del snapshot) la arma la LATERAL de la subida; acá se prueba la parte pura.
+
+describe("CF6D-STG · «Ya importado» en la clasificación (C-QF-IMP1)", () => {
+  const PREV = { batchId: "impprev-1", committedAtIso: "2026-11-10T13:00:00.000Z" };
+  const PREV_ROW = "PREV_IMPORTED";
+  const stagingOf = (res: ClassifyResult, unitKey: string) => stagingRowsFor(res.units).filter((s) => s.unitKey === unitKey);
+
+  it("[CF6D-STG1] FILL y SAME (también un unificado que matchea) → PREV_IMPORTED en la líder, prevImport y «No importar» precargado en todas sus filas; no suma a withWarnings; REACTIVATE, conflictos, NEW y MERGED nunca", () => {
+    // FILL de dos filas (mismo DNI y nombre en el archivo → unificado → contra la base FILL).
+    const p = existing({ id: "cprev1", documentId: "27555666", prevImport: PREV });
+    const fill = classify(
+      [
+        row(2, { firstName: "Ana", lastName: "López Gómez", documentId: "27555666", phones: "11 2222 3333" }),
+        row(3, { firstName: "Ana", lastName: "López Gómez", documentId: "27.555.666", emails: "ana@example.com" }),
+      ],
+      [p],
+    );
+    const fu = fill.units[0];
+    expect(fu.kind).toBe("FILL");
+    expect(fu.rowNumbers).toEqual([2, 3]);
+    expect(fu.prevImport).toEqual(PREV);
+    expect(fu.warnings).toEqual([PREV_ROW]);
+    expect(fill.counts.withWarnings).toBe(0);
+    const fs = stagingOf(fill, fu.unitKey);
+    expect(fs.map((s) => s.decision)).toEqual(["DISCARD", "DISCARD"]);
+    expect(fs.map((s) => s.prevImport)).toEqual([PREV, null]);
+    expect(fs[0].warnings).toContain(PREV_ROW);
+    expect(fs[1].warnings).not.toContain(PREV_ROW);
+    // No es una sugerencia («Aceptar sugerencias» solo mira conflictos): es la decisión precargada.
+    expect(fs.map((s) => s.suggestedDecision)).toEqual([null, null]);
+
+    // SAME (nada para completar) por externalId.
+    const same = classify(
+      [row(2, { firstName: "Ana", lastName: "López Gómez", externalId: "ext-9" })],
+      [existing({ id: "cprev2", externalSource: "drapp", externalId: "ext-9", prevImport: PREV })],
+    );
+    expect(same.units[0].kind).toBe("SAME");
+    expect(same.units[0].prevImport).toEqual(PREV);
+    expect(stagingOf(same, "u2").map((s) => [s.decision, s.prevImport, s.warnings])).toEqual([["DISCARD", PREV, [PREV_ROW]]]);
+
+    // Con otro aviso además: SÍ suma a withWarnings (el que se lista es el otro).
+    const twoCov = classify(
+      [
+        row(2, { firstName: "Ana", lastName: "López Gómez", documentId: "27555666", coverage: "OSDE" }),
+        row(3, { firstName: "Ana", lastName: "López Gómez", documentId: "27555666", coverage: "Galeno" }),
+      ],
+      [p],
+    );
+    expect(twoCov.units[0].warnings).toEqual(expect.arrayContaining([PREV_ROW, "COVERAGE_EXTRA"]));
+    expect(twoCov.counts.withWarnings).toBe(1);
+
+    // Control: la misma ficha SIN lote anterior → sin aviso y sin decidir.
+    const plain = classify([row(2, { firstName: "Ana", lastName: "López Gómez", documentId: "27555666" })], [existing({ id: "cprev3", documentId: "27555666" })]);
+    expect(plain.units[0].kind).toBe("SAME");
+    expect(plain.units[0].prevImport).toBeNull();
+    expect(plain.units[0].warnings).not.toContain(PREV_ROW);
+    expect(stagingOf(plain, "u2").map((s) => [s.decision, s.prevImport])).toEqual([[null, null]]);
+
+    const AT = new Date("2026-11-11T15:00:00Z");
+    const never = (res: ClassifyResult) => {
+      for (const u of res.units) {
+        expect(u.prevImport, u.unitKey).toBeNull();
+        expect(u.warnings, u.unitKey).not.toContain(PREV_ROW);
+      }
+      for (const s of stagingRowsFor(res.units)) {
+        expect(s.decision, `fila ${s.rowNumber}`).toBeNull();
+        expect(s.prevImport).toBeNull();
+      }
+    };
+    // REACTIVATE: «Import deshecho» (su lote quedó UNDONE). Aunque la foto trajera un lote, no se marca.
+    const reac = classify(
+      [row(2, { firstName: "Ana", lastName: "López Gómez", documentId: "40111222" })],
+      [existing({ id: "cund", documentId: "40111222", archivedAt: AT, archivedReason: "import_undo", prevImport: PREV })],
+    );
+    expect(reac.units[0].kind).toBe("REACTIVATE");
+    never(reac);
+    // CONFLICT ARCHIVED (archivado a mano): la decisión es del consultorio.
+    const arch = classify(
+      [row(2, { firstName: "Ana", lastName: "López Gómez", documentId: "40111222" })],
+      [existing({ id: "cman", documentId: "40111222", archivedAt: AT, prevImport: PREV })],
+    );
+    expect([arch.units[0].kind, arch.units[0].conflict]).toEqual(["CONFLICT", "ARCHIVED"]);
+    never(arch);
+    // CONFLICT DNI_NAME_DB (mismo DNI, otro nombre).
+    const other = classify(
+      [row(2, { firstName: "Raúl", lastName: "Gómez", documentId: "30123456" })],
+      [existing({ id: "cdb3", firstName: "María", lastName: "Gómez", documentId: "30123456", prevImport: PREV })],
+    );
+    expect([other.units[0].kind, other.units[0].conflict]).toEqual(["CONFLICT", "DNI_NAME_DB"]);
+    never(other);
+    // CONFLICT NODNI_DOUBT (sin DNI, nombre igual sin más datos).
+    const doubt = classify(
+      [row(2, { firstName: "Ana", lastName: "López Gómez" })],
+      [existing({ id: "cdoubt", prevImport: PREV })],
+    );
+    expect([doubt.units[0].kind, doubt.units[0].conflict]).toEqual(["CONFLICT", "NODNI_DOUBT"]);
+    never(doubt);
+    // CONFLICT del archivo (DNI_NAME_FILE) con una ficha «ya importada» de ese DNI en la base.
+    const file = classify(
+      [
+        row(2, { firstName: "Ana", lastName: "López Gómez", documentId: "27555666" }),
+        row(3, { firstName: "Pedro", lastName: "Ruiz", documentId: "27555666" }),
+      ],
+      [p],
+    );
+    expect([file.units[0].kind, file.units[0].conflict]).toEqual(["CONFLICT", "DNI_NAME_FILE"]);
+    never(file);
+    // NEW y MERGED: la ficha «ya importada» es OTRA persona (otro DNI).
+    const fresh = classify(
+      [
+        row(2, { firstName: "Bruno", lastName: "Paz", documentId: "31111222" }),
+        row(3, { firstName: "Caro", lastName: "Sosa", documentId: "32222333" }),
+        row(4, { firstName: "Caro", lastName: "Sosa", documentId: "32.222.333" }),
+      ],
+      [p],
+    );
+    expect(fresh.units.map((u) => u.kind)).toEqual(["NEW", "MERGED"]);
+    never(fresh);
+  });
+});

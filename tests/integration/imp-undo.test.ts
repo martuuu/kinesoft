@@ -578,6 +578,49 @@ describe.skipIf(!RUN)("[IMP-UNDO] deshacer importación, purga y reporte", () =>
     expect((await patientRow(p.id)).phone).toBe("+5491199999999");
   });
 
+  // CF6d QF-SUP · C-QF-IMP6 (literal): «El deshacer no cambia: un alta con nota sigue «intacta» y se archiva con su nota; si
+  // alguien la editó después, queda «modificada» y se conserva. `IMPORT_UNDO_COPY.confirmBody` dice que las notas puestas en
+  // fichas existentes no se revierten.» Guarda (no es un bug): la nota del commit no mueve `updatedAt`; la edición sí.
+  it("[CF6D-SUP5] deshacer un import con nota: el alta intacta se archiva con su nota; la que editaron después se conserva (KEPT edited)", async () => {
+    const batch = await makeBatch(A, { counts: { byKind: { NEW: 2 }, rows: 2 } });
+    const intact = await importedPatient(A, batch);
+    const edited = await importedPatient(A, batch);
+    // Lo que deja el commit (C-QF-IMP5): la nota en el alta con sello = (T, el que importa), en la misma escritura del alta
+    // (`createdAt = updatedAt = appliedAt = T`), y la nota en su fila de staging.
+    for (const p of [intact, edited]) {
+      await db.$executeRaw`
+        UPDATE "Patient" SET "officeNote" = 'PHI-nota del import', "officeNoteUpdatedAt" = ${p.T},
+               "officeNoteUpdatedByUserId" = ${A.userId}, "updatedAt" = ${p.T}
+         WHERE id = ${p.id}`;
+      await db.$executeRaw`UPDATE "PatientImportRow" SET note = 'PHI-nota del import' WHERE "batchId" = ${batch} AND "resultPatientId" = ${p.id}`;
+    }
+    // Una edición desde el perfil (`setPatientOfficeNote` escribe con Prisma: `@updatedAt` se mueve).
+    await db.patient.update({
+      where: { id: edited.id },
+      data: { officeNote: "PHI-nota editada", officeNoteUpdatedAt: new Date(), officeNoteUpdatedByUserId: kineA.userId },
+    });
+
+    const out = await undoAll(A.userId, batch);
+    expect(out.at(-1)).toMatchObject({ ok: true, data: { done: true, archived: 1, kept: 1 } });
+    const noteOf = (id: string) =>
+      db.patient.findUniqueOrThrow({
+        where: { id },
+        select: { archivedAt: true, archivedReason: true, officeNote: true, officeNoteUpdatedByUserId: true },
+      });
+    expect(await noteOf(intact.id)).toMatchObject({ archivedReason: "import_undo", officeNote: "PHI-nota del import", officeNoteUpdatedByUserId: A.userId });
+    expect(await stagingOf(batch, intact.id)).toEqual({ status: "UNDONE", keptReasons: [] });
+    expect(await noteOf(edited.id)).toEqual({ archivedAt: null, archivedReason: null, officeNote: "PHI-nota editada", officeNoteUpdatedByUserId: kineA.userId });
+    expect(await stagingOf(batch, edited.id)).toEqual({ status: "KEPT", keptReasons: ["edited"] });
+    // El deshacer no toca la nota de las filas (la limpia la purga, [CF6D-SUP4]) ni la escribe en su audit.
+    expect((await db.patientImportRow.findMany({ where: { batchId: batch }, select: { note: true } })).map((r) => r.note)).toEqual([
+      "PHI-nota del import",
+      "PHI-nota del import",
+    ]);
+    const audits = await db.auditEvent.findMany({ where: { tenantId: A.tenantId, entityId: batch } });
+    expect(JSON.stringify(audits.map((a) => a.payload))).not.toContain("PHI-nota");
+    expect(IMPORT_UNDO_COPY.confirmBody).toMatch(/notas del consultorio/);
+  });
+
   it("[IMP-UNDO5] cobertura distinta de la que creó el import (cambiada / agregada / sin huella del import) → KEPT coverage_changed; la misma o el fallback que coincide → archiva", async () => {
     const batch = await makeBatch(A);
     const changed = await importedPatient(A, batch);

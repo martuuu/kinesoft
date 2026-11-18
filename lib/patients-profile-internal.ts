@@ -24,7 +24,13 @@ import type { AccessLevel } from "@/lib/visibility";
 import { memberCapabilitiesForActor } from "@/lib/authz";
 import { bookingFieldAccess } from "@/lib/booking-field-access";
 import { getParticularCopagoCents, resolveBookingCopagoCents } from "@/lib/billing-internal";
-import type { PatientAdminCore, PatientBookingFull, PatientCoreWithAccess } from "@/lib/patients-types";
+import type {
+  PatientAdminCore,
+  PatientBookingFull,
+  PatientCoreWithAccess,
+  PatientOfficeNoteField,
+} from "@/lib/patients-types";
+import { OFFICE_NOTE_SELECT, officeNoteViewInTx } from "@/lib/patient-office-note-internal";
 import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
 import { Prisma } from "@prisma/client";
 import { loadClinicalScope } from "@/lib/clinical-visibility-internal";
@@ -282,6 +288,11 @@ async function profileScopeInTx(
 /**
  * Cuerpo de `getPatientCore` (ver su doc en lib/patients.ts): tres proyecciones por `access`. "none" → null sin tocar
  * la base. Las dos lecturas de cada rama corren en serie en el `tx` (una conexión); antes eran dos tx en paralelo.
+ *
+ * CF6d · QF-PAT (C-QF-NOTE2): las TRES ramas suman `officeNoteView` («Nota del consultorio», interna y no clínica;
+ * decisión de Martin: la ve todo el que abre el perfil). Las columnas salen en la MISMA sentencia que lee el paciente y
+ * el nombre del que editó es +1 sentencia solo si la ficha tiene sello (`officeNoteViewInTx`). Esta es la ÚNICA lectura
+ * de la nota fuera de su action, el commit del import y el export completo (C-QF-NOTE8).
  */
 export async function patientCoreInTx(
   tx: DbClient,
@@ -289,7 +300,7 @@ export async function patientCoreInTx(
   id: string,
   access: AccessLevel,
   scope?: ClinicalScope | null
-): Promise<PatientFullCore | Exclude<PatientCoreWithAccess, { access: "full" }> | null> {
+): Promise<(PatientFullCore & PatientOfficeNoteField) | Exclude<PatientCoreWithAccess, { access: "full" }> | null> {
   if (access === "none") return null;
 
   if (access === "admin") {
@@ -326,6 +337,8 @@ export async function patientCoreInTx(
         // `full` ya los trae con todo `Patient`). No es HC: es el origen/estado de la ficha. Misma sentencia.
         archivedAt: true,
         archivedReason: true,
+        // CF6d (C-QF-NOTE2): «Nota del consultorio» y su sello, misma sentencia (administrativa: la Secretaria la edita).
+        ...OFFICE_NOTE_SELECT,
         // Misma regla que la rama full: la cobertura vigente es la más
         // reciente (cuid ordenable por tiempo). T3e-2p (H-1u-1): con
         // `insurerId`/`payerPlanId`/`copagoCents` (copago propio: lo cobra la
@@ -362,6 +375,7 @@ export async function patientCoreInTx(
       orderBy: { scheduledFor: "asc" },
       select: { scheduledFor: true },
     });
+    const officeNoteView = await officeNoteViewInTx(tx, actor.tenantId, patient);
     const cov = patient.coverages[0];
     const assignedUser = patient.assignedPractitioner?.user;
     // Literal campo por campo (no spread): el tipo congelado es el contrato
@@ -400,6 +414,7 @@ export async function patientCoreInTx(
       otherEmails: patient.otherEmails,
       archivedAt: patient.archivedAt,
       archivedReason: patient.archivedReason,
+      officeNoteView,
       access: "admin",
     };
     return core;
@@ -407,10 +422,11 @@ export async function patientCoreInTx(
 
   // `basic` (y cualquier nivel futuro no contemplado: falla cerrado).
   if (access !== "full") {
-    // Minimal projection — name + DNI + next upcoming booking only.
+    // Minimal projection — name + DNI + next upcoming booking only. CF6d (C-QF-NOTE2): + la «Nota del consultorio»,
+    // misma sentencia (decisión de Martin: `basic` también la ve y la edita; no es HC ni dato de contacto).
     const patient = await tx.patient.findFirst({
       where: { id, tenantId: actor.tenantId },
-      select: { id: true, firstName: true, lastName: true, documentId: true },
+      select: { id: true, firstName: true, lastName: true, documentId: true, ...OFFICE_NOTE_SELECT },
     });
     if (!patient) return null;
     // PF2-b: `tenantId` a mano (antes faltaba en esta sentencia; el paciente ya era del tenant, así que el resultado
@@ -435,6 +451,7 @@ export async function patientCoreInTx(
       lastName: patient.lastName,
       documentId: patient.documentId,
       nextBookingAt: nextBooking?.scheduledFor ?? null,
+      officeNoteView: await officeNoteViewInTx(tx, actor.tenantId, patient),
       access: "basic" as const,
     };
   }
@@ -461,12 +478,15 @@ export async function patientCoreInTx(
   const sc = await profileScopeInTx(tx, actor, id, access, scope);
   const clinicalSummaries = sc ? await visibleSummariesInTx(tx, sc, id) : [];
   const mine = clinicalSummaries.find((s) => s.mine);
+  // CF6d (C-QF-NOTE2): las columnas de M40 llegan con todo `Patient` (el `include` de arriba); +1 solo con sello.
+  const officeNoteView = await officeNoteViewInTx(tx, actor.tenantId, patient);
   return {
     ...patient,
     notes: mine?.notes ?? null,
     diagnosisTitle: mine?.diagnosisTitle ?? null,
     diagnosisNote: mine?.diagnosisNote ?? null,
     clinicalSummaries,
+    officeNoteView,
     access: "full" as const,
   };
 }

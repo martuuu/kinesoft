@@ -9,7 +9,7 @@
  * atiende. Lo clínico es de cada autor y se comparte a mano». Desde M32 `Patient.notes/diagnosisTitle/diagnosisNote`
  * están CONGELADAS (las lee solo el export completo, C-HCR8): el perfil nunca las devuelve.
  */
-import type { PatientCore } from "@/lib/patients-types";
+import type { PatientCore, PatientOfficeNoteField } from "@/lib/patients-types";
 
 /** Un resumen visible para quien mira (C-HCR2: el suyo, o el de un autor que le compartió su HC o del que es custodio). */
 export type PatientClinicalSummaryView = {
@@ -44,4 +44,7 @@ export const CLINICAL_SUMMARY_MAX = { notes: 4000, diagnosisTitle: 80, diagnosis
  *   - `clinicalSummaries` = los resúmenes que el resolver deja ver (el propio primero; los de quien le compartió su HC o
  *     del que es custodio, con el autor). La UI de «Mi diagnóstico» (U-PAT, W3) los muestra por autor.
  */
-export type PatientFullCore = PatientCore & { access: "full"; clinicalSummaries: PatientClinicalSummaryView[] };
+// CF6d (QF-PAT-H3, INT-W2): la rama full también trae la «Nota del consultorio» como VISTA (`officeNoteView`, C-QF-NOTE2);
+// sin esto el loader la tipaba `PatientFullCore` y la UI no la veía en la rama full aunque el valor viajara.
+export type PatientFullCore = PatientCore &
+  PatientOfficeNoteField & { access: "full"; clinicalSummaries: PatientClinicalSummaryView[] };

@@ -15,7 +15,8 @@
  *   - DISCARD sale primero (no escribe); ERROR no se importa.
  *   - NEW/MERGED sin decisión crean UNO por unidad; en un MERGED, cada fila «Separar» crea uno y lo que queda del grupo
  *     (si queda algo) crea otro.
- *   - FILL / SAME / REACTIVATE sin decisión completan, quedan igual o se reactivan (uno por unidad).
+ *   - FILL / SAME / REACTIVATE sin decisión completan, quedan igual o se reactivan (uno por unidad). Un SAME con
+ *     `noteFill` (trae nota y la ficha no tiene) completa: el commit escribe la nota (C-QF-IMP5, QF-COMMIT-H1).
  *   - Conflictos: solo los DECIDIDOS (ninguna fila en null) y VIVOS (alguna fila que no sea DISCARD) cuentan en
  *     `conflicts`, uno por unidad. No se suman a `created`/`filled`: una misma unidad decidida puede crear y completar
  *     (conflicto del archivo: KEEP + NO_DNI) y la barra los nombra aparte («conflictos decididos», ZB-5 de BC1).
@@ -36,6 +37,12 @@ export type ReadyUnitShape = {
   conflict: ImportConflict | null;
   /** La líder de la unidad trae el aviso PREV_IMPORTED (C-QF-IMP1). */
   prevImported: boolean;
+  /**
+   * Alguna fila VIVA (sin decisión) trae nota y la ficha matcheada no tiene «Nota del consultorio» (C-QF-IMP5).
+   * QF-COMMIT-H1 (INT-W2): el commit escribe esa nota y cuenta el SAME como «completó vacíos»; sin esto la barra decía
+   * «sin cambios» y el resultado «completó». Solo importa en SAME (FILL ya completa; NEW/MERGED crean).
+   */
+  noteFill?: boolean;
   /** Filas de la unidad por decisión (las claves que faltan valen 0). */
   rows: Partial<Record<ReadyDecisionKey, number>>;
   /** Cantidad de unidades con esta misma forma. */
@@ -108,7 +115,8 @@ export function readyCountsFrom(shapes: readonly ReadyUnitShape[]): ImportReadyC
         out.filled += units;
         break;
       case "SAME":
-        out.same += units;
+        if (s.noteFill === true) out.filled += units; // C-QF-IMP5: SAME con nota para escribir = «completó vacíos»
+        else out.same += units;
         break;
       case "REACTIVATE":
         out.reactivated += units;

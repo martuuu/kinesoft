@@ -5,7 +5,7 @@
  * «Borradores y descartados a las 48 h; confirmados al vencer `undoUntil`. `source`, `data`, `fileName` → NULL;
  * conserva estados y conteos.» `source`/`data` son PHI en reposo (la fila tal cual vino del archivo y su versión
  * normalizada) y `fileName` puede traer el nombre de una persona; todo lo demás (estado, clase, motivos, ids, conteos)
- * queda para el reporte y la auditoría.
+ * queda para el reporte y la auditoría. CF6d (C-QF-IMP6): la nota de la fila (`note`, M40) también → NULL.
  *
  * Reglas (con el porqué):
  *   - DRAFT con 48 h → además pasa a DISCARDED: un borrador sin datos no se puede revisar ni confirmar, y como ocupa el
@@ -92,7 +92,9 @@ async function purgeOne(b: Due, now: Date): Promise<{ rows: number; discarded: b
         // SQL NULL (`DbNull`), no el JSON `null`: «sin datos», no «un dato que vale null».
         // ZA-4 (cierre de BC1): también `externalId`: en un CSV genérico con «Id» mapeado a la columna del documento es
         // el DNI (IMP-RPT-5 lo admite). Después de la purga el reporte da 410 y el deshacer está cerrado: nadie lo lee.
-        data: { source: Prisma.DbNull, data: Prisma.DbNull, externalId: null },
+        // CF6d C-QF-IMP6: también la «Nota del consultorio» de la fila (M40, `note`): es texto libre del equipo sobre el
+        // paciente; el commit ya la pasó a `Patient.officeNote` (solo si la ficha no tenía) y después nadie la lee.
+        data: { source: Prisma.DbNull, data: Prisma.DbNull, externalId: null, note: null },
       });
       const discarded = batch.status === "DRAFT";
       await tx.patientImportBatch.update({

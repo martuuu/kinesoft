@@ -129,6 +129,10 @@ export const EXPORT_FIELDS = {
     // `Patient.userId` (vínculo vivo, fuera a propósito), es historia de la ficha y sin él el export no explica por qué
     // una ficha con portal dejó de tenerlo. No es un secreto ni da acceso a nada (Pregunta abierta ARC-FILE-H3).
     "archivedByUserId", "portalUnlinkedUserId", "portalUnlinkedAt",
+    // CF6d M40 (C-QF-NOTE6, ADR-055): la «Nota del consultorio» (interna, no clínica) con su sello: quién la editó por
+    // última vez y cuándo (`officeNoteUpdatedByUserId` es un id opaco del equipo: cruza con `team.userId`). Es dato del
+    // consultorio y sale en su export completo; NO sale en ningún otro export (CSV de pacientes, ICS, HC, documentos).
+    "officeNote", "officeNoteUpdatedAt", "officeNoteUpdatedByUserId",
   ],
   coverages: [
     "id", "patientId", "insurer", "insurerId", "payerPlanId", "planName", "memberId", "copagoCents", "validUntil",

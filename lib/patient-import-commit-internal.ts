@@ -14,6 +14,8 @@ import "server-only";
  *   f = $v WHERE f IS NULL`; un teléfono/email distinto va a «Otros»; `externalSource/Id` si están vacíos; 8. reactivar;
  *   9. staging `APPLIED` con `appliedAt = T` + audit.
  *   - Nunca escribe `notes`, `diagnosis*`, HC ni la asignación de existentes. Sin campana ni push por paciente.
+ *     ⤷ Enmienda CF6d (C-QF-IMP5, literal): «Nunca escribe `notes`, `diagnosis*` ni HC; escribe `officeNote` **solo si
+ *       está vacía**, desde `PatientImportRow.note`, con sello = (T, el que importa)». Ver «Nota del consultorio» abajo.
  *   - Asignación: el profesional elegido (validado con `bookablePractitionerWhere` en cada tramo) o `NULL` +
  *     `autoAssignOnFirstBooking = true`.
  *   - `COMMITTED` cuando no quedan `PENDING`/`NEEDS_REVIEW`; `undoUntil = committedAt + 7 días`.»
@@ -57,6 +59,22 @@ import "server-only";
  * unidades: el corte de 8 s se mira entre bloques). Las actions de IMP-UP toman solo el lote; el deshacer y la purga,
  * el advisory primero: nadie toma en orden inverso.
  *
+ * «Nota del consultorio» (CF6d, C-QF-IMP5 + C-QF-NOTE1; M40, ADR-055). Nota INTERNA y no clínica (`Patient.officeNote`):
+ * el import es, con `setPatientOfficeNote`, el único que la escribe, y siempre junto con su sello.
+ *   - Nota de cada destino = la primera no nula de SUS filas por `rowNumber` (`officeNoteForRows`): MERGED → la de menor
+ *     número; SPLIT / NO_DNI / KEEP → cada destino tiene sus filas, así que cada una la suya. Las filas DISCARD y ERROR
+ *     salen en `planUnit.skipped` y nunca llegan a un destino: no escriben.
+ *   - Altas: en el mismo `createManyAndReturn`, con sello (T, el que importa).
+ *   - Existentes (FILL, SAME, REACTIVATE, SAME_PERSON, KEEP contra la base y OVERWRITE): en el MISMO UPDATE de la ficha,
+ *     `COALESCE("officeNote", $n)` y el sello con `CASE WHEN "officeNote" IS NULL` (en el SET de Postgres la columna es el
+ *     valor VIEJO): aunque la foto bajo lock se equivocara, una nota con texto no se pisa. Una nota NULL con sello
+ *     («Borrada por X») está vacía: se escribe y el sello pasa a ser el del import (CHECK `Patient_officeNote_stamp_check`).
+ *   - Si la ficha ya tenía OTRA nota, queda la suya y las filas del destino que traían nota suman `NOTE_KEPT` (el aviso
+ *     del reporte; QF-COMMIT-D1). Con el MISMO texto no hay nada que avisar.
+ *   - Un SAME con nota para escribir hace UPDATE (mueve `updatedAt`, como las coberturas) y cuenta como «completó vacíos».
+ *   - Audit `patient.officeNote.update {length, cleared:false, source:"import", batchId}` por ficha escrita (`length` en
+ *     code points, como el CHECK), NUNCA el texto; `patient.import.fill` / `.reactivate` suman "officeNote" a `fields`.
+ *
  * PHI: audit y logs solo con ids, nombres de CAMPO y conteos.
  */
 import { Prisma } from "@prisma/client";
@@ -77,6 +95,7 @@ import {
   type CommitChunkResult,
   type PrepareInsurersResult,
 } from "@/lib/patient-import-commit-types";
+import { NOTE_KEPT_WARNING } from "@/lib/patient-import/types";
 import type {
   ExternalSource,
   FillField,
@@ -228,6 +247,22 @@ export function mergeRows(rows: readonly NormalizedRow[]): NormalizedRow {
 }
 
 const reviewed = (r: StagedRow) => r.warnings.some((w) => w === REVIEW_DUP || w === REVIEW_CHANGED);
+
+/**
+ * C-QF-IMP5: la nota de un destino = la primera no nula de sus filas por `rowNumber` (MERGED: la de menor número;
+ * SPLIT / NO_DNI / KEEP: cada destino lleva solo sus filas). `noteByRow` trae la nota de staging de cada fila (ya
+ * normalizada por `setImportRowNote`; el CHECK de M40 en `PatientImportRow.note` es el mismo que el de `Patient`).
+ */
+export function officeNoteForRows(rows: readonly number[], noteByRow: ReadonlyMap<number, string | null>): string | null {
+  for (const n of [...rows].sort((a, b) => a - b)) {
+    const note = noteByRow.get(n) ?? null;
+    if (note !== null) return note;
+  }
+  return null;
+}
+
+/** `length` del audit en code points (lo que cuenta el CHECK con `char_length`), nunca el texto. */
+const noteLength = (note: string) => [...note].length;
 
 /**
  * Destinos de UNA unidad a partir de TODAS sus filas (cualquier estado: la líder lleva `unit`/`related` aunque ya se
@@ -397,6 +432,8 @@ export type LockedPatient = {
   externalId: string | null;
   userId: string | null;
   updatedAt: Date;
+  /** CF6d (C-QF-IMP5): ¿la ficha ya tiene nota del consultorio? Se escribe solo si es NULL. */
+  officeNote: string | null;
 };
 
 export type LockedCoverage = {
@@ -696,6 +733,8 @@ type StagingWrites = {
   skipped: number[];
   review: { row: number; match: string | null; conflict: ImportConflict; warning: string | null }[];
   appliedCoverage: { row: number; cov: ResolvedCoverage | null }[];
+  /** CF6d: filas aplicadas cuya nota no entró porque la ficha ya tenía otra (suman `NOTE_KEPT`). */
+  noteKept: number[];
 };
 
 const tokens = (d: { firstName: string; lastName: string }) => nameKeyTokens(d.firstName, d.lastName);
@@ -872,9 +911,14 @@ async function processBlock(tx: Tx, o: CommitChunkInput, unitKeys: string[], c: 
       warnings: true,
       status: true,
       data: true,
+      // CF6d (C-QF-IMP5): la nota de staging. Solo viaja de la fila a `Patient.officeNote`: nunca a audit ni a logs.
+      note: true,
     },
     orderBy: { rowNumber: "asc" },
   });
+  const noteByRow = new Map<number, string | null>();
+  for (const r of raw) if (r.note !== null) noteByRow.set(r.rowNumber, r.note);
+  const noteFor = (t: { rows: number[] }) => officeNoteForRows(t.rows, noteByRow);
   const byUnit = new Map<string, StagedRow[]>();
   for (const r of raw) {
     const s: StagedRow = {
@@ -892,7 +936,16 @@ async function processBlock(tx: Tx, o: CommitChunkInput, unitKeys: string[], c: 
     byUnit.set(r.unitKey, [...(byUnit.get(r.unitKey) ?? []), s]);
   }
 
-  const w: StagingWrites = { applied: [], skipped: [], review: [], appliedCoverage: [] };
+  const w: StagingWrites = { applied: [], skipped: [], review: [], appliedCoverage: [], noteKept: [] };
+  const auditNote = (patientId: string, note: string) =>
+    auditInTx(tx, {
+      tenantId: o.tenantId,
+      actorId: o.actorId,
+      action: "patient.officeNote.update",
+      entity: "Patient",
+      entityId: patientId,
+      payload: { length: noteLength(note), cleared: false, source: "import", batchId: o.batchId },
+    });
   const creates: CreateTarget[] = [];
   const existing: ExistingTarget[] = [];
   for (const key of unitKeys) {
@@ -981,7 +1034,7 @@ async function processBlock(tx: Tx, o: CommitChunkInput, unitKeys: string[], c: 
     const rows = await tx.$queryRaw<DbPatientRow[]>`
       SELECT "id", "firstName", "lastName", "documentId", patient_dni_norm("documentId") AS "dni", "dateOfBirth", "sex",
              "phone", "email", "otherPhones", "otherEmails", "archivedAt", "archivedReason", "externalSource",
-             "externalId", "userId", "updatedAt"
+             "externalId", "userId", "updatedAt", "officeNote"
         FROM "Patient" WHERE "tenantId" = ${o.tenantId} AND "id" = ANY(${existingIds}::text[])
        ORDER BY "id" FOR UPDATE`;
     for (const r of rows) locked.set(r.id, { ...r, otherPhones: r.otherPhones ?? [], otherEmails: r.otherEmails ?? [] });
@@ -993,16 +1046,23 @@ async function processBlock(tx: Tx, o: CommitChunkInput, unitKeys: string[], c: 
     const createdIds = new Set(
       (
         await tx.patient.createManyAndReturn({
-          data: toCreate.map((t) => ({
-            id: t.patientId,
-            tenantId: o.tenantId,
-            ...patientCreateData(t.data, { dropDni: t.dropDni, extSource: c.extSource }),
-            importBatchId: o.batchId,
-            assignedPractitionerId: c.assign,
-            autoAssignOnFirstBooking: c.assign === null,
-            createdAt: c.T,
-            updatedAt: c.T,
-          })),
+          data: toCreate.map((t) => {
+            // C-QF-IMP5: la nota nace con su sello (T, el que importa); sin nota, ni texto ni sello (CHECK de M40).
+            const note = noteFor(t);
+            return {
+              id: t.patientId,
+              tenantId: o.tenantId,
+              ...patientCreateData(t.data, { dropDni: t.dropDni, extSource: c.extSource }),
+              importBatchId: o.batchId,
+              assignedPractitionerId: c.assign,
+              autoAssignOnFirstBooking: c.assign === null,
+              createdAt: c.T,
+              updatedAt: c.T,
+              officeNote: note,
+              officeNoteUpdatedAt: note !== null ? c.T : null,
+              officeNoteUpdatedByUserId: note !== null ? o.actorId : null,
+            };
+          }),
           skipDuplicates: true,
           select: { id: true },
         })
@@ -1034,6 +1094,11 @@ async function processBlock(tx: Tx, o: CommitChunkInput, unitKeys: string[], c: 
     }
     if (covRows.length > 0) await tx.coverage.createMany({ data: covRows });
     c.tally.created += made.reduce((n, t) => n + t.rows.length, 0);
+    // Una por ficha creada CON nota (las salteadas por `skipDuplicates` no se escribieron: sin audit).
+    for (const t of made) {
+      const note = noteFor(t);
+      if (note !== null) await auditNote(t.patientId, note);
+    }
   }
 
   // 7-8. Completar vacíos y reactivar, ficha por ficha (en orden de id). La foto bajo lock se actualiza después de
@@ -1133,6 +1198,13 @@ async function processBlock(tx: Tx, o: CommitChunkInput, unitKeys: string[], c: 
             })
           : "FILL";
       const cov = covOf.get(p.id) ?? null;
+      // C-QF-IMP5: la nota se escribe SOLO si la ficha no tiene (foto bajo lock; el UPDATE lo repite con COALESCE). Si ya
+      // tiene OTRA, queda la suya y las filas que traían nota suman NOTE_KEPT. Con el mismo texto no hay nada que avisar.
+      const incomingNote = noteFor(t);
+      const noteWrite = incomingNote !== null && p.officeNote === null ? incomingNote : null;
+      const keptRows = incomingNote !== null && p.officeNote !== null && p.officeNote !== incomingNote
+        ? t.rows.filter((n) => noteByRow.has(n))
+        : [];
 
       if (mode === "OVERWRITE") {
         // D-IMP-1: intacto desde el deshacer → los datos eran del propio import; se pisan con el archivo nuevo. La
@@ -1160,6 +1232,11 @@ async function processBlock(tx: Tx, o: CommitChunkInput, unitKeys: string[], c: 
                  "otherPhones" = ${next.otherPhones}::text[], "otherEmails" = ${next.otherEmails}::text[],
                  "externalSource" = CASE WHEN "externalId" IS NULL AND ${extId}::text IS NOT NULL THEN ${c.extSource}::text ELSE "externalSource" END,
                  "externalId" = COALESCE("externalId", ${extId}::text),
+                 "officeNote" = COALESCE("officeNote", ${noteWrite}::text),
+                 "officeNoteUpdatedAt" = CASE WHEN "officeNote" IS NULL AND ${noteWrite}::text IS NOT NULL THEN ${c.T}
+                                              ELSE "officeNoteUpdatedAt" END,
+                 "officeNoteUpdatedByUserId" = CASE WHEN "officeNote" IS NULL AND ${noteWrite}::text IS NOT NULL
+                                                    THEN ${o.actorId}::text ELSE "officeNoteUpdatedByUserId" END,
                  "archivedAt" = NULL, "updatedAt" = ${c.T}
            WHERE "id" = ${p.id} AND "tenantId" = ${o.tenantId}`;
         if (extId) changed.push("externalId");
@@ -1167,8 +1244,11 @@ async function processBlock(tx: Tx, o: CommitChunkInput, unitKeys: string[], c: 
           await tx.coverage.create({ data: { patientId: p.id, ...coverage } });
           changed.push("coverage");
         }
+        // OVERWRITE pisa los DATOS del propio import, nunca la nota: la del consultorio queda (COALESCE, C-QF-IMP5).
+        if (noteWrite !== null) changed.push("officeNote");
         Object.assign(p, { ...next, documentId: docId, dni: patientDniNorm(docId), archivedAt: null, archivedReason: null, updatedAt: c.T });
         if (extId) Object.assign(p, { externalId: extId, externalSource: c.extSource });
+        if (noteWrite !== null) p.officeNote = noteWrite;
         await auditInTx(tx, {
           tenantId: o.tenantId,
           actorId: o.actorId,
@@ -1177,14 +1257,17 @@ async function processBlock(tx: Tx, o: CommitChunkInput, unitKeys: string[], c: 
           entityId: p.id,
           payload: { batchId: o.batchId, mode: "OVERWRITE", fields: changed },
         });
+        if (noteWrite !== null) await auditNote(p.id, noteWrite);
         c.tally.reactivated += t.rows.length;
         for (const row of t.rows) w.applied.push({ row, patientId: p.id });
+        w.noteKept.push(...keptRows);
         continue;
       }
 
       const fill = computeLiveFill(t.data, p, cov, { dniFree, extFree, coverage });
       const reactivate = archived;
-      if (fill.fields.some((f) => f !== "coverage" && f !== "memberId" && f !== "planName") || reactivate) {
+      // Un SAME con nota para escribir también hace UPDATE (y cuenta como «completó vacíos», abajo).
+      if (fill.fields.some((f) => f !== "coverage" && f !== "memberId" && f !== "planName") || reactivate || noteWrite !== null) {
         const s = fill.set;
         // Nunca pisa: cada escalar con COALESCE (aunque la cuenta de arriba se equivocara, un campo con valor queda);
         // los «Otros» se calcularon bajo el lock agregando al final (nunca sacan ni reordenan).
@@ -1199,6 +1282,11 @@ async function processBlock(tx: Tx, o: CommitChunkInput, unitKeys: string[], c: 
                  "otherEmails" = COALESCE(${s.otherEmails}::text[], "otherEmails"),
                  "externalSource" = CASE WHEN "externalId" IS NULL AND ${s.externalId}::text IS NOT NULL THEN ${c.extSource}::text ELSE "externalSource" END,
                  "externalId" = COALESCE("externalId", ${s.externalId}::text),
+                 "officeNote" = COALESCE("officeNote", ${noteWrite}::text),
+                 "officeNoteUpdatedAt" = CASE WHEN "officeNote" IS NULL AND ${noteWrite}::text IS NOT NULL THEN ${c.T}
+                                              ELSE "officeNoteUpdatedAt" END,
+                 "officeNoteUpdatedByUserId" = CASE WHEN "officeNote" IS NULL AND ${noteWrite}::text IS NOT NULL
+                                                    THEN ${o.actorId}::text ELSE "officeNoteUpdatedByUserId" END,
                  "archivedAt" = CASE WHEN ${reactivate} THEN NULL ELSE "archivedAt" END,
                  "updatedAt" = ${c.T}
            WHERE "id" = ${p.id} AND "tenantId" = ${o.tenantId}`;
@@ -1234,8 +1322,10 @@ async function processBlock(tx: Tx, o: CommitChunkInput, unitKeys: string[], c: 
         externalSource: p.externalId ? p.externalSource : s.externalId ? c.extSource : p.externalSource,
         archivedAt: null,
         archivedReason: null,
-        updatedAt: fill.fields.length > 0 || reactivate ? c.T : p.updatedAt,
+        updatedAt: fill.fields.length > 0 || reactivate || noteWrite !== null ? c.T : p.updatedAt,
+        officeNote: p.officeNote ?? noteWrite,
       });
+      const fields: string[] = noteWrite !== null ? [...fill.fields, "officeNote"] : fill.fields;
       if (fc?.op === "create" || fc?.op === "replaceParticular") {
         covOf.set(p.id, {
           id: fc.op === "replaceParticular" ? fc.coverageId : `new-${p.id}`,
@@ -1257,21 +1347,23 @@ async function processBlock(tx: Tx, o: CommitChunkInput, unitKeys: string[], c: 
           action: "patient.import.reactivate",
           entity: "Patient",
           entityId: p.id,
-          payload: { batchId: o.batchId, mode: "FILL", fields: fill.fields },
+          payload: { batchId: o.batchId, mode: "FILL", fields },
         });
         c.tally.reactivated += t.rows.length;
-      } else if (fill.fields.length > 0) {
+      } else if (fields.length > 0) {
         await auditInTx(tx, {
           tenantId: o.tenantId,
           actorId: o.actorId,
           action: "patient.import.fill",
           entity: "Patient",
           entityId: p.id,
-          payload: { batchId: o.batchId, fields: fill.fields },
+          payload: { batchId: o.batchId, fields },
         });
         c.tally.filled += t.rows.length;
       } else c.tally.same += t.rows.length;
+      if (noteWrite !== null) await auditNote(p.id, noteWrite);
       for (const row of t.rows) w.applied.push({ row, patientId: p.id });
+      w.noteKept.push(...keptRows);
     }
   }
 
@@ -1279,9 +1371,14 @@ async function processBlock(tx: Tx, o: CommitChunkInput, unitKeys: string[], c: 
   c.tally.skipped += w.skipped.length;
   c.tally.needsReview += w.review.length;
   if (w.applied.length > 0) {
+    // CF6d: NOTE_KEPT va en la MISMA sentencia (+0): la fila aplicada cuya nota no entró porque la ficha ya tenía otra.
+    const kept = new Set(w.noteKept);
     await tx.$executeRaw`
-      UPDATE "PatientImportRow" r SET "status" = 'APPLIED', "appliedAt" = ${c.T}, "resultPatientId" = v.pid
-        FROM unnest(${w.applied.map((a) => a.row)}::int[], ${w.applied.map((a) => a.patientId)}::text[]) AS v(n, pid)
+      UPDATE "PatientImportRow" r SET "status" = 'APPLIED', "appliedAt" = ${c.T}, "resultPatientId" = v.pid,
+             "warnings" = CASE WHEN v.kept AND NOT (${NOTE_KEPT_WARNING}::text = ANY(r."warnings"))
+                               THEN array_append(r."warnings", ${NOTE_KEPT_WARNING}::text) ELSE r."warnings" END
+        FROM unnest(${w.applied.map((a) => a.row)}::int[], ${w.applied.map((a) => a.patientId)}::text[],
+                    ${w.applied.map((a) => kept.has(a.row))}::boolean[]) AS v(n, pid, kept)
        WHERE r."batchId" = ${o.batchId} AND r."tenantId" = ${o.tenantId} AND r."rowNumber" = v.n AND r."status" = 'PENDING'`;
   }
   if (w.appliedCoverage.length > 0) {

@@ -243,6 +243,8 @@ describe.skipIf(!RUN)("CF6c SUP-ERASE · ejecución de la supresión", () => {
   let fx1: ErasureFixture;
   let fx1Result: Awaited<ReturnType<typeof execute>>;
 
+  // CF6d QF-SUP (C-QF-IMP6 / C-QF-NOTE7): la fixture suma el centinela de A en `Patient.officeNote` (se va con la ficha) y
+  // en `PatientImportRow.note` (la supresión la pone en NULL), y el de B en su `officeNote` (se conserva con la ficha).
   it(
     "[CF6-ERASE1] centinelas: 0 de la cuenta y de A en toda la base salvo C-SUP5 + P0C-10; 0 en PlatformAuditEvent; B y C intactos",
     async () => {
@@ -300,7 +302,11 @@ describe.skipIf(!RUN)("CF6c SUP-ERASE · ejecución de la supresión", () => {
         source: null,
         data: null,
         externalId: null,
+        note: null,
       });
+      // C-QF-NOTE7: la nota del consultorio de B (que se conserva) queda tal cual.
+      expect(beforeBC.some((h) => h.t === "Patient" && h.c === "officeNote" && h.s === S.B), "la fixture siembra la nota de B").toBe(true);
+      expect(before.some((h) => h.t === "PatientImportRow" && h.c === "note" && h.s === S.A), "la fixture siembra la nota de la fila").toBe(true);
       // C-SUP6: Auth borrado y sellado, la foto fuera de Storage, el pedido EXECUTED con los dos sellos.
       expect(gotrue.users.has(fx1.userId)).toBe(false);
       expect(storageFake.get("practice-assets", photoKey)).toBeUndefined();
@@ -619,7 +625,9 @@ describe.skipIf(!RUN)("CF6c SUP-ERASE · ejecución de la supresión", () => {
       expect(await db.booking.count({ where: { patientId: fx.A.patientId } })).toBe(3);
       expect(await db.userProfile.count({ where: { id: fx.userId } })).toBe(0);
       const done = mail.sent.find((m) => m.kind === "privacy_erasure_done")!;
-      expect(done.text).toContain("pedíselo a él");
+      // CF6d ZB-2 (enmienda de C-SUP12, §37.2): el consultorio no puede borrar; el mail ya no le dice «pedíselo a él».
+      expect(done.text).toContain("se conserva hasta que habilitemos el borrado y le avisamos a tu consultorio.");
+      expect(done.text).not.toContain("pedíselo a él");
       expect(done.text).not.toMatch(/Borramos tu ficha/);
       // La campana de A (TERMS_PENDING) no dice que tiene historia clínica.
       const bellA = await db.notification.findFirstOrThrow({ where: { tenantId: fx.A.t.tenantId, userId: fx.A.t.userId, kind: "SYSTEM" } });

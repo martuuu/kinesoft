@@ -110,6 +110,17 @@ describe("[BO5-C] allowlist de columnas", () => {
     }
   });
 
+  it("[CF6D-PAT2] C-QF-NOTE6: `patients` suma la «Nota del consultorio» y su sello (las 3 columnas de M40), y ninguna otra entidad", () => {
+    const NOTE_COLUMNS = ["officeNote", "officeNoteUpdatedAt", "officeNoteUpdatedByUserId"];
+    expect(EXPORT_FIELDS.patients.slice(-3)).toEqual(NOTE_COLUMNS);
+    for (const e of EXPORT_ENTITIES) {
+      if (e === "patients") continue;
+      for (const c of EXPORT_FIELDS[e] as readonly string[]) expect(c, `${e}.${c}`).not.toMatch(/^officeNote/);
+    }
+    // La nota de staging del import (`PatientImportRow.note`) no se exporta: los lotes no son una entidad del archivo.
+    expect(EXPORT_ENTITIES as readonly string[]).not.toContain("patientImportRows");
+  });
+
   it("`userId` (id de Auth) solo en el equipo (para atribuir el audit); nunca en pacientes ni profesionales", () => {
     for (const e of EXPORT_ENTITIES) {
       if (e !== "team") expect(EXPORT_FIELDS[e] as readonly string[], e).not.toContain("userId");

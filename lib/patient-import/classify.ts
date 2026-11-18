@@ -32,6 +32,8 @@ import { matchKey } from "@/lib/catalog/normalize";
 import { normalizeDocumentId } from "@/lib/public-booking-types";
 import { isNoCoverageName } from "./insurers";
 import { nameKey, nameKeyTokens, phoneMatchKey } from "./normalize";
+// Valor en runtime de `./types` (CF6d · QF-STG): no hay ciclo, `types.ts` solo re-exporta TIPOS de este archivo.
+import { PREV_IMPORTED_WARNING, hasListedWarning } from "./types";
 import type {
   ExternalSource,
   FillField,
@@ -86,7 +88,16 @@ export type ExistingPatientSnapshot = {
   archivedReason: string | null;
   externalSource: string | null;
   externalId: string | null;
+  /**
+   * CF6d · C-QF-IMP1 («Ya importado»): el lote CONFIRMADO más reciente (distinto del que se sube) que dejó una fila
+   * `APPLIED` con este paciente como `resultPatientId`. Lo arma la foto de la subida (`loadExistingSnapshotInTx`, LEFT
+   * JOIN LATERAL por el índice parcial de M40). Opcional: sin el dato (tests viejos, fixtures) no hay «Ya importado».
+   */
+  prevImport?: PrevImport | null;
 };
+
+/** CF6d · C-QF-IMP1: el lote confirmado anterior de un paciente («Ya importado» el `committedAtIso`). */
+export type PrevImport = { batchId: string; committedAtIso: string };
 
 export type ClassifyOptions = {
   /** `Patient.externalSource` que va a escribir este lote: el externalId solo matchea dentro de la misma fuente. */
@@ -112,6 +123,11 @@ export type ClassifiedUnit = ImportUnit & {
   relatedUnitKey: string | null;
   /** Las filas normalizadas de la unidad, en orden de fila (para el staging y para «Separar»). */
   rowData: NormalizedRow[];
+  /**
+   * CF6d · C-QF-IMP1: solo en una unidad FILL o SAME cuyo paciente ya entró con OTRO lote confirmado (el más reciente).
+   * Con esto la unidad lleva `PREV_IMPORTED` en sus avisos y «No importar» (DISCARD) precargado en todas sus filas.
+   */
+  prevImport: PrevImport | null;
 };
 
 /** Una fila de `PatientImportRow` lista para IMP-UP (sin `source`, que es la fila cruda). */
@@ -131,6 +147,13 @@ export type StagingRowDraft = {
   unitData: NormalizedRow | null;
   /** Sugerencia para «Aceptar sugerencias» (no es una decisión: `decision` arranca NULL). */
   suggestedDecision: ImportDecision | null;
+  /**
+   * CF6d · C-QF-IMP1: decisión PRECARGADA por el sistema (`decidedById`/`decidedAt` quedan NULL: «lo propuso el
+   * sistema»). Hoy solo `DISCARD` en todas las filas de una unidad «Ya importado»; null en el resto (arranca sin decidir).
+   */
+  decision: ImportDecision | null;
+  /** CF6d · C-QF-IMP1: `data.prevImport` de la LÍDER (null en las demás filas y en las unidades que no son «Ya importado»). */
+  prevImport: PrevImport | null;
 };
 
 export type ClassifyResult = {
@@ -196,6 +219,8 @@ type Work = {
   dobs: Set<string>;
   data: NormalizedRow | null;
   extraWarnings: ImportWarningCode[];
+  /** CF6d · C-QF-IMP1 (solo FILL/SAME, lo pone `resolveMatch`). */
+  prevImport: PrevImport | null;
 };
 
 type ExInfo = {
@@ -235,6 +260,7 @@ function newWork(rows: RowInfo[]): Work {
     dobs: new Set(),
     data: null,
     extraWarnings: [],
+    prevImport: null,
   };
   for (const r of rows) addRow(w, r);
   return w;
@@ -635,6 +661,15 @@ export function classifyImport(
     w.matchPatientId = e.p.id;
     w.fillFields = computeFill(w.data as NormalizedRow, e);
     w.kind = e.archived ? "REACTIVATE" : w.fillFields.length > 0 ? "FILL" : "SAME";
+    // CF6d · C-QF-IMP1: «Ya importado» SOLO en FILL/SAME (la ficha está viva y la importó otro lote confirmado). Nunca
+    // REACTIVATE (la ficha de un «Import deshecho» está archivada y su lote quedó UNDONE: volver a traerla es lo que el
+    // consultorio quiere), ni CONFLICT (la decisión es del consultorio: precargar «No importar» la escondería), ni
+    // NEW/MERGED (no hay ficha). Acá adentro solo se llega con la unidad ya resuelta contra UNA ficha (los conflictos
+    // salen antes por `conflictWith`).
+    if ((w.kind === "FILL" || w.kind === "SAME") && e.p.prevImport) {
+      w.prevImport = e.p.prevImport;
+      if (!w.extraWarnings.includes(PREV_IMPORTED_WARNING)) w.extraWarnings.push(PREV_IMPORTED_WARNING);
+    }
   };
 
   for (const w of works) {
@@ -720,6 +755,7 @@ export function classifyImport(
       missingDni: kind !== "ERROR" && !w.data?.documentId,
       relatedUnitKey: w.related ? keyOf(w.related) : null,
       rowData,
+      prevImport: (kind === "FILL" || kind === "SAME") && w.prevImport ? w.prevImport : null,
     };
   });
 
@@ -741,7 +777,8 @@ export function classifyImport(
     rows: sorted.length,
     units: units.length,
     byKind,
-    withWarnings: units.filter((u) => u.warnings.length > 0).length,
+    // C-QF-IMP1: «Ya importado» es informativo (tiene su pestaña): solo no suma (`hasListedWarning`, de QF-K).
+    withWarnings: units.filter((u) => hasListedWarning(u.warnings)).length,
     noDni: units.filter((u) => u.missingDni).length,
     undecided: byKind.CONFLICT,
   };
@@ -754,8 +791,11 @@ function setKeyOf(tokens: Set<string>): string {
 
 /**
  * Una `PatientImportRow` por fila del archivo (IMP-UP las inserta en lotes de 1.000). La líder lleva la unidad
- * unificada en `unitData` y los avisos de la unidad (CONTACTS_OVERFLOW, COVERAGE_EXTRA); cada fila lleva su propia
- * fila normalizada en `data` (es lo que se crea si el consultorio la separa).
+ * unificada en `unitData` y los avisos de la unidad (CONTACTS_OVERFLOW, COVERAGE_EXTRA, PREV_IMPORTED); cada fila lleva
+ * su propia fila normalizada en `data` (es lo que se crea si el consultorio la separa).
+ *
+ * CF6d · C-QF-IMP1: una unidad «Ya importado» sale con `decision = DISCARD` en TODAS sus filas (FILL/SAME: la decisión es
+ * de la unidad entera, `isUnitWideDecision`) y `prevImport` en la líder. Un clic («Completar vacíos») la vuelve a null.
  */
 export function stagingRowsFor(units: readonly ClassifiedUnit[]): StagingRowDraft[] {
   const out: StagingRowDraft[] = [];
@@ -775,6 +815,8 @@ export function stagingRowsFor(units: readonly ClassifiedUnit[]): StagingRowDraf
         data: d,
         unitData: isLead ? u.data : null,
         suggestedDecision: u.suggested?.[d.rowNumber] ?? null,
+        decision: u.prevImport ? "DISCARD" : null,
+        prevImport: isLead ? u.prevImport : null,
       });
     }
   }

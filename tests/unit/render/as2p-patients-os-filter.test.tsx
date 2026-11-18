@@ -136,6 +136,7 @@ const core = (coverage: PatientAdminCore["coverage"]): PatientAdminCore => ({
   otherEmails: [],
   archivedAt: null,
   archivedReason: null,
+  officeNoteView: null,
   access: "admin",
 });
 const INSURERS = [

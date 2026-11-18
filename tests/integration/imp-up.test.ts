@@ -11,7 +11,8 @@
  *  - §B.1 topes (4 MB, 10.000 filas, 40 columnas, 500 caracteres por celda), §B.6 vista previa de a 50 armada en el
  *    server, §B.11 rate limits (subida 6/h, decisiones 120/min, tenant+usuario).
  *
- *   [IMP-UP1] cada rol que no es Titular/co-titular y SOPORTE → rechazo en TODA action y lectura, SIN escribir.
+ *   [IMP-UP1] cada rol que no es Titular/co-titular y SOPORTE → rechazo en TODA action y lectura, SIN escribir
+ *             (CF6d, QF-ACT: también `setImportRowNote`, C-QF-IMP3).
  *   [IMP-UP1b] IMP-UP-1: `tenant.sensitive` por «Configuración» (Administrador/a, Profesional) tampoco alcanza.
  *   [IMP-UP2] un lote abierto por consultorio (también en carrera); descartar lo libera.
  *   [IMP-UP3] topes del archivo → rechazo sin escribir; la celda larga se corta con aviso.
@@ -39,6 +40,7 @@ import {
   setImportDecisions,
   setImportInsurerMap,
   setImportMapping,
+  setImportRowNote,
 } from "@/lib/patient-import";
 import { commitPatientImportChunk } from "@/lib/patient-import-commit";
 import { undoPatientImportChunk } from "@/lib/patient-import-undo";
@@ -187,6 +189,8 @@ describe.skipIf(!RUN)("[IMP-UP] Importar pacientes: subida, staging y vista prev
         assign: await setImportAssignment(batchId, A.practitionerId, 0),
         decide: await setImportDecisions(batchId, ACCEPT_SUGGESTIONS, 0),
         decideRows: await setImportDecisions(batchId, [{ rowNumber: 2, decision: "DISCARD" }], 0),
+        // CF6d (C-QF-IMP3): la nota de una fila pasa por el mismo `importGate` (Secretaria incluida: el import es del Titular).
+        rowNote: await setImportRowNote(batchId, 2, "Nota de prueba", 0),
         discard: await discardPatientImport(batchId),
         open: await getOpenPatientImport(),
         summary: await getPatientImportBatch(batchId),
@@ -200,7 +204,7 @@ describe.skipIf(!RUN)("[IMP-UP] Importar pacientes: subida, staging y vista prev
     expect(after).toHaveLength(1);
     expect(after[0]).toMatchObject({ status: "DRAFT", version: 0, assignPractitionerId: null });
     expect(after[0].updatedAt).toEqual(before.updatedAt);
-    expect((await rowsOf(batchId)).every((r) => r.decision === null)).toBe(true);
+    expect((await rowsOf(batchId)).every((r) => r.decision === null && r.note === null)).toBe(true);
     expect((await importAudits(A.tenantId)).map((a) => a.action)).toEqual(["patientImport.create"]);
 
     // El co-titular (CF3b) sí: ve la vista previa y descarta.

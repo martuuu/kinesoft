@@ -210,6 +210,19 @@ describe("[CF6D-K3] barra de confirmar: readyCountsFrom (C-QF-IMP8)", () => {
     expect(r).toEqual({ created: 0, filled: 2, same: 1, reactivated: 0, conflicts: 0, notImported: 0, prevImportedSkipped: 10 });
   });
 
+  it("[CF6D-K3] SAME con `noteFill` (trae nota y la ficha no tiene) cuenta como «completó», como el commit (QF-COMMIT-H1)", () => {
+    const r = readyCountsFrom([
+      shape({ kind: "SAME", noteFill: true, units: 2 }),
+      shape({ kind: "SAME", noteFill: false, units: 3 }),
+      shape({ kind: "FILL", noteFill: true, units: 1 }),
+      shape({ kind: "NEW", noteFill: true, units: 4 }),
+      shape({ kind: "REACTIVATE", noteFill: true, units: 1 }),
+      // Descartado: no escribe nada aunque el server mande `noteFill` (el SQL ya lo pone false con DISCARD).
+      shape({ kind: "SAME", prevImported: true, noteFill: true, rows: { DISCARD: 1 }, units: 5 }),
+    ]);
+    expect(r).toEqual({ created: 4, filled: 3, same: 3, reactivated: 1, conflicts: 0, notImported: 0, prevImportedSkipped: 5 });
+  });
+
   it("[CF6D-K3] unificado con «Separar»: cada fila separada crea uno y el resto del grupo otro", () => {
     expect(readyCountsFrom([shape({ kind: "MERGED", rows: { NONE: 2, SPLIT: 1 }, units: 1 })]).created).toBe(2);
     // Separadas todas menos ninguna: solo las separadas.

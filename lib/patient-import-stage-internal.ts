@@ -24,7 +24,7 @@ import "server-only";
  * PHI: nada de esto loguea valores. `unitKey` = `u<fila>`; los conteos y los ids son lo único que sale a logs/audit.
  */
 import { createHash, randomUUID } from "node:crypto";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { autodetectMapping, applyMapping, toRawImportPatient, validateMapping } from "@/lib/patient-import/columns";
 import { readCsvImport } from "@/lib/patient-import/read-csv";
 import { readXlsxImport } from "@/lib/patient-import/xlsx-read-internal";
@@ -37,6 +37,7 @@ import {
   loadCoverageCatalogsInTx,
   mergeInsurerMap,
 } from "@/lib/patient-import/payer-match-internal";
+import type { PrevImport } from "@/lib/patient-import/classify";
 import {
   IMPORT_ROW_KINDS,
   type ExistingPatientSnapshot,
@@ -58,8 +59,14 @@ import {
 
 type Tx = Prisma.TransactionClient;
 
-/** Filas por INSERT del staging (§B.1). 14 columnas × 1.000 = 14.000 parámetros: lejos del tope de 32.767 de Postgres. */
+/**
+ * Filas por INSERT del staging (§B.1). 16 columnas × 1.000 = 16.000 parámetros: lejos del tope de 32.767 de Postgres.
+ * CF6d (C-QF-IMP4): eran 14; suman `decision` (el «No importar» precargado de «Ya importado», C-QF-IMP1) y `note` (la
+ * nota de la fila que el re-mapeo repone). Con 2.000 filas por INSERT serían 32.000: no subir este número sin recontar.
+ */
 export const STAGE_CHUNK = 1000;
+/** Columnas que escribe cada fila del staging (`[CF6D-STG2]` fija que `STAGE_CHUNK × STAGE_COLUMNS` < 32.767). */
+export const STAGE_COLUMNS = 16;
 
 /** Borradores y descartados se purgan a las 48 h (§B.10). */
 export const DRAFT_PURGE_MS = 48 * 60 * 60 * 1000;
@@ -76,6 +83,12 @@ export type StoredRowData = {
   suggested: ImportDecision | null;
   /** Solo en la fila líder de un NODNI_DOUBT contra otra unidad del archivo. */
   related: string | null;
+  /**
+   * CF6d · C-QF-IMP1: solo en la LÍDER de una unidad FILL/SAME «Ya importado» = el lote confirmado anterior más
+   * reciente. Ausente en el resto (y en todo lote subido antes de CF6d): leer con `?? null`. QF-ACT lo expone como
+   * `ImportPreviewUnit.prevImport`. Son un id de lote y una fecha: sin PHI (y se va con `data` en la purga).
+   */
+  prevImport?: PrevImport;
 };
 
 export type StoredBatchCounts = ImportCounts & {
@@ -173,28 +186,61 @@ type SnapshotRow = {
   covEmpty: boolean | null;
   insName: string | null;
   insParticular: boolean | null;
+  /** CF6d · C-QF-IMP1 (LATERAL `prev`): NULL = nunca lo aplicó otro lote confirmado. */
+  prevBatchId: string | null;
+  prevCommittedAt: Date | null;
 };
 
 /**
- * Foto de TODOS los pacientes del consultorio (activos y ARCHIVADOS) con su cobertura vigente (la más reciente por id,
- * la misma regla que la ficha, `patients-profile-internal.ts`). UNA sentencia: con 6k pacientes, un `include` de Prisma
- * serían dos consultas y el doble de filas por el cable. `tenantId` a mano en Patient y en Insurer (BYPASSRLS en prod).
+ * La sentencia de la foto (exportada para que `[CF6D-STG3]` haga EXPLAIN de EXACTAMENTE esta, no de una copia).
+ *
+ * CF6d · C-QF-IMP1: el `LEFT JOIN LATERAL prev` trae, por paciente, el lote CONFIRMADO más reciente (distinto de
+ * `batchId`) con una fila `APPLIED` cuyo `resultPatientId` es él («Ya importado»). +0 sentencias: va en la misma.
+ *   - `r.status = 'APPLIED'` va como LITERAL, NO como parámetro (handoff QF-MIG → QF-STG, QF-MIG-H1): el índice
+ *     `PatientImportRow_tenantId_resultPatientId_applied_idx` de M40 es PARCIAL (`WHERE "resultPatientId" IS NOT NULL
+ *     AND "status" = 'APPLIED'`) y el planner solo puede usarlo si PRUEBA el predicado con la consulta; un `$n` no se
+ *     prueba con un plan genérico (Prisma prepara las sentencias: desde la 6.ª ejecución puede quedar el genérico).
+ *     `r."resultPatientId" = p.id` (operador estricto) prueba el `IS NOT NULL`.
+ *   - `b."tenantId" = r."tenantId"` y `r."tenantId" = p."tenantId"` a mano (BYPASSRLS en prod; un `resultPatientId`
+ *     no tiene FK y podría repetirse en otro consultorio).
+ *   - `b.status = 'COMMITTED'`: un lote deshecho (UNDONE) no cuenta (sus fichas se archivan con `import_undo` y vuelven
+ *     como REACTIVATE), ni uno en curso (COMMITTING/UNDOING) ni el borrador actual.
+ *   - Medido en `[CF6D-STG3]` (6.000 fichas recién confirmadas, sin ANALYZE): ver el comentario de ese test.
  */
-export async function loadExistingSnapshotInTx(tx: Tx, tenantId: string): Promise<ExistingPatientSnapshot[]> {
-  const rows = await tx.$queryRaw<SnapshotRow[]>`
+export function existingSnapshotSql(tenantId: string, batchId: string): Prisma.Sql {
+  return Prisma.sql`
     SELECT p."id", p."firstName", p."lastName", p."documentId", p."dateOfBirth", p."sex", p."email", p."phone",
            p."otherPhones", p."otherEmails", p."archivedAt", p."archivedReason", p."externalSource", p."externalId",
            c."insurer" AS "covInsurer", c."planName" AS "covPlan", c."memberId" AS "covMember",
            (c."planName" IS NULL AND c."memberId" IS NULL AND c."copagoCents" IS NULL AND c."payerPlanId" IS NULL
              AND c."validUntil" IS NULL) AS "covEmpty",
-           i."name" AS "insName", i."isParticular" AS "insParticular"
+           i."name" AS "insName", i."isParticular" AS "insParticular",
+           prev."batchId" AS "prevBatchId", prev."committedAt" AS "prevCommittedAt"
       FROM "Patient" p
       LEFT JOIN LATERAL (
         SELECT cv."insurer", cv."insurerId", cv."planName", cv."memberId", cv."copagoCents", cv."payerPlanId", cv."validUntil"
           FROM "Coverage" cv WHERE cv."patientId" = p."id" ORDER BY cv."id" DESC LIMIT 1
       ) c ON true
       LEFT JOIN "Insurer" i ON i."id" = c."insurerId" AND i."tenantId" = p."tenantId"
+      LEFT JOIN LATERAL (
+        SELECT r."batchId", b."committedAt" FROM "PatientImportRow" r
+          JOIN "PatientImportBatch" b ON b.id = r."batchId" AND b."tenantId" = r."tenantId"
+         WHERE r."tenantId" = p."tenantId" AND r."resultPatientId" = p.id AND r.status = 'APPLIED'
+           AND b.status = 'COMMITTED' AND r."batchId" <> ${batchId}
+         ORDER BY b."committedAt" DESC LIMIT 1
+      ) prev ON true
      WHERE p."tenantId" = ${tenantId}`;
+}
+
+/**
+ * Foto de TODOS los pacientes del consultorio (activos y ARCHIVADOS) con su cobertura vigente (la más reciente por id,
+ * la misma regla que la ficha, `patients-profile-internal.ts`) y, desde CF6d, su último lote confirmado («Ya
+ * importado», C-QF-IMP1). UNA sentencia: con 6k pacientes, un `include` de Prisma serían dos consultas y el doble de
+ * filas por el cable. `tenantId` a mano en Patient y en Insurer (BYPASSRLS en prod). `batchId` = el lote que se está
+ * subiendo o re-mapeando (sus propias filas nunca lo marcan «ya importado»).
+ */
+export async function loadExistingSnapshotInTx(tx: Tx, tenantId: string, batchId: string): Promise<ExistingPatientSnapshot[]> {
+  const rows = await tx.$queryRaw<SnapshotRow[]>(existingSnapshotSql(tenantId, batchId));
   return rows.map((r) => ({
     id: r.id,
     firstName: r.firstName,
@@ -220,6 +266,10 @@ export async function loadExistingSnapshotInTx(tx: Tx, tenantId: string): Promis
     archivedReason: r.archivedReason,
     externalSource: r.externalSource,
     externalId: r.externalId,
+    prevImport:
+      r.prevBatchId !== null && r.prevCommittedAt !== null
+        ? { batchId: r.prevBatchId, committedAtIso: r.prevCommittedAt.toISOString() }
+        : null,
   }));
 }
 
@@ -286,7 +336,7 @@ export async function stageImportRowsInTx(tx: Tx, a: StageArgs): Promise<StageRe
   } else {
     const normalized = normalizeSheetRows(a.rawRows, a.mapping, a.today);
     const [existing, catalogs] = await Promise.all([
-      loadExistingSnapshotInTx(tx, a.tenantId),
+      loadExistingSnapshotInTx(tx, a.tenantId, a.batchId),
       loadCoverageCatalogsInTx(tx, a.tenantId),
     ]);
     const result = classifyImport(normalized, existing, { externalSource });
@@ -300,6 +350,8 @@ export async function stageImportRowsInTx(tx: Tx, a: StageArgs): Promise<StageRe
         unit: d.unitData,
         suggested: d.suggestedDecision,
         related: d.unitData ? (relatedByUnit.get(d.unitKey) ?? null) : null,
+        // C-QF-IMP1: solo en la líder «Ya importado» (la clave ni aparece en el resto: lotes viejos no la traen).
+        ...(d.prevImport ? { prevImport: d.prevImport } : {}),
       };
       return {
         id: randomUUID(),
@@ -318,11 +370,30 @@ export async function stageImportRowsInTx(tx: Tx, a: StageArgs): Promise<StageRe
         plannedPatientId: d.plannedPatientId,
         fillFields: d.fillFields,
         warnings: d.warnings,
+        // C-QF-IMP1: «No importar» PRECARGADO en una unidad «Ya importado». `decidedById`/`decidedAt` quedan NULL a
+        // propósito («lo propuso el sistema», no una persona): la revisión lo distingue de un «No importar» elegido.
+        decision: d.decision,
       };
     });
   }
 
-  if (a.replace) await tx.patientImportRow.deleteMany({ where: { batchId: a.batchId, tenantId: a.tenantId } });
+  // C-QF-IMP4: el re-mapeo borra y re-stagea; las NOTAS de fila (`PatientImportRow.note`, C-QF-IMP3) son del
+  // consultorio, no del mapeo: se guardan `{ rowNumber, note }` ANTES del `deleteMany` y se reponen por `rowNumber`
+  // (el número de fila del archivo no cambia con el mapeo). Las DECISIONES sí se reinician como siempre (las unidades
+  // pueden cambiar) y el DISCARD de «Ya importado» se recalcula con la foto nueva. Se repone también en una fila que con
+  // el mapeo nuevo quedó ERROR o sin `data` (QF-STG-D1): no se importa, pero vuelve si el mapeo se corrige, y la purga
+  // la limpia igual (C-QF-IMP6). El texto nunca sale de la base a un log.
+  if (a.replace) {
+    const notes = await tx.patientImportRow.findMany({
+      where: { batchId: a.batchId, tenantId: a.tenantId, note: { not: null } },
+      select: { rowNumber: true, note: true },
+    });
+    if (notes.length > 0) {
+      const byRow = new Map(notes.map((n) => [n.rowNumber, n.note]));
+      rows = rows.map((r) => (byRow.has(r.rowNumber) ? { ...r, note: byRow.get(r.rowNumber) } : r));
+    }
+    await tx.patientImportRow.deleteMany({ where: { batchId: a.batchId, tenantId: a.tenantId } });
+  }
   for (let i = 0; i < rows.length; i += STAGE_CHUNK) {
     await tx.patientImportRow.createMany({ data: rows.slice(i, i + STAGE_CHUNK) });
   }

@@ -36,6 +36,9 @@ import "server-only";
  *      W1-REV-8: los turnos borrados de cada ficha tienen que ser EXACTAMENTE `scope.records[i].bookings` (la FK
  *      Booking → Patient es simple: un turno de la ficha en otro consultorio quedaría fantasma) y cada `deleteMany` /
  *      `updateMany` por ficha tiene que tocar 1 fila; si no, se revierte con el copy de «busy».
+ *      CF6d (QF-SUP): en el paso 8, las filas del import de la ficha pierden también su nota (`note`, C-QF-IMP6) y los
+ *      lotes no purgados del consultorio cuyo encabezado la nombra pierden su `mapping` (SUP-ERASE-H3); la «Nota del
+ *      consultorio» (`Patient.officeNote`) no fuerza la conservación y se va con la ficha (C-QF-NOTE7).
  *   4. Después del commit, `finalize` (C-SUP6, idempotente, nunca revierte; ver `runFinalize`).
  *
  * Errores: 23503 (una FK RESTRICT que la lista cerrada no vio), P0001 (un guard), 40P01 (deadlock con la agenda, P0C-9 c)
@@ -68,7 +71,9 @@ import { notifyTenantOwners } from "@/lib/notifications-internal";
 import { storageRemove } from "@/lib/storage-internal";
 import { sendEmail } from "@/lib/email";
 import { emailToHash } from "@/lib/email/log";
-import { emailEqualsFilter, sameEmail } from "@/lib/email-match";
+import { emailEqualsFilter, normalizeEmail, sameEmail } from "@/lib/email-match";
+import { nameKeyTokens, normalizeImportDni, phoneMatchKey } from "@/lib/patient-import/normalize";
+import { normalizeDocumentId } from "@/lib/public-booking-types";
 import { privacyErasureDoneEmail, privacyErasurePlatformEmail, type PrivacyErasureDoneRecord } from "@/lib/email/templates-privacy";
 import { ERASURE_REQUEST_EMAIL_ENTITY } from "@/lib/patient-erasure-confirm-internal";
 import { shortNameFromParts } from "@/lib/patient-short-name";
@@ -459,7 +464,7 @@ async function eraseInTx(tx: Tx, a: EraseArgs): Promise<TxOutcome> {
   // 8. Fichas que se borran (hijo → padre).
   for (const r of scope.records) {
     if (r.verdict !== "ERASE") continue;
-    const s = await eraseRecordInTx(tx, r, { U, accountHash, requestId: a.requestId, actor: a.actor });
+    const s = await eraseRecordInTx(tx, r, { U, accountHash, accountEmail: profile.email, requestId: a.requestId, actor: a.actor });
     scrubbed.auditEvents += s.auditEvents;
     scrubbed.notifications += s.notifications;
     scrubbed.emailLogs += s.emailLogs;
@@ -594,14 +599,15 @@ async function eraseInTx(tx: Tx, a: EraseArgs): Promise<TxOutcome> {
 async function eraseRecordInTx(
   tx: Tx,
   r: ErasureScopeRecord,
-  o: { U: string; accountHash: string; requestId: string; actor: PlatformActorRef }
+  o: { U: string; accountHash: string; accountEmail: string; requestId: string; actor: PlatformActorRef }
 ): Promise<{ refs: BookingChangeRef[]; auditEvents: number; notifications: number; emailLogs: number; importRows: number }> {
   const tenantId = r.tenantId;
   const patientId = r.patientId;
-  // En memoria y solo para encontrar sus campanas y sus mails: nunca sale de esta función ni va a un log.
+  // En memoria y solo para encontrar sus campanas, sus mails y los encabezados del import que la nombran (SUP-ERASE-H3):
+  // nunca sale de esta función ni va a un log.
   const p = await tx.patient.findFirst({
     where: { id: patientId, tenantId },
-    select: { firstName: true, lastName: true, email: true, otherEmails: true },
+    select: { firstName: true, lastName: true, email: true, otherEmails: true, documentId: true, phone: true, otherPhones: true },
   });
   if (!p) throw new ErasureAbort("busy");
   const bookings = await tx.booking.findMany({
@@ -632,10 +638,16 @@ async function eraseRecordInTx(
   // W1-REV-8: exactamente los turnos que contó el alcance (si no, quedaría un turno fantasma en otro consultorio).
   if (deleted.count !== r.bookings || deleted.count !== bookingIds.length) throw new ErasureAbort("busy");
 
+  // CF6d C-QF-IMP6 (literal: «Purga y supresión ponen `PatientImportRow.note` en NULL»): la nota de la fila es texto libre
+  // del equipo sobre esta persona, como `source`/`data`. `officeNote` NO se toca acá: se va con la ficha (C-QF-NOTE7).
   const importRows = await tx.patientImportRow.updateMany({
     where: { tenantId, OR: [{ matchPatientId: patientId }, { resultPatientId: patientId }, { plannedPatientId: patientId }] },
-    data: { source: Prisma.DbNull, data: Prisma.DbNull, externalId: null },
+    data: { source: Prisma.DbNull, data: Prisma.DbNull, externalId: null, note: null },
   });
+  // CF6d · SUP-ERASE-H3 (criterio corregido del §37.2): el encabezado guardado del lote (`mapping.header`) es la fila 1 del
+  // archivo y NUNCA entra al staging; en una planilla sin encabezado son nombre, DNI y teléfono de una persona, que ninguna
+  // fila de arriba cubre. Se vacía (como la purga) en los lotes no purgados de este consultorio que la nombran.
+  await clearImportHeadersInTx(tx, tenantId, erasedPersonKeys(p, o.accountEmail));
 
   // Audit del consultorio: la ficha, sus turnos, o un payload que cita el id de la ficha o de uno de sus turnos.
   const audits = await tx.$queryRaw<{ id: string }[]>`
@@ -711,6 +723,76 @@ async function eraseRecordInTx(
   });
 
   return { refs, auditEvents, notifications: bells.count, emailLogs: mails.count, importRows: importRows.count };
+}
+
+// ─── SUP-ERASE-H3: encabezados del import que nombran a la ficha borrada ─────────────────────────────────────────────
+
+/** Claves de comparación de la ficha borrada (en memoria; nunca a un log ni a la base). */
+type ErasedPersonKeys = { dnis: Set<string>; emails: Set<string>; phoneKeys: Set<string>; nameTokens: Set<string> };
+
+function erasedPersonKeys(
+  p: { firstName: string; lastName: string; email: string | null; otherEmails: string[]; documentId: string | null; phone: string | null; otherPhones: string[] },
+  accountEmail: string
+): ErasedPersonKeys {
+  const dnis = new Set<string>();
+  // Las dos formas del import: `normalizeDocumentId` (= `patient_dni_norm`) y la de la subida (un CUIT da el DNI del medio).
+  // Menos de 4 caracteres no identifica a nadie (la subida tampoco lo toma como DNI).
+  for (const d of [normalizeDocumentId(p.documentId ?? ""), normalizeImportDni(p.documentId).value ?? ""]) if (d.length >= 4) dnis.add(d);
+  const emails = new Set(
+    [p.email, ...p.otherEmails, accountEmail].filter((e): e is string => !!e && e.trim() !== "").map(normalizeEmail)
+  );
+  const phoneKeys = new Set([p.phone, ...p.otherPhones].map((v) => phoneMatchKey(v)).filter((k): k is string => !!k));
+  return { dnis, emails, phoneKeys, nameTokens: new Set(nameKeyTokens(p.firstName, p.lastName)) };
+}
+
+/**
+ * ¿El encabezado nombra a la persona? Una celda con su DNI (con o sin puntos, o dentro de un CUIT), uno de sus emails
+ * (cualquier mayúscula, también en una celda con varios) o la clave de uno de sus teléfonos (últimos 8 dígitos, la del
+ * import), o sus tokens de nombre (los de `nameKeyTokens`, como el import).
+ *
+ * Nombre (QF-SUP-D1): cuentan las celdas cuyas palabras son TODAS del nombre de la ficha, y entre ellas tienen que cubrir el
+ * nombre COMPLETO (≥ 2 palabras). Así entra «Ana» + «Paz» en dos columnas o «Paz, Ana» en una, y NO el encabezado de otra
+ * persona que solo comparte el nombre de pila («Ana» + «Gómez») ni un encabezado de verdad («Nombre», «Apellido»).
+ */
+function headerNamesPerson(header: readonly string[], k: ErasedPersonKeys): boolean {
+  const covered = new Set<string>();
+  for (const cell of header) {
+    if (!cell.trim()) continue;
+    if (k.dnis.size > 0) {
+      const forms = [normalizeDocumentId(cell), cell.replace(/\D/g, ""), normalizeImportDni(cell).value ?? ""];
+      if (forms.some((f) => f !== "" && k.dnis.has(f))) return true;
+    }
+    if (k.emails.size > 0 && cell.split(/[;,/|\s]+/).some((part) => part !== "" && k.emails.has(normalizeEmail(part)))) return true;
+    if (k.phoneKeys.size > 0 && cell.split(/[;,/|\n\r]+/).some((part) => k.phoneKeys.has(phoneMatchKey(part) ?? ""))) return true;
+    const tokens = nameKeyTokens(cell);
+    if (tokens.length > 0 && tokens.every((t) => k.nameTokens.has(t))) for (const t of tokens) covered.add(t);
+  }
+  return k.nameTokens.size >= 2 && [...k.nameTokens].every((t) => covered.has(t));
+}
+
+/** `mapping.header` tal como lo guarda la subida; cualquier otra forma (lote purgado `{}`, vacío) = sin encabezado. */
+function storedHeader(mapping: Prisma.JsonValue): string[] {
+  if (!mapping || typeof mapping !== "object" || Array.isArray(mapping)) return [];
+  const h = (mapping as { header?: unknown }).header;
+  return Array.isArray(h) ? h.filter((c): c is string => typeof c === "string") : [];
+}
+
+/**
+ * Vacía `mapping` (`header` y `fields` en `[]`, la forma de la purga que `readStoredMapping` tolera) de los lotes NO
+ * purgados del consultorio cuyo encabezado nombra a la ficha borrada. Es un UPDATE, no un borrado (`[ARC-G7]` no cambia).
+ * El encabezado se lee en memoria y se compara acá: son pocos lotes por consultorio (la purga los vacía a los 2 o 7 días)
+ * y la comparación es la misma normalización del import, que el SQL no tiene. Un DRAFT que pierde su encabezado ya no se
+ * puede re-mapear (la action pide «Recargá la página»): se descarta y se vuelve a subir (QF-SUP-D2).
+ */
+async function clearImportHeadersInTx(tx: Tx, tenantId: string, keys: ErasedPersonKeys): Promise<number> {
+  const lots = await tx.patientImportBatch.findMany({ where: { tenantId, purgedAt: null }, select: { id: true, mapping: true } });
+  const ids = lots.filter((b) => headerNamesPerson(storedHeader(b.mapping), keys)).map((b) => b.id);
+  if (ids.length === 0) return 0;
+  const cleared = await tx.patientImportBatch.updateMany({
+    where: { tenantId, id: { in: ids }, purgedAt: null },
+    data: { mapping: { header: [], fields: [] } },
+  });
+  return cleared.count;
 }
 
 /** Escapa los metacaracteres de una regex (POSIX ARE de Postgres acepta el mismo `\\` que JS). */

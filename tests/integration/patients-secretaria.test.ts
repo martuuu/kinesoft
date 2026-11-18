@@ -30,6 +30,7 @@ import {
   setPatientDiagnosis,
 } from "@/lib/patients";
 import { patientAccessFor } from "@/lib/visibility";
+import { setPatientOfficeNote } from "@/lib/patient-office-note";
 import { getActor } from "@/lib/session";
 import {
   ownerClient,
@@ -77,6 +78,8 @@ const ADMIN_CORE_KEYS = [
   // BC1 (IMP-UI4 → INT-W3): fecha y motivo de archivo, para el chip «Import deshecho» del hero `admin` (no es HC).
   "archivedAt",
   "archivedReason",
+  // CF6d (C-QF-NOTE2): «Nota del consultorio», interna y NO clínica: la Secretaria la ve y la edita (decisión de Martin).
+  "officeNoteView",
 ].sort();
 
 describe.skipIf(!RUN)("P0-S07sp · Secretaria en pacientes", () => {
@@ -288,6 +291,8 @@ describe.skipIf(!RUN)("P0-S07sp · Secretaria en pacientes", () => {
       expect(core.assignedPractitionerName).toMatch(/^Kine /);
       expect(core.email).not.toBeNull();
       expect(core.phone).not.toBeNull();
+      // [CF6D-PAT2] sin nota todavía: la vista viaja en `null` (forma estable para la UI).
+      expect(core.officeNoteView).toBeNull();
     }
 
     // PL-A (plan §20.5.9): abrir el perfil ya no audita (lectura de PHI).
@@ -302,6 +307,20 @@ describe.skipIf(!RUN)("P0-S07sp · Secretaria en pacientes", () => {
     expect(full?.access).toBe("full");
     expect(full).toHaveProperty("notes", null);
     expect(JSON.stringify(full)).not.toContain("Nota clínica privada");
+  });
+
+  it("[CF6D-PAT1] la Secretaria edita la «Nota del consultorio» y Facturación la ve con su nombre; la HC sigue cerrada", async () => {
+    const p = await addPatient(db, A, { assignedPractitionerId: kine.practitionerId, notes: "Nota clínica privada" });
+    asUser(assistant.userId);
+    const r = await setPatientOfficeNote({ patientId: p, note: "Avisar a la mamá antes de cada turno", expectedStamp: null });
+    expect(r.ok).toBe(true);
+    asUser(billing.userId);
+    const core = await getPatientCore(p);
+    if (core?.access !== "admin") throw new Error("no admin");
+    expect(Object.keys(core).sort()).toEqual(ADMIN_CORE_KEYS);
+    const name = (await db.userProfile.findUniqueOrThrow({ where: { id: assistant.userId }, select: { fullName: true } })).fullName;
+    expect(core.officeNoteView).toMatchObject({ text: "Avisar a la mamá antes de cada turno", editedByName: displayMemberName(name) });
+    expect(JSON.stringify(core)).not.toContain("Nota clínica privada");
   });
 
   it("turnos y cobro para admin: title/description/notes redactados; EVA sigue cerrada", async () => {

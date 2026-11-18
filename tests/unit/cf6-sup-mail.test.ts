@@ -9,7 +9,10 @@
  *    ficha y en cuáles se conserva, por nombre del consultorio, con el motivo genérico (Ley 26.529, registros de cobro) y
  *    cómo pedirle copia a ese consultorio.»
  *  - C-SUP12: «Con `false` las fichas borrables salen `RETAINED / TERMS_PENDING` y el mail dice «le avisamos a tu
- *    consultorio; pedíselo a él».»
+ *    consultorio; pedíselo a él».» ENMENDADO por ZB-2 (decisión de Martin del 18-nov, plan §37.2, CF6d QF-SUP): el
+ *    consultorio no puede borrar una ficha (solo archivarla, ADR-050), así que el texto pasa a «En estos consultorios tu
+ *    ficha no tiene historia clínica ni registros de cobro, pero todavía no la podemos borrar: se conserva hasta que
+ *    habilitemos el borrado y le avisamos a tu consultorio.»
  *  - C-SUP6.6: «Mail a `PLATFORM_INBOX_EMAIL` «Supresión ejecutada» con `requestId`, `userId` y fecha.»
  *  - Sin PHI más allá del email del destinatario (que ni siquiera va en el cuerpo): las firmas no aceptan nombre, DNI ni
  *    contacto del paciente. Se les pasan campos trampa por un cast (como haría un caller que pasa la fila entera) y no
@@ -136,8 +139,11 @@ describe("[CF6-TOK-M] plantillas de la supresión (SUP-TOK)", () => {
     expectNoTraps(m);
   });
 
-  it("[CF6-TOK-M5] resultado con `eraseRecords: false` (C-SUP12): «le avisamos a tu consultorio; pedíselo a él»", () => {
-    expect(PRIVACY_ERASURE_TERMS_PENDING_COPY).toContain("le avisamos a tu consultorio; pedíselo a él");
+  it("[CF6-TOK-M5] resultado con `eraseRecords: false` (C-SUP12 con ZB-2): «se conserva hasta que habilitemos el borrado»", () => {
+    // ZB-2 (literal del §37.2): el consultorio no puede borrar, así que el mail no le pide al titular que se lo pida a él.
+    expect(PRIVACY_ERASURE_TERMS_PENDING_COPY).toBe(
+      "En estos consultorios tu ficha no tiene historia clínica ni registros de cobro, pero todavía no la podemos borrar: se conserva hasta que habilitemos el borrado y le avisamos a tu consultorio."
+    );
     const m = privacyErasureDoneEmail({
       at: AT,
       eraseRecords: false,
@@ -147,7 +153,9 @@ describe("[CF6-TOK-M] plantillas de la supresión (SUP-TOK)", () => {
         rec({ tenantId: "t_b", tenantName: "Osteo Norte", outcome: "RETAINED", reasons: ["DOCUMENT"] }),
       ],
     });
-    expect(m.text).toContain("le avisamos a tu consultorio; pedíselo a él");
+    expect(m.text).toContain(PRIVACY_ERASURE_TERMS_PENDING_COPY);
+    expect(m.html).toContain("se conserva hasta que habilitemos el borrado y le avisamos a tu consultorio.");
+    expect(m.text).not.toContain("pedíselo a él");
     expect(m.text).toContain("Belgrano Kine");
     expect(m.text).toContain("Osteo Norte");
     expect(m.text).not.toContain("Borramos tu ficha en");
