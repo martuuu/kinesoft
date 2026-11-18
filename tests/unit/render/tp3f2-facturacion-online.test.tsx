@@ -191,6 +191,25 @@ describe("[TP-3f] Facturación: pagado por Mercado Pago y «Comprobante»", () =
     expect(row).toContain(">Comprobante<");
   });
 
+  // [CF6-PSM-ZF2-9] ZA-1 / ZB-21 (cierre Z de CF6b): un turno de plan cubierto entero por el plan (seña a mano o pago del plan)
+  // no es «Pagado por Mercado Pago» ni se deshace desde Facturación (se anula desde el panel del plan).
+  it("[CF6-PSM-ZF2-9] turno de plan cubierto por el plan: «Pagado con el plan», sin deshacer", () => {
+    const html = wrap(
+      <FacturacionView
+        bookings={[
+          booking({ paymentStatus: "PAID", copagoPaymentMethod: "MERCADO_PAGO", copagoCollectedById: null, pricedByPlan: true, onlineDepositCents: 600_000 }),
+        ]}
+        loading={false}
+        patchBooking={noop}
+        billingAccess={access("ASSISTANT")}
+      />
+    );
+    const row = rowOf(html, 0);
+    expect(row).toContain("Pagado con el plan");
+    expect(row).not.toContain("Pagado por Mercado Pago");
+    expect(row).not.toContain("Deshacer cobro");
+  });
+
   it("[TP-3f] «Mercado Pago» registrado a mano (con quién cobró) sí se deshace y no ofrece comprobante", () => {
     const html = wrap(
       <FacturacionView

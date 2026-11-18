@@ -356,12 +356,17 @@ export async function applyPlanPolicyRuleInTx(
   if (decision === "changed") return { kind: "changed", patientId: p.patientId };
   if (decision === "already" || !current) throw new PlanEditStale(); // inalcanzable: NULL leído arriba y `no-fee` sin regla
 
-  const res = await tx.treatmentProgram.updateMany({
-    where: { planRuleId: null, id: p.id, tenantId, updatedAt: p.updatedAt, archivedAt: null },
-    data: { planRuleId: current.id },
-  });
-  if (res.count !== 1) throw new PlanEditStale("program");
-  const after = await tx.treatmentProgram.findFirst({ where: { id: p.id, tenantId }, select: { updatedAt: true } });
+  // W2-REV-5 (cierre Z, ZF1): UNA sentencia con RETURNING (antes `updateMany` + `findFirst` para leer el `updatedAt`
+  // nuevo, +1). Mismo WHERE (cinturón del «solo si está NULL» + CAS + vivo) y el `updatedAt` lo pone la sentencia, como
+  // hacía `@updatedAt` (columna `timestamp(3)` en UTC: molde `(… ::timestamptz AT TIME ZONE 'UTC')` del repo).
+  const nowIso = new Date().toISOString();
+  const [after] = await tx.$queryRaw<{ updatedAt: Date }[]>`
+    UPDATE "TreatmentProgram"
+       SET "planRuleId" = ${current.id}, "updatedAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC')
+     WHERE "id" = ${p.id} AND "tenantId" = ${tenantId} AND "planRuleId" IS NULL AND "archivedAt" IS NULL
+       AND "updatedAt" = (${p.updatedAt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+    RETURNING "updatedAt"`;
+  if (!after) throw new PlanEditStale("program");
   await auditInTx(tx, {
     tenantId,
     actorId: actor.userId,
@@ -370,7 +375,7 @@ export async function applyPlanPolicyRuleInTx(
     entityId: p.id,
     payload: { programId: p.id, planRuleId: current.id },
   });
-  return { kind: "applied", patientId: p.patientId, updatedAt: after!.updatedAt.toISOString(), planRuleId: current.id };
+  return { kind: "applied", patientId: p.patientId, updatedAt: after.updatedAt.toISOString(), planRuleId: current.id };
 }
 
 function countBranches(stamps: readonly RepriceStamp[]): Record<RepriceStamp["branch"], number> {

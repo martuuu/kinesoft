@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeAll } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 /**
  * [CF6-PSM-U-CFG] CF6b W3 · «Planes: seña y multa» (C-PSM1 UI, C-PSM15, B18; `wip-20/cf6-design-psm.md`) en
@@ -69,7 +71,7 @@ import {
   planPolicySummary,
   type PlanPolicyDraft,
 } from "@/components/configuracion/panels/plan-policy-logic";
-import { BOOKING_POLICY_UI_COPY as FEE_COPY } from "@/components/configuracion/panels/mi-agenda-logic";
+import { BOOKING_POLICY_UI_COPY as FEE_COPY, practitionerPolicySummary } from "@/components/configuracion/panels/mi-agenda-logic";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 import { formatARS } from "@/lib/format";
 import { percentLabel } from "@/lib/booking-policy-logic";
@@ -289,5 +291,41 @@ describe("[CF6-PSM-U-CFG] «Planes: seña y multa» en Configuración y Mi agend
     expect(text(ownHtml)).toContain(COPY.feePercent);
     // Heredando, el form no se muestra.
     expect(wrap(<PractitionerPolicySection row={PR1} clinic={CLINIC} self />)).not.toContain("data-plan-policy-form");
+  });
+
+  it("[CF6-PSM-ZF2-5] ZB-11: «Cobrar por Mercado Pago» sin cuenta con qué cobrar avisa que el portal dirá «Se paga en el consultorio»", () => {
+    expect(COPY.viaMpHint).toBe(
+      "El paciente puede pagar la seña y los cargos del plan desde el portal o con un link. Sin una cuenta de Mercado Pago con la que cobrar, se paga en el consultorio."
+    );
+    // Sin cuenta, heredando la del consultorio (con MP): el aviso en segunda persona en «Mi agenda».
+    const self = wrap(<PractitionerPolicySection row={{ ...PR1, depositAccountReady: false }} clinic={CLINIC} self />);
+    expect(self).toContain("data-plan-policy-no-account");
+    expect(text(self)).toContain(COPY.noAccountSelf);
+    // En General › «Por profesional», en tercera.
+    const other = wrap(<PractitionerPolicySection row={{ ...PR1, depositAccountReady: false }} clinic={CLINIC} />);
+    expect(text(other)).toContain(COPY.noAccountOther);
+    // Con cuenta, sin saber (null), con la propia SIN MP o sin cobros online: nada.
+    expect(wrap(<PractitionerPolicySection row={PR1} clinic={CLINIC} self />)).not.toContain("data-plan-policy-no-account");
+    expect(wrap(<PractitionerPolicySection row={{ ...PR1, depositAccountReady: null }} clinic={CLINIC} self />)).not.toContain("data-plan-policy-no-account");
+    expect(wrap(<PractitionerPolicySection row={{ ...PR2, depositAccountReady: false }} clinic={CLINIC} self />)).not.toContain("data-plan-policy-no-account");
+    expect(
+      wrap(<PractitionerPolicySection row={{ ...PR1, depositAccountReady: false }} clinic={{ ...CLINIC, deposit: null }} self />)
+    ).not.toContain("data-plan-policy-no-account");
+    // El consultorio (General) no avisa: la cuenta es de cada profesional.
+    expect(wrap(<PortalSettingsCard portal={PORTAL} bookingPolicy={BP} />)).not.toContain("data-plan-policy-no-account");
+  });
+
+  it("[CF6-PSM-ZF2-6] ZB-12: el resumen de «Por profesional» dice la regla de planes propia; ZB-10: el error del monto fijo, una vez", () => {
+    expect(practitionerPolicySummary({ policy: null, feeRule: null, planRule: null }, true)).toBe(FEE_COPY.allInherited);
+    expect(practitionerPolicySummary({ policy: null, feeRule: null, planRule: OWN_PLAN }, true)).toBe("Planes: seña y multa propias");
+    expect(practitionerPolicySummary({ policy: null, feeRule: null, planRule: { ...OWN_PLAN, feeKind: "NONE" } }, true)).toBe(
+      "Planes: sin seña ni multa"
+    );
+    // Sin la clave (fixture de antes de CF6b): como antes.
+    expect(practitionerPolicySummary({ policy: null, feeRule: null }, true)).toBe(FEE_COPY.allInherited);
+    // ZB-10: `MoneyInput` compact ya pinta el error con `role="alert"`; la tarjeta no lo repite.
+    const card = readFileSync(join(process.cwd(), "components/configuracion/panels/plan-policy-card.tsx"), "utf8");
+    expect(card).not.toMatch(/\{fixedErr\}\s*<\/span>/);
+    expect(card).toContain("error={fixedErr ?? undefined}");
   });
 });

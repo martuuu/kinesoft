@@ -274,7 +274,7 @@ describe.skipIf(!RUN)("[CF5-EFF] turno efectivo de un cobro en las lecturas de p
     await impute(y.id, C, "DEPOSIT", ar("2026-10-02T11:00:00"), T.userId);
     expect(await getPaymentLinkSuggestions({ bookingId: C })).toEqual({
       ok: true,
-      data: { remainingCents: $(15_000), totalCents: $(20_000), depositPaidCents: $(5_000), canTotal: false, accountKind: "PRACTITIONER", blocked: null },
+      data: { remainingCents: $(15_000), totalCents: $(20_000), depositPaidCents: $(5_000), canTotal: false, accountKind: "PRACTITIONER", blocked: null, canDeposit: true },
     });
     // El turno de origen sigue cancelado: el cobro que se fue no lo «revive» ni lo cubre.
     expect(await getPaymentLinkSuggestions({ bookingId: y.source })).toMatchObject({ ok: true, data: { blocked: X.bookingInactive, depositPaidCents: 0 } });

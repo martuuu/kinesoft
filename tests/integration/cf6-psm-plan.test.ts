@@ -94,6 +94,8 @@ const DAY = 24 * HOUR;
 const NOW_SQL = `(now() AT TIME ZONE 'UTC')`;
 const CUOTA = 10_000_00;
 const SENA = 20_000_00; // 20 % de 10 × $10.000
+/** [CF6-PSM-ZF1-10] techo de «Aplicar la regla vigente» con `getActor` (medido en ZF1, ya sin la relectura de W2-REV-5). */
+const ZF1_APPLY_RULE_BUDGET = 6; // 7 medidas antes del arreglo (con la relectura), −1
 const LUN_10 = { v: 1 as const, frequency: "weekly" as const, slots: [{ dow: 1 as const, startMin: 600 }] };
 let weekSeq = 80;
 
@@ -436,6 +438,25 @@ describe.skipIf(!RUN)("[CF6-PSM-PLAN] foto, seña al crear y ciclo de vida del p
     asAnonymous();
     expect(r).toMatchObject({ ok: false, feePrompt: { kind: "NO_SHOW", quoteCents: CUOTA, prepaidCents: 0, owedCents: CUOTA } });
     expect(await db.bookingFee.count({ where: { bookingId: b.id } })).toBe(0);
+  }, T_OUT);
+
+  it("[CF6-PSM-ZF1-10] W2-REV-5: «Aplicar la regla vigente» escribe y lee la versión nueva en UNA sentencia (UPDATE … RETURNING)", async () => {
+    const p = await oldPlan();
+    const before = await program(p.programId);
+    asUser(T.userId);
+    const { result: r, m } = await measure(() =>
+      applyPlanPolicyRule({ programId: p.programId, expectedUpdatedAt: before.updatedAt.toISOString(), expectedPlanRuleId: clinicRule })
+    );
+    asAnonymous();
+    expect(r).toMatchObject({ ok: true });
+    const after = await program(p.programId);
+    expect(after.planRuleId).toBe(clinicRule);
+    // El `updatedAt` que devuelve la action es el de la fila (el próximo CAS del panel lo manda tal cual) y se movió.
+    expect(+after.updatedAt).toBeGreaterThan(+before.updatedAt);
+    if (r.ok) expect(r.data.updatedAt).toBe(after.updatedAt.toISOString());
+    console.info("[CF6-PSM-ZF1-10] sentencias de aplicar la regla", m.statements);
+    expect(m.transactions).toBe(1);
+    expect(m.statements).toBeLessThanOrEqual(ZF1_APPLY_RULE_BUDGET);
   }, T_OUT);
 
   // ── PSM-PLAN (W2c): presupuesto del alta y los otros caminos del cierre ──────────────────────────────────────────

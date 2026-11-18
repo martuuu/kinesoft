@@ -283,7 +283,8 @@ export function planPolicySummaryLines(rule: PlanPolicyRuleValues | null): strin
   const out: string[] = [];
   if (rule && planRuleHasDeposit(rule)) {
     if (rule.depositKind === "FIXED" && rule.depositFixedCents != null) {
-      out.push(`Seña del plan: ${formatARS(rule.depositFixedCents)}.`);
+      // ZB-8 (= W3-REV-9): C-PSM3 topa la seña FIJA al pactado; sin esto, con un plan barato prometía más de lo que se pide.
+      out.push(`Seña del plan: ${formatARS(rule.depositFixedCents)}, sin pasar del total del plan.`);
     } else if (rule.depositKind === "PERCENT" && rule.depositPercentBps != null) {
       out.push(`Seña del plan: el ${percentLabel(rule.depositPercentBps)} del total.`);
     }

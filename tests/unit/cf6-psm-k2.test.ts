@@ -793,7 +793,7 @@ describe("[CF6-PSM-K2-9] C-PSM4: gates de la seña a mano y copy literal de los 
     // Precedencia: los estados y el pago en vuelo mandan sobre `covered`.
     expect(planDepositCollectBlock({ status: "WAIVED", planChargeInFlight: true, amountCents: 2_000_000, dueCents: 0 })).toBe("not-pending");
     expect(planDepositCollectBlock({ status: "PENDING", planChargeInFlight: true, amountCents: 2_000_000, dueCents: 0 })).toBe("in-flight");
-    expect(PLAN_DEPOSIT_COPY.collectCovered).toBe("El plan ya está casi pago: perdoná la seña y cobrá lo que falta como pago del plan.");
+    expect(PLAN_DEPOSIT_COPY.collectCovered).toBe("Al plan le falta pagar menos que la seña: perdoná la seña y, si falta algo, cobralo como pago del plan."); // ZB-2
     expect(planDepositWaiveBlock({ status: "PENDING" })).toBeNull();
     expect(planDepositWaiveBlock({ status: "PAID" })).toBe("not-pending");
     expect(planDepositWaiveBlock({ status: "WAIVED" })).toBe("not-pending");

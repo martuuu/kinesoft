@@ -198,6 +198,9 @@ export function FeesList({ fees, action }: { fees: readonly FeeInput[]; action: 
  *  - `pay === "clinic"` (o sin POST: política OFF, MP apagado, consultorio cerrado) → «Se paga en el consultorio».
  * El concepto de la hoja es «Seña del plan»: sin título del plan, servicio ni profesional (C-PSM13).
  */
+/** ZB-14: la seña con un pago del plan en proceso en Mercado Pago (exportada para el render test). */
+export const PLAN_DEPOSIT_FLIGHT = "Tenés un pago del plan en proceso en Mercado Pago: cuando se acredite, cubre la seña.";
+
 function PlanDepositBlock({
   programId,
   deposit,
@@ -210,8 +213,11 @@ function PlanDepositBlock({
   if (!deposit || !Number.isSafeInteger(deposit.amountCents) || deposit.amountCents <= 0) return null;
   const amount = formatARS(deposit.amountCents);
   const online = deposit.pay === "online" && !!action;
+  // ZB-14 / PSM-PORT-D2 (CF6b ZF2): con un pago del plan en proceso, «Se paga en el consultorio» no es cierto: si ese pago
+  // se acredita, salda la seña (C-PSM5).
+  const inFlight = deposit.pay === "in-flight";
   return (
-    <div className={s.rows} data-plan-deposit={online ? "online" : "clinic"}>
+    <div className={s.rows} data-plan-deposit={online ? "online" : inFlight ? "in-flight" : "clinic"}>
       <Row label={PLAN_DEPOSIT_COPY.row} value={amount} p3="deposit" />
       {online ? (
         <PaySheet
@@ -223,6 +229,10 @@ function PlanDepositBlock({
           choices={[{ value: encodePayChoice({ kind: "deposit", programId }), title: PLAN_DEPOSIT_COPY.row, amount }]}
           note={`${C.planAhead} ${PAY_SHEET_TEXT.how}`}
         />
+      ) : inFlight ? (
+        <p className={c.tiny} data-plan-deposit-flight="">
+          {PLAN_DEPOSIT_FLIGHT}
+        </p>
       ) : (
         <p className={c.tiny} data-plan-deposit-clinic="">
           {PLAN_DEPOSIT_COPY.payAtClinic}

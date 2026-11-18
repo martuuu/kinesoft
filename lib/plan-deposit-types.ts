@@ -92,9 +92,10 @@ export const PLAN_DEPOSIT_COPY = {
   planPaymentInFlight: "Hay un pago del plan en proceso con Mercado Pago: esperá a que se acredite o se rechace.",
   /**
    * `planDepositCollectBlock` = `covered` (INT-W1, W1-REV-2; default hasta que decida Martin): lo que falta pagar del plan
-   * es menos que la seña, y cobrarla entera dejaría plata «a favor».
+   * es menos que la seña, y cobrarla entera dejaría plata «a favor». ZB-2 (cierre Z): un solo literal, cierto también con
+   * el plan ya pago (falta 0); antes decía «casi pago… cobrá lo que falta» al lado de «el plan ya está pago».
    */
-  collectCovered: "El plan ya está casi pago: perdoná la seña y cobrá lo que falta como pago del plan.",
+  collectCovered: "Al plan le falta pagar menos que la seña: perdoná la seña y, si falta algo, cobralo como pago del plan.",
   /** Por qué no sale «Pagar la seña» / el link (defaults de PSM-K2). */
   block: {
     "not-pending": "Esta seña ya no está pendiente.",

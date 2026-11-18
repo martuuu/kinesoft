@@ -576,8 +576,59 @@ PERF_OUT_DIR=<dir> npm run test:perf -- loaders && npx tsx tests/perf/compare.ts
 - Reportes: `[CF6-RC-S4]` (a) sigue en 1 tx / 4 sentencias; `[REP-B1]` ≤ 5 tx y ≤ 4 por bloque. Configuración: `[PF2-d]`
   Titular 3 tx · 45, ADMIN 1 · 22, Profesional 1 · 8, exactos en su techo de BC3.
 - Gate ZG de CF6a: 7 archivos de perf, 76 verdes; `compare.ts` sin regresiones fuera de umbral (91 escenarios, 61 nuevos);
-  `agendaPayloadBytes` 327.633 ≤ 400.000. Bundle: `/agenda` 179,9/180 (0,1 kB de margen: CF6b mide antes de sumar
-  cliente, ZG-7), `/biblioteca` 154,2 (+1,3 %), `/biblioteca/[slug]` 143, `/configuracion` 146,3.
+  `agendaPayloadBytes` 327.633 ≤ 400.000. Bundle: `/agenda` 179,9/180 (0,1 kB de margen; CF6b lo midió y quedó igual, ver
+  «CF6b»), `/biblioteca` 154,2 (+1,3 %), `/biblioteca/[slug]` 143, `/configuracion` 146,3.
+
+## CF6b · seña y multa del plan (18-nov-2026, PSM-PERF y ZG)
+
+`tests/perf/cf6-psm.perf.test.ts` (`[CF6-PSM-PERF1..8]`): símbolos reales con `getActor()` real; solo se mockean la
+cookie, `next/cache`, el rate-limit y la red de MP (la atiende el fake de T5). Medido sobre `0008c8e`, Docker local, rol
+app; sentencias sin `BEGIN`/`COMMIT` ni `set_config`, con `getActor`. Cada número es el techo fijado.
+
+```bash
+PERF_OUT_DIR=<dir> npm run test:perf -- cf6-psm
+PERF_OUT_DIR=<dir> npm run test:perf -- plans && npx tsx tests/perf/compare.ts <dir>
+```
+
+| Qué | Medido | Regla (C-PSM15) |
+|---|---|---|
+| `loadConfiguracionPage` Titular / Profesional, con y sin 4 versiones de la regla del plan | 43 / 3 tx y 7 / 1 tx, iguales | +0 (PERF1); `[PF2-d]` sigue 45 / 22 / 8 |
+| Cerrar un turno de plan con cargo posible: la pregunta / «Cobrar» | 9 / 19 (1 y 2 tx) | Turno suelto con multa de BC3: 10 / 20. El de plan cuesta **1 menos** (la regla viene en los hechos); techo +2 (PERF2) |
+| Cerrar un turno de plan sin foto | 12 / 2 tx, sin pregunta | — |
+| `toggleBilling` (`setBookingCopagoPaid`): plan con foto y seña PENDING, plan sin foto, turno suelto | 8 / 1 tx en los tres | +0, techo 12 (PERF3, `[AS-1c]` 11) |
+| `createPlanInTx` (10 sesiones con turno): con regla y seña / con regla sin precio / sin foto | **34** / 33 / 33, 1 tx | La seña +1 exacto; techo 60 (PERF4, `[CF6-PSM-PLAN9]`) |
+| `p.createPlan.20` (`plans.perf`, sin regla) | 36 en la tx / 37 | Igual que ZA-2 de CF6a; la lectura de la regla no suma una sentencia propia (B.0.5 estimaba 38) |
+| Seña a mano: cobrar (3 turnos → 2 asignaciones, 1 PAID) / anular / perdonar | 20 / 17 / 9, 1 tx cada uno | = `[CF6-PSM-DEP12]` (PERF5). Cobrar crece +1 por asignación y +1 por turno que queda PAID |
+| Webhook de un pago del plan con la seña PENDING (ruta real + MP falso) | 25 / 5 tx | Sin seña: 23 / 5 tx. **+2** = UPDATE … RETURNING a PAID(ONLINE) + audit (PERF6) |
+| `getPlanPaymentPanel`: sin foto / con foto sin seña / con la seña PENDING | 8 / 8 / 11, 1 tx | +3 con la seña PENDING (fila + sesiones + turnos, PSM-PAYR-D2; PERF7) |
+| `getPlanPolicyForPlan` | 2 / 1 tx | Abrir el panel de un plan sin foto (todos los anteriores a CF6b) = 2 actions, 10 sentencias, 2 tx (W3-REV-8, PSM-PERF-1: aceptado) |
+| `getBookingFees` (sección del cargo): plan con cargo / «Generar cargo» | 3 / 3, 1 tx | Suelto: 3 / 4. Nuevo: 1 action diferida al abrir un turno de plan ausente o cancelado (PERF8); first load +0 |
+| `applyPlanPolicyRule` | 6 con `getActor` | `UPDATE … RETURNING` (W2-REV-5, `[CF6-PSM-ZF1-10]`) |
+| `lockPlanMoneyInTx` | 4 | 3 → 4: el paso 3 (`PlanDeposit FOR UPDATE`, C-PSM12) |
+
+**Bundle (ZG de CF6b, `next build` en copia aislada + `perf:bundle`, 0 rutas pasadas).**
+
+| Ruta | CF6a | CF6b | Techo |
+|---|---|---|---|
+| `/agenda` | 179,9 | **179,9** | 180 |
+| `/pacientes/[id]` | 176,1 | 176,2 | 180 |
+| `/planes` | 167,6 | 167,6 | 180 |
+| `/configuracion` | 146,3 | 146,4 | 180 |
+| `/reportes` | 141,1 | 141,2 | — (decisión ZG-1 de CZ) |
+| Portal (máx., `/portal/ajustes`) | 115,7 | 115,7 | 125 |
+| `/portal/c/[slug]/pagos` · Inicio | 109,7 · — | 110,7 · 109,6 (medido en PSM-E2E) | 125 |
+| `/tv` | 117,3 | 117,4 | 125 |
+| Turnero | — | 124,2 | 135 |
+
+- Todo lo nuevo de PSM en el cliente va en chunks diferidos (tarjeta de Configuración, panel del plan, sección del cargo,
+  hoja del portal) o en server components (portal). Los rótulos del plan los arma el server (B.0.5). `[AUS-U1-8]` cubre los
+  módulos de PSM y `[CF6-PSM-U-AG3]` congela los imports de `fee-section`. Las subas de 0,5-1,5 % parejas contra
+  `bundle-baseline.json` son del chunk común (ZG-7 de CF6a), no de un módulo de PSM.
+- **`/agenda` sigue a ≤ 0,1 kB del techo (ZG-1).** ZF1 sumó `PLAN_COVERED_LABEL` y una condición a `lib/booking-collect.ts`
+  (first load) y no lo movió del décimo; por eso la constante está copiada y no importa `plan-payment-logic`. Lo próximo que
+  entre a su first load tiene que restar antes de sumar.
+- Gate ZG de CF6b: 8 archivos de perf, 84 verdes; `compare.ts` sin regresiones fuera de umbral (118 escenarios, 88 nuevos);
+  `agendaPayloadBytes` 327.633 ≤ 400.000; ningún `tests/perf/*.json` sin seguimiento.
 
 ## Qué confirman o refutan estos números (hallazgos de la auditoría del 23-sep)
 

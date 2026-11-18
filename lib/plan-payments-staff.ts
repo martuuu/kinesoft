@@ -32,7 +32,7 @@ import { planMoneyByProgramInTx, planMoneyOf, pricingOfProgram, type PlanMoney }
 import { paymentLinkUrl } from "@/lib/payment-links-internal";
 import { PLAN_PAY_COPY, asPlanPaymentMode, effectivePlanPaymentMode, planPaymentView, type PlanProgramStatus } from "@/lib/plan-payment-logic";
 import { planDepositCollectBlock, planDepositRequestedCents } from "@/lib/plan-deposit-logic";
-import { PLAN_DEPOSIT_COPY, PLAN_DEPOSIT_MIN_CENTS, type PlanDepositWaiveReason } from "@/lib/plan-deposit-types";
+import { PLAN_DEPOSIT_CHARGE_CONCEPT, PLAN_DEPOSIT_COPY, PLAN_DEPOSIT_MIN_CENTS, type PlanDepositWaiveReason } from "@/lib/plan-deposit-types";
 import { formatARS } from "@/lib/format";
 import {
   PLAN_DEPOSIT_PANEL_COPY,
@@ -182,7 +182,8 @@ export async function getPlanPaymentPanel(raw: { programId: string }): Promise<P
     const live = money.liveLinkId
       ? await tx.onlineCharge.findFirst({
           where: { id: money.liveLinkId, tenantId, programId: program.id, status: { in: ["ACTIVE", "AUTHORIZED"] } },
-          select: { id: true, status: true, amountCents: true, expiresAt: true, publicToken: true },
+          // ZB-5 (cierre Z): `concept` dice si el link vivo es el de la seña o el del plan (M28 deja uno solo por plan). +0.
+          select: { id: true, status: true, amountCents: true, expiresAt: true, publicToken: true, concept: true },
         })
       : null;
     // CF6b: la fila de la seña (lo que `PlanMoney.deposit` no trae: `updatedAt` para el CAS de PSM-DEP, medio, motivo).
@@ -250,6 +251,9 @@ export async function getPlanPaymentPanel(raw: { programId: string }): Promise<P
       mode: { own, clinic, effective: effectivePlanPaymentMode(clinic, own) },
       canEditMode: out.canEditMode,
       canCollect: out.canCollect,
+      // ZB-13 (= PSM-U-PLAN-H3): el gate de `applyPlanPolicyRuleInTx` (responsable del plan o `account.manage`; soporte
+      // nunca escribe). Antes el panel usaba `canEditMode` y un profesional ajeno con `plans.manage` veía el botón y rebotaba.
+      canApplyRule: !actor.support && (isActorPractitioner(actor, program.practitionerId) || caps.has("account.manage")),
       creditCents: money.creditCents,
       paidCents: money.paidCents,
       inProcessCents: money.inProcessCents,
@@ -260,6 +264,7 @@ export async function getPlanPaymentPanel(raw: { programId: string }): Promise<P
               status: live.status,
               amountCents: live.amountCents,
               expiresAt: live.expiresAt.toISOString(),
+              purpose: live.concept === PLAN_DEPOSIT_CHARGE_CONCEPT ? ("deposit" as const) : ("plan" as const),
               // C-TP9: la URL es la llave de pago; solo para quien cobra, y solo si todavía se puede pagar.
               url:
                 out.canCollect && live.status === "ACTIVE" && live.publicToken && live.expiresAt.getTime() > now

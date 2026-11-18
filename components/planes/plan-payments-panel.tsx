@@ -135,11 +135,17 @@ export const PLAN_DEPOSIT_UI_COPY = {
     message: "No se le pide más la seña al paciente y no se puede volver a pedir. Si había un link de la seña, se anula.",
     confirmLabel: "Perdonar seña",
     cancelLabel: "Volver",
+    // ZB-19 (CF6b ZF2): perdonar la seña es irreversible (D-CF6-B17), como el perdón del cargo, que ya es `danger`.
+    tone: "danger",
   } satisfies ConfirmOptions,
   waived: "Listo: la seña quedó perdonada",
   linkAmount: (amount: string) => `Se cobra la seña del plan: ${amount}.`,
   linkHint: "Lo pagado es crédito del plan: cubre los turnos del plan en orden de fecha, de cualquier profesional.",
   linkNew: "Link de la seña listo.",
+  // ZB-5 (CF6b ZF2): M28 deja UN link vivo por plan; generar el de un propósito anula el del otro sin avisar.
+  liveLink: (amount: string, until: string) => `Link de la seña vivo por ${amount} · vence ${until}`,
+  replacesPlanLink: "Hay un link de pago del plan vivo: al generar el de la seña, ese se anula.",
+  replacesDepositLink: "Hay un link de la seña vivo: al generar el del plan, ese se anula. Lo que se pague del plan también cubre la seña.",
 } as const;
 
 export type PlanDepositButtons = { collect: boolean; uncollect: boolean; waive: boolean; link: boolean; blocked: string | null };
@@ -169,11 +175,35 @@ export function collectDepositErrorText(code: string | undefined, error: string)
 /** Códigos de las actions de la seña que dicen «lo que mostraste ya cambió»: se relee el panel. */
 const DEPOSIT_RELOAD_CODES = new Set(["stale", "notPending", "covered", "inFlight", "planClosed", "notFound", "used"]);
 
+/**
+ * W3-REV-6 (CF6b ZF2): «Anular cobro» / «Perdonar seña» como flujo puro, para testear el orden: el `useConfirm` va
+ * ANTES de escribir (nunca adentro de `save.run`), «Volver» no escribe, y la clave de idempotencia se arma en `act`
+ * (una por confirmación). `reload` = el server dijo que lo mostrado ya cambió (se relee el panel).
+ */
+export async function planDepositTransitionFlow(deps: {
+  kind: "uncollect" | "waive";
+  confirm: (o: ConfirmOptions) => Promise<boolean>;
+  act: () => Promise<{ ok: true } | { ok: false; code?: string }>;
+}): Promise<"cancelled" | "done" | "reload" | "failed"> {
+  const ok = await deps.confirm(deps.kind === "uncollect" ? PLAN_DEPOSIT_UI_COPY.uncollectConfirm : PLAN_DEPOSIT_UI_COPY.waiveConfirm);
+  if (!ok) return "cancelled";
+  const r = await deps.act();
+  if (r.ok) return "done";
+  return r.code && DEPOSIT_RELOAD_CODES.has(r.code) ? "reload" : "failed";
+}
+
 // ── «Aplicar la regla vigente» (C-PSM16) ────────────────────────────────────────────────────────────────────────────
 
-/** El plan admite la acción (sin mirar la regla): sin foto, vivo y sin archivar, con responsable y quien edita el plan. */
-export function planRuleApplicable(d: Pick<PlanPaymentPanelDTO, "planRuleId" | "canEditMode">, plan: PlanRuleTarget | undefined, archived: boolean): plan is PlanRuleTarget {
-  if (!plan || archived || !d.canEditMode) return false;
+/**
+ * ZB-13 (CF6b ZF2): `canApplyRule` es el gate del server (responsable del plan o el Titular, sin soporte). Antes se
+ * miraba solo `canEditMode` y el botón le salía a cualquiera con `plans.manage`, que el server rechazaba
+ * (`applyRuleForbidden`). Sin la clave (DTO de antes), `canEditMode` como hasta ahora.
+ */
+type PlanRuleGate = Pick<PlanPaymentPanelDTO, "planRuleId" | "canEditMode" | "canApplyRule">;
+
+/** El plan admite la acción (sin mirar la regla): sin foto, vivo y sin archivar, con responsable y quien puede aplicarla. */
+export function planRuleApplicable(d: PlanRuleGate, plan: PlanRuleTarget | undefined, archived: boolean): plan is PlanRuleTarget {
+  if (!plan || archived || !(d.canApplyRule ?? d.canEditMode)) return false;
   // `undefined` = DTO sin la clave (fixture de antes de CF6b): no se sabe si tiene foto → no se ofrece.
   if (d.planRuleId !== null) return false;
   if (plan.status !== "ACTIVE" && plan.status !== "PAUSED") return false;
@@ -182,7 +212,7 @@ export function planRuleApplicable(d: Pick<PlanPaymentPanelDTO, "planRuleId" | "
 
 /** El botón: además, la regla vigente del responsable tiene la multa prendida y hay versión que escribir. */
 export function showApplyRuleButton(
-  d: Pick<PlanPaymentPanelDTO, "planRuleId" | "canEditMode">,
+  d: PlanRuleGate,
   plan: PlanRuleTarget | undefined,
   archived: boolean,
   view: Pick<PlanPolicyForPlanView, "hasFee" | "snapshotId"> | null
@@ -206,7 +236,8 @@ export function applyRuleConfirmMessage(view: Pick<PlanPolicyForPlanView, "feeFi
 
 export const APPLY_RULE_COPY = {
   button: "Aplicar la regla vigente",
-  hint: "Este plan se creó sin cargo por ausencia. Podés aplicarle el de la regla de los planes de hoy.",
+  // ZB-17 (CF6b ZF2): «el de la regla de los planes de hoy» era confuso.
+  hint: "Este plan se creó sin cargo por ausencia. Podés aplicarle el que hoy rige para los planes nuevos.",
   title: "¿Aplicar la regla vigente?",
   confirmLabel: "Aplicar",
   cancelLabel: "Volver",
@@ -244,6 +275,22 @@ export async function applyPlanRuleFlow(deps: {
   if ("kind" in r && r.kind === "rule-changed") return "rule-changed";
   if ("kind" in r && r.kind === "stale") return "stale";
   return "failed";
+}
+
+/**
+ * ZB-5: de qué es el link vivo (`liveLink.purpose`, del server). Sin la clave (DTO de antes) → `null` y se pinta como
+ * antes («Link de pago vivo…»), sin avisar de un reemplazo que no se puede afirmar.
+ */
+export function liveLinkPurpose(live: PlanPaymentPanelDTO["liveLink"]): "deposit" | "plan" | null {
+  return live?.purpose ?? null;
+}
+
+/** ZB-5: la línea del drawer de un link cuando hay un link ACTIVE del OTRO propósito (que se anula al generar). */
+export function linkReplaceNotice(live: PlanPaymentPanelDTO["liveLink"], drawer: "plan" | "deposit"): string | null {
+  if (!live || live.status !== "ACTIVE") return null;
+  const p = liveLinkPurpose(live);
+  if (p === null || p === drawer) return null;
+  return drawer === "deposit" ? PLAN_DEPOSIT_UI_COPY.replacesPlanLink : PLAN_DEPOSIT_UI_COPY.replacesDepositLink;
 }
 
 /** ¿Se ofrece «Link de pago del plan»? (puro). P6: sin mirar el modo; el server decide el monto y lo demás. */
@@ -359,20 +406,25 @@ export function PlanPaymentsPanel({ programId, dueCents, archived, onChanged, pl
 
   // ── Seña: anular el cobro y perdonar (confirmación ANTES de escribir; una clave por confirmación) ──
   const depositTransition = async (dep: PlanPaymentPanelDeposit, kind: "uncollect" | "waive") => {
-    const ok = await confirm(kind === "uncollect" ? PLAN_DEPOSIT_UI_COPY.uncollectConfirm : PLAN_DEPOSIT_UI_COPY.waiveConfirm);
-    if (!ok) return;
-    const input = { depositId: dep.id, expectedUpdatedAt: dep.updatedAt, idempotencyKey: newKey() };
-    let code: string | undefined;
-    const out = await save.run(
-      async () => {
-        const r = await (kind === "uncollect" ? uncollectPlanDepositAction(input) : waivePlanDepositAction(input));
-        if (!r.ok) code = r.code;
-        return r;
+    const outcome = await planDepositTransitionFlow({
+      kind,
+      confirm,
+      act: async () => {
+        const input = { depositId: dep.id, expectedUpdatedAt: dep.updatedAt, idempotencyKey: newKey() };
+        let code: string | undefined;
+        const out = await save.run(
+          async () => {
+            const r = await (kind === "uncollect" ? uncollectPlanDepositAction(input) : waivePlanDepositAction(input));
+            if (!r.ok) code = r.code;
+            return r;
+          },
+          { key: kind, success: kind === "uncollect" ? PLAN_DEPOSIT_UI_COPY.uncollected : PLAN_DEPOSIT_UI_COPY.waived }
+        );
+        return out.kind === "ok" ? { ok: true } : { ok: false, code: out.kind === "rejected" ? code : undefined };
       },
-      { key: kind, success: kind === "uncollect" ? PLAN_DEPOSIT_UI_COPY.uncollected : PLAN_DEPOSIT_UI_COPY.waived }
-    );
-    if (out.kind === "ok") refresh();
-    else if (out.kind === "rejected" && code && DEPOSIT_RELOAD_CODES.has(code)) setReload((n) => n + 1);
+    });
+    if (outcome === "done") refresh();
+    else if (outcome === "reload") setReload((n) => n + 1);
   };
 
   // ── C-PSM16 ──
@@ -433,7 +485,7 @@ export function PlanPaymentsPanel({ programId, dueCents, archived, onChanged, pl
         </p>
       )}
       {live && live.status === "ACTIVE" && live.url && (
-        <LiveLinkRow url={live.url} amountCents={live.amountCents} expiresAt={live.expiresAt} onCopied={(ok) => (ok ? toast.success(C.copied) : toast.error(C.copyFailed))} />
+        <LiveLinkRow url={live.url} amountCents={live.amountCents} expiresAt={live.expiresAt} purpose={liveLinkPurpose(live)} onCopied={(ok) => (ok ? toast.success(C.copied) : toast.error(C.copyFailed))} />
       )}
 
       {/* 3. Link de pago del plan (P6) */}
@@ -445,7 +497,7 @@ export function PlanPaymentsPanel({ programId, dueCents, archived, onChanged, pl
               {C.link}
             </Button>
           </div>
-          <p style={muted}>{live?.status === "ACTIVE" ? C.liveLinkReplace : C.linkHint}</p>
+          <p style={muted}>{linkReplaceNotice(live, "plan") ?? (live?.status === "ACTIVE" ? C.liveLinkReplace : C.linkHint)}</p>
         </div>
       )}
       {d.inProcessCents > 0 && !(live && live.status === "AUTHORIZED") && <p style={muted}>{C.inProcess(formatARS(d.inProcessCents))}</p>}
@@ -535,6 +587,7 @@ export function PlanPaymentsPanel({ programId, dueCents, archived, onChanged, pl
         <PlanLinkDrawer
           programId={programId}
           purpose="deposit"
+          replaces={linkReplaceNotice(live, "deposit")}
           dueCents={dep.requestedCents}
           onClose={() => setDrawer(null)}
           onCreated={() => setReload((n) => n + 1)}
@@ -556,6 +609,7 @@ export function PlanPaymentsPanel({ programId, dueCents, archived, onChanged, pl
       {drawer === "link" && (
         <PlanLinkDrawer
           programId={programId}
+          replaces={linkReplaceNotice(live, "plan")}
           dueCents={dueCents ?? 0}
           onClose={() => setDrawer(null)}
           onCreated={() => setReload((n) => n + 1)}
@@ -565,10 +619,24 @@ export function PlanPaymentsPanel({ programId, dueCents, archived, onChanged, pl
   );
 }
 
-function LiveLinkRow({ url, amountCents, expiresAt, onCopied }: { url: string; amountCents: number; expiresAt: string; onCopied: (ok: boolean) => void }) {
+/** Exportada para el render test. ZB-5: el rótulo dice de qué es el link vivo (seña o plan). */
+export function LiveLinkRow({
+  url,
+  amountCents,
+  expiresAt,
+  purpose = null,
+  onCopied,
+}: {
+  url: string;
+  amountCents: number;
+  expiresAt: string;
+  purpose?: "deposit" | "plan" | null;
+  onCopied: (ok: boolean) => void;
+}) {
+  const label = purpose === "deposit" ? PLAN_DEPOSIT_UI_COPY.liveLink : C.liveLink;
   return (
-    <div data-testid="plan-live-link" style={{ display: "grid", gap: 6 }}>
-      <p style={{ margin: 0, fontSize: 12.5, color: "var(--navy-700)" }}>{C.liveLink(formatARS(amountCents), formatArDateTime(expiresAt))}</p>
+    <div data-testid="plan-live-link" data-live-purpose={purpose ?? undefined} style={{ display: "grid", gap: 6 }}>
+      <p style={{ margin: 0, fontSize: 12.5, color: "var(--navy-700)" }}>{label(formatARS(amountCents), formatArDateTime(expiresAt))}</p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", minWidth: 0 }}>
         <input className="k-input" readOnly value={url} aria-label={C.link} onFocus={(e) => e.currentTarget.select()} style={{ flex: "1 1 220px", minWidth: 0 }} />
         <Button type="button" variant="ghost" size="md" onClick={() => void copyText(url).then(onCopied)}>
@@ -608,9 +676,10 @@ export function PlanDepositRow({
       data-deposit-status={deposit.status}
       style={{ display: "grid", gap: 6, padding: 12, borderRadius: "var(--r-sm)", border: "1px solid var(--navy-100)" }}
     >
-      <span style={{ fontSize: 13, color: "var(--navy-900)" }}>
-        <strong style={{ fontWeight: 700 }}>{DC.title}:</strong> {deposit.label}
-      </span>
+      {/* ZB-1 (CF6b ZF2): título aparte, como «Turnos cubiertos por el plan»; antes «Seña del plan: Seña pendiente: $X»
+          (doble rótulo, porque `deposit.label` del server ya empieza con «Seña…»). */}
+      <h4 style={sectionTitle}>{DC.title}</h4>
+      <span style={{ fontSize: 13, color: "var(--navy-900)" }}>{deposit.label}</span>
       {buttons.blocked && (
         <p data-deposit-blocked="" style={muted}>
           {buttons.blocked}
@@ -635,7 +704,7 @@ export function PlanDepositRow({
             </Button>
           )}
           {buttons.waive && (
-            <Button type="button" variant="ghost" size="md" onClick={onWaive} disabled={busy} busy={busyKey === "waive"} busyText="Guardando…">
+            <Button type="button" variant="ghost" size="md" onClick={onWaive} disabled={busy} busy={busyKey === "waive"} busyText="Perdonando…">
               {DC.waive}
             </Button>
           )}
@@ -823,12 +892,15 @@ function PlanLinkDrawer({
   onClose,
   onCreated,
   purpose = "plan",
+  replaces = null,
 }: {
   programId: string;
   dueCents: number;
   onClose: () => void;
   onCreated: () => void;
   purpose?: "plan" | "deposit";
+  /** ZB-5: hay un link vivo del otro propósito y generar este lo anula. */
+  replaces?: string | null;
 }) {
   const save = useSaveAction({ errorTo: "inline" });
   // Una clave por instancia del drawer (AGENTS §4): un reintento tras un error de red manda la MISMA clave y el server
@@ -859,6 +931,11 @@ function PlanLinkDrawer({
               {deposit ? PLAN_DEPOSIT_UI_COPY.linkAmount(formatARS(dueCents)) : PLAN_LINK_DRAWER_COPY.amount(formatARS(dueCents))}
             </p>
             <p style={muted}>{deposit ? PLAN_DEPOSIT_UI_COPY.linkHint : C.linkHint}</p>
+            {replaces && (
+              <p data-link-replaces="" style={muted}>
+                {replaces}
+              </p>
+            )}
             {save.error && (
               <p role="alert" className="k-alert" style={{ margin: 0 }}>
                 {save.error}

@@ -95,7 +95,8 @@ export function linkAmountOptions(s: PaymentLinkSuggestions): LinkAmountOption[]
       hint: s.depositPaidCents > 0 ? PAYMENT_LINK_FORM_COPY.depositPaidNote(formatARS(s.depositPaidCents)) : null,
     });
   }
-  if (s.remainingCents > MIN_ONLINE_CHARGE_CENTS) {
+  // ZB-7 (= PSM-BK-H3): un turno de plan no lleva seña por turno (C-PSM7); el server la rechazaba recién al generar.
+  if (s.canDeposit !== false && s.remainingCents > MIN_ONLINE_CHARGE_CENTS) {
     out.push({
       key: "OTHER",
       purpose: "DEPOSIT",

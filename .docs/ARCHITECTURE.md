@@ -3358,7 +3358,8 @@ que exige un Actor del staff.
 - **Pago del plan (C-PP-M5, M28;** diseño literal `wip-20/pp-design-planpay.md`, enmiendas P1-P7).
   - Modo por consultorio `BookingPaymentPolicy.planPaymentMode` (`PER_BOOKING` | `TOTAL` | `BOTH`, default
     `PER_BOOKING`) y override por plan `TreatmentProgram.paymentMode`. El modo solo decide los botones del portal; el
-    staff siempre puede generar el link del plan (P6).
+    staff siempre puede generar el link del plan (P6). **Enmienda CF6b (C-PSM7):** con cualquier modo, un turno de plan
+    ya no ofrece seña por turno (DEPOSIT), solo el resto o el turno entero; la seña es la del plan (ADR-052).
   - Cobro = `OnlineCharge` LINK kind `FREE` con `programId`, sin turno; un link vivo por plan (índice parcial). Monto
     del server = lo que falta contra lo pactado, con plan ACTIVE o COMPLETED con deuda (P2), también por sesión (P4),
     tope de $ 1.000.000 por cobro (fila 37). «Pactado / Pagado / Falta pagar» para el paciente (P3).
@@ -3367,7 +3368,9 @@ que exige un Actor del staff.
     que sobra es **crédito del plan**, derivado (pagado − asignado − reintegrado, sin filas, E-2), que se consume al crear
     o cobrar un turno del plan (`commitPlanRowsInTx`). El guard de la base toma turno → cobro y valida los dos topes;
     `onlineDepositCents` suma asignaciones con una sola fórmula (`booking_online_deposit_total`). El crédito solo va a
-    turnos del mismo plan (revisor M-2, fila 18).
+    turnos del mismo plan (revisor M-2, fila 18). **Enmienda CF6b (M38, ADR-052):** la asignación tiene una segunda fuente,
+    la seña del plan cobrada a mano (`depositId`, «exactamente una»), y el webhook de un pago del plan salda la seña
+    PENDING; ver «Enmiendas de CF6b».
   - Reintegro: solo el dueño de la cuenta (CF5), total del crédito sin usar; bloqueado con sesiones ya realizadas
     (`plan-consumed`, filas 102 y 107, también antes de la 2FA). Un reintegro parcial de MP deja el pago fuera del
     crédito (fail-closed, fila 114). Parcial desde la app → **M29** (P1).
@@ -3596,7 +3599,8 @@ migración.
   base compartida de BC4.
 
 **Consecuencias.** Las cancelaciones tardías y los cargos entraron con BC3 (Reportes+, enmienda de C-REP2 y C-REP7 en
-ADR-048). Un turno archivado no cuenta en los
+ADR-048); la seña del plan cobrada a mano, con CF6b (fragmento `manualPlanDepositCollectedItemsSql`, ver «Enmiendas de
+CF6b»). Un turno archivado no cuenta en los
 reportes (D-REP-3 enmendado por BC4, D-ARC-23). La Secretaria baja el Excel sin la hoja de plata y con «Por cobrar» en conteos (D-REP-K3).
 
 ### Módulos nuevos de BC1
@@ -3996,11 +4000,13 @@ ofrecía «Avisar que no puedo ir» fuera de plazo sin ninguna consecuencia. Mar
       PAID(MANUAL) → PENDING («Anular cobro»); PAID(DEPOSIT) → WAIVED; PAID(ONLINE) → WAIVED `refunded`, conservando el
       rastro del cobro;
     - perdonar un PENDING no inventa un cobro (W0-REV-1);
-    - el INSERT exige un turno cerrado con el motivo del cargo, que no sea de plan (§H-4) y que sea del profesional del
-      cargo;
+    - el INSERT exige un turno cerrado con el motivo del cargo y que sea del profesional del cargo; hasta CF6b, además,
+      que no fuera de plan (§H-4). **Desde M38 (CF6b, ADR-052)** un turno de plan sí tiene cargo, con la foto del plan
+      (`planRuleId`), `ruleId` NULL, `depositAppliedCents = 0` y PENDING;
     - el cargo **nunca se borra**.
-  - Plan, invitado (`patientId` NULL) y turnos que no estaban CONFIRMED nunca generan cargo (D-AUS-8). Lo exige
-    `bookingFeeEligibility`, y para los de plan también la base.
+  - Invitado (`patientId` NULL) y turnos que no estaban CONFIRMED nunca generan cargo (D-AUS-8). Lo exige
+    `bookingFeeEligibility`. Un turno de plan **sin foto** tampoco (y lo exige la base); con foto, rige la multa del plan
+    (C-PSM8, CF6b).
 - **Penalidad = la mayor (C-AUS2, decisión 31, E8).**
   - «Pagado de antemano» = Σ de los `OnlineCharge` PAID **efectivos** del turno (`COALESCE(imputedBookingId,
     bookingId)`, efecto DEPOSIT **o FULL**, D-AUS-10 y §H-3). No incluye las asignaciones del plan ni los cobros con
@@ -4023,7 +4029,9 @@ ofrecía «Avisar que no puedo ir» fuera de plazo sin ninguna consecuencia. Mar
     quoteCents }`. Si la cotización cambió, vuelve a preguntar, hasta 3 veces y sin loop.
   - Cerrar el diálogo = «No cobrar» (D-AUS-9): audit `booking_fee.skip` sobre el turno. Si el chunk del diálogo no baja,
     o no hay `ConfirmProvider` (`useOptionalConfirm`), también es «No cobrar». El turno queda para «Generar cargo».
-  - Lote, candado, plan, archivo y reserva vencida nunca preguntan ni generan.
+  - Lote, candado, plan, archivo y reserva vencida nunca preguntan ni generan. **Enmienda CF6b:** un turno de plan con
+    foto y el plan vivo (ACTIVE / PAUSED, sin archivar) sí pregunta, con la línea del plan (C-PSM8, ADR-052); la
+    cancelación del plan, el archivo y los cierres del sistema siguen sin preguntar.
   - **Enmienda CZ (ZA-5, decisión 9):** `feePromptOf(bookingId, q, { copagoCollected })` suma al final de la línea
     `BOOKING_FEE_COPY.promptCopago` = «El copago ya está cobrado.» cuando `copagoCollectedByHand`: `paymentStatus='PAID'`
     y lo pagado online sin cobrador no lo cubre. Va en el drawer, en Recepción y en «Generar cargo». Solo cambia el
@@ -4097,7 +4105,8 @@ ofrecía «Avisar que no puedo ir» fuera de plazo sin ninguna consecuencia. Mar
   - a mano: por la rama manual nueva de Caja = Ingresos = Reportes (nota en ADR-033);
   - por MP: por la rama online que ya existía;
   - cubierto por lo pagado: 0 plata nueva, porque ya contó al acreditarse.
-  - Un cargo **nunca** toca `copagoCents`, `paymentStatus`, `copagoPaidAt` ni el saldo del plan. La fila es la
+  - Un cargo **nunca** toca `copagoCents`, `paymentStatus`, `copagoPaidAt` ni el saldo del plan (desde CF6b, el de un
+    turno de plan suma aparte a «Debe del plan», `feesOwedCents`, sin tocar «Falta pagar»). La fila es la
     instantánea `BookingFee.practitionerId`: si se reasigna un turno cerrado con cargo, el copago y el cargo quedan en
     filas distintas (AUS-$-H4).
 - **4B de F2 dentro de M33 (C-4B, E3, D-4B-1..9).**
@@ -4599,6 +4608,230 @@ el oráculo del slug (ZA-3: un sufijo `-1` solo confirma que el slug existe en a
 | `components/biblioteca/exercise-audience-chips.ts` | Chips, píldoras y URL de la biblioteca, compartidos por la grilla y el detalle (servidor y cliente) |
 | `components/layout/workspace-not-found.tsx` | El 404 del workspace, renderizable desde una página (EJP-E2E-H1) |
 | `tests/unit/cf6-exercise-read-guard.test.ts` · `tests/integration/cf6-*.test.ts` · `tests/e2e/cf6-mh-rc.spec.ts` · `tests/e2e/support/cf6.ts` · `tests/perf/cf6-ejp.perf.test.ts` | Guard C-EJP12, M36/M37, CZP, EJP, RM, MH, RC, E2E y perf |
+
+## CF6b (18-nov-2026): seña y multa propias del plan (M38, ADR-052)
+
+> En `develop`, **sin push**: `44e5d84` (W0, **M38**) · `4431a10` (W1) · `c306890` (W2) · `0008c8e` (W3) · `ea2264f` (W4)
+> + Z (ZA, ZB, ZF1, ZF2, ZG y DOC, sin commit al escribir esto). M38 está aplicada solo en el Docker local y sale con el
+> **push único de CF6** al final de CF6c, tercera (M36 → M37 → M38 → M39; [RUNBOOK «M38 en prod»](MIGRACIONES-RUNBOOK.md)).
+
+Diseño con el SQL literal, los contratos C-PSM1..16 y los defaults D-CF6-B1..B20 en `wip-20/cf6-design-psm.md` (§B.0
+re-relevamiento con las enmiendas P0-1..P0-19, §B.1-B.6). Hallazgos y decisiones en AUDIT [«Ronda CF6b»](AUDIT.md#ronda-cf6b).
+Esta sección asienta el diseño **como quedó**, con las enmiendas de sesión que cambian contratos.
+
+### ADR-052 — Seña y multa propias del plan (status: ACCEPTED, CF6b, 18-nov-2026)
+
+**Contexto.** Decisiones de Martin del 15-nov (CF5-13: «el plan tiene su propia seña y multa, unificadas y configurables;
+los turnos del plan no llevan seña ni multa por turno») y del 17-nov (§36.2: seña = pago único al empezar, fija o % del
+total, que se descuenta del saldo; multa = cargo fijo o % del precio de la sesión con la misma pregunta; «Aplicar la regla
+vigente» por plan). Hasta CF6b `booking_fee_guard` rechazaba todo cargo de un turno de plan (§H-4 de BC3) y un turno de
+plan podía pedir seña por turno.
+
+**Decisión.**
+- **Regla del plan (C-PSM1, D-CF6-B1, B3, B18; `lib/plan-policy{,-internal,-logic,-types}.ts`).** `PlanPolicyRule` guarda
+  juntas la seña (`NONE | FIXED | PERCENT` del total pactado) y la multa (`NONE | FIXED | PERCENT` del precio de la sesión,
+  por ausente y/o tarde, con `chargeViaMp`). Versionada y append-only (molde `AbsenceFeeRule`): una vigente por consultorio
+  y una por profesional; la propia manda **en bloque** (seña y multa). Cambiar = cerrar y abrir bajo el advisory
+  `kinesoft:planpol:<tenant>:<practitionerId|clinic>` tomado **antes** de leer, con CAS por `expectedOpenId` en dos capas
+  (decisión pura + `updateMany` con `effectiveTo: null`). Apagar = una versión NONE; «Usar la del consultorio» = cerrar la
+  propia. PSM-POL-D2: en el consultorio, sin vigente y NONE/NONE no se escribe nada; en un profesional NONE/NONE **sí** se
+  escribe («nada en mis planes», manda en bloque). Edita la del consultorio y la de cualquiera quien tiene
+  `tenant.sensitive`; cada profesional la suya en «Mi agenda». Audits `plan_policy_rule.set` / `.inherit` con ids,
+  centavos, bps y booleanos. Configuración **+0**: la regla entra como tercer `json_agg` de `loadBookingPolicyConfigInTx`.
+- **Foto (C-PSM2, D-CF6-B2).** `TreatmentProgram.planRuleId` apunta a la versión inmutable vigente al crear el plan.
+  `createPlanInTx` la resuelve y la escribe en el mismo INSERT, solo si la versión tiene seña o multa distinta de NONE.
+  NULL = sin seña ni multa del plan: **todos los planes anteriores a CF6b**. Únicos escritores: el alta y C-PSM16, custodiados
+  por `tests/unit/cf6-psm-plan-rule-writers.test.ts` (`[CF6-PSM-RW0..4]`; RW3 exige el null dentro del `where`, W1-REV-4).
+  Cambiar la regla no toca los planes que ya existen. ZA: `setPlanPolicyRule` ∥ alta puede dejar como foto una versión
+  que se cerró en el medio (el guard no mira `effectiveTo`: es la foto); no hay ciclo de locks.
+- **Lectura del alta (P0-14).** `getPlanPolicyForPlan` (gate `plans.manage` o `tenant.sensitive`, PSM-POL-D3; la Secretaria
+  y Facturación quedan afuera) da la regla efectiva del responsable y su resumen armado en el server
+  (`planPolicySummaryLines`, PSM-POL-D1; la seña FIJA dice «…, sin pasar del total del plan.», ZB-8). El drawer la pide solo
+  en el alta, con el responsable elegido (PSM-U-PLAN-D7); sin precio, «Sin precio, este plan no lleva seña.»; sin regla, no
+  hay recuadro (ZB-9).
+- **Seña del plan (C-PSM3, B4-B6, B17; `lib/plan-deposit-{logic,types}.ts`).** `PlanDeposit`, una viva por plan, nace en la
+  tx del alta (clave `plandep:<programId>`) si la foto tiene seña y el plan tiene precio. FIXED tal cual; PERCENT = bps del
+  pactado, half-up a pesos con `percentOfCentsHalfUpPesos` (el mismo redondeo de la multa). Tope: el pactado y **$1.000.000**
+  (techo del CHECK y de un pago de MP; PSM-K2-H1, default de sesión). Menos de $1 o sin precio = sin fila. El monto no cambia
+  nunca; al paciente se le pide `min(monto, falta pagar)`. Pendiente **no bloquea** agendar ni atender (B6); cubre las
+  primeras sesiones (B5). Una seña perdonada no se regenera (B17) y ninguna se borra.
+- **Seña a mano (C-PSM4; `lib/plan-deposits{,-internal}.ts`).**
+  - **Cobrar:** `lockPlanMoneyInTx` (pasos 1, 2, 3 y 5 de C-PSM12) → PENDING → PAID(MANUAL, medio obligatorio C-AS2, quién,
+    `paidAt`) → `applyPlanCreditInTx({ locked: true })` → `cancelLivePlanLinksInTx` (`collected`) → audit
+    `plan_deposit.collect`. Rechaza con un pago del plan AUTHORIZED (`planPaymentInFlight`), con el plan archivado o
+    CANCELLED (`planClosed`; PAUSED sí cobra, PSM-DEP-D2) y **con `covered`**: si `min(seña, falta) < seña` (D-INT-W1-1,
+    default hasta que decida Martin; copy ZB-2 «Al plan le falta pagar menos que la seña: perdoná la seña y, si falta algo,
+    cobralo como pago del plan.»). La seña pasa a PAID por su `amountCents` **entero** (la base no tiene «monto cobrado»):
+    sin el bloqueo, el paciente pagaba de más y quedaba «a favor».
+  - **Anular cobro:** `loadPlanAllocationInTx` → `planDepositUncollect` (usa `planRefundBlocker`: con una realizada cubierta,
+    «La seña ya se usó en sesiones realizadas: no se puede anular»; nunca revierte la asignación de un turno cobrado a mano,
+    PSM-DEP-H5) → asignaciones `refunded` → `recheckPlanCoverageInTx` por turno → PENDING. No re-aplica el crédito de otros
+    pagos a los turnos liberados (PSM-DEP-D3, decide Martin: queda «a favor» para «Aplicar saldo a favor»).
+  - **Perdonar:** pasos 1 y 3 → WAIVED `manual`, y anula con `manual` el link «Seña del plan» ACTIVE (PSM-DEP-D4).
+  - **Permisos:** cobrar y anular = `canCollectCopago` sobre el responsable **actual** (`collectOwn` exige además acceso
+    full; PSM-DEP-D1). Perdonar = Titular (`account.manage`) o el responsable del plan; sin responsable, solo el Titular
+    (W2-REV-3, ZF1: la action ya no cae en `PlanDeposit.practitionerId`). Soporte nunca.
+  - CAS por `expectedUpdatedAt` (= `PlanPaymentPanelDeposit.updatedAt`) + `idempotencyKey` opcional por apertura (replay =
+    `ok` con `replayed: true`, PSM-DEP-D5). Audits `plan_deposit.collect/uncollect/waive` con ids y centavos, sin PHI. Un
+    RAISE de los guards bajo los locks vuelve como `stale` (PSM-DEP-D8). Sentencias: cobrar 20 (3 turnos), anular 17,
+    perdonar 9 (`[CF6-PSM-DEP12]`, `[CF6-PSM-PERF5]`).
+- **Seña por Mercado Pago (C-PSM5, B15).** Es un pago del plan de M28 (`OnlineCharge.programId`) por `min(seña, falta)`,
+  con concepto «Seña del plan» (`PLAN_DEPOSIT_CHARGE_CONCEPT`, sin título ni servicio). Cualquier pago del plan que entra a
+  PAID con la seña PENDING la deja PAID(ONLINE, `paidChargeId`, `paidAt = approvedAt`) en la misma tx del webhook
+  (`settlePlanDepositForPlanChargeInTx`, +2: UPDATE + audit `plan_deposit.paid_online`); si ese cobro pasa a REFUNDED, la
+  seña queda WAIVED `refunded` con el rastro (`plan_deposit.refunded`). También la salda un pago por menos que la seña (letra
+  del contrato, W2-REV-6) y un duplicado de un link anulado (`CANCELLED → PAID`, ZA-3, decide Martin). El equipo genera el
+  link siempre (`createPlanPaymentLink({ purpose: "deposit" })`); el portal ofrece «Pagar la seña» (`sena:<programId>`,
+  `startPortalPlanDepositPayment`) con MP prendido, cuenta ACTIVE, política distinta de OFF y `chargeViaMp` de la foto, sin
+  mirar `planPaymentMode`. **Un link vivo por plan** (M28): el de la seña reemplaza al del saldo y al revés (PSM-PAY-D2; el
+  panel dice de cuál es y avisa antes de reemplazar, ZB-5 con `liveLink.purpose`); el de la seña no anula los links de los
+  turnos (PSM-PAY-D1).
+- **Saldo sin doble conteo (C-PSM6, B7).** Cada peso está en una de tres partes: dentro del copago de un turno PAID cubierto
+  entero, dentro de `onlineDepositCents` de un turno no PAID, o en el crédito sin asignar. `planMoneyByProgramInTx` es la
+  única fuente y **una** sentencia que parte de `unnest(ids)` (P0-7: un plan cuya única plata es la seña a mano no tiene
+  `OnlineCharge`): suma la seña PAID a mano como fuente acreditable (`creditableCents`, `paidCents`) y devuelve `deposit`
+  (sin viva, la última WAIVED, PSM-PAY-D3) y `feesOwedCents`. La seña por MP no suma por sí misma: la cuenta su
+  `OnlineCharge`. `planBalance` y `planPaymentView` **no** tienen término de seña; D-CF5-14 sigue literal
+  (`lib/plan-pricing.ts:448`, `[CF6-PSM-K2-8]`). «Debe del plan» = `owedCents` = Falta pagar + cargos pendientes. El motor de
+  M28 corre con dos fuentes (`OnlineChargeAllocation.depositId`, «exactamente una»): orden por fecha de cobro y, a igual
+  fecha, la seña primero (PSM-K2-H2).
+- **Turnos de plan sin seña por turno (C-PSM7).** `perBookingDepositAllowed` corta DEPOSIT en `decidePortalBookingPayment`
+  y en el link del equipo (`PLAN_BOOKING_NO_DEPOSIT_COPY`, después del replay por key y antes de la cuenta, PSM-BK-D1); el
+  drawer del link ya no ofrece «Otro monto» (`PaymentLinkSuggestions.canDeposit`, ZB-7). Con foto o sin ella. Lo existente
+  no se migra (seña pagada, link vivo, turno adoptado, imputación de CF5).
+- **Multa del plan (C-PSM8, C-PSM9, B7-B11).**
+  - Cotiza con la foto sola (B8). Los hechos (`loadFeeFactsInTx`) traen foto, `pricingMode` y cuota
+    `COALESCE(Session.priceCents, pricePerSessionCents)` en la **misma** sentencia (3 LEFT JOIN por PK): 1 sentencia con
+    foto o sin ella. FIXED tal cual; PERCENT sobre la cuota si el plan tiene precio (cuota NULL o 0 → sin cargo, D-K1-1) y si
+    no sobre `particularQuoteCents`; menos de $1, sin cargo.
+  - **Solo con el plan vivo** (D-INT-W2-1, default hasta que decida Martin): `CASE WHEN p."archivedAt" IS NULL AND
+    p."status" IN ('ACTIVE','PAUSED') THEN p."planRuleId" END`. Un turno que sigue CONFIRMED en un plan CANCELLED,
+    COMPLETED o archivado da `none/plan`: ni pregunta, ni cargo, ni «Generar cargo», ni aviso del portal (+0).
+  - La pregunta es la de siempre (`feePrompt`, 0 filas); la línea la arma el server (`feePromptOf` con `scope: "plan"`): «Se
+    suma a lo que debe del plan: se lo cobrás en Recepción.» (+ «…o lo paga por el link.»), y «La sesión ya está paga: queda
+    para el turno que la reemplace.» si la cuota está cobrada con cualquier medio (D-K1-2, en lugar de «El copago ya está
+    cobrado.»). El drawer usa `FeeGenerateQuote.line` y no inventa la línea en el cliente.
+  - La fila es `BookingFee` con `planRuleId` = la foto, `ruleId` NULL, `depositAppliedCents = 0`, PENDING (lo exige la base);
+    cobrar, anular, perdonar, generar (30 días), link y reactivar valen como C-AUS7/C-AUS8: **reactivar un turno de plan
+    perdona su cargo** (PSM-T-H1). No toca copago, `paymentStatus`, la sesión ni las asignaciones: la sesión sigue libre
+    (B10). Suma `feesOwedCents`; un cargo cobrado no es «Pagado» del plan. Sacar del plan o adoptar rechazan un turno con
+    cargo vivo (PENDING o PAID). Un origen del portal tira `BookingFeeWriteError` (PSM-FEE-D1: el paciente no cancela turnos
+    de plan, C-AUS4). Sin lock del plan (C-PSM12).
+  - El drawer monta la sección del cargo también en turnos de plan (INT-W3, `feeSectionWanted`); «Perdonar» un cargo sin
+    seña descontada dice solo «El paciente ya no lo debe.» (ZB-3); el toast del Ausente con cargo suma «Se registró el cargo
+    por ausencia de $X.» a la línea del plan (ZB-6). El mail del cargo suma «Se suma a lo que debés de tu plan.» (B14,
+    `plan: fee.planRuleId != null`); no hay mail nuevo para la seña.
+- **Plata (C-PSM10, B12, B16).** La seña a mano entra una vez, por `paidAt`, fuente `manual`, medio = `paymentMethod`, en la
+  fila de `PlanDeposit.practitionerId` con su `appliesManual` (B12, sin «A transferir»), por **un** fragmento:
+  `manualPlanDepositCollectedItemsSql` (`lib/caja-collected-sql.ts:171`), que interpolan `collectedLedgerInTx`,
+  `revenueAmountsInTx` y `reportCollectedLedgerInTx` (con `active()`). Cuenta el `amountCents` entero (PSM-$-D1). Sus
+  asignaciones no son plata nueva: restan del cobro a mano del turno (`collectedInAdvanceCentsSql`, sin cambios) y quedan
+  fuera del reparto `plan` de P5 y de «por realizar» (JOIN interno de la allowlist). No entra en «Por cobrar» (B16).
+  Paridad Caja = Ingresos = Σ (a) de Reportes (ZA la midió con el escenario real: nada se cuenta dos veces).
+- **«Pagado con el plan» (ZA-1, ZF1).** Un turno `pricedByPlan` cubierto **entero** por el crédito del plan (seña a mano o
+  pago del plan; `onlineDepositCents ≥ copago`, `MERCADO_PAGO` sin cobrador) dice «Pagado con el plan» sin acción en el
+  drawer y en Facturación (`copagoCollectViewFor`, `PLAN_COVERED_LABEL` copiado en `lib/booking-collect.ts`, +0 bytes de
+  cable). Antes, una seña cobrada en efectivo salía «Pagado por Mercado Pago». Cubierto en parte y el resto a mano sigue
+  «Pagado · Efectivo» con «Deshacer».
+- **Ciclo de vida (C-PSM11 + P0-9, B13).** Cancelar o archivar el plan pasa la seña PENDING a WAIVED `plan_closed` en la misma
+  tx (`waivedByUserId` NULL; el conteo va en el audit del plan, PSM-PLAN-D1/D2); el predicado «hay plata del plan» suma la
+  seña PENDING / PAID, así entra al camino de la plata. La pagada sigue `releaseOnPlanCancel`: lo asignado a futuros vuelve al
+  crédito, cubre realizados impagos y el resto queda «a favor»; nunca libera la asignación de un turno con plata propia
+  (`moneySafe`). Devolverla = «Anular cobro» o el reintegro total de Cobros (sin parcial hasta M29). **COMPLETED no la
+  perdona** (letra del contrato; PSM-PLAN-H4 / W2-REV-7, decide Martin). Repreciar a «sin precio»: rechazo con seña pagada;
+  con una pendiente, WAIVED. El traspaso de responsable no mueve `PlanDeposit.practitionerId`.
+- **Locks (C-PSM12).** Orden único: (1) `lockPlanPatient`; (2) `Booking FOR UPDATE` por id; (3) `PlanDeposit FOR UPDATE`; (4)
+  `BookingFee FOR UPDATE`; (5) `OnlineCharge FOR UPDATE` por id; (6) `OnlineChargeAllocation`. `lockPlanMoneyInTx` suma el paso
+  3 (3 → 4 sentencias). Todo escritor de `PlanDeposit` toma (1) primero (PSM-PLAN-H5). `applyPlanPolicyRule` toma solo la
+  fila del plan. Nada de red en la tx. ZA corrió las carreras con dos conexiones (cobrar ∥ webhook, doble cobro, anular ∥
+  anular, cerrar turno ∥ cancelar plan): `deadlocks` Δ 0.
+- **Portal y PHI (C-PSM13).** Inicio: fila aparte «Tenés que pagar la seña de tu plan: $X.» (no suma a «Te falta pagar»).
+  Pagos: «Seña del plan» dentro de la tarjeta del plan con «Pagar la seña», «Se paga en el consultorio» o, con un pago del
+  plan en proceso, «Tenés un pago del plan en proceso en Mercado Pago: cuando se acredite, cubre la seña.» (ZB-14; `pay:
+  "in-flight"`); con solo la seña pendiente, el estado de cuenta dice «Seña pendiente» y el literal de Inicio (INT-W3-D1). Los
+  cargos de plan, una vez, en «Cargos». El detalle de un turno de plan muestra el aviso **del plan**, una sola línea
+  (`<PolicyNotice … withWindows={b.isPlanBooking}>`, PSM-E2E-H1 / ZB-4), con `feeQuoteCents = planFeeAmountCents(foto, base)`
+  y sin línea si da 0 (PSM-PORT-H6); el invitado no ve aviso (PSM-PORT-D3). El aviso y el cargo leen los mismos hechos
+  (PSM-PORT-D4). Las claves nuevas del portal viajan solo si hay algo que pedir (PSM-PORT-D1). Concepto, mail, `/pagar`,
+  portal y audits sin título del plan, servicio, profesional ni diagnóstico.
+- **Lecturas (C-PSM14, P0-8).** Ninguna sentencia une `BookingFee` con `AbsenceFeeRule` por JOIN interno (LEFT a las dos
+  reglas con `COALESCE(r."chargeViaMp", pr."chargeViaMp", false)`); la asignación se une a `OnlineCharge` por JOIN interno
+  solo en la allowlist (reparto P5 de Caja y su copia de Reportes, lecturas por `chargeId`). Lo custodia
+  `tests/unit/cf6-psm-join-guard.test.ts` (`[CF6-PSM-JG0..5]`); el escáner no ve un ON multilínea (W1-REV-4): un JOIN nuevo
+  se mira a ojo.
+- **«Aplicar la regla vigente» (C-PSM16; enmienda W1-REV-1).** `applyPlanPolicyRule({ programId, expectedUpdatedAt,
+  expectedPlanRuleId })` en `lib/plans-edit.ts` (P0-10): escribe la foto solo si está NULL y la vigente del responsable tiene
+  la multa prendida; no genera seña; CAS del plan + `planRuleId: null` en el WHERE, con `UPDATE … RETURNING` (W2-REV-5, ZF1:
+  6 sentencias con `getActor`). Gate `account.manage` o el responsable + módulo `planes` (PSM-PLAN-D3). Rechaza plan
+  archivado, sin responsable, sin multa vigente y CANCELLED / COMPLETED (`applyRuleClosed`, D-INT-W2-1); `"changed"` →
+  `rule-changed` (la UI relee); ya con foto = no-op `ok`. Audit `plan_policy_rule.apply { programId, planRuleId }`. El botón
+  sale solo con `canApplyRule` del server (ZB-13) y el `useConfirm` literal (ZB-18, el texto con un solo motivo, decide
+  Martin).
+- **UI.** «Planes: seña y multa» en Configuración › General (debajo de «Cargo por ausencia») y en la sección del profesional
+  de «Mi agenda» / «Por profesional», con `dynamic()` y las actions por `import()` al guardar (PSM-U-CFG-D2); «Cobrar por
+  Mercado Pago» solo con cobros online, con aviso si no hay cuenta con qué cobrar (ZB-11). Panel «Pagos del plan»: título
+  «Seña del plan» aparte (ZB-1), «Cobrar seña» en Drawer con el medio (el Drawer es la confirmación, PSM-U-PLAN-D1), «Anular
+  cobro» y «Perdonar seña» (`tone: "danger"`, «Perdonando…», ZB-19) con `useConfirm` **antes** de la action (flujo puro
+  `depositTransition`, W3-REV-6), «Cargos por ausencia pendientes: $X. Se cobran desde el turno, en la agenda.» (ZB-20). Card y
+  saldo: chip «Seña pendiente» y «Debe del plan» solo con cargos (PSM-U-PLAN-D5; copy copiado en `plan-balance.tsx` por bytes,
+  paridad `[CF6-PSM-U-PLAN5]`).
+- **Presupuestos (C-PSM15).** Configuración +0 (`[CF6-PSM-PERF1]`, `[PF2-d]` sin moverse). Cerrar un turno de plan con cargo
+  posible: 9 / 19 al cobrar, **1 menos** que un turno suelto (`[CF6-PSM-PERF2]`). `toggleBilling` +0 (8). Alta 34 con regla y
+  seña, techo 60 (`[CF6-PSM-PERF4]`). Webhook con la seña PENDING +2 (`[CF6-PSM-PERF6]`). Panel 8 / 11 con la seña PENDING;
+  abrir el de un plan sin foto suma `getPlanPolicyForPlan` (2 actions, PSM-PERF-1, aceptado). `/agenda` +0 en el first load
+  (`[AUS-U1-8]`, `[CF6-PSM-U-AG3]`); sigue en 179,9/180 (ZG-1). Tabla en [PERF «CF6b»](PERF.md).
+
+**Descartados** (§B.1 y B.4). Columna de ámbito en `AbsenceFeeRule` / `PractitionerBookingPolicy` (con rollback, el código
+viejo leería la regla del plan como multa por turno); copiar los valores al plan en vez de la foto por puntero; derivar la
+seña de los pagos del plan (sin rastro de quién cobró ni fila para Caja); `OnlineCharge.depositId` (obligaba a redefinir
+`online_charge_guard`); una tabla paralela de asignaciones; «la mayor» de C-AUS2 en planes (doble conteo con D-CF5-14);
+sumar la seña como término de `planBalance`; recalcular la seña si cambia el precio (B4); bloquear agendar hasta cobrarla
+(B6); que con 100 % la sesión se pierda (B10, cambia el motor de sesiones); «Volver a pedir la seña» (B17); pestaña
+«Planes» en Configuración (B18).
+
+**Consecuencias.**
+- **El día del deploy no cambia nada en la plata:** todos los planes quedan con `planRuleId` NULL y no hay reglas. Lo único
+  visible es que un turno de plan deja de ofrecer seña por turno (mensaje a TMP con `pre.M38.planBookingDeposits`; lo ya
+  pagado sigue contando).
+- **Rollback de código con M38 aplicada** (RUNBOOK «M38 en prod», con ZA-2 y W0-REV-1): el código viejo no escribe nada
+  nuevo, pero con señas cobradas a mano subestima «Pagado», deja la seña fuera de Caja / Ingresos / Reportes (el arqueo no
+  cierra hasta volver a deployar), puede liberar asignaciones de la seña (`released`), no lista los cargos de plan en el
+  portal y el export completo falla.
+- El export no trae `PlanPolicyRule`, `PlanDeposit` ni `BookingFee` (backlog de portabilidad desde BC3, P0B-H13); sí
+  `depositId` y `planRuleId` (P0-18).
+
+### Enmiendas de CF6b a ADR-044, ADR-048 y ADR-049
+
+- **ADR-044 · cobro por plan.** `OnlineChargeAllocation` tiene **dos fuentes** (`chargeId` o `depositId`, CHECK «exactamente
+  una»): `online_charge_allocation_guard` = M28 literal + la rama de la seña a mano (seña PAID(MANUAL) del mismo plan; tope
+  por fuente = `amountCents`) y `booking_online_deposit_total` suma el tercer término (asignaciones vivas de una seña a mano).
+  El crédito del plan, el cobro a mano (`lib/bookings.ts`, `planAllocatedCents` / `planCreditCents`) y `planCovered` del
+  webhook (`consume.ts`) ven las dos fuentes por LEFT JOIN con el predicado `PAID ∧ MANUAL`; `PLAN_COLLECT_COPY.coveredByPlan`
+  pasó a copy neutro (sin «Mercado Pago», PSM-BK-H1). El webhook de un pago del plan salda la seña PENDING. El link vivo
+  del plan tiene propósito (saldo o seña) y se reusa solo si es del mismo (PSM-PAY-D2). E-1 consume también el crédito de la
+  seña al generar turnos (`[CF6-PSM-PAY5]`).
+- **ADR-048 · cargos por ausencia.** `booking_fee_guard` = M33 literal salvo la rama del plan: un turno de plan ya no se
+  rechaza de entrada; el INSERT exige la foto del plan con la multa prendida para ese motivo (y la regla % igual a la del
+  plan), `depositAppliedCents = 0` y PENDING. El primer RAISE perdió «, es de un plan» y conserva «no está cerrado con ese
+  motivo» (`bookingFeeDbError` lo sigue mapeando a `stale`). `BookingFee.ruleId` pasó a nullable con `planRuleId` (CHECK
+  «exactamente una regla»). `bookingFeeEligibility` sin foto da lo de M33; con foto, `quotePlanAbsenceFee`. Un cargo de plan
+  sigue sin tocar copago, `paymentStatus` ni el saldo (`planBalance`), pero suma «Debe del plan» (`feesOwedCents`). El
+  portal lee los cargos con LEFT JOIN a las dos reglas (C-PSM14).
+- **ADR-049 · Reportes y Caja.** Una rama más en las sentencias de plata: el fragmento `manualPlanDepositCollectedItemsSql`
+  (Caja, Ingresos y la copia de Reportes con `active(dm."patientId")`); `[DEC-REP-G2]` pasa de 7 a 8 ramas y `[AUS-$7]`
+  exige que los 3 consumidores importen el fragmento. +0 sentencias en los tres (`pf2-dashboard-budget`, `rep-budget`,
+  `[CF2-PS2-10]` sin tocar). La seña pendiente no entra en «Por cobrar» (d).
+
+### Módulos nuevos de CF6b
+
+| Módulo | Qué es |
+| --- | --- |
+| `lib/plan-policy-{types,logic}.ts` · `lib/plan-policy{,-internal}.ts` | Regla del plan: piezas puras (herencia, cotización, decisión de C-PSM16), versionado con lock y CAS, actions de Configuración y lectura del alta |
+| `lib/plan-deposit-{types,logic}.ts` · `lib/plan-deposits{,-internal}.ts` · `lib/plan-deposit-settle-internal.ts` | Seña del plan: monto, compuertas, cobrar / anular / perdonar a mano y el paso del webhook (sin importar `plan-payments-internal`, para no hacer ciclo) |
+| `lib/caja-collected-sql.ts#manualPlanDepositCollectedItemsSql` | El único lugar donde `"PlanDeposit"` entra a la plata (C-PSM10) |
+| `components/configuracion/panels/plan-policy-{card.tsx,logic.ts}` | Tarjeta «Planes: seña y multa» (General y profesional), diferida |
+| `components/portal/clinic/home-cards.tsx#HomeDepositRow` · `components/portal/payments/payments-view.tsx#PlanDepositBlock` | La seña en Inicio y en Pagos del portal (server components) |
+| `tests/integration/cf6-psm-*.test.ts` · `tests/unit/cf6-psm-*.test.ts` · `tests/unit/render/cf6-psm-*.test.tsx` · `tests/e2e/cf6-psm.spec.ts` · `tests/e2e/support/cf6-psm.ts` · `tests/perf/cf6-psm.perf.test.ts` | M38, suites por sesión, guards C-PSM14 y C-PSM2, render, E2E y perf |
 
 ## Cache & cookies (what is implemented — updated 30-sep-2026)
 

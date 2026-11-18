@@ -3,6 +3,7 @@ import { BOOKING_FEE_COPY } from "../../lib/booking-fees-types";
 import { PLAN_DEPOSIT_COPY } from "../../lib/plan-deposit-types";
 import { PLAN_DEPOSIT_PANEL_COPY as DC } from "../../lib/plan-payments-staff-types";
 import { formatARS } from "../../lib/format";
+import { FEE_PROMPT_COPY } from "../../components/agenda/booking-drawer/fee-prompt-copy";
 import { simulateOnFakeCheckout } from "./support/mp";
 import {
   addAusBooking,
@@ -56,8 +57,8 @@ import {
  *                  y «Pagar la seña», el cargo del turno de plan UNA vez en «Cargos», un turno de plan no ofrece seña por
  *                  turno (control: el suelto sí) → «Pagar la seña» con el MP falso → la seña queda PAID(ONLINE) y el
  *                  portal deja de pedirla.
- *   [CF6-PSM-E2E5] portal a 390: el detalle de un turno de plan muestra el aviso DEL PLAN (C-PSM13), no el del turno.
- *                  `test.fixme` por PSM-E2E-H1 (el aviso no se pinta; handoff a ZF2).
+ *   [CF6-PSM-E2E5] portal a 390: el detalle de un turno de plan muestra el aviso DEL PLAN (C-PSM13), no el del turno
+ *                  (PSM-E2E-H1, arreglado por ZF2: `withWindows={b.isPlanBooking}` en la page del detalle).
  *
  * Fuera (documentado en `wip-20/cf6b-hallazgos.md` § PSM-E2E): el mail B14 (Resend apagado en la suite, lo cubre
  * `[CF6-PSM-MAIL4]`), el link «Seña del plan» del equipo (lo cubre la integración `[CF6-PSM-PAY*]`) y la Secretaria (QA 14).
@@ -337,6 +338,8 @@ test("[CF6-PSM-E2E2] Ausente en un turno de plan desde el drawer → pregunta co
       await expect(ask).toContainText(BOOKING_FEE_COPY.promptPlanDebt(false));
       await ask.getByRole("button", { name: BOOKING_FEE_COPY.charge, exact: true }).click();
       await expect(ask).toBeHidden();
+      // PSM-E2E-H2 / ZB-6 (ZF2): el toast de un turno de plan confirma también el cargo (antes lo tapaba el del plan).
+      await expect(page.getByText(FEE_PROMPT_COPY.charged(FEE))).toBeVisible();
       await expect
         .poll(() =>
           withDb((db) =>
@@ -550,12 +553,7 @@ test("[CF6-PSM-E2E4] portal: Inicio y Pagos con la seña del plan, cargo una vez
   }
 });
 
-// PSM-E2E-H1 (handoff «PSM-E2E → ZF2»): el server arma el aviso del plan (`policyNotice = [«Si no venís…»]`, una sola
-// línea, `[CF6-PSM-PORT2]` verde) pero `PolicyNotice` del detalle (`app/(portal)/portal/c/[slug]/turnos/[id]/page.tsx:178`)
-// saltea SIEMPRE la línea 0 (la de los plazos de `bookingPolicyNotice`): en un turno de plan no se ve nada. Corrida
-// del 18-nov: el control del turno suelto pasa y `[data-policy-notice]` del turno de plan no existe. Afirma lo correcto;
-// ZF2 lo da vuelta a `test(` con el arreglo.
-test.fixme("[CF6-PSM-E2E5] portal: el detalle de un turno de plan muestra el aviso del plan, no el del turno @390", async ({ browser }) => {
+test("[CF6-PSM-E2E5] portal: el detalle de un turno de plan muestra el aviso del plan, no el del turno @390", async ({ browser }) => {
   test.setTimeout(180_000);
   let fx: AusTenant | null = null;
   let user: User | null = null;

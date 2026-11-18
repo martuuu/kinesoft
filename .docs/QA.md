@@ -5,14 +5,14 @@
 > lo crítico que sigue valiendo de ellas está resumido en el §2.
 >
 > **Orden:** §1 QA de producción por plan → §2 P0 (lo que no puede fallar) → §3 lo vigente de T3 a PP, F2, BC1, F1, DEC,
-> HCR (BC2), BC3, BC4, CZ y CF6a. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct
+> HCR (BC2), BC3, BC4, CZ, CF6a y CF6b. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct
 > **prod tiene un cliente vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en
 > el del cliente.
 >
-> **Estado (17-nov):** todo hasta CZ está **en prod desde el 16-nov** (push único M25…M33b, 63 migraciones). Falta el
+> **Estado (18-nov):** todo hasta CZ está **en prod desde el 16-nov** (push único M25…M33b, 63 migraciones). Falta el
 > humo post-push de «CZ» (abajo) y las listas de MB2 a BC4 en prod, en el consultorio de QA. En curso: **CF6** (§36 del
-> plan maestro, tres tandas con M36 → M39 y un solo push al final). **«CF6a»** (abajo) está lista para correr en local;
-> CF6b y CF6c suman la suya al cerrar. En prod, CF6 se prueba recién después de su push único.
+> plan maestro, tres tandas con M36 → M39 y un solo push al final). **«CF6a»** y **«CF6b»** (abajo) están listas para
+> correr en local; CF6c suma la suya al cerrar. En prod, CF6 se prueba recién después de su push único.
 
 ## Cómo se corre
 
@@ -2210,3 +2210,108 @@ cargar fotos a un ejercicio propio es **solo de quien lo creó**; un Profesional
   <nombre>»). Sumar la columna «Importe» entera cuenta los cargos dos veces (está el aviso; va en la nota de cambios).
 - [ ] Precios (landing): Individual muestra «Reportes de ingresos, turnos y pacientes, exportables a Excel» después de
   cobros, en las dos verticales; Individual Kine tiene 8 bullets.
+
+## CF6b · Seña y multa propias del plan (18-nov-2026)
+
+**Con migración M38** (`cf6_plan_sena_multa`), aditiva, solo en local: sale con el push único de CF6 al final de CF6c,
+tercera ([RUNBOOK «M38 en prod»](MIGRACIONES-RUNBOOK.md)). El modelo está en ARCHITECTURE «CF6b» (ADR-052); hallazgos y lo
+que decide Martin en [AUDIT «Ronda CF6b»](AUDIT.md#ronda-cf6b).
+
+Ya corren en el gate: la integración `cf6-psm-*` en los 3 roles (M38, regla, seña a mano, MP, cargo de plan, Caja,
+ciclo de vida, portal), los guards `cf6-psm-join-guard` y `cf6-psm-plan-rule-writers`, los render `cf6-psm-*`, las E2E
+`[CF6-PSM-E2E1..5]` y `[CF6-PSM-PERF1..8]`. **Fuera de la E2E** (van a mano): el mail del cargo de plan (Resend apagado en
+la suite), el link «Seña del plan» del equipo, la Secretaria, la doble pestaña y cancelar el plan con seña.
+
+Esto es la pasada humana **de punta a punta en local** antes del push de CF6 (Docker, `npm run dev:local` con el MP falso,
+login real por rol) y, después del push, los ítems 10-14 del §36.8 en el consultorio de QA (en TMP, solo mirar: los planes
+de TMP quedan sin regla). Roles: **Titular**, **Profesional A** (responsable), **Profesional B**, **Secretaria**, paciente
+del portal.
+
+**Para el mensaje a TMP antes de la ventana** (sale de `pre.M38.planBookingDeposits`): la seña y la multa del plan nacen
+apagadas y se configuran en Configuración › General › «Planes: seña y multa» y en «Mi agenda»; los planes de hoy no cambian
+(solo se les puede aplicar la multa con «Aplicar la regla vigente»); desde el push un turno de plan no ofrece seña por turno
+(lo ya pagado sigue contando y un link vivo se puede pagar hasta vencer).
+
+### 🔴 P0 · «Cómo intentar romperlo» (Anexo B, §B.6)
+- [ ] **(1)** Configuración › General: seña del 20 % y multa del 100 % (Ausente y tarde). Profesional B con regla propia
+  **apagada** en «Mi agenda» (NONE/NONE: «Planes: sin seña ni multa» en «Por profesional»). Un plan de A y uno de B: el de A
+  nace con la seña y la línea del alta la dice; el de B, sin seña ni multa.
+- [ ] **(2)** Plan de $100.000 en 10 sesiones de A: «Seña pendiente: $ 20.000» en la card y en el panel. «Cobrar seña» en
+  efectivo (sin medio: «Elegí cómo pagó.»): turnos 1 y 2 dicen **«Pagado con el plan»** en el drawer y en Facturación (no
+  «Mercado Pago», sin «Deshacer»); Caja suma $ 20.000 **una vez**; el saldo dice Pagado $ 20.000 / Falta pagar $ 80.000.
+- [ ] **(3)** Seña de $ 25.000 (otro plan igual): el tercer turno queda cubierto en parte ($ 5.000). Cobrar el resto en
+  efectivo: Caja suma $ 5.000 por ese turno, no $ 10.000; el turno dice «Pagado · Efectivo» con «Deshacer».
+- [ ] **(4)** «Anular cobro» con la sesión 1 realizada: «La seña ya se usó en sesiones realizadas: no se puede anular» y nada
+  cambia. Sin realizadas: `useConfirm` primero («Volver» no escribe); los turnos vuelven a «por cobrar», la seña a
+  pendiente y Caja ya no la muestra.
+- [ ] **(5)** Doble clic en «Cobrar $X» y la misma seña cobrada desde dos pestañas: una sola fila PAID; la otra pestaña ve
+  «La seña cambió mientras la mirabas: ya actualizamos el panel.» y el panel se relee.
+- [ ] **(6)** Ausente en un turno de plan con regla: «¿Cobrar cargo por ausencia de $X?» con «Se suma a lo que debe del plan:
+  se lo cobrás en Recepción.». «Cobrar»: el toast dice la línea de la sesión **y** «Se registró el cargo por ausencia de
+  $X.»; chip «Debe $X» en Recepción; el saldo muestra «Debe del plan» = Falta pagar + $X y «Cargos por ausencia pendientes:
+  $X. Se cobran desde el turno, en la agenda.»; «Falta pagar» no cambia. Reabrir el drawer: la sección del cargo está
+  (cobrar, anular, perdonar, link). Reactivar el turno: el cargo queda perdonado. «Perdonar» un cargo de plan dice solo «El
+  paciente ya no lo debe.».
+- [ ] **(7)** Ausente en un turno de un plan viejo (sin foto) o de un plan **cancelado dejando los turnos** / finalizado /
+  archivado: no pregunta y no hay «Generar cargo» (D-INT-W2-1).
+- [ ] **(8)** Cambiar la regla del consultorio después de crear el plan: el plan sigue con la suya (la seña no cambia; la
+  multa cotiza con la vieja).
+- [ ] **(9)** Cancelar un plan con la seña pendiente: la seña queda «perdonada al cerrar el plan». Con la seña pagada y una
+  sesión hecha: lo asignado a futuros vuelve al crédito y el resto queda «a favor». Finalizar un plan con la seña pendiente:
+  la seña **sigue pendiente** (W2-REV-7, decide Martin).
+- [ ] **(10)** Portal a 390: Inicio con «Tenés que pagar la seña de tu plan: $ 20.000.» aparte de «Te falta pagar»; Pagos con
+  «Seña del plan» y «Pagar la seña» (con MP) o «Se paga en el consultorio» (sin MP o sin cuenta); con solo la seña pendiente,
+  el estado de cuenta dice «Seña pendiente». Un turno de plan **no** ofrece seña por turno; el cargo de plan aparece una
+  vez, en «Cargos». «Pagar la seña» con el MP falso → «¡Pago recibido!» → el portal deja de pedirla y el panel dice «Seña
+  pagada con Mercado Pago».
+- [ ] **(11)** Link de seña del equipo («Otro monto») en un turno de plan: el drawer no lo ofrece; por RPC, el rechazo con
+  el copy de C-PSM7.
+- [ ] **(12)** Sacar del plan un turno con cargo: «Este turno tiene un cargo por ausencia: para sacarlo del plan, perdoná el
+  cargo (si ya está cobrado, anulá antes el cobro).». Adoptar a un plan un turno con cargo: rechazo.
+- [ ] **(13)** Reportes (a): Σ = Caja = Ingresos con la seña a mano y un cargo; archivar al paciente: sale de Reportes y queda
+  en Caja.
+- [ ] **(14)** Secretaria: cobra la seña (con el medio) pero no ve «Perdonar seña» ni «Aplicar la regla vigente»; en el saldo
+  del plan ve la seña y los cargos (PSM-PAYR-D6); en Reportes, conteos de cargos y nunca montos.
+- [ ] **(15)** Todo lo de arriba a 390 px y con `prefers-reduced-motion`: el estado final se ve completo sin animación; los
+  botones del panel del plan y de la tarjeta se tocan cómodos (44 px).
+- [ ] **(16)** `--pre` y `--post` locales con M36, M37 y M38 aplicadas (`--post` 164 PASS); el `--pre` con `pg_dump` 17 en el
+  `PATH`.
+
+### Seña: bordes y decisiones con default
+- [ ] **D-INT-W1-1:** plan de 10 × $ 10.000 con 9 cobradas y seña de $ 15.000: «Cobrar seña» da «Al plan le falta pagar menos
+  que la seña: perdoná la seña y, si falta algo, cobralo como pago del plan.» con «Perdonar seña» al lado; perdonar la deja
+  «perdonada» y no se puede volver a pedir.
+- [ ] «Perdonar seña» pide `useConfirm` rojo y el botón dice «Perdonando…»; perdonar anula el link de la seña si había uno
+  (pagarlo después ya no la salda).
+- [ ] **ZB-5:** con el «Link de pago del plan» vivo, abrir «Link de la seña» avisa «Hay un link de pago del plan vivo: al
+  generar el de la seña, ese se anula.» y al revés; la fila dice «Link de la seña vivo por $X · vence …».
+- [ ] **ZB-14:** con un pago del plan en proceso en MP, el portal dice «Tenés un pago del plan en proceso en Mercado Pago:
+  cuando se acredite, cubre la seña.» (no «Se paga en el consultorio»).
+- [ ] **ZA-3 (decide Martin):** link del saldo reemplazado por el de la seña y el paciente paga el viejo: la seña queda
+  pagada por ese cobro; si se reintegra como duplicado, la seña queda «reintegrada» y no se vuelve a pedir.
+- [ ] Una seña FIJA mayor que el total del plan: la línea del alta dice «…, sin pasar del total del plan.» y la seña nace por
+  el total.
+
+### Configuración y «Aplicar la regla vigente»
+- [ ] «Planes: seña y multa» en General (debajo de «Cargo por ausencia») y en «Mi agenda» del profesional; «Usar la del
+  consultorio» vuelve a la del consultorio. Sin cobros online no aparece «Cobrar por Mercado Pago»; con cobros online y sin
+  cuenta con qué cobrar, el aviso dice que el portal va a mostrar «Se paga en el consultorio». El error de un monto
+  inválido sale una sola vez.
+- [ ] Un consultorio sin regla no ve el recuadro «Seña y cargo por ausencia» en el alta del plan.
+- [ ] Plan viejo (sin regla) de A, con la regla de multa prendida: A o el Titular ven «Aplicar la regla vigente»; B (con
+  `plans.manage`, no responsable) **no** lo ve. Confirmar con `useConfirm` («Volver» no escribe); después un Ausente
+  pregunta y **no** nace seña. Si otro cambia la regla mientras se confirma: «La regla de los planes cambió mientras
+  confirmabas. Revisá el monto y volvé a aplicarla.». Con la regla cobrando un solo motivo, el texto dice igual «falta o se
+  cancela tarde» (ZB-18, decide Martin).
+
+### Mail del cargo de plan (a mano, Resend falso o `EmailLog`)
+- [ ] El mail del cargo de un turno de plan suma «Se suma a lo que debés de tu plan.» entre el encabezado y cómo pagar; sin
+  título del plan, servicio ni profesional. El de un turno suelto sale igual que antes.
+
+### Humo post-push en prod (§36.8, ítems 10-14; consultorio de QA, nunca TMP)
+- [ ] **10.** Regla 20 %, plan de $100.000: cobrar la seña en efectivo → turnos 1 y 2 «Pagado con el plan»; Caja suma
+  $20.000 una sola vez; doble clic = una fila.
+- [ ] **11.** Anular la seña con una sesión realizada cubierta → rechazo; sin realizadas, los turnos vuelven a «por cobrar».
+- [ ] **12.** Ausente en un turno de plan con regla → pregunta con monto; «Cobrar» → «Debe $X»; reactivar el turno lo perdona.
+- [ ] **13.** Ausente en un plan sin regla → no pregunta; «Aplicar la regla vigente» → después sí; no genera seña.
+- [ ] **14.** Link de seña del equipo o «Pagar seña» del portal en un turno de plan → no se ofrece.

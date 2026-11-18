@@ -84,8 +84,10 @@ export type PortalPlanStatementInput = Pick<PortalPaymentsDTO["account"]["plans"
  * CF6b (C-PSM5 / C-PSM13): la fila «Seña del plan» de Pagos. `amountCents` = lo que se pide (min(seña, falta pagar), del
  * estado de cuenta); `pay` = «Pagar la seña» (`online`) si `canPayPlanDeposit` (vía portal) acepta AHORA, o «Se paga en el
  * consultorio» (`clinic`) si no. La UI arma los textos con `PLAN_DEPOSIT_COPY` (`row`, `pay`, `payAtClinic`).
+ * ZB-14 (= PSM-PORT-D2, cierre Z): `in-flight` = hay un pago del plan en proceso en Mercado Pago; si se acredita, salda
+ * la seña (C-PSM5), así que «Se paga en el consultorio» no era cierto. La UI que no lo conoce cae en la rama de `clinic`.
  */
-export type PortalPlanDepositOffer = { amountCents: number; pay: "online" | "clinic" };
+export type PortalPlanDepositOffer = { amountCents: number; pay: "online" | "clinic" | "in-flight" };
 
 export type PortalPlanPayOffer = {
   programId: string;
@@ -226,7 +228,9 @@ export async function loadPortalPlanPayOffers(
         dueCents: p.dueCents,
         inFlight: inFlight.has(row.id),
       });
-      deposit = d.ok ? { amountCents: d.amountCents, pay: "online" } : { amountCents: asked, pay: "clinic" };
+      deposit = d.ok
+        ? { amountCents: d.amountCents, pay: "online" }
+        : { amountCents: asked, pay: d.reason === "in-flight" ? "in-flight" : "clinic" };
     }
     if (!row || !wantsOffer(p)) {
       out[p.programId] = {
@@ -388,6 +392,10 @@ export function portalPayErrorMessage(code: string | null | undefined): string |
     // CF6b: el copy de «Pagar la seña» (los motivos de la decisión, de `PLAN_DEPOSIT_COPY.block`; los del POST, los del plan).
     const r = code.slice("sena-".length);
     if (r === "not-payable") return null;
+    // ZB-15 (= PSM-PORT-D5): lo ve el PACIENTE; `PLAN_DEPOSIT_COPY.block` es del equipo (jerga de la cuenta de MP, y
+    // «Se paga en el consultorio» sin punto es el rótulo de la fila, no un mensaje de error).
+    if (r === "no-account") return "Este consultorio no cobra la seña online por ahora: la pagás en el consultorio.";
+    if (r === "policy-off" || r === "no-online") return "La seña de este plan se paga en el consultorio.";
     if (own(PLAN_DEPOSIT_COPY.block, r)) return PLAN_DEPOSIT_COPY.block[r as PlanDepositPayBlock];
     if (own(PLAN_SERVER_COPY, r)) return PLAN_SERVER_COPY[r as keyof typeof PLAN_SERVER_COPY];
     return null;

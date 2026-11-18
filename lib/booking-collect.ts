@@ -111,7 +111,20 @@ export type CopagoCollectBooking = {
   practitionerId: string;
   copagoCents: number;
   status: string;
+  /**
+   * CF6b (ZA-1 / PSM-U-AG-H2): turno de plan y lo asignado por el plan (`Booking.onlineDepositCents`: señas + asignaciones
+   * vivas del plan, trigger de M28/M38). Ya viajan (`pp` / `od` en la agenda; la fila entera en Facturación): +0 bytes.
+   */
+  pricedByPlan?: boolean | null;
+  onlineDepositCents?: number | null;
 };
+
+/**
+ * CF6b (ZA-1): rótulo de un turno de plan cubierto entero por el plan. Copia literal de `PLAN_PAY_COPY.coveredByPlan`
+ * (`lib/plan-payment-logic.ts`), fijada por `[CF6-PSM-ZF1-1]`: no se importa de ahí porque este módulo viaja en el first
+ * load de /agenda (a 0,1 kB del techo en CF6b) y `plan-payment-logic` arrastra el motor de asignación.
+ */
+export const PLAN_COVERED_LABEL = "Pagado con el plan";
 
 export function copagoCollectViewFor(booking: CopagoCollectBooking, can: boolean): CopagoCollectView {
   const ps = booking.paymentStatus;
@@ -119,6 +132,20 @@ export function copagoCollectViewFor(booking: CopagoCollectBooking, can: boolean
   if (ps === "AUTHORIZED") return { label: "Pago retenido por Mercado Pago", action: null };
   if (ps === "REFUNDED") return { label: "Reintegrado por Mercado Pago", action: null };
   if (ps === "PAID") {
+    // CF6b (ZA-1 / PSM-U-AG-H2): la asignación del plan que cubre el turno entero lo marca con `mark-paid` (MERCADO_PAGO
+    // sin cobrador), venga de un pago del plan por MP o de la seña cobrada A MANO en efectivo. Decir «Pagado por Mercado
+    // Pago» mentía en el segundo caso; para el paciente las dos fuentes son lo mismo (C-PSM6): «Pagado con el plan». Sin
+    // deshacer: el server lo rechaza (se anula desde el panel del plan). Un turno de plan pagado por su propio cobro FULL
+    // tiene `onlineDepositCents` < cuota (el FULL no suma ahí) y sigue en la rama de T5.
+    if (
+      booking.pricedByPlan === true &&
+      booking.copagoCents > 0 &&
+      (booking.onlineDepositCents ?? 0) >= booking.copagoCents &&
+      booking.copagoPaymentMethod === "MERCADO_PAGO" &&
+      booking.copagoCollectedById === null
+    ) {
+      return { label: PLAN_COVERED_LABEL, action: null };
+    }
     if (booking.copagoPaymentMethod == null && booking.publicReservation === true) {
       return { label: "Pagado por Mercado Pago", action: null };
     }

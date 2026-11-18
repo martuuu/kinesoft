@@ -200,7 +200,7 @@ describe.skipIf(!RUN)("[TP-2l] links de pago", () => {
     const s = await getPaymentLinkSuggestions({ bookingId: b.id });
     expect(s).toEqual({
       ok: true,
-      data: { remainingCents: 20_000_00, totalCents: 20_000_00, depositPaidCents: 0, canTotal: true, accountKind: "PRACTITIONER", blocked: null },
+      data: { remainingCents: 20_000_00, totalCents: 20_000_00, depositPaidCents: 0, canTotal: true, accountKind: "PRACTITIONER", blocked: null, canDeposit: true },
     });
   });
 

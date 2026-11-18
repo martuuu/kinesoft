@@ -615,4 +615,25 @@ describe.skipIf(!RUN)("[CF6-PSM-DEP] la seña del plan a mano: cobrar, anular y 
     expect(u.m.statements).toBeLessThanOrEqual(BUDGET.uncollect);
     expect(w.m.statements).toBeLessThanOrEqual(BUDGET.waive);
   }, T_OUT);
+
+  // ── cierre Z (ZF1) ──────────────────────────────────────────────────────────────────────────────────────────────
+
+  it("[CF6-PSM-ZF1-9] W2-REV-3: en un plan SIN responsable, el profesional de la seña no la perdona (como el panel); el Titular sí", async () => {
+    const p = await plan({ planRuleId: clinicRule, practitionerId: pro2.practitionerId });
+    const d = await deposit(p, { practitionerId: pro2.practitionerId, planRuleId: clinicRule, amount: 20_000_00 });
+    await db.$executeRawUnsafe(`UPDATE "TreatmentProgram" SET "practitionerId" = NULL WHERE id = $1`, p.programId);
+    const waive = await dep("waivePlanDeposit");
+
+    asUser(pro2.userId); // era el responsable (la seña lo guarda), ya no lo es
+    expect(await waive({ depositId: d, expectedUpdatedAt: await version(d) })).toMatchObject({
+      ok: false,
+      error: "Solo el profesional responsable del plan o el Titular pueden perdonar la seña.",
+    });
+    expect(await depRow(d)).toMatchObject({ status: "PENDING", waivedAt: null });
+
+    asUser(T.userId); // Titular
+    expect(await waive({ depositId: d, expectedUpdatedAt: await version(d) })).toMatchObject({ ok: true });
+    asAnonymous();
+    expect(await depRow(d)).toMatchObject({ status: "WAIVED", waiveReason: "manual", waivedByUserId: T.userId });
+  }, T_OUT);
 });

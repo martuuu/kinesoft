@@ -63,8 +63,13 @@ export const PLAN_POLICY_UI_COPY = {
   feeHint:
     "Se suma a lo que debe del plan y la sesión no se pierde. Si el plan no tiene precio, el porcentaje va sobre el precio Particular.",
   viaMp: "Cobrar por Mercado Pago",
+  // ZB-11 / PSM-E2E-H3 (CF6b ZF2): el interruptor arranca prendido aunque no haya cuenta con qué cobrar; el hint lo dice.
   viaMpHint:
-    "El paciente puede pagar la seña y los cargos del plan con un link o desde el portal. Si no paga, queda por cobrar en Recepción.",
+    "El paciente puede pagar la seña y los cargos del plan desde el portal o con un link. Sin una cuenta de Mercado Pago con la que cobrar, se paga en el consultorio.",
+  noAccountSelf:
+    "No tenés Mercado Pago conectado y el consultorio no presta su cuenta: tus pacientes van a ver «Se paga en el consultorio».",
+  noAccountOther:
+    "No tiene Mercado Pago conectado y el consultorio no presta su cuenta: sus pacientes van a ver «Se paga en el consultorio».",
   offSelf: "Tus planes no llevan seña ni cargo por ausencia.",
   offOther: "Sus planes no llevan seña ni cargo por ausencia.",
   save: "Guardar seña y multa",

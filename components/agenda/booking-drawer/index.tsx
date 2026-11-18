@@ -561,10 +561,11 @@ export function BookingDrawer({
     // queda "sin turno" (C13, PQ-05); el `notice` del core (p. ej. "la sesión
     // queda realizada") manda si viene.
     // T3e-2u2: al reactivar, el 2.º turno del intervalo bajo el tope suma el aviso informativo de C-AS3.
-    const description =
-      successInfoText(r) ??
-      planStatusToastDescription(status, { isPlan: isPlanBooking, ordinal: planOrdinal }) ??
-      feeSuccessText(force.fee ? { decision: force.fee } : null);
+    // PSM-E2E-H2 / ZB-6 (CF6b ZF2): en un turno de plan, «La sesión N queda sin turno…» Y «Se registró el cargo…» (antes
+    // la del plan tapaba la del cargo). El drawer es diferido (`dynamic` en agenda-client): /agenda +0 en el first load.
+    const planDesc = planStatusToastDescription(status, { isPlan: isPlanBooking, ordinal: planOrdinal });
+    const feeDesc = feeSuccessText(force.fee ? { decision: force.fee } : null);
+    const description = successInfoText(r) ?? ([planDesc, feeDesc].filter(Boolean).join(" ") || null);
     const target = b.patientId && offersNoteAfterStatus(status, view) ? noteTargetOf(b, b.patientId) : null;
     const payload = statusToastPayload(status, {
       description,

@@ -7,7 +7,7 @@
 
 ---
 
-## Estado y orden vigente (17-nov-2026) — **manda sobre todo lo de abajo**
+## Estado y orden vigente (18-nov-2026) — **manda sobre todo lo de abajo**
 
 > Prod se reseteó el 29/30-oct ([RESET-PROD.md](historico/RESET-PROD.md)): `db:prod:deploy` aplicó desde cero las 47 del repo
 > (hasta **M19**) y desde ahí prod tiene **un cliente vivo**. M20 y M21 se aplicaron el 02-nov con el push de CF2
@@ -16,12 +16,12 @@
 > prod» son la referencia técnica de cada migración; [historico/PUSH-DIA.md](historico/PUSH-DIA.md) fue la guía del push
 > de T3..PV (archivada).
 
-- **Prod: 63 migraciones** (hasta M33b `20261117120000_bc_guardas_import_autor`). **Local: 65. Pendientes en prod: 2 (M36 y M37, de CF6a, cerrada el 17-nov; gate ZG: `migrate status` al día y `--post` local 152 PASS).** No se aplican sueltas: salen en la ventana del push único de CF6, al final de CF6c, con M38 y M39.
+- **Prod: 63 migraciones** (hasta M33b `20261117120000_bc_guardas_import_autor`). **Local: 66. Pendientes en prod: 3 (M36 y M37 de CF6a, cerrada el 17-nov; M38 de CF6b, cerrada el 18-nov, ver «M38 en prod»; gate ZG de CF6b: `migrate status` al día y `--post` local 164 PASS · 0 FAIL).** No se aplican sueltas: salen en la ventana del push único de CF6, al final de CF6c, con M39.
   `origin/main` = `f843f84`. El push único del 16-nov (01:30-02:00): `--pre` 103 PASS, backup 1,7 MB, `db:prod:deploy`
   M25 → M33b sin errores, `--post` 147 PASS / 1 SKIP.
 - **Lo que sigue: CF6** (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §36, resumen en el §36 del plan
   maestro). Tres tandas **CF6a → CF6b → CF6c**, con commit local por ola en `develop` (desde `main` = `f843f84`; el agente no crea ramas),
-  **cuatro migraciones nuevas M36 → M39, todas aditivas; M36 y M37 escritas y verificadas en CF6a (✅ 17-nov; ver «M36 en prod» y «M37 en prod»), M38 en CF6b y M39 en CF6c**, y **un solo push al final** (decisión 9
+  **cuatro migraciones nuevas M36 → M39, todas aditivas; M36 y M37 escritas y verificadas en CF6a (✅ 17-nov; ver «M36 en prod» y «M37 en prod»), M38 en CF6b (✅ 18-nov; ver «M38 en prod») y M39 en CF6c**, y **un solo push al final** (decisión 9
   de Martin, 17-nov). El ítem 7 de CF6 (inventario de configuraciones) queda para una sesión aparte, al cerrar CF6. M29
   sigue reservada (reintegro parcial del plan). Orden por timestamp:
 
@@ -38,7 +38,7 @@
   1. Consola antes: nada nuevo obligatorio (cerrar los pendientes de abajo).
   2. `--pre` (solo lectura): todo FAIL frena. En 0 o PASS: `pre.M36.undoneOpen`, `pre.M38.depositDrift`, `pre.M38.md5` y
      `pre.LEG.portalTerms`. Informativos para el mensaje a TMP: `pre.M37.authors`, `pre.M38.planBookingDeposits` y
-     `pre.M39.info`. Los suma cada tanda al precheck: `pre.M36.*` existe desde CF6a W0a y `pre.M37.*` desde W0b; los de M38 y M39 todavía no.
+     `pre.M39.info`. Los suma cada tanda al precheck: `pre.M36.*` existe desde CF6a W0a, `pre.M37.*` desde W0b y `pre.M38.*` desde CF6b W0; los de M39 todavía no.
   3. Mensaje a TMP antes de la ventana: ejercicios (desde ahora solo el autor edita), seña y multa del plan (nacen
      apagadas), supresión de cuenta.
   4. **Ventana fuera del horario del turnero:** `--pre` otra vez → `db:prod:backup` (verificar con `pg_restore -l`) →
@@ -48,8 +48,10 @@
      tiene que decir «No pending migrations». Después, `develop`.
   6. Humo post-push con la lista del plan §36.8.
 
-  **Rollback de CF6:** código con «Instant Rollback» de Vercel (seguro con las 4: con M37 los «Solo yo» vuelven a verse;
-  con M38 el código viejo subestima «Pagado» si ya hubo señas a mano). La base, solo ante pérdida real de datos.
+  **Rollback de CF6:** código con «Instant Rollback» de Vercel (seguro con las 4, sin pérdida de datos: con M37 los «Solo
+  yo» vuelven a verse; con M38 y señas ya cobradas a mano, el código viejo subestima «Pagado», deja la seña fuera de Caja /
+  Ingresos / Reportes —el arqueo no cierra hasta volver a deployar: avisar a TMP— y el export completo falla; detalle en
+  «M38 en prod»). La base, solo ante pérdida real de datos.
   **Después, con el abogado:** dos pushes chicos sin migración (A «publicación» y B «vigencia», C-LEG6 y C-LEG7).
 - **Pendiente de Martin del push del 16-nov (P6):** `CRON_SECRET` + `CRON_HOURLY_URL` en GitHub Actions
   ([EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp)); el mensaje a TMP con lo que tiene que configurar (plazos del portal,
@@ -70,13 +72,15 @@
 - **Prechecks y postchecks automatizados:** `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre` y
   `… -- --post` (`scripts/prod-precheck.ts`, lógica en `scripts/lib/prod-precheck-core.ts`, una tx READ ONLY, tabla
   PASS/WARN/FAIL sin secretos, exit 1 si hay FAIL). Desde el Paso 0 de CF6a (C-P0-1..3) M25..M33b están en
-  `APPLIED_MIGRATIONS` y `PENDING_MIGRATIONS` queda vacía. El `--pre` **exige M12..M33b presentes** (aplicadas con su
+  `APPLIED_MIGRATIONS`; `PENDING_MIGRATIONS` tiene **M36, M37 y M38** (cada tanda de CF6 suma la suya con sus gates
+  `pre.M3x.*` / `post.M3x.*`). El `--pre` **exige M12..M33b presentes** (aplicadas con su
   checksum y con sus objetos: `pre.state.*` + `pre.<key>.present`; una pendiente o con otro checksum es FAIL) y corre
   `pre.migrations.*`, `pre.repo.checksums`, `pre.M22.reservedSlugs` (siempre), `pre.activity.longTx` y
-  `pre.activity.locks` (tablas `Booking`, `PatientFile`, `Patient` y `Exercise`), `pre.pgdump.version`, la Data API
+  `pre.activity.locks` (tablas `Booking`, `PatientFile`, `Patient` y `Exercise`; desde CF6b también `TreatmentProgram`,
+  `BookingFee`, `OnlineChargeAllocation`, `Practitioner` y `Tenant`, P0-4), `pre.pgdump.version`, la Data API
   (`dataapi.anon`), los buckets (`storage.buckets`) y el rol. Los gates de aplicación de M25..M33b (`pre.M25.*` …
   `pre.M33b.*`, R1..R9 incluidos) se podaron con su migración aplicada, como antes los de M20..M24.
-  El `--post` re-verifica M12..M35 y M33b objeto por objeto, los md5 de las funciones y el checksum de cada migración
+  El `--post` re-verifica M12..M35, M33b y las de CF6 aplicadas objeto por objeto, los md5 de las funciones y el checksum de cada migración
   contra el sha256 del repo. `post.M32.backfill` y `post.M33.f2Backfill` dan SKIP («verificado en el push del 16-nov;
   compara contra el instante del deploy»: eran de un solo uso) y el flag `--f2-deferred` ya no existe.
 - **`pg_dump` ≥ el server:** el del PATH de Martin es 14.18; antes del `--pre` y del backup,
@@ -145,7 +149,7 @@ El deploy sale con `WHATSAPP_MODE`, `SAAS_BILLING_MODE`, `MP_CONNECT_MODE` y `DI
 | `20261117120000_bc_guardas_import_autor` (**M33b**) | CZ-MIG (CZ, ola W0, sola) | **aplicada en local el 15-nov, commiteada en `19e8f37`; ✅ en prod desde el 16-nov (push único M25…M33b)**; re-verificada en el gate ZG de CZ (`migrate deploy` sin pendientes, 63; `--post` 147 PASS · 0 FAIL). sha256 de `migration.sql` = `f11bfff999613d0f51311325991784adb214a51aade5790ec0b7e65abd874546` (= checksum = `APPLIED_MIGRATIONS`). SQL literal de `wip-20/bc-design-aus.md` §H-1 y §H-2, envuelto en `BEGIN` / `SET LOCAL lock_timeout = '5s'` / `COMMIT`. Aditiva: 1 índice, 2 funciones INVOKER con `search_path` fijo (md5 `booking_reject_import_undone` = `61007a04d6cfecd287805b6d0b634bbd`, `clinical_author_immutable_guard` = `b465564faf5935214f4ec743de90b2d0`) y 3 triggers. Drift aceptado: funciones y triggers (el índice está en `schema.prisma`). Verificada objeto por objeto (psql + `tests/integration/cz-mig.test.ts` `[CZ-MIG1..9]`, 3 roles); `migrate status` al día (63). Orden: «M33b en prod» |
 | `20261118120000_cf6_guardas` (**M36**) | GD-MIG (CF6a, ola W0a, sola) | **aplicada en local el 18-nov; ⏳ pendiente en prod (push de CF6)**. sha256 = `0f419e881da2882ac674096e4ee0e9cbe1f6a820d62a0eac8dc8fbb0b87df61d`. SQL literal de `wip-20/cf6-design-a.md` §A.2. Aditiva: 1 función INVOKER (md5 `booking_reject_import_undone_reopen` = `a0c88e30c9fb9955cdcac540d6ca47f9`) y 2 triggers. Drift aceptado: función y triggers. Verificada objeto por objeto (psql + `[CF6-GD-MIG1..7]`, 3 roles). Orden: «M36 en prod» |
 | `20261119120000_cf6_ejercicios_autor` (**M37**) | EJP-MIG (CF6a, ola W0b, sola) | **aplicada en local el 19-nov; ⏳ pendiente en prod (push de CF6)**. sha256 = `0ca37a6c0abbdbe94f115b13859b2d69d2a06d8135a9b51c472051129449edb0`. SQL literal de `wip-20/cf6-design-a.md` §A.4 (ADR-053). Aditiva: 1 columna (`Exercise.audience` text NOT NULL DEFAULT 'TENANT', solo catálogo: `atthasmissing = t`, sin reescritura ni UPDATE; las 74 filas del Docker quedaron TENANT con su `updatedAt`) y 1 CHECK (`Exercise_audience_check`: 'AUTHOR' | 'TENANT', y 'AUTHOR' exige `tenantId` y `createdById`). RLS sin cambios (exercise_read / exercise_write), Exercise sin triggers, sin FK ni índice nuevos (D-CF6-A9). Drift aceptado: el CHECK. Verificada objeto por objeto (psql + `[CF6-EJP-MIG1..7]`, 3 roles; `--post` 152 PASS). Orden: «M37 en prod» |
-| `20261120120000_cf6_plan_sena_multa` (**M38**) | PSM-MIG (CF6b, ola W0, sola) | **aplicada en local el 20-nov; ⏳ pendiente en prod (push de CF6)**. sha256 = `ceb07de479b33ea896dee125938201dc42c45cae5008fad1ddc80e0fbeb3aa95`. SQL literal de `wip-20/cf6-design-psm.md` §B.2 (ADR-052). Aditiva (expand): tablas `PlanPolicyRule` (regla del plan versionada, 2 únicos parciales de vigentes, `plan_policy_rule_guard`) y `PlanDeposit` (seña del plan, una viva por plan, `plan_deposit_guard`), las 2 con RLS ENABLE + FORCE + policy de tenant; `TreatmentProgram.planRuleId` (la foto); `OnlineChargeAllocation.depositId` + `chargeId` DROP NOT NULL + CHECK de fuente; `BookingFee.planRuleId` + `ruleId` DROP NOT NULL + CHECK de regla; 9 CHECK, 12 FK (8 compuestas), 8 parciales, 4 triggers; `booking_fee_guard` (`f38062009eaf6729dc0684decee14797`), `booking_online_deposit_total` (`8b9297672e94bed0481d9f1f6b78f223`) y `online_charge_allocation_guard` (`ae228c88c85287b377099c5bdb7623e1`) reemplazadas (M28/M33 LITERAL + ramas nuevas); `plan_policy_rule_guard` `6387cd30090fe7242bd4eead1da5e529`, `plan_deposit_guard` `03f7c1e27fbd864583909526e97a2188`. ACCESS EXCLUSIVE sobre `TreatmentProgram`, `BookingFee` y `OnlineChargeAllocation`: fuera del horario del turnero. Drift aceptado: CHECKs, parciales, las 3 FK compuestas, funciones, triggers y policies. Verificada objeto por objeto (psql + `[CF6-MIG38-1..9]`, 3 roles; `--post` 164 PASS). Orden: «M38 en prod» |
+| `20261120120000_cf6_plan_sena_multa` (**M38**) | PSM-MIG (CF6b, ola W0, sola) | **aplicada en local con W0 (`44e5d84`), re-verificada en el gate ZG de CF6b (18-nov); ⏳ pendiente en prod (push de CF6)**. sha256 = `ceb07de479b33ea896dee125938201dc42c45cae5008fad1ddc80e0fbeb3aa95`. SQL literal de `wip-20/cf6-design-psm.md` §B.2 (ADR-052). Aditiva (expand): tablas `PlanPolicyRule` (regla del plan versionada, 2 únicos parciales de vigentes, `plan_policy_rule_guard`) y `PlanDeposit` (seña del plan, una viva por plan, `plan_deposit_guard`), las 2 con RLS ENABLE + FORCE + policy de tenant; `TreatmentProgram.planRuleId` (la foto); `OnlineChargeAllocation.depositId` + `chargeId` DROP NOT NULL + CHECK de fuente; `BookingFee.planRuleId` + `ruleId` DROP NOT NULL + CHECK de regla; 9 CHECK, 12 FK (8 compuestas), 8 parciales, 4 triggers; `booking_fee_guard` (`f38062009eaf6729dc0684decee14797`), `booking_online_deposit_total` (`8b9297672e94bed0481d9f1f6b78f223`) y `online_charge_allocation_guard` (`ae228c88c85287b377099c5bdb7623e1`) reemplazadas (M28/M33 LITERAL + ramas nuevas); `plan_policy_rule_guard` `6387cd30090fe7242bd4eead1da5e529`, `plan_deposit_guard` `03f7c1e27fbd864583909526e97a2188`. ACCESS EXCLUSIVE sobre `TreatmentProgram`, `BookingFee` y `OnlineChargeAllocation`: fuera del horario del turnero. Drift aceptado: CHECKs, parciales, las 3 FK compuestas, funciones, triggers y policies. Verificada objeto por objeto (psql + `[CF6-MIG38-1..9]`, 3 roles; `--post` 164 PASS). Orden: «M38 en prod» |
 
 **M6 en prod (IAM-1).** Prod conserva sus datos (decisiones del 14-oct: sin reset y sin staging), así que M6 se aplica
 sobre la base viva:
@@ -2657,7 +2661,9 @@ elección de cada autor; no se hace sin decisión de Martin.
 ADR-048).**
 
 ⚠️ **Una migración nueva** (`20261120120000_cf6_plan_sena_multa` = M38, sola en su ola W0; en `develop`, **pendiente en
-prod**). **Estado (PSM-MIG, 20-nov):** aplicada solo en el Docker local. **No se aplica sola:** sale en la ventana del push
+prod**). **Estado (cierre de CF6b, 18-nov):** aplicada solo en el Docker local; re-verificada en el gate ZG (`migrate status`
+al día, 66; `--post` local 164 PASS · 0 WARN · 0 FAIL · 3 SKIP; `migrate diff` = solo las 3 FK compuestas de M38 además del
+drift de siempre). **No se aplica sola:** sale en la ventana del push
 único de CF6, al final de CF6c, **tercera** (M36 → M37 → M38 → M39), con el `--pre` → mensaje a TMP → backup → deploy →
 `--post` de abajo y **antes** del push del código. Decisiones de Martin del 15-nov («el plan tiene su propia seña y multa,
 unificadas y configurables; los turnos del plan no llevan seña ni multa por turno») y del 17-nov (seña = pago único al
@@ -2758,7 +2764,7 @@ un `55P03`. `lock_timeout` 5 s.
    «Database schema is up to date!».
 5. **Postcheck** (`--post`, inmediatamente): PASS en `post.migrate.checksums` (… M36, M37, M38), `post.M38.objects` («los 10
    objetos existen»), `post.M38.columns`, `post.M38.checks` («9 CHECK validados · definiciones = las del SQL de M38 · las 2 tablas
-   con sus 7 CHECK y ninguno de más»), `post.M38.fks` («12 FK validados…»), `post.M38.indexes` («19 índices válidos y exactos; 8
+   con sus 7 CHECK y ninguno de más»), `post.M38.fks` («12 FK validados…»; el título dice «6 compuestas» y son 8: cosmético, W0-REV-2 de CF6b), `post.M38.indexes` («19 índices válidos y exactos; 8
    únicos; 8 parciales»), `post.M38.triggers`, `post.M38.rls`, `post.M38.md5` (las 5 de M38 + las 4 que no toca),
    `post.M38.depositDrift` («0 turnos con drift»), `post.M38.sources` («0 filas fuera de «exactamente una» · 0 cargos con la regla
    del plan · 0 asignaciones de una seña · 0 planes con foto · 0 reglas del plan · 0 señas» recién migrado; los conteos son
@@ -2790,8 +2796,13 @@ de turnos de plan:** el código viejo subestima «Pagado» del plan (su lectura 
 y no ve la seña; lo cobrado de antemano del turno SÍ la cuenta, por la función de la base) y el portal no lista los cargos de
 turnos de plan (su JOIN interno a `AbsenceFeeRule` los deja afuera). Además, el export completo del consultorio del código
 viejo falla si existe una asignación de una seña (`chargeId` NULL contra un cliente Prisma que lo tipa no nulo,
-`lib/tenant-export-internal.ts`; W0-REV-1 de CF6b). Nadie pierde datos y, al volver a deployar el código nuevo,
-se ve todo de nuevo. Sacarla = migración nueva con DROP de las 2 tablas, las 3 columnas y las 2 funciones, y las 3 funciones de
+`lib/tenant-export-internal.ts`; W0-REV-1 de CF6b). **Caja, Ingresos y Reportes no muestran la seña cobrada a mano** (el
+código viejo no tiene su rama, `manualPlanDepositCollectedItemsSql`, y los turnos que cubrió quedan MERCADO_PAGO sin
+cobrador, fuera de la rama a mano): **el arqueo del día de un cobro de seña no cierra hasta volver a deployar; avisá a
+TMP**. El motor viejo puede liberar asignaciones de la seña en turnos cancelados o ausentes (`reverseReason 'released'`, una
+escritura que el guard acepta): vuelven como crédito de la seña al redeployar. Un reintegro de un pago FULL duplicado sobre
+un turno cubierto por la seña lo deja «Reintegrado» (el `planCovered` viejo del webhook no ve la seña; CF6b lo arregla)
+(ZA-2 de CF6b). Nadie pierde datos y, al volver a deployar el código nuevo, se ve todo de nuevo. Sacarla = migración nueva con DROP de las 2 tablas, las 3 columnas y las 2 funciones, y las 3 funciones de
 vuelta a su cuerpo de M28/M33 (`SET NOT NULL` solo si no quedó ninguna fila con la otra fuente / regla): pierde las reglas y las
 señas; no se hace sin decisión de Martin.
 
@@ -3020,12 +3031,14 @@ de abajo (el `--pre` del precheck lo confirma contra `_prisma_migrations`):
 | 48 | `20261117120000_bc_guardas_import_autor` | M33b: CZ guardas — trigger `Booking_reject_import_undone` (un turno nuevo o un cambio de paciente hacia un «Import deshecho» → P0001, el tercer trigger de `Booking`) + índice `PatientImportRow_batchId_resultPatientId_idx`, y autor clínico inmutable en `PatientFile` / `PatientClinicalSummary` (solo NULL → valor). Aditiva; timestamp posterior a M35, va última | CZ-MIG (CZ) — **ver «M33b en prod»** · ✅ en prod (push único 16-nov) |
 | 49 | `20261118120000_cf6_guardas` | M36: CF6a guardas — trigger `PatientFile_no_hard_delete` (DELETE directo de un adjunto → P0001; reusa `pp_no_hard_delete()` de M27, la cascada desde `Patient` pasa) y función + trigger `Booking_reject_import_undone_reopen` (reabrir un turno CANCELLED / NO_SHOW de un «Import deshecho» → P0001 `import-undone`, el cuarto trigger de `Booking`). Aditiva; primera del push de CF6 | GD-MIG (CF6a) — **ver «M36 en prod»** · ⏳ pendiente en prod |
 | 50 | `20261119120000_cf6_ejercicios_autor` | M37: CF6a ejercicios por autor — `Exercise.audience` ('TENANT' = «Todo el consultorio», default; 'AUTHOR' = «Solo yo») + CHECK `Exercise_audience_check` ('AUTHOR' exige consultorio y autor). Sin backfill (el autor ya es `createdById`), sin índice, sin trigger, RLS sin cambios (la visibilidad por usuario vive en la app). Aditiva; segunda del push de CF6 | EJP-MIG (CF6a) — **ver «M37 en prod»** · ⏳ pendiente en prod |
+| 51 | `20261120120000_cf6_plan_sena_multa` | M38: CF6b seña y multa del plan — `PlanPolicyRule` (regla versionada), `PlanDeposit` (seña), `TreatmentProgram.planRuleId` (foto), segunda fuente de `OnlineChargeAllocation` (`depositId`) y cargo de turno de plan (`BookingFee.planRuleId`); 3 funciones reemplazadas. Aditiva (2 DROP NOT NULL); tercera del push de CF6, fuera del horario del turnero | PSM-MIG (CF6b) — **ver «M38 en prod»** · ⏳ pendiente en prod |
 
 **#1-#32 están aplicadas en prod** desde el reset del 29/30-oct (más las 15 de base de [DEPLOYMENT.md](DEPLOYMENT.md):
 47 en total), **#33 (M20) y #34 (M21)** desde el push de CF2 del 02-nov (49), **#35 (M22), #36 (M23) y #37 (M24)**
 desde el push de CF3 del 05-nov (52) y **#38 (M25) a #48 (M33b)** desde el push único del Bloque C del 16-nov (**63**).
-Pendientes: **#49 (M36)** y **#50 (M37)**, de CF6a (cerrada el 17-nov), aplicadas solo en local; salen con el push único de
-CF6 al final de CF6c. M38 y M39 las suman CF6b y CF6c («Estado y orden vigente»). Local: 65 (`migrate status` al día).
+Pendientes: **#49 (M36)** y **#50 (M37)**, de CF6a (cerrada el 17-nov), y **#51 (M38)**, de CF6b (cerrada el 18-nov),
+aplicadas solo en local; salen con el push único de CF6 al final de CF6c. M39 la suma CF6c («Estado y orden vigente»).
+Local: 66 (`migrate status` al día).
 
 ⚠️ La #7 además crea políticas RLS (`ENABLE`/`FORCE` + `SELECT` en las dos tablas nuevas).
 ⚠️ La #3 falla si ya existieran dos turnos activos del **mismo paciente en el mismo instante**
@@ -3763,9 +3776,10 @@ FROM "TreatmentProgram" p;   -- sin_responsable_con_sesiones = 0, salvo profesio
 **Drift esperado.** `npx dotenv -e .env.prod.local -- npx prisma migrate diff --from-schema-datasource
 prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --script` (solo lee). Con M1 sola mostraba 3 líneas (las
 FKs compuestas de Booking: `Booking_plan_patient_fkey`, `Booking_plan_tenant_fkey`, `Booking_session_program_fkey`). **Hoy
-(gate de CF6a, 17-nov, con M36 y M37) son 38 sentencias, todas drift aceptado:** 37 `DROP CONSTRAINT …_fkey` de FKs
-compuestas que el schema no declara (M1 3, M4 6, M9 5, M14 4, M18 6, M17 1, M16 3, M26 1, M28 5, M32 1, M33 2) y el
-`DROP INDEX "ExerciseImage_exercise_position_key"` (el único DEFERRABLE, M31); M36 y M37 no suman nada. Prisma 5 no ve los CHECK, los predicados de los únicos parciales, los triggers ni las
+(gate de CF6b, 18-nov, con M36, M37 y M38) son 41 sentencias, todas drift aceptado:** 40 `DROP CONSTRAINT …_fkey` de FKs
+compuestas que el schema no declara (M1 3, M4 6, M9 5, M14 4, M18 6, M17 1, M16 3, M26 1, M28 5, M32 1, M33 2, **M38 3**:
+`PlanDeposit_program_tenant_fkey`, `PlanDeposit_program_patient_fkey` y `OnlineChargeAllocation_deposit_tenant_patient_fkey`)
+y el `DROP INDEX "ExerciseImage_exercise_position_key"` (el único DEFERRABLE, M31); M36 y M37 no suman nada. Prisma 5 no ve los CHECK, los predicados de los únicos parciales, los triggers ni las
 policies, así que no aparecen. Cualquier otra línea → frenar y avisar. **Nunca** se corre
 `migrate dev` para "arreglarlo": borraría esos objetos.
 

@@ -1667,3 +1667,52 @@ Diseño en [ARCHITECTURE «CF6a»](ARCHITECTURE.md) (ADR-053 y enmiendas de ADR-
   las versiones del consultorio salen anulados en el SQL. Sin PHI; `tenantId` a mano en los dos brazos.
 - **Reportes (C-RC3).** Los cargos por profesional siguen el alcance de Reportes: el Profesional ve solo lo suyo, la
   Secretaria conteos sin montos (nunca el bloque de plata); `Practitioner` y `MpAccount` atados al tenant en el SQL.
+
+## 34. Seña y multa del plan (CF6b, 18-nov-2026; en `develop`, sin push)
+
+> M38 solo en el Docker local: sale con el push único de CF6 al final de CF6c, tercera.
+
+Diseño en [ARCHITECTURE «CF6b»](ARCHITECTURE.md) (ADR-052 y enmiendas de ADR-044/048/049); hallazgos y decisiones en
+[AUDIT «Ronda CF6b»](AUDIT.md#ronda-cf6b). ZA revisó el diff entero con un escenario real y carreras de dos conexiones:
+sin bloqueantes ni altos, sin doble conteo de plata, `deadlocks` Δ 0.
+
+- **Base (M38).** `PlanPolicyRule` y `PlanDeposit` con RLS ENABLE + FORCE y la policy de tenant; `kinesoft_app` /
+  `kinesoft_service` con S/I/U/D por DEFAULT PRIVILEGES, sin TRUNCATE, 0 GRANT a anon / authenticated. FKs compuestas por
+  consultorio (y por paciente en la seña y en la asignación de la seña): una fila no puede apuntar a un plan, una regla o un
+  profesional de otro consultorio aunque la app se equivoque. Guards INVOKER con `search_path` fijo:
+  - `plan_policy_rule_guard`: la regla solo se cierra; DELETE / TRUNCATE → P0001 (también al owner).
+  - `plan_deposit_guard`: la seña nace PENDING solo para un plan con **esa** foto con seña, con precio, sin archivar, de ese
+    paciente y responsable; transiciones válidas; no sale de PAID(MANUAL) con asignaciones vivas; el reintegro conserva el
+    rastro; nunca se borra.
+  - `online_charge_allocation_guard` (M28 + rama de la seña): una asignación de la seña exige la seña PAID(MANUAL) del
+    mismo plan y no pasa el monto de la seña ni la cuota del turno; «exactamente una fuente» por CHECK.
+  - `booking_fee_guard` (M33 + rama del plan): el cargo de un turno de plan exige la foto con la multa prendida para ese
+    motivo, `depositAppliedCents = 0` y PENDING; «exactamente una regla» por CHECK.
+  - La base no mira `TreatmentProgram.status` (W0-REV-6): que un plan cerrado no genere cargos lo hace la app (D-INT-W2-1).
+- **`tenantId` a mano y ids de entrada.** Todas las sentencias nuevas filtran por `tenantId`; `Session` se ata por `programId`
+  a un plan ya atado al consultorio. `depositId` se valida con `findFirst({ id, tenantId })`; `programId` contra el
+  consultorio (en el portal, además, contra el `patientId` de la ficha del paciente logueado); el `practitionerId` de la
+  regla con `practitionerOfTenantInTx`. `expectedOpenId` / `expectedPlanRuleId` solo se comparan: el id que se escribe lo
+  lee el server.
+- **Permisos.**
+  - Regla del consultorio y de cualquier profesional: `tenant.sensitive`; la propia, en «Mi agenda». Leer la regla para el
+    alta: `plans.manage` o `tenant.sensitive` (la Secretaria y Facturación no).
+  - Seña: cobrar y anular = `canCollectCopago` sobre el responsable actual (`collectOwn` exige acceso full al paciente);
+    perdonar = Titular (`account.manage`) o el responsable del plan, sin responsable solo el Titular (W2-REV-3).
+  - «Aplicar la regla vigente»: módulo `planes` + `account.manage` o el responsable; el botón sale solo con `canApplyRule`
+    del server (ZB-13).
+  - El cargo de un turno de plan usa los permisos del cargo de BC3 (C-AUS7). La Secretaría ve la seña y los cargos en el
+    saldo del plan (ya veía su plata; PSM-PAYR-D6, decide Martin) y en Reportes solo conteos (C-RC3).
+  - Soporte y solo lectura: `writableError` / `runWithRls` en solo lectura en todas las escrituras nuevas.
+- **PHI.** El concepto «Seña del plan», el título de los cargos del portal, el mail del cargo de plan (la línea es un
+  booleano), `/pagar`, los logs del portal (ids y motivo) y los audits `plan_policy_rule.*`, `plan_deposit.*`,
+  `paymentLinkCreate` (`purpose`) y `booking_fee.*` (`planRuleId`) no llevan título del plan, servicio, profesional ni
+  diagnóstico (`[CF6-PSM-DEP1]`, `[CF6-PSM-DEP10]`, `[CF6-PSM-POL4]`, `[CF6-PSM-MAIL2]`, `[CF6-PSM-PAY6]`, `[CF6-PSM-PORT1]`, `[CF6-PSM-PORT7]`; ZA lo afirmó en el cobro real). El invitado del
+  link de gestión no ve el aviso del plan (le contaría que el turno es de un plan, PSM-PORT-D3).
+- **Concurrencia y plata.** Orden de locks único (C-PSM12), CAS por `expectedUpdatedAt` + `idempotencyKey` en la seña,
+  advisory `kinesoft:planpol:` en la regla. Un pago del plan en vuelo bloquea cobrar la seña a mano. Nada de red dentro de
+  la tx (preferencias, realtime y `revalidatePath` después del commit).
+- **Rollback de código con M38 aplicada:** no expone datos; con señas a mano, el código viejo deja la seña fuera de Caja y
+  el export completo falla (RUNBOOK «M38 en prod»).
+- **Export.** Trae `depositId` y `planRuleId`, pero no `PlanPolicyRule`, `PlanDeposit` ni `BookingFee` (backlog de
+  portabilidad, P0B-H13; no es un hueco de acceso).

@@ -168,6 +168,18 @@ describe("[CF6-PSM-U-AG2] la sección con un cargo de plan (C-PSM9)", () => {
     expect(gen).toContain(`>${BOOKING_FEE_COPY.generate}</button>`);
     expect(gen).not.toContain("→");
   });
+
+  // [CF6-PSM-ZF2-3] ZB-3 / W3-REV-7: perdonar un cargo de plan no habla de la seña por turno (que un turno de plan no tiene).
+  it("[CF6-PSM-ZF2-3] perdonar sin seña descontada: «El paciente ya no lo debe.» sin la frase de la seña; con seña, la de siempre", () => {
+    const plan = FEE_SECTION_COPY.waiveConfirm("$ 4.000", false);
+    expect(plan).toMatchObject({ title: "¿Perdonar el cargo de $ 4.000?", message: "El paciente ya no lo debe.", tone: "danger" });
+    expect(FEE_SECTION_COPY.waiveConfirm("$ 4.000").message).toContain("Si había pagado una seña");
+    expect(FEE_SECTION_COPY.waiveConfirm("$ 4.000", true).message).toContain("Si había pagado una seña");
+    // El llamador decide por la seña descontada del cargo (C-PSM9: 0 en un cargo de plan).
+    expect(readFileSync(join(ROOT, "components/agenda/booking-drawer/fee-section.tsx"), "utf8")).toContain(
+      "FEE_SECTION_COPY.waiveConfirm(amount, f.depositAppliedCents > 0)"
+    );
+  });
 });
 
 /** Especificadores de import (estáticos, `import type`, `import()` y `dynamic(() => import(...))`) de un archivo. */

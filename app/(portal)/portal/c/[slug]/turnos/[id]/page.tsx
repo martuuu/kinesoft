@@ -174,8 +174,10 @@ export default async function ClinicBookingPage({ params }: { params: { slug: st
         </Note>
       ))}
 
-      {/* [AUS-UP] C-AUS10: la política del profesional (sin la línea 0 de plazos, que ya dicen las notas). */}
-      {!cancelled ? <PolicyNotice lines={b.policyNotice} /> : null}
+      {/* [AUS-UP] C-AUS10: la política del profesional (sin la línea 0 de plazos, que ya dicen las notas).
+          CF6b (C-PSM13, PSM-E2E-H1 / ZB-4): el aviso del plan es UNA línea, sin la de plazos: no se saltea. Antes el
+          `slice(1)` descartaba la única línea y el detalle de un turno de plan no mostraba ningún aviso. */}
+      {!cancelled ? <PolicyNotice lines={b.policyNotice} withWindows={b.isPlanBooking} /> : null}
 
       {b.calendar ? (
         <BookingCalendar googleUrl={b.calendar.googleUrl} icsUrl={b.calendar.icsUrl} userAgent={userAgent()} />

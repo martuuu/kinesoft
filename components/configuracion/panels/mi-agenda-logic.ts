@@ -60,6 +60,7 @@ import {
 import { bookingPolicyNotice, effectiveBookingPolicy, percentLabel, type RawPractitionerPolicyRow } from "@/lib/booking-policy-logic";
 import type { ClinicBookingPolicy } from "@/lib/booking-policy-types";
 import type { ConfiguracionClinicBookingPolicy } from "@/lib/configuracion-page-loader";
+import type { PlanPolicyRuleView } from "@/lib/plan-policy-types";
 
 /** CF4 PNU: la pestaña «Avisos» (el link de «Mi agenda»; los mails y el push de prueba usan la misma ruta). */
 export const AVISOS_TAB_HREF = "/configuracion?tab=avisos";
@@ -904,7 +905,12 @@ export function feeRuleSummary(
 
 /** Resumen de la fila de un profesional en Configuración: lo que personalizó, o «Todo como el consultorio». */
 export function practitionerPolicySummary(
-  row: { policy: PractitionerBookingPolicyView | null; feeRule: AbsenceFeeRuleView | null },
+  row: {
+    policy: PractitionerBookingPolicyView | null;
+    feeRule: AbsenceFeeRuleView | null;
+    /** CF6b: la regla PROPIA de los planes (null/ausente = usa la del consultorio). Solo los dos kinds. */
+    planRule?: Pick<PlanPolicyRuleView, "depositKind" | "feeKind"> | null;
+  },
   depositEnabled: boolean
 ): string {
   const parts: string[] = [];
@@ -913,6 +919,8 @@ export function practitionerPolicySummary(
   if (p?.rescheduleMinMinutes != null) parts.push(`Cambiar: ${windowLabel(p.rescheduleMinMinutes).toLowerCase()}`);
   if (depositEnabled && p?.deposit) parts.push("Seña propia");
   if (row.feeRule) parts.push(row.feeRule.active ? "Cargo propio" : "Sin cargo");
+  // ZB-12 / PSM-U-CFG-H2 (CF6b ZF2): con regla de planes propia la fila decía «Todo como el consultorio».
+  if (row.planRule) parts.push(row.planRule.depositKind === "NONE" && row.planRule.feeKind === "NONE" ? "Planes: sin seña ni multa" : "Planes: seña y multa propias");
   return parts.length ? parts.join(" · ") : UI.allInherited;
 }
 

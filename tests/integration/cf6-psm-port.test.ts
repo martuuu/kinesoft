@@ -45,7 +45,7 @@ vi.mock("@/lib/rate-limit", async (importOriginal) => {
   return { ...actual, rateLimit: async () => ({ ok: true, remaining: 99, retryAfterMs: 0 }) };
 });
 
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { runWithRls } from "@/lib/rls";
 import { formatARS } from "@/lib/format";
@@ -221,6 +221,25 @@ describe.skipIf(!RUN)("[CF6-PSM-PORT] el portal con la seña y la multa del plan
     }
   }, T_OUT);
 
+  it("[CF6-PSM-ZF1-11] ZB-14: con un pago del plan en proceso, la fila de la seña dice `in-flight` (no «en el consultorio»)", async () => {
+    const p = await planWithBooking({ inMs: 7 * DAY });
+    await pendingDeposit(p);
+    const acc = await db.mpAccount.findFirstOrThrow({ where: { tenantId: T.tenantId, status: "ACTIVE" }, select: { id: true } });
+    await db.$executeRaw`
+      INSERT INTO "OnlineCharge" (id, "tenantId", origin, kind, status, "mpAccountId", "practitionerId", "patientId", "programId",
+        "amountCents", currency, concept, "publicToken", "createdByUserId", "expiresAt", "idempotencyKey", "createdAt", "updatedAt")
+      VALUES (${`psmt-oc-${uniqueSuffix()}`}, ${T.tenantId}, 'LINK'::"OnlineChargeOrigin", 'FREE'::"OnlineChargeKind",
+        'ACTIVE'::"OnlineChargeStatus", ${acc.id}, ${T.practitionerId}, ${p.patientId}, ${p.programId}, ${SENA}, 'ARS', 'Pago del plan',
+        ${randomBytes(16).toString("base64url")}, ${T.userId}, now() AT TIME ZONE 'UTC' + interval '7 days',
+        ${`plan:${p.programId}:${randomUUID()}`}, now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC')`;
+    await db.$executeRaw`UPDATE "OnlineCharge" SET status = 'AUTHORIZED'::"OnlineChargeStatus", "updatedAt" = now() AT TIME ZONE 'UTC'
+      WHERE "tenantId" = ${T.tenantId} AND "programId" = ${p.programId}`;
+    asUser(me);
+    const page = await getPortalPaymentsPage(slug);
+    type Offer = { deposit?: { amountCents: number; pay: string } | null };
+    expect((page?.offers[p.programId] as Offer | undefined)?.deposit).toEqual({ amountCents: SENA, pay: "in-flight" });
+  }, T_OUT);
+
   it("[CF6-PSM-PORT4] el detalle de un turno de plan muestra el aviso del plan (literal), nunca la seña ni la multa por turno", async () => {
     const f = await planWithBooking({ inMs: 5 * DAY });
     asUser(me);
@@ -269,7 +288,8 @@ describe.skipIf(!RUN)("[CF6-PSM-PORT] el portal con la seña y la multa del plan
     try {
       const off = await startPortalPlanDepositPayment(slug, { programId: p.programId, sheetUuid: randomUUID() });
       expect(off).toEqual({ ok: false, code: "sena-policy-off" });
-      expect(portalPayErrorMessage("sena-policy-off")).toBe(PLAN_DEPOSIT_COPY.payAtClinic);
+      // ZB-15 (cierre Z, ZF1): el paciente lee una oración, no el rótulo suelto de la fila (`[CF6-PSM-ZF1-4]`).
+      expect(portalPayErrorMessage("sena-policy-off")).toBe("La seña de este plan se paga en el consultorio.");
       expect(await charges()).toHaveLength(0);
     } finally {
       await setPaymentPolicy(db, T.tenantId, { mode: "OPTIONAL", chargeKind: "FIXED", fixedCents: 3_000_00 });

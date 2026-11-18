@@ -353,6 +353,23 @@
       `viewer` / `viewerKey` (`"all"` | `"u:<id>"` | `"anon"`) = quién mira los ejercicios; «abrir» = «Solo yo» → «Todo el
       consultorio» y «cerrar» = al revés (`openOnly`: el Titular abre un huérfano, no lo cierra); «Mis ejercicios» =
       `?mine=1` y «Del consultorio» = `?priv=1`.
+    - **Cierre de CF6b (18-nov; AUDIT «Ronda CF6b»; seña y multa del plan, M38, ADR-052).** Hallazgos «P0B-H1..H20» (Paso 0
+      de CF6b, enmiendas «P0-1..P0-19» del anexo B; no son los «P0-<X>-Hn» de CF6a), «PSM-<SESIÓN>-Hn» / «-Dn»
+      (PSM-MIG-H1, PSM-K1-H3, PSM-DEP-D3, PSM-PAYR-D6, PSM-U-AG-H2, PSM-E2E-H1…), «PSM-PERF-n», «W0-REV-n»..«W3-REV-n»,
+      «INT-W1-Hn»..«INT-W3-Dn», «ZA-1..5», «ZB-1..21», «ZG-1..4» y «DOC-H1» **de CF6b**: no son los de CF6a, BC1-BC4, F1, PP
+      ni CZ. Decisiones de plata con default, de Martin: «D-INT-W1-1» (cobrar la seña a mano con falta < seña: bloqueado,
+      `covered`) y «D-INT-W2-1» (la multa del plan rige solo con el plan vivo); «D-K1-1..3» son defaults de sesión de
+      PSM-K1, no decisiones de Martin. IDs de test: `[CF6-MIG38-*]` (M38), `[CF6-PSM-<SESIÓN><n>]` (`[CF6-PSM-DEP12]`,
+      `[CF6-PSM-$3]` —con `-t`, el `$` se escapa—, `[CF6-PSM-U-PLAN7]`, `[CF6-PSM-E2E5]`, `[CF6-PSM-PERF4]`),
+      `[CF6-PSM-ZF1-*]` (fixer de server) y `[CF6-PSM-ZF2-1..13]` (fixer de UI; renombrados así para no chocar con los
+      `[CF6-ZF2-1..4]` de CF6a, DOC-H1). Vocabulario: **«seña del plan»** (`PlanDeposit`, pago único al empezar, crédito del plan)
+      ≠ seña por turno (T5 / BC3, que un turno de plan ya no ofrece); **«regla del plan»** = `PlanPolicyRule` (seña + multa
+      juntas); **«foto»** = `TreatmentProgram.planRuleId` (NULL = sin seña ni multa del plan, todos los planes viejos);
+      **«cargo de turno de plan»** = `BookingFee` con `planRuleId` y `ruleId` NULL; **«Debe del plan»** = Falta pagar + cargos
+      pendientes (`owedCents`; los cargos no tocan «Falta pagar»); **`covered`** = el bloqueo de cobrar la seña a mano cuando
+      al plan le falta menos que ella; **«plan vivo»** = ACTIVE o PAUSED sin archivar; **«Pagado con el plan»** = turno
+      cubierto entero por el crédito del plan; **«Aplicar la regla vigente»** = C-PSM16 (solo la multa, solo con la foto
+      NULL).
     - **Migraciones y ADR.** «M36» = `cf6_guardas`, «M37» = `cf6_ejercicios_autor`, «M38» = `cf6_plan_sena_multa`,
       «M39» = `cf6_supresion`; M29 sigue reservada. ADR-052 = seña y multa del plan, ADR-053 = ejercicios por
       profesional, ADR-054 = supresión a pedido.

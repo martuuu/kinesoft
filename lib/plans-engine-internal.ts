@@ -168,7 +168,8 @@ export const PLAN_ENGINE_COPY = {
   applyRuleForbidden: "Solo el profesional responsable del plan o el Titular pueden aplicarle el cargo por ausencia.",
   applyRuleArchived: "El plan está archivado: restauralo para aplicarle el cargo por ausencia.",
   /** W2-REV-2 (INT-W2, default): un plan cancelado o terminado no cobra cargos (la foto rige solo con el plan vivo). */
-  applyRuleClosed: "El plan está cancelado o terminado: no se le aplica el cargo por ausencia.",
+  // ZB-16 (a): «finalizado», como `PLAN_STATUS_LABEL`.
+  applyRuleClosed: "El plan está cancelado o finalizado: no se le aplica el cargo por ausencia.",
   applyRuleNoPractitioner: "El plan no tiene profesional responsable: asignale uno antes de aplicarle el cargo por ausencia.",
   applyRuleNoFee: "No hay un cargo por ausencia vigente para los planes de este profesional.",
   applyRuleChanged: "La regla de los planes cambió mientras confirmabas. Revisá el monto y volvé a aplicarla.",

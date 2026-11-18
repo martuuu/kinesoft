@@ -66,8 +66,9 @@ export const PLAN_DEPOSIT_AUDIT = {
  */
 export const PLAN_DEPOSIT_ACTION_COPY = {
   invalid: "Datos inválidos.",
-  notFound: "No encontramos esa seña. Actualizá la página.",
-  stale: "La seña cambió: recargá.",
+  // ZB-16 (c): el panel ya se relee solo con estos dos códigos (`DEPOSIT_RELOAD_CODES`): no se le pide al usuario recargar.
+  notFound: "No encontramos esa seña: ya actualizamos el panel.",
+  stale: "La seña cambió mientras la mirabas: ya actualizamos el panel.",
   collectForbidden: "No tenés permiso para cobrar la seña de este plan.",
   waiveForbidden: "Solo el profesional responsable del plan o el Titular pueden perdonar la seña.",
   planClosed: "Este plan está cancelado o archivado: la seña ya no se cobra.",
@@ -468,10 +469,12 @@ export async function waivePlanDepositInTx(tx: Tx, actor: PlanDepositActor, inpu
   if (!program) return fail("notFound", C.notFound);
   const dep = lockedOf(deposits, input.depositId);
   const caps = await actorCapsInTx(tx, actor);
-  const responsible = program.practitionerId ?? dep?.practitionerId ?? null;
   // D-CF6-B11 = el criterio de perdonar un cargo (`canDecideFee`): el Titular, o el profesional que ES el responsable (un
   // actor sin profesional, la Secretaria o Facturación, nunca lo es: IAM-4a, `isActorPractitioner`).
-  const mayWaive = caps.has("account.manage") || isActorPractitioner(actor, responsible);
+  // W2-REV-3 (cierre Z, ZF1): el responsable es SOLO el del plan, como el botón del panel (`canWaive` en
+  // `getPlanPaymentPanel`). Antes caía en `dep.practitionerId` con el plan sin responsable: el profesional de la seña
+  // perdonaba por la action sin ver el botón. Sin responsable, solo el Titular.
+  const mayWaive = caps.has("account.manage") || isActorPractitioner(actor, program.practitionerId);
   if (!mayWaive) return fail("forbidden", C.waiveForbidden);
 
   if (!dep) {

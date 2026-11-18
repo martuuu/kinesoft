@@ -247,6 +247,30 @@ describe("[AUS-UP3] turno de plan: como PP", () => {
   });
 });
 
+// [CF6-PSM-ZF2-1] CF6b PSM-E2E-H1 / ZB-4 (C-PSM13): el aviso DEL PLAN es una sola línea (`planPolicyNotice`, sin la de plazos).
+// Antes `PolicyNotice` hacía `slice(1)` y en un turno de plan no se veía nada; el suelto sigue salteando la de plazos.
+describe("[CF6-PSM-ZF2-1] turno de plan: el aviso del plan se ve entero en el detalle del portal", () => {
+  const PLAN_LINE = "Si no venís, se cobra un cargo de $ 5.000, que se suma a lo que debés del plan.";
+  const notify: CancelDecision = { mode: "notify", reason: "plan-booking", alreadyNotified: false, notifiedAtIso: null };
+
+  it("la única línea del plan se pinta (no la descarta el corte de la línea de plazos)", async () => {
+    h.details.set("p", detail("patient", "p", notify, { isPlanBooking: true, policyNotice: [PLAN_LINE] }));
+    const html = await portal("p");
+    expect(html).toContain("data-policy-notice");
+    expect(html).toContain(PLAN_LINE);
+    expect(count(html, "data-policy-notice")).toBe(1);
+  });
+
+  it("control: el turno suelto sigue sin repetir la línea de plazos; cancelado, sin aviso", async () => {
+    h.details.set("f", detail("patient", "f", forfeit));
+    const loose = await portal("f");
+    expect(loose).toContain(POLICY[2]);
+    expect(loose).not.toContain(POLICY[0]);
+    h.details.set("c", detail("patient", "c", notify, { isPlanBooking: true, status: "CANCELLED", policyNotice: [PLAN_LINE] }));
+    expect(await portal("c")).not.toContain("data-policy-notice");
+  });
+});
+
 describe("[AUS-UP4] lo que se confirma (R5)", () => {
   it("forfeit → los 3 números TAL CUAL; refund/cancel → lo de PP; el resto no confirma nada", () => {
     expect(cancelExpectedFor(forfeit)).toEqual({ mode: "forfeit", forfeitCents: 500_000, feeCents: 800_000, feeOwedCents: 300_000 });

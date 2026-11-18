@@ -419,6 +419,7 @@ export function PractitionerPolicySection({
           clinicRule={clinic.planRule}
           cancelMinMinutes={cancelEffective}
           mpEnabled={clinic.deposit !== null}
+          accountReady={row.depositAccountReady}
           self={self}
           readOnly={readOnly}
           onDirtyChange={setPlanDirty}

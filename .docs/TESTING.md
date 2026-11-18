@@ -698,7 +698,11 @@ su alcance queda vacío (anti falso verde).
     `[CF6-EJP-ENT2]` una vez cada uno bajo carga (INT-W1-H2, EJP-TPL-H5 de CF6a);
   - integración, rol service con la máquina cargada (gate de CF6a, 38 min): `[AUS-R2]` (`aus-race.test.ts:351`, el webhook
     da 500 porque la tx tarda más que el timeout de 5 s de Prisma, ZG-1 de CF6a). `[BO-Z B1]` (`pl3b-team`) dejó de ser
-    intermitente: acepta las dos salidas de la transferencia perdedora (ZG-2 de CF6a).
+    intermitente: acepta las dos salidas de la transferencia perdedora (ZG-2 de CF6a);
+  - integración completa, rol app (INT-W2 de CF6b, una vez cada uno; solos 36/36): `availability-loader` («no suma
+    statements: las salas…», SR1a, cuenta sentencias bajo carga) y el breaker de `[WA-S2]` (`wa-s2-hook`, 3 timeouts → 60 s).
+    Ninguno toca CF6b y el gate de CF6b no los vio (los 3 roles verdes a la primera). `[CF6-MIG38-9]` cuenta filas
+    globales: con otras suites escribiendo el mismo Docker en paralelo puede caer (PSM-PAY-H3); se corre solo.
 
 ### Patrones nuevos de BC1 (Importar pacientes y Reportes, M30, 12/13-nov-2026)
 
@@ -996,8 +1000,52 @@ su alcance queda vacío (anti falso verde).
   salió cae en el error boundary (React #310). La salida es renderizar el 404 (`WorkspaceNotFound`); `[CF6-ZF2-1]` fija por
   fuente que `/biblioteca/[slug]` no vuelva a llamar `notFound()`.
 - **Harness de HCR (ZG-5, abierto):** `watchLeaks` (`tests/e2e/support/hcr.ts`) lee los cuerpos con `r.text().catch(() =>
-  "")`: un cuerpo que Chromium no pudo leer cuenta como inspeccionado y limpio. Hasta que se arregle (CF6b o Bloque C), el
-  chequeo de bodies de C-HCR3 mira casi solo documentos; los de DOM y pantalla sí corren.
+  "")`: un cuerpo que Chromium no pudo leer cuenta como inspeccionado y limpio. Sigue abierto después de CF6b (su gate no
+  lo vio caer); hasta que se arregle, el chequeo de bodies de C-HCR3 mira casi solo documentos; los de DOM y pantalla sí
+  corren.
+
+### Patrones nuevos de CF6b (seña y multa propias del plan; M38, 18-nov-2026)
+
+- **IDs:** `[CF6-PSM-<SESIÓN><n>]`. Migración: `[CF6-MIG38-1..9]` (`cf6-psm-mig`). Unit de W1: `[CF6-PSM-K1-1..8]`,
+  `[CF6-PSM-K2-1..9]`. Integración: `[CF6-PSM-POL1..5]`, `[CF6-PSM-FEE1..7]`, `[CF6-PSM-BK1..4]` + `[BK1b]`,
+  `[CF6-PSM-DEP1..12]`, `[CF6-PSM-PAY1..7]` + `[PAY6a]`, `[CF6-PSM-PAYR1..6]`, `[CF6-PSM-$1..6]` (`cf6-psm-money` y
+  `aus-money`), `[CF6-PSM-PLAN1..9]`, `[CF6-PSM-PORT1..8]`. Guards: `[CF6-PSM-JG0..5]` (C-PSM14) y `[CF6-PSM-RW0..4]`
+  (C-PSM2 / C-PSM16). Render: `[CF6-PSM-U-AG1..3]`, `[CF6-PSM-U-CFG1..4]`, `[CF6-PSM-U-PLAN1..7]`, `[CF6-PSM-U-PORT1..5]`;
+  mail `[CF6-PSM-MAIL1..4]`. Cierre: `[CF6-PSM-ZF1-1..12]` (`tests/unit/cf6-psm-zf1.test.ts` y casos en las suites de
+  integración) y `[CF6-PSM-ZF2-1..13]` en los render de CF6b (`aus-up`, `cf6-psm-u-*`, `tp3c-drawer-money`,
+  `tp3f2-facturacion-online`). **Ojo (DOC-H1):** los `[CF6-ZF2-1..4]` de CF6b **chocan** con los `[CF6-ZF2-1..4]` de CF6a
+  (`render/cf6-zf2`, `ej-ejercicios`): con `-t "CF6-ZF2-1"` corren los dos; filtrar por archivo. Se renombran a
+  `[CF6-PSM-ZF2-n]` la próxima vez que se toquen. E2E: `[CF6-PSM-E2E1..5]`. Perf: `[CF6-PSM-PERF1..8]`. Con `-t`, el `$` de
+  `[CF6-PSM-$n]` se escapa. Los `W*-REV`, `INT-W*` y `ZA/ZB/ZF1/ZF2/ZG` de CF6b no son los de CF6a ni de otras tandas.
+- **Suites:** integración `tests/integration/cf6-psm-{mig,pol,fee,bk,dep,pay,payr,money,plan,port}.test.ts`; unit
+  `cf6-psm-{k1,k2,mail,join-guard,plan-rule-writers,zf1}` y `render/cf6-psm-{u-ag,u-cfg,u-plan,u-port}`; E2E
+  `tests/e2e/cf6-psm.spec.ts` con `tests/e2e/support/cf6-psm.ts` (importa `support/aus.ts`, `support/mp.ts` y
+  `helpers/plan-factory`); perf `tests/perf/cf6-psm.perf.test.ts`. Tests viejos que cambiaron de signo sin bajar lo que
+  afirman (P0-17): `[AUS-K13]`, `[AUS-K9]`, `[AUS-MIG6]`, `[AUS-FEE1]`, `[PP-KPAY22]`, `pp-k-pay-portal:109`,
+  `[PP-PLANPAY-a10]`, `[DEC-REP-G2]` (8 ramas), `[AUS-$7]`, `[AUS-INT3-1]` (la sección del cargo se monta en turnos de plan).
+- **`PSM_T_SHOW=1` (PSM-T-D3):** las suites escritas en W1 para W2 usaban `const itFails = process.env.PSM_T_SHOW === "1" ?
+  it : it.fails;`, así un pendiente se corre como `it` para leer **por qué** falla (falta el símbolo después del fixture, o la
+  aserción del contrato), no solo que falla. Dar vuelta = `itFails(` → `it(`. No queda ningún `it.fails` de CF6b. Un
+  `it.fails` que cae por fixture se lee como «falta W2»: el de `cf6-psm-port` no prendía `MP_CONNECT_MODE` (PSM-PORT-H1).
+- **Propiedad «cada peso en una parte» (`[CF6-PSM-K2-4]`, `[PP-KPAY22]`):** el simulador re-implementa el guard de M38 (rama
+  `depositId`, tope por fuente, tercer término de `booking_online_deposit_total`) y corre 1.200 semillas entre los dos, con
+  umbrales anti-false-green; la seña de cada semilla sale de un generador aparte (`seed ^ 0x5eed5eed`) para no mover la
+  secuencia vieja. Mutación de control: sin la seña en el total del trigger, 4 caen.
+- **Guards estáticos de plata:** `cf6-psm-join-guard` escanea `lib/` y `app/` (sin JOIN interno `BookingFee` ↔
+  `AbsenceFeeRule`; asignación ↔ `OnlineCharge` solo en la allowlist). No ve un ON en otra línea (W1-REV-4): un JOIN nuevo se
+  revisa a ojo. `cf6-psm-plan-rule-writers`: solo el alta y C-PSM16 escriben `planRuleId`, y C-PSM16 con el null dentro del
+  `where` (RW4: el null en `data` no cuenta).
+- **Presupuestos fijados en CF6b** (tabla en [PERF «CF6b»](PERF.md)): `[CF6-PSM-DEP12]` cobrar 20 / anular 17 / perdonar
+  9; `[CF6-PSM-PLAN9]` la seña suma +1 exacto al alta; `[CF6-PSM-FEE7]` cotizar en 1 sentencia; `[CF6-PSM-ZF1-10]`
+  `applyPlanPolicyRule` en 6; `[CF6-PSM-PERF1..8]`. `[AUS-U1-8]` cubre los módulos de PSM (P0-16) y `[CF6-PSM-U-AG3]` congela
+  los imports de `fee-section` (first load de `/agenda` +0).
+- **E2E de CF6b:** consultorio propio, sesión real de `staffLogin`, MP falso de punta a punta («Pagar la seña» → checkout del
+  simulador → «¡Pago recibido!»), cada escritura afirmada en la fila. «Cobrar por Mercado Pago» arranca prendido aunque no
+  haya cuenta (PSM-E2E-H3): el E2E lo apaga a mano. Fuera de la E2E: el mail B14 (lo cubre `[CF6-PSM-MAIL4]`), el link de la
+  seña del equipo, la Secretaria, la doble pestaña y cancelar con seña (integración). La spec tiene **5** tests (ZG-2).
+- **Escenario integrado de ZA** (scratchpad, no queda en el repo): símbolos reales, `getActor()` real, MP falso, dos
+  conexiones con `Promise.all` y `pg_stat_database.deadlocks` antes y después. Es el molde para revisar plata con
+  concurrencia: paridad Caja = Reportes por (fuente, profesional, medio) y Δ deadlocks = 0.
 
 ### Precheck de prod después del push del 16-nov (CF6a, Paso 0)
 
@@ -1014,13 +1062,17 @@ Paso 0 de CF6a (contratos C-P0-1..4 de `wip-20/cf6-design-a.md` §A.1) deja `scr
 - **`post.*`.** Los estructurales siguen igual. `post.M32.backfill` y `post.M33.f2Backfill` dan SKIP: comparan contra
   «lo que existía al aplicar» y con prod viva darían un FAIL falso. Sus funciones exportadas siguen probadas con ROLLBACK.
   El flag `--f2-deferred` se fue.
-- **CF6.** M36…M39 entran a `PENDING_MIGRATIONS` con sus propios gates. **Desde CF6a la lista tiene M36 y M37** y pasó a
-  `as const satisfies readonly { key; name; sha256 }[]` (GD-MIG-H4): `PendingKey` es `"M36" | "M37"` y `gate(id, key, …)` /
+- **CF6.** M36…M39 entran a `PENDING_MIGRATIONS` con sus propios gates. **Desde CF6b la lista tiene M36, M37 y M38** y
+  pasó (en CF6a) a `as const satisfies readonly { key; name; sha256 }[]` (GD-MIG-H4): `PendingKey` es `"M36" | "M37" | "M38"` y `gate(id, key, …)` /
   `migrationName(key)` se chequean en `tsc` (por eso `[CF6-P0-PRE1]` llama `migrationName("M99" as never)`). Si la lista
   vuelve a quedar vacía, vuelve el tipo explícito. Los tests que listan pendientes las derivan de `PENDING_MIGRATIONS`
   (`cf6-gd-mig`), así no caen con M38/M39. Los que tienen que dar 0 o PASS antes del push están en el §36.5 del plan:
-  `pre.M36.undoneOpen`, `pre.M38.depositDrift` y `pre.M38.md5`, más `pre.LEG.portalTerms`. `--post` local con M36 + M37:
-  152 PASS · 0 WARN · 0 FAIL · 3 SKIP. El `--pre` local necesita `pg_dump` 17 en el `PATH` (con el 14 por defecto da FAIL
+  `pre.M36.undoneOpen`, `pre.M38.depositDrift` y `pre.M38.md5`, más `pre.LEG.portalTerms`. `--post` local con M36 + M37 +
+  M38: 164 PASS · 0 WARN · 0 FAIL · 3 SKIP. **M38 (P0-1..P0-5):** `pre.M38.lastMigration` = `lastMigrationGate("M38")`;
+  `pre.M38.md5` compara con `M38_REPLACED_MD5` (los 3 de M28/M33) y `EXPECTED_MD5` ya tiene los nuevos; `post.M28.columns`
+  y `post.M33.columns/checks/indexes` acumulan lo de M38 según `ms.applied.has(migrationName("M38"))`. Los tests de forma
+  exacta de M28/M33 (`aus-mig`, `pp-mig2`, `inf-prod-precheck`, `cf6-ejp-mig`) afirman «lo de M28/M33 + lo de M38 si está
+  aplicada». El `--pre` local necesita `pg_dump` 17 en el `PATH` (con el 14 por defecto da FAIL
   en `pre.pgdump.version`, P0-PRE-H4).
 
 ### Build local (`next build`) — siempre con el env local explícito
@@ -1194,6 +1246,7 @@ por IP vive en la base (10/h) y con 127.0.0.1 dos corridas seguidas lo agotan si
 | `rep-reportes` | (BC1) `/reportes` en General y Kine × Titular / Profesional / Secretaria (qué bloques y qué plata ve cada uno) + «Descargar Excel» |
 | `ej-ejercicios` | (F1, `@390` y `@tablet`) crear un propio con 3 fotos sintéticas (recorte 4:5 con el teclado, bandeja con dirty-guard, orden con «Después» y el asa, epígrafe, borrar) → compartir con peso y descanso, copiar y WhatsApp → `/e/<code>` anónimo (galería, headers `noindex`/`no-store`, OG 1200×630, 404 idéntico, impresión con todas las fotos y sin flechas, `?imprimir=1`, sin framer) → portal con galería; regenerar, desactivar y quitar apagan el link. Consultorio propio (`tests/e2e/support/ej.ts`), borrado al final. **(CF6a, `[CF6-EJP-E2E1..4]` + `[E2E1b]`)** «Solo yo» / «Todo el consultorio» con Titular, autora y colega (`tests/e2e/support/cf6.ts`): el colega no lo ve ni por URL (el detalle da el mismo 404 que un slug inventado), la Titular lo ve «Privado de A» sin «Editar», la plantilla de A con un privado se guarda y lo conserva, y la Titular abre el «Solo yo» de un autor archivado |
 | `cf6-mh-rc` | (CF6a, también `@390`) «Ver cambios» del historial de la multa (vigente arriba, sin controles, cierra con «Ocultar cambios») y la columna «Cargos» de Reportes por rol: Titular con «Cargos cobrados» y la aclaración, Secretaria solo conteos, Profesional solo lo suyo |
+| `cf6-psm` | (CF6b, `chromium` y `@390`) `[CF6-PSM-E2E1]` «Planes: seña y multa» → plan con seña → «Cobrar seña» en efectivo → «Pagado con el plan» y Caja → «Anular cobro» → «Perdonar seña»; `[E2E2]` Ausente en un turno de plan con la línea del plan, cargo con `planRuleId`, «Debe del plan» y el control sin foto; `[E2E3]` «Aplicar la regla vigente» con el CAS de la versión; `[E2E4]` portal: Inicio, Pagos, «Pagar la seña» con el MP falso, el turno de plan sin DEPOSIT; `[E2E5]` el aviso del plan en el detalle |
 | `hcr-registro` | (BC2, `chromium` y `@390`) consultorio propio con autora, colega, suplente con atajo, Titular que atiende, Titular sin agenda y quien se fue (`createHcrTenant`): compartir una ficha con «Compartida con…» y cortarla (a 390, desde la ficha rápida), «Compartir mi historia clínica con…» (lo cargado y lo que venga) y «Dejar de compartir», el Titular que atiende y el Titular sin agenda ven datos y nunca HC ajena, la suplente queda «Pendiente de confirmar» y el responsable lee «La cargó…» y confirma, custodia con 2FA y solo conteos; en cada «no la ve», ningún byte del centinela en pantalla, DOM ni respuestas |
 | `aus-staff` | (BC3, `chromium`) `[AUS-E2E1]` marca Ausente → «Cobrar» → «Reenviar link» → pago con el MP falso → Caja y Reportes (a); `[AUS-E2E4]` Secretaria: «No cobrar» / Esc, chip «Debe $X» en la fila, en la card a 768 y en /sala (Lista y Flujo), cobro con medio, sin «Perdonar»; `[AUS-E2E5]` perdonar, reactivar que perdona y reactivar rechazado con el cobro hecho |
 | `aus-portal` | (BC3, `@390`) `[AUS-E2E2]` «Cancelar igual» con seña y multa (hoja con la pérdida del server, resultado con «Ir a Pagos», cargo en Pagos y en el drawer); `[AUS-E2E3]` tarde sin penalidad → WhatsApp con el mensaje, un solo WhatsApp, también por el link de gestión |
@@ -1248,6 +1301,8 @@ Corren en CI **sin levantar DB ni server**, parseando el repo. Sesión `ci-pipel
 - **Guard de CF6a** — en la unit: `cf6-exercise-read-guard` (C-EJP12: toda lectura de `Exercise` con la visibilidad del
   viewer o en la allowlist con motivo; caches con `viewerKey` y la tag `exercises`; `createdById` nunca en un `update`)
   (ver «Patrones nuevos de CF6a»).
+- **Guards de CF6b** — en la unit: `cf6-psm-join-guard` (C-PSM14) y `cf6-psm-plan-rule-writers` (C-PSM2 / C-PSM16); en la
+  integración, `[AUS-$7]` y `[DEC-REP-G2]` con el fragmento de la seña (ver «Patrones nuevos de CF6b»).
 - **Guards de la cara pública (VX)** — también en la unit: `public-surface-imports`, `public-claims`, `ui-ratchets`,
   `tokens-contract`, `bundle-groups`, `module-wall-page-cut` (ver «Patrones nuevos de VX»). El presupuesto de bundle
   corre después del build (`check-bundle-budget.mjs`).

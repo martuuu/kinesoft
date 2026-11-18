@@ -1199,10 +1199,18 @@ profesional en Reportes y Reportes en los planes (§36, `wip-20/cf6-design-a.md`
 - Tabla, decisiones y cierres en [«Ronda CF6a»](#ronda-cf6a). Enmiendas de C-EJP1/5/6/8/9/13, C-CZP4, C-MH1/3, C-RC1/4 y
   C-ARC1; ADR-048/049/050 enmendadas; §5.112-115 nuevos.
 
-> **Estado en prod (17-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
+**Ronda 54 · CF6b (18-nov-2026):** seña y multa propias del plan (ADR-052; §36, `wip-20/cf6-design-psm.md` §B.0-B.6).
+- **Con migración M38** (`20261120120000_cf6_plan_sena_multa`), aditiva, solo en local. Sale con el push único de CF6 al
+  final de CF6c, tercera (M36 → M37 → M38 → M39; RUNBOOK «M38 en prod»).
+- `develop`: `44e5d84` (W0) · `4431a10` (W1) · `c306890` (W2) · `0008c8e` (W3) · `ea2264f` (W4), más Z sin commit al
+  cierre, **sin push**. Gate ZG ✅ a la primera (E2E 310 ✓ · 0 ✗).
+- Tabla, decisiones de plata y cierres en [«Ronda CF6b»](#ronda-cf6b). Enmiendas de C-PSM4, C-PSM8, C-PSM13 y C-PSM16;
+  ADR-044/048/049 enmendadas; §5.116-122 nuevos.
+
+> **Estado en prod (18-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24), y CF4 → CZ desde el 16-nov (push único M25 → M35 + M33b; 63 migraciones en prod,
 > `origin/main` = `f843f84`). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron. En curso:
-> **CF6** (§36 del plan maestro): CF6a ✅ en `develop` (M36 + M37 solo en local); siguen CF6b (M38) y CF6c (M39), con un
+> **CF6** (§36 del plan maestro): CF6a y CF6b ✅ en `develop` (M36, M37 y M38 solo en local); sigue CF6c (M39), con un
 > solo push al final.
 
 ## Cómo leer la severidad
@@ -4186,7 +4194,7 @@ esta ronda son de BC3, no los de BC1, F1, BC2 ni PP.
 | H-1 | `Booking_reject_import_undone` + índice de REP-PERF-1 dentro de M33 | **No**: `Booking` queda con 2 triggers y el precheck lo exige. El bloque está listo para una M33b (es la migración de BC1 que quedó diferida al cierre del Bloque C) | 🔵 Martin |
 | H-2 | Guard del autor clínico (W0-REV-1 de BC2) | **No**; sigue el test estático `[HCR-AUT2]`. El bloque está listo para M33b | 🔵 Martin |
 | H-3 | ¿Lo pagado de antemano incluye FULL? | Sí (D-AUS-10), menos los cobros con reintegro pedido o parcial. El copy dice «la seña» también con FULL (aceptado por ZB) | 🟢 default |
-| H-4 | ¿Cargo en turnos de plan? | No. La base lo impide: habilitarlo pide cambiar el guard | 🟢 default |
+| H-4 | ¿Cargo en turnos de plan? | No. La base lo impide: habilitarlo pide cambiar el guard | 🟢 default · **reemplazado en CF6b**: la multa propia del plan (M38 cambió el guard; [Ronda CF6b](#ronda-cf6b)) |
 | H-5 | ¿El plazo del profesional prende el portal con el consultorio en NULL? | Sí (`COALESCE`, D-AUS-13) en el portal, el detalle, reprogramar y el turnero | 🟢 default |
 | H-6 | ¿Cerrar el diálogo = «No cobrar»? | Sí (D-AUS-9): Esc, el fondo, un chunk que no baja y la falta de provider | 🟢 default |
 | H-7 | ¿Reintegro automático del pago duplicado de un cargo? | No, cuando el cargo ya estaba saldado por otro camino. El 2.º checkout del mismo link sigue D-CF5-8 (AUS-MP-H3, ZA lo confirmó) | 🟢 default |
@@ -4796,7 +4804,7 @@ código · 🔵 pendiente de Martin · ⏸ diferido a CF6).
 | 13 | ARC-BK-H5: archivar avisa, también por push | **Ya era así** (`lib/patient-push-events-internal.ts:645-728`): push si el paciente tiene un dispositivo registrado y, si no, mail. Necesita las VAPID en prod | 🟢 (consola: VAPID) |
 | 14 | `LEGAL_VERSION`: no se sube | Los datos de la cuenta del paciente en `/privacidad` quedan diferidos, con el abogado (CF6 ítem 8) | 🟢 decidido · ⏸ abogado |
 | 15 | Un solo push, M25 → M35 + M33b | [RUNBOOK «Push único del Bloque C»](MIGRACIONES-RUNBOOK.md) y la lista de lo delicado en [QA «CZ»](QA.md) | ✅ ejecutado el 16-nov |
-| 16 | CF5-13: se mantiene y se le avisa a TMP | La seña y la multa propias del plan van a CF6 | 🟢 decidido |
+| 16 | CF5-13: se mantiene y se le avisa a TMP | La seña y la multa propias del plan van a CF6 | 🟢 decidido · ✅ CF6b ([Ronda CF6b](#ronda-cf6b), M38) |
 
 **Excepciones de «lo que puede esperar».**
 
@@ -4964,10 +4972,10 @@ máquina estaba cargada (otro proyecto corría 3 `tsc`, load ~10).
 
 | ID | Pregunta | Recomendación |
 |---|---|---|
-| ZG-5 · ZG-4 | El harness de HCR (`tests/e2e/support/hcr.ts`, `watchLeaks`) da por «inspeccionada y limpia» una respuesta cuyo cuerpo Chromium no pudo leer: en una corrida fueron 328 (casi todos los RSC, las actions y 5 documentos de `/pacientes/<id>`). O sea, el chequeo de bodies de C-HCR3 casi no mira RSC ni actions (los de DOM y pantalla sí corren). Cuando la lectura cuelga, `[HCR-E2E5]` cae (2 de 4) | **No bloquear el push de CF6** (es del harness de BC2/CZ, no de código de CF6a). Ítem para CF6b o el Bloque C: una lectura fallida cuenta como «sin inspeccionar», y los bodies se capturan con `ctx.route` del mismo origen + `route.fetch` + `fulfill` |
+| ZG-5 · ZG-4 | El harness de HCR (`tests/e2e/support/hcr.ts`, `watchLeaks`) da por «inspeccionada y limpia» una respuesta cuyo cuerpo Chromium no pudo leer: en una corrida fueron 328 (casi todos los RSC, las actions y 5 documentos de `/pacientes/<id>`). O sea, el chequeo de bodies de C-HCR3 casi no mira RSC ni actions (los de DOM y pantalla sí corren). Cuando la lectura cuelga, `[HCR-E2E5]` cae (2 de 4) | **No bloquear el push de CF6** (es del harness de BC2/CZ, no de código de CF6a). Sigue abierto después de CF6b (el gate de CF6b no lo vio caer). Ítem aparte: una lectura fallida cuenta como «sin inspeccionar», y los bodies se capturan con `ctx.route` del mismo origen + `route.fetch` + `fulfill` |
 | ZB-4 · EJP-U2-D1 | Un «Solo yo» de un colega (solo lo ven Titular y Co-titular) muestra dos chips: «Del consultorio» + «Privado de X», que se leen como contradictorios (a 390, con «Maniobra» y «2 fotos», son 4) | **Un solo chip «Privado de X»** (enmienda de C-EJP13; un cambio en `exerciseOwnershipChips` y sus tests). Si prefiere el literal, queda como está |
 | ZB-12 | «Vuelve si lo restauran ahí o desde acá» (confirmación de archivar un miembro en Plataforma) mezcla sujetos y perdió «o si lo invitás de nuevo», que sigue siendo cierto | **«… Vuelve si lo restauran ahí, si lo restaurás desde acá o si lo invitás de nuevo. …»** (enmienda de C-RM5, 1 string). Si no se quiere tocar el contrato, queda |
-| ZA-2 | El `FOR SHARE` de C-CZP4 abre dos ciclos de locks raros (alta de plan contra el primer turno de un importado común, o contra el turnero con consentimiento de WhatsApp, mismo paciente y profesional/día a la vez) → 40P01; `createPlan` reintenta, `createBooking` y el turnero muestran el error genérico. Sin datos corruptos, deducido por lectura | **Aceptado como está** para el push; arreglo en el backlog de CF6b o después (partir la primitiva en advisory + `FOR KEY SHARE`, +1 sentencia, con un test de concurrencia que lo reproduzca primero) |
+| ZA-2 | El `FOR SHARE` de C-CZP4 abre dos ciclos de locks raros (alta de plan contra el primer turno de un importado común, o contra el turnero con consentimiento de WhatsApp, mismo paciente y profesional/día a la vez) → 40P01; `createPlan` reintenta, `createBooking` y el turnero muestran el error genérico. Sin datos corruptos, deducido por lectura | **Aceptado como está** para el push; CF6b no lo empeora (P0B-H17) y sigue en backlog (partir la primitiva en advisory + `FOR KEY SHARE`, +1 sentencia, con un test de concurrencia que lo reproduzca primero) |
 | P0-DOC2-H1 | El bucket `exercise-media` de prod solo acepta JPEG/PNG de ≤ 2 MB: la media del catálogo de Plataforma (video, GIF, WebP, hasta 50 MB) no sube | **Ampliarlo en la consola** (7 tipos, 50 MB), sin código ([EXTERNAL-CONFIG §0.21](EXTERNAL-CONFIG.md#f1)) |
 | P0-PRE-H4 | Con el `PATH` por defecto, `pg_dump` es la 14 y el `--pre` da FAIL en `pre.pgdump.version` (prod es 16/17) | Antes del backup de la ventana de CF6: `export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"` |
 
@@ -5063,7 +5071,7 @@ máquina estaba cargada (otro proyecto corría 3 `tsc`, load ~10).
 | `?? []` / `?? 0` de Reportes | info | `xlsx-internal.ts`, `report-logic.ts` | 🔴 backlog | Inocuos desde que los campos son requeridos; limpieza |
 | EJP-PERF-1 · EJP-PERF-2 | info | perf | 🟢 DOC | Excepciones medidas y asentadas (C-EJP6 / C-ARC1); la biblioteca CLINICA cuesta 16 y la del fixture 14 por relaciones vacías, no por CF6 |
 | EJP-E2E-H1 | media | `/biblioteca/[slug]` | 🟢 ZF2 | `notFound()` caía en el error boundary (React #310). Ahora la página **renderiza** `WorkspaceNotFound`; inexistente y privado idénticos (`[CF6-EJP-E2E1b]`, `[CF6-ZF2-1]`) |
-| 404 en stream de `seguimiento/[sessionId]` y `planes/[discipline]` | baja | `page.tsx:42`, `page.tsx:51` | 🔴 backlog (PF o CF6b) | Mismo patrón que EJP-E2E-H1; sin probar |
+| 404 en stream de `seguimiento/[sessionId]` y `planes/[discipline]` | baja | `page.tsx:42`, `page.tsx:51` | 🔴 backlog (PF) | Mismo patrón que EJP-E2E-H1; sin probar |
 | EJP-E2E-H2 | info | `[EJ-E2E1]` | 🟢 | Assert «Propio» viejo de F1; W3 no corrió esa E2E |
 | EJP-E2E-H3 · ZB-16 · EJP-E2E-D1 | info | biblioteca, plantillas | ⚪ QA | Tocar la tarjeta abre la vista rápida (sin chips de audiencia); editar la plantilla de un colega pide «Configuración»; «Ver ficha completa» usa «ficha» (glosario: es la clínica) → PF/MB |
 | ZB-1 · ZB-6 · ZB-7 · ZB-11 · ZB-13 | baja | UI de CF6a | 🟢 ZF2 | Hint bloqueado a contraste pleno; `privateKept` sin «de un colega»; chip de la plantilla con borde; «Restaurar» de Plataforma de 44 px; aviso de no disponibles con «no se cargó» |
@@ -5076,7 +5084,170 @@ máquina estaba cargada (otro proyecto corría 3 `tsc`, load ~10).
 | ZG-3 | baja | `[CF6-EJP-E2E4]` | 🟢 ZG | Copy viejo de `hintAuthorLocked` en el E2E (ZF2 no corrió E2E) |
 | ZG-4 · ZG-5 | media | `[HCR-E2E5]`, `support/hcr.ts` | 🔵 | Arriba |
 | ZG-6 | info | `migrate diff` | 🟢 DOC | 38 sentencias, todas drift aceptado; el RUNBOOK decía «exactamente 3 líneas» (era de M1) |
-| ZG-7 | info | `/agenda` 179,9/180 | ⚪ → CF6b | 0,1 kB de margen: PSM toca el drawer de la agenda y tiene que medir antes de sumar cliente |
+| ZG-7 | info | `/agenda` 179,9/180 | 🟢 CF6b | 0,1 kB de margen: CF6b midió en el gate y quedó en 179,9 (+0; ZG-1 de CF6b) |
+
+### <a id="ronda-cf6b"></a>Ronda CF6b (18-nov): seña y multa propias del plan (M38, ADR-052)
+
+Segunda tanda de CF6 (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §36; diseño en
+`wip-20/cf6-design-psm.md` §B.0-B.6, con las enmiendas P0-1..P0-19 del re-relevamiento). El detalle sesión por sesión está en
+`wip-20/cf6b-hallazgos.md` y `wip-20/cf6b-handoffs.md`. Los `P0B-Hn`, `W*-REV`, `INT-W*`, `ZA/ZB/ZF1/ZF2/ZG/DOC` de esta ronda
+son **de CF6b**: no son los de CF6a, BC1-BC4, F1, PP ni CZ.
+
+En `develop`, **sin push**:
+- `44e5d84` (W0, PSM-MIG = **M38** `cf6_plan_sena_multa`, y su precheck)
+- `4431a10` (W1: PSM-K1, PSM-K2, PSM-T, PSM-POL)
+- `c306890` (W2 en tres tandas: PSM-PAY ∥ PSM-FEE ∥ PSM-$ → PSM-DEP ∥ PSM-BK ∥ PSM-PAYR → PSM-PLAN ∥ PSM-PORT)
+- `0008c8e` (W3: PSM-U-CFG, PSM-U-PLAN, PSM-U-AG, PSM-U-PORT, PSM-MAIL)
+- `ea2264f` (W4: PSM-E2E, PSM-PERF)
+- Z (ZA, ZB, ZF1, ZF2, ZG y DOC) sin commit al escribir esto: 39 archivos modificados + `tests/unit/cf6-psm-zf1.test.ts`.
+
+M38 está aplicada solo en el Docker local (66 migraciones) y sale con el **push único de CF6** al final de CF6c, tercera
+(M36 → M37 → M38 → M39; [RUNBOOK «M38 en prod»](MIGRACIONES-RUNBOOK.md)). El modelo está en ARCHITECTURE «CF6b» (ADR-052 y las
+enmiendas de ADR-044/048/049); QA en [QA «CF6b»](QA.md).
+
+**Gate ZG (18-nov) ✅, a la primera.** HEAD `ea2264f` + el árbol de ZF1/ZF2, en serie, un comando pesado por vez. Build y
+E2E en copia aislada (`git archive` + rsync sin `.env*`, `.env.example` y `.env.offline.example` borrados, `find` = 0;
+`node_modules` con `cp -cR`; los dos locks). ZG no tocó ningún archivo.
+- `tsc` 0, `guard:isolation` OK, `next lint` 0 errores (los 3 warnings viejos), `check:actions` OK (548 ids, manifest 562).
+- Unit: 850 archivos, 12.738 en UTC; 12.737 + 1 skip en AR.
+- Integración: app 6.246 + 27 skip (494 archivos), owner 6.190 + 83 skip, service 6.246 + 27 skip. Ningún intermitente.
+- `migrate deploy` / `status`: 66, al día. `--post` local: **164 PASS · 0 WARN · 0 FAIL · 3 SKIP** (M38: md5 de las 5
+  funciones, 0 turnos con drift, 0 filas fuera de «exactamente una» fuente). `migrate diff`: 41 sentencias = las 38 de
+  siempre + las 3 FK compuestas de M38 (ZG-4).
+- `perf:bundle` 0 rutas pasadas: `/agenda` **179,9**/180 (ZG-1) · `/pacientes/[id]` 176,2 · `/planes` 167,6 ·
+  `/configuracion` 146,4 · `/reportes` 141,2 · portal máx. 115,7/125 · `/tv` 117,4/125 · turnero 124,2/135.
+- E2E completa (4 proyectos): **310 ✓ · 9 skip · 0 ✗ · 0 flaky** (17,8 min); `cf6-psm` 5/5 con `[CF6-PSM-E2E5]` activo.
+- `tests/perf` (8 archivos, `PERF_OUT_DIR` en el scratchpad): 84 verdes; `compare.ts` sin regresiones fuera de umbral (118
+  escenarios, 88 nuevos); `agendaPayloadBytes` 327.633 / 400.000.
+
+<a id="cf6b-decisiones"></a>**Lo que decide Martin** (plata y copy de plata; cada fila tiene un default **ya aplicado en
+el código**; si no contesta, queda el default salvo donde la recomendación dice otra cosa).
+
+| ID | Pregunta | Default aplicado | Recomendación |
+|---|---|---|---|
+| **D-INT-W1-1** (W1-REV-2, PSM-K2-H6) | Cobrar la seña a mano cuando al plan le falta pagar **menos** que la seña (p. ej. plan de $100.000 con $90.000 pagados y seña de $20.000). La seña pasa a PAID por su monto entero: cobrarla deja $10.000 «a favor» | **Bloqueado** con `covered`: «Al plan le falta pagar menos que la seña: perdoná la seña y, si falta algo, cobralo como pago del plan.»; el panel ofrece «Perdonar seña» al lado (`[CF6-PSM-DEP9]`) | **Mantener.** No se le cobra de más al paciente. La alternativa (cobrarla entera, «a favor» y aviso en el `useConfirm`) no cambia Caja (PSM-$-D1) |
+| **D-INT-W2-1** (W2-REV-2, PSM-FEE-H6) · **ZA-4** | ¿La multa del plan rige con el plan cancelado, finalizado o archivado? (un turno que sigue CONFIRMED en un plan cerrado «dejando los turnos»). ZA-4: Ausente con «Cobrar» ∥ cancelar el plan deja un cargo PENDING en un plan CANCELLED (orden serial «cargo → cancelar», no es anomalía) | **Solo con el plan vivo** (ACTIVE / PAUSED sin archivar): en un plan cerrado no hay pregunta, cargo, «Generar cargo» ni aviso del portal; «Aplicar la regla vigente» rechaza un plan cerrado (`applyRuleClosed`). Cancelar un plan **no** perdona sus cargos PENDING | **Mantener las dos.** El paciente que faltó con el plan vivo debe el cargo; un plan cerrado no genera cargos nuevos. Volver atrás son 2 líneas (`booking-fees-internal.ts:281`, `plans-edit-internal.ts:345`) |
+| **W2-REV-7 · PSM-PLAN-H4** | Pasar el plan a **Finalizado** (COMPLETED) con la seña PENDING: ¿se perdona? | **No** (letra de C-PSM11: solo cancelar y archivar). La seña queda pendiente y el portal la sigue pidiendo (`min(seña, falta)`) hasta archivar o perdonar | **Sumar COMPLETED al cierre** (WAIVED `plan_closed`, 1 línea en `applyProgramTransitionInTx` + un caso en `cf6-psm-plan`), coherente con D-INT-W2-1. Lo que falte del plan se sigue pidiendo como «Pagar el plan» |
+| **PSM-DEP-D3** | «Anular cobro» de la seña libera turnos: ¿se les re-aplica el crédito de **otros** pagos del plan? | **No**: ese crédito queda «a favor» y se aplica con «Aplicar saldo a favor», como hoy | **Mantener.** Anular es devolver la seña; mezclar dos acciones cuesta +3 sentencias y esconde de dónde sale la plata |
+| **PSM-PAYR-D6** | La Secretaría ve la seña, «Cargos por ausencia pendientes» y «Debe del plan» en el saldo del plan (proyección `admin`) | **Sí** (ya veía `pendingCents` y `collectedCents`; ZB lo revisó: coherente) | **Mantener.** Ojo: «Secretaria ve conteos, nunca montos» (QA 14 de §B.6) es de **Reportes** (C-RC3), no del plan |
+| **ZA-3** (con C-PSM5 y D-CF6-B17) | Un pago del plan **anulado** que igual se paga (`CANCELLED → PAID`, duplicado de un link reemplazado) salda la seña PENDING y anula el link de la seña; si se reintegra como duplicado, la seña queda WAIVED `refunded` **para siempre**: el plan pierde el pedido de la seña (sin doble conteo de plata) | **Así** (letra de C-PSM5: «cualquier pago del plan que entra a PAID») | **Aplicar la línea de ZA:** `const enters = o.to === "PAID" && (o.from === "ACTIVE" \|\| o.from === "AUTHORIZED");` en `lib/plan-deposit-settle-internal.ts:92` + un caso en `cf6-psm-pay`. Un duplicado entra como crédito y la seña se sigue pidiendo |
+| **ZB-18 · W3-REV-10** (copy de plata) | El `useConfirm` de «Aplicar la regla vigente» dice «si el paciente falta **o** se cancela tarde» aunque la regla cobre un solo motivo: con solo Ausente, promete un cobro por cancelación tardía que no existe | **El literal de C-PSM16** (aprobado el 17-nov) | **Adaptar solo la condición al motivo prendido** (ZB): «si el paciente falta a una sesión de este plan» / «si se cancela tarde una sesión de este plan»; con los dos, el literal |
+| PSM-K2-H1 (default de sesión) | Tope de la seña del plan | $1.000.000 (techo de `PlanDeposit_amount_check` y de un pago de MP; antes un 50 % de $3.000.000 abortaba el **alta** del plan con 23514), además del tope del pactado | **Mantener** |
+| D-K1-1 · PSM-K1-H3 (default de sesión) | Multa PERCENT en un plan con precio cuya sesión no tiene cuota (NULL, o 0 en una de cortesía) | Sin cargo (no cae al precio Particular; letra de C-PSM8) | **Mantener**; el aviso del portal tampoco promete nada (PSM-PORT-H6) |
+
+<a id="cf6b-cierres"></a>**Cierres de filas de rondas anteriores.**
+
+| ID (ronda) | Qué cerró | Evidencia |
+|---|---|---|
+| CF5-13 · decisión 16 (CZ) | Seña y multa propias del plan; los turnos de plan dejan de ofrecer seña por turno | M38, ADR-052, `[CF6-PSM-*]` |
+| H-4 (BC3) | El cargo de un turno de plan existe ahora como multa del plan (el guard de M38 lo exige con la foto) | `[CF6-MIG38-4]`, `[CF6-PSM-FEE1..7]` |
+| ZG-7 (CF6a) | `/agenda` medido en el gate: 179,9/180, +0 | ZG de CF6b |
+
+<a id="cf6b-hallazgos"></a>**Hallazgos** (🟢 cerrado · 🟡 aceptado o default · 🔵 decide Martin, arriba · 🔴 backlog · ⚪ info).
+
+| ID | Sev. | Dónde | Estado | Qué |
+|---|---|---|---|---|
+| P0B-H1 · H2 | media | tests de M28/M33, `prod-precheck-core.ts` | 🟢 PSM-MIG (P0-3, P0-5) | Formas exactas de M28/M33 y 4 gates `post.*` que caían con M38: expectativa acumulada «M28/M33 + M38 si está aplicada» |
+| P0B-H3 | media | `planMoneyByProgramInTx` | 🟢 PSM-PAY (P0-7) | Un plan sin `OnlineCharge` no entraba al mapa: perdía la seña a mano. Ahora parte de `unnest(ids)`, una sentencia |
+| P0B-H4 | media | `plans-lifecycle-internal.ts` | 🟢 PSM-PLAN (P0-9) | Cancelar / archivar con la seña PENDING no tomaba el camino de la plata |
+| P0B-H5..H12 | baja | precheck, dueños, firmas | 🟢 (P0-1, P0-2, P0-4, P0-10..P0-15) | `lastMigrationGate("M38")`, `M38_REPLACED_MD5`, tablas de `pre.activity.locks`, action de C-PSM16 en `plans-edit.ts`, `ruleId` aditivo, W2 en tres tandas, rutas de U-PLAN, suites de PSM-T |
+| P0B-H13 · PSM-$-H3 | info | export del consultorio | 🔴 backlog | `PlanPolicyRule`, `PlanDeposit`, `BookingFee` y `AbsenceFeeRule` no se exportan (portabilidad, desde BC3); sí `depositId` y `planRuleId` |
+| P0B-H14 · H15 · H16 · H18 · H19 · H20 | info | bytes, RAISE, md5, rama, C-PSM5 | ⚪ | Grafo del first load de `/agenda` sin PSM; md5 predichos = medidos; se trabajó en `develop` |
+| P0B-H17 | info | ZA-2 de CF6a | 🔴 backlog | CF6b no lo empeora (la seña es fila nueva; el cobro entra por el advisory) |
+| PSM-MIG-H1 · W0-REV-4 | baja | `post.M38.sources` | 🟡 | FAIL solo si una fila viola «exactamente una»; los conteos son informativos (con prod viva darían FAIL falso). La fila de §B.2 del anexo quedó vieja (el RUNBOOK dice lo aplicado) |
+| PSM-MIG-H2..H5 | info | tests y precheck | ⚪ | TRUNCATE con CASCADE para llegar al guard; `[CF6-GD-MIG6/7]` se curan con la lista acumulada; `deleteTenantDeep` borra seña y cargo de planes ajenos; `pg_dump` 14 local |
+| PSM-MIG-H6 · W0-REV-1 · ZA-2 | media | RUNBOOK | 🟢 DOC | Estado vivo (66, #51) y el rollback de M38 completo: Caja / Ingresos / Reportes sin la seña a mano, asignaciones `released`, `planCovered` viejo y el export |
+| W0-REV-2 | baja | `prod-precheck-core.ts` (título de `post.M38.fks`) | 🔴 backlog | Dice «12 FK (6 compuestas)»: son **8**. Cosmético; ningún test afirma el título. El RUNBOOK dice 8 |
+| W0-REV-3 · W0-REV-5 | info | `post.M28/M33.functions`, `[AUS-MIG6]` | ⚪ | Un `--post` con M38 sin aplicar da FAIL en esos dos (el camino de 55P03 corre `--pre`) |
+| W0-REV-6 · W2-REV-2 | media | estado del plan en seña y cargo | 🔵 → D-INT-W2-1 | La base no mira `TreatmentProgram.status`; DEP y PLAN lo cumplían, FEE no. Arriba |
+| PSM-K1-H1 · H2 · PSM-FEE-H1 · PSM-T-H1 | media | `bookings-core.ts`, `booking-fees-internal.ts` | 🟢 PSM-BK / PSM-FEE | Salida temprana sin la foto, hechos e INSERT sin `planRuleId`, reactivar sin perdonar el cargo de plan |
+| PSM-K1-H3 (D-K1-1) | baja | `planFeeAmountCents` | 🔵 | Arriba |
+| PSM-K1-H4 (D-K1-2) · H5 (D-K1-3) | baja | `feePromptOf`, `planPolicyNotice` | 🟡 | «La sesión ya está paga…» reemplaza a «El copago ya está cobrado.»; el aviso del plan es una línea sin plazos |
+| PSM-K1-H6..H8 | info | C-PSM16, copy, `kind-off` | 🟢 / ⚪ | CAS por `expectedPlanRuleId` (quedó en el input, W1-REV-1); el resumen lo arma el server (PSM-POL-D1) |
+| PSM-K2-H1 | baja | tope de la seña | 🔵 | Arriba |
+| PSM-K2-H2 · H5 · H7 | info | motor, `canPayPlanDeposit`, `[PP-KPAY22]` | 🟡 | Orden entre fuentes; plan PAUSED no paga la seña online; simulador con la fuente seña (mutación de control: 4 caen) |
+| PSM-K2-H3 · PSM-DEP-D6 · PSM-PLAN-D5 · PSM-PAYR-D4 · PSM-PORT-D5 · PSM-U-CFG-D1 · PSM-U-PLAN-D2/D3 | baja | copy sin literal de contrato | 🟢 ZB / ZF1 / ZF2 | Revisados por ZB; ajustados los de ZB-1, 2, 8, 15, 16, 17 y 20 |
+| PSM-K2-H4 · PSM-T-H2 · PSM-PAY-H1 | media | `loadPlanAllocationInTx` | 🟢 PSM-PAY | El loader no leía `depositId` y el motor tiraba `RangeError` |
+| PSM-K2-H6 · W1-REV-2 | media | cobrar la seña con falta < seña | 🔵 → D-INT-W1-1 | Arriba |
+| PSM-T-H3 · H4 · D1..D6 · W1-REV-6 | info | suites `it.fails` | ⚪ | API fijada por las suites; guardas como `it`; `PSM_T_SHOW=1`; 42 `it.fails` + 3 guardas. No queda ningún `it.fails` de CF6b |
+| PSM-POL-H1 · H2 · PSM-DEP-H1 · PSM-PLAN-H1 · PSM-U-CFG-H1 · PSM-U-PLAN-H2 · W3-REV-4 | media / baja | `[CF2-TL1]`, `server-surface-guard` | 🟢 INT-W1 / INT-W2 / INT-W3 | Forma de `miAgenda` y ALLOWLIST de las 7 actions nuevas; hoy sin entradas de CF6b (todas con llamador) |
+| PSM-POL-D1..D3 · H3..H5 | info | regla del plan | 🟡 | Resumen del server, NONE/NONE propio sí se escribe, gate de lectura `plans.manage` o `tenant.sensitive`, audit `.inherit` con 2 claves |
+| W1-REV-1 | media | input de C-PSM16 | 🟢 INT-W1 | Un input `{ programId, expectedUpdatedAt, expectedPlanRuleId }` (enmienda de C-PSM16) |
+| W1-REV-3 · PSM-PORT-H6 | baja | `planPolicyNotice` | 🟢 PSM-PORT | El caller pasa siempre `feeQuoteCents`; en 0, sin aviso |
+| W1-REV-4 | baja | guards JG / RW | 🟢 / 🟡 | RW3 exige el null en el `where` (RW4 nuevo); JG no ve un ON multilínea: W2-REV los miró a ojo, todos LEFT |
+| W1-REV-5 | info | `lib/absence-fee-logic.ts:131` | 🔴 backlog | El comentario dice «base ≤ 1e8»; la seña lo usa sobre el pactado, exacto hasta ~9e11 |
+| W1-REV-7 | info | `getPlanPolicyForPlan` sin responsable | 🟢 PSM-U-PLAN | Se llama siempre con el responsable del form |
+| INT-W1-H1 | media | `[AS-1m]` (`as-m12`) | 🟢 INT-W1 | El `DROP TYPE "BookingPaymentMethod"` del test chocaba con `PlanDeposit.paymentMethod` |
+| INT-W1-H2 | info | `[CF5-MIG3]` | ⚪ intermitente | El de siempre (reloj del host) |
+| PSM-$-D1 · H1 · H2 · H4 | info | Caja | 🟢 / 🟡 | `amountCents` entero; la seña fuera de P5; PSM-$-H2 cerrado por `planRefundBlocker` y `moneySafe`; `[DEC-REP-G2]` 8 ramas |
+| PSM-FEE-H2 · H3 | baja | presupuesto | 🟡 | Reactivar un turno de plan +2; cerrar uno viejo sin foto +2 (dentro de C-PSM15); medidos en PERF |
+| PSM-FEE-D1..D3 · H4 · H5 | info | cargo | 🟡 / ⚪ | Origen del portal → error; `scope` / `line`; `feeKind` raro = NONE; `[AUS-PT7]` / `[CZ-$10]` por tiempo una vez |
+| PSM-FEE-H6 | baja | «Generar cargo» en plan cerrado | 🔵 → D-INT-W2-1 | Cubierto por el default |
+| PSM-PAY-H2 · H3 | media / info | `createPlanPaymentLink`, `[CF6-MIG38-3/9]` | 🟢 PAYR / ⚪ | `purpose: "deposit"` en el zod; MIG38-9 cuenta filas globales: correrlo solo |
+| PSM-PAY-D1 · D2 · D4 · D5 | info | link y webhook | 🟡 ZA | El link de la seña no anula los de turnos; reuso por propósito; audits `paid_online` / `refunded`; `lockPlanDepositsInTx` en el módulo de la seña |
+| PSM-PAY-D3 | info | `PlanMoney.deposit` | 🟡 | Sin viva, la última WAIVED |
+| PSM-BK-H1 | media | `PLAN_COLLECT_COPY.coveredByPlan` | 🟢 INT-W2 | Copy neutro (la seña a mano no es «Mercado Pago») |
+| PSM-BK-H2 · H4 · D1 | info | FEE / JG5, desmarcar, orden del rechazo | 🟢 / 🟡 | Dados vuelta en INT-W2 / PSM-PORT |
+| PSM-BK-H3 · ZB-7 | baja | drawer del link en turno de plan | 🟢 ZF1 | No ofrece «Otro monto» (`canDeposit`, `[CF6-PSM-ZF1-6/12]`) |
+| PSM-PAYR-H1..H4 · PSM-PLAN-H2 · H3 · H6 · PSM-PORT-H1 · H3 · H4 · H5 · PSM-DEP-H4 | media / info | tests ajenos y fixtures | 🟢 INT-W2 | PAY6, `plans-read`, fixture de `[PP-W3F1/F7]`, `planRuleId` en el DTO, MP prendido en `cf6-psm-port`, `depositDueCents` en `ALLOWED_KEYS` |
+| PSM-PAYR-D1..D3 · D5 | info | DTO del panel | 🟡 | Claves opcionales solo en el tipo; +1 / +3 con la seña; `canWaive`; `getPlanChargeDetail` por `chargeId` |
+| PSM-PAYR-D6 | info | saldo `admin` | 🔵 | Arriba |
+| PSM-DEP-H2 | baja | `planDueLockedInTx` | 🟢 INT-W2 | Copia borrada; `planDueInTx` exportada |
+| PSM-DEP-H3 · W2-REV-1 | media | `[IAM-4a]` | 🟢 INT-W2 | `canWaive` con `isActorPractitioner` |
+| PSM-DEP-H5 · H6 | info / media | anular, `updatedAt` | 🟢 | Anular no resta plata que salió de Caja; `PlanPaymentPanelDeposit.updatedAt` |
+| PSM-DEP-D1 · D2 · D4 · D5 · D7 · D8 | info | seña a mano | 🟡 ZA | Responsable actual; PAUSED cobra; perdonar anula el link de la seña; CAS + `idempotencyKey`; audits; RAISE → `stale` |
+| PSM-DEP-D3 | info | anular | 🔵 | Arriba |
+| W2-REV-3 | baja | gate de perdonar | 🟢 ZF1 | La action se alineó con el panel: sin responsable, solo el Titular (`[CF6-PSM-ZF1-9]`) |
+| W2-REV-4 | info | JSDoc de `paidCents` | 🟢 INT-W2 | «… + la seña PAID a mano» |
+| W2-REV-5 | info | `applyPlanPolicyRuleInTx` | 🟢 ZF1 | `UPDATE … RETURNING`, 7 → 6 (`[CF6-PSM-ZF1-10]`) |
+| W2-REV-6 | info | C-PSM5 | ⚪ | Un pago por menos que la seña la salda: letra, sin doble conteo |
+| W2-REV-7 · PSM-PLAN-H4 | baja | COMPLETED | 🔵 | Arriba |
+| PSM-PORT-H2 | media | `PayChoice` sin «sena:» | 🟢 PSM-U-PORT | La hoja ya despacha `{ kind: "deposit" }` |
+| PSM-PORT-D1 · D3 · D4 | info | portal | 🟡 | Claves solo con algo que pedir; invitado sin aviso; aviso y cargo con los mismos hechos |
+| PSM-PORT-D2 · ZB-14 | baja | seña con un pago en proceso | 🟢 ZF1 + ZF2 | `pay: "in-flight"` y «Tenés un pago del plan en proceso en Mercado Pago: cuando se acredite, cubre la seña.» (`[CF6-PSM-ZF1-11]`, `[CF6-PSM-ZF2-7]`) |
+| PSM-PLAN-H5 | info | orden de locks al repreciar | ⚪ | Todo escritor de la seña toma `lockPlanPatient` antes: no se cruzan |
+| PSM-PLAN-D1..D4 | info | ciclo de vida, C-PSM16 | 🟡 | `waivedByUserId` NULL = el sistema; conteos en el audit del plan; gate de C-PSM16; «cargo vivo» = PENDING o PAID |
+| PSM-U-AG-H1 · W3-REV-1 | alta | `feeSectionWanted` | 🟢 INT-W3 | La sección del cargo nunca se montaba en un turno de plan |
+| PSM-U-AG-H2 · ZB-21 · ZA-1 | media | «Pagado por Mercado Pago» con la seña en efectivo | 🟢 ZF1 + ZF2 | «Pagado con el plan» en `copagoCollectViewFor` (`PLAN_COVERED_LABEL`, sin el bit `pp`, que ya existía para `pricedByPlan`; `[CF6-PSM-ZF1-1]`, `[CF6-PSM-ZF2-8/9]`) |
+| PSM-U-AG-H3 · W3-REV-7 · ZB-3 | baja | «Perdonar» un cargo de plan | 🟢 ZF2 | «El paciente ya no lo debe.» sin la frase de la seña (`[CF6-PSM-ZF2-3]`) |
+| PSM-U-AG-D1 | info | turno suelto | 🟡 | Sigue armando su línea en el cliente |
+| PSM-U-CFG-H2 · ZB-12 | info | «Por profesional» | 🟢 ZF2 | «Planes: seña y multa propias» / «Planes: sin seña ni multa» (`[CF6-PSM-ZF2-6]`) |
+| PSM-U-CFG-D2..D4 · H3 | info | tarjeta | 🟡 | `import()` al guardar; montaje con `planRule !== undefined`; sin `useConfirm` (la regla no toca planes existentes) |
+| PSM-U-PORT-D1..D3 | info | portal | 🟡 | «Pagar la seña» por `PaySheet`; bloque dentro de la tarjeta del plan; sin POST → «Se paga en el consultorio» |
+| PSM-U-PORT-D4 · W3-REV-5 · INT-W3-D1 | media | «Estás al día» con la seña pendiente | 🟢 INT-W3 | «Seña pendiente» + «Tenés que pagar la seña de tu plan: $X.» (`[CF6-PSM-U-PORT5]`) |
+| PSM-U-PORT-H1 | baja | comentarios | 🟢 INT-W3 | — |
+| PSM-MAIL-H1 · W3-REV-3 | media | `sendFeeMail` | 🟢 INT-W3 | Línea B14 cableada (`[CF6-PSM-MAIL4]`) |
+| PSM-MAIL-D1 | info | cargo cubierto | 🟡 | Sin la línea «se suma» si no hay nada que deber |
+| PSM-U-PLAN-H1 · W3-REV-2 | media | C-PSM16 apagado | 🟢 INT-W3 | La card pasa `{ status, practitionerId, updatedAt }` (`[CF6-PSM-U-PLAN7]`) |
+| PSM-U-PLAN-H3 · ZB-13 | baja | botón de C-PSM16 a quien no puede | 🟢 ZF1 + ZF2 | `canApplyRule` del server (`[CF6-PSM-ZF1-8]`, `[CF6-PSM-ZF2-11]`) |
+| PSM-U-PLAN-D1 · D4..D7 | info | panel, card, alta | 🟡 | Drawer = confirmación; copy copiado por bytes; chip en el encabezado; banderas del server; línea del alta solo con responsable |
+| W3-REV-6 | baja | `depositTransition` | 🟢 ZF2 | Flujo puro con el `useConfirm` antes y «Volver» sin escribir (`[CF6-PSM-ZF2-13]`) |
+| W3-REV-8 · PSM-PERF-1 | baja | panel de un plan sin foto | 🟡 | 2 actions al abrir (+1 sentencia de datos); medido y fijado (`[CF6-PSM-PERF7]`). Aceptado |
+| W3-REV-9 · ZB-8 | baja | línea del alta con seña FIJA | 🟢 ZF1 | «…, sin pasar del total del plan.» (`[CF6-PSM-ZF1-3]`) |
+| W3-REV-10 · ZB-18 | baja | literal de C-PSM16 | 🔵 | Arriba |
+| W3-REV-11 | info | formato | 🟢 INT-W3 | — |
+| INT-W2-H1 | info | `availability-loader` (SR1a), `[WA-S2]` | ⚪ intermitente | Una vez en la integración completa de W2, rol app; solos 36/36. ZG no los vio (TESTING «Intermitentes») |
+| INT-W2-H2 | info | `tests/perf/plans.json` | 🟢 | Salida de perf sin `PERF_OUT_DIR`; ZG: ningún JSON suelto |
+| INT-W3-H1 | info | `feeSectionWanted` | 🔴 backlog | `programId` quedó en el tipo del parámetro sin leerse |
+| PSM-PERF-2 · 3 | info | presupuestos | ⚪ | Cerrar un turno de plan cuesta 1 menos que uno suelto; alta 34 (bajo el 38 estimado) |
+| PSM-PERF-4 | media | bytes | 🟢 ZG | Medidos en el gate |
+| PSM-E2E-H1 · ZB-4 | media | aviso del plan en el detalle del portal | 🟢 ZF2 | `withWindows={b.isPlanBooking}`: antes se descartaba la única línea (`[CF6-PSM-E2E5]` activo, `[CF6-PSM-ZF2-1]`) |
+| PSM-E2E-H2 · ZB-6 | baja | toast del Ausente con cargo | 🟢 ZF2 | Línea del plan + «Se registró el cargo…» (`/agenda` +0) |
+| PSM-E2E-H3 · ZB-11 | baja | «Cobrar por Mercado Pago» sin cuenta | 🟢 ZF2 | Sigue prendido por default (molde BC3) con el aviso de que el portal dirá «Se paga en el consultorio» (`[CF6-PSM-ZF2-5]`) |
+| ZB-1 | media | `PlanDepositRow` | 🟢 ZF2 | Título «Seña del plan» aparte (antes «Seña del plan: Seña pendiente: $X») |
+| ZB-2 | media | `collectCovered` | 🟢 ZF1 | Un literal cierto con falta 0 y con falta < seña (`[CF6-PSM-ZF1-2]`) |
+| ZB-5 | media | un link vivo por plan | 🟢 ZF1 + ZF2 | `liveLink.purpose` y los avisos «… al generar el de la seña, ese se anula» (`[CF6-PSM-ZF2-10]`) |
+| ZB-9 · ZB-10 · ZB-17 · ZB-19 · ZB-20 | baja | alta, tarjeta, panel | 🟢 ZF1 / ZF2 | Sin recuadro sin regla; error del monto una vez; hint de C-PSM16; «Perdonar seña» `danger`; «Se cobran desde el turno, en la agenda.» |
+| ZB-15 · ZB-16 | baja | copy del paciente y del server | 🟢 ZF1 | Rechazos de «Pagar la seña» en lenguaje del paciente; «finalizado»; `removeWithFee`; `stale` / `notFound` sin «recargá» (`[CF6-PSM-ZF1-4/5]`) |
+| ZA-2 | media | rollback del RUNBOOK | 🟢 DOC | Arriba (PSM-MIG-H6) |
+| ZA-3 | baja | `plan-deposit-settle-internal.ts:92` | 🔵 | Arriba |
+| ZA-4 | info | cargo ∥ cancelar el plan | 🔵 → D-INT-W2-1 | Arriba |
+| ZA-5 | info | seña a mano ∥ pago del plan vivo | ⚪ | La plata entró dos veces de verdad: el pago sale como duplicado con «Reintegrar»; Caja cuenta cada una una vez |
+| ZG-1 | info | `/agenda` 179,9/180 | ⚪ | Lo próximo que entre a su first load tiene que restar antes de sumar |
+| ZG-2 | info | `cf6-psm.spec.ts` | ⚪ | Tiene 5 tests, no 6 (conteo del reporte de ZF2) |
+| ZG-3 | info | `error.jpeg` en la raíz | 🔵 Martin | Captura del turnero de prod sin seguimiento, no la generó el gate: sacarla o `':!error.jpeg'` en el commit |
+| ZG-4 | info | `migrate diff` | 🟢 DOC | 41 sentencias en el RUNBOOK «Drift esperado» |
+| DOC-H1 | baja | IDs `[CF6-ZF2-1..4]` | 🟢 orquestador | ZF2 de CF6b había reusado `[CF6-ZF2-n]` (1..13), que chocaba con los `[CF6-ZF2-1..4]` de CF6a. Renombrados a `[CF6-PSM-ZF2-n]` en los 7 render de CF6b y en los docs antes del commit de Z |
 
 
 ### Resumen del checklist (al 2026-09-29)
@@ -5838,6 +6009,37 @@ era intencional.
     `biblioteca/loading.tsx`, `notFound()` llegaba en el stream y caía en «Algo salió mal» (React #310). `WorkspaceNotFound`
     es el mismo componente de `app/(app)/not-found.tsx`: inexistente y privado ajeno se ven idénticos. No «limpiarlo» a
     `notFound()`.
+116. **La seña del plan es crédito, no un término del saldo (CF6b, C-PSM6, ADR-052).** `planBalance` y `planPaymentView`
+    no suman nada por la seña y D-CF5-14 (`lib/plan-pricing.ts:448`) queda **literal** (`[CF6-PSM-K2-8]`). La seña PAID a
+    mano entra como fuente acreditable en `planMoneyByProgramInTx`, que es la **única** fuente de la plata del plan y una
+    sola sentencia que parte de `unnest(ids)` (un plan sin `OnlineCharge` también entra). La seña por MP no suma por sí
+    misma: la cuenta su `OnlineCharge`. «Sumar la seña al saldo» o un lector con su propio término la cuenta dos veces.
+117. **`"PlanDeposit"` entra a la plata por un solo fragmento (CF6b, C-PSM10).** `manualPlanDepositCollectedItemsSql`
+    (`lib/caja-collected-sql.ts`) lo interpolan Caja, Ingresos y Reportes (este con `active()`); `"PlanDeposit"` no aparece
+    en otra sentencia de plata (`[AUS-$7]`, `[DEC-REP-G2]` con 8 ramas, `[CF6-PSM-$5]`). Cuenta el `amountCents` entero por
+    `paidAt`; sus asignaciones no son plata nueva y quedan **fuera** del reparto `plan` de P5 y de «por realizar» (el JOIN
+    interno a `OnlineCharge` de la allowlist las deja afuera a propósito).
+118. **Las dos fuentes de la asignación se leen con LEFT JOIN (CF6b, C-PSM14).** Ninguna sentencia une `BookingFee` con
+    `AbsenceFeeRule` por JOIN interno, y la asignación se une a `OnlineCharge` por JOIN interno solo en la allowlist de
+    `tests/unit/cf6-psm-join-guard.test.ts` (reparto P5, lecturas por `chargeId`). El guard no ve un ON en otra línea: un
+    JOIN nuevo a `PlanDeposit`, `PlanPolicyRule`, `AbsenceFeeRule` u `OnlineCharge` se revisa a ojo. Un «arreglo» a JOIN
+    interno deja afuera la seña a mano o los cargos de plan sin error.
+119. **La foto `TreatmentProgram.planRuleId` la escriben solo el alta y C-PSM16 (CF6b, C-PSM2).** Lo custodia
+    `tests/unit/cf6-psm-plan-rule-writers.test.ts` (C-PSM16 solo con `planRuleId: null` en el `where`). Los planes
+    anteriores a CF6b quedan en NULL = sin seña ni multa del plan: **no se rellenan** (ni con la regla de hoy ni en lote; la
+    única vía es el botón por plan, que no genera seña).
+120. **Orden de locks del plan con la seña (CF6b, C-PSM12).** `lockPlanPatient` → `Booking` → `PlanDeposit` → `BookingFee` →
+    `OnlineCharge` → asignaciones, y todo escritor de `PlanDeposit` toma `lockPlanPatient` primero. El cargo de un turno de
+    plan **no** toma el lock del plan (no mueve asignaciones). Nada de red dentro de la tx. Saltear un paso «para ahorrar una
+    sentencia» abre el doble cobro que fijan `[CF6-PSM-PAY7]` y `[CF6-PSM-DEP6]`.
+121. **«Pagado con el plan» se decide en `copagoCollectViewFor` con una constante copiada (CF6b ZF1, ZA-1).**
+    `PLAN_COVERED_LABEL` vive en `lib/booking-collect.ts` (first load de `/agenda`, a 0,1 kB del techo) y no importa
+    `plan-payment-logic`; la paridad con `PLAN_PAY_COPY.coveredByPlan` la fija `[CF6-PSM-ZF1-1]`. El bit `pp` del cable ya es
+    `pricedByPlan`: no se reusa para otra cosa.
+122. **El aviso del plan en el detalle del portal es una sola línea (CF6b ZF2, PSM-E2E-H1).** `<PolicyNotice
+    lines={b.policyNotice} withWindows={b.isPlanBooking} />`: sin `withWindows`, `PolicyNotice` corta la línea 0 (la de plazos
+    de un turno suelto) y en un turno de plan se perdía el único aviso (`[CF6-PSM-E2E5]`, `[CF6-PSM-ZF2-1]`). Un turno de plan no
+    ofrece seña por turno (C-PSM7): lo ya pagado o el link vivo de antes **no** se migran.
 
 ---
 

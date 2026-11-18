@@ -180,6 +180,24 @@ describe("[TP-3c] drawer del turno: plata online", () => {
     expect(body({ b: booking() })).toBe("");
   });
 
+  // [CF6-PSM-ZF2-8] ZA-1 / ZB-21 / PSM-U-AG-H2 (cierre Z de CF6b): un turno de plan cubierto ENTERO por el plan (la seña
+  // cobrada a mano en efectivo o un pago del plan) queda PAID + MERCADO_PAGO sin cobrador (`po`): decía «Pagado por
+  // Mercado Pago». El rótulo lo decide `copagoCollectViewFor` (ZF1); acá, que el drawer lo muestre con lo que trae el cable.
+  it("[CF6-PSM-ZF2-8] turno de plan cubierto por el plan: «Pagado con el plan», sin deshacer ni cobrar", () => {
+    const cubierto = booking({ paymentStatus: "PAID", copagoPaymentMethod: "MERCADO_PAGO", paidOnline: true, pricedByPlan: true, onlineDepositCents: 2_000_000 });
+    const fila = renderToStaticMarkup(<BillingRows booking={cubierto} caps={SECRETARIA} />);
+    expect(fila).toContain("Pagado con el plan");
+    expect(fila).not.toContain("Pagado por Mercado Pago");
+    expect(fila).not.toContain("Deshacer cobro");
+    expect(fila).not.toContain(">Cobrar<");
+    // Control: un turno suelto pagado por su cobro FULL sigue «Pagado por Mercado Pago».
+    const suelto = renderToStaticMarkup(
+      <BillingRows booking={booking({ paymentStatus: "PAID", copagoPaymentMethod: "MERCADO_PAGO", paidOnline: true })} caps={SECRETARIA} />
+    );
+    expect(suelto).toContain("Pagado por Mercado Pago");
+    expect(suelto).not.toContain("Pagado con el plan");
+  });
+
   it("[TP-3c] MP total sin «Deshacer cobro»; comprobante (7 filas); reintegro", () => {
     const pagado = booking({ paymentStatus: "PAID", copagoPaymentMethod: "MERCADO_PAGO", paidOnline: true });
     const fila = renderToStaticMarkup(<BillingRows booking={pagado} caps={SECRETARIA} />);

@@ -100,7 +100,8 @@ export const PLAN_ADOPT_COPY = {
    * PAID) no sale del plan ni se suma a uno. El cargo de un turno de plan lleva la foto del plan (`planRuleId`) y suma a
    * «Debe del plan»: sacarlo lo dejaría colgado de un plan que ya no es el suyo. Lo revisa ZB.
    */
-  removeWithFee: "Tiene un cargo por ausencia: no se puede sacar del plan. Perdonalo o anulá su cobro primero.",
+  // ZB-16 (b): con sujeto y en el orden real (un cargo cobrado se anula y DESPUÉS se perdona).
+  removeWithFee: "Este turno tiene un cargo por ausencia: para sacarlo del plan, perdoná el cargo (si ya está cobrado, anulá antes el cobro).",
   adoptWithFee: "Ese turno tiene un cargo por ausencia: no se puede sumar al plan.",
   removeCompleted: 'Es un turno atendido: no se puede sacar del plan. Si fue un error, deshacé "Atendido" primero.',
   inconsistent: "El plan tiene datos inconsistentes y no se pudo guardar el cambio. Ya avisamos al equipo técnico.",

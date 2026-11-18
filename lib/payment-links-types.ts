@@ -100,6 +100,11 @@ export type PaymentLinkSuggestions = {
   canTotal: boolean;
   accountKind: "PRACTITIONER" | "CLINIC" | null;
   blocked: string | null;
+  /**
+   * ZB-7 (cierre Z de CF6b): «Otro monto» (DEPOSIT) se acepta para este turno (`perBookingDepositAllowed`: un turno de
+   * plan no lleva seña por turno, C-PSM7). Opcional solo en el tipo: sin el campo, como antes.
+   */
+  canDeposit?: boolean;
 };
 
 // ── Página pública `/pagar/[token]` (sin Actor) ─────────────────────────────────────────────────────────────────────

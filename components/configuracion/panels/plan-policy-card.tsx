@@ -140,11 +140,8 @@ function AmountChoice({
           {pctErr}
         </span>
       )}
-      {fixedErr && kind === "FIXED" && (
-        <span role="alert" style={errStyle}>
-          {fixedErr}
-        </span>
-      )}
+      {/* ZB-10 (CF6b ZF2): el error del monto fijo lo pinta `MoneyInput` compact (con `role="alert"`); repetirlo acá lo
+          mostraba dos veces y el lector de pantalla lo anunciaba dos veces (`AbsenceFeeCard` tampoco lo repite). */}
     </div>
   );
 }
@@ -155,6 +152,7 @@ export function PlanPolicyEditor({
   clinicRule,
   cancelMinMinutes,
   mpEnabled,
+  accountReady = null,
   self = false,
   readOnly = false,
   onDirtyChange,
@@ -169,6 +167,12 @@ export function PlanPolicyEditor({
   cancelMinMinutes: number | null;
   /** Cobros online prendidos: se ofrece «Cobrar por Mercado Pago». */
   mpEnabled: boolean;
+  /**
+   * ZB-11: el profesional tiene con qué cobrar online (su cuenta o la que presta el consultorio; `depositAccountReady`
+   * del loader). `false` + «Cobrar por Mercado Pago» → aviso de que el portal va a decir «Se paga en el consultorio».
+   * null / sin pasar (consultorio) = no se avisa.
+   */
+  accountReady?: boolean | null;
   /** «Mi agenda» (segunda persona). */
   self?: boolean;
   readOnly?: boolean;
@@ -218,6 +222,8 @@ export function PlanPolicyEditor({
   const showForm = scope === "clinic" || !draft.inherit;
   const off = draft.depositKind === "NONE" && draft.feeKind === "NONE";
   const saveLabel = plan.kind === "inherit" ? COPY.saveInherit : COPY.save;
+  // ZB-11: vale también heredando (la del consultorio con MP rige para este profesional igual).
+  const noAccount = mpEnabled && !off && draft.chargeViaMp && accountReady === false;
 
   return (
     <fieldset style={box} data-plan-policy-editor={scope} data-plan-policy-off={showForm && off ? "on" : "off"}>
@@ -330,6 +336,11 @@ export function PlanPolicyEditor({
             </label>
           )}
           {off && scope === "practitioner" && <div style={hint}>{self ? COPY.offSelf : COPY.offOther}</div>}
+        </div>
+      )}
+      {noAccount && (
+        <div role="note" data-plan-policy-no-account="" style={{ ...hint, color: "var(--warn-fg)" }}>
+          {self ? COPY.noAccountSelf : COPY.noAccountOther}
         </div>
       )}
 

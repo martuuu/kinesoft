@@ -67,6 +67,7 @@ import ClinicHomePage from "@/app/(portal)/portal/c/[slug]/page";
 import PaymentsPage from "@/app/(portal)/portal/c/[slug]/pagos/page";
 import { POST as payPOST } from "@/app/(portal)/portal/c/[slug]/pagos/pagar/route";
 import { encodePayChoice, parsePayChoice, PAYMENTS_COPY } from "@/components/portal/payments/payments-logic";
+import { PLAN_DEPOSIT_FLIGHT } from "@/components/portal/payments/payments-view";
 import { PLAN_DEPOSIT_COPY } from "@/lib/plan-deposit-types";
 import { formatARS } from "@/lib/format";
 import { clinicPayments } from "@/lib/portal-paths";
@@ -169,7 +170,7 @@ function page(over: { plans?: Plan[]; offers?: Record<string, PortalPlanPayOffer
   } as PortalPaymentsPageDTO;
 }
 
-const withDeposit = (pay: "online" | "clinic", amountCents = 2_000_000, base: Partial<PortalPlanPayOffer> = {}): Record<string, PortalPlanPayOffer> => ({
+const withDeposit = (pay: "online" | "clinic" | "in-flight", amountCents = 2_000_000, base: Partial<PortalPlanPayOffer> = {}): Record<string, PortalPlanPayOffer> => ({
   prog1: { programId: "prog1", mode: "PER_BOOKING", pay: { kind: "none" }, ...base, deposit: { amountCents, pay } },
 });
 
@@ -251,6 +252,17 @@ describe("[CF6-PSM-U-PORT2] Pagos: «Seña del plan» con «Pagar la seña» o �
     expect(html).toContain(PLAN_DEPOSIT_COPY.payAtClinic);
     expect(html).not.toContain('data-pay-sheet="sena-prog1"');
     expect(html).not.toContain("sena:prog1");
+  });
+
+  it("[CF6-PSM-ZF2-7] ZB-14: con un pago del plan en proceso, la seña dice que ese pago la cubre (no «Se paga en el consultorio»)", async () => {
+    h.page = page({ plans: [plan({ depositDueCents: 2_000_000 })], offers: withDeposit("in-flight") });
+    const html = await pagos();
+    expect(html).toContain('data-plan-deposit="in-flight"');
+    expect(html).toContain("data-plan-deposit-flight");
+    expect(html).toContain(PLAN_DEPOSIT_FLIGHT);
+    expect(PLAN_DEPOSIT_FLIGHT).toBe("Tenés un pago del plan en proceso en Mercado Pago: cuando se acredite, cubre la seña.");
+    expect(html).not.toContain(PLAN_DEPOSIT_COPY.payAtClinic);
+    expect(html).not.toContain('data-pay-sheet="sena-prog1"');
   });
 
   it("«online» del server pero el portal sin cobro online (política OFF): se paga en el consultorio, con el contacto", async () => {

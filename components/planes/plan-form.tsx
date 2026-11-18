@@ -60,7 +60,7 @@ export type PlanFormProps = {
    * consultorio), leída en diferido por el editor (`getPlanPolicyForPlan`). null/ausente = todavía no llegó o no se pudo
    * leer: no se muestra nada y el form no espera (la línea es informativa; el alta resuelve la regla igual en el server).
    */
-  planPolicy?: Pick<PlanPolicyForPlanView, "lines" | "hasDeposit"> | null;
+  planPolicy?: Pick<PlanPolicyForPlanView, "lines" | "hasDeposit" | "hasFee"> | null;
 };
 
 export const PLAN_POLICY_FORM_COPY = {
@@ -319,8 +319,9 @@ export function PlanForm({ mode, draft, onChange, options, errors, needsPatient,
               disabled={disabled}
             />
           )}
-          {planPolicy && (
-            <div data-plan-policy="" role="note" style={{ padding: "8px 12px", borderRadius: 12, background: "rgba(15,30,51,0.04)" }}>
+          {/* ZB-9 (CF6b ZF2): un consultorio que no usa la regla no ve en CADA alta «Sin seña ni cargo por ausencia». */}
+          {planPolicy && (planPolicy.hasDeposit || planPolicy.hasFee) && (
+            <div data-plan-policy="" role="note" style={{ padding: "8px 12px", borderRadius: "var(--r-sm)", background: "rgba(15,30,51,0.04)" }}>
               <p style={{ ...sectionLabel, margin: 0 }}>{PLAN_POLICY_FORM_COPY.title}</p>
               {planPolicyFormLines(planPolicy, draft.priceMode !== "NONE").map((l) => (
                 <p key={l} style={hintText}>

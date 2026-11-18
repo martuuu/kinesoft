@@ -370,4 +370,26 @@ describe.skipIf(!RUN)("[CF6-PSM-PAYR] lecturas y link del plan con la seña y lo
     expect(b.deposit).toBeNull();
     expect(b).toMatchObject({ feesOwedCents: 0, owedCents: 10 * CUOTA });
   }, T_OUT);
+
+  // ── cierre Z (ZF1) ──────────────────────────────────────────────────────────────────────────────────────────────
+
+  it("[CF6-PSM-ZF1-8] panel: el link vivo dice de qué es (ZB-5) y «Aplicar la regla» solo para el responsable o el Titular (ZB-13)", async () => {
+    const p = await plan({ bookings: 0 });
+    await deposit(p);
+    expect((await panelOf(p.programId)).liveLink).toBeNull();
+    const dep = await createPlanPaymentLink({ programId: p.programId, idempotencyKey: randomUUID(), purpose: "deposit" });
+    if (!dep.ok) throw new Error(dep.error);
+    expect((await panelOf(p.programId)).liveLink).toMatchObject({ chargeId: dep.data.chargeId, purpose: "deposit" });
+    // M28: un link vivo por plan. Generar el del saldo reemplaza al de la seña, y el panel lo dice.
+    const sal = await createPlanPaymentLink({ programId: p.programId, idempotencyKey: randomUUID() });
+    if (!sal.ok) throw new Error(sal.error);
+    expect((await panelOf(p.programId)).liveLink).toMatchObject({ chargeId: sal.data.chargeId, purpose: "plan" });
+
+    // ZB-13: el mismo gate que `applyPlanPolicyRuleInTx` (responsable o `account.manage`); la Secretaría ve el panel, no el botón.
+    expect((await panelOf(p.programId)).canApplyRule).toBe(true);
+    const sec = await addStaff(db, T, "ASSISTANT");
+    asUser(sec.userId);
+    expect((await panelOf(p.programId)).canApplyRule).toBe(false);
+    asUser(T.userId);
+  }, T_OUT);
 });

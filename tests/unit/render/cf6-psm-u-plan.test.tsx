@@ -80,8 +80,15 @@ import type { PlanPolicyForPlanView } from "@/lib/plan-policy-internal";
 import type { PlanBalanceDTO, PlanDTO } from "@/lib/plans-read-types";
 import { emptyDraft, type PlanEditorOptions } from "@/lib/plan-editor-state";
 import {
+  APPLY_RULE_COPY,
+  LiveLinkRow,
+  PLAN_DEPOSIT_UI_COPY,
   PlanDepositRow,
   allocationLine,
+  linkReplaceNotice,
+  liveLinkPurpose,
+  planRuleApplicable,
+  planDepositTransitionFlow,
   applyPlanRuleFlow,
   applyRuleConfirmMessage,
   collectDepositErrorText,
@@ -141,8 +148,10 @@ const rowHtml = (d: PlanPaymentPanelDeposit, archived = false) =>
 describe("[CF6-PSM-U-PLAN1] fila «Seña del plan» del panel (C-PSM4/5)", () => {
   it("PENDING: rótulo del server + «Cobrar seña», «Link de la seña» y «Perdonar seña»; nunca «Anular cobro»", () => {
     const html = rowHtml(dep());
-    expect(html).toContain(`${PLAN_DEPOSIT_PANEL_COPY.title}:`);
-    expect(html).toContain("Seña pendiente: $ 20.000");
+    // [CF6-PSM-ZF2-2] ZB-1: el título va aparte (h4), sin «Seña del plan: Seña pendiente: …» (doble rótulo).
+    expect(html).toContain(`>${PLAN_DEPOSIT_PANEL_COPY.title}</h4>`);
+    expect(html).not.toContain(`${PLAN_DEPOSIT_PANEL_COPY.title}:`);
+    expect(html).toContain(">Seña pendiente: $ 20.000<");
     expect(html).toContain(PLAN_DEPOSIT_PANEL_COPY.collect);
     expect(html).toContain(PLAN_DEPOSIT_PANEL_COPY.link);
     expect(html).toContain(PLAN_DEPOSIT_PANEL_COPY.waive);
@@ -336,7 +345,7 @@ describe("[CF6-PSM-U-PLAN4] alta del plan: línea de seña y multa (P0-14)", () 
     expect(planPolicyFormLines({ lines: [LINES[1]], hasDeposit: false }, false)).toEqual([LINES[1]]);
   });
 
-  const formHtml = (planPolicy: { lines: string[]; hasDeposit: boolean } | null, priceMode: "NONE" | "PER_SESSION", mode: "create" | "replan" = "create") =>
+  const formHtml = (planPolicy: { lines: string[]; hasDeposit: boolean; hasFee: boolean } | null, priceMode: "NONE" | "PER_SESSION", mode: "create" | "replan" = "create") =>
     render(
       <PlanForm
         mode={mode}
@@ -351,18 +360,21 @@ describe("[CF6-PSM-U-PLAN4] alta del plan: línea de seña y multa (P0-14)", () 
     );
 
   it("el form la pinta debajo del precio; sin la lectura (todavía no llegó) no pinta nada ni espera", () => {
-    const html = formHtml({ lines: LINES, hasDeposit: true }, "PER_SESSION");
+    const html = formHtml({ lines: LINES, hasDeposit: true, hasFee: true }, "PER_SESSION");
     expect(html).toContain("data-plan-policy");
     expect(html).toContain(PLAN_POLICY_FORM_COPY.title);
     expect(html).toContain(LINES[0]);
     expect(html).toContain(LINES[1]);
     expect(html.indexOf("Precio por sesión")).toBeLessThan(html.indexOf(PLAN_POLICY_FORM_COPY.title));
-    const none = formHtml({ lines: LINES, hasDeposit: true }, "NONE");
+    const none = formHtml({ lines: LINES, hasDeposit: true, hasFee: true }, "NONE");
     expect(none).toContain(PLAN_POLICY_FORM_COPY.noPriceNoDeposit);
     expect(none).not.toContain(LINES[0]);
     expect(formHtml(null, "PER_SESSION")).not.toContain("data-plan-policy");
     // Re-planificar no toca la foto (C-PSM2): no hay línea.
-    expect(formHtml({ lines: LINES, hasDeposit: true }, "PER_SESSION", "replan")).not.toContain("data-plan-policy");
+    expect(formHtml({ lines: LINES, hasDeposit: true, hasFee: true }, "PER_SESSION", "replan")).not.toContain("data-plan-policy");
+    // [CF6-PSM-ZF2-4] ZB-9: la regla sin seña ni multa no pinta el recuadro (ruido en cada alta); con una de las dos, sí.
+    expect(formHtml({ lines: ["Sin seña ni cargo por ausencia."], hasDeposit: false, hasFee: false }, "PER_SESSION")).not.toContain("data-plan-policy");
+    expect(formHtml({ lines: [LINES[1]], hasDeposit: false, hasFee: true }, "PER_SESSION")).toContain(LINES[1]);
   });
 
   it("el editor la pide en diferido (`import()`), con el responsable elegido, solo en el alta", () => {
@@ -500,5 +512,98 @@ describe("[CF6-PSM-U-PLAN7] C-PSM16 cableado de la card al panel (INT-W3, W3-REV
     // Solo el tipo: el panel sigue diferido (`dynamic`), sin import estático.
     expect(section).toContain('import type { PlanRuleTarget } from "@/components/planes/plan-payments-panel";');
     expect(section).not.toMatch(/^import \{[^}]*\} from "@\/components\/planes\/plan-payments-panel"/m);
+  });
+});
+
+// ── Cierre Z (ZF2) ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+describe("[CF6-ZF2] cierre Z de CF6b · panel del plan (ZB-5, ZB-13, ZB-17, ZB-19)", () => {
+  type Live = NonNullable<PlanPaymentPanelDTO["liveLink"]>;
+  const live = (o: Partial<Live> = {}): Live => ({
+    chargeId: "oc-1",
+    status: "ACTIVE",
+    amountCents: 20_000_00,
+    expiresAt: "2026-11-25T15:00:00.000Z",
+    url: "https://pagar.example/x",
+    ...o,
+  });
+
+  it("[CF6-PSM-ZF2-10] ZB-5: el link vivo dice de qué es y cada drawer avisa que anula el del otro propósito", () => {
+    expect(liveLinkPurpose(null)).toBeNull();
+    expect(liveLinkPurpose(live())).toBeNull(); // DTO sin la clave: como antes, sin afirmar nada
+    expect(liveLinkPurpose(live({ purpose: "deposit" }))).toBe("deposit");
+    // Drawer de la seña con el link del plan vivo, y al revés.
+    expect(linkReplaceNotice(live({ purpose: "plan" }), "deposit")).toBe(PLAN_DEPOSIT_UI_COPY.replacesPlanLink);
+    expect(linkReplaceNotice(live({ purpose: "deposit" }), "plan")).toBe(PLAN_DEPOSIT_UI_COPY.replacesDepositLink);
+    // El mismo propósito (el server reusa o reemplaza el suyo), en proceso (no se genera) o sin saber: nada.
+    expect(linkReplaceNotice(live({ purpose: "deposit" }), "deposit")).toBeNull();
+    expect(linkReplaceNotice(live({ purpose: "plan", status: "AUTHORIZED" }), "deposit")).toBeNull();
+    expect(linkReplaceNotice(live(), "plan")).toBeNull();
+    expect(linkReplaceNotice(null, "plan")).toBeNull();
+    expect(PLAN_DEPOSIT_UI_COPY.replacesPlanLink).toBe("Hay un link de pago del plan vivo: al generar el de la seña, ese se anula.");
+    expect(PLAN_DEPOSIT_UI_COPY.replacesDepositLink).toBe(
+      "Hay un link de la seña vivo: al generar el del plan, ese se anula. Lo que se pague del plan también cubre la seña."
+    );
+    // La fila del link vivo: «Link de la seña vivo por $X» o el de siempre.
+    const dep = render(<LiveLinkRow url="https://pagar.example/x" amountCents={20_000_00} expiresAt="2026-11-25T15:00:00.000Z" purpose="deposit" onCopied={noop} />);
+    expect(dep).toContain(`Link de la seña vivo por ${formatARS(20_000_00)} · vence`);
+    expect(dep).toContain('data-live-purpose="deposit"');
+    const plan = render(<LiveLinkRow url="https://pagar.example/x" amountCents={20_000_00} expiresAt="2026-11-25T15:00:00.000Z" purpose="plan" onCopied={noop} />);
+    expect(plan).toContain(`Link de pago vivo por ${formatARS(20_000_00)} · vence`);
+    // El panel pasa la línea a los dos drawers.
+    const panel = src("components/planes/plan-payments-panel.tsx");
+    expect(panel).toContain('replaces={linkReplaceNotice(live, "deposit")}');
+    expect(panel).toContain('replaces={linkReplaceNotice(live, "plan")}');
+  });
+
+  it("[CF6-PSM-ZF2-11] ZB-13: «Aplicar la regla vigente» sigue el gate del server (`canApplyRule`); sin la clave, `canEditMode`", () => {
+    expect(planRuleApplicable({ ...PANEL, canApplyRule: false }, TARGET, false)).toBe(false);
+    expect(planRuleApplicable({ ...PANEL, canEditMode: false, canApplyRule: true }, TARGET, false)).toBe(true);
+    expect(planRuleApplicable(PANEL, TARGET, false)).toBe(true);
+    expect(showApplyRuleButton({ ...PANEL, canApplyRule: false }, TARGET, false, view())).toBe(false);
+  });
+
+  it("[CF6-PSM-ZF2-12] ZB-17 / ZB-19: hint de C-PSM16 y «Perdonar seña» irreversible (`danger`, «Perdonando…»)", () => {
+    expect(APPLY_RULE_COPY.hint).toBe("Este plan se creó sin cargo por ausencia. Podés aplicarle el que hoy rige para los planes nuevos.");
+    expect(PLAN_DEPOSIT_UI_COPY.waiveConfirm.tone).toBe("danger");
+    const busy = render(
+      <PlanDepositRow deposit={dep()} buttons={planDepositButtons(dep(), false)} busy busyKey="waive" onCollect={noop} onUncollect={noop} onWaive={noop} onLink={noop} />
+    );
+    expect(busy).toContain("Perdonando…");
+    expect(busy).not.toContain("Guardando…");
+  });
+});
+
+describe("[CF6-PSM-ZF2-13] W3-REV-6: anular el cobro / perdonar la seña confirman ANTES de escribir", () => {
+  it("confirmar → acción; «Volver» no escribe; el código del server decide si se relee", async () => {
+    const calls: string[] = [];
+    let asked: ConfirmOptions | null = null;
+    const confirmAs = (answer: boolean) => async (o: ConfirmOptions) => {
+      calls.push("confirm");
+      asked = o;
+      return answer;
+    };
+    const act = (r: { ok: true } | { ok: false; code?: string }) => async () => {
+      calls.push("act");
+      return r;
+    };
+    expect(await planDepositTransitionFlow({ kind: "waive", confirm: confirmAs(true), act: act({ ok: true }) })).toBe("done");
+    expect(calls).toEqual(["confirm", "act"]);
+    expect(asked).toBe(PLAN_DEPOSIT_UI_COPY.waiveConfirm);
+
+    calls.length = 0;
+    expect(await planDepositTransitionFlow({ kind: "uncollect", confirm: confirmAs(false), act: act({ ok: true }) })).toBe("cancelled");
+    expect(calls).toEqual(["confirm"]);
+    expect(asked).toBe(PLAN_DEPOSIT_UI_COPY.uncollectConfirm);
+
+    expect(await planDepositTransitionFlow({ kind: "uncollect", confirm: confirmAs(true), act: act({ ok: false, code: "stale" }) })).toBe("reload");
+    expect(await planDepositTransitionFlow({ kind: "waive", confirm: confirmAs(true), act: act({ ok: false, code: "forbidden" }) })).toBe("failed");
+    expect(await planDepositTransitionFlow({ kind: "waive", confirm: confirmAs(true), act: act({ ok: false }) })).toBe("failed");
+  });
+
+  it("el panel usa el flujo y arma la clave adentro de `act` (después de confirmar)", () => {
+    const panel = src("components/planes/plan-payments-panel.tsx");
+    expect(panel).toContain("await planDepositTransitionFlow({");
+    expect(panel.indexOf("act: async () => {\n        const input = { depositId: dep.id, expectedUpdatedAt: dep.updatedAt, idempotencyKey: newKey() };")).toBeGreaterThan(-1);
   });
 });

@@ -131,6 +131,11 @@ export type PlanPaymentPanelDTO = {
   canEditMode: boolean;
   /** `canCollectCopago` sobre el responsable (+ full si es `collectOwn`): link del plan, «Aplicar crédito», la URL. */
   canCollect: boolean;
+  /**
+   * ZB-13 (cierre Z de CF6b): puede «Aplicar la regla vigente» (C-PSM16): el responsable del plan o el Titular, el gate de
+   * `applyPlanPolicyRuleInTx`. Opcional SOLO en el tipo (fixtures de antes de Z; sin él, la UI cae en `canEditMode`).
+   */
+  canApplyRule?: boolean;
   /** Crédito del plan SIN aplicar (pagos del plan PAID − asignaciones vivas; E-2, derivado). */
   creditCents: number;
   /** Σ pagos del plan PAID + la seña del plan PAID a mano (CF6b, W2-REV-4; asignado + crédito). La seña por MP ya es un pago. */
@@ -141,7 +146,18 @@ export type PlanPaymentPanelDTO = {
    * El pago del plan vivo (ACTIVE o AUTHORIZED; M28 deja uno por plan). `url` solo para quien cobra (C-TP9: el token es
    * la llave de pago) y solo si está ACTIVE y no venció.
    */
-  liveLink: { chargeId: string; status: "ACTIVE" | "AUTHORIZED"; amountCents: number; expiresAt: string; url: string | null } | null;
+  liveLink: {
+    chargeId: string;
+    status: "ACTIVE" | "AUTHORIZED";
+    amountCents: number;
+    expiresAt: string;
+    url: string | null;
+    /**
+     * ZB-5 (cierre Z de CF6b): de qué es el link vivo (`concept` = «Seña del plan» → `deposit`; si no, el del plan).
+     * Generar uno anula el del otro propósito: el panel lo avisa. Opcional SOLO en el tipo (fixtures de antes de Z).
+     */
+    purpose?: "deposit" | "plan";
+  } | null;
   /** Turnos con asignaciones vivas de los pagos del plan, en orden de fecha (también de otro profesional: P5). */
   allocations: PlanPaymentPanelAllocation[];
   /** P2/P6: el plan admite un link (ACTIVE o COMPLETED, sin archivar, con precio y responsable). El monto lo pone el server. */
@@ -182,7 +198,8 @@ export const PLAN_DEPOSIT_PANEL_COPY = {
   uncollect: "Anular cobro",
   waive: "Perdonar seña",
   link: "Link de la seña",
-  feesOwed: (amount: string) => `Cargos por ausencia pendientes: ${amount}`,
+  // ZB-20: la línea sale sin acción al lado; dice dónde se cobran.
+  feesOwed: (amount: string) => `Cargos por ausencia pendientes: ${amount}. Se cobran desde el turno, en la agenda.`,
 } as const;
 
 export const PLAN_PAYMENTS_PANEL_COPY = {

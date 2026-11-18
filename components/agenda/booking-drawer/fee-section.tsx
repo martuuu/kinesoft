@@ -66,9 +66,15 @@ export const FEE_SECTION_COPY = {
   /** ZB-9: sin cargo (nunca hubo) vs. después de perdonar: no vuelve a preguntar «¿Cobrar…?» como estado suelto. */
   generateNone: (amount: string, when: string) => `Sin cargo. Podés generar uno de ${amount} hasta el ${when}.`,
   generateAgain: (amount: string, when: string) => `Si lo perdonaste por error, podés generar otro cargo de ${amount} hasta el ${when}.`,
-  waiveConfirm: (amount: string): ConfirmOptions => ({
+  /**
+   * ZB-3 / W3-REV-7 (CF6b ZF2): un cargo de turno de PLAN no tiene seña por turno (C-PSM7) y su `depositAppliedCents` es
+   * 0 (C-PSM9); en un suelto es > 0 justo cuando hubo seña. Sin seña, la frase de la seña no va.
+   */
+  waiveConfirm: (amount: string, withDeposit = true): ConfirmOptions => ({
     title: `¿Perdonar el cargo de ${amount}?`,
-    message: "El paciente ya no lo debe. Si había pagado una seña, queda como antes: la podés reintegrar o imputar desde Cobros.",
+    message: withDeposit
+      ? "El paciente ya no lo debe. Si había pagado una seña, queda como antes: la podés reintegrar o imputar desde Cobros."
+      : "El paciente ya no lo debe.",
     confirmLabel: BOOKING_FEE_COPY.waive,
     tone: "danger",
   }),
@@ -470,7 +476,7 @@ export function FeeSection({ bookingId, version, onChanged }: FeeSectionProps) {
       return;
     }
     if (a === "waive") {
-      if (!(await confirm(FEE_SECTION_COPY.waiveConfirm(amount)))) return;
+      if (!(await confirm(FEE_SECTION_COPY.waiveConfirm(amount, f.depositAppliedCents > 0)))) return;
       await runAction(`waive:${f.id}`, "waive", () => waiveBookingFee({ feeId: f.id, expectedUpdatedAt: f.updatedAt }));
       return;
     }

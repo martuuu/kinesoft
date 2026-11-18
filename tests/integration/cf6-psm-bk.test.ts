@@ -43,7 +43,7 @@ import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { runWithRls } from "@/lib/rls";
 import { setBookingCopagoPaid } from "@/lib/bookings";
-import { createPaymentLink } from "@/lib/payment-links";
+import { createPaymentLink, getPaymentLinkSuggestions } from "@/lib/payment-links";
 import { applyOnlineChargeToBookingInTx } from "@/lib/booking-copago-internal";
 import { PLAN_COLLECT_COPY } from "@/lib/plan-payments-internal";
 import { PLAN_BOOKING_NO_DEPOSIT_COPY } from "@/lib/portal-payments-logic";
@@ -243,6 +243,24 @@ describe.skipIf(!RUN)("[CF6-PSM-BK] cobro a mano y link del equipo con la seña 
     // PSM-BK: el copy es el de K2 (C-PSM7 no fija el texto; default de PSM-K2).
     expect(r).toEqual({ ok: false, error: PLAN_BOOKING_NO_DEPOSIT_COPY });
     expect(await db.onlineCharge.count({ where: { tenantId: T.tenantId, bookingId: p.bookingIds[0] } })).toBe(0);
+  }, T_OUT);
+
+  it("[CF6-PSM-ZF1-12] ZB-7: «¿Cuánto?» del link sabe si el turno admite «Otro monto» (`canDeposit`): un turno de plan no", async () => {
+    const p = await plan(1);
+    const loose = await db.booking.create({
+      data: {
+        tenantId: T.tenantId, patientId: p.patientId, practitionerId: T.practitionerId, serviceId: T.serviceId,
+        scheduledFor: new Date(Date.now() + 21 * DAY + ++seq * 60_000), durationMin: 45, status: "CONFIRMED", copagoCents: CUOTA,
+        idempotencyKey: randomUUID(),
+      },
+      select: { id: true },
+    });
+    asUser(T.userId);
+    const ofPlan = await getPaymentLinkSuggestions({ bookingId: p.bookingIds[0] });
+    const ofLoose = await getPaymentLinkSuggestions({ bookingId: loose.id });
+    asAnonymous();
+    expect(ofPlan).toMatchObject({ ok: true, data: { canDeposit: false } });
+    expect(ofLoose).toMatchObject({ ok: true, data: { canDeposit: true } });
   }, T_OUT);
 
   it("[CF6-PSM-BK4] presupuesto: marcar a mano un turno de plan sin crédito sigue en ≤ 11 + 1 sentencias. GUARDA", async () => {

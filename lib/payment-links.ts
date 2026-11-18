@@ -601,6 +601,7 @@ export async function getPaymentLinkSuggestions(raw: { bookingId: string }): Pro
     canTotal: boolean;
     accountKind: "PRACTITIONER" | "CLINIC" | null;
     blocked: string | null;
+    canDeposit: boolean;
   }>
 > {
   const actor = await getActor();
@@ -657,6 +658,9 @@ export async function getPaymentLinkSuggestions(raw: { bookingId: string }): Pro
     }
     const canTotal =
       !blocked && linkAmountFor("TOTAL", { resolvedCopagoCents: totalCents, onlineDepositCents: depositPaidCents }).ok;
-    return { ok: true as const, data: { remainingCents, totalCents, depositPaidCents, canTotal, accountKind, blocked } };
+    // ZB-7: la misma regla con la que `createPaymentLink` rechaza un DEPOSIT (C-PSM7), para que el drawer no ofrezca
+    // «Otro monto» en un turno de plan. +0 sentencias (`programId` ya viene en la fila).
+    const canDeposit = perBookingDepositAllowed(b);
+    return { ok: true as const, data: { remainingCents, totalCents, depositPaidCents, canTotal, accountKind, blocked, canDeposit } };
   });
 }
