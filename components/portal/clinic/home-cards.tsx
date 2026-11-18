@@ -8,6 +8,8 @@
  *     pendientes (`feeDueCents` de `loadClinicHomeExtras`, la regla de `loadPortalFeesInTx`, CZ-$). Va en una fila
  *     APARTE de «Te falta pagar»: ese número es lo atendido (`totals.pendingCents`, sin cargos) y sumarlo acá contaría
  *     dos veces el cargo si alguna vez el estado de cuenta lo incluye. Antes la home decía «al día» con un cargo vivo.
+ *   - [CF6-PSM-U-PORT1] «Tenés que pagar la seña de tu plan: $X.» (CF6b, C-PSM13): SOLO con la seña de un plan pendiente
+ *     (`depositDueCents`). Otra fila aparte, por la misma razón.
  * Server components puros: cero JS de cliente (Inicio está en ~108 de 125 kB). Reusan las clases de «Tratamiento» (la
  * tarjeta del plan) y del consultorio, y `planSummary` para que hechas/total/tira sean idénticas a las de la pestaña.
  */
@@ -17,6 +19,7 @@ import { clinicPayments, clinicTreatment } from "@/lib/portal-paths";
 import type { PortalPlanDTO } from "@/lib/portal-types";
 import { planSummary, sessionsDoneTail } from "@/components/portal/treatment/treatment-format";
 import { PAYMENTS_COPY } from "@/components/portal/payments/payments-logic";
+import { PLAN_DEPOSIT_COPY } from "@/lib/plan-deposit-types";
 import { ChevronRight } from "@/components/portal/ui/icons";
 import { IconWallet } from "./icons";
 import { HOME_COPY } from "./clinic-copy";
@@ -80,6 +83,26 @@ export function HomeDueRow({ slug, dueCents }: { slug: string; dueCents: number 
 export const HOME_FEE_COPY = {
   pending: (amount: string) => `Tenés un cargo pendiente de ${amount} para pagar.`,
 } as const;
+
+/**
+ * [CF6-PSM-U-PORT1] CF6b (C-PSM13): «Tenés que pagar la seña de tu plan: $X.» (`PLAN_DEPOSIT_COPY.homePending`, literal),
+ * solo con `depositDueCents` > 0 (`loadClinicHomeExtras`, +0 sentencias). Fila APARTE, como la del cargo: la seña no es un
+ * término del saldo (C-PSM6), así que no está en «Te falta pagar» y sumarla ahí sería contar plata que todavía no se
+ * debe por algo atendido. Sin título del plan ni profesional: lleva a Pagos, donde está «Pagar la seña».
+ */
+export function HomeDepositRow({ slug, depositDueCents }: { slug: string; depositDueCents: number }) {
+  return (
+    <Link className={`${s.card} ${s.appt} ${s.homeDue}`} href={clinicPayments(slug)} data-home-deposit="">
+      <span className={s.homeDueIco} aria-hidden="true">
+        <IconWallet />
+      </span>
+      <span className={s.apptMain}>
+        <span className={s.homeDueTitle}>{PLAN_DEPOSIT_COPY.homePending(depositDueCents)}</span>
+      </span>
+      <ChevronRight className={s.chev} />
+    </Link>
+  );
+}
 
 export function HomeFeeRow({ slug, feeDueCents }: { slug: string; feeDueCents: number }) {
   return (

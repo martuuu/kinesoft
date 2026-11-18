@@ -14,10 +14,16 @@
  *   - `PractitionerPoliciesCard`: General › «Por profesional» (`tenant.sensitive`, D-AUS-15): una fila por profesional que
  *     atiende con el resumen de lo que personalizó y «Personalizar» que abre su sección en línea.
  *
+ * CF6b PSM-U-CFG (C-PSM1, B18): la sección suma, en su propio chunk (`dynamic()`), «Planes: seña y multa» del
+ * profesional (`PlanPolicyEditor`, «Usar la del consultorio» o propia EN BLOQUE). La regla viene del loader
+ * (`row.planRule` y `clinic.planRule`, C-PSM15 +0); `clinic.planRule === undefined` = loader/fixture sin la regla → no se
+ * monta. No entra en «Así lo ve el paciente»: esa vista es la del turno suelto.
+ *
  * Permisos: la UI se monta con el gate del loader (General: `tenant.sensitive`; «Mi agenda»: el propio profesional); las
  * actions lo vuelven a exigir. Copy en voseo, sin servicio ni diagnóstico, montos con `formatARS`.
  */
 import { useCallback, useEffect, useId, useState } from "react";
+import dynamic from "next/dynamic";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
@@ -53,6 +59,9 @@ import {
 import styles from "../configuracion.module.css";
 
 const SAVE_KEY = "practitioner-policy";
+
+// CF6b PSM-U-CFG (B.0.5): diferido (opciones literales, el transform de Next lo pide).
+const PlanPolicyEditor = dynamic(() => import("./plan-policy-card").then((m) => m.PlanPolicyEditor));
 
 const box: React.CSSProperties = {
   border: "1px solid rgba(15,30,51,0.08)",
@@ -362,7 +371,8 @@ export function PractitionerPolicySection({
   );
   const [policyDirty, setPolicyDirty] = useState(false);
   const [feeDirty, setFeeDirty] = useState(false);
-  const dirty = policyDirty || feeDirty;
+  const [planDirty, setPlanDirty] = useState(false);
+  const dirty = policyDirty || feeDirty || planDirty;
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const onPolicyDraft = useCallback((d: PolicyFormDraft) => setPolicyDraft(d), []);
@@ -402,6 +412,18 @@ export function PractitionerPolicySection({
           ))}
         </ul>
       </div>
+      {clinic.planRule !== undefined && (
+        <PlanPolicyEditor
+          practitionerId={row.practitionerId}
+          own={row.planRule ?? null}
+          clinicRule={clinic.planRule}
+          cancelMinMinutes={cancelEffective}
+          mpEnabled={clinic.deposit !== null}
+          self={self}
+          readOnly={readOnly}
+          onDirtyChange={setPlanDirty}
+        />
+      )}
     </div>
   );
 }

@@ -14,6 +14,9 @@
  *    cuando corresponde).
  *  - Cubierto por lo pagado de antemano (diferencia 0, el cargo nace PAID por DEPOSIT): solo informa, sin botón de pago.
  *
+ * CF6b (D-CF6-B14): el cargo de un turno de plan usa este mismo mail con `plan: true`, que suma la línea «Se suma a lo
+ * que debés de tu plan.» (con el link de pago de siempre si lo hay). Sin título del plan (C-PSM13).
+ *
  * Los links llegan ABSOLUTOS y del host canónico (quien manda el mail los pasa por `canonicalUrl`, como
  * `buildPatientBookingMail`); acá además `composeClinic` descarta lo que no sea http(s). El `kind` del EmailLog
  * (`booking_fee_patient`) lo suma `lib/email/types.ts` por handoff.
@@ -40,7 +43,19 @@ export type BookingFeePatientMail = {
   payExpiresAt: Date | null;
   /** Estado de cuenta del portal del consultorio, absoluto. `null` = sin el botón. */
   portalUrl: string | null;
+  /**
+   * CF6b (D-CF6-B14): el cargo es de un turno de plan (`BookingFee.planRuleId != null`). Suma la línea
+   * `BOOKING_FEE_PLAN_MAIL_LINE`; nada más cambia. Un booleano y no el plan: el mail no puede llevar el título del plan
+   * (C-PSM13), así que la firma no lo recibe. Ausente = `false` = el mail de un turno suelto, byte a byte ([CF6-PSM-MAIL3]).
+   */
+  plan?: boolean;
 };
+
+/**
+ * CF6b (D-CF6-B14, literal): la línea del mail del cargo de un turno de plan. El cargo no tiene mail propio ni la seña
+ * del plan tampoco (B14 descartó el mail «seña pendiente»): el paciente ve en «Ver mi cuenta» el saldo del plan.
+ */
+export const BOOKING_FEE_PLAN_MAIL_LINE = "Se suma a lo que debés de tu plan.";
 
 const cents = (n: number) => (Number.isFinite(n) && n > 0 ? Math.round(n) : 0);
 
@@ -77,6 +92,9 @@ export function bookingFeePatientEmail(p: BookingFeePatientMail): RenderedEmail 
       `Se descontaron los ${escapeHtml(formatARS(applied))} que ya habías pagado: quedan ${strong(formatARS(owed))}.`,
     );
   }
+  // CF6b (B14): solo con algo que deber. Un cargo de plan nace con `depositAppliedCents = 0` (C-PSM9), pero si llegara
+  // cubierto, decir «se suma» sería falso: queda «Tu cargo ya está cubierto». Va antes de cómo pagar (link o consultorio).
+  if (p.plan === true && owed > 0) push(BOOKING_FEE_PLAN_MAIL_LINE);
 
   const pay = owed > 0 && p.payUrl && safeHref(p.payUrl) !== "#" ? p.payUrl : null;
   const portal = p.portalUrl && safeHref(p.portalUrl) !== "#" ? p.portalUrl : null;

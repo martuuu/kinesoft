@@ -23,6 +23,10 @@
  * esta tarjeta) se montan debajo, en un chunk diferido, «Cargo por ausencia» del consultorio (`AbsenceFeeCard`, nace
  * apagado) y «Por profesional» (`PractitionerPoliciesCard`: plazos, seña y cargo de cada uno con «Usar la del
  * consultorio»). Los plazos de ESTA tarjeta son los que hereda cada profesional sin override. El dirty-guard sube el OR.
+ *
+ * CF6b PSM-U-CFG (C-PSM1, B18): debajo de «Cargo por ausencia», también diferida, «Planes: seña y multa» del consultorio
+ * (`PlanPolicyCard`). La regla viene en `bookingPolicy.clinic.planRule` (tercer `json_agg` del loader, C-PSM15 +0);
+ * `undefined` = un loader/fixture sin la regla → sin tarjeta (null = sin regla: la tarjeta se monta, apagada).
  */
 import { useEffect, useId, useState } from "react";
 import dynamic from "next/dynamic";
@@ -53,6 +57,8 @@ import styles from "../configuracion.module.css";
 // BC3 AUS-U3: diferidos (el primer render de General no los necesita; opciones literales, el transform de Next lo pide).
 const AbsenceFeeCard = dynamic(() => import("./absence-fee-card").then((m) => m.AbsenceFeeCard));
 const PractitionerPoliciesCard = dynamic(() => import("./practitioner-policy-editor").then((m) => m.PractitionerPoliciesCard));
+// CF6b PSM-U-CFG (B.0.5): la tarjeta de la regla del plan en su propio chunk (0 bytes al first load de Configuración).
+const PlanPolicyCard = dynamic(() => import("./plan-policy-card").then((m) => m.PlanPolicyCard));
 
 /** Ancla de la tarjeta: el aviso de Inicio lleva a `/configuracion?tab=general#portal-paciente`. */
 export const PORTAL_SETTINGS_ANCHOR = "portal-paciente";
@@ -74,7 +80,8 @@ export function PortalSettingsCard({
   const [portalDirty, setPortalDirty] = useState(false);
   const [feeDirty, setFeeDirty] = useState(false);
   const [practitionersDirty, setPractitionersDirty] = useState(false);
-  const anyDirty = portalDirty || feeDirty || practitionersDirty;
+  const [planDirty, setPlanDirty] = useState(false);
+  const anyDirty = portalDirty || feeDirty || practitionersDirty || planDirty;
   useEffect(() => { onDirtyChange?.(anyDirty); }, [anyDirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   if (!bookingPolicy) return <PortalWindowsCard portal={portal} onDirtyChange={setPortalDirty} />;
@@ -82,6 +89,9 @@ export function PortalSettingsCard({
     <>
       <PortalWindowsCard portal={portal} onDirtyChange={setPortalDirty} />
       <AbsenceFeeCard clinic={bookingPolicy.clinic} readOnly={readOnly} onDirtyChange={setFeeDirty} />
+      {bookingPolicy.clinic.planRule !== undefined && (
+        <PlanPolicyCard clinic={bookingPolicy.clinic} readOnly={readOnly} onDirtyChange={setPlanDirty} />
+      )}
       <PractitionerPoliciesCard data={bookingPolicy} readOnly={readOnly} onDirtyChange={setPractitionersDirty} />
     </>
   );

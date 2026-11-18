@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
  * POST»; C-PP-M1 y C-PP-M5). Un form y no una server action: la isla de la hoja queda en ~2 kB (sin `useLightSave` ni el
  * cliente de actions) y el navegador sigue el 303 al checkout de Mercado Pago solo, sin JS.
  *
- *   - POST con `choice` (`turno:<id>:<DEPOSIT|REST>`, `plan:<programId>` o `cargo:<feeId>` (BC3)) y `sheetUuid` (uno por apertura de la hoja:
+ *   - POST con `choice` (`turno:<id>:<DEPOSIT|REST>`, `plan:<programId>`, `cargo:<feeId>` (BC3) o `sena:<programId>` (CF6b, «Pagar la seña»)) y `sheetUuid` (uno por apertura de la hoja:
  *     replay = el mismo cobro) → 303 al checkout, o 303 de vuelta a Pagos con `?error=<motivo>` (sin PHI; el copy lo
  *     pone la page). El monto NO viaja: lo decide el server bajo lock.
  *   - GET (un prefetch, alguien que pega la URL, el «atrás» después del 303): 303 a Pagos SIN efectos. Un GET nunca

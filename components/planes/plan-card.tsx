@@ -40,7 +40,7 @@ import { useToast } from "@/components/ui/toast";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { planWriteError, runPlanWrite } from "@/components/planes/plan-save";
 import { DisciplineChip } from "@/components/planes/discipline-chip";
-import { PlanBalance } from "@/components/planes/plan-balance";
+import { PLAN_BALANCE_CF6_COPY, PlanBalance, planDepositPending } from "@/components/planes/plan-balance";
 import { PlanPaymentsSection } from "@/components/planes/plan-payments-section";
 import { PLAN_STATUS_LABEL } from "@/components/planes/plan-booking-groups";
 import dynamic from "next/dynamic";
@@ -384,6 +384,8 @@ export function PlanCard({ plan, patientId, permissions, insured, focused = fals
   const pct = plan.totalLive > 0 ? Math.round((plan.done / plan.totalLive) * 100) : 0;
   // CZ-HCU (ZB-21): en el encabezado, visible con la card plegada (antes solo se veía entrando a cada sesión).
   const pendingConfirmLabel = archivedPlan ? null : planPendingConfirmLabel(planPendingConfirmCount(plan.sessions));
+  // Archivado: la seña PENDING queda WAIVED `plan_closed` al archivar (C-PSM11); si el saldo todavía la trae, no se pide.
+  const depositPending = !archivedPlan && planDepositPending(plan.balance);
   const discharge = permissions.manage ? planDischargePrompt(plan) : null;
   // E2: la clave ausente = el actor no la puede ver. `null` (sin vigente) solo con obra social.
   const showAuth = "authorization" in plan && plan.authorization !== undefined && (plan.authorization !== null || insured === true);
@@ -516,6 +518,13 @@ export function PlanCard({ plan, patientId, permissions, insured, focused = fals
                   // Mismo tono que «Pendiente de confirmar» del detalle de la sesión (session-detail.tsx).
                   <Tag tone="sky">{pendingConfirmLabel}</Tag>
                 )}
+                {depositPending && (
+                  // CF6b (P0-14): la seña del plan PENDING, visible con la card plegada. Sale del saldo que ya trae la
+                  // card (`balance.deposit`, +0 lecturas); el cuerpo no lo repite (`depositChip={false}`).
+                  <span data-plan-deposit="pending">
+                    <Tag tone="sky">{PLAN_BALANCE_CF6_COPY.depositPending}</Tag>
+                  </span>
+                )}
                 <span className="k-mono" style={{ fontSize: 11, color: "var(--navy-500)" }}>
                   {plan.done}/{plan.totalLive} · {pct}%
                 </span>
@@ -612,9 +621,9 @@ export function PlanCard({ plan, patientId, permissions, insured, focused = fals
 
         {expanded && (
           <div id={`${domId}-body`} style={{ padding: 16, display: "grid", gap: 14 }}>
-            <PlanBalance balance={plan.balance} status={plan.status} />
+            <PlanBalance balance={plan.balance} status={plan.status} depositChip={false} />
             {/* PP-STAFF3 (C-PP-M5): P3, modo de cobro, link del plan, crédito y turnos cubiertos. El panel es diferido. */}
-            <PlanPaymentsSection programId={plan.id} balance={plan.balance} archived={archivedPlan} onChanged={onChanged} />
+            <PlanPaymentsSection programId={plan.id} balance={plan.balance} archived={archivedPlan} onChanged={onChanged} plan={{ status: plan.status, practitionerId: plan.practitionerId, updatedAt: target.updatedAt }} />
 
             {actions.some((a) => a !== "renew" && a !== "complete-data") && (
               <div

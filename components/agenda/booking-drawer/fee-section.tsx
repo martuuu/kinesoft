@@ -3,8 +3,9 @@
 /**
  * [AUS-U4] Sección «Cargo por ausencia» del drawer del turno (BC3, C-AUS7 / C-AUS8 / D-AUS-16). La monta
  * `booking-drawer/index.tsx` por `next/dynamic` (chunk aparte, §G-4: `/agenda` está en 179/180 kB) SOLO para un turno
- * ausente o cancelado, con paciente, fuera de plan, y un viewer que cobra o decide sobre ese turno (`feeSectionWanted`,
- * repetida en el drawer para no volver estático este módulo).
+ * ausente o cancelado, con paciente y un viewer que cobra o decide sobre ese turno (`feeSectionWanted`, repetida en el
+ * drawer para no volver estático este módulo). CF6b (C-PSM9): también un turno de plan con foto de la multa; su cargo es
+ * la misma fila (`depositAppliedCents` 0) con las mismas acciones, y «Generar cargo» pregunta con la línea del server.
  *
  * Qué muestra (todo del server, `getBookingFees`): los cargos del turno (vivo y perdonados, más nuevos primero) con su
  * estado, lo descontado de la seña, lo que falta y cómo se cobró; y los botones que el server habilitó para ESTE viewer
@@ -203,9 +204,14 @@ export function generateLineOf(d: BookingFeesData): string | null {
  * [CZ-$U3] ZA-5 (decisión 9 del 15-nov): con el copago ya cobrado a mano (`copagoCollected` del lector, CZ-$) suma
  * `BOOKING_FEE_COPY.promptCopago`, como el cierre: sin esa línea se generaba la multa sin ver que el paciente ya había
  * pagado el turno.
+ * [CF6-PSM-U-AG1] CF6b (C-PSM8, B.0.5): en un turno de PLAN (`scope === "plan"`) la línea es la del server (`q.line`, la
+ * misma `feePromptOf` del cierre): «Se suma a lo que debe del plan: …» (+ «La sesión ya está paga: …», que ya cubre el
+ * copago cobrado). Armarla acá hablaría de la seña por turno (el cargo de plan no descuenta nada, D-CF6-B9) y sumaría
+ * bytes al drawer; sin línea del server, ninguna (no se inventa).
  */
 export function generatePromptOf(q: FeeGenerateQuote, copagoCollected = false): ConfirmOptions {
   const C = BOOKING_FEE_COPY;
+  if (q.scope === "plan") return { title: C.promptTitle(q.quoteCents), message: q.line || undefined, confirmLabel: C.generate };
   const line = q.prepaidCents <= 0 ? undefined : q.owedCents === 0 ? C.promptRetained(q.prepaidCents) : C.promptDiscount(q.prepaidCents, q.owedCents);
   const message = [line, copagoCollected ? C.promptCopago : undefined].filter((l): l is string => !!l).join(" ") || undefined;
   return { title: C.promptTitle(q.quoteCents), message, confirmLabel: C.generate };

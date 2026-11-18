@@ -9,6 +9,9 @@
  *   - **Tu plan** (P3): «Pactado / Pagado / Falta pagar», «En proceso» si hay, «Saldo a favor» solo si > 0, y «Pagar el
  *     plan» solo si el server lo ofrece (`PortalPlanPayOffer.pay.kind === "payable"`: modo TOTAL o BOTH, plan ACTIVE o
  *     COMPLETED con deuda, cuenta ACTIVE, nada en proceso; P2). Con BOTH, la hoja trae las dos opciones (D-PP-18).
+ *   - **Seña del plan** (CF6b, C-PSM13 / C-PSM5): fila aparte en la tarjeta del plan con «Pagar la seña» (`sena:<id>`) o
+ *     «Se paga en el consultorio», solo si el server manda `offer.deposit`. No se suma a «Te falta pagar» ni a «Falta
+ *     pagar» del plan. Los cargos por ausencia de turnos de plan salen UNA vez, en «Cargos» (no en la tarjeta del plan).
  *   - **Para pagar**: los turnos que el server aceptaría cobrar AHORA (`payable`), cada uno con sus opciones («Pagar la
  *     seña» / «Pagar lo que falta»).
  *   - **Turnos atendidos sin pagar**: los del estado de cuenta con monto que NO están en «Para pagar» (pagos online
@@ -29,12 +32,14 @@ import type { PortalPaymentsDTO } from "@/lib/portal-payments-internal";
 import type { PortalPlanPayOffer } from "@/lib/portal-payments-page-internal";
 import type { ClinicContactAccess } from "@/lib/portal-self-service-types";
 import { PLAN_PAY_COPY } from "@/lib/plan-payment-logic";
+import { PLAN_DEPOSIT_COPY } from "@/lib/plan-deposit-types";
 import { PortalList, PortalListRow } from "@/components/portal/ui/list";
 import { ContactButtons, Note, Tag } from "@/components/portal/clinic/booking-blocks";
 import c from "@/components/portal/clinic/clinic.module.css";
 import { PaySheet, type PaySheetChoice } from "./pay-sheet";
 import { PAY_SHEET_TEXT } from "./pay-sheet-copy";
 import {
+  depositDueTotal,
   dueWithFees,
   encodePayChoice,
   feeRow,
@@ -99,11 +104,14 @@ export function PaymentsSummary({
   const due = dueWithFees(totals.pendingCents, feesOwedCents);
   const owes = due.totalCents > 0;
   const withPlan = account.plans.some((p) => p.dueCents != null && p.dueCents > 0);
+  // W3-REV-5 (CF6b): con SOLO la seña del plan pendiente, «Estás al día» y «Pagar la seña $X» abajo se contradecían. La
+  // seña no se suma a «Te falta pagar» (C-PSM13): el estado dice «Seña pendiente» con el literal de Inicio (C-PSM13).
+  const depositDue = !owes && !hasToConfirm ? depositDueTotal(account.plans) : 0;
   return (
-    <section className={`${c.card} ${c.cardPad}`} data-payments-summary={owes ? "due" : "ok"}>
+    <section className={`${c.card} ${c.cardPad}`} data-payments-summary={owes ? "due" : depositDue > 0 ? "deposit" : "ok"}>
       <span className={c.cardH}>{owes ? C.due : C.statement}</span>
       <span className={c.amount} data-p3="pending">
-        {owes ? formatARS(due.totalCents) : hasToConfirm ? C.noFixedDebt : C.upToDate}
+        {owes ? formatARS(due.totalCents) : hasToConfirm ? C.noFixedDebt : depositDue > 0 ? PLAN_DEPOSIT_COPY.pendingChip : C.upToDate}
       </span>
       {due.split ? (
         <div className={s.rows} data-fees-split="">
@@ -123,7 +131,9 @@ export function PaymentsSummary({
               : C.dueSub
           : hasToConfirm
             ? C.toConfirmSub
-            : onlineOpen
+            : depositDue > 0
+              ? PLAN_DEPOSIT_COPY.homePending(depositDue)
+              : onlineOpen
               ? C.onlineSub
               : C.offlineSub}
       </span>
@@ -177,6 +187,50 @@ export function FeesList({ fees, action }: { fees: readonly FeeInput[]; action: 
 }
 
 // ── Tu plan (P3) ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * [CF6-PSM-U-PORT2] CF6b (C-PSM13 / C-PSM5): «Seña del plan» dentro de la tarjeta del plan, en un bloque APARTE de
+ * «Pactado / Pagado / Falta pagar» (la seña no es un término del saldo, C-PSM6: cuando se paga entra como crédito del plan,
+ * así que no se suma a nada). Sale SOLO si el server la manda (`offer.deposit`, PSM-PORT-D1: ausente = nada que pedir).
+ *  - `pay === "online"` y hay POST → «Pagar la seña» por la MISMA hoja que «Pagar el plan» (form POST + 303 a Mercado
+ *    Pago, `sena:<programId>`; la isla cumple lo de `useLightSave`, ver `pay-sheet.tsx`). El monto lo vuelve a decidir el
+ *    server bajo lock (`createPlanDepositLinkInTx`): acá solo viaja el plan.
+ *  - `pay === "clinic"` (o sin POST: política OFF, MP apagado, consultorio cerrado) → «Se paga en el consultorio».
+ * El concepto de la hoja es «Seña del plan»: sin título del plan, servicio ni profesional (C-PSM13).
+ */
+function PlanDepositBlock({
+  programId,
+  deposit,
+  action,
+}: {
+  programId: string;
+  deposit: PortalPlanPayOffer["deposit"];
+  action: string | null;
+}) {
+  if (!deposit || !Number.isSafeInteger(deposit.amountCents) || deposit.amountCents <= 0) return null;
+  const amount = formatARS(deposit.amountCents);
+  const online = deposit.pay === "online" && !!action;
+  return (
+    <div className={s.rows} data-plan-deposit={online ? "online" : "clinic"}>
+      <Row label={PLAN_DEPOSIT_COPY.row} value={amount} p3="deposit" />
+      {online ? (
+        <PaySheet
+          action={action}
+          testId={`sena-${programId}`}
+          triggerLabel={PLAN_DEPOSIT_COPY.pay}
+          title={PLAN_DEPOSIT_COPY.pay}
+          description={PLAN_DEPOSIT_COPY.row}
+          choices={[{ value: encodePayChoice({ kind: "deposit", programId }), title: PLAN_DEPOSIT_COPY.row, amount }]}
+          note={`${C.planAhead} ${PAY_SHEET_TEXT.how}`}
+        />
+      ) : (
+        <p className={c.tiny} data-plan-deposit-clinic="">
+          {PLAN_DEPOSIT_COPY.payAtClinic}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export type PlanBookingChoice = { bookingId: string; scheduledFor: string; purpose: "DEPOSIT" | "REST"; amountCents: number; label: string };
 
@@ -272,6 +326,7 @@ export function PlanStatementCard({
           <i style={{ width: `${pct}%` }} />
         </div>
       ) : null}
+      <PlanDepositBlock programId={plan.programId} deposit={offer?.deposit} action={action ?? null} />
       {action_}
     </section>
   );
@@ -396,8 +451,12 @@ export function PaymentsView({ slug, payments, offers, planOfBooking, onlineOpen
     toPay
       .filter((p) => planOfBooking[p.bookingId] === programId)
       .flatMap((p) => p.options.map((o) => ({ bookingId: p.bookingId, scheduledFor: p.scheduledFor, purpose: o.purpose, amountCents: o.amountCents, label: o.label })));
+  // CF6b: una seña pendiente (aunque el plan esté en pausa) también es algo para pagar en el consultorio (contacto).
   const owesSomething =
-    account.totals.pendingCents > 0 || account.plans.some((p) => p.dueCents != null && p.dueCents > 0 && (p.status === "ACTIVE" || p.status === "COMPLETED"));
+    account.totals.pendingCents > 0 ||
+    account.plans.some(
+      (p) => (p.dueCents != null && p.dueCents > 0 && (p.status === "ACTIVE" || p.status === "COMPLETED")) || (p.depositDueCents ?? 0) > 0
+    );
 
   return (
     <div className={c.page} data-payments-online={onlineOpen ? "on" : "off"}>

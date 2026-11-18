@@ -15,6 +15,7 @@ import dynamic from "next/dynamic";
 import { formatARS } from "@/lib/format";
 import type { PlanBalanceDTO } from "@/lib/plans-read-types";
 import { PLAN_PAYMENTS_PANEL_COPY as C } from "@/lib/plan-payments-staff-types";
+import type { PlanRuleTarget } from "@/components/planes/plan-payments-panel";
 
 const PlanPaymentsPanel = dynamic(() => import("@/components/planes/plan-payments-panel").then((m) => m.PlanPaymentsPanel), {
   ssr: false,
@@ -40,11 +41,14 @@ export function PlanPaymentsSection({
   balance,
   archived,
   onChanged,
+  plan,
 }: {
   programId: string;
   balance: PlanBalanceDTO;
   archived: boolean;
   onChanged: () => void;
+  /** CF6b (C-PSM16): estado, responsable y versión del plan para «Aplicar la regla vigente». */
+  plan?: PlanRuleTarget;
 }) {
   const items = planP3Items(balance);
   return (
@@ -62,7 +66,7 @@ export function PlanPaymentsSection({
           ))}
         </dl>
       )}
-      <PlanPaymentsPanel programId={programId} dueCents={balance.dueCents} archived={archived} onChanged={onChanged} />
+      <PlanPaymentsPanel programId={programId} dueCents={balance.dueCents} archived={archived} onChanged={onChanged} plan={plan} />
     </section>
   );
 }

@@ -1394,6 +1394,7 @@ async function sendFeeMail(after: FeeAfterCommit, linkChargeId: string | null): 
       status: true,
       amountCents: true,
       depositAppliedCents: true,
+      planRuleId: true,
       booking: {
         select: {
           scheduledFor: true,
@@ -1450,6 +1451,8 @@ async function sendFeeMail(after: FeeAfterCommit, linkChargeId: string | null): 
     payUrl,
     payExpiresAt: payUrl ? (link?.expiresAt ?? null) : null,
     portalUrl,
+    // CF6b (D-CF6-B14): cargo de un turno de plan = el mail de siempre con «Se suma a lo que debés de tu plan.» (sin título, C-PSM13).
+    plan: fee.planRuleId != null,
   });
   await sendEmail({
     ...rendered,

@@ -8,7 +8,8 @@
  *   4. Profesional responsable.
  *   5. Sede.
  *   6. Inicio, cantidad y horario por día.
- *   7. Precio: "Sin precio · sigue la cobertura" / "Por sesión" / "Paquete".
+ *   7. Precio: "Sin precio · sigue la cobertura" / "Por sesión" / "Paquete", y debajo la seña y el cargo por ausencia
+ *      de la regla de los planes (CF6b, P0-14; lectura diferida del editor).
  *   (opcional) Autorización de la OS, solo con `plans.authorize`.
  *   8. Título y notas.
  *
@@ -38,6 +39,7 @@ import {
   type PlanEditorOptions,
   type PlanPriceMode,
 } from "@/lib/plan-editor-state";
+import type { PlanPolicyForPlanView } from "@/lib/plan-policy-internal";
 
 export type PlanFormProps = {
   mode: "create" | "replan";
@@ -53,7 +55,28 @@ export type PlanFormProps = {
   /** Puerta Diagnóstico: "N ejercicios de <condición>" (solo lectura). */
   exercisesNote?: string | null;
   disabled?: boolean;
+  /**
+   * CF6b (P0-14, C-PSM2/C-PSM3): la regla de los planes que regiría ESTE plan (la del responsable elegido o la del
+   * consultorio), leída en diferido por el editor (`getPlanPolicyForPlan`). null/ausente = todavía no llegó o no se pudo
+   * leer: no se muestra nada y el form no espera (la línea es informativa; el alta resuelve la regla igual en el server).
+   */
+  planPolicy?: Pick<PlanPolicyForPlanView, "lines" | "hasDeposit"> | null;
 };
+
+export const PLAN_POLICY_FORM_COPY = {
+  title: "Seña y cargo por ausencia",
+  /** PSM-POL-H3 / C-PSM3: la regla tiene seña pero un plan sin precio no la lleva. */
+  noPriceNoDeposit: "Sin precio, este plan no lleva seña.",
+} as const;
+
+/**
+ * Las líneas de la regla del plan para el alta (puro). Las arma el server (`lines`, PSM-POL-D1: la de la seña PRIMERO si
+ * `hasDeposit`); acá solo se cambia la de la seña cuando el form no tiene precio, porque C-PSM3 no la crea (PSM-POL-H3).
+ */
+export function planPolicyFormLines(view: Pick<PlanPolicyForPlanView, "lines" | "hasDeposit">, hasPrice: boolean): string[] {
+  if (!view.hasDeposit || hasPrice) return view.lines;
+  return [PLAN_POLICY_FORM_COPY.noPriceNoDeposit, ...view.lines.slice(1)];
+}
 
 const PRICE_OPTIONS: ReadonlyArray<{ value: PlanPriceMode; label: string }> = [
   { value: "NONE", label: PLAN_EDITOR_COPY.priceNone },
@@ -137,7 +160,7 @@ const intOrNull = (v: string): number | null => {
   return Number.isInteger(n) ? n : null;
 };
 
-export function PlanForm({ mode, draft, onChange, options, errors, needsPatient, showAuthorization, exercisesNote, disabled }: PlanFormProps) {
+export function PlanForm({ mode, draft, onChange, options, errors, needsPatient, showAuthorization, exercisesNote, disabled, planPolicy }: PlanFormProps) {
   const create = mode === "create";
   const { options: serviceOptions, untagged } = servicesForDiscipline(options.services, draft.discipline);
   const service = options.services.find((s) => s.id === draft.serviceId) ?? null;
@@ -295,6 +318,16 @@ export function PlanForm({ mode, draft, onChange, options, errors, needsPatient,
               error={errors.pricing}
               disabled={disabled}
             />
+          )}
+          {planPolicy && (
+            <div data-plan-policy="" role="note" style={{ padding: "8px 12px", borderRadius: 12, background: "rgba(15,30,51,0.04)" }}>
+              <p style={{ ...sectionLabel, margin: 0 }}>{PLAN_POLICY_FORM_COPY.title}</p>
+              {planPolicyFormLines(planPolicy, draft.priceMode !== "NONE").map((l) => (
+                <p key={l} style={hintText}>
+                  {l}
+                </p>
+              ))}
+            </div>
           )}
         </div>
       )}

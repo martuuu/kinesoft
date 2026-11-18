@@ -45,14 +45,20 @@ export type PayPurpose = "DEPOSIT" | "REST";
  * radios: «Todo lo que falta» del plan o el turno ya hecho, y el POST sabe a qué núcleo ir sin otro campo.
  *   - `plan:<programId>` → `createPlanPaymentLinkInTx` (vía portal);
  *   - `turno:<bookingId>:<DEPOSIT|REST>` → `startPortalBookingPayment`;
- *   - `cargo:<feeId>` → `startPortalFeePayment` (BC3, C-AUS8).
+ *   - `cargo:<feeId>` → `startPortalFeePayment` (BC3, C-AUS8);
+ *   - `sena:<programId>` → `startPortalPlanDepositPayment` (CF6b, C-PSM5: «Pagar la seña» de la fila «Seña del plan»).
  * Los montos NO viajan: el server los vuelve a decidir bajo lock (C-PP-M1, C-PP-M5).
  */
 export type PayChoice =
   | { kind: "plan"; programId: string }
   | { kind: "booking"; bookingId: string; purpose: PayPurpose }
   /** BC3 (C-AUS8): «Pagar» un cargo por ausencia de «Cargos» → `startPortalFeePayment` (clave `portal:fee:<feeId>:<uuid>`). */
-  | { kind: "fee"; feeId: string };
+  | { kind: "fee"; feeId: string }
+  /**
+   * CF6b (C-PSM5, PSM-PORT-H2): «Pagar la seña» del plan. Es un pago del plan de M28 por min(seña, falta pagar) que
+   * decide el server (`createPlanDepositLinkInTx`); acá viaja solo el plan. Prefijo `sena:` (sin «ñ»: ASCII en el form).
+   */
+  | { kind: "deposit"; programId: string };
 
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 
@@ -65,6 +71,10 @@ export function encodePayChoice(c: PayChoice): string {
     if (!ID_RE.test(c.feeId)) throw new RangeError("encodePayChoice: feeId inválido");
     return `cargo:${c.feeId}`;
   }
+  if (c.kind === "deposit") {
+    if (!ID_RE.test(c.programId)) throw new RangeError("encodePayChoice: programId inválido");
+    return `sena:${c.programId}`;
+  }
   if (!ID_RE.test(c.bookingId)) throw new RangeError("encodePayChoice: bookingId inválido");
   if (c.purpose !== "DEPOSIT" && c.purpose !== "REST") throw new RangeError("encodePayChoice: propósito inválido");
   return `turno:${c.bookingId}:${c.purpose}`;
@@ -76,6 +86,7 @@ export function parsePayChoice(raw: unknown): PayChoice | null {
   const parts = raw.split(":");
   if (parts[0] === "plan" && parts.length === 2 && ID_RE.test(parts[1]!)) return { kind: "plan", programId: parts[1]! };
   if (parts[0] === "cargo" && parts.length === 2 && ID_RE.test(parts[1]!)) return { kind: "fee", feeId: parts[1]! };
+  if (parts[0] === "sena" && parts.length === 2 && ID_RE.test(parts[1]!)) return { kind: "deposit", programId: parts[1]! };
   if (parts[0] === "turno" && parts.length === 3 && ID_RE.test(parts[1]!) && (parts[2] === "DEPOSIT" || parts[2] === "REST")) {
     return { kind: "booking", bookingId: parts[1]!, purpose: parts[2] };
   }
@@ -360,4 +371,13 @@ export function dueWithFees(
   const pending = Number.isSafeInteger(pendingCents) && pendingCents > 0 ? pendingCents : 0;
   // ZB-12: el desglose solo con las dos cosas (con una sola fila repetía el total); solo cargos = su propio subtítulo.
   return { totalCents: pending + fees, split: fees > 0 && pending > 0, feesOnly: fees > 0 && pending === 0 };
+}
+
+/**
+ * CF6b (W3-REV-5, INT-W3): la seña del plan pedida (`plans[].depositDueCents`, solo viaja con la seña pendiente) sumada
+ * entre planes, para el estado de cuenta. NO entra en «Te falta pagar» (C-PSM13: la seña no es deuda de lo atendido); solo
+ * evita «Estás al día» cuando lo único que se pide es la seña. Un valor no entero o ≤ 0 (DTO viejo) no cuenta.
+ */
+export function depositDueTotal(plans: readonly { depositDueCents?: number }[]): number {
+  return plans.reduce((acc, p) => acc + (Number.isSafeInteger(p.depositDueCents) && p.depositDueCents! > 0 ? p.depositDueCents! : 0), 0);
 }

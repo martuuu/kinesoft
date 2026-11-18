@@ -217,16 +217,17 @@ export function moneyLinkWanted(
 const FeeSection = dynamic(() => import("./fee-section").then((m) => m.FeeSection), { ssr: false });
 
 /**
- * [AUS-U4] ¿Se monta la sección del cargo? Ausente o cancelado, con paciente, fuera de plan (E9) y un viewer que cobra el
- * turno o decide (profesional del turno o `account.manage`, C-AUS7). Repetida acá para no volver estático `fee-section`.
- * `programId` undefined (proyección sin C9) = no se sabe: se monta y decide el server. Puro, para el test.
+ * [AUS-U4] ¿Se monta la sección del cargo? Ausente o cancelado, con paciente (CF6b: también de plan, C-PSM9; sin foto el
+ * server la devuelve vacía) y un viewer que cobra el turno o decide (profesional del turno o `account.manage`, C-AUS7).
+ * Repetida acá para no volver estático `fee-section`. `programId` ya no se lee (hasta CF6b excluía el turno de plan, E9):
+ * queda en el tipo para no tocar a los llamadores. Puro, para el test.
  */
 export function feeSectionWanted(
   b: Pick<DrawerBooking, "status" | "patientId" | "practitionerId"> & { programId?: string | null },
   o: { canCollect: boolean; viewerPractitionerId: string | null; canManageAccount: boolean }
 ): boolean {
   if (b.status !== "NO_SHOW" && b.status !== "CANCELLED") return false;
-  if (!b.patientId || b.programId) return false;
+  if (!b.patientId) return false;
   return o.canCollect || o.canManageAccount || (o.viewerPractitionerId != null && o.viewerPractitionerId === b.practitionerId);
 }
 

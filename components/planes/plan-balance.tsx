@@ -32,15 +32,46 @@ export type PlanBalanceProps = {
   status?: ProgramStatusValue | null;
   /** `full` = grilla con todos los montos (Facturación); `compact` = una línea (Turnos). */
   variant?: "full" | "compact";
+  /**
+   * CF6b (P0-14): chip «Seña pendiente» con la seña del plan PENDING. La card del plan lo pinta en su encabezado (visible
+   * plegada) y pasa `false` para no repetirlo en el cuerpo; Facturación y Turnos lo muestran acá.
+   */
+  depositChip?: boolean;
   style?: CSSProperties;
 };
 
+/**
+ * CF6b · copia client-safe de dos literales de contrato: `PLAN_PAY_COPY.owed` (`lib/plan-payment-logic.ts`, C-PSM9) y
+ * `PLAN_DEPOSIT_COPY.pendingChip` (`lib/plan-deposit-types.ts`, P0-14). Por qué copia y no import: este componente está
+ * en el first load de /pacientes/[id] (176,1 kB) y `plan-payment-logic` arrastra el copy de Mercado Pago y la lógica de
+ * asignación (B.0.5: nada pesado nuevo en el cliente). La paridad la fija `[CF6-PSM-U-PLAN5]` (molde `STAFF_PLAN_MODE_LABEL`).
+ */
+export const PLAN_BALANCE_CF6_COPY = {
+  owed: "Debe del plan",
+  depositPending: "Seña pendiente",
+} as const;
+
 export type PlanBalanceItem = {
-  key: "agreed" | "accrued" | "collected" | "inProcess" | "pending" | "credit" | "advance" | "settled";
+  key: "agreed" | "accrued" | "collected" | "inProcess" | "pending" | "credit" | "advance" | "settled" | "owed";
   label: string;
   value: string;
   tone: "navy" | "lime" | "sky" | "warn";
 };
+
+/**
+ * C-PSM9: «Debe del plan» = «Falta pagar» + cargos por ausencia pendientes de los turnos del plan. El total lo arma el
+ * server (`owedCents`, `planOwedCents`): acá no se suma nada. Solo aparece con cargos pendientes; sin cargos es igual a
+ * «Falta pagar» y repetirlo no agrega nada. Sin las claves de CF6b (fixtures viejos, lectura sin la plata) → nada.
+ */
+export function planOwedItem(balance: PlanBalanceDTO): PlanBalanceItem | null {
+  if ((balance.feesOwedCents ?? 0) <= 0 || balance.owedCents == null) return null;
+  return { key: "owed", label: PLAN_BALANCE_CF6_COPY.owed, value: formatARS(balance.owedCents), tone: "warn" };
+}
+
+/** P0-14: ¿chip «Seña pendiente»? Solo con la seña del plan PENDING (una pagada o perdonada no pide nada). */
+export function planDepositPending(balance: Pick<PlanBalanceDTO, "deposit">): boolean {
+  return balance.deposit?.status === "PENDING";
+}
 
 /** Filas visibles del saldo, en orden (puro: lo testea `facturacion-plan.test.tsx`). */
 export function planBalanceItems(balance: PlanBalanceDTO, status?: ProgramStatusValue | null): PlanBalanceItem[] {
@@ -58,6 +89,8 @@ export function planBalanceItems(balance: PlanBalanceDTO, status?: ProgramStatus
     items.push({ key: "inProcess", label: "En proceso", value: formatARS(balance.inProcessCents), tone: "sky" });
   }
   items.push(balanceOutcome(balance, status));
+  const owed = planOwedItem(balance);
+  if (owed) items.push(owed);
   return items;
 }
 
@@ -109,15 +142,22 @@ const TONE: Record<PlanBalanceItem["tone"], string> = {
   warn: "#9F4A12",
 };
 
-export function PlanBalance({ balance, status, variant = "full", style }: PlanBalanceProps) {
+export function PlanBalance({ balance, status, variant = "full", depositChip = true, style }: PlanBalanceProps) {
+  const chip =
+    depositChip && planDepositPending(balance) ? (
+      <span data-plan-deposit="pending">
+        <Tag tone="sky">{PLAN_BALANCE_CF6_COPY.depositPending}</Tag>
+      </span>
+    ) : null;
   if (variant === "compact") {
     const out = balanceOutcome(balance, status);
     return (
       <span
         data-testid="plan-balance"
         data-variant="compact"
-        style={{ display: "inline-flex", alignItems: "baseline", gap: 6, fontSize: 12, color: "var(--navy-500)", ...style }}
+        style={{ display: "inline-flex", alignItems: "baseline", gap: 6, flexWrap: "wrap", fontSize: 12, color: "var(--navy-500)", ...style }}
       >
+        {chip}
         <span>{out.label}</span>
         <strong className="k-mono" style={{ color: TONE[out.tone], fontWeight: 700 }}>
           {out.value}
@@ -129,6 +169,7 @@ export function PlanBalance({ balance, status, variant = "full", style }: PlanBa
   const notes = planBalanceNotes(balance, status);
   return (
     <div data-testid="plan-balance" data-variant="full" style={{ display: "flex", flexDirection: "column", gap: 8, ...style }}>
+      {chip}
       <dl
         style={{
           margin: 0,

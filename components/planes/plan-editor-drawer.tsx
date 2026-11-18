@@ -47,6 +47,14 @@ import { PLAN_MODE_COPY, STAFF_PLAN_MODE_LABEL } from "@/lib/plan-payments-staff
  */
 const setPlanPaymentMode = async (input: { programId: string; mode: Exclude<PlanPaymentModeValue, null> }) =>
   (await import("@/lib/plan-payments-staff")).setPlanPaymentMode(input);
+
+/**
+ * CF6b (P0-14): la regla de los planes del responsable (seña y cargo por ausencia) para la línea del alta. Por `import()`
+ * por lo mismo que el modo, y porque es una lectura DIFERIDA: se pide con el drawer abierto y al cambiar de responsable,
+ * nunca en el first load del perfil. Es lo mismo que el alta resuelve en el server (C-PSM2): lo que muestra la línea es
+ * lo que se escribe.
+ */
+const getPlanPolicyForPlan = async (input: { practitionerId: string | null }) => (await import("@/lib/plan-policy")).getPlanPolicyForPlan(input);
 import {
   PlanPreviewTable,
   planPreviewOrdinalOf,
@@ -66,6 +74,7 @@ import { getTemplatePrefill } from "@/lib/plan-templates";
 import type { PlanTemplatePrefill } from "@/lib/plan-templates-types";
 import type { Discipline } from "@/lib/plans-constants";
 import type { PlanPreview, PlanRowResolution } from "@/lib/plans-types";
+import type { PlanPolicyForPlanView } from "@/lib/plan-policy-internal";
 import {
   PLAN_EDITOR_COPY,
   PREVIEW_DEBOUNCE_MS,
@@ -253,6 +262,8 @@ function PlanEditorInstance(props: PlanEditorDrawerOwnProps) {
   const [attempted, setAttempted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [serverErrors, setServerErrors] = useState<PlanDraftErrors>({});
+  // CF6b (P0-14): la regla del plan del responsable elegido; `for` evita pintar la de un responsable anterior.
+  const [planPolicy, setPlanPolicy] = useState<{ for: string; view: PlanPolicyForPlanView } | null>(null);
 
   // ── Carga inicial ─────────────────────────────────────────────────────────
   useEffect(() => {
@@ -358,6 +369,25 @@ function PlanEditorInstance(props: PlanEditorDrawerOwnProps) {
       setBaseline(loaded.draft);
     }
   }, [loaded]);
+
+  // CF6b (P0-14): al abrir (con el responsable precargado) y al cambiar de responsable. Sin bloquear el form: si falla o
+  // tarda, no hay línea (el server resuelve la regla igual al crear). Solo en el alta (el replan no toca la foto, C-PSM2).
+  const policyFor = mode === "create" && loaded ? (draft?.practitionerId ?? null) : null;
+  useEffect(() => {
+    if (!policyFor) return;
+    let alive = true;
+    getPlanPolicyForPlan({ practitionerId: policyFor })
+      .then((r) => {
+        if (alive && r.ok) setPlanPolicy({ for: policyFor, view: r.data });
+      })
+      .catch(() => {
+        // Informativo: sin la línea el alta sigue igual.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [policyFor]);
+  const shownPolicy = planPolicy && policyFor && planPolicy.for === policyFor ? planPolicy.view : null;
 
   // ── Derivados ─────────────────────────────────────────────────────────────
   const formMode = mode === "replan" ? "replan" : "create";
@@ -597,6 +627,7 @@ function PlanEditorInstance(props: PlanEditorDrawerOwnProps) {
                 showAuthorization={props.permissions?.authorize ?? true}
                 exercisesNote={exercisesNote}
                 disabled={committing}
+                planPolicy={mode === "create" ? shownPolicy : null}
               />
             )}
 

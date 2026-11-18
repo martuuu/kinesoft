@@ -547,11 +547,9 @@ async function startPortalPlanLink(
 }
 
 /**
- * La elección del POST: la de la hoja (`PayChoice`, `components/portal/payments/payments-logic.ts`) más «Pagar la seña»
- * (CF6b). `deposit` vive acá hasta que PSM-U-PORT / INT-W3 la sume a `PayChoice` (con su `encode`/`parse`, handoff
- * «PSM-PORT → W3»): entonces la unión no cambia nada.
+ * La elección del POST: la de la hoja (`PayChoice`, `components/portal/payments/payments-logic.ts`), con «Pagar la seña» (`sena:<programId>`, CF6b) incluida.
  */
-export type PortalPayChoice = PayChoice | { kind: "deposit"; programId: string };
+export type PortalPayChoice = PayChoice;
 
 /**
  * Lo que hace el POST de la hoja con la elección ya parseada: el turno va al núcleo de PAY (C-PP-M1), el plan al de

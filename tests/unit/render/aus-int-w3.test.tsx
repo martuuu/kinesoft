@@ -1,7 +1,7 @@
 /**
  * [AUS-INT3] BC3 W3 · lo que aplicó el integrador W3 con los handoffs de las sesiones (archivos sin dueño en §E):
- *   [AUS-INT3-1] drawer: `feeSectionWanted` (AUS-U4 → AUS-U1; W3-REV-9): ausente o cancelado, con paciente, fuera de
- *                plan y un viewer que cobra o decide (C-AUS7).
+ *   [AUS-INT3-1] drawer: `feeSectionWanted` (AUS-U4 → AUS-U1; W3-REV-9): ausente o cancelado, con paciente, también de
+ *                plan (CF6b) y un viewer que cobra o decide (C-AUS7).
  *   [AUS-INT3-2] drawer: la sección del cargo se monta DIFERIDA (`dynamic`), nunca con import estático (`/agenda` 179/180).
  *   [AUS-INT3-3] Recepción en tablet/celular: chip «Debe $X» en la card (AUS-U2-H3), solo con la columna de cobro.
  *   [AUS-INT3-4] Sala «Flujo»: la firma del ticket cambia con la deuda y la cara monta el chip y el cobro (AUS-U2-H2).
@@ -90,12 +90,12 @@ describe("[AUS-INT3] drawer: sección del cargo (AUS-U4 → AUS-U1, W3-REV-9)", 
   const sec = { canCollect: true, viewerPractitionerId: null, canManageAccount: false };
   const pro = { canCollect: false, viewerPractitionerId: "p1", canManageAccount: false };
 
-  it("[AUS-INT3-1] solo ausente/cancelado, con paciente, fuera de plan y con quien cobra o decide", () => {
+  it("[AUS-INT3-1] solo ausente/cancelado, con paciente (también de plan, CF6b) y con quien cobra o decide", () => {
     const b = { status: "NO_SHOW", patientId: "pat-1", practitionerId: "p1" } as const;
     expect(feeSectionWanted({ ...b, status: "CONFIRMED" }, sec)).toBe(false);
     expect(feeSectionWanted({ ...b, status: "COMPLETED" }, sec)).toBe(false);
     expect(feeSectionWanted({ ...b, patientId: null }, sec)).toBe(false);
-    expect(feeSectionWanted({ ...b, programId: "prog1" }, sec)).toBe(false);
+    expect(feeSectionWanted({ ...b, programId: "prog1" }, sec)).toBe(true); // CF6b C-PSM9: la multa del plan
     // La Secretaria que cobra; el profesional del turno; el titular con `account.manage`.
     expect(feeSectionWanted(b, sec)).toBe(true);
     expect(feeSectionWanted({ ...b, status: "CANCELLED" }, sec)).toBe(true);
