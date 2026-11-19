@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>LAB-3 Landing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Onest:wght@300..800&display=swap" rel="stylesheet">
+<style>
+/* LAB-3 · Portada de las tres direcciones de landing. Es una hoja de trabajo para elegir, no una pieza de marca:
+   sobria a propósito, para que lo que se compare sean las direcciones y no la portada. */
+:root{
+  --sky-50:#f3f8fe;--sky-100:#e6effa;--sky-200:#d2e2f4;--sky-700:#1f4fbe;--sky-800:#0f3781;
+  --lime-300:#c8f564;--lime-700:#3d7010;
+  --navy-900:#0f1e33;--navy-700:#1b2d4a;--navy-500:#3a4d6c;--navy-300:#6a7b96;--navy-100:#c6cfdd;
+  --rule:rgba(15,30,51,.14);--paper:#f6f9fd;
+  --font:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace;
+  --ease:cubic-bezier(.2,.7,.1,1);--gut:clamp(16px,4vw,48px);
+}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%;overflow-x:hidden}
+body{background:var(--paper);color:var(--navy-900);font-family:var(--font);font-size:16.5px;line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:clip}
+a{color:inherit}
+.wrap{width:min(1240px,100% - 2*var(--gut));margin-inline:auto}
+.mono{font-family:var(--mono);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-500)}
+:focus-visible{outline:2px solid var(--sky-700);outline-offset:3px;border-radius:6px}
+
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px 0;border-bottom:1px solid var(--rule)}
+.logo{display:inline-flex;align-items:center;gap:10px;font-size:17px;letter-spacing:-.025em;text-decoration:none}
+.logo svg{width:28px;height:28px}
+.logo b{font-weight:700}.logo span{font-weight:500;color:var(--sky-700)}
+.intro{padding:64px 0 40px;display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:40px;align-items:end}
+h1{font-size:clamp(36px,5.6vw,76px);font-weight:500;letter-spacing:-.05em;line-height:1}
+h1 i{font-style:normal;font-weight:300;color:var(--navy-500)}
+.intro p{color:var(--navy-700);max-width:34em}
+.intro ul{list-style:none;padding:0;margin-top:14px;display:grid;gap:6px;font-size:14.5px;color:var(--navy-500)}
+.intro li{display:grid;grid-template-columns:18px 1fr}
+.intro li::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--lime-300);box-shadow:0 0 0 1px var(--lime-700);margin-top:8px}
+
+/* ── Las tres direcciones ── */
+.dir{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:40px;padding:44px 0;border-top:1px solid var(--navy-900);align-items:start}
+.dir-k{font-family:var(--mono);font-weight:400;font-size:clamp(64px,8vw,112px);line-height:.85;letter-spacing:-.08em}
+.dir h2{font-size:28px;font-weight:600;letter-spacing:-.035em;line-height:1.1;margin-top:18px}
+.dir h2 small{display:block;font-size:16px;font-weight:400;letter-spacing:-.01em;color:var(--navy-500);margin-top:6px}
+.dir-t p{margin-top:16px;color:var(--navy-700);font-size:15.5px;max-width:28em}
+.go{display:inline-flex;align-items:center;gap:12px;height:48px;padding:0 20px;border-radius:6px;background:var(--navy-900);color:#fff;font-size:15px;font-weight:600;text-decoration:none;margin-top:22px;transition:background .3s var(--ease)}
+.go:hover{background:var(--sky-700)}
+.go::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--lime-300)}
+.go svg{width:14px;height:14px}
+.thumbs{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:end;text-decoration:none}
+/* Miniatura viva: el prototipo real en un iframe achicado. No recibe clics: todo el bloque es el link. */
+.tb{position:relative;border:1px solid var(--rule);border-radius:10px;overflow:hidden;background:var(--bg,#fff);transition:transform .5s var(--ease),box-shadow .5s var(--ease)}
+.thumbs:hover .tb{transform:translateY(-4px);box-shadow:0 22px 50px rgba(15,30,51,.14)}
+.tb iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;pointer-events:none}
+.tb-d{aspect-ratio:1366/800}
+.tb-d iframe{width:1366px;height:800px;transform:scale(var(--k))}
+.tb-m{width:176px;aspect-ratio:390/760;border-radius:22px;border:5px solid var(--navy-900)}
+.tb-m iframe{width:390px;height:760px;transform:scale(calc(166/390))}
+.thumbs .mono{grid-column:1/-1;display:flex;justify-content:space-between;gap:12px}
+
+/* ── Comparación ── */
+.sec{padding:72px 0 0}
+.sec h2{font-size:clamp(28px,3.6vw,48px);font-weight:500;letter-spacing:-.045em;line-height:1.05}
+.sec>p{margin-top:12px;color:var(--navy-700);max-width:44em}
+.cmp{margin-top:32px;border-top:1px solid var(--navy-900)}
+.cmp-r{display:grid;grid-template-columns:170px repeat(3,minmax(0,1fr));gap:0 28px;padding:20px 0;border-bottom:1px solid var(--rule)}
+.cmp-r>b{font-family:var(--mono);font-size:11.5px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-500);padding-top:3px}
+.cmp-r div{font-size:15px;line-height:1.5;color:var(--navy-700)}
+.cmp-r div strong{display:none}
+.cmp-h{padding:14px 0}
+.cmp-h div{font-family:var(--mono);font-size:13px;color:var(--navy-900);font-weight:500}
+.fx{margin-top:32px;width:100%;border-collapse:collapse;border-top:1px solid var(--navy-900)}
+.fx th{font-family:var(--mono);font-size:11.5px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-500);text-align:left;padding:12px 16px 12px 0}
+.fx td{padding:13px 16px 13px 0;border-top:1px solid var(--rule);font-size:14.5px;line-height:1.45;vertical-align:top;color:var(--navy-700)}
+.fx td:first-child{font-family:var(--mono);font-size:13px;color:var(--navy-900);width:44px}
+.fx td:nth-child(2){color:var(--navy-900);font-weight:500;width:30%}
+.fx tr.g td{border-top:1px solid var(--navy-900)}
+.tag{display:inline-block;font-family:var(--mono);font-size:11px;letter-spacing:.03em;padding:3px 9px;border-radius:999px;white-space:nowrap;margin-bottom:4px}
+.t-css{background:rgba(54,179,126,.16);color:#1b704b}
+.t-js{background:rgba(31,79,190,.12);color:var(--sky-700)}
+.t-lib{background:rgba(255,176,32,.2);color:#9a5b00}
+.legend{display:flex;flex-wrap:wrap;gap:10px 22px;margin-top:20px;font-size:14px;color:var(--navy-500)}
+.note{margin:56px 0 0;padding:22px 24px;border:1px dashed rgba(15,30,51,.3);border-radius:10px;font-size:15px;color:var(--navy-700);display:grid;gap:8px}
+.note code{font-family:var(--mono);font-size:13px;background:var(--sky-100);padding:1px 6px;border-radius:4px}
+footer{margin-top:56px;border-top:1px solid var(--rule);padding:22px 0 40px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+
+@media (max-width:899px){
+  .intro{grid-template-columns:1fr;padding:40px 0 28px;gap:20px}
+  .dir{grid-template-columns:1fr;gap:26px;padding:32px 0}
+  .dir-t{display:grid;grid-template-columns:auto 1fr;gap:0 18px;align-items:end}
+  .dir-k{font-size:72px}
+  .dir h2{margin:0;font-size:24px}
+  .dir-t p,.dir-t .go{grid-column:1/-1}
+  .go{justify-content:center}
+  /* En el celular alcanza con la miniatura de celular: tres iframes de escritorio encima serían peso de más. */
+  .thumbs{grid-template-columns:1fr;justify-items:center}
+  .tb-d{display:none}
+  .tb-m{width:230px}
+  .tb-m iframe{transform:scale(calc(220/390))}
+  .thumbs .mono{justify-content:center}
+  .thumbs .mono span:last-child{display:none}
+  .sec{padding-top:56px}
+  .cmp-h{display:none}
+  .cmp-r{grid-template-columns:1fr;gap:12px;padding:20px 0}
+  .cmp-r div{display:grid;grid-template-columns:26px 1fr}
+  .cmp-r div strong{display:block;font-family:var(--mono);font-weight:500;color:var(--navy-900)}
+  .fx thead{display:none}
+  .fx tr{display:grid;grid-template-columns:34px 1fr;gap:4px 0;padding:14px 0;border-top:1px solid var(--rule)}
+  .fx tr.g{border-top:1px solid var(--navy-900)}
+  .fx td,.fx tr.g td{border:0;padding:0;width:auto!important}
+  .fx td:nth-child(n+3){grid-column:2}
+  .note{padding:18px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f4fbe"/><stop offset="1" stop-color="#5e92cc"/></linearGradient>
+  <symbol id="logo" viewBox="0 0 48 48"><rect width="48" height="48" rx="14" fill="url(#lg)"/><svg x="4.8" y="4.8" width="38.4" height="38.4" viewBox="0.6 0 48 48"><path d="M30.88 14.17 A12 12 0 1 0 30.88 33.83" stroke="#fff" stroke-width="6.5" stroke-linecap="round" fill="none"/><circle cx="36" cy="24" r="4.4" fill="#c8f564"/></svg></symbol>
+  <symbol id="arr" viewBox="0 0 14 14"><path d="M1 7h11M8 3l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</defs></svg>
+
+<div class="wrap">
+  <header class="top">
+    <a class="logo" href="index.html"><svg aria-hidden="true"><use href="#logo"/></svg><span style="display:contents"><b>Consultorio</b> <span>Online</span></span></a>
+    <span class="mono">Plan GA · LAB-3 · 19-nov-2026</span>
+  </header>
+
+  <section class="intro">
+    <h1>Tres direcciones <i>para la landing.</i></h1>
+    <div>
+      <p>Tres prototipos navegables para elegir hacia dónde va la cara pública. No son código de producción: acá no rigen los límites de la app. Cada uno trae encabezado, hero, «Un día en tu consultorio» atado al scroll, una sección más, el cierre y un boceto del resto.</p>
+      <ul>
+        <li>Miralos también en el celular: no es un recorte, es otra composición.</li>
+        <li>Recorrelos con scroll, despacio: el movimiento está atado al avance.</li>
+        <li>Las pantallas del producto son reconstrucciones con datos ficticios.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- A -->
+  <article class="dir">
+    <div class="dir-t">
+      <div class="dir-k">A</div>
+      <h2>Sobria / editorial<small>«Del primer turno al cierre de caja.»</small></h2>
+      <p>La landing como un parte del día: papel claro, filetes, retícula a la vista y titulares en dos pesos. Las pantallas del producto van como láminas numeradas, con su epígrafe.</p>
+      <p>El movimiento es medido: los filetes se trazan, la agenda «se imprime» turno por turno y un reloj en mono avanza con el scroll. La sección extra es <b>Módulos</b>, resuelta como un índice con la lámina fija.</p>
+      <a class="go" href="direccion-a.html">Abrir la dirección A <svg aria-hidden="true"><use href="#arr"/></svg></a>
+    </div>
+    <a class="thumbs" href="direccion-a.html" aria-label="Abrir la dirección A" data-thumb>
+      <div class="tb tb-d" style="--bg:#fbfcfe"><iframe data-src="direccion-a.html" title="Miniatura de la dirección A en escritorio" loading="lazy" tabindex="-1" aria-hidden="true"></iframe></div>
+      <div class="tb tb-m" style="--bg:#fbfcfe"><iframe data-src="direccion-a.html" title="Miniatura de la dirección A en celular" loading="lazy" tabindex="-1" aria-hidden="true"></iframe></div>
+      <span class="mono"><span>Miniatura viva</span><span>direccion-a.html</span></span>
+    </a>
+  </article>
+
+  <!-- B -->
+  <article class="dir">
+    <div class="dir-t">
+      <div class="dir-k">B</div>
+      <h2>Audaz<small>«Agenda llena. Cabeza libre.»</small></h2>
+      <p>Bloques de color a sangre (sky profundo, navy, lima), titulares enormes y el punto lima del logo usado como punto final. Las pantallas del producto son las protagonistas: grandes, encimadas, saliéndose de la caja.</p>
+      <p>«Un día» es una tira horizontal que se recorre con el scroll; en el celular, paneles que se apilan. La sección extra es <b>Precios</b>, con la oferta lanzamiento en un bloque lima.</p>
+      <a class="go" href="direccion-b.html">Abrir la dirección B <svg aria-hidden="true"><use href="#arr"/></svg></a>
+    </div>
+    <a class="thumbs" href="direccion-b.html" aria-label="Abrir la dirección B" data-thumb>
+      <div class="tb tb-d" style="--bg:#1f4fbe"><iframe data-src="direccion-b.html" title="Miniatura de la dirección B en escritorio" loading="lazy" tabindex="-1" aria-hidden="true"></iframe></div>
+      <div class="tb tb-m" style="--bg:#1f4fbe"><iframe data-src="direccion-b.html" title="Miniatura de la dirección B en celular" loading="lazy" tabindex="-1" aria-hidden="true"></iframe></div>
+      <span class="mono"><span>Miniatura viva</span><span>direccion-b.html</span></span>
+    </a>
+  </article>
+
+  <!-- C -->
+  <article class="dir">
+    <div class="dir-t">
+      <div class="dir-k">C</div>
+      <h2>Libre: «La vuelta del día»<small>«El consultorio cierra. La agenda sigue abierta.»</small></h2>
+      <p>El logo leído como un reloj. La C es el día de trabajo; el hueco, cuando el consultorio está cerrado; el punto lima, lo que sigue online. La página entera es una vuelta: arranca de madrugada y termina al otro día.</p>
+      <p>El punto recorre la C mientras cambia la luz de la página y las escenas giran alrededor del dial. La sección extra es <b>Precios</b> como órbitas: un punto por persona.</p>
+      <a class="go" href="direccion-c.html">Abrir la dirección C <svg aria-hidden="true"><use href="#arr"/></svg></a>
+    </div>
+    <a class="thumbs" href="direccion-c.html" aria-label="Abrir la dirección C" data-thumb>
+      <div class="tb tb-d" style="--bg:#0b1830"><iframe data-src="direccion-c.html" title="Miniatura de la dirección C en escritorio" loading="lazy" tabindex="-1" aria-hidden="true"></iframe></div>
+      <div class="tb tb-m" style="--bg:#0b1830"><iframe data-src="direccion-c.html" title="Miniatura de la dirección C en celular" loading="lazy" tabindex="-1" aria-hidden="true"></iframe></div>
+      <span class="mono"><span>Miniatura viva</span><span>direccion-c.html</span></span>
+    </a>
+  </article>
+
+  <!-- Comparación -->
+  <section class="sec">
+    <h2>Lado a lado</h2>
+    <p>Qué transmite cada una, dónde puede fallar y qué pide para llegar a producción con las reglas de las superficies públicas (sin librerías de UI, JS inicial acotado, movimiento reducido respetado).</p>
+    <div class="cmp">
+      <div class="cmp-r cmp-h"><b></b><div>A · Sobria</div><div>B · Audaz</div><div>C · Libre</div></div>
+      <div class="cmp-r"><b>Qué transmite</b>
+        <div><strong>A</strong><span>Orden, criterio y oficio. Un producto serio, hecho por gente prolija. Es la que más se parece a cómo se siente usar la app.</span></div>
+        <div><strong>B</strong><span>Energía y marca con carácter. El producto se ve grande y de frente. Es la que más se recuerda y la que mejor empuja la oferta.</span></div>
+        <div><strong>C</strong><span>Una idea propia: el logo cuenta el día del consultorio. Calma y concepto. Nadie más puede tener esta landing.</span></div>
+      </div>
+      <div class="cmp-r"><b>Riesgo</b>
+        <div><strong>A</strong><span>Que se lea fría, o como «otra landing prolija». Toda la gracia depende de la calidad de las láminas y de la tipografía.</span></div>
+        <div><strong>B</strong><span>Que se sienta más «startup» que consultorio si el lima ocupa demasiado. La tira horizontal es lo más frágil: hay que cuidar trackpad, teclado y pantallas bajas.</span></div>
+        <div><strong>C</strong><span>La metáfora hay que entenderla. Se escanea peor que las otras y el orden de las secciones queda atado al reloj. El hero oscuro se aleja del aspecto claro de la app.</span></div>
+      </div>
+      <div class="cmp-r"><b>Para producción</b>
+        <div><strong>A</strong><span><span class="tag t-css">Solo CSS/SVG</span> casi todo, más <span class="tag t-js">JS propio chico</span> (1,5 kB gzip en el prototipo). Entra en el presupuesto de hoy, sin enmendar ningún contrato.</span></div>
+        <div><strong>B</strong><span>El prototipo usa <span class="tag t-lib">Librería</span> GSAP + ScrollTrigger (45,7 kB gzip). En producción la tira se puede rehacer con <span class="tag t-js">JS propio</span> en una isla diferida; el resto es CSS.</span></div>
+        <div><strong>C</strong><span>Sin librería: <span class="tag t-js">JS propio</span> (3,5 kB gzip en el prototipo) en una isla diferida. Lo caro no es el peso: es el ajuste fino en iOS y el control de calidad.</span></div>
+      </div>
+      <div class="cmp-r"><b>Sirve para redes</b>
+        <div><strong>A</strong><span>Láminas con epígrafe y cifras en mono: buenas para carruseles explicativos.</span></div>
+        <div><strong>B</strong><span>La que más rinde: bloques de color, titular gigante y una escena. Cada panel ya es una pieza.</span></div>
+        <div><strong>C</strong><span>El logo-reloj y las órbitas son material para video corto y para la animación de marca (LAB-1).</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <h2>Efecto por efecto</h2>
+    <p>Qué necesita cada efecto para salir a producción. «En el prototipo» es cómo está hecho acá; la etiqueta es lo mínimo que haría falta en la landing real.</p>
+    <div class="legend">
+      <span><span class="tag t-css">Solo CSS/SVG</span> no suma JS: keyframes, sticky, la isla «reveal» ya prevista.</span>
+      <span><span class="tag t-js">JS propio chico</span> una isla diferida de pocos kB, escrita a mano.</span>
+      <span><span class="tag t-lib">Librería</span> pide enmendar el contrato de superficies públicas.</span>
+    </div>
+    <table class="fx">
+      <thead><tr><th></th><th>Efecto</th><th>En el prototipo</th><th>En producción</th></tr></thead>
+      <tbody>
+        <tr class="g"><td>A</td><td>Titulares que suben por máscara, filetes que se trazan</td><td>Clases CSS que se activan al entrar en pantalla</td><td><span class="tag t-css">Solo CSS/SVG</span><br>Con la isla «reveal» (menos de 1 kB) que ya contempla el plan.</td></tr>
+        <tr><td>A</td><td>La agenda del hero que «se imprime» y la línea de «ahora»</td><td>Keyframes con retardo por turno</td><td><span class="tag t-css">Solo CSS/SVG</span></td></tr>
+        <tr><td>A</td><td>Reloj que avanza con el scroll</td><td>Un listener de scroll con inercia</td><td><span class="tag t-js">JS propio chico</span><br>Alternativa sin JS: <code>animation-timeline: view()</code> dentro de <code>@supports</code>; donde no hay soporte, el reloj cambia de a saltos.</td></tr>
+        <tr><td>A</td><td>Escenas que se reproducen con el avance (turnero, aviso, recepción, caja)</td><td>El JS publica el avance en <code>--p</code>; todo lo demás es CSS</td><td><span class="tag t-js">JS propio chico</span><br>El mismo listener del reloj. Sin JS quedan en su estado final.</td></tr>
+        <tr><td>A</td><td>Texto del capítulo quieto mientras pasa su lámina</td><td><code>position: sticky</code></td><td><span class="tag t-css">Solo CSS/SVG</span></td></tr>
+        <tr><td>A</td><td>Módulos: índice que cambia la lámina fija</td><td>JS que marca la fila activa (hover o posición)</td><td><span class="tag t-js">JS propio chico</span></td></tr>
+        <tr><td>A</td><td>Logo que se dibuja en el cierre</td><td>Trazo SVG con <code>stroke-dashoffset</code></td><td><span class="tag t-css">Solo CSS/SVG</span></td></tr>
+
+        <tr class="g"><td>B</td><td>Entrada del hero: palabras por máscara, el punto que cae con rebote, la agenda que llega y se llena</td><td>Línea de tiempo de GSAP</td><td><span class="tag t-css">Solo CSS/SVG</span><br>Keyframes con curvas propias alcanzan; no hace falta la librería.</td></tr>
+        <tr><td>B</td><td>La C gigante que gira y la agenda que se desfasa al bajar</td><td>ScrollTrigger con scrub</td><td><span class="tag t-js">JS propio chico</span><br>O <code>animation-timeline: scroll()</code> con respaldo estático.</td></tr>
+        <tr><td>B</td><td>Encabezado que se cierra en una píldora</td><td>Una clase al pasar los 40 px</td><td><span class="tag t-js">JS propio chico</span></td></tr>
+        <tr><td>B</td><td>«Un día» en tira horizontal fijada, con pausa en cada panel y la escena sincronizada</td><td>GSAP + ScrollTrigger (pin, línea de tiempo con scrub)</td><td><span class="tag t-lib">Librería</span> o <span class="tag t-js">JS propio</span><br>Recomendado: rehacerla con sticky y una isla propia de 3 a 4 kB. Con librería son 45,7 kB gzip y una enmienda de contrato.</td></tr>
+        <tr><td>B</td><td>En el celular: paneles que se apilan como un mazo</td><td>CSS sticky; el JS solo reproduce la escena</td><td><span class="tag t-css">Solo CSS/SVG</span> + <span class="tag t-js">JS propio chico</span></td></tr>
+        <tr><td>B</td><td>Precios: renglones que se pintan, números que ruedan, interruptor mensual/anual</td><td>CSS para el barrido; JS para el conteo</td><td><span class="tag t-js">JS propio chico</span></td></tr>
+        <tr><td>B</td><td>Oferta: el tachado que se traza, el «$ 0» que salta, el sitio que se asienta</td><td>GSAP</td><td><span class="tag t-css">Solo CSS/SVG</span></td></tr>
+        <tr><td>B</td><td>Escenas a gran tamaño</td><td><code>zoom</code> sobre el kit de escenas</td><td><span class="tag t-css">Solo CSS/SVG</span><br>En producción cada escena se construye a su tamaño final.</td></tr>
+
+        <tr class="g"><td>C</td><td>La luz de la página que cambia con la hora</td><td>JS que mezcla el color de fondo según el scroll</td><td><span class="tag t-js">JS propio chico</span><br>Sin JS, cada sección trae su fondo.</td></tr>
+        <tr><td>C</td><td>El punto que recorre la C y el reloj del encabezado</td><td>El mismo valor de scroll suavizado</td><td><span class="tag t-js">JS propio chico</span></td></tr>
+        <tr><td>C</td><td>La rueda de escenas que gira alrededor del dial</td><td>Escenario sticky; el JS publica ángulo, opacidad y avance</td><td><span class="tag t-js">JS propio</span><br>Es la pieza que más prueba pide (iOS, pantallas bajas).</td></tr>
+        <tr><td>C</td><td>Entrada del hero: la C que se traza, el punto que late, los avisos de la noche</td><td>Keyframes</td><td><span class="tag t-css">Solo CSS/SVG</span></td></tr>
+        <tr><td>C</td><td>Precios: órbitas que giran despacio y se encienden por plan</td><td>Rotación CSS en loop; JS para elegir el plan</td><td><span class="tag t-css">Solo CSS/SVG</span> + <span class="tag t-js">JS propio chico</span></td></tr>
+        <tr><td>C</td><td>Cierre: el dial que engorda hasta ser el logo</td><td>JS atado al scroll</td><td><span class="tag t-js">JS propio chico</span><br>O <code>animation-timeline: view()</code> con respaldo: el logo ya formado.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <div class="note">
+    <p><b>Cómo leer esto.</b> Las tres comparten el mismo «kit de escenas» (turnero, avisos, recepción y pantalla de la sala, cobro, caja), con los rótulos y colores reales del producto. Lo que cambia es el encuadre, el ritmo, la tipografía y el movimiento.</p>
+    <p>La recomendación y qué mezclar entre direcciones está en <code>NOTAS.md</code>, en esta misma carpeta. Con «reducir movimiento» activado en el sistema, las tres muestran todo el contenido en su estado final.</p>
+  </div>
+
+  <footer class="mono"><span>Consultorio Online · LAB-3 · Direcciones de landing</span><span>Prototipos · datos ficticios</span></footer>
+</div>
+
+<script>
+// Las miniaturas de escritorio son iframes de 1366 px achicados al ancho de su caja.
+(() => {
+  const fit = () => {
+    document.querySelectorAll(".tb-d").forEach((el) => el.style.setProperty("--k", (el.clientWidth / 1366).toFixed(4)));
+    // Cada miniatura carga su prototipo recién cuando su caja se muestra: en el celular, las de escritorio no se piden.
+    document.querySelectorAll("iframe[data-src]").forEach((f) => { if (f.parentElement.offsetParent !== null) { f.src = f.dataset.src; f.removeAttribute("data-src"); } });
+  };
+  addEventListener("resize", fit); fit();
+})();
+</script>
+</body>
+</html>

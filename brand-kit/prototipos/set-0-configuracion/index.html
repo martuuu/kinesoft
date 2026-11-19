@@ -1,0 +1,716 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configuración ordenada</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* SET-0 · prototipo de la Configuración nueva. Tokens copiados de app/globals.css (sky, lima, navy, radios, vidrio). */
+:root{
+  --sky-50:#f3f8fe;--sky-100:#e6effa;--sky-200:#d2e2f4;--sky-300:#b5cfec;--sky-500:#5e92cc;--sky-600:#3d74b5;--sky-700:#1f4fbe;--sky-800:#0f3781;
+  --lime-100:#ebfac1;--lime-300:#c8f564;--lime-700:#3d7010;
+  --navy-900:#0f1e33;--navy-700:#1b2d4a;--navy-500:#3a4d6c;--navy-400:#5a6b87;--navy-300:#6a7b96;--navy-200:#9ba9bf;--navy-100:#c6cfdd;
+  --bg-app:linear-gradient(165deg,#c7dbef 0%,#e5eef8 35%,#f2f6fc 100%);
+  --card-bg:#fff;--glass-bg:rgba(255,255,255,.55);--glass-bg-strong:rgba(255,255,255,.72);--glass-border:rgba(255,255,255,.7);
+  --glass-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 8px 28px rgba(31,79,190,.12);
+  --shadow-card:0 1px 2px rgba(15,30,51,.04),0 8px 24px rgba(15,30,51,.06);
+  --r-sm:10px;--r-md:16px;--r-lg:22px;
+  --warn-fg:#7a4a00;--warn-bg:rgba(255,176,32,.16);
+  --focus-ring:0 0 0 2px #fff,0 0 0 4px var(--sky-700);
+  --font:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;background:#e5eef8;color:var(--navy-900);font-family:var(--font);font-size:14px;line-height:1.45;overflow-x:hidden}
+/* El degradé va en una capa fija: `background-attachment: fixed` se corta en iOS y en páginas largas. */
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:var(--bg-app)}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid transparent;box-shadow:var(--focus-ring)}
+svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.glass{background:var(--glass-bg);-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
+.eyebrow{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-500)}
+
+/* ── Barra del prototipo (no es parte de la app) ── */
+.pbar{position:sticky;top:0;z-index:50;background:var(--navy-900);color:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 16px}
+.pbar-title{font-weight:800;font-size:13px;letter-spacing:.02em;margin-right:auto;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.pbar-title i{font-style:normal;background:var(--lime-300);color:var(--navy-900);border-radius:6px;padding:2px 7px;font-size:11px}
+.seg{display:inline-flex;background:rgba(255,255,255,.12);border-radius:999px;padding:3px;max-width:100%}
+.seg button{border:0;background:transparent;color:rgba(255,255,255,.78);height:30px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.seg button[aria-pressed="true"]{background:var(--lime-300);color:var(--navy-900)}
+.pbar label{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:rgba(255,255,255,.75);min-width:0}
+.pbar select{height:36px;border-radius:999px;background:var(--navy-700);color:#fff;border:1px solid rgba(255,255,255,.25);padding:0 12px;font-size:12.5px;font-weight:600;max-width:100%;min-width:0}
+.chk{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:rgba(255,255,255,.85)}
+.chk input{width:16px;height:16px;accent-color:var(--lime-300)}
+
+/* ── App simulada ── */
+.app{display:grid;grid-template-columns:84px minmax(0,1fr);min-height:calc(100vh - 52px)}
+.rail{position:sticky;top:64px;align-self:start;margin:12px 0 12px 12px;border-radius:var(--r-lg);padding:10px 6px;display:grid;gap:2px}
+.rail .brand{width:40px;height:40px;border-radius:12px;background:var(--navy-900);color:var(--lime-300);font-weight:800;display:grid;place-items:center;margin:0 auto 8px;font-size:14px}
+.rail span{display:grid;justify-items:center;gap:2px;padding:7px 2px;border-radius:12px;font-size:10px;font-weight:600;color:var(--navy-500)}
+.rail span.on{background:var(--navy-900);color:#fff}
+.page{padding:22px 28px 72px;min-width:0;max-width:1240px}
+.mtop{display:none}
+.ph{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.ph h1{margin:2px 0 0;font-size:28px;font-weight:800;letter-spacing:-.02em}
+.search{position:relative;flex:0 1 380px;min-width:0}
+.search input{width:100%;height:44px;border-radius:999px;border:1px solid var(--glass-border);background:var(--glass-bg-strong);padding:0 16px 0 42px;font-size:14px;box-shadow:var(--glass-shadow)}
+.search svg{position:absolute;left:14px;top:13px;color:var(--navy-400)}
+.results{position:absolute;z-index:30;left:0;right:0;top:50px;background:#fff;border-radius:var(--r-md);box-shadow:0 18px 40px rgba(15,30,51,.18);padding:6px;max-height:60vh;overflow:auto}
+.results button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:9px 12px;border-radius:10px;min-height:44px}
+.results button:hover{background:var(--sky-50)}
+.results b{display:block;font-size:13.5px;font-weight:600}
+.results small{color:var(--navy-500);font-size:12px}
+.results .none{padding:12px;color:var(--navy-500);font-size:13px}
+.rolestrip{font-size:12.5px;color:var(--navy-500);margin:0 0 14px}
+.rolestrip b{color:var(--navy-900)}
+
+/* ── Variante A: lateral agrupada (acordeón) ── */
+.cfg-a{display:grid;grid-template-columns:268px minmax(0,1fr);gap:20px;align-items:start}
+.nav{border-radius:var(--r-lg);padding:8px;position:sticky;top:64px;max-height:calc(100vh - 76px);overflow:auto}
+.grp + .grp{margin-top:2px}
+.grp-h{width:100%;display:flex;align-items:center;gap:10px;border:0;background:transparent;padding:10px 10px;border-radius:12px;font-weight:700;font-size:13.5px;text-align:left;min-height:42px}
+.grp-h:hover{background:var(--glass-bg-strong)}
+.grp-h .n{margin-left:auto;font-size:11px;font-weight:600;color:var(--navy-400)}
+.grp-h svg.chev{width:14px;height:14px;transition:transform .15s;color:var(--navy-300)}
+.grp[data-open="1"] .grp-h svg.chev{transform:rotate(90deg)}
+.grp[data-cur="1"] .grp-h{color:var(--sky-700)}
+.grp-items{display:none;padding:0 0 6px 12px;margin-left:18px;border-left:1.5px solid rgba(15,30,51,.1)}
+.grp[data-open="1"] .grp-items{display:grid;gap:1px}
+.it{display:flex;align-items:center;gap:6px;width:100%;border:0;background:transparent;text-align:left;padding:7px 10px;border-radius:10px;font-size:13.5px;font-weight:500;color:var(--navy-700);min-height:36px}
+.it:hover{background:var(--glass-bg-strong);color:var(--navy-900)}
+.it[aria-current="page"]{background:var(--navy-900);color:#fff;font-weight:600}
+.it svg{width:13px;height:13px;margin-left:auto;opacity:.7}
+.it em,.subbar em{font-style:normal;font-size:9.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;background:var(--lime-300);color:var(--navy-900);border-radius:999px;padding:1px 6px}
+.it em{margin-left:auto}.subbar em{margin-left:6px}
+.subbar svg{width:13px;height:13px;margin-left:5px;vertical-align:-2px;opacity:.7}
+.nav-sep{height:1px;background:rgba(15,30,51,.1);margin:6px 8px}
+
+/* ── Variante B: secciones arriba + sub-pestañas ── */
+.secbar{display:flex;gap:2px;padding:4px;border-radius:999px;overflow-x:auto;scrollbar-width:none;max-width:100%;width:max-content}
+.secbar::-webkit-scrollbar,.subbar::-webkit-scrollbar{display:none}
+.secbar button{border:0;background:transparent;border-radius:999px;padding:8px 14px;min-height:38px;font-size:13.5px;font-weight:600;color:var(--navy-500);white-space:nowrap;display:inline-flex;align-items:center;gap:7px;flex:none}
+.secbar button svg{width:15px;height:15px}
+.secbar button:hover{background:var(--glass-bg-strong);color:var(--navy-900)}
+.secbar button[aria-pressed="true"]{background:var(--navy-900);color:#fff}
+.subbar{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;margin:12px 0 18px;border-bottom:1.5px solid rgba(15,30,51,.1);max-width:100%}
+.subbar button{border:0;background:transparent;padding:10px 12px;min-height:42px;font-size:13.5px;font-weight:600;color:var(--navy-500);white-space:nowrap;border-bottom:2.5px solid transparent;margin-bottom:-1.5px;flex:none}
+.subbar button:hover{color:var(--navy-900)}
+.subbar button[aria-current="page"]{color:var(--sky-700);border-bottom-color:var(--sky-700)}
+.sec-hint{font-size:12.5px;color:var(--navy-500);margin:10px 4px 0}
+
+/* ── Contenido de una pestaña ── */
+.content{min-width:0;max-width:880px}
+.crumb{font-size:12px;font-weight:600;color:var(--navy-400);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.th h2{margin:4px 0 4px;font-size:22px;font-weight:800;letter-spacing:-.01em}
+.th p{margin:0;color:var(--navy-500);font-size:13.5px;max-width:640px}
+.who{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin:10px 0 16px;font-size:11.5px;color:var(--navy-500)}
+.who span{background:rgba(255,255,255,.6);border:1px solid rgba(255,255,255,.85);border-radius:999px;padding:2px 9px;font-weight:600;color:var(--navy-700)}
+.note{background:var(--sky-50);border:1px solid var(--sky-200);border-radius:var(--r-sm);padding:10px 12px;font-size:12.5px;color:var(--navy-700);margin-bottom:12px}
+.card{background:var(--card-bg);border-radius:var(--r-md);box-shadow:var(--shadow-card);padding:18px 20px;margin-bottom:14px;min-width:0}
+.card-h{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-bottom:4px}
+.opt{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:12px 0;border-top:1px solid rgba(15,30,51,.07);scroll-margin-top:120px}
+.card-h + .opt{border-top:0}
+.opt b{display:block;font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.opt p{margin:2px 0 0;font-size:12.5px;color:var(--navy-500);overflow-wrap:anywhere}
+.opt .meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.opt.flash{animation:flash 1.6s ease-out}
+@keyframes flash{0%,40%{background:var(--lime-100);box-shadow:0 0 0 8px var(--lime-100);border-radius:8px}100%{background:transparent;box-shadow:0 0 0 8px transparent}}
+@media (prefers-reduced-motion:reduce){.opt.flash{animation:none;outline:2px solid var(--lime-300)}}
+.tag{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:10.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap}
+.tag.lime{background:var(--lime-300);color:var(--navy-900)}
+.tag.sky{background:var(--sky-100);color:var(--sky-700)}
+.tag.soft{background:rgba(15,30,51,.06);color:var(--navy-700)}
+.tag.warn{background:var(--warn-bg);color:var(--warn-fg)}
+.tag.line{background:#fff;color:var(--navy-500);border:1px solid var(--navy-100)}
+.tag.from{text-transform:none;letter-spacing:0;font-weight:600;font-size:11.5px;background:transparent;border:1px dashed var(--navy-200);color:var(--navy-500);white-space:normal}
+.kind{font-size:11px;font-weight:600;color:var(--navy-400);white-space:nowrap}
+.sw{width:38px;height:22px;border-radius:999px;background:var(--sky-700);position:relative;display:inline-block}
+.sw::after{content:"";position:absolute;top:3px;right:3px;width:16px;height:16px;border-radius:50%;background:#fff}
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin-top:18px;font-size:12px;color:var(--navy-500);align-items:center}
+
+/* ── Celular, variante A: lista agrupada con entrar y volver ── */
+.mhome h3{margin:18px 4px 6px}
+.mlist{background:#fff;border-radius:var(--r-md);box-shadow:var(--shadow-card);overflow:hidden}
+.mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;border:0;background:#fff;text-align:left;padding:12px 14px;min-height:56px;border-top:1px solid rgba(15,30,51,.07)}
+.mrow:first-child{border-top:0}
+.mrow b{display:block;font-size:14.5px;font-weight:600}
+.mrow small{display:block;font-size:12px;color:var(--navy-500);margin-top:1px}
+.mrow svg{color:var(--navy-200)}
+.back{display:inline-flex;align-items:center;gap:4px;border:0;background:var(--glass-bg-strong);border-radius:999px;padding:0 14px 0 8px;height:40px;font-weight:600;font-size:13.5px;color:var(--sky-700);margin-bottom:12px}
+
+/* ── Portal del paciente ── */
+.portal{display:grid;grid-template-columns:minmax(0,390px) minmax(0,1fr);gap:28px;align-items:start}
+.phone{background:#f6f9fd;border-radius:28px;box-shadow:0 18px 40px rgba(15,30,51,.14);border:1px solid #fff;overflow:hidden;display:flex;flex-direction:column;min-height:640px}
+.phone-top{display:flex;align-items:center;gap:10px;padding:14px 16px;background:#fff;border-bottom:1px solid rgba(15,30,51,.06)}
+.phone-top .logo{width:34px;height:34px;border-radius:10px;background:var(--navy-900);color:var(--lime-300);display:grid;place-items:center;font-weight:800;font-size:12px;flex:none}
+.phone-top b{font-size:14px;display:block}
+.phone-top small{font-size:11.5px;color:var(--navy-500)}
+.phone-top .q{margin-left:auto;border:1px solid var(--sky-200);background:var(--sky-50);color:var(--sky-700);border-radius:999px;height:36px;padding:0 12px;font-weight:700;font-size:12.5px;display:inline-flex;align-items:center;gap:6px}
+.phone-body{flex:1;padding:16px;min-width:0}
+.phone-body h2{margin:0 0 2px;font-size:20px;font-weight:800}
+.phone-body .lead{margin:0 0 12px;color:var(--navy-500);font-size:13px}
+.plist{background:#fff;border-radius:var(--r-md);box-shadow:var(--shadow-card);margin-bottom:14px;overflow:hidden}
+.plist h4{margin:0;padding:12px 14px 4px}
+.prow{padding:10px 14px;border-top:1px solid rgba(15,30,51,.06);font-size:13.5px}
+.plist h4 + .prow{border-top:0}
+.prow b{font-weight:600;display:block}
+.prow small{color:var(--navy-500);font-size:12px;display:block}
+.prow .meta{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.ptabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:#fff;border-top:1px solid rgba(15,30,51,.08);padding:6px 4px 8px}
+.ptabs button{border:0;background:transparent;display:grid;justify-items:center;gap:2px;font-size:10.5px;font-weight:600;color:var(--navy-400);padding:6px 2px;border-radius:12px;min-height:48px;min-width:0}
+.ptabs button[aria-current="page"]{color:var(--sky-700);background:var(--sky-50)}
+.pside h3{font-size:18px;margin:0 0 8px;font-weight:800}
+.pside table{width:100%;border-collapse:collapse;font-size:13px;background:#fff;border-radius:var(--r-md);overflow:hidden;box-shadow:var(--shadow-card)}
+.pside th,.pside td{text-align:left;padding:9px 12px;border-top:1px solid rgba(15,30,51,.07);vertical-align:top}
+.pside th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--navy-500);border-top:0}
+.pside p{color:var(--navy-500);font-size:13px;max-width:560px}
+
+@media (max-width:1099px){.app{grid-template-columns:minmax(0,1fr)}.rail{display:none}}
+@media (max-width:860px){
+  .pbar{position:static;padding:10px 16px;gap:8px}
+  .pbar-title{width:100%}
+  .seg button{padding:0 10px;font-size:12px}
+  .pbar label{flex:1 1 150px}.pbar select{flex:1}
+  .pbar label.chk{flex:0 0 auto}
+  .page{padding:14px 16px 56px}
+  .mtop{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+  .mtop .brand{width:34px;height:34px;border-radius:10px;background:var(--navy-900);color:var(--lime-300);display:grid;place-items:center;font-weight:800;font-size:12px}
+  .mtop b{font-size:13px}.mtop .av{margin-left:auto;width:34px;height:34px;border-radius:50%;background:var(--sky-200);display:grid;place-items:center;font-weight:700;font-size:12px;color:var(--sky-800)}
+  .ph h1{font-size:24px}.search{flex:1 1 100%}
+  .cfg-a{grid-template-columns:minmax(0,1fr)}
+  .cfg-a .nav{display:none}
+  .card{padding:16px}
+  .secbar{width:auto;border-radius:18px}
+  .portal{grid-template-columns:minmax(0,1fr)}
+  .phone{min-height:560px}
+}
+</style>
+</head>
+<body>
+<div class="pbar" id="pbar"></div>
+<div id="root"></div>
+
+<script>
+/* ───────────────────────── Datos: roles ───────────────────────── */
+// Capacidades resumidas de cada perfil (lib/capabilities.ts + tests/unit/cf6d-feature-map.test.ts):
+// admin = «Configuración» (tenant.admin) · sens = lo delicado (tenant.sensitive) · bill = account.billing ·
+// exp = account.export · clin = atiende (ficha propia) · ops = opera la agenda de todos · arch = ve Archivados ·
+// pnew = le llega «Paciente nuevo».
+const ROLES = {
+  ta:{label:"Titular que atiende",short:"Titular",admin:1,sens:1,bill:1,exp:1,clin:1,ops:1,arch:1,pnew:1,init:"general"},
+  tn:{label:"Titular que no atiende",short:"Titular (no atiende)",admin:1,sens:1,bill:1,exp:1,ops:1,arch:1,pnew:1,init:"general"},
+  co:{label:"Co-titular",short:"Co-titular",admin:1,sens:1,exp:1,clin:1,ops:1,arch:1,pnew:1,init:"general"},
+  pr:{label:"Profesional",short:"Profesional",clin:1,arch:1,init:"mi-agenda"},
+  se:{label:"Secretaría",short:"Secretaría",ops:1,arch:1,init:"mi-perfil"},
+  sc:{label:"Secretaría con «Configuración»",short:"Secretaría + Config.",admin:1,ops:1,arch:1,init:"agenda"},
+  fa:{label:"Facturación",short:"Facturación",init:"mi-perfil"},
+};
+const all=()=>true, clin=r=>!!r.clin, admin=r=>!!r.admin, sens=r=>!!r.sens, adminSens=r=>!!(r.admin&&r.sens);
+
+/* ───────────────────────── Datos: arquitectura nueva ─────────────────────────
+   Opción = [tipo, rótulo, línea, vieneDe, marca, quiénLaVe]
+   tipo: s interruptor · f campo · c elección · a acción · r solo lectura · l enlace · L lista · i imagen
+   marca: "nuevo" función nueva · "unifica" junta duplicados · "enlace" acá queda solo el enlace o el resumen · "prox" llega con otro bloque
+   alcance de la tarjeta: cons del consultorio · pro por profesional · yo tuyo en todos tus consultorios · aqui tuyo en este consultorio · disp este dispositivo */
+const IA = [
+{id:"cuenta",label:"Mi cuenta",icon:"user",hint:"Lo tuyo. Lo cambiás vos y nadie más.",tabs:[
+  {key:"mi-perfil",label:"Mi perfil",desc:"Tu foto, tu matrícula y cómo firmás.",see:all,cards:[
+    {t:"Tu foto",scope:"yo",o:[
+      ["i","Subir, cambiar o quitar foto","Tu avatar en la app. Es la misma en todos tus consultorios."],
+      ["s","Mostrar mi foto en el turnero y en el sitio del consultorio","Los pacientes la ven al elegir con quién sacar turno.",null,null,clin]]},
+    {t:"Matrícula",scope:"yo",see:clin,o:[
+      ["f","Tipo de matrícula, número y provincia","Tu matrícula profesional. La ve el titular; no se publica."],
+      ["f","Cómo sale impresa en tus fichas","Se completa sola con tu matrícula («MN 12345») y la podés ajustar.","Mis fichas › Cómo firmás","unifica"],
+      ["l","Mi perfil público","La matrícula que se ve en el directorio sale de acá. El resto del perfil se edita en su página.","Mi perfil público (fuera de la app)","enlace"]]},
+    {t:"Cómo firmás",scope:"aqui",see:clin,o:[
+      ["c","Título","Lic., Dr., Klgo. Sale delante de tu nombre en cada ficha.","Mis fichas"],
+      ["i","Firma","Tu firma escaneada, al pie de cada ficha que escribiste.","Mis fichas"]]},
+  ]},
+  {key:"seguridad",label:"Seguridad",isNew:1,desc:"Cómo entrás a tu cuenta y cómo la protegés.",see:all,cards:[
+    {t:"Acceso",scope:"yo",o:[
+      ["f","Email de acceso","El email con el que entrás. Para cambiarlo te mandamos un link de confirmación al nuevo.",null,"nuevo"],
+      ["a","Cambiar contraseña","Te pedimos la actual y la nueva. Hoy solo se puede saliendo y usando «Olvidé mi contraseña».",null,"nuevo"]]},
+    {t:"Verificación en dos pasos",scope:"yo",o:[
+      ["a","App de autenticación","Un código de 6 números desde tu app.","Seguridad de la cuenta (fuera de la app)"],
+      ["a","Código por email","Te mandamos un código de 6 números a tu email.","Seguridad de la cuenta (fuera de la app)"],
+      ["a","Códigos de recuperación","Para entrar si perdés el celular. Podés generar nuevos.","Seguridad de la cuenta (fuera de la app)"]]},
+    {t:"Sesiones y actividad",scope:"yo",o:[
+      ["L","Cambios de seguridad","El historial de cambios de seguridad de tu cuenta.","Seguridad de la cuenta (fuera de la app)"],
+      ["a","Cerrar sesión en todos los dispositivos","Por si perdiste el celular o entraste desde una compu ajena.",null,"nuevo"]]},
+  ]},
+  {key:"avisos",label:"Avisos",desc:"Qué te avisamos y en qué dispositivos.",see:r=>!!(r.clin||r.pnew||r.ops),cards:[
+    {t:"Dispositivos",scope:"disp",see:r=>!!(r.clin||r.pnew),o:[
+      ["a","Activar en este dispositivo","Activá los avisos en el celular o la compu donde los quieras recibir."],
+      ["a","Probar notificación","Te mandamos una notificación de prueba."],
+      ["L","Dispositivos con avisos","Los que ya activaste, con [Quitar]."],
+      ["a","Instalar la app","Un ícono en tu pantalla de inicio."]]},
+    {t:"Avisos en tus dispositivos",scope:"yo",see:r=>!!(r.clin||r.pnew),o:[
+      ["s","Turno nuevo para vos","Cuando alguien del consultorio te da un turno.",null,null,clin],
+      ["s","Turno cancelado o movido","Cuando otra persona cancela o cambia de horario un turno tuyo.",null,null,clin],
+      ["s","Llegó tu paciente","Cuando en recepción marcan «Llegó» en un turno tuyo.",null,null,clin],
+      ["s","Paciente nuevo","Cuando cargan un paciente a tu cargo (o en el consultorio, si sos titular)."]]},
+    {t:"Turnos online",scope:"aqui",see:clin,o:[
+      ["s","Avisarme por mail","Te llega un mail con el día y la hora del turno."],
+      ["s","Avisarme con una notificación","En los dispositivos que actives arriba."]]},
+    {t:"Avisos de la sala de espera",scope:"yo",see:r=>!!(r.clin||r.ops),o:[
+      ["c","Cuando llega un paciente mío","«Llegó María G. · 10:30», con el acceso a la sala.","General y menú «Vista» de la agenda","unifica",clin],
+      ["c","Cuando un profesional llama a un paciente","«Pase María G. · Consultorio 2», para saber a quién hacer pasar.","General y menú «Vista» de la agenda","unifica",r=>!!r.ops]]},
+  ]},
+  {key:"mi-agenda",label:"Mi agenda",desc:"Cómo atendés vos en este consultorio. Es tu ficha de profesional.",see:clin,
+   note:"Es la misma ficha que el titular ve en Profesionales: mismas secciones, mismo orden. Con un índice arriba para saltar: Servicios · Horarios · Turnero · Cancelaciones y cobros.",cards:[
+    {t:"Servicios y precios",scope:"aqui",o:[
+      ["L","Tus servicios","Duración, precio, pacientes por horario y si aparecen en el turnero."]]},
+    {t:"Días y horarios",scope:"aqui",o:[
+      ["L","Tu semana","Los días y horarios en que atendés, en cada sede."],
+      ["L","Vacaciones y días especiales","Los días que no atendés o que atendés en otro horario."]]},
+    {t:"Turnero online",scope:"aqui",o:[
+      ["s","Aparece en el turnero online","El único lugar donde lo prendés vos. En el menú de tu cuenta queda el estado, con un enlace acá.","Menú de cuenta · Mi agenda · Profesionales · Usuarios","unifica"],
+      ["a","Tu link para sacar turno","Copiar o compartir por WhatsApp: entran con vos ya elegido."],
+      ["s","Mostrar mi precio en el turnero","Los pacientes ven tu precio al elegir el servicio."],
+      ["f","Tu anticipación del turnero","Con cuánta anticipación te pueden pedir un turno online."],
+      ["f","Si te piden un turno antes","Tu celular con WhatsApp y si se muestra en el turnero."],
+      ["s","Mostrar mi WhatsApp a pacientes con obra social para que consulten su cobertura",""]]},
+    {t:"Cancelaciones, seña y cargo por ausencia",scope:"aqui",o:[
+      ["c","Cancelar desde la app","Hasta cuándo te pueden cancelar. Pasado ese plazo cuenta como cancelación tardía."],
+      ["c","Cambiar día y horario desde la app","Hasta cuándo el paciente lo cambia solo."],
+      ["c","Seña online","Usar la del consultorio o una propia."],
+      ["c","Cargo por ausencia","Usar el del consultorio o uno propio."],
+      ["c","Planes: seña y multa","La seña y el cargo por ausencia de tus planes."]]},
+  ]},
+  {key:"mercado-pago",label:"Mi Mercado Pago",desc:"La cuenta donde entra la plata de tus turnos online.",see:clin,cards:[
+    {t:"Mi Mercado Pago",scope:"aqui",o:[
+      ["a","Conectar Mercado Pago","También Reconectar y Desconectar."],
+      ["s","Permitir que la Secretaría y los administradores generen links de pago a mi cuenta",""]]},
+  ]},
+  {key:"apariencia",label:"Apariencia",launcher:1,desc:"Cómo ves la app vos. Se abre como panel, encima de cualquier pantalla, para ver el cambio en vivo.",see:all,
+   note:"Acá no hay una pestaña nueva: la entrada abre el panel «Apariencia» de siempre, que queda como único hogar de estas opciones.",cards:[
+    {t:"En tu cuenta",scope:"yo",o:[
+      ["c","Paleta","Los colores de la app para vos.","Apariencia y modal «Ajustes»","unifica"],
+      ["s","Vista semanal de la agenda","Tira de días, mostrar sábado y mostrar domingo.","General › Mi vista de agenda y Apariencia","unifica"],
+      ["c","Escritorio de recepción","Tablero, Lista y panel o Flujo.",null,null,r=>!!r.ops]]},
+    {t:"En este dispositivo",scope:"disp",o:[
+      ["c","Navegación","Barra lateral o barra superior; barra lateral contraída."],
+      ["c","Barra inferior","En el celular: fija o flotante, y si se oculta al scrollear."],
+      ["c","Aviso de espera","Punto o borde que late."],
+      ["c","Diseño de pantalla","Automático o Tablet."]]},
+  ]},
+]},
+{id:"consultorio",label:"Consultorio",icon:"building",hint:"Quiénes son, dónde atienden y cómo se ven por fuera.",tabs:[
+  {key:"general",label:"Datos del consultorio",was:"General",desc:"Nombre, datos fiscales, contacto y logo.",see:sens,cards:[
+    {t:"Datos del consultorio",scope:"cons",o:[
+      ["f","Nombre del consultorio",""],["f","Razón social",""],["f","CUIT / Identificador fiscal",""]]},
+    {t:"Contacto",scope:"cons",o:[
+      ["f","Teléfono","Lo usan el sitio, el turnero y el portal del paciente.","Sitio web"],
+      ["f","WhatsApp","Un celular. Arma el botón de WhatsApp del sitio y del portal.","Sitio web"],
+      ["f","Email del consultorio","No se publica en el sitio.","Sitio web"]]},
+    {t:"Marca",scope:"cons",o:[
+      ["i","Logo del consultorio","Sale en la app, en el sitio y en el membrete de las fichas."],
+      ["r","Tipo de consultorio","General o Kinesiología. Para cambiarlo, escribinos.","General › Funciones del consultorio"]]},
+  ]},
+  {key:"sedes",label:"Sedes y salas",was:"Sedes",desc:"Dónde atienden y qué salas tiene cada sede.",see:admin,cards:[
+    {t:"Sedes del consultorio",scope:"cons",o:[
+      ["L","Sedes","Nombre, dirección, piso, código postal, ciudad, provincia y teléfono."],
+      ["a","Nueva sede",""]]},
+    {t:"Salas",scope:"cons",o:[["L","Salas de cada sede","Nombre y tipo. Si tu plan las incluye."]]},
+  ]},
+  {key:"sitio-web",label:"Sitio web",desc:"La página pública del consultorio.",see:sens,cards:[
+    {t:"Sitio web",scope:"cons",o:[
+      ["s","Publicar el sitio del consultorio","Publicado, cualquiera lo ve con el link y aparece en Google."],
+      ["a","Dirección del sitio","Copiar la dirección."],
+      ["f","Frase","Va arriba de todo, debajo del nombre."],
+      ["f","Descripción","El único lugar donde se edita. El directorio usa la misma.","Sitio web y Directorio","unifica"],
+      ["c","Colores del sitio y del turnero","No cambian cómo ve la app cada uno (eso es Apariencia)."]]},
+    {t:"Contacto",scope:"cons",o:[["l","Teléfono, WhatsApp y email","Se editan en Datos del consultorio. Acá queda el resumen.","Sitio web","enlace"]]},
+  ]},
+  {key:"directorio",label:"Directorio",cond:"Si el directorio está prendido",desc:"Aparecer en el directorio público de profesionales.",see:adminSens,cards:[
+    {t:"Directorio de profesionales",scope:"cons",o:[
+      ["s","Mostrar el consultorio en el directorio",""],
+      ["r","Qué falta para aparecer","Turnero prendido, un profesional en el turnero y sin observaciones."],
+      ["l","Descripción","Se edita en Sitio web. Acá queda de solo lectura.","Directorio","enlace"],
+      ["L","Profesionales","Quién tiene el perfil publicado. Cada uno edita el suyo."]]},
+  ]},
+  {key:"diagnosticos",label:"Diagnósticos",desc:"Los diagnósticos que el consultorio sumó a los del catálogo.",see:r=>!!(r.admin||r.clin),cards:[
+    {t:"Diagnósticos personalizados",scope:"cons",see:admin,o:[
+      ["L","Del módulo Diagnóstico","Nombre, CIE-10, severidad, mecanismo, resumen clínico y red flags."]]},
+    {t:"Diagnósticos propios",scope:"cons",see:clin,o:[
+      ["L","Los que se crearon desde una ficha","Renombrar o archivar. No cambia las fichas que ya los usan.","Mis fichas"]]},
+  ]},
+]},
+{id:"agenda",label:"Agenda y turnos",icon:"cal",hint:"Cuándo se atiende, qué se ofrece y cómo se piden los turnos.",tabs:[
+  {key:"agenda",label:"Horarios y reglas",isNew:1,desc:"El horario del consultorio y las reglas que heredan todos los profesionales.",see:admin,cards:[
+    {t:"Horario del consultorio",scope:"cons",o:[
+      ["c","Apertura y Cierre","La franja visible en la agenda y en los turnos online.","General"],
+      ["c","Vista de agenda","Cada cuánto se dibujan las filas de la agenda.","General"]]},
+    {t:"Turnos por profesional",scope:"cons",o:[
+      ["f","Máximo de turnos por profesional","Cuántos pueden empezar en el mismo intervalo. Pasado el tope, va como sobreturno.","General"]]},
+    {t:"Reglas de la agenda",scope:"cons",o:[
+      ["c","Horarios de la agenda cada","Cada cuánto se ofrecen horarios al dar un turno.","General"],
+      ["c","Horarios del turnero cada","Cada cuánto se ofrecen en el turnero online.","General"],
+      ["f","Anticipación mínima del turnero","Con cuánta anticipación se puede pedir un turno online.","General"]]},
+  ]},
+  {key:"servicios",label:"Servicios",desc:"Lo que se ofrece en la agenda y en el turnero.",see:admin,cards:[
+    {t:"Servicios del consultorio",scope:"cons",o:[
+      ["L","Servicios","Nombre, descripción, duración, precio, disciplina, cupos simultáneos y profesional asignado."],
+      ["a","Nuevo servicio",""]]},
+  ]},
+  {key:"obras-sociales",label:"Obras sociales",desc:"Con qué coberturas trabaja el consultorio.",see:admin,cards:[
+    {t:"Obras sociales y prepagas",scope:"cons",o:[
+      ["L","Obras sociales","Copago del paciente, monto fijo de la prestadora y notas internas."],
+      ["a","Nueva obra social","También «Agregar del catálogo»."]]},
+  ]},
+  {key:"profesionales",label:"Profesionales",desc:"La ficha de cada profesional: su agenda, su turnero y sus cobros.",see:admin,
+   note:"Cada ficha tiene las mismas secciones que «Mi agenda». Lo que antes estaba en General › «Por profesional» ahora vive adentro de la ficha.",cards:[
+    {t:"Agenda",scope:"pro",o:[
+      ["L","Horarios","La semana de cada profesional, por sede."],
+      ["L","Excepciones","Vacaciones, feriados y días con otro horario."],
+      ["L","Servicios","Los que atiende, con su precio y duración."],
+      ["L","Coberturas","Con qué obras sociales trabaja."],
+      ["c","Tope de turnos","El del consultorio, sin tope o uno propio."],
+      ["L","Especialidades","Si el directorio está prendido."]]},
+    {t:"Turnero",scope:"pro",o:[
+      ["s","Aparece en el turnero online","El de cada profesional. El propio se prende en Mi agenda.",null,null,sens],
+      ["a","Link directo a su turnero","Copiar o compartir por WhatsApp."],
+      ["f","Anticipación del turnero","La del consultorio o una propia."],
+      ["c","Intervalos de la agenda y del turnero","Los del consultorio o propios."],
+      ["s","Atiende servicios distintos a la vez",""]]},
+    {t:"Cancelaciones, seña y cargo por ausencia",scope:"pro",see:sens,o:[
+      ["c","Plazos, seña online y cargo por ausencia","Todo como el consultorio, o personalizado.","General › Por profesional"],
+      ["c","Planes: seña y multa","La regla de los planes de ese profesional.","General › Por profesional"]]},
+    {t:"Reparto",scope:"pro",see:sens,o:[["f","Reparto","Qué porcentaje de lo que cobra destina a otro profesional."]]},
+  ]},
+  {key:"turnero",label:"Turnero y portal",isNew:1,desc:"Los turnos online y lo que el paciente puede hacer solo.",see:sens,cards:[
+    {t:"Turnos online",scope:"cons",o:[
+      ["s","Turnos online","Tus pacientes reservan solos desde un link público.","General › Funciones del consultorio"],
+      ["a","Copiar link","El link del turnero del consultorio.","General › Funciones del consultorio"],
+      ["l","Profesionales en el turnero","«3 de 4 aparecen». Se cambia en la ficha de cada uno.",null,"enlace"]]},
+    {t:"Portal del paciente",scope:"cons",o:[
+      ["c","Aviso el día del turno","A qué hora le recordamos el turno de ese día.","General › Portal del paciente"],
+      ["l","Plazos para cancelar o cambiar un turno","Están en Cancelaciones, seña y ausencias.",null,"enlace"]]},
+  ]},
+  {key:"whatsapp",label:"WhatsApp",cond:"Si WhatsApp está habilitado",desc:"Los avisos automáticos por WhatsApp a los pacientes.",see:sens,cards:[
+    {t:"Avisos por WhatsApp",scope:"cons",o:[
+      ["a","Conectar el WhatsApp del consultorio","Solo el titular conecta o desconecta."],
+      ["L","Plantillas de mensajes","Meta revisa cada plantilla antes de que se pueda usar."],
+      ["s","Aviso de turno agendado",""],["s","Recordatorio del día anterior",""],["s","Respuesta automática",""],
+      ["a","Enviar un mensaje de prueba",""]]},
+  ]},
+]},
+{id:"cobros",label:"Cobros",icon:"wallet",hint:"Qué se le cobra al paciente, cuándo, y por dónde entra la plata.",tabs:[
+  {key:"politica",label:"Cancelaciones, seña y ausencias",isNew:1,desc:"Las reglas del consultorio, en el orden en que pasan: cancelar, señar, faltar.",see:adminSens,
+   note:"Hoy esto está repartido en tres pestañas (General, Cobros online y Mi agenda). Cada profesional puede tener las suyas en su ficha; lo que no cambie sale de acá.",cards:[
+    {t:"Cancelar y cambiar turnos",scope:"cons",o:[
+      ["c","Cancelar un turno","Hasta cuándo el paciente cancela solo desde el portal.","General › Portal del paciente"],
+      ["c","Cambiar día y horario","Hasta cuándo lo cambia solo, y hasta 2 veces por turno.","General › Portal del paciente"]]},
+    {t:"Seña online",scope:"cons",o:[
+      ["s","¿Cobrás el turno online?","El paciente paga con Mercado Pago al sacar turno.","Cobros online"],
+      ["s","Permitir reservar sin pagar","Prendido, elige pagar ahora o en el consultorio.","Cobros online"],
+      ["c","¿Cuánto se cobra online?","El valor del turno, una seña fija o un porcentaje.","Cobros online"],
+      ["f","Nota de cancelación (opcional)","La ve el paciente en el turnero antes de pagar.","Cobros online"]]},
+    {t:"Cargo por ausencia",scope:"cons",o:[
+      ["s","Cobrar un cargo por ausencia","Si no viene o cancela tarde.","General"],
+      ["c","Cuándo y cuánto","Si no viene, si cancela tarde; monto fijo o porcentaje.","General"],
+      ["s","Mandar un link de pago de Mercado Pago","","General"],
+      ["L","Historial de la regla","","General"]]},
+    {t:"Planes",scope:"cons",o:[
+      ["c","Cobro de planes","Por turno, total del plan o las dos.","Cobros online"],
+      ["c","Planes: seña y multa","La seña al empezar un plan y el cargo si falta a una sesión.","General"]]},
+    {t:"Por profesional",scope:"pro",o:[
+      ["l","Quién tiene reglas propias","«Todo como el consultorio» o personalizado. Se edita en la ficha de cada profesional.","General › Por profesional","enlace"]]},
+  ]},
+  {key:"cobros-online",label:"Mercado Pago del consultorio",was:"Cobros online",desc:"Las cuentas por donde entra la plata de los cobros online.",see:adminSens,cards:[
+    {t:"Cuenta del consultorio",scope:"cons",o:[
+      ["a","Conectar Mercado Pago","También Reconectar y Desconectar. Solo el titular."],
+      ["s","Usar la cuenta del consultorio para los profesionales sin Mercado Pago",""]]},
+    {t:"Profesionales",scope:"pro",o:[["L","Estado de cada cuenta","Quién conectó la suya y quién autorizó links de pago."]]},
+  ]},
+]},
+{id:"equipo",label:"Equipo",icon:"team",hint:"Quién entra al consultorio y qué puede ver y hacer.",tabs:[
+  {key:"usuarios",label:"Usuarios y permisos",was:"Usuarios",desc:"Las personas del consultorio, sus roles y sus permisos.",see:sens,cards:[
+    {t:"Equipo",scope:"cons",o:[
+      ["L","Personas del consultorio","Rol, estado y acciones: mandar link para nueva contraseña, suspender acceso, transferir titularidad."],
+      ["s","Atiendo pacientes","Para el titular o un administrador que también atiende."],
+      ["s","Co-titular","Le da lo del titular, salvo la suscripción."],
+      ["c","Permisos","«Puede cambiar la Configuración» y «Puede ver y cambiar el plan y los pagos»."],
+      ["l","En el turnero","Queda el estado («Aparece» o «No aparece»), con enlace a la ficha del profesional.","Usuarios (interruptor)","enlace"]]},
+    {t:"Invitaciones",scope:"cons",o:[
+      ["a","Invitar usuario","Email, nombre, rol y especialidad."],
+      ["L","Invitaciones pendientes","Reenviar, generar link nuevo o anular."]]},
+  ]},
+  {key:"acceso-hc",label:"Acceso a la historia clínica",isNew:1,desc:"Quién ve los datos de los pacientes y qué pasa con la historia clínica de quien se va.",see:sens,cards:[
+    {t:"Datos de los pacientes",scope:"cons",o:[
+      ["c","¿Quién ve los datos de cada paciente?","Solo su profesional, o todo el equipo clínico.","General"]]},
+    {t:"Historia clínica de quien ya no atiende",scope:"cons",o:[
+      ["a","Transferir historia clínica","A otro profesional, para que la siga viendo. Acá ves solo cuántos pacientes son.","Usuarios"]]},
+  ]},
+]},
+{id:"suscripcion",label:"Suscripción",icon:"star",hint:"Tu plan de Consultorio Online y cómo lo pagás.",tabs:[
+  {key:"plan",label:"Plan y uso",desc:"Qué plan tenés, qué incluye y cuánto estás usando.",see:r=>!!r.bill,cards:[
+    {t:"Plan y uso",scope:"cons",o:[
+      ["r","Plan y estado",""],["r","Usuarios del plan",""],["r","Incluye","Las funciones del plan."],
+      ["a","Cambiar de plan",""]]},
+  ]},
+  {key:"facturacion",label:"Facturación",desc:"Los cargos de tu suscripción y tus pagos.",see:r=>!!r.bill,cards:[
+    {t:"Facturación",scope:"cons",o:[
+      ["r","Saldo y próximo cargo",""],
+      ["c","Suscripción","Cómo pagás: débito automático, Mercado Pago cada mes o transferencia."],
+      ["L","Cargos","Con «Pagar con Mercado Pago»."],
+      ["L","Pagos","«Informar pago» y ver comprobantes."]]},
+  ]},
+]},
+{id:"datos",label:"Datos",icon:"box",hint:"Lo archivado, los respaldos y la salida de tus datos.",tabs:[
+  {key:"archivados",label:"Archivados",desc:"Lo que se archiva no se borra: queda acá y lo podés restaurar.",see:r=>!!r.arch,cards:[
+    {t:"Archivados",scope:"cons",o:[
+      ["L","Lo archivado, por tipo","Turnos, archivos, servicios, obras sociales, diagnósticos, plantillas, ejercicios, excepciones, bloqueos y equipo, con [Restaurar]."]]},
+  ]},
+  {key:"exportar",label:"Respaldo y exportación",was:"Exportar datos",desc:"Copias de tus fichas y el export completo del consultorio.",see:r=>!!(r.exp||r.clin),cards:[
+    {t:"Respaldo de tus fichas",scope:"disp",see:clin,o:[
+      ["a","Carpeta de respaldo","Una copia de tus fichas en una carpeta de esta compu.","Mis fichas"]]},
+    {t:"Exportar el consultorio",scope:"cons",see:r=>!!r.exp,o:[
+      ["a","Descargar export","Todo el consultorio en un archivo, con el detalle de qué incluye y qué no."]]},
+    {t:"Traer datos",scope:"cons",see:admin,o:[
+      ["l","Importar pacientes","Está en Pacientes. Acá queda el enlace.",null,"enlace"]]},
+  ]},
+]},
+{id:"ayuda",label:"Ayuda",icon:"help",pinned:1,hint:"Hablar con nosotros y ver cuándo entró soporte.",tabs:[
+  {key:"soporte",label:"Mensajes con soporte",was:"Soporte",desc:"Escribinos y seguí tus conversaciones con el equipo.",see:all,cards:[
+    {t:"Mensajes con soporte",scope:"cons",o:[
+      ["L","Conversaciones con soporte",""],
+      ["a","Nuevo mensaje","Asunto y mensaje. Te avisamos por mail cuando respondamos."],
+      ["l","Centro de ayuda","Las guías y preguntas frecuentes.",null,"prox"]]},
+  ]},
+  {key:"accesos-soporte",label:"Accesos de soporte",isNew:1,desc:"Cuándo entró alguien de soporte a tu consultorio y para qué.",see:all,cards:[
+    {t:"Accesos de soporte",scope:"cons",o:[
+      ["r","Qué puede hacer soporte","","Soporte"],
+      ["L","Accesos","Quién entró, cuándo y por qué motivo. El titular puede terminar un acceso en curso.","Soporte"]]},
+  ]},
+]},
+];
+
+const SCOPE = {
+  cons:["Del consultorio","soft"], pro:["Por profesional","sky"], yo:["Tuyo · en todos tus consultorios","lime"],
+  aqui:["Tuyo · en este consultorio","lime"], disp:["En este dispositivo","line"],
+};
+const KIND = {f:"Campo",c:"Opción",a:"Acción",r:"Solo lectura",l:"Enlace",L:"Lista",i:"Imagen"};
+const FLAG = {nuevo:["Función nueva","lime"],unifica:["Junta duplicados","sky"],enlace:["Acá queda el enlace","warn"],prox:["Llega con Ayuda","line"]};
+
+/* ───────────────────────── Datos: portal del paciente ───────────────────────── */
+const CLINIC = "Kinesiología Belgrano";
+const PORTAL = {
+  hub:{tabs:[["inicio","Inicio","home"],["consultorios","Consultorios","building"],["cuenta","Mi cuenta","user"],["ayuda","Ayuda","help"]],
+    cuenta:{title:"Mi cuenta",lead:"Tus datos y tus ajustes. Valen para todos tus consultorios.",lists:[
+      ["Mis datos",[["Nombre y apellido, DNI, fecha de nacimiento y celular","","Perfil"],["Domicilios","Con los que quitaste, para restaurarlos.","Perfil y Ajustes","unifica"],["Datos de facturación","","Perfil"]]],
+      ["Acceso",[["Email de ingreso","Con el que entrás al portal.","Perfil (solo se mostraba)"],["Cerrar sesión","","Ajustes"],["Cerrar sesión en todos lados","","Ajustes"],["Eliminar mi cuenta","","Ajustes"]]],
+      ["Avisos",[["Avisos en este dispositivo","","Ajustes"],["Aviso el día del turno","","Ajustes"]]],
+      ["App",[["Instalar la app","","Ajustes"],["Barra de pestañas","Estilo y «Ocultar al bajar».","Ajustes"]]],
+      ["Legales",[["Términos, privacidad y tus derechos sobre tus datos","","Ajustes"]]]]},
+    ayuda:{title:"Ayuda",lead:"Primero tu consultorio. Si es por la app, nosotros.",lists:[
+      ["Tus consultorios",[[CLINIC,"WhatsApp · Llamar · Cómo llegar","Perfil de cada consultorio"]]],
+      ["Preguntas frecuentes",[["Cómo saco, cambio o cancelo un turno","",null,"prox"],["Cómo pago y dónde veo mis pagos","",null,"prox"]]],
+      ["Soporte de Consultorio Online",[["Escribirnos por la web","Queda como ticket.",null,"nuevo"],["Teléfono o WhatsApp de soporte","",null,"nuevo"]]]]}},
+  clinic:{tabs:[["inicio","Inicio","home"],["turnos","Turnos","cal"],["tratamiento","Tratamiento","star"],["pagos","Pagos","wallet"],["datos","Mis datos","user"]],
+    datos:{title:"Mis datos",lead:"Tus datos en "+CLINIC+".",lists:[
+      ["Lo que tiene este consultorio",[["Nombre y apellido, DNI, fecha de nacimiento","","Perfil"],["Celular, email, obra social y domicilio","","Perfil"],["Pedir un cambio","El consultorio lo revisa antes de cambiar tus datos.","Perfil"]]],
+      ["Avisos de este consultorio",[["Avisos por WhatsApp","Tu consentimiento para este consultorio.","Perfil"]]],
+      ["Cuenta",[["Cambiar de consultorio","","Perfil"],["Mi cuenta","Datos personales, domicilios, facturación, avisos y cerrar sesión.","Perfil («Tu cuenta»)","enlace"]]]]},
+    ayuda:{title:"Ayuda",lead:"Se abre con el botón «Ayuda» de arriba, desde cualquier pestaña.",lists:[
+      ["Contacto de "+CLINIC,[["WhatsApp","","Perfil"],["Llamar","","Perfil"],["Cómo llegar","","Perfil"]]],
+      ["Preguntas frecuentes",[["Cómo saco, cambio o cancelo un turno","",null,"prox"]]],
+      ["Soporte de Consultorio Online",[["Escribirnos por la web","",null,"nuevo"]]]]}},
+};
+
+/* ───────────────────────── Estado ───────────────────────── */
+const st = {view:"equipo",v:"a",rol:"ta",tab:"general",mud:true,home:true,q:"",open:{},pctx:"hub",ptab:"cuenta",flash:null};
+(function fromHash(){
+  const p = new URLSearchParams(location.hash.slice(1));
+  for (const k of ["view","v","rol","tab","pctx","ptab"]) if (p.get(k)) st[k] = p.get(k);
+  if (p.get("mud")==="0") st.mud=false;
+  if (p.get("tab")) st.home=false;
+  if (!ROLES[st.rol]) st.rol="ta";
+  if (!p.get("tab")) st.tab = ROLES[st.rol].init;
+})();
+const mq = matchMedia("(max-width: 860px)");
+const esc = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;");
+const norm = s => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"");
+
+const ICON = {
+  user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
+  building:'<path d="M5 21V5l7-2v18M12 9l7 2v10M3 21h18M8.500 8v.01M8.500 12v.01M8.500 16v.01M15.500 14v.01M15.500 17v.01"/>',
+  cal:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  wallet:'<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18M15.500 15h2"/>',
+  team:'<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-3.500 3-5 6.500-5s6.500 1.500 6.500 5M16 4.800a3.500 3.500 0 0 1 0 6.400M18.500 15.300c2 .6 3 2 3 4.700"/>',
+  star:'<path d="M12 3.500l2.600 5.300 5.900.9-4.300 4.100 1 5.800L12 16.900l-5.200 2.700 1-5.800L3.500 9.700l5.900-.9z"/>',
+  box:'<path d="M3.500 7.500L12 3.500l8.500 4v9L12 20.500l-8.500-4zM3.500 7.500L12 11.500l8.500-4M12 11.500v9"/>',
+  help:'<circle cx="12" cy="12" r="9"/><path d="M9.600 9.400a2.500 2.500 0 1 1 3.600 2.300c-.8.400-1.200 1-1.200 1.800M12 17v.01"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.600-3.600"/>',
+  chev:'<path d="M9 6l6 6-6 6"/>', back:'<path d="M15 6l-6 6 6 6"/>',
+  ext:'<path d="M14 5h5v5M19 5l-8 8M11 7H6v11h11v-5"/>', home:'<path d="M4 11l8-7 8 7v9H4z"/>',
+  gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100"/>',
+};
+const ic = (n,cls="") => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]||""}</svg>`;
+
+/* ───────────────────────── Visibilidad por rol ───────────────────────── */
+const role = () => ROLES[st.rol];
+const visCards = (tab,r) => tab.cards.filter(c=>!c.see||c.see(r)).map(c=>({...c,o:c.o.filter(o=>!o[5]||o[5](r))})).filter(c=>c.o.length);
+const visSections = r => IA.map(s=>({...s,tabs:s.tabs.filter(t=>t.see(r)&&visCards(t,r).length)})).filter(s=>s.tabs.length);
+const findTab = key => { for (const s of IA) for (const t of s.tabs) if (t.key===key) return {s,t}; return null; };
+function ensureTab(){
+  const secs = visSections(role());
+  const ok = secs.some(s=>s.tabs.some(t=>t.key===st.tab));
+  if (!ok) st.tab = role().init;
+  if (!visSections(role()).some(s=>s.tabs.some(t=>t.key===st.tab))) st.tab = secs[0].tabs[0].key;
+}
+const whoSees = tab => Object.values(ROLES).filter(r=>tab.see(r)&&visCards(tab,r).length).map(r=>r.short);
+
+/* ───────────────────────── Render ───────────────────────── */
+function renderBar(){
+  const seg=(name,opts,cur)=>`<span class="seg" role="group" aria-label="${name}">${opts.map(([v,l])=>`<button type="button" data-act="${name}" data-v="${v}" aria-pressed="${cur===v}">${l}</button>`).join("")}</span>`;
+  document.getElementById("pbar").innerHTML =
+    `<span class="pbar-title"><i>SET-0</i> Configuración nueva</span>`+
+    seg("view",[["equipo","Equipo"],["portal","Portal del paciente"]],st.view)+
+    (st.view==="equipo"
+      ? seg("v",[["a","A · Lateral"],["b","B · Arriba"]],st.v)+
+        `<label>Rol <select id="rol" aria-label="Rol">${Object.entries(ROLES).map(([k,r])=>`<option value="${k}" ${k===st.rol?"selected":""}>${esc(r.label)}</option>`).join("")}</select></label>`
+      : seg("pctx",[["hub","Mi cuenta (hub)"],["clinic","Dentro de un consultorio"]],st.pctx))+
+    `<label class="chk"><input type="checkbox" id="mud" ${st.mud?"checked":""}> Ver de dónde viene</label>`;
+}
+
+function optHtml(o,id){
+  const [k,label,desc,from,flag]=o;
+  const meta=[];
+  if (flag) meta.push(`<span class="tag ${FLAG[flag][1]}">${FLAG[flag][0]}</span>`);
+  if (st.mud && from) meta.push(`<span class="tag from">Hoy: ${esc(from)}</span>`);
+  return `<div class="opt${st.flash===id?" flash":""}" id="o-${id}"><div><b>${esc(label)}</b>${desc?`<p>${esc(desc)}</p>`:""}${meta.length?`<div class="meta">${meta.join("")}</div>`:""}</div>${k==="s"?'<span class="sw" aria-hidden="true"></span>':`<span class="kind">${KIND[k]}</span>`}</div>`;
+}
+function tabHtml(){
+  const f=findTab(st.tab); if(!f) return "";
+  const {s,t}=f, cards=visCards(t,role());
+  const head=`<div class="th"><div class="crumb">Configuración ${ic("chev")} ${esc(s.label)}</div><h2>${esc(t.label)}</h2><p>${esc(t.desc)}</p></div>`+
+    `<div class="who">La ven: ${whoSees(t).map(x=>`<span>${esc(x)}</span>`).join("")}`+
+    (t.isNew?' <span class="tag lime">Pestaña nueva</span>':"")+(st.mud&&t.was?` <span class="tag from">Hoy se llama «${esc(t.was)}»</span>`:"")+(t.cond?` <span class="tag line">${esc(t.cond)}</span>`:"")+`</div>`+
+    (t.note?`<div class="note">${esc(t.note)}</div>`:"");
+  const body=cards.map((c,ci)=>`<section class="card"><div class="card-h"><span class="eyebrow">${esc(c.t)}</span><span class="tag ${SCOPE[c.scope][1]}">${SCOPE[c.scope][0]}</span></div>${c.o.map((o,oi)=>optHtml(o,`${t.key}-${ci}-${oi}`)).join("")}</section>`).join("");
+  return head+body+`<div class="legend">Alcance: ${Object.values(SCOPE).filter((x,i,a)=>a.findIndex(y=>y[0]===x[0])===i).map(x=>`<span class="tag ${x[1]}">${x[0]}</span>`).join("")}</div>`;
+}
+const itemLabel = t => `${esc(t.label)}${t.launcher?ic("ext"):t.isNew?"<em>nueva</em>":""}`;
+
+function navA(secs){
+  const cur=findTab(st.tab);
+  const grp=s=>{const open=st.open[s.id]??(cur&&cur.s.id===s.id);
+    return `<div class="grp" data-open="${open?1:0}" data-cur="${cur&&cur.s.id===s.id?1:0}"><button type="button" class="grp-h" data-act="grp" data-v="${s.id}" aria-expanded="${!!open}">${ic(s.icon)}${esc(s.label)}<span class="n">${s.tabs.length}</span>${ic("chev","chev")}</button><div class="grp-items">${s.tabs.map(t=>`<button type="button" class="it" data-act="tab" data-v="${t.key}" ${t.key===st.tab?'aria-current="page"':""}>${itemLabel(t)}</button>`).join("")}</div></div>`;};
+  const main=secs.filter(s=>!s.pinned), pin=secs.filter(s=>s.pinned);
+  return `<nav class="nav glass" aria-label="Secciones de Configuración">${main.map(grp).join("")}${pin.length?'<div class="nav-sep"></div>':""}${pin.map(grp).join("")}</nav>`;
+}
+function navB(secs){
+  const cur=findTab(st.tab), sec=secs.find(s=>cur&&s.id===cur.s.id)||secs[0];
+  return `<div class="secbar glass" role="group" aria-label="Secciones de Configuración">${secs.map(s=>`<button type="button" data-act="sec" data-v="${s.id}" aria-pressed="${s.id===sec.id}">${ic(s.icon)}${esc(s.label)}</button>`).join("")}</div>`+
+    `<p class="sec-hint">${esc(sec.hint)}</p>`+
+    `<div class="subbar" role="tablist" aria-label="${esc(sec.label)}">${sec.tabs.map(t=>`<button type="button" role="tab" data-act="tab" data-v="${t.key}" ${t.key===st.tab?'aria-current="page" aria-selected="true"':'aria-selected="false"'}>${itemLabel(t)}</button>`).join("")}</div>`;
+}
+function homeMobile(secs){
+  return `<div class="mhome">${secs.map(s=>`<h3 class="eyebrow">${esc(s.label)}</h3><div class="mlist">${s.tabs.map(t=>`<button type="button" class="mrow" data-act="tab" data-v="${t.key}"><span><b>${esc(t.label)}${t.isNew?' <span class="tag lime">Nueva</span>':""}</b><small>${esc(t.desc)}</small></span>${ic(t.launcher?"ext":"chev")}</button>`).join("")}</div>`).join("")}</div>`;
+}
+function searchIndex(){
+  const out=[];
+  for (const s of IA) for (const t of s.tabs) t.cards.forEach((c,ci)=>c.o.forEach((o,oi)=>{
+    const vis=t.see(role())&&(!c.see||c.see(role()))&&(!o[5]||o[5](role()));
+    out.push({id:`${t.key}-${ci}-${oi}`,tab:t.key,label:o[1],where:`${s.label} › ${t.label}`,vis,hay:norm([o[1],o[2],o[3]||"",c.t,t.label,s.label].join(" "))});
+  }));
+  return out;
+}
+function resultsHtml(){
+  const q=norm(st.q.trim()); if(q.length<2) return "";
+  const words=q.split(/\s+/), hits=searchIndex().filter(e=>words.every(w=>e.hay.includes(w)));
+  const mine=hits.filter(h=>h.vis).slice(0,8);
+  if(!mine.length) return `<div class="results"><div class="none">${hits.length?"Eso lo maneja el titular o un administrador: con tu rol no lo ves.":"No encontramos esa opción. Probá con otra palabra."}</div></div>`;
+  return `<div class="results">${mine.map(h=>`<button type="button" data-act="hit" data-v="${h.tab}" data-id="${h.id}"><b>${esc(h.label)}</b><small>${esc(h.where)}</small></button>`).join("")}</div>`;
+}
+
+function renderEquipo(){
+  ensureTab();
+  const r=role(), secs=visSections(r), nTabs=secs.reduce((n,s)=>n+s.tabs.filter(t=>!t.launcher).length,0), init=findTab(r.init);
+  const mobile=mq.matches, showHome=mobile&&st.v==="a"&&st.home;
+  const strip=`<div class="rolestrip">Como <b>${esc(r.label)}</b> ves <b>${secs.length} secciones</b> y <b>${nTabs} pestañas</b>. Entrás por <b>${esc(init?init.t.label:"")}</b>.</div>`;
+  let body;
+  if (st.v==="a") body = showHome ? homeMobile(secs)
+    : `<div class="cfg-a">${navA(secs)}<div class="content">${mobile?`<button type="button" class="back" data-act="home">${ic("back")}Configuración</button>`:""}${tabHtml()}</div></div>`;
+  else body = navB(secs)+`<div class="content">${tabHtml()}</div>`;
+  const rail=[["home","Inicio"],["cal","Agenda"],["team","Sala"],["user","Pacientes"],["star","Planes"],["wallet","Caja"],["gear","Configuración"]];
+  return `<div class="app"><aside class="rail glass" aria-hidden="true"><div class="brand">CO</div>${rail.map(([i,l],n)=>`<span class="${n===6?"on":""}">${ic(i)}${l==="Configuración"?"Config.":l}</span>`).join("")}</aside>`+
+    `<main class="page"><div class="mtop"><span class="brand">CO</span><b>${CLINIC}</b><span class="av">LM</span></div>`+
+    `<div class="ph"><div><div class="eyebrow">Panel del consultorio</div><h1>Configuración</h1></div>`+
+    `<div class="search">${ic("search")}<input id="q" type="search" placeholder="${mobile?"¿Dónde cambio…?":"¿Dónde cambio…? Probá «contraseña» o «seña»"}" value="${esc(st.q)}" aria-label="Buscar una opción" autocomplete="off"><div id="res">${resultsHtml()}</div></div></div>`+
+    strip+body+`</main></div>`;
+}
+
+function plistHtml(lists){
+  return lists.map(([title,rows])=>`<div class="plist"><h4 class="eyebrow">${esc(title)}</h4>${rows.map(([b,sm,from,flag])=>`<div class="prow"><b>${esc(b)}</b>${sm?`<small>${esc(sm)}</small>`:""}${(flag||(st.mud&&from))?`<div class="meta">${flag?`<span class="tag ${FLAG[flag][1]}">${FLAG[flag][0]}</span>`:""}${st.mud&&from?`<span class="tag from">Hoy: ${esc(from)}</span>`:""}</div>`:""}</div>`).join("")}</div>`).join("");
+}
+function renderPortal(){
+  const ctx=PORTAL[st.pctx], isClinic=st.pctx==="clinic";
+  let tab=st.ptab; if(!ctx[tab]&&!ctx.tabs.some(t=>t[0]===tab)) tab=isClinic?"datos":"cuenta";
+  const page=ctx[tab];
+  const body=page?`<h2>${esc(page.title)}</h2><p class="lead">${esc(page.lead)}</p>${plistHtml(page.lists)}`
+    :`<h2>${esc(ctx.tabs.find(t=>t[0]===tab)[1])}</h2><p class="lead">Sin cambios en esta pestaña.</p>`;
+  const rows=isClinic
+    ? [["Inicio · Turnos · Tratamiento · Pagos · Perfil","Inicio · Turnos · Tratamiento · Pagos · Mis datos"],["«Perfil» (igual que el del hub)","«Mis datos», con el nombre del consultorio"],["Contacto del consultorio adentro de Perfil","Botón «Ayuda» arriba, en todas las pestañas"],["Cerrar sesión en Perfil","Un solo lugar: Mi cuenta › Acceso"]]
+    : [["Inicio · Consultorios · Perfil · Ajustes","Inicio · Consultorios · Mi cuenta · Ayuda"],["«Perfil» y «Ajustes» separados","«Mi cuenta» junta los dos"],["Domicilios en Perfil y los quitados en Ajustes","Los dos en Mi cuenta › Mis datos"],["Sin entrada de ayuda","Pestaña «Ayuda»: tu consultorio primero"]];
+  return `<main class="page"><div class="ph"><div><div class="eyebrow">Portal del paciente</div><h1>${isClinic?"Dentro de un consultorio":"Mi cuenta (hub)"}</h1></div></div>`+
+    `<div class="portal"><div class="phone"><div class="phone-top"><span class="logo">${isClinic?"KB":"CO"}</span><span><b>${isClinic?CLINIC:"Consultorio Online"}</b><small>${isClinic?"Portal del paciente":"Tu cuenta de paciente"}</small></span>${isClinic?`<button type="button" class="q" data-act="ptab" data-v="ayuda">${ic("help")}Ayuda</button>`:""}</div>`+
+    `<div class="phone-body">${body}</div>`+
+    `<div class="ptabs">${ctx.tabs.map(([k,l,i])=>`<button type="button" data-act="ptab" data-v="${k}" ${k===tab?'aria-current="page"':""}>${ic(i)}${l}</button>`).join("")}</div></div>`+
+    `<div class="pside"><h3>Qué cambia</h3><table><tr><th>Hoy</th><th>Propuesta</th></tr>${rows.map(r=>`<tr><td>${esc(r[0])}</td><td><b>${esc(r[1])}</b></td></tr>`).join("")}</table>`+
+    `<p>Regla: lo que es de la persona (datos, acceso, avisos, app) vive en <b>Mi cuenta</b>; lo que tiene cada consultorio vive en <b>Mis datos</b> de ese consultorio; y la ayuda arranca siempre por el contacto del consultorio.</p></div></div></main>`;
+}
+
+function syncHash(){
+  const p=new URLSearchParams({view:st.view,v:st.v,rol:st.rol});
+  if(st.view==="equipo"){ if(!(mq.matches&&st.v==="a"&&st.home)) p.set("tab",st.tab); } else { p.set("pctx",st.pctx); p.set("ptab",st.ptab); }
+  if(!st.mud) p.set("mud","0");
+  history.replaceState(null,"","#"+p.toString());
+}
+function render(keepFocus){
+  renderBar();
+  document.getElementById("root").innerHTML = st.view==="equipo" ? renderEquipo() : renderPortal();
+  syncHash();
+  if (keepFocus){ const q=document.getElementById("q"); if(q){ q.focus(); q.setSelectionRange(q.value.length,q.value.length); } }
+  if (st.flash){ const el=document.getElementById("o-"+st.flash); if(el) el.scrollIntoView({block:"center"}); st.flash=null; }
+  // Variante B: la sección y la pestaña activas siempre a la vista dentro de su fila (sin mover la página).
+  for (const sel of [".secbar",".subbar"]){
+    const box=document.querySelector(sel), on=box&&box.querySelector('[aria-pressed="true"],[aria-current="page"]');
+    if (on) box.scrollLeft = on.offsetLeft - box.offsetLeft - (box.clientWidth - on.offsetWidth)/2;
+  }
+}
+
+/* ───────────────────────── Eventos ───────────────────────── */
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-act]"); if(!b) return;
+  const a=b.dataset.act, v=b.dataset.v;
+  if(a==="view"){ st.view=v; scrollTo(0,0); }
+  else if(a==="v"){ st.v=v; }
+  else if(a==="pctx"){ st.pctx=v; st.ptab=v==="hub"?"cuenta":"datos"; scrollTo(0,0); }
+  else if(a==="ptab"){ st.ptab=v; }
+  else if(a==="grp"){ const cur=findTab(st.tab); const open=st.open[v]??(cur&&cur.s.id===v); st.open[v]=!open; }
+  else if(a==="sec"){ const s=visSections(role()).find(x=>x.id===v); if(s) st.tab=s.tabs[0].key; }
+  else if(a==="tab"){ st.tab=v; st.home=false; st.open={}; if(mq.matches) scrollTo(0,0); }
+  else if(a==="home"){ st.home=true; scrollTo(0,0); }
+  else if(a==="hit"){ st.tab=v; st.home=false; st.open={}; st.q=""; st.flash=b.dataset.id; }
+  render();
+});
+document.addEventListener("change",e=>{
+  if(e.target.id==="rol"){ st.rol=e.target.value; st.tab=role().init; st.home=true; st.open={}; st.q=""; render(); }
+  if(e.target.id==="mud"){ st.mud=e.target.checked; render(); }
+});
+document.addEventListener("input",e=>{
+  if(e.target.id==="q"){ st.q=e.target.value; document.getElementById("res").innerHTML=resultsHtml(); }
+});
+document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&st.q){ st.q=""; render(true); } });
+mq.addEventListener("change",()=>render());
+render();
+</script>
+</body>
+</html>

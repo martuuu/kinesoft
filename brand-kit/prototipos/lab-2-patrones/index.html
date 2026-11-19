@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patrones y fondos CO</title>
+<meta name="description" content="LAB-2 · Patrones y fondos de Consultorio Online: diez patrones derivados del isotipo, en cuatro combinaciones de color, estáticos y con movimiento sutil.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --sky-50:#f3f8fe;--sky-100:#e6effa;--sky-200:#d2e2f4;--sky-300:#b5cfec;--sky-400:#8fb5dd;--sky-500:#5e92cc;--sky-600:#3d74b5;--sky-700:#1f4fbe;--sky-800:#0f3781;
+  --lime-100:#ebfac1;--lime-300:#c8f564;--lime-400:#b4e94a;--lime-500:#8ecc30;--lime-700:#3d7010;
+  --navy-900:#0f1e33;--navy-700:#1b2d4a;--navy-500:#3a4d6c;--navy-300:#6a7b96;--navy-100:#c6cfdd;
+  --sans:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --page:#eef3fa;--line:rgba(15,30,51,.1);--gut:16px;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--page);color:var(--navy-900);font-family:var(--sans);font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--sky-700);outline-offset:2px;border-radius:6px}
+.wrap{max-width:1334px;margin:0 auto;padding:0 var(--gut)}
+.mono{font-family:var(--mono);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase}
+
+/* ---------- Portada ---------- */
+.hero{position:relative;margin-top:16px;border-radius:28px;overflow:hidden;color:#fff;background:#17439f;min-height:440px;display:flex;isolation:isolate}
+.hero .art{position:absolute;inset:0;z-index:-1}
+.hero .art svg{display:block;width:100%;height:100%}
+.hero-in{padding:28px 22px 30px;display:flex;flex-direction:column;justify-content:space-between;gap:56px;width:100%}
+.lockup{display:inline-flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.025em;font-size:17px;line-height:1;white-space:nowrap}
+.lockup b{font-weight:500;color:var(--sky-300)}
+.tile{flex:none;width:30px;height:30px;border-radius:29.17%;background:linear-gradient(135deg,#1f4fbe,#5e92cc);display:inline-flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(31,79,190,.35),inset 0 1px 0 rgba(255,255,255,.4),0 0 0 1px rgba(255,255,255,.2)}
+.tile svg{width:80%;height:80%;display:block}
+.hero-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.hero-top .mono{color:var(--sky-300)}
+.hero h1{font-size:clamp(40px,7.4vw,92px);line-height:.96;letter-spacing:-.045em;font-weight:700;margin:0 0 18px;max-width:11ch;text-wrap:balance}
+.hero h1 em{font-style:normal;color:var(--lime-300)}
+.hero p{margin:0;max-width:52ch;color:#dbe7f7;font-size:clamp(15px,1.25vw,18px)}
+
+/* ---------- Barra de controles ---------- */
+.bar{position:sticky;top:0;z-index:30;background:rgba(238,243,250,.88);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);margin-top:18px}
+.bar-in{display:flex;align-items:center;gap:8px 14px;min-height:54px;flex-wrap:wrap;padding-top:8px;padding-bottom:8px}
+.sw{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px 6px 7px;font-size:13.5px;font-weight:600;line-height:1}
+.sw i{width:30px;height:18px;border-radius:99px;background:var(--navy-100);position:relative;transition:background .2s}
+.sw i::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .2s;box-shadow:0 1px 2px rgba(15,30,51,.3)}
+.sw[aria-pressed=true] i{background:var(--sky-700)}
+.sw[aria-pressed=true] i::after{transform:translateX(12px)}
+.sw[disabled]{opacity:.55;cursor:not-allowed}
+.sw em{font-style:normal}
+.gpal{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
+.gpal .mono{color:var(--navy-300);margin-right:2px}
+.gpal button{width:26px;height:26px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);padding:0}
+.gpal button[aria-pressed=true]{box-shadow:0 0 0 2px var(--navy-900)}
+.sw-claro{background:linear-gradient(165deg,#c7dbef,#f2f6fc)}
+.sw-sky{background:linear-gradient(135deg,#1f4fbe,#0f3781)}
+.sw-navy{background:#0f1e33}
+.sw-lima{background:#c8f564}
+
+/* ---------- Índice ---------- */
+.idx{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px;margin:26px 0 6px;padding:0;list-style:none;border-top:1px solid var(--line)}
+.idx a{display:flex;gap:10px;align-items:baseline;padding:11px 0;border-bottom:1px solid var(--line);text-decoration:none;font-weight:600;font-size:15px;letter-spacing:-.01em}
+.idx a span{font-family:var(--mono);font-size:11px;color:var(--navy-300);font-weight:400}
+.idx a:hover{color:var(--sky-700)}
+
+/* ---------- Sección de patrón ---------- */
+.pat{padding:54px 0 8px;scroll-margin-top:62px}
+.pat-h{display:grid;gap:14px 40px;margin-bottom:22px}
+.pat-n{font-family:var(--mono);font-size:12px;letter-spacing:.08em;color:var(--sky-700)}
+.pat-h h2{font-size:clamp(30px,4.2vw,54px);line-height:1;letter-spacing:-.04em;font-weight:700;margin:6px 0 12px}
+.pat-h p{margin:0;max-width:58ch;color:var(--navy-500);font-size:16px}
+.uses{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start;margin:0;padding:0;list-style:none}
+.uses li{font-size:12.5px;font-weight:600;padding:5px 10px;border-radius:99px;background:#fff;border:1px solid var(--line);color:var(--navy-700);white-space:nowrap}
+.uses-t{flex-basis:100%;color:var(--navy-300);margin-bottom:2px}
+.row-t{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:22px 0 10px;color:var(--navy-300)}
+.row-t b{color:var(--navy-900);font-weight:500}
+
+.pals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.pal{display:block;width:100%;padding:0;border:0;background:none;text-align:left;min-width:0}
+.pal .th{display:block;aspect-ratio:16/9;border-radius:12px;overflow:hidden;box-shadow:0 0 0 1px var(--line);background:#dfe8f4;transition:box-shadow .15s,transform .15s}
+.pal .th svg{display:block;width:100%;height:100%}
+.pal[aria-pressed=true] .th{box-shadow:0 0 0 2px var(--page),0 0 0 4px var(--navy-900)}
+.pal-l{display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-top:8px;font-size:13.5px;font-weight:600}
+.pal-l small{font-family:var(--mono);font-size:10.5px;font-weight:400;color:var(--navy-300);letter-spacing:.02em}
+.dl{display:flex;gap:4px 7px;flex-wrap:wrap;font-family:var(--mono);font-size:10px;color:var(--navy-300);margin-top:3px}
+.dl a{color:var(--sky-700);text-underline-offset:2px}
+
+.frames{display:grid;grid-template-columns:.5625fr .8fr;gap:12px;align-items:start}
+.fig{margin:0;min-width:0}
+.fig[data-fmt="16x9"],.fig[data-fmt="1x1"]{grid-column:1/-1}
+.fig figcaption{display:flex;justify-content:space-between;gap:8px;margin-top:7px;font-family:var(--mono);font-size:10.5px;color:var(--navy-300);letter-spacing:.02em}
+.fig figcaption b{font-weight:500;color:var(--navy-700)}
+.frame{position:relative;display:block;width:100%;padding:0;border:0;aspect-ratio:var(--ar);border-radius:14px;overflow:hidden;container-type:inline-size;box-shadow:0 0 0 1px var(--line),0 14px 30px -18px rgba(15,30,51,.45);background:#dfe8f4;cursor:zoom-in;text-align:left;isolation:isolate}
+.art{position:absolute;inset:0}
+.art svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.art svg.grain{transform:translateZ(0);pointer-events:none}
+
+/* Texto de ejemplo encima del patrón */
+.frame{--ink:#fff;--ink2:#b5cfec;--scrim:15,55,129;--sa:.5}
+.frame[data-pal=claro]{--ink:#0f1e33;--ink2:#1f4fbe;--scrim:236,243,251;--sa:.4}
+.frame[data-pal=navy]{--ink:#fff;--ink2:#8fb5dd;--scrim:15,30,51;--sa:.6}
+.frame[data-pal=lima]{--ink:#0f1e33;--ink2:#0f3781;--scrim:211,247,124;--sa:.42}
+.ov{position:absolute;inset:0;padding:7.4cqw;display:flex;flex-direction:column;justify-content:space-between;color:var(--ink);pointer-events:none}
+.lg{display:inline-flex;align-items:center;gap:2.6cqw;font-weight:700;font-size:4.6cqw;letter-spacing:-.025em;line-height:1;white-space:nowrap}
+.lg b{font-weight:500;color:var(--ink2)}
+.lg .tile{width:8cqw;height:8cqw}
+.frame[data-pal=claro] .tile,.frame[data-pal=lima] .tile{box-shadow:0 4px 12px rgba(31,79,190,.35),inset 0 1px 0 rgba(255,255,255,.4)}
+.tx{position:relative;max-width:86%}
+.tx::before{content:"";position:absolute;inset:-22% -34% -40% -40%;background:radial-gradient(closest-side,rgba(var(--scrim),var(--sa)),rgba(var(--scrim),0));z-index:-1}
+.kick{display:block;font-family:var(--mono);font-size:2.5cqw;letter-spacing:.1em;text-transform:uppercase;color:var(--ink2);margin-bottom:2.6cqw}
+.hl{margin:0;font-weight:700;font-size:8.8cqw;line-height:1.02;letter-spacing:-.04em;text-wrap:balance}
+[data-fmt="9x16"] .ov{padding:26cqw 8cqw 35cqw}
+[data-fmt="9x16"] .hl{font-size:10.4cqw}
+[data-fmt="9x16"] .lg{font-size:5.2cqw}
+[data-fmt="9x16"] .lg .tile{width:9cqw;height:9cqw}
+[data-fmt="9x16"] .kick{font-size:3cqw}
+[data-fmt="16x9"] .ov{padding:4.4cqw 5cqw}
+[data-fmt="16x9"] .hl{font-size:5cqw}
+[data-fmt="16x9"] .lg{font-size:2.5cqw;gap:1.3cqw}
+[data-fmt="16x9"] .lg .tile{width:4.4cqw;height:4.4cqw}
+[data-fmt="16x9"] .kick{font-size:1.35cqw;margin-bottom:1.4cqw}
+[data-fmt="16x9"] .tx{max-width:56%}
+[data-fmt="1x1"] .hl{font-size:8cqw}
+
+/* Guías de zona segura */
+.gd{position:absolute;inset:0;pointer-events:none;display:none;color:var(--ink);font-family:var(--mono);font-size:max(8px,1.9cqw);letter-spacing:.04em}
+html.safe .gd{display:block}
+.gd i{position:absolute;border:1px dashed currentColor;opacity:.7;inset:7.4cqw}
+.gd s{position:absolute;left:0;right:0;background:repeating-linear-gradient(135deg,currentColor 0 1px,transparent 1px 7px);opacity:.3}
+.gd u{position:absolute;top:0;bottom:0;width:3.125%;background:repeating-linear-gradient(135deg,currentColor 0 1px,transparent 1px 7px);opacity:.35;text-decoration:none}
+.gd em{position:absolute;right:2cqw;font-style:normal;opacity:.85;text-align:right}
+[data-fmt="16x9"] .gd i{inset:4.4cqw 5cqw}
+
+/* Pausa: fuera de pantalla o con el interruptor apagado */
+.frame:not(.vis) .art *,html.paused .art *,html.paused .th *{animation-play-state:paused!important}
+
+/* ---------- Mosaicos ---------- */
+.block{padding:64px 0 0}
+.block h2{font-size:clamp(28px,3.6vw,44px);letter-spacing:-.04em;line-height:1.02;margin:6px 0 10px;font-weight:700}
+.block>p{max-width:64ch;color:var(--navy-500);margin:0 0 22px}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.tile-c{min-width:0}
+.tile-c div{aspect-ratio:1;border-radius:12px;box-shadow:0 0 0 1px var(--line);background-repeat:repeat}
+.tile-c p{margin:8px 0 0;font-size:13.5px;font-weight:600;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.tile-c a{font-family:var(--mono);font-size:10.5px;font-weight:400;color:var(--sky-700)}
+
+/* ---------- Tabla ---------- */
+.tbl{border-top:2px solid var(--navy-900)}
+.tbl table{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:500;color:var(--navy-300);text-align:left;padding:10px 14px 10px 0;vertical-align:bottom}
+.tbl td{padding:12px 14px 12px 0;border-top:1px solid var(--line);vertical-align:top;color:var(--navy-700)}
+.tbl td:first-child{font-weight:700;color:var(--navy-900);white-space:nowrap}
+.tbl td:first-child span{font-family:var(--mono);font-weight:400;font-size:11px;color:var(--sky-700);margin-right:8px}
+.cost{display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap}
+.cost::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--lime-500)}
+.cost.m::before{background:var(--sky-500)}
+.notes{display:grid;gap:12px 32px;margin:22px 0 0;padding:0;list-style:none;color:var(--navy-500);font-size:14.5px}
+.notes b{color:var(--navy-900)}
+footer{margin-top:64px;padding:22px 0 40px;border-top:1px solid var(--line);color:var(--navy-300);font-size:13px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+
+/* ---------- Ampliación ---------- */
+dialog{border:0;padding:0;background:transparent;max-width:none;max-height:none;overflow:visible}
+dialog::backdrop{background:rgba(9,18,32,.82);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+dialog .frame{width:min(92vw,calc(84vh * var(--ar)));cursor:zoom-out;box-shadow:0 30px 80px -20px rgba(0,0,0,.6)}
+dialog .cap{display:flex;justify-content:space-between;gap:12px;color:#c6cfdd;margin-top:10px;font-family:var(--mono);font-size:11px}
+
+@media (max-width:719px){
+  .row-t{flex-direction:column;gap:2px}
+  .pal-l small,.dl span,.sw em{display:none}
+  .bar-in{gap:6px;flex-wrap:nowrap}
+  .sw{padding:6px 10px 6px 6px;font-size:13px;gap:6px}
+  .gpal{gap:5px}
+  .gpal button{width:24px;height:24px}
+  .hero-top .mono{flex-basis:100%}
+  .fig[data-fmt="9x16"] figcaption span{display:none}
+  .tbl{overflow:visible}
+  .tbl thead{display:none}
+  .tbl tr{display:block;padding:14px 0;border-top:1px solid var(--line)}
+  .tbl td{display:block;border:0;padding:2px 0}
+  .tbl td[data-l]::before{content:attr(data-l);display:block;font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-300);margin-top:8px}
+  .gpal .mono{display:none}
+}
+@media (min-width:720px){
+  :root{--gut:32px}
+  .hero{min-height:480px;margin-top:24px}
+  .hero-in{padding:36px 44px 44px}
+  .idx{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .pat{padding-top:78px}
+  .pat-h{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);align-items:end}
+  .uses{justify-content:flex-start}
+  .pals{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+  .frames{display:flex;gap:16px}
+  .fig{flex:var(--ar) 1 0}
+  .tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+  .notes{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.sw i,.sw i::after{transition:none}}
+</style>
+<style id="anim-css"></style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="art" id="hero-art" aria-hidden="true"></div>
+    <div class="hero-in">
+      <div class="hero-top">
+        <span class="lockup"><span class="tile"><svg viewBox="0.6 0 48 48" fill="none" aria-hidden="true"><path d="M30.88 14.17 A12 12 0 1 0 30.88 33.83" stroke="#fff" stroke-width="6.5" stroke-linecap="round"/><circle cx="36" cy="24" r="4.4" fill="#c8f564"/></svg></span><span>Consultorio <b>Online</b></span></span>
+        <span class="mono">LAB-2 · Patrones y fondos</span>
+      </div>
+      <div>
+        <h1>Diez fondos que salen de una <em>C</em> y un punto.</h1>
+        <p>Todos nacen de las formas del isotipo: el arco de la C, su apertura y el punto lima. Cada patrón viene en cuatro combinaciones de color, quieto y con un movimiento lento en loop, y probado con texto encima en los formatos de redes. Es material para elegir: nada de esto es código de producción.</p>
+      </div>
+    </div>
+  </header>
+</div>
+
+<div class="bar">
+  <div class="wrap bar-in">
+    <button class="sw" id="tg-motion" aria-pressed="true" type="button"><i></i><span>Movimiento</span></button>
+    <button class="sw" id="tg-safe" aria-pressed="false" type="button"><i></i><span>Zona<em> segura</em></span></button>
+    <div class="gpal" role="group" aria-label="Color para todos los patrones">
+      <span class="mono">Color en todos</span>
+      <button type="button" class="sw-claro" data-gpal="claro" aria-pressed="false" aria-label="Claro" title="Claro"></button>
+      <button type="button" class="sw-sky" data-gpal="sky" aria-pressed="false" aria-label="Sky profundo" title="Sky profundo"></button>
+      <button type="button" class="sw-navy" data-gpal="navy" aria-pressed="false" aria-label="Navy" title="Navy"></button>
+      <button type="button" class="sw-lima" data-gpal="lima" aria-pressed="false" aria-label="Lima" title="Lima"></button>
+    </div>
+  </div>
+</div>
+
+<main class="wrap">
+  <nav aria-label="Patrones"><ol class="idx" id="idx"></ol></nav>
+  <div id="pats"></div>
+
+  <section class="block" id="mosaicos">
+    <span class="pat-n">Extra</span>
+    <h2>Mosaicos continuos</h2>
+    <p>Cuatro de los patrones también existen como baldosa que se repite sin costura, sobre color plano: sirven para cubrir cualquier tamaño (un fondo de sección, un mail, una pieza impresa). Siguen el color elegido arriba.</p>
+    <div class="tiles" id="tiles"></div>
+  </section>
+
+  <section class="block" id="construccion">
+    <span class="pat-n">Ficha técnica</span>
+    <h2>Cómo se construye</h2>
+    <p>Los diez son SVG; el movimiento es CSS puro sobre el mismo SVG. Ninguno usa canvas, y ninguno necesita JavaScript para animarse: el script de esta página solo arma el dibujo una vez.</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Patrón</th><th>Técnica</th><th>Qué se mueve</th><th>Costo del loop</th><th>Mosaico</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table></div>
+    <ul class="notes">
+      <li><b>Barato</b> quiere decir que el navegador solo cambia opacidades o mueve pocas piezas chicas. <b>Medio</b>, que en cada cuadro vuelve a pintar una parte grande del dibujo: para la web conviene usarlo en una sola pieza por pantalla.</li>
+      <li>En esta galería solo se anima lo que está a la vista: cada marco se pausa al salir de la pantalla y los patrones lejanos se desmontan. Con «reducir movimiento» activado en el sistema queda la versión quieta.</li>
+      <li>Las siglas CO de los patrones 05 y 10 están armadas con la geometría del isotipo (la C y un aro del mismo grosor). Si LAB-1 define otro monograma, se reemplaza esa pieza y el patrón queda igual.</li>
+    </ul>
+  </section>
+
+  <footer>
+    <span>Consultorio Online · LAB-2 · Patrones y fondos</span>
+    <span>Los SVG sueltos están en <code>assets/</code> (cuadrado), <code>assets/formatos/</code>, <code>assets/mosaicos/</code> y <code>assets/animados/</code>.</span>
+  </footer>
+</main>
+
+<dialog id="zoom" aria-label="Vista ampliada"><div id="zoom-in"></div></dialog>
+
+<script id="lab2-gen">
+/* Generadores de los patrones. Única fuente: la galería y los SVG de assets/ salen de estas mismas funciones. */
+window.LAB2=(function(){
+'use strict';
+const D=Math.PI/180,GAP=55,K_SW=6.5/12,K_DOT=4.4/12; // proporciones del isotipo: apertura de 110°, trazo y punto relativos al radio
+const n=v=>Math.round(v*10)/10,n2=v=>Math.round(v*100)/100,n3=v=>Math.round(v*1000)/1000;
+const lerp=(a,b,t)=>a+(b-a)*t;
+const sstep=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t)};
+function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+const PAL={
+  claro:{name:'Claro',sub:'Sobre el fondo de la app',bg:{a:165,s:[['#c7dbef',0],['#e5eef8',35],['#f2f6fc',100]]},flat:'#e5eef8',
+    hi:'#1f4fbe',mid:'#5e92cc',low:'#8fb5dd',faint:'#b5cfec',shape:'#ffffff',shapeO:.7,blockO:.6,ab:[.5,'#8ecc30'],acc:'#b4e94a',accEdge:'#8ecc30',accLine:'#8ecc30',
+    glow:['#ffffff','#8fb5dd','#b5cfec'],glowO:[.95,.5,.8],grain:[15,55,129],grainO:.3},
+  sky:{name:'Sky profundo',sub:'#1f4fbe → #0f3781',bg:{a:135,s:[['#1f4fbe',0],['#0f3781',100]]},flat:'#17439f',
+    hi:'#ffffff',mid:'#8fb5dd',low:'#5e92cc',faint:'#3d74b5',shape:'#ffffff',shapeO:.13,blockO:.15,ab:[.24,'#c8f564'],acc:'#c8f564',accLine:'#c8f564',
+    glow:['#5e92cc','#8fb5dd','#0f1e33'],glowO:[.6,.34,.55],grain:[255,255,255],grainO:.42},
+  navy:{name:'Navy',sub:'#0f1e33',bg:{a:160,s:[['#14263f',0],['#0f1e33',50],['#0f1e33',100]]},flat:'#0f1e33',
+    hi:'#ffffff',mid:'#5e92cc',low:'#3d74b5',faint:'#3a4d6c',shape:'#1b2d4a',shapeO:1,blockO:1,ab:[.24,'#c8f564'],acc:'#c8f564',accLine:'#c8f564',
+    glow:['#1f4fbe','#3d74b5','#0f3781'],glowO:[.5,.42,.6],grain:[255,255,255],grainO:.34},
+  lima:{name:'Lima',sub:'El acento, protagonista',bg:{a:150,s:[['#e2fba6',0],['#d3f77c',50],['#c8f564',100]]},flat:'#d0f674',
+    co:'#0f3781',hi:'#0f1e33',mid:'#659e20',low:'#8ecc30',faint:'#b4e94a',shape:'#ffffff',shapeO:.5,blockO:.42,ab:[.9,'#0f3781'],acc:'#1f4fbe',accLine:'#1f4fbe',
+    glow:['#ffffff','#8ecc30','#b4e94a'],glowO:[.8,.5,.8],grain:[61,112,16],grainO:.5}
+};
+/* zones: rectángulos [x0,y0,x1,y1] (fracción del cuadro) donde van el logo y el titular; ahí no cae ningún acento. */
+const FMT={
+  '4x5':{w:1080,h:1350,ratio:'4:5',label:'Post',zones:[[0,.60,.82,1],[0,0,.56,.17]]},
+  '9x16':{w:1080,h:1920,ratio:'9:16',label:'Historia',zones:[[0,.54,.88,.86],[0,.09,.6,.22]]},
+  '16x9':{w:1920,h:1080,ratio:'16:9',label:'Portada',zones:[[0,.48,.62,1],[0,0,.34,.25]]},
+  '1x1':{w:1080,h:1080,ratio:'1:1',label:'Cuadrado',zones:[[0,.56,.82,1],[0,0,.56,.2]]}
+};
+
+/* ---- Piezas del isotipo ---- */
+// La C del logo: arco de 250° que deja 110° abiertos hacia `rot` (0 = a la derecha).
+function cArc(cx,cy,r,rot){rot=rot||0;const a0=(rot-GAP)*D,a1=(rot+GAP)*D;
+  return 'M'+n(cx+r*Math.cos(a0))+' '+n(cy+r*Math.sin(a0))+'A'+n(r)+' '+n(r)+' 0 1 0 '+n(cx+r*Math.cos(a1))+' '+n(cy+r*Math.sin(a1))}
+// El mismo trazo, como contorno cerrado (para la sigla en línea).
+function cOutline(cx,cy,R,w){const h=w/2,a0=-GAP*D,a1=GAP*D,ro=R+h,ri=R-h,p=(r,a)=>n(cx+r*Math.cos(a))+' '+n(cy+r*Math.sin(a));
+  return 'M'+p(ro,a0)+'A'+n(ro)+' '+n(ro)+' 0 1 0 '+p(ro,a1)+'A'+n(h)+' '+n(h)+' 0 0 0 '+p(ri,a1)+'A'+n(ri)+' '+n(ri)+' 0 1 1 '+p(ri,a0)+'A'+n(h)+' '+n(h)+' 0 0 0 '+p(ro,a0)+'Z'}
+const ring=(cx,cy,r)=>'M'+n(cx-r)+' '+n(cy)+'a'+n(r)+' '+n(r)+' 0 1 0 '+n(2*r)+' 0a'+n(r)+' '+n(r)+' 0 1 0 '+n(-2*r)+' 0Z';
+const pt=(x,y)=>'M'+n(x)+' '+n(y)+'h.01'; // punto = segmento mínimo con punta redonda: cientos de puntos en un solo path
+function dot(P,x,y,r,cls,st){return '<circle'+(cls?' class="'+cls+'"':'')+(st?' style="'+st+'"':'')+' cx="'+n(x)+'" cy="'+n(y)+'" r="'+n(r)+'" fill="'+P.acc+'"'+(P.accEdge?' stroke="'+P.accEdge+'" stroke-width="'+n(Math.max(1.5,r*.09))+'"':'')+'/>'}
+function ping(c,x,y,r,delay){return c.anim?'<circle class="ping" style="animation-delay:'+(delay||0)+'s" cx="'+n(x)+'" cy="'+n(y)+'" r="'+n(r)+'" fill="none" stroke="'+c.P.accLine+'" stroke-width="'+n(3*c.u)+'" opacity="0"/>':''}
+
+/* ---- Patrones ---- */
+const PATS={};
+
+PATS.reticula={n:'01',name:'Retícula de sellos',def:'claro',tile:true,
+  intent:'El isotipo repetido como trama fina: de cerca se reconoce la marca, de lejos es una textura pareja. Los puntos lima se prenden de a uno, como consultorios que entran en línea.',
+  uses:['Fondo de sección','Post de frase','Cabecera de mail'],
+  tech:'SVG: seis trazos y unos pocos círculos',moves:'La opacidad de los puntos lima, cada uno a su tiempo',cost:'Muy barato',cm:0,
+  gen(c){const{W,H,u,P}=c,s=135*u,rh=s*.9,r=27*u,sw=r*K_SW,dr=r*K_DOT,L=[[],[],[]],Dt=[[],[],[]];let acc='';
+    const rows=Math.ceil(H/rh)+1,cols=Math.ceil(W/s)+1;
+    for(let j=0;j<rows;j++)for(let i=-1;i<cols;i++){
+      const x=(i+(j%2?.5:0))*s+s*.3,y=j*rh+rh*.3,cx=x-r*.5,dx=cx+r,t=x/W-y/H,l=t>.1?0:t>-.4?1:2,k=c.rnd(),free=!c.avoid(dx,y,r*1.6)&&cx-r*1.5>0&&dx+r<W&&y-r*1.5>0&&y+r*1.5<H;
+      L[l].push(cArc(cx,y,r));
+      const dl='animation-delay:-'+((i*7+j*13+40)%17)/2+'s';
+      if(k<.07&&free)acc+=dot(P,dx,y,dr,'rt-a',dl);
+      else{Dt[l].push(pt(dx,y));if(k<.16&&free&&c.anim)acc+='<circle class="rt-b" style="'+dl+'" cx="'+n(dx)+'" cy="'+n(y)+'" r="'+n(dr)+'" fill="'+P.acc+'" opacity="0"/>'}
+    }
+    const op=[1,.62,.34];let b='';
+    for(let i=0;i<3;i++)b+='<g opacity="'+op[i]+'" stroke="'+P.low+'" stroke-linecap="round" fill="none"><path d="'+L[i].join('')+'" stroke-width="'+n(sw)+'"/><path d="'+Dt[i].join('')+'" stroke-width="'+n(dr*2)+'"/></g>';
+    return{body:b+acc}}};
+
+PATS.ondas={n:'02',name:'Ondas de la C',def:'sky',
+  intent:'La C se repite hacia afuera, como una onda que sale del punto lima: la señal de que el consultorio está abierto también en línea. La apertura de los arcos deja un haz limpio hacia un costado.',
+  uses:['Hero de la landing','Pantalla de carga','Post','Cierre de reel'],
+  tech:'SVG: un arco por onda',moves:'Un pulso de opacidad que viaja de adentro hacia afuera; el punto respira',cost:'Muy barato',cm:0,
+  gen(c){const{W,H,u,P,m}=c,fx=W*(c.fx||.74),fy=H*(c.fy||(c.land?.44:.35)),R0=m*.105,step=m*.088;
+    const far=Math.max(Math.hypot(fx,fy),Math.hypot(W-fx,fy),Math.hypot(fx,H-fy),Math.hypot(W-fx,H-fy)),N=Math.ceil((far-R0)/step);let b='';
+    for(let k=N;k>=1;k--){const t=k/N,r=R0+k*step,sw=lerp(R0*K_SW*.5,2.2*u,Math.pow(t,.55)),o=n2(lerp(.66,.1,Math.pow(t,.6)));
+      b+='<path class="on-r" style="--o:'+o+';animation-delay:'+n2(k*.34)+'s" d="'+cArc(fx,fy,r)+'" fill="none" stroke="'+P.low+'" stroke-width="'+n(sw)+'" stroke-linecap="round" opacity="'+o+'"/>'}
+    b+='<path d="'+cArc(fx,fy,R0)+'" fill="none" stroke="'+P.mid+'" stroke-width="'+n(R0*K_SW)+'" stroke-linecap="round"/>';
+    b+=ping(c,fx+R0,fy,R0*K_DOT)+dot(P,fx+R0,fy,R0*K_DOT,'breath');
+    return{body:b}}};
+
+PATS.trama={n:'03',name:'Trama de puntos',def:'navy',
+  intent:'El isotipo impreso en semitono: una grilla de puntos que engordan donde pasa la C. De lejos se lee la letra; de cerca, orden y precisión.',
+  uses:['Post','Portada de destacada','Imagen para compartir','Fondo de login'],
+  tech:'SVG: cientos de puntos agrupados en una veintena de trazos (se calcula una sola vez)',moves:'El tamaño de los puntos, en una ola que recorre la C y termina en el punto lima',cost:'Barato',cm:0,
+  gen(c){const{W,H,P,m}=c,st=m/27,rh=st*.866,G={tall:[.68,.385,.27],port:[.66,.445,.30],sq:[.73,.445,.24],land:[.70,.47,.33]}[c.k],cx=W*G[0],cy=H*G[1],R=m*G[2],h=R*K_SW/2,dX=cx+R,dR=R*K_DOT;
+    const ex=cx+R*Math.cos(GAP*D),ey=R*Math.sin(GAP*D),Q=5,S=14,lv=[],sec=[],lime=[];
+    for(let i=0;i<Q;i++)lv.push([]);for(let i=0;i<S;i++)sec.push([]);
+    for(let j=-1;j*rh<H+st;j++)for(let i=-1;i*st<W+st;i++){
+      const x=i*st+(j&1?st/2:0),y=j*rh,d=Math.hypot(x-cx,y-cy),a=Math.atan2(y-cy,x-cx)/D,inG=Math.abs(a)<GAP;
+      if(Math.hypot(x-dX,y-cy)<dR){lime.push(pt(x,y));continue}
+      const e=(inG?Math.min(Math.hypot(x-ex,y-cy+ey),Math.hypot(x-ex,y-cy-ey)):Math.abs(d-R))-h,v=1-sstep(-st*.3,st*1.9,e);
+      if(v>.93){const s=inG?(a<0?0:1):(((-GAP-a)%360)+360)%360/(360-2*GAP);sec[Math.min(S-1,Math.floor(s*S))].push(pt(x,y))}
+      else lv[Math.round(v*(Q-1))].push(pt(x,y));
+    }
+    let b='';
+    lv.forEach((d,i)=>{if(d.length)b+='<path d="'+d.join('')+'" stroke="'+(i?P.low:P.faint)+'" stroke-width="'+n(st*(.13+.74*i/(Q-1)))+'" stroke-linecap="round" fill="none"/>'});
+    const w=n(st*.82);
+    sec.forEach((d,i)=>{if(d.length)b+='<path class="tr-s" style="--w:'+w+'px;animation-delay:'+n2(i*.2)+'s" d="'+d.join('')+'" stroke="'+P.mid+'" stroke-width="'+w+'" stroke-linecap="round" fill="none"/>'});
+    b+='<path class="tr-s" style="--w:'+w+'px;animation-delay:'+n2(S*.2+.2)+'s" d="'+lime.join('')+'" stroke="'+P.acc+'" stroke-width="'+w+'" stroke-linecap="round" fill="none"/>'+ping(c,dX,cy,dR*.9,S*.2+.4);
+    return{body:b}}};
+
+PATS.recorte={n:'04',name:'Recorte del isotipo',def:'sky',
+  intent:'Un pedazo enorme del isotipo que se sale del cuadro, con sus líneas de construcción a la vista. Mucha escala y mucho aire: el punto lima es lo único que grita.',
+  uses:['Hero de la landing','Historia','Portada','Cierre de video'],
+  tech:'SVG: un trazo grueso, un círculo y líneas finas',moves:'Un compás que recorre la circunferencia, la línea punteada que gira y el punto que respira',cost:'Barato',cm:0,
+  gen(c){const{W,H,u,P,m,uid}=c,R=m*(c.land?.62:.58),w=R*K_SW,cx=W*(c.land?.60:.33),cy=H*(c.land?.42:c.k==='tall'?.36:.38),dX=cx+R,dR=R*K_DOT,hl=n(1.7*u),dp=12*u;
+    const ray=a=>'M'+n(cx)+' '+n(cy)+'L'+n(cx+(R+w)*Math.cos(a*D))+' '+n(cy+(R+w)*Math.sin(a*D));
+    const defs='<linearGradient id="rc'+uid+'" gradientUnits="userSpaceOnUse" x1="0" y1="'+n(cy-R-w/2)+'" x2="0" y2="'+n(cy+R+w/2)+'"><stop offset="0" stop-color="'+P.shape+'" stop-opacity="'+P.shapeO+'"/><stop offset="1" stop-color="'+P.shape+'" stop-opacity="'+n2(P.shapeO*.4)+'"/></linearGradient>';
+    let b='<path d="'+cArc(cx,cy,R)+'" fill="none" stroke="url(#rc'+uid+')" stroke-width="'+n(w)+'" stroke-linecap="round"/>';
+    b+='<g fill="none" stroke="'+P.low+'" stroke-width="'+hl+'" opacity=".6"><circle cx="'+n(cx)+'" cy="'+n(cy)+'" r="'+n(R+w/2)+'"/><circle cx="'+n(cx)+'" cy="'+n(cy)+'" r="'+n(R-w/2)+'"/>'
+      +'<path d="'+ray(-GAP)+ray(GAP)+'M'+n(cx-R-w)+' '+n(cy)+'H'+n(Math.max(W,dX+dR*1.6))+'M'+n(cx)+' '+n(cy-R-w)+'V'+n(cy+R+w)+'"/><circle cx="'+n(dX)+'" cy="'+n(cy)+'" r="'+n(dR+18*u)+'"/>'
+      +'<circle class="rc-dash" style="--dp:'+n(-dp*24)+'px" cx="'+n(cx)+'" cy="'+n(cy)+'" r="'+n(R)+'" stroke-dasharray="'+n(2*u)+' '+n(10*u)+'" stroke-width="'+n(2.4*u)+'" stroke-linecap="round"/></g>';
+    b+='<g class="rc-hand" style="transform-origin:'+n(cx)+'px '+n(cy)+'px" transform="rotate(-128 '+n(cx)+' '+n(cy)+')"><path d="M'+n(cx)+' '+n(cy)+'h'+n(R+w/2+26*u)+'" stroke="'+P.mid+'" stroke-width="'+hl+'" fill="none"/><circle cx="'+n(cx+R)+'" cy="'+n(cy)+'" r="'+n(8*u)+'" fill="'+P.hi+'"/><circle cx="'+n(cx)+'" cy="'+n(cy)+'" r="'+n(6*u)+'" fill="'+P.mid+'"/></g>';
+    b+=ping(c,dX,cy,dR)+dot(P,dX,cy,dR,'breath-s');
+    return{defs,body:b}}};
+
+PATS.co={n:'05',name:'CO en contorno',def:'lima',tile:true,
+  intent:'La sigla en línea fina, corriendo en renglones que van para lados opuestos. Cada tanto una se llena: la C del consultorio y, en el color del punto, la O del online.',
+  uses:['Fondo de sección o de llamada a la acción','Reel','Historia','Papelería'],
+  tech:'SVG: un trazo por renglón',moves:'Los renglones se deslizan despacio, uno hacia cada lado',cost:'Medio',cm:1,
+  gen(c){const{W,H,u,P}=c,R=84*u,w=R*K_SW,Ox=2.43*R,gw=Ox+2*(R+w/2),per=gw+1.1*R,rowH=3.3*R,sup=per*3,rows=Math.ceil(H/rowH)+1,target=H*(c.land?.37:.41);
+    let jf=0,best=1e9;for(let j=0;j<rows;j++){const dy=Math.abs(rowH*(j+.42)-target);if(dy<best){best=dy;jf=j}}
+    let b='';
+    for(let j=0;j<rows;j++){const y=rowH*(j+.42),off=(j%2?per/2:0)-sup+per*.16;let d='',fill='',kf=-1,bk=1e9;
+      if(j===jf)for(let k=0;k<3;k++){const gx=off+(k+3)*per+gw/2;const dd=Math.abs(gx-W*(c.land?.70:.56));if(dd<bk){bk=dd;kf=k}}
+      for(let k=0;off+k*per<W+sup;k++){const xC=off+k*per+R+w/2,xO=xC+Ox;
+        if(j===jf&&k%3===kf)fill+='<path d="'+cArc(xC,y,R)+'" fill="none" stroke="'+(P.co||P.mid)+'" stroke-width="'+n(w)+'" stroke-linecap="round"/><circle cx="'+n(xO)+'" cy="'+n(y)+'" r="'+n(R)+'" fill="none" stroke="'+P.acc+'" stroke-width="'+n(w)+'"/>';
+        else d+=cOutline(xC,y,R,w)+ring(xO,y,R+w/2)+ring(xO,y,R-w/2)}
+      b+='<g class="'+(j%2?'co-r':'co-l')+'" style="--p:'+n(-sup)+'px"><path d="'+d+'" fill="none" stroke="'+P.low+'" stroke-width="'+n(2.4*u)+'" stroke-linejoin="round"/>'+fill+'</g>'}
+    return{body:b}}};
+
+PATS.agenda={n:'06',name:'Grilla de agenda',def:'claro',tile:true,
+  intent:'La agenda vuelta patrón: franjas horarias, turnos como bloques con su barra de servicio y la línea de «ahora» con el punto lima. Habla del producto sin mostrar una pantalla.',
+  uses:['Sección de agenda y turnero','Post de funcionalidad','Fondo de sección'],
+  tech:'SVG: líneas y rectángulos redondeados',moves:'La línea de «ahora» baja y vuelve; algunos turnos respiran y uno se reserva',cost:'Barato',cm:0,
+  gen(c){const{W,H,u,P}=c,cw=180*u,sh=56*u,x0=64*u,ns=Math.ceil(H/sh)+1,nc=Math.ceil((W-x0)/cw);let h1='',h2='',b='';
+    for(let s=0;s<=ns;s++){const y=n(s*sh);if(s%2)h1+='M'+n(x0)+' '+y+'H'+W;else h2+='M'+n(x0-34*u)+' '+y+'h'+n(18*u)+'M'+n(x0)+' '+y+'H'+W}
+    for(let i=0;i<=nc;i++)h2+='M'+n(x0+i*cw)+' 0V'+H;
+    b+='<path d="'+h1+'" stroke="'+P.faint+'" stroke-width="'+n(1.4*u)+'" opacity=".4" fill="none"/><path d="'+h2+'" stroke="'+P.faint+'" stroke-width="'+n(1.8*u)+'" fill="none"/>';
+    const B=[];for(let col=0;col<nc;col++){let s=Math.floor(c.rnd()*2);while(s<ns){const dur=1+Math.floor(c.rnd()*3),on=c.rnd()<.52,strong=c.rnd()<.26;if(on)B.push({col,s,dur,strong});s+=dur+(c.rnd()<.45?1:0)}}
+    let nx=0,nw=0;const shO=P.blockO;
+    B.forEach((k,i)=>{const x=x0+k.col*cw+7*u,y=k.s*sh+4*u,bw=cw-14*u,bh=k.dur*sh-8*u,quiet=c.avoid(x+bw/2,y+bh/2,cw*.5);
+      let fill=P.shape,fo=shO,bar=P.low,cls='',st='';
+      if(!quiet&&k.strong){fill=P.low;fo=.3;bar=P.mid}
+      if(!quiet&&k.dur>=2&&nx<2&&(i*5)%7===3&&y>H*.12){fill=P.acc;fo=P.ab[0];bar=P.ab[1];nx++}
+      else if(!quiet&&k.strong&&!nw&&y>H*.2&&y<H*.5){cls='ag-new';nw=1}
+      else if(i%4===1){cls='ag-b';st='animation-delay:-'+(i%7)+'s'}
+      b+='<g'+(cls?' class="'+cls+'"':'')+(st?' style="'+st+'"':'')+(quiet?' opacity=".5"':'')+'><rect x="'+n(x)+'" y="'+n(y)+'" width="'+n(bw)+'" height="'+n(bh)+'" rx="'+n(12*u)+'" fill="'+fill+'" fill-opacity="'+n2(fo)+'"/><rect x="'+n(x+6*u)+'" y="'+n(y+7*u)+'" width="'+n(5*u)+'" height="'+n(bh-14*u)+'" rx="'+n(2.5*u)+'" fill="'+bar+'"/></g>'});
+    const ny=sh*Math.round(H*.34/sh)+sh*.36;
+    b+='<g class="ag-now" style="--d:'+n(sh*(c.land?2:3.3))+'px"><path d="M'+n(x0)+' '+n(ny)+'H'+W+'" stroke="'+P.accLine+'" stroke-width="'+n(3*u)+'" fill="none"/>'+dot(P,x0,ny,10*u)+'</g>';
+    return{body:b}}};
+
+PATS.bruma={n:'07',name:'Bruma con grano',def:'sky',
+  intent:'Las mismas ondas, fuera de foco: degradés sky en aros suaves, grano fino y un solo punto nítido. Es el fondo más callado del sistema, para cuando manda el texto.',
+  uses:['Fondo de hero con mucho texto','Login y pantallas de la app','Historia con texto largo','Fondo de escena de producto'],
+  tech:'SVG: degradés radiales y un filtro de ruido para el grano',moves:'Los aros y las luces se desplazan y se agrandan apenas',cost:'Medio',cm:1,
+  gen(c){const{W,H,u,P,m,uid}=c,fx=W*(c.land?.64:.56),fy=H*(c.land?.45:.37),g=P.glow,o=P.glowO,r1=m*.44,lx=fx+r1*.74;
+    const rg=(id,col,op)=>'<radialGradient id="'+id+uid+'"><stop offset="0" stop-color="'+col+'" stop-opacity="'+op+'"/><stop offset="1" stop-color="'+col+'" stop-opacity="0"/></radialGradient>';
+    const defs=rg('ba',g[0],o[0])+rg('bb',g[2],o[2])+rg('bl',P.acc,.6)+rg('be',bgAt(P,lx/W,fy/H),1)
+      +'<radialGradient id="bh'+uid+'"><stop offset=".48" stop-color="'+g[1]+'" stop-opacity="0"/><stop offset=".74" stop-color="'+g[1]+'" stop-opacity="'+o[1]+'"/><stop offset=".98" stop-color="'+g[1]+'" stop-opacity="0"/></radialGradient>';
+    const ci=(x,y,r,id,op,tx,ty,s,t)=>'<circle class="br" style="--tx:'+n(tx*u)+'px;--ty:'+n(ty*u)+'px;--s:'+s+';animation-duration:'+t+'s" cx="'+n(x)+'" cy="'+n(y)+'" r="'+n(r)+'" fill="url(#'+id+uid+')"'+(op<1?' opacity="'+op+'"':'')+'/>';
+    let b=ci(W*.1,H*.08,m*.95,'ba',1,60,40,1.06,23)+ci(W*1.02,H*1.0,m*.9,'bb',1,-50,-36,1.08,27);
+    b+=ci(fx,fy,m*1.5,'bh',.5,-14,10,1.04,31)+ci(fx,fy,m*.98,'bh',.75,12,-8,1.05,26)+ci(fx,fy,r1,'bh',1,-8,6,1.07,19);
+    b+=ci(lx,fy,m*.2,'be',1,-8,6,1.07,19)+ci(lx,fy,m*.15,'bl',1,0,0,1.25,7)+dot(P,lx,fy,12*u);
+    const fq=n3(.72/c.grain),k=P.grain.map(v=>n3(v/255));
+    const over='<defs><filter id="gf'+uid+'" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="'+fq+'" numOctaves="2" seed="4"/><feColorMatrix values="0 0 0 0 '+k[0]+' 0 0 0 0 '+k[1]+' 0 0 0 0 '+k[2]+' 1 0 0 0 -0.4"/></filter></defs><rect width="'+W+'" height="'+H+'" filter="url(#gf'+uid+')" opacity="'+P.grainO+'"/>';
+    return{defs,body:b,over}}};
+
+// Cadena: arcos de 250° (la C) tangentes entre sí, uno hacia arriba y otro hacia abajo.
+function chain(r,ym,xa,xb){const th=35*D,dx=2*r*Math.cos(th),dy=r*Math.sin(th),C=k=>[xa+k*dx,ym+(Math.abs(k)%2?dy:-dy)],T=k=>{const a=C(k),b=C(k+1);return[(a[0]+b[0])/2,(a[1]+b[1])/2]};
+  const t0=T(-1);let d='M'+n(t0[0])+' '+n(t0[1]),mo='';
+  for(let k=0;C(k)[0]<xb+dx;k++){const t=T(k),cc=C(k);d+='A'+n(r)+' '+n(r)+' 0 1 '+(k%2?0:1)+' '+n(t[0])+' '+n(t[1]);mo+=pt(cc[0],cc[1]+(k%2?-r:r))}
+  return{d,mo}}
+PATS.cadena={n:'08',name:'Cadena de trazos',def:'navy',tile:true,
+  intent:'Cada C se engancha con la siguiente y arman un trazo continuo; alrededor, sus ecos en línea fina, como el fondo de un documento de seguridad. Un punto lima lo recorre de punta a punta.',
+  uses:['Separador entre secciones','Historia','Pantalla de carga','Banda decorativa'],
+  tech:'SVG: un trazo y sus copias desplazadas',moves:'Un punto lima recorre el trazo (stroke-dashoffset) y los ecos se encienden en ola',cost:'Barato',cm:0,
+  gen(c){const{W,H,u,P}=c,X=Math.max(W,H),r=118*u,sw=r*.44,ym=H*(c.land?.40:.33),k=chain(r,ym,-X*.4,W+X*.4),pitch=r*.42,N=Math.ceil((H*1.25-ym)/pitch);
+    let b='<g transform="rotate(-12 '+n(W/2)+' '+n(H/2)+')"><g fill="none" stroke="'+P.low+'" stroke-width="'+n(3*u)+'" stroke-linecap="round">';
+    for(let i=N;i>=2;i--){const o=n2(Math.max(.06,.66*Math.pow(.82,i)));[-1,1].forEach(sg=>{if(sg<0&&ym-i*pitch<-H*.45)return;
+      b+='<path class="cd-e" style="--o:'+o+';animation-delay:'+n2(i*.28)+'s" d="'+k.d+'" transform="translate(0 '+n(sg*i*pitch)+')" opacity="'+o+'"/>'})}
+    b+='</g><g opacity=".62" stroke="'+P.low+'" stroke-linecap="round" fill="none"><path d="'+k.d+'" stroke-width="'+n(sw)+'"/><path d="'+k.mo+'" stroke-width="'+n(r*.5)+'"/></g>';
+    const o=-455;
+    b+='<path class="cd-run" style="--o:'+(o+70)+'px;--t:26s" pathLength="1000" d="'+k.d+'" fill="none" stroke="'+P.hi+'" stroke-width="'+n(sw*.14)+'" stroke-linecap="round" stroke-dasharray="70 930" stroke-dashoffset="'+(o+70)+'" opacity=".7"/>'
+      +'<path class="cd-run" style="--o:'+o+'px;--t:26s" pathLength="1000" d="'+k.d+'" fill="none" stroke="'+P.acc+'" stroke-width="'+n(sw*.56)+'" stroke-linecap="round" stroke-dasharray=".01 999.99" stroke-dashoffset="'+o+'"/>';
+    return{body:b+'</g>'}}};
+
+PATS.constelacion={n:'09',name:'Constelación',def:'navy',
+  intent:'Estrellas sobre una grilla exacta que, unidas, dibujan la C. La más brillante es el punto lima, que late: está en línea. El patrón con más aire de todos.',
+  uses:['Sección «en línea» o de estado','Pie de página','Post de novedad','Fondo de video'],
+  tech:'SVG: una grilla de puntos en un solo trazo y unos pocos círculos',moves:'El punto lima emite un pulso; algunas estrellas titilan',cost:'Muy barato',cm:0,
+  gen(c){const{W,H,u,P,m}=c,st=60*u,sn=v=>Math.round(v/st)*st;let la='';
+    for(let y=st/2;y<H;y+=st)for(let x=st/2;x<W;x+=st)la+=pt(x,y);
+    const g=v=>sn(v-st/2)+st/2,G={tall:[.62,.39,.27],port:[.60,.42,.29],sq:[.64,.45,.27],land:[.68,.46,.31]}[c.k],cx=g(W*G[0]),cy=g(H*G[1]),R=m*G[2];
+    const A=[-55,-84,-120,-158,-197,-236,-274,-305],pts=[];
+    A.forEach(a=>{const rr=R*(1+(c.rnd()-.5)*.16),p=[g(cx+rr*Math.cos(a*D)),g(cy+rr*Math.sin(a*D))],q=pts[pts.length-1];if(!q||q[0]!==p[0]||q[1]!==p[1])pts.push(p)});
+    let b='<path d="'+la+'" stroke="'+P.faint+'" stroke-width="'+n(4.6*u)+'" stroke-linecap="round" fill="none"/>';
+    b+='<path d="M'+pts.map(p=>n(p[0])+' '+n(p[1])).join('L')+'" fill="none" stroke="'+P.low+'" stroke-width="'+n(2.6*u)+'" stroke-linejoin="round"/>';
+    pts.forEach((p,i)=>{b+='<circle'+(i%3===1?' class="cs-t" style="animation-delay:-'+i+'s"':'')+' cx="'+n(p[0])+'" cy="'+n(p[1])+'" r="'+n((6+c.rnd()*6)*u)+'" fill="'+P.hi+'"/>'});
+    let nl=0;for(let i=0;i<26;i++){const x=g(c.rnd()*W),y=g(c.rnd()*H),r=(3.2+c.rnd()*4)*u;if(c.avoid(x,y,st)||Math.abs(Math.hypot(x-cx,y-cy)-R)<st*1.3)continue;
+      if(nl<4&&i%3===0){nl++;b+=ping(c,x,y,7*u,nl*1.3)+dot(P,x,y,7*u,'cs-t','animation-delay:-'+nl*1.7+'s')}
+      else b+='<circle cx="'+n(x)+'" cy="'+n(y)+'" r="'+n(r)+'" fill="'+P.mid+'"/>'}
+    const px=g(cx+R),py=cy;
+    b+='<circle cx="'+n(px)+'" cy="'+n(py)+'" r="'+n(34*u)+'" fill="none" stroke="'+P.accLine+'" stroke-width="'+n(1.8*u)+'" opacity=".55"/>'+ping(c,px,py,17*u,0)+ping(c,px,py,17*u,2)+dot(P,px,py,17*u);
+    return{body:b}}};
+
+PATS.gigante={n:'10',name:'CO a escala',def:'sky',
+  intent:'La sigla a tamaño cartel, hecha de carriles finos en lugar de una mancha llena: ocupa todo el cuadro y aun así deja leer lo que va encima. La O lleva un carril lima.',
+  uses:['Portada','Cierre de reel','Historia','Fondo de sección ancha'],
+  tech:'SVG: cinco arcos y cinco aros',moves:'El grosor de los carriles sube y baja en ola; la C y la O se separan apenas',cost:'Barato',cm:0,
+  gen(c){const{W,H,u,P}=c,G={tall:[.25,.385,.1],port:[.25,.41,.1],sq:[.22,.45,.06],land:[.253,.5,.25]}[c.k],R=W*G[0],w=R*K_SW,Ox=2.43*R,xC=R+w/2-G[2]*R,xO=xC+Ox,cy=H*G[1],N=5,lw=n(w/N*.4);
+    const gr=(id,col)=>'<linearGradient id="'+id+c.uid+'" gradientUnits="userSpaceOnUse" x1="0" y1="'+H+'" x2="'+n(W*.8)+'" y2="'+n(H*.15)+'"><stop offset="0" stop-color="'+col+'" stop-opacity=".14"/><stop offset=".5" stop-color="'+col+'" stop-opacity=".6"/><stop offset="1" stop-color="'+col+'"/></linearGradient>';
+    let a='',o='';
+    for(let i=0;i<N;i++){const r=R+(i-2)*w/N,st='class="gg-l" style="--w:'+lw+'px;animation-delay:'+n2(i*.55)+'s" fill="none" stroke-width="'+lw+'" stroke-linecap="round"';
+      a+='<path '+st+' d="'+cArc(xC,cy,r)+'" stroke="url(#gg'+(i===2?'m':'l')+c.uid+')"/>';
+      o+='<circle '+st+' cx="'+n(xO)+'" cy="'+n(cy)+'" r="'+n(r)+'" stroke="'+(i===2?P.accLine:'url(#ggl'+c.uid+')')+'"/>'}
+    const k='style="--k:'+n(12*u)+'px"';
+    return{defs:gr('ggl',P.low)+gr('ggm',P.mid),body:'<g class="gg-c" '+k+'>'+a+'</g><g class="gg-o" '+k+'>'+o+'</g>'}}};
+
+/* ---- Movimiento: CSS puro. El estado quieto es el dibujo completo; cada loop vuelve a él. ---- */
+const ANIM_CSS=[
+'.anim .rt-a{animation:rt-a 8s ease-in-out infinite}.anim .rt-b{animation:rt-b 8s ease-in-out infinite}',
+'@keyframes rt-a{0%,100%{opacity:1}50%{opacity:.12}}@keyframes rt-b{0%,100%{opacity:0}50%{opacity:1}}',
+'.anim .on-r{animation:on-r 8s ease-in-out infinite}@keyframes on-r{0%,52%,100%{opacity:var(--o)}20%{opacity:calc(var(--o) + .36)}}',
+'.anim .breath,.anim .breath-s{transform-box:fill-box;transform-origin:center;animation:breath 5s ease-in-out infinite}.anim .breath-s{animation-name:breath-s;animation-duration:6s}',
+'@keyframes breath{0%,100%{transform:scale(1)}50%{transform:scale(1.09)}}@keyframes breath-s{0%,100%{transform:scale(1)}50%{transform:scale(1.03)}}',
+'.anim .ping{transform-box:fill-box;transform-origin:center;animation:ping 4.5s ease-out infinite}@keyframes ping{0%{transform:scale(1);opacity:.75}75%,100%{transform:scale(2.7);opacity:0}}',
+'.anim .tr-s{animation:tr-s 6.4s ease-in-out infinite}@keyframes tr-s{0%,46%,100%{stroke-width:var(--w);opacity:1}16%{stroke-width:calc(var(--w)*1.2);opacity:.82}}',
+'.anim .rc-dash{animation:rc-dash 60s linear infinite}@keyframes rc-dash{to{stroke-dashoffset:var(--dp)}}',
+'.anim .rc-hand{animation:rc-hand 48s linear infinite}@keyframes rc-hand{from{transform:rotate(-128deg)}to{transform:rotate(232deg)}}',
+'.anim .co-l{animation:co-x 150s linear infinite}.anim .co-r{animation:co-x 150s linear infinite reverse}@keyframes co-x{from{transform:translateX(0)}to{transform:translateX(var(--p))}}',
+'.anim .ag-now{animation:ag-now 24s ease-in-out infinite alternate}@keyframes ag-now{to{transform:translateY(var(--d))}}',
+'.anim .ag-b{animation:ag-b 7s ease-in-out infinite}@keyframes ag-b{0%,100%{opacity:1}50%{opacity:.45}}',
+'.anim .ag-new{transform-box:fill-box;transform-origin:top;animation:ag-new 12s ease-in-out infinite}@keyframes ag-new{0%,5%{transform:scaleY(0);opacity:0}15%,86%{transform:scaleY(1);opacity:1}95%,100%{transform:scaleY(1);opacity:0}}',
+'.anim .br{transform-box:fill-box;transform-origin:center;animation:br 20s ease-in-out infinite alternate}@keyframes br{to{transform:translate(var(--tx),var(--ty)) scale(var(--s))}}',
+'.anim .cd-run{animation:cd-run var(--t) linear infinite}@keyframes cd-run{from{stroke-dashoffset:var(--o)}to{stroke-dashoffset:calc(var(--o) - 1000px)}}',
+'.anim .cd-e{animation:on-r 9s ease-in-out infinite}',
+'.anim .cs-t{animation:cs-t 6s ease-in-out infinite}@keyframes cs-t{0%,100%{opacity:1}50%{opacity:.25}}',
+'.anim .gg-l{animation:gg-l 9s ease-in-out infinite}@keyframes gg-l{0%,100%{stroke-width:var(--w)}50%{stroke-width:calc(var(--w)*1.9)}}',
+'.anim .gg-c{animation:gg-p 16s ease-in-out infinite alternate}.anim .gg-o{animation:gg-p 16s ease-in-out infinite alternate-reverse}@keyframes gg-p{from{transform:translateX(calc(var(--k)*-1))}to{transform:translateX(var(--k))}}',
+'@media (prefers-reduced-motion:reduce){.anim *{animation:none!important}}'
+].join('\n');
+
+function bgAt(P,px,py){const a=P.bg.a*D,sx=Math.sin(a)/2,cy=Math.cos(a)/2,x1=.5-sx,y1=.5+cy,dx=2*sx,dy=-2*cy,t=Math.max(0,Math.min(1,((px-x1)*dx+(py-y1)*dy)/(dx*dx+dy*dy)))*100,S=P.bg.s;
+  let i=0;while(i<S.length-2&&t>S[i+1][1])i++;const A=S[i],B=S[i+1],f=Math.max(0,Math.min(1,(t-A[1])/(B[1]-A[1]))),h=(c,k)=>parseInt(c.slice(1+k*2,3+k*2),16);
+  return '#'+[0,1,2].map(k=>Math.round(lerp(h(A[0],k),h(B[0],k),f)).toString(16).padStart(2,'0')).join('')}
+function bgDef(P,uid){const a=P.bg.a*D,sx=Math.sin(a)/2,cy=Math.cos(a)/2;
+  return '<linearGradient id="bg'+uid+'" x1="'+n3(.5-sx)+'" y1="'+n3(.5+cy)+'" x2="'+n3(.5+sx)+'" y2="'+n3(.5-cy)+'">'+P.bg.s.map(s=>'<stop offset="'+s[1]/100+'" stop-color="'+s[0]+'"/>').join('')+'</linearGradient>'}
+
+/* svg(id, paleta, formato|{w,h}, opciones) → string. opciones: anim, uid, standalone, split, grain, fx */
+function svg(id,pal,fmt,o){o=o||{};const F=typeof fmt==='string'?FMT[fmt]:fmt,P=PAL[pal],W=F.w,H=F.h,uid=o.uid||'';
+  const zones=(F.zones||[]).map(z=>[z[0]*W,z[1]*H,z[2]*W,z[3]*H]);
+  const c={W,H,P,uid,u:Math.min(W,H)/1080,m:Math.min(W,H),land:W>H*1.15,k:W>H*1.15?'land':W<H*.65?'tall':W<H*.92?'port':'sq',anim:!!o.anim,rnd:rng(o.seed||11),grain:o.grain||1,fx:o.fx,fy:o.fy,
+    avoid:(x,y,p)=>zones.some(z=>x>z[0]-(p||0)&&x<z[2]+(p||0)&&y>z[1]-(p||0)&&y<z[3]+(p||0))};
+  const g=PATS[id].gen(c),inner='<defs>'+bgDef(P,uid)+(g.defs||'')+'</defs><rect width="'+W+'" height="'+H+'" fill="url(#bg'+uid+')"/>'+g.body,over=g.over||'';
+  if(o.standalone)return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'"'+(o.anim?' class="anim"':'')+'>\n<title>Consultorio Online · '+PATS[id].name+' · '+P.name+(F.ratio?' · '+F.ratio:'')+(o.anim?' · loop':'')+'</title>\n'+(o.anim?'<style>'+ANIM_CSS+'</style>\n'+inner:inner.replace(/ (class|style)="[^"]*"/g,''))+over+'\n</svg>\n';
+  const open='<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"';
+  if(o.split)return{main:open+(o.anim?' class="anim"':'')+'>'+inner+'</svg>',over:over?open+' class="grain">'+over+'</svg>':''};
+  return open+(o.anim?' class="anim"':'')+'>'+inner+over+'</svg>'}
+
+/* ---- Mosaicos: baldosas que repiten sin costura, sobre color plano ---- */
+const TILES={
+  reticula(P){const s=120,rh=108,r=24,sw=r*K_SW,dr=r*K_DOT,w=s*4,h=rh*4;let a='',d='',l='';
+    for(let j=0;j<4;j++)for(let i=-1;i<5;i++){const x=(i+(j%2?.5:0))*s+s*.4,cx=x-r*.5,y=j*rh+rh*.5,ii=((i%4)+4)%4;a+=cArc(cx,y,r);
+      if((j===1&&ii===2)||(j===2&&ii===0)||(j===3&&ii===3))l+=dot(P,cx+r,y,dr);else d+=pt(cx+r,y)}
+    return{w,h,body:'<g stroke="'+P.low+'" stroke-linecap="round" fill="none" opacity=".8"><path d="'+a+'" stroke-width="'+n(sw)+'"/><path d="'+d+'" stroke-width="'+n(dr*2)+'"/></g>'+l}},
+  co(P){const R=44,wd=R*K_SW,Ox=2.43*R,gw=Ox+2*(R+wd/2),per=gw+1.1*R,rowH=3.3*R,w=n(per*2),h=n(rowH*2);let d='',f='';
+    for(let j=0;j<2;j++)for(let k=-1;k<3;k++){const xC=k*per+(j?per/2:0)+R+wd/2+per*.1,y=rowH*(j+.5),xO=xC+Ox;
+      if(j===0&&k===1)f='<path d="'+cArc(xC,y,R)+'" fill="none" stroke="'+(P.co||P.mid)+'" stroke-width="'+n(wd)+'" stroke-linecap="round"/><circle cx="'+n(xO)+'" cy="'+n(y)+'" r="'+R+'" fill="none" stroke="'+P.acc+'" stroke-width="'+n(wd)+'"/>';
+      else d+=cOutline(xC,y,R,wd)+ring(xO,y,R+wd/2)+ring(xO,y,R-wd/2)}
+    return{w,h,body:'<path d="'+d+'" fill="none" stroke="'+P.low+'" stroke-width="1.6" stroke-linejoin="round"/>'+f}},
+  agenda(P){const cw=120,sh=40,w=cw*4,h=sh*12;let h1='',h2='',b='';
+    for(let s=0;s<=12;s++)(s%2?(h1+='M0 '+s*sh+'H'+w):(h2+='M0 '+s*sh+'H'+w));
+    for(let i=0;i<=4;i++)h2+='M'+i*cw+' 0V'+h;
+    [[0,1,2,0],[0,5,1,1],[0,8,3,0],[1,0,1,0],[1,3,3,2],[1,9,2,0],[2,2,2,1],[2,6,1,0],[2,8,2,0],[3,1,3,0],[3,5,2,1],[3,10,1,0]].forEach(k=>{
+      const x=k[0]*cw+5,y=k[1]*sh+3,bw=cw-10,bh=k[2]*sh-6,t=k[3],fill=t===2?P.acc:t===1?P.low:P.shape,fo=t===2?P.ab[0]:t===1?.3:P.blockO,bar=t===2?P.ab[1]:t===1?P.mid:P.low;
+      b+='<rect x="'+x+'" y="'+y+'" width="'+bw+'" height="'+bh+'" rx="8" fill="'+fill+'" fill-opacity="'+n2(fo)+'"/><rect x="'+(x+4)+'" y="'+(y+5)+'" width="3.4" height="'+(bh-10)+'" rx="1.7" fill="'+bar+'"/>'});
+    return{w,h,body:'<path d="'+h1+'" stroke="'+P.faint+'" stroke-width="1" opacity=".55" fill="none"/><path d="'+h2+'" stroke="'+P.faint+'" stroke-width="1.3" fill="none"/>'+b}},
+  cadena(P){const r=48,th=35*D,dx=2*r*Math.cos(th),dy=r*Math.sin(th),w=n(dx*4),h=n(r*4.6),k=chain(r,h/2,-dx*2-dx/2,w+dx*2);
+    const lx=-dx*2-dx/2+3*dx+2*dx; // un punto lima en la boca de un eslabón
+    return{w,h,body:'<g stroke="'+P.low+'" stroke-linecap="round" fill="none" opacity=".7"><path d="'+k.d+'" stroke-width="'+n(r*.32)+'"/><path d="'+k.mo+'" stroke-width="'+n(r*.44)+'"/></g>'+dot(P,lx,h/2+dy-r,r*.22)}}
+};
+function tile(id,pal){const P=PAL[pal],t=TILES[id](P);
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+t.w+' '+t.h+'" width="'+n(t.w*2)+'" height="'+n(t.h*2)+'">\n<title>Consultorio Online · mosaico «'+PATS[id].name+'» · '+P.name+'</title>\n<rect width="'+t.w+'" height="'+t.h+'" fill="'+P.flat+'"/>'+t.body+'\n</svg>\n'}
+
+return{PAL,FMT,PATS,ORDER:['reticula','ondas','trama','recorte','co','agenda','bruma','cadena','constelacion','gigante'],TILE_IDS:['reticula','co','agenda','cadena'],PAL_IDS:['claro','sky','navy','lima'],FMT_IDS:['9x16','4x5','1x1','16x9'],ANIM_CSS,svg,tile};
+})();
+</script>
+
+<script>
+(function(){
+'use strict';
+const L=window.LAB2,$=(s,r)=>(r||document).querySelector(s),$$=(s,r)=>Array.from((r||document).querySelectorAll(s));
+document.getElementById('anim-css').textContent=L.ANIM_CSS;
+const reduce=window.matchMedia('(prefers-reduced-motion: reduce)');
+let UID=0;
+const COPY={'4x5':['Post · 4:5','Tu consultorio, en línea.'],'9x16':['Historia · 9:16','La agenda, siempre a mano.'],'16x9':['Portada · 16:9','Turnos, pacientes y cobros en un solo lugar.'],'1x1':['Cuadrado · 1:1','Menos planillas, más consultorio.']};
+const TILE='<span class="tile"><svg viewBox="0.6 0 48 48" fill="none" aria-hidden="true"><path d="M30.88 14.17 A12 12 0 1 0 30.88 33.83" stroke="#fff" stroke-width="6.5" stroke-linecap="round"/><circle cx="36" cy="24" r="4.4" fill="#c8f564"/></svg></span>';
+const GUIDE={'4x5':'<u style="left:0"></u><u style="right:0"></u><i></i><em style="top:2cqw">Rayado: lo que recorta la grilla del perfil (3:4)</em>',
+  '9x16':'<s style="top:0;height:13%"></s><s style="bottom:0;height:18%"></s><i style="inset:13% 8cqw 18%"></i><em style="top:14%">Rayado: lo tapa la interfaz (aprox.)</em>',
+  '16x9':'<i></i><em style="top:1.4cqw">Margen de texto</em>','1x1':'<i></i><em style="top:2cqw">Margen de texto</em>'};
+
+/* ---------- Armado de la página ---------- */
+const pats=$('#pats'),idx=$('#idx'),tbody=$('#tbody');
+L.ORDER.forEach(id=>{const p=L.PATS[id];
+  idx.insertAdjacentHTML('beforeend','<li><a href="#p-'+id+'"><span>'+p.n+'</span>'+p.name+'</a></li>');
+  const pals=L.PAL_IDS.map(k=>{const P=L.PAL[k];return '<div><button type="button" class="pal" data-pal="'+k+'" aria-pressed="'+(k===p.def)+'" aria-label="Ver «'+p.name+'» en '+P.name+'"><span class="th"></span><span class="pal-l">'+P.name+'<small>'+P.sub+'</small></span></button>'
+    +'<div class="dl"><span>SVG</span><a href="assets/patron-'+id+'--'+k+'.svg">1:1</a><a href="assets/formatos/patron-'+id+'--'+k+'--4x5.svg">4:5</a><a href="assets/formatos/patron-'+id+'--'+k+'--9x16.svg">9:16</a><a href="assets/formatos/patron-'+id+'--'+k+'--16x9.svg">16:9</a><a href="assets/animados/loop-'+id+'--'+k+'--16x9.svg">loop</a></div></div>'}).join('');
+  const frames=L.FMT_IDS.map(f=>{const F=L.FMT[f];return '<figure class="fig" data-fmt="'+f+'" style="--ar:'+(F.w/F.h).toFixed(4)+'"><button type="button" class="frame" data-fmt="'+f+'" style="--ar:'+(F.w/F.h).toFixed(4)+'" aria-label="Ampliar «'+p.name+'» en formato '+F.ratio+'"><span class="art"></span>'+overlay(f)+'</button><figcaption><b>'+F.label+' · '+F.ratio+'</b><span>'+F.w+'×'+F.h+'</span></figcaption></figure>'}).join('');
+  pats.insertAdjacentHTML('beforeend','<section class="pat" id="p-'+id+'" data-id="'+id+'" data-pal="'+p.def+'"><div class="pat-h"><div><span class="pat-n">'+p.n+' / 10</span><h2>'+p.name+'</h2><p>'+p.intent+'</p></div><ul class="uses"><li class="uses-t mono" style="background:none;border:0;padding:0">Dónde lo usaría</li>'+p.uses.map(u=>'<li>'+u+'</li>').join('')+'</ul></div>'
+    +'<div class="row-t mono"><span><b>Quieto</b> · cuatro combinaciones de color</span><span>Tocá una para probarla abajo</span></div><div class="pals">'+pals+'</div>'
+    +'<div class="row-t mono"><span><b>En movimiento</b> · con texto y logo encima</span><span>Tocá un marco para ampliarlo</span></div><div class="frames">'+frames+'</div></section>');
+  tbody.insertAdjacentHTML('beforeend','<tr><td><span>'+p.n+'</span>'+p.name+'</td><td data-l="Técnica">'+p.tech+' + CSS</td><td data-l="Qué se mueve">'+p.moves+'</td><td data-l="Costo del loop"><span class="cost'+(p.cm?' m':'')+'">'+p.cost+'</span></td><td data-l="Mosaico">'+(p.tile?'Sí, en <code>assets/mosaicos/</code>':'No: es una composición')+'</td></tr>');
+});
+function overlay(f){return '<span class="ov"><span class="lg">'+TILE+'<span>Consultorio <b>Online</b></span></span><span class="tx"><span class="kick">'+COPY[f][0]+'</span><span class="hl" style="display:block">'+COPY[f][1]+'</span></span></span><span class="gd">'+GUIDE[f]+'</span>'}
+
+function fillFrame(fr,id,pal){const f=fr.dataset.fmt,w=fr.clientWidth||320,dpr=Math.min(2,window.devicePixelRatio||1);
+  const r=L.svg(id,pal,f,{anim:true,split:true,uid:'f'+(++UID),grain:L.FMT[f].w/(w*dpr)});
+  $('.art',fr).innerHTML=r.main+r.over;fr.dataset.pal=pal}
+function build(sec){const id=sec.dataset.id,pal=sec.dataset.pal;
+  $$('.pal',sec).forEach(b=>{const th=$('.th',b);if(!th.firstChild)th.innerHTML=L.svg(id,b.dataset.pal,'16x9',{uid:'t'+(++UID)})});
+  $$('.frame',sec).forEach(fr=>fillFrame(fr,id,pal));sec.dataset.built='1'}
+function clear(sec){$$('.th,.art',sec).forEach(e=>{e.innerHTML=''});delete sec.dataset.built}
+function setPal(sec,pal){sec.dataset.pal=pal;$$('.pal',sec).forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pal===pal)));
+  if(sec.dataset.built)$$('.frame',sec).forEach(fr=>fillFrame(fr,sec.dataset.id,pal));else $$('.frame',sec).forEach(fr=>{fr.dataset.pal=pal})}
+$$('.pat').forEach(sec=>$$('.frame',sec).forEach(fr=>{fr.dataset.pal=sec.dataset.pal}));
+
+/* Solo se arma lo cercano a la pantalla y solo se anima lo visible. */
+const near=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){if(!e.target.dataset.built)build(e.target)}else if(e.target.dataset.built)clear(e.target)}),{rootMargin:'90% 0px'});
+const seen=new IntersectionObserver(es=>es.forEach(e=>e.target.classList.toggle('vis',e.isIntersecting)),{threshold:.02});
+$$('.pat').forEach(s=>near.observe(s));$$('.frame').forEach(f=>seen.observe(f));
+
+/* ---------- Controles ---------- */
+const tgM=$('#tg-motion'),tgS=$('#tg-safe');
+function motion(on){document.documentElement.classList.toggle('paused',!on);tgM.setAttribute('aria-pressed',String(on))}
+tgM.addEventListener('click',()=>motion(tgM.getAttribute('aria-pressed')!=='true'));
+function syncReduce(){if(reduce.matches){motion(false);tgM.disabled=true;tgM.title='El sistema pide reducir el movimiento: queda la versión quieta'}else{tgM.disabled=false;tgM.title=''}}
+syncReduce();reduce.addEventListener('change',()=>{syncReduce();if(!reduce.matches)motion(true)});
+tgS.addEventListener('click',()=>{const on=tgS.getAttribute('aria-pressed')!=='true';tgS.setAttribute('aria-pressed',String(on));document.documentElement.classList.toggle('safe',on)});
+document.addEventListener('click',e=>{
+  const g=e.target.closest('[data-gpal]');
+  if(g){$$('[data-gpal]').forEach(b=>b.setAttribute('aria-pressed',String(b===g)));$$('.pat').forEach(s=>setPal(s,g.dataset.gpal));tiles(g.dataset.gpal);return}
+  const p=e.target.closest('.pal');if(p){setPal(p.closest('.pat'),p.dataset.pal);return}
+  const fr=e.target.closest('.pat .frame');if(fr)zoom(fr);
+});
+
+/* ---------- Ampliación ---------- */
+const dlg=$('#zoom'),zin=$('#zoom-in');
+function zoom(fr){const sec=fr.closest('.pat'),id=sec.dataset.id,f=fr.dataset.fmt,F=L.FMT[f],p=L.PATS[id];
+  zin.innerHTML='<div class="frame vis" data-fmt="'+f+'" data-pal="'+sec.dataset.pal+'" style="--ar:'+(F.w/F.h).toFixed(4)+'"><span class="art"></span>'+overlay(f)+'</div><div class="cap"><span>'+p.n+' · '+p.name+' · '+L.PAL[sec.dataset.pal].name+' · '+F.ratio+'</span><span>Esc o clic para cerrar</span></div>';
+  dlg.showModal();fillFrame($('.frame',zin),id,sec.dataset.pal)}
+dlg.addEventListener('click',()=>dlg.close());
+dlg.addEventListener('close',()=>{zin.innerHTML=''});
+
+/* ---------- Mosaicos ---------- */
+function tiles(pal){$('#tiles').innerHTML=L.TILE_IDS.map(id=>'<div class="tile-c"><div style="background-image:url(&quot;data:image/svg+xml,'+encodeURIComponent(L.tile(id,pal)).replace(/'/g,'%27')+'&quot;);background-size:'+(id==='agenda'?'62%':id==='cadena'?'58%':'56%')+' auto"></div><p>'+L.PATS[id].name+'<a href="assets/mosaicos/mosaico-'+id+'--'+pal+'.svg">SVG</a></p></div>').join('')}
+tiles('sky');
+
+/* ---------- Portada ---------- */
+const hero=$('#hero-art');let hk='';
+function drawHero(){const w=hero.clientWidth,h=hero.clientHeight;if(!w||!h)return;const narrow=w<700,k=(narrow?'n':'w')+Math.round(w/h*8);if(k===hk)return;hk=k;
+  hero.innerHTML=L.svg('ondas','sky',{w:narrow?1080:1920,h:Math.round((narrow?1080:1920)*h/w)},{anim:true,uid:'h',fx:narrow?.9:.76,fy:narrow?.115:0})}
+drawHero();let rt;window.addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(drawHero,160)});
+new IntersectionObserver(es=>es.forEach(e=>hero.classList.toggle('off',!e.isIntersecting))).observe(hero);
+})();
+</script>
+<style>#hero-art.off *{animation-play-state:paused!important}</style>
+</body>
+</html>

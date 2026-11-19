@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60" width="240" height="240" role="img" aria-label="Consultorio Online">
+  <title>Consultorio Online · A · Sello C · isotipo · color</title>
+  <defs><linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f4fbe"/><stop offset="1" stop-color="#5e92cc"/></linearGradient></defs>
+  <rect width="60" height="60" rx="17.5" fill="url(#sky)"/>
+  <path d="M36.28 20.17A12 12 0 1 0 36.28 39.83" fill="none" stroke="#ffffff" stroke-width="6.5" stroke-linecap="round"/><circle cx="41.4" cy="30" r="4.4" fill="#c8f564"/>
+</svg>

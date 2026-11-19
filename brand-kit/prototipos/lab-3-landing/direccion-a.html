@@ -1,0 +1,1008 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Dirección A sobria</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Onest:wght@300..800&display=swap" rel="stylesheet">
+<script>
+  /* El estado oculto inicial solo existe con JS y sin movimiento reducido: sin JS o con `reduce` se ve el estado final. */
+  document.documentElement.classList.add("js");
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("rm");
+</script>
+<style>
+/* ════════════════════════════════════════════════════════════════════════════
+   LAB-3 · Dirección A — Sobria / editorial
+   Idea: la landing como un parte del día. Papel claro, filetes, una retícula
+   de 12 columnas que se ve, tipografía de peso medio con contraste fino, y las
+   pantallas del producto tratadas como láminas numeradas («Fig. 1»).
+   Movimiento: medido. Los filetes se trazan, los titulares suben por máscara,
+   la agenda «se imprime» turno por turno y el reloj avanza con el scroll.
+   ════════════════════════════════════════════════════════════════════════════ */
+:root{
+  --sky-50:#f3f8fe;--sky-100:#e6effa;--sky-200:#d2e2f4;--sky-300:#b5cfec;--sky-400:#8fb5dd;--sky-500:#5e92cc;--sky-600:#3d74b5;--sky-700:#1f4fbe;--sky-800:#0f3781;
+  --lime-100:#ebfac1;--lime-300:#c8f564;--lime-400:#b4e94a;--lime-500:#8ecc30;--lime-700:#3d7010;
+  --navy-900:#0f1e33;--navy-700:#1b2d4a;--navy-500:#3a4d6c;--navy-300:#6a7b96;--navy-100:#c6cfdd;
+  --paper:#fbfcfe;--rule:rgba(15,30,51,.14);--rule-soft:rgba(15,30,51,.08);--line:rgba(15,30,51,.08);
+  --font:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace;
+  /* Dos curvas propias: una que llega y frena con precisión, otra simétrica para barridos. */
+  --ease:cubic-bezier(.2,.7,.1,1);--ease-io:cubic-bezier(.65,0,.35,1);
+  --hd:64px;--gut:40px;--max:1200px;
+  --clk-fs:clamp(64px,7.4vw,104px);--clkh:calc(var(--clk-fs) + 112px);
+}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+html{overflow-x:hidden}
+body{overflow-x:clip}
+body{background:var(--paper);color:var(--navy-900);font-family:var(--font);font-size:17px;line-height:1.55;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+a{color:inherit;text-decoration:none}
+ul,ol{list-style:none;padding:0}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.wrap{width:min(var(--max),100% - 2*var(--gut));margin-inline:auto}
+.mono{font-family:var(--mono);font-size:11px;line-height:1.4;letter-spacing:.09em;text-transform:uppercase;color:var(--navy-500)}
+:focus-visible{outline:2px solid var(--sky-700);outline-offset:3px;border-radius:4px}
+
+/* Los dos filetes verticales del «pliego»: marcan la caja de 1200 a lo largo de toda la página. */
+@media (min-width:1320px){
+  body::before,body::after{content:"";position:fixed;top:0;bottom:0;width:1px;background:var(--rule-soft);z-index:0;pointer-events:none}
+  body::before{left:calc(50% - 632px)}body::after{right:calc(50% - 632px)}
+}
+
+/* ── Botones ───────────────────────────────────────────────────────────── */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:12px;height:50px;padding:0 22px;border-radius:6px;background:var(--navy-900);color:#fff;font-size:15.5px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;position:relative;overflow:hidden;transition:background .35s var(--ease)}
+.btn::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--lime-300);flex:none;transition:transform .5s var(--ease)}
+.btn:hover{background:var(--sky-700)}.btn:hover::before{transform:scale(1.5)}
+.btn.sm{height:40px;padding:0 16px;font-size:14px}
+.lnk{font-size:15.5px;font-weight:600;display:inline-flex;align-items:center;gap:8px;padding:6px 0;background:linear-gradient(currentColor,currentColor) 0 100%/100% 1px no-repeat;transition:background-size .5s var(--ease)}
+.lnk:hover{background-size:0 1px;background-position:100% 100%}
+.lnk svg{width:14px;height:14px;transition:transform .5s var(--ease)}.lnk:hover svg{transform:translateX(4px)}
+
+/* ── Encabezado ────────────────────────────────────────────────────────── */
+.hd{position:sticky;top:0;z-index:40;background:rgba(251,252,254,.92);backdrop-filter:saturate(1.4) blur(10px);-webkit-backdrop-filter:saturate(1.4) blur(10px)}
+.hd::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--rule);transform-origin:0 50%}
+.hd-in{height:var(--hd);display:flex;align-items:center;gap:32px}
+.logo{display:inline-flex;align-items:center;gap:10px;font-size:17px;letter-spacing:-.025em;white-space:nowrap}
+.logo svg{width:28px;height:28px;flex:none}
+.logo b{font-weight:700}.logo span{font-weight:500;color:var(--sky-700)}
+.hd-nav{display:flex;gap:28px;margin-left:auto;font-size:14.5px;font-weight:500;color:var(--navy-700)}
+.hd-nav a{position:relative;padding:6px 0}
+.hd-nav a::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:currentColor;transform:scaleX(0);transform-origin:100% 50%;transition:transform .45s var(--ease)}
+.hd-nav a:hover::after{transform:scaleX(1);transform-origin:0 50%}
+.hd-cta{display:flex;align-items:center;gap:20px;font-size:14.5px;font-weight:500}
+.hd-menu{display:none;font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;height:40px;padding:0 4px}
+.hd-panel{display:none}
+.btn .short{display:none}
+
+/* ── Hero ──────────────────────────────────────────────────────────────── */
+.hero{padding:36px 0 0;position:relative}
+.dateline{display:flex;justify-content:space-between;gap:16px}
+.dateline b{font-weight:500;color:var(--navy-900)}
+h1{font-size:clamp(40px,7.5vw,106px);line-height:.98;letter-spacing:-.05em;font-weight:600;margin:26px 0 0 -.04em}
+h1 .line{display:block;overflow:hidden;padding-bottom:.1em;margin-bottom:-.1em}
+h1 .line>span{display:block}
+h1 .l1{font-weight:300;color:var(--navy-500)}
+.hero-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px;margin-top:44px;align-items:start}
+.hero-copy{grid-column:1/5;display:grid;gap:26px;align-content:start;padding-top:6px}
+.lead{font-size:19px;line-height:1.5;color:var(--navy-700);letter-spacing:-.012em;max-width:23em}
+.cta-row{display:flex;flex-wrap:wrap;align-items:center;gap:14px 26px}
+.hero-fig{grid-column:5/13}
+.toc{display:grid;margin-top:34px;border-top:1px solid var(--rule);max-width:300px}
+.toc .mono{padding:10px 0 8px}
+.toc a{display:grid;grid-template-columns:34px 1fr;align-items:baseline;padding:9px 0;border-top:1px solid var(--rule-soft);font-size:14.5px;font-weight:500;letter-spacing:-.01em;transition:padding .5s var(--ease),color .3s}
+.toc a span{font-family:var(--mono);font-size:11px;color:var(--navy-300)}
+.toc a:hover{padding-left:8px;color:var(--sky-700)}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:56px;border-top:1px solid var(--rule)}
+.facts li{padding:22px 24px 26px 0;border-left:1px solid var(--rule);padding-left:24px;display:grid;gap:6px;align-content:start}
+.facts li:first-child{border-left:0;padding-left:0}
+.facts strong{font-family:var(--mono);font-weight:500;font-size:26px;letter-spacing:-.04em;line-height:1.1}
+.facts span{font-size:14.5px;line-height:1.45;color:var(--navy-500);max-width:19em}
+
+/* ── Lámina (figura numerada) ──────────────────────────────────────────── */
+.plate{border:1px solid var(--rule);border-radius:10px;background:linear-gradient(165deg,#dfeaf7 0%,#eef4fb 42%,#f6f9fd 100%);position:relative}
+.plate-in{padding:18px}
+figcaption{font-family:var(--mono);font-size:11px;line-height:1.5;letter-spacing:.02em;color:var(--navy-500);padding:10px 2px 0;display:flex;gap:10px}
+figcaption b{font-weight:500;color:var(--navy-900);white-space:nowrap;letter-spacing:.09em}
+
+/* ════════════════════════════════════════════════════════════════════════
+   KIT DE ESCENAS — pantallas del producto reconstruidas en HTML/CSS.
+   Rótulos de estado tal cual `status-tag.tsx` y `reception-state.ts`; colores
+   de `globals.css` (--st-*, --rc-*). Cada escena es una función de `--p`
+   (0 → 1): el JS solo publica el avance, el CSS resuelve el resto. Sin JS o
+   con movimiento reducido `--p` vale 1 y la escena queda en su estado final.
+   ════════════════════════════════════════════════════════════════════════ */
+[data-scrub]{--p:1}
+.sq{--t:clamp(0,calc((var(--p) - var(--a,0)) / var(--w,.2)),1)}
+.sc{font-family:var(--font);font-size:12px;line-height:1.3;color:var(--navy-900);text-align:left;letter-spacing:0}
+.card{background:#fff;border-radius:14px;box-shadow:0 1px 2px rgba(15,30,51,.04),0 8px 24px rgba(15,30,51,.07)}
+.av{width:22px;height:22px;border-radius:50%;background:var(--c,#1f4fbe);color:#fff;font-size:9px;font-weight:700;display:inline-grid;place-items:center;flex:none;letter-spacing:.02em}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;line-height:1.25;padding:3px 9px;border-radius:999px;white-space:nowrap;border:1px solid transparent}
+.tag.pending{background:rgba(15,30,51,.06);color:#1b2d4a}
+.tag.confirmed{background:rgba(31,79,190,.12);color:#1f4fbe}
+.tag.done{background:rgba(54,179,126,.14);color:#1b704b}
+.tag.noshow,.tag.hold{background:rgba(255,176,32,.18);color:#9a5b00}
+.tag.insala{background:rgba(200,245,100,.45);color:#0f1e33}
+.tag.called{background:#1f4fbe;color:#fff}
+.tag.attending{background:#0f1e33;color:#fff}
+.tag.paid{background:#fff;color:#1b704b;border-color:rgba(27,112,75,.28)}
+.tag.due{background:transparent;color:#1b2d4a;border:1px dashed rgba(15,30,51,.4)}
+.seg{display:inline-flex;background:rgba(15,30,51,.05);border-radius:9px;padding:2px}
+.seg i{font-style:normal;font-size:10.5px;font-weight:600;color:var(--navy-500);padding:4px 8px;border-radius:7px}
+.seg i.on{background:#fff;color:var(--navy-900);box-shadow:0 1px 2px rgba(15,30,51,.12)}
+.top{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.top>b{font-size:13px;font-weight:700;letter-spacing:-.01em}
+.top time,.top .when{margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--navy-500);white-space:nowrap}
+
+/* Agenda · vista Día por profesional: barra = servicio, fondo = estado. */
+.ag{overflow:hidden;--row:54px;--head:38px}
+.ag-grid{display:grid;grid-template-columns:42px repeat(var(--cols),minmax(0,1fr));position:relative}
+.ag-head{height:var(--head);display:flex;align-items:center;gap:6px;padding:0 8px;border-left:1px solid var(--line);border-bottom:1px solid var(--line);font-size:11px;font-weight:600;min-width:0}
+.ag-head span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ag-corner{border-bottom:1px solid var(--line)}
+.ag-hours{display:grid;grid-auto-rows:var(--row);font-family:var(--mono);font-size:9.5px;color:var(--navy-300);text-align:right;padding-right:6px}
+.ag-hours span{padding-top:3px}
+.ag-col{position:relative;border-left:1px solid var(--line);height:calc(var(--rows)*var(--row));background:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--row) - 1px),var(--line) calc(var(--row) - 1px),var(--line) var(--row))}
+.ap{position:absolute;left:3px;right:3px;top:calc(var(--s)*var(--row)/2 + 2px);height:calc(var(--d)*var(--row)/2 - 4px);border-radius:8px;background:rgba(255,255,255,.9);border:1px solid rgba(31,79,190,.14);padding:3px 6px 3px 10px;overflow:hidden;display:flex;flex-direction:column;justify-content:center;gap:1px}
+.ap::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--svc,#1f4fbe)}
+.ap b{font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ap em{font-style:normal;font-size:10px;color:var(--navy-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ap.done{background:rgba(54,179,126,.12);border-color:rgba(27,112,75,.28)}
+.ap.noshow{background:rgba(255,176,32,.14);border-color:rgba(154,91,0,.32)}
+.ap .tag{position:absolute;right:4px;bottom:4px;font-size:9px;padding:1px 6px}
+.ag-now{position:absolute;left:42px;right:0;top:calc(var(--head) + var(--now)*var(--row)/2);height:0;border-top:1.5px solid #c2410c;z-index:2}
+.ag-now::before{content:attr(data-t);position:absolute;left:-42px;top:-8px;width:40px;text-align:center;font-family:var(--mono);font-size:9px;font-weight:700;color:#fff;background:#c2410c;border-radius:4px;padding:1px 0}
+
+/* Teléfono · turnero público. */
+.ph{width:236px;border-radius:34px;background:var(--navy-900);padding:7px;flex:none;box-shadow:0 18px 40px rgba(15,30,51,.18)}
+.ph-screen{border-radius:28px;background:linear-gradient(165deg,#d9e6f5,#f2f6fc 46%);overflow:hidden;height:438px;position:relative;padding:16px 12px 12px;display:flex;flex-direction:column;gap:9px}
+.ph-bar{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:700}
+.cm{width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,#1f4fbe,#5e92cc);color:#fff;font-size:9px;font-weight:700;display:grid;place-items:center}
+.ph-steps{display:flex;gap:4px}.ph-steps li{height:3px;flex:1;border-radius:2px;background:rgba(15,30,51,.12)}.ph-steps li.ok{background:var(--sky-700)}.ph-steps li.on{background:linear-gradient(90deg,var(--sky-700) 50%,rgba(15,30,51,.12) 50%)}
+.ph h5{font-size:17px;font-weight:700;letter-spacing:-.03em;line-height:1.15;margin-top:2px}
+.ph-sub{font-size:10.5px;color:var(--navy-500)}
+.ph-days{display:flex;gap:5px}.ph-days i{font-style:normal;font-size:10.5px;font-weight:600;padding:5px 9px;border-radius:999px;background:#fff;color:var(--navy-700)}.ph-days i.on{background:var(--navy-900);color:#fff}
+.ph-slots{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.ph-slots i{font-style:normal;font-family:var(--mono);font-size:11px;font-weight:500;text-align:center;padding:8px 0;border-radius:9px;background:#fff;border:1px solid rgba(31,79,190,.14);position:relative}
+.ph-slots i.pick::after{content:attr(data-t);position:absolute;inset:-1px;display:grid;place-items:center;border-radius:9px;background:var(--sky-700);color:#fff;opacity:var(--t);transform:scale(calc(.9 + .1*var(--t)))}
+.ph-sum{background:#fff;border-radius:12px;padding:9px 10px;display:grid;gap:6px;margin-top:auto}
+.ph-sum small{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-300)}
+.ph-sum div{display:flex;justify-content:space-between;gap:8px;font-size:10.5px}.ph-sum span{color:var(--navy-500)}.ph-sum b{font-weight:600;text-align:right}
+.ph-sum .sq{opacity:calc(.25 + .75*var(--t))}
+.ph-cta{height:36px;border-radius:11px;background:var(--sky-700);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;opacity:calc(.45 + .55*var(--t))}
+.ph-ok{position:absolute;inset:auto 0 0 0;height:58%;background:#fff;border-radius:22px 22px 0 0;box-shadow:0 -12px 30px rgba(15,30,51,.14);padding:18px 14px;display:grid;gap:6px;align-content:start;justify-items:start;transform:translateY(calc((1 - var(--t))*104%))}
+.chk{width:30px;height:30px;border-radius:50%;background:rgba(54,179,126,.16);color:#1b704b;display:grid;place-items:center;font-size:15px;font-weight:700}
+.ph-ok b{font-size:16px;font-weight:700;letter-spacing:-.03em}.ph-ok p{font-size:10.5px;line-height:1.4;color:var(--navy-500)}
+.ph-ok dl{width:100%;margin-top:4px;border-top:1px solid var(--line);padding-top:8px;display:grid;gap:5px;font-size:10.5px}
+.ph-ok dl div{display:flex;justify-content:space-between}.ph-ok dt{color:var(--navy-500)}.ph-ok dd{margin:0;font-weight:600}
+
+/* Tira de la agenda (una columna) donde cae el turno nuevo. */
+.strip{flex:1;min-width:0;align-self:center}
+.strip ul{padding:8px;display:grid;gap:6px}
+.strip li{display:grid;grid-template-columns:38px 1fr auto;gap:8px;align-items:center;padding:8px 8px 8px 12px;border-radius:9px;border:1px solid rgba(31,79,190,.14);background:#fff;position:relative;overflow:hidden}
+.strip li::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--svc,#1f4fbe)}
+.strip time{font-family:var(--mono);font-size:10.5px;color:var(--navy-500)}
+.strip b{display:block;font-size:11.5px;font-weight:600}.strip em{display:block;font-style:normal;font-size:10px;color:var(--navy-500)}
+.strip li.new{opacity:var(--t);transform:translateY(calc((1 - var(--t))*-10px));box-shadow:0 0 0 calc(var(--t)*3px) rgba(200,245,100,.55)}
+.strip li.free{border-style:dashed;background:transparent;color:var(--navy-300);opacity:calc(1 - var(--t));position:absolute;left:8px;right:8px}
+.strip li.free::before{display:none}
+.strip .slot2{position:relative;display:grid}
+
+/* Avisos: push en la pantalla bloqueada + mail al paciente. */
+.lock{width:236px;flex:none;border-radius:26px;background:linear-gradient(160deg,#0f3781,#0f1e33 70%);color:#fff;padding:22px 12px 16px;display:grid;gap:14px;align-content:start;min-height:300px;box-shadow:0 18px 40px rgba(15,30,51,.18)}
+.lock-t{font-family:var(--mono);font-size:44px;font-weight:400;letter-spacing:-.06em;text-align:center;line-height:1}
+.lock-d{font-size:11px;text-align:center;opacity:.7;margin-top:-8px}
+.nt{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:10px;display:grid;grid-template-columns:26px 1fr;gap:9px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);opacity:var(--t);transform:translateY(calc((1 - var(--t))*18px)) scale(calc(.96 + .04*var(--t)))}
+.nt svg{width:26px;height:26px}
+.nt-h{display:flex;justify-content:space-between;font-size:10px;opacity:.75;margin-bottom:2px}
+.nt b{font-size:11.5px;font-weight:700;display:block}.nt p{font-size:10.5px;line-height:1.35;opacity:.86}
+.ml{flex:1;min-width:0;padding:14px;display:grid;gap:9px;align-content:start;opacity:var(--t);transform:translateY(calc((1 - var(--t))*18px))}
+.ml-h{display:flex;align-items:center;gap:8px;font-size:11px}.ml-h div{display:grid;min-width:0}.ml-h span{color:var(--navy-500);font-size:10px}.ml-h time{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--navy-300)}
+.ml h5{font-size:15px;font-weight:700;letter-spacing:-.025em;line-height:1.2}
+.ml p{font-size:11px;line-height:1.45;color:var(--navy-500)}
+.ml-box{background:var(--sky-50);border-radius:10px;padding:9px 10px;display:grid;gap:3px;font-size:11px}.ml-box b{font-weight:600}
+.ml-a{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.pill-b{height:30px;padding:0 12px;border-radius:9px;background:var(--sky-700);color:#fff;font-size:11px;font-weight:700;display:inline-grid;place-items:center}
+.txt-b{font-size:11px;font-weight:600;color:var(--sky-700);text-decoration:underline;text-underline-offset:2px}
+
+/* Recepción + pantalla de la sala. */
+.rc{overflow:hidden}
+.chips{display:flex;gap:4px;min-width:0}.chips i{font-style:normal;font-size:10px;font-weight:600;padding:3px 8px;border-radius:999px;background:rgba(15,30,51,.05);color:var(--navy-500);white-space:nowrap}.chips i.on{background:var(--navy-900);color:#fff}
+.rc-row{display:grid;grid-template-columns:36px 22px minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line);position:relative}
+.rc-row:last-child{border-bottom:0}
+.rc-row time{font-family:var(--mono);font-size:10.5px;color:var(--navy-500)}
+.rc-row b{display:block;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-row em{display:block;font-style:normal;font-size:10px;color:var(--navy-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-row.hot::before{content:"";position:absolute;inset:0;background:rgba(200,245,100,.2);opacity:var(--t)}
+.rc-row.hot>*{position:relative}
+.swap{display:inline-grid;justify-items:end}.swap>*{grid-area:1/1}
+.sq2{--u:clamp(0,calc((var(--p) - var(--b,1)) / var(--w2,.08)),1)}
+.s0{opacity:calc(1 - var(--t))}.s1{opacity:var(--t)}.s1.sq2{opacity:calc(var(--t)*(1 - var(--u)))}
+.rc-btn{font-size:10.5px;font-weight:700;height:26px;min-width:52px;padding:0 10px;border-radius:8px;display:inline-grid;place-items:center;border:1px solid rgba(15,30,51,.16);background:#fff}
+.rc-btn.pri{background:var(--sky-700);border-color:var(--sky-700);color:#fff}
+.rc-btn.ghost{visibility:hidden}
+.tv{width:230px;flex:none;border-radius:12px;background:#0b1626;color:#fff;border:5px solid #1b2d4a;padding:10px 12px 12px;display:grid;gap:8px;box-shadow:0 18px 40px rgba(15,30,51,.22)}
+.tv-top{display:flex;justify-content:space-between;align-items:center;font-size:9px;opacity:.75;gap:8px}.tv-top span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.live{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.live::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--lime-300)}
+.tv-call{border-radius:9px;background:var(--sky-700);padding:10px 11px;display:grid;gap:1px;position:relative;overflow:hidden}
+.tv-call small{font-size:8.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;opacity:.8}
+.tv-call b{font-size:22px;font-weight:700;letter-spacing:-.035em;line-height:1.1}
+.tv-call span{font-size:10.5px;opacity:.92}
+.tv-idle{position:absolute;inset:0;background:#132238;display:grid;align-content:center;padding:0 11px;gap:2px;clip-path:inset(0 0 calc(var(--t)*100%) 0)}
+.tv-idle b{font-size:15px}.tv-idle span{opacity:.7}
+.tv ul{display:grid;gap:4px;font-size:10px;opacity:.8}.tv li{display:flex;justify-content:space-between}
+
+/* Cobro en el turno + caja del día. */
+.cb{width:216px;flex:none;padding:14px;display:grid;gap:10px;align-content:start}
+.cb-h b{font-size:14px;font-weight:700;letter-spacing:-.02em;display:block}.cb-h span{font-size:10.5px;color:var(--navy-500)}
+.cb-amt{display:grid;gap:1px;padding:10px 0;border-block:1px solid var(--line)}
+.cb-amt small{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-300)}
+.cb-amt strong{font-family:var(--mono);font-size:26px;font-weight:500;letter-spacing:-.05em}
+.cb-m{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.cb-m i{font-style:normal;font-size:10.5px;font-weight:600;text-align:center;padding:7px 4px;border-radius:9px;border:1px solid rgba(15,30,51,.14);position:relative}
+.cb-m i.pick::after{content:attr(data-t);position:absolute;inset:-1px;border-radius:9px;display:grid;place-items:center;background:var(--navy-900);color:#fff;opacity:var(--t)}
+.cb-go{height:36px;border-radius:10px;background:var(--sky-700);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;position:relative;overflow:hidden}
+.cb-go span{grid-area:1/1}
+.cb-go .ok{position:absolute;inset:0;display:grid;place-items:center;background:#1b704b;clip-path:inset(0 calc((1 - var(--t))*100%) 0 0)}
+.cj{flex:1;min-width:0;overflow:hidden}
+.cj-kpi{padding:12px 12px 10px;display:grid;gap:2px}
+.cj-kpi small{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-300)}
+.cj-kpi strong{font-family:var(--mono);font-size:30px;font-weight:500;letter-spacing:-.055em;line-height:1.05}
+.cj-kpi span{font-size:10.5px;color:var(--navy-500)}
+.cj-m{padding:0 12px 10px;display:grid;gap:5px}
+.cj-m h6,.cj-t caption{font-size:10px;font-weight:700;color:var(--navy-500);text-align:left;margin-bottom:2px}
+.cj-m div{display:grid;grid-template-columns:86px 1fr 62px;gap:8px;align-items:center;font-size:10.5px}
+.cj-m u{display:block;height:6px;border-radius:3px;background:rgba(15,30,51,.06);position:relative;overflow:hidden;text-decoration:none}
+.cj-m u::after{content:"";position:absolute;inset:0;background:var(--sky-700);border-radius:3px;transform-origin:0 50%;transform:scaleX(calc(var(--v)*var(--t)))}
+.cj-m span:last-child,.cj-t td,.cj-t th{font-family:var(--mono);font-size:10px;text-align:right;white-space:nowrap}
+.cj-t{width:100%;border-collapse:collapse;border-top:1px solid var(--line)}
+.cj-t caption{padding:9px 12px 3px;caption-side:top}
+.cj-t th{font-family:var(--font);font-weight:600;color:var(--navy-300);font-size:9.5px;padding:4px 6px}
+.cj-t td{padding:6px;border-top:1px solid var(--line)}
+.cj-t th:first-child,.cj-t td:first-child{text-align:left;font-family:var(--font);font-size:11px;font-weight:600;padding-left:12px}
+.cj-t th:last-child,.cj-t td:last-child{padding-right:12px;font-weight:700}
+.cj-t tr.tot td{background:var(--sky-50);font-weight:700}
+.cj-t .z{color:var(--navy-100)}
+
+/* ── «Un día en tu consultorio» ───────────────────────────────────────── */
+.sec{padding:120px 0 0;position:relative}
+.sec-hd{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px;border-top:1px solid var(--rule);padding-top:18px}
+.sec-hd .mono{grid-column:1/4}
+.sec-hd h2{grid-column:4/13}
+h2{font-size:clamp(32px,4.7vw,66px);line-height:1.02;letter-spacing:-.045em;font-weight:500}
+h2 i{font-style:normal;font-weight:300;color:var(--navy-500)}
+.sec-hd p:not(.mono){grid-column:4/10;margin-top:20px;font-size:19px;color:var(--navy-700);letter-spacing:-.012em;max-width:32em}
+
+.day-body{position:relative;margin-top:36px;padding-bottom:calc(var(--clkh) - 40px)}
+#modulos{padding-top:40px}
+.clk{position:sticky;top:var(--hd);height:0;z-index:5;pointer-events:none}
+/* Fondo de papel hasta el encabezado: el texto del capítulo que se va pasa por debajo del reloj, no por encima. */
+.clk-in{width:calc((100% - 11*24px)/12*5 + 4*24px);display:grid;gap:12px;background:var(--paper);padding:30px 0 22px;border-bottom:1px solid var(--rule)}
+.clk-t{font-family:var(--mono);font-weight:400;font-size:var(--clk-fs);line-height:1;letter-spacing:-.08em;font-variant-numeric:tabular-nums;margin-left:-.05em}
+.clk-m{display:flex;align-items:center;gap:12px}
+.clk-bar{flex:none;width:120px;height:1px;background:var(--rule);position:relative}
+.clk-bar::after{content:"";position:absolute;left:0;top:-1px;height:3px;width:100%;background:var(--navy-900);transform-origin:0 50%;transform:scaleX(var(--day,0))}
+.clk-lbl{display:none}
+.ch{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px;position:relative;padding-bottom:26vh}
+.ch:last-child{padding-bottom:0}
+/* El texto se queda quieto debajo del reloj mientras su lámina pasa; sale cuando la lámina termina. */
+.ch-txt{grid-column:1/6;align-self:start;position:sticky;margin-top:var(--clkh);top:calc(var(--hd) + var(--clkh));display:grid;gap:14px}
+.ch-txt h3{font-size:clamp(25px,2.7vw,37px);line-height:1.08;letter-spacing:-.04em;font-weight:500;max-width:12.5em}
+.ch-txt p:not(.mono){font-size:17px;color:var(--navy-700);max-width:25em}
+.ch-txt .mono b{color:var(--navy-900);font-weight:500}
+.ch-fig{grid-column:6/13;align-self:start;padding-top:30px}
+.f-row{display:flex;gap:16px;align-items:center}
+.f3 .f-row{align-items:flex-end}
+.f3 .rc{flex:1;min-width:0}
+.f3 .tv{margin:0 0 -34px -64px;position:relative;z-index:2}
+.f4 .f-row{align-items:flex-start}
+
+/* ── Módulos: índice con lámina fija ───────────────────────────────────── */
+.idx{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px;margin-top:48px;align-items:start}
+.idx-list{grid-column:1/8;grid-row:1;border-top:1px solid var(--rule)}
+.idx-list li{border-bottom:1px solid var(--rule)}
+.idx-row{display:grid;grid-template-columns:54px minmax(0,1fr);gap:0 10px;width:100%;text-align:left;padding:24px 0 26px;position:relative;transition:padding .6s var(--ease)}
+.idx-row .n{font-family:var(--mono);font-size:11px;letter-spacing:.09em;color:var(--navy-300);padding-top:13px;transition:color .4s}
+.idx-row h3{font-size:clamp(24px,2.6vw,36px);line-height:1.1;letter-spacing:-.04em;font-weight:500;color:var(--navy-300);transition:color .5s var(--ease),transform .6s var(--ease)}
+.idx-row p{grid-column:2;font-size:16px;line-height:1.5;color:var(--navy-500);max-width:30em;margin-top:8px;transition:transform .6s var(--ease),opacity .5s}
+.idx-row .plan{grid-column:2;margin-top:10px;font-size:10px}
+.idx-row::before{content:"";position:absolute;left:0;top:39px;width:9px;height:9px;border-radius:50%;background:var(--lime-400);box-shadow:0 0 0 4px rgba(200,245,100,.35);transform:scale(0);transition:transform .5s var(--ease)}
+li.on .idx-row::before{transform:scale(1)}
+li.on .idx-row .n{color:transparent}
+li.on .idx-row h3{color:var(--navy-900)}
+li:not(.on) .idx-row p{opacity:.72}
+.idx-stage{grid-column:8/13;grid-row:1;position:sticky;top:calc(var(--hd) + 36px)}
+.idx-stage .plate{height:452px;overflow:hidden}
+.mf{position:absolute;inset:0;padding:18px;display:grid;align-content:center;justify-items:center;opacity:0;visibility:hidden;clip-path:inset(0 0 100% 0);transition:clip-path .7s var(--ease-io),opacity .3s linear .4s,visibility 0s linear .7s}
+.mf.on{opacity:1;visibility:visible;clip-path:inset(0 0 0 0);transition:clip-path .7s var(--ease-io),opacity .2s linear,visibility 0s;z-index:1}
+.mf>.sc{width:100%;max-width:392px}
+.idx-cap b{min-width:3.6em}
+
+/* Figuras chicas de los módulos (fragmentos de pantallas reales). */
+.wk{padding:0 0 10px}
+.wk-g{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;padding:10px 12px 4px}
+.wk-g div{display:grid;gap:4px;align-content:start}.wk-g b{font-size:10px;font-weight:600;color:var(--navy-500);text-align:center;font-family:var(--mono)}
+.wk-g s{display:block;height:22px;border-radius:5px;border-left:3px solid var(--svc,#1f4fbe);background:var(--bg,rgba(31,79,190,.12));text-decoration:none}
+.wk-f{display:flex;gap:5px;flex-wrap:wrap;padding:8px 12px 2px;border-top:1px solid var(--line);margin-top:6px}
+.lk{display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:10px;background:var(--sky-50);font-family:var(--mono);font-size:10.5px;color:var(--sky-800)}
+.lk svg{width:13px;height:13px;flex:none}
+.pad{padding:14px;display:grid;gap:10px}
+.rowl{display:flex;align-items:center;gap:9px;padding:9px 0;border-top:1px solid var(--line);font-size:11.5px}
+.rowl:first-of-type{border-top:0}
+.rowl div{display:grid;min-width:0;flex:1}.rowl b{font-weight:600}.rowl em{font-style:normal;font-size:10px;color:var(--navy-500)}
+.rowl .amt{font-family:var(--mono);font-weight:500;font-size:11.5px;flex:none}
+.h6{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-300)}
+.doc{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px}
+.doc-p{display:grid;gap:4px}.doc-p u{display:block;height:4px;border-radius:2px;background:rgba(15,30,51,.1);text-decoration:none}
+.doc-m{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:700;padding-bottom:5px;border-bottom:1px solid var(--line);margin-bottom:2px}
+.fmt{display:grid;gap:4px}.fmt i{font-style:normal;font-family:var(--mono);font-size:9.5px;font-weight:700;padding:4px 8px;border-radius:6px;background:var(--sky-50);color:var(--sky-800);text-align:center}
+.dots{display:flex;gap:4px}.dots i{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--navy-100)}.dots i.d{background:var(--sky-700);border-color:var(--sky-700)}.dots i.n{border-color:var(--sky-700);box-shadow:0 0 0 3px rgba(31,79,190,.14)}
+.exs{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.ex{border-radius:9px;background:linear-gradient(160deg,#dbe8f6,#eef4fb);aspect-ratio:4/5;display:grid;align-content:end;padding:6px;font-size:9.5px;font-weight:600;position:relative;overflow:hidden}
+.ex svg{position:absolute;inset:8% 14% 26%;width:72%;height:66%;stroke:var(--sky-700);stroke-width:2.2;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.bars{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;align-items:end;height:120px;padding:0 2px}
+.bars i{display:block;border-radius:5px 5px 0 0;background:var(--sky-300);height:calc(var(--h)*1%)}
+.bars i:last-child{background:var(--sky-700)}
+.bars-x{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;font-family:var(--mono);font-size:9px;color:var(--navy-300);text-align:center;border-top:1px solid var(--line);padding-top:5px}
+.xls{display:inline-flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;color:#1b704b;border:1px solid rgba(27,112,75,.28);border-radius:8px;padding:5px 9px}
+.pt{border-radius:16px;background:linear-gradient(165deg,#dfeaf7,#f2f6fc 60%);padding:12px;display:grid;gap:9px}
+.pt-hi{font-size:17px;font-weight:700;letter-spacing:-.03em}
+.pt-next{border-radius:14px;background:linear-gradient(150deg,#2a5cc8,#0f3781);color:#fff;padding:12px;display:grid;gap:4px}
+.pt-next small{font-size:9.5px;opacity:.8}.pt-next b{font-size:15px;font-weight:700;letter-spacing:-.025em;line-height:1.2}.pt-next span{font-size:10px;opacity:.86}
+.pt-next div{display:flex;gap:6px;margin-top:6px}.pt-next div i{font-style:normal;font-size:10px;font-weight:700;padding:6px 9px;border-radius:9px;background:rgba(255,255,255,.16)}.pt-next div i:first-child{background:#fff;color:var(--sky-800)}
+.pt-q{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.pt-q i{font-style:normal;font-size:9px;font-weight:600;text-align:center;background:#fff;border-radius:10px;padding:9px 2px}
+
+/* ── Boceto del resto ──────────────────────────────────────────────────── */
+.sk{margin-top:44px;border:1px dashed rgba(15,30,51,.3);border-radius:10px;padding:8px 24px 14px}
+.sk li{display:grid;grid-template-columns:44px 74px minmax(0,3fr) minmax(0,4fr);gap:20px;align-items:start;padding:18px 0;border-top:1px solid var(--rule-soft)}
+.sk li:first-child{border-top:0}
+.sk .n{font-family:var(--mono);font-size:11px;color:var(--navy-300);padding-top:5px}
+.sk svg{width:74px;height:50px;border:1px solid var(--rule);border-radius:4px;background:#fff}
+.sk svg rect{fill:var(--navy-100)}.sk svg .k{fill:var(--navy-900)}.sk svg .s{fill:var(--sky-300)}.sk svg .l{fill:var(--lime-400)}
+.sk h4{font-size:20px;line-height:1.2;letter-spacing:-.03em;font-weight:500}
+.sk h4 small{display:block;font-family:var(--mono);font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--navy-500);font-weight:400;margin-bottom:5px}
+.sk p{font-size:14.5px;line-height:1.5;color:var(--navy-500)}
+
+/* ── Cierre ────────────────────────────────────────────────────────────── */
+.end{margin-top:128px;border-top:1px solid var(--navy-900);padding:72px 0 88px}
+.end-g{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px;align-items:end}
+.end-mark{grid-column:1/4;align-self:start}
+.end-mark svg{width:min(190px,100%);height:auto;overflow:visible}
+.end-mark path{stroke:var(--sky-700);stroke-width:6.5;stroke-linecap:round;fill:none}
+.end-mark circle{fill:var(--lime-400);transform-origin:36px 24px;transform-box:view-box}
+.end h2{grid-column:4/13;font-size:clamp(40px,7vw,100px);letter-spacing:-.055em;line-height:.98}
+.end-b{grid-column:4/13;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,4fr);gap:24px;align-items:end;margin-top:40px}
+.end-b p{font-size:19px;color:var(--navy-700);max-width:25em;letter-spacing:-.012em}
+.ft{border-top:1px solid var(--rule);padding:22px 0 40px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+
+/* ════════════════════════════════════════════════════════════════════════
+   MOVIMIENTO (solo con JS y sin movimiento reducido)
+   ════════════════════════════════════════════════════════════════════════ */
+@keyframes rise{from{transform:translateY(108%)}to{transform:none}}
+@keyframes fade{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes rule{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes wipe{from{clip-path:inset(0 0 100% 0)}to{clip-path:inset(0 0 0 0)}}
+/* El turno «se imprime»: primero la barra del servicio, después el cuerpo. */
+@keyframes ink{0%{clip-path:inset(0 100% 0 0);opacity:1}35%{clip-path:inset(0 calc(100% - 5px) 0 0)}100%{clip-path:inset(0 0 0 0);opacity:1}}
+@keyframes nowdrop{from{transform:translateY(calc(var(--now)*var(--row)/-2));opacity:0}20%{opacity:1}to{transform:none;opacity:1}}
+@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes pop{0%{transform:scale(0)}70%{transform:scale(1.18)}100%{transform:scale(1)}}
+html.js:not(.rm) .hd::after{animation:rule 1.1s var(--ease-io) both}
+html.js:not(.rm) h1 .line>span{animation:rise 1s var(--ease) both;animation-delay:calc(.12s + var(--i)*.11s)}
+html.js:not(.rm) .ld{animation:fade .8s var(--ease) both;animation-delay:calc(.15s + var(--i)*.08s)}
+html.js:not(.rm) .hero-fig .plate{animation:wipe 1s var(--ease-io) .5s both}
+html.js:not(.rm) .hero-fig .ap{opacity:0;animation:ink .7s var(--ease) both;animation-delay:calc(1.1s + var(--i)*.085s)}
+html.js:not(.rm) .hero-fig .ag-now{animation:nowdrop 1.5s var(--ease-io) 1.9s both}
+html.js:not(.rm) [data-rv]{transition:opacity .8s var(--ease),transform .9s var(--ease),clip-path 1s var(--ease-io);transition-delay:calc(var(--i,0)*.07s)}
+html.js:not(.rm) [data-rv="fade"]:not(.in){opacity:0;transform:translateY(12px)}
+html.js:not(.rm) [data-rv="rise"]{overflow:hidden;padding-bottom:.12em;margin-bottom:-.12em;transition:none}
+html.js:not(.rm) [data-rv="rise"]>span{display:block;transition:transform 1s var(--ease);transition-delay:calc(var(--i,0)*.09s)}
+html.js:not(.rm) [data-rv="rise"]:not(.in)>span{transform:translateY(110%)}
+html.js:not(.rm) [data-rv="rule"]{position:relative;border-top-color:transparent}
+html.js:not(.rm) [data-rv="rule"]::before{content:"";position:absolute;left:0;right:0;top:-1px;height:1px;background:var(--rule);transform-origin:0 50%;transition:transform 1.2s var(--ease-io)}
+html.js:not(.rm) [data-rv="rule"].ink::before{background:var(--navy-900)}
+html.js:not(.rm) [data-rv="rule"]:not(.in)::before{transform:scaleX(0)}
+html.js:not(.rm) .end-mark path{stroke-dasharray:1;stroke-dashoffset:1}
+html.js:not(.rm) .end-mark circle{transform:scale(0)}
+html.js:not(.rm) .end-mark.in path{animation:draw 1.3s var(--ease-io) .1s both}
+html.js:not(.rm) .end-mark.in circle{animation:pop .6s var(--ease) 1.25s both}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+/* Con movimiento reducido el reloj no corre: se saca, y la hora pasa al rótulo de cada capítulo. */
+.rm-only{display:none}
+html.rm .rm-only{display:inline}
+html.rm .clk{display:none}
+html.rm .ch-txt{position:static;margin-top:30px}
+html.rm .day-body{padding-bottom:0}
+
+/* ════════════════════════════════════════════════════════════════════════
+   CELULAR — otra composición, no un recorte: el reloj pasa a una barra fija
+   arriba, el texto de cada capítulo va con su lámina, y en Módulos la lámina
+   queda fija mientras el índice corre por debajo.
+   ════════════════════════════════════════════════════════════════════════ */
+@media (max-width:1079px){
+  .hd-nav{gap:20px}
+  .hero-copy{grid-column:1/6}.hero-fig{grid-column:6/13}
+  .ag-head span:last-child{font-size:10px}
+  .f3 .tv{margin-left:-90px}
+}
+@media (max-width:899px){
+  :root{--hd:56px;--gut:16px}
+  body{font-size:16px}
+  .hd-nav,.hd-cta .lnk-in,.btn .full{display:none}
+  .btn .short{display:inline}
+  .hd .btn.sm{height:36px;padding:0 13px;font-size:13.5px;gap:9px}
+  .hd-in{gap:12px}.hd-cta{margin-left:auto}
+  .hd-menu{display:block}
+  .hd-panel{position:fixed;inset:var(--hd) 0 auto 0;background:var(--paper);border-bottom:1px solid var(--navy-900);padding:8px var(--gut) 20px;z-index:39;transform:translateY(-110%);visibility:hidden;transition:transform .5s var(--ease),visibility 0s linear .5s}
+  .hd-panel.open{display:block;transform:none;visibility:visible;transition:transform .5s var(--ease),visibility 0s}
+  .hd-panel{display:block}
+  .hd-panel a{display:flex;justify-content:space-between;align-items:baseline;padding:15px 0;border-bottom:1px solid var(--rule);font-size:24px;font-weight:500;letter-spacing:-.035em}
+  .hd-panel a span{font-family:var(--mono);font-size:11px;letter-spacing:.09em;color:var(--navy-300)}
+  .hero{padding-top:22px}
+  .dateline span:last-child{display:none}
+  h1{font-size:clamp(40px,11.9vw,64px);margin-top:18px;line-height:1}
+  .hero-grid{display:block;margin-top:24px}
+  .hero-copy{gap:22px}
+  .toc{display:none}
+  .lead{font-size:17.5px}
+  .cta-row .btn{width:100%}
+  .cta-row{justify-content:space-between}
+  .hero-fig{margin-top:34px}
+  .hero-fig .plate-in{padding:10px}
+  .ag{--row:50px}
+  .ag .c3{display:none}
+  .ap em{display:none}
+  .ap{justify-content:flex-start;padding-top:5px;gap:3px}
+  .ap .tag{position:static;align-self:flex-start}
+  .ag-grid{--cols:2!important}
+  .facts{grid-template-columns:1fr 1fr;margin-top:36px}
+  .facts li{padding:16px 12px 18px 14px}
+  .facts li:nth-child(odd){border-left:0;padding-left:0}
+  .facts li:nth-child(n+3){border-top:1px solid var(--rule)}
+  .facts strong{font-size:22px}.facts span{font-size:13.5px}
+  .sec{padding-top:84px}
+  .sec-hd{display:block}
+  .sec-hd h2{margin-top:14px}
+  .sec-hd p:not(.mono){font-size:17.5px;margin-top:14px}
+  /* Reloj: barra fija bajo el encabezado, con la hora, el paso y el avance del día. */
+  .clk{top:var(--hd);height:auto;margin-inline:calc(-1*var(--gut));background:rgba(251,252,254,.94);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--rule);z-index:20}
+  .clk-in{width:auto;display:flex;align-items:center;gap:12px;padding:9px var(--gut);background:none;border:0}
+  .clk-t{font-size:22px;letter-spacing:-.06em;margin:0}
+  .clk-m{flex:1;min-width:0;gap:10px}
+  .clk-bar{flex:1;width:auto;order:3}
+  .clk-lbl{display:block;font-size:13px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+  .clk-m .mono{order:2;font-size:10px}
+  .day-body{margin-top:26px;padding-bottom:0}
+  #modulos{padding-top:64px}
+  .ch{display:block;padding:34px 0 20px}
+  .ch:last-child{padding-bottom:20px}
+  .ch-txt{position:static;margin-top:0}
+  .ch-txt p:not(.mono){font-size:16px}
+  .ch-fig{padding-top:22px}
+  .plate-in{padding:12px}
+  .f-row{flex-direction:column;align-items:stretch}
+  .f1 .ph,.f2 .lock{align-self:center}
+  .f1 .strip{align-self:stretch}
+  .f3 .f-row{align-items:stretch}
+  .f3 .tv{margin:-6px 0 0 auto;width:232px}
+  .f4 .cb{width:auto}
+  .rc-row{grid-template-columns:34px 22px minmax(0,1fr) auto;padding:9px 10px}
+  .rc-row .rc-btn{display:none}
+  .rc .chips i:nth-child(n+3){display:none}
+  /* Módulos: la lámina arriba, fija; el índice pasa por debajo y la va cambiando. */
+  .idx{display:block;margin-top:28px}
+  .idx-stage{top:var(--hd);margin-inline:calc(-1*var(--gut));padding:10px var(--gut) 8px;background:var(--paper);border-bottom:1px solid var(--rule);z-index:20}
+  .idx-stage .plate{height:300px}
+  .mf{padding:10px}
+  .mf>.sc{max-width:392px;transform:scale(.8);transform-origin:50% 50%;width:122%;flex:none}
+  .idx-cap{display:none}
+  .idx-list{border-top:0}
+  .idx-row{grid-template-columns:34px minmax(0,1fr);padding:20px 0 22px}
+  .idx-row::before{top:31px}
+  .idx-row .n{padding-top:9px}
+  .idx-row p{font-size:15px}
+  .sk{padding:4px 14px 10px;margin-top:28px}
+  .sk li{grid-template-columns:60px minmax(0,1fr);gap:6px 14px;padding:16px 0}
+  .sk .n{display:none}
+  .sk svg{width:60px;height:41px;grid-row:1/3}
+  .sk h4{font-size:18px}
+  .sk p{grid-column:2}
+  .end{margin-top:84px;padding:44px 0 56px}
+  .end-g{display:block}
+  .end-mark svg{width:84px}
+  .end h2{margin-top:26px;font-size:clamp(40px,12.6vw,72px);line-height:1}
+  .end-b{display:grid;grid-template-columns:1fr;margin-top:22px;gap:26px}
+  .end-b p{font-size:17.5px}
+  .end .cta-row .btn{width:100%}
+}
+@media (max-width:899px){html.rm .ch-txt{margin-top:0}}
+</style>
+</head>
+<body id="top">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f4fbe"/><stop offset="1" stop-color="#5e92cc"/></linearGradient>
+    <symbol id="logo" viewBox="0 0 48 48">
+      <rect width="48" height="48" rx="14" fill="url(#lg)"/>
+      <svg x="4.8" y="4.8" width="38.4" height="38.4" viewBox="0.6 0 48 48"><path d="M30.88 14.17 A12 12 0 1 0 30.88 33.83" stroke="#fff" stroke-width="6.5" stroke-linecap="round" fill="none"/><circle cx="36" cy="24" r="4.4" fill="#c8f564"/></svg>
+    </symbol>
+    <symbol id="arr" viewBox="0 0 14 14"><path d="M1 7h11M8 3l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<header class="hd">
+  <div class="wrap hd-in">
+    <a class="logo" href="#top" aria-label="Consultorio Online, inicio"><svg aria-hidden="true"><use href="#logo"/></svg><span style="display:contents"><b>Consultorio</b> <span>Online</span></span></a>
+    <nav class="hd-nav" aria-label="Secciones">
+      <a href="#dia">Un día</a><a href="#modulos">Módulos</a><a href="#resto">Precios</a><a href="#resto">Seguridad</a><a href="#resto">Ayuda</a>
+    </nav>
+    <div class="hd-cta">
+      <a class="lnk-in" href="#top">Ingresar</a>
+      <a class="btn sm" href="#cierre"><span class="full">Probá 14 días gratis</span><span class="short">Probar gratis</span></a>
+    </div>
+    <button class="hd-menu" type="button" aria-expanded="false" aria-controls="menu">Menú</button>
+  </div>
+  <nav class="hd-panel" id="menu" aria-label="Menú">
+    <a href="#dia">Un día en tu consultorio <span>02</span></a>
+    <a href="#modulos">Módulos <span>03</span></a>
+    <a href="#resto">Precios <span>08</span></a>
+    <a href="#resto">Seguridad <span>07</span></a>
+    <a href="#top">Ingresar <span>→</span></a>
+  </nav>
+</header>
+
+<main>
+<!-- ═══════════ 01 · HERO ═══════════ -->
+<section class="hero">
+  <div class="wrap">
+    <p class="mono dateline ld" style="--i:0"><span>N.º 01 — Software de gestión para consultorios de salud</span><span>Jueves 19 de noviembre · <b>09:40</b></span></p>
+    <h1>
+      <span class="line l1"><span style="--i:0">Del primer turno</span></span>
+      <span class="line"><span style="--i:1">al cierre de caja.</span></span>
+    </h1>
+    <div class="hero-grid">
+      <div class="hero-copy">
+        <p class="lead ld" style="--i:4">Agenda, turnos online, historia clínica y cobros en un mismo lugar. Para un profesional solo o para un equipo con secretaría.</p>
+        <div class="cta-row ld" style="--i:5">
+          <a class="btn" href="#cierre">Probá 14 días gratis</a>
+          <a class="lnk" href="#resto">Ver precios <svg aria-hidden="true"><use href="#arr"/></svg></a>
+        </div>
+        <p class="mono ld" style="--i:6">Sin tarjeta · En todos los planes</p>
+        <nav class="toc ld" style="--i:8" aria-label="En esta página">
+          <span class="mono">En esta página</span>
+          <a href="#dia"><span>02</span>Un día en tu consultorio</a>
+          <a href="#modulos"><span>03</span>Módulos</a>
+          <a href="#resto"><span>08</span>Precios y oferta lanzamiento</a>
+        </nav>
+      </div>
+      <figure class="hero-fig">
+        <div class="plate"><div class="plate-in">
+          <div class="ag card sc" aria-hidden="true" style="--rows:5">
+            <div class="top"><b>Agenda</b><span class="seg"><i class="on">Día</i><i>Semana</i><i>Mes</i><i>Lista</i></span><span class="when">Jue 19 nov</span></div>
+            <div class="ag-grid" style="--cols:3">
+              <div class="ag-corner"></div>
+              <div class="ag-head"><span class="av" style="--c:#1f4fbe">JP</span><span>Lic. Julia Paredes</span></div>
+              <div class="ag-head"><span class="av" style="--c:#3d7010">MS</span><span>Lic. Martín Sosa</span></div>
+              <div class="ag-head c3"><span class="av" style="--c:#0f3781">CB</span><span>Dra. Carla Benítez</span></div>
+              <div class="ag-hours"><span>08:00</span><span>09:00</span><span>10:00</span><span>11:00</span><span>12:00</span></div>
+              <div class="ag-col">
+                <div class="ap done" style="--s:0;--d:2;--svc:#1f4fbe;--i:0"><b>Lucía Giménez</b><em>Sesión de kinesiología</em><span class="tag done">✓ Hecho</span></div>
+                <div class="ap done" style="--s:2;--d:2;--svc:#1f4fbe;--i:3"><b>Nicolás Herrera</b><em>Sesión de kinesiología</em><span class="tag done">✓ Hecho</span></div>
+                <div class="ap" style="--s:4;--d:1;--svc:#8ecc30;--i:6"><b>Olga Ibáñez</b></div>
+                <div class="ap" style="--s:5;--d:2;--svc:#1f4fbe;--i:8"><b>Ramiro Quiroga</b><em>Sesión de kinesiología</em><span class="tag confirmed">Confirmado</span></div>
+                <div class="ap" style="--s:8;--d:2;--svc:#5e92cc;--i:11"><b>Valentina Ruiz</b><em>Terapia manual</em><span class="tag pending">Pendiente</span></div>
+              </div>
+              <div class="ag-col">
+                <div class="ap done" style="--s:1;--d:2;--svc:#3d7010;--i:1"><b>Sofía Acosta</b><em>Osteopatía</em><span class="tag done">✓ Hecho</span></div>
+                <div class="ap" style="--s:3;--d:2;--svc:#3d7010;--i:4"><b>Héctor Molina</b><em>Osteopatía</em><span class="tag insala">En sala 4'</span></div>
+                <div class="ap" style="--s:6;--d:2;--svc:#8ecc30;--i:9"><b>Camila Duarte</b><em>Evaluación inicial</em><span class="tag confirmed">Confirmado</span></div>
+                <div class="ap" style="--s:8;--d:1;--svc:#3d7010;--i:12"><b>Bruno Ledesma</b></div>
+              </div>
+              <div class="ag-col c3">
+                <div class="ap done" style="--s:0;--d:1;--svc:#5e92cc;--i:2"><b>Marta Villalba</b></div>
+                <div class="ap noshow" style="--s:1;--d:2;--svc:#1f4fbe;--i:5"><b>Iván Peralta</b><em>Consulta</em><span class="tag noshow">Ausente</span></div>
+                <div class="ap" style="--s:4;--d:2;--svc:#5e92cc;--i:7"><b>Rocío Maidana</b><em>Terapia manual</em><span class="tag confirmed">Confirmado</span></div>
+                <div class="ap" style="--s:7;--d:2;--svc:#8ecc30;--i:10"><b>Emilia Funes</b><em>Evaluación inicial</em><span class="tag hold">Pendiente de pago</span></div>
+              </div>
+              <div class="ag-now" style="--now:3.33" data-t="09:40"></div>
+            </div>
+          </div>
+        </div></div>
+        <figcaption class="ld" style="--i:9"><b>FIG. 1</b><span>La agenda de un jueves, con cada profesional en su columna. La barra es el servicio; el fondo, el estado del turno.</span></figcaption>
+      </figure>
+    </div>
+    <ul class="facts">
+      <li data-rv="fade" style="--i:0"><strong>14 días</strong><span>de prueba gratis en todos los planes, sin tarjeta.</span></li>
+      <li data-rv="fade" style="--i:1"><strong>$ 29.900</strong><span>por mes el plan Individual. Hay planes para equipos de hasta 10.</span></li>
+      <li data-rv="fade" style="--i:2"><strong>4 vistas</strong><span>de agenda: día, semana, lista y mes.</span></li>
+      <li data-rv="fade" style="--i:3"><strong>3 roles</strong><span>Titular, Profesional y Secretaría. Cada uno ve lo suyo.</span></li>
+    </ul>
+  </div>
+</section>
+
+<!-- ═══════════ 02 · UN DÍA EN TU CONSULTORIO ═══════════ -->
+<section class="sec" id="dia">
+  <div class="wrap">
+    <div class="sec-hd" data-rv="rule">
+      <p class="mono">§ 02 — Un día en tu consultorio</p>
+      <h2><span data-rv="rise"><span>Un jueves cualquiera,</span></span> <span data-rv="rise" style="--i:1"><span><i>de las ocho a la caja.</i></span></span></h2>
+      <p data-rv="fade" style="--i:2">Seguí un turno desde que el paciente lo reserva hasta que queda cobrado. Es el mismo recorrido para un profesional solo y para un equipo con secretaría.</p>
+    </div>
+
+    <div class="day-body">
+      <div class="clk" aria-hidden="true"><div class="clk-in">
+        <div class="clk-t" id="clk">08:10</div>
+        <div class="clk-m"><span class="mono" id="clk-n">01 / 04</span><span class="clk-lbl" id="clk-l">Reserva online</span><span class="clk-bar"></span></div>
+      </div></div>
+
+      <!-- 1 · Reserva online -->
+      <article class="ch" data-t0="490" data-t1="490" data-l="Reserva online">
+        <div class="ch-txt">
+          <p class="mono"><b><span class="rm-only">08:10 · </span>Reserva online</b> · antes de que abras</p>
+          <h3>Reservan desde tu link, a cualquier hora.</h3>
+          <p>Cada consultorio tiene su turnero. El paciente elige profesional, servicio y horario, y el turno entra solo a la agenda. Si querés, con seña por Mercado Pago.</p>
+        </div>
+        <figure class="ch-fig f1">
+          <div class="plate" data-scrub><div class="plate-in"><div class="f-row">
+            <div class="ph sc" aria-hidden="true"><div class="ph-screen">
+              <div class="ph-bar"><span class="cm">CA</span>Consultorio Almagro</div>
+              <ol class="ph-steps"><li class="ok"></li><li class="ok"></li><li class="on"></li><li></li></ol>
+              <h5>Elegí día y horario</h5>
+              <p class="ph-sub">Lic. Julia Paredes · Evaluación inicial</p>
+              <div class="ph-days"><i class="on">Jue 19</i><i>Vie 20</i><i>Lun 23</i></div>
+              <div class="ph-slots"><i>09:00</i><i>09:30</i><i class="pick sq" style="--a:.1;--w:.12" data-t="10:30">10:30</i><i>11:15</i><i>15:00</i><i>16:30</i></div>
+              <div class="ph-sum"><small>Tu turno</small><div><span>Profesional</span><b>Lic. Julia Paredes</b></div><div><span>Fecha y hora</span><b class="sq" style="--a:.2;--w:.1">Jue 19 nov, 10:30</b></div></div>
+              <div class="ph-cta sq" style="--a:.28;--w:.1">Confirmar turno</div>
+              <div class="ph-ok sq" style="--a:.42;--w:.2"><span class="chk">✓</span><b>¡Turno confirmado!</b><p>Te mandamos un email con los datos del turno.</p>
+                <dl><div><dt>Profesional</dt><dd>Lic. Julia Paredes</dd></div><div><dt>Fecha y hora</dt><dd>Jue 19 nov, 10:30</dd></div><div><dt>Seña pagada</dt><dd>$ 6.000</dd></div></dl></div>
+            </div></div>
+            <div class="strip card sc" aria-hidden="true">
+              <div class="top"><span class="av" style="--c:#1f4fbe">JP</span><b>Lic. Julia Paredes</b><span class="when">Jue 19</span></div>
+              <ul>
+                <li style="--svc:#1f4fbe"><time>10:00</time><div><b>Nicolás Herrera</b><em>Sesión de kinesiología</em></div><span class="tag confirmed">Confirmado</span></li>
+                <li class="slot2" style="display:block;padding:0;border:0;background:none;overflow:visible">
+                  <ul style="padding:0"><li class="free sq" style="--a:.62;--w:.12;display:grid"><time>10:30</time><div><b style="font-weight:500">Libre</b></div><span></span></li>
+                  <li class="new sq" style="--a:.68;--w:.22;--svc:#8ecc30"><time>10:30</time><div><b>Lucía Giménez</b><em>Evaluación inicial · Seña</em></div><span class="tag confirmed">Confirmado</span></li></ul>
+                </li>
+                <li style="--svc:#5e92cc"><time>11:15</time><div><b>Olga Ibáñez</b><em>Terapia manual</em></div><span class="tag pending">Pendiente</span></li>
+              </ul>
+            </div>
+          </div></div></div>
+          <figcaption><b>FIG. 2</b><span>El turnero en el celular del paciente y, al lado, la agenda del profesional recibiendo el turno.</span></figcaption>
+        </figure>
+      </article>
+
+      <!-- 2 · Aviso -->
+      <article class="ch" data-t0="491" data-t1="491" data-l="Aviso">
+        <div class="ch-txt">
+          <p class="mono"><b><span class="rm-only">08:11 · </span>Aviso</b> · un minuto después</p>
+          <h3>El aviso sale solo, para los dos lados.</h3>
+          <p>A vos te llega al celular apenas alguien reserva. Al paciente, un mail con los datos del turno; desde ahí puede cambiarlo o cancelarlo sin llamarte.</p>
+        </div>
+        <figure class="ch-fig f2">
+          <div class="plate" data-scrub><div class="plate-in"><div class="f-row">
+            <div class="lock sc" aria-hidden="true">
+              <div class="lock-t">08:11</div><div class="lock-d">jueves 19 de noviembre</div>
+              <div class="nt sq" style="--a:.12;--w:.22"><svg><use href="#logo"/></svg><div><div class="nt-h"><span>Consultorio Online</span><span>ahora</span></div><b>Nuevo turno online</b><p>Lucía Giménez · hoy 10:30 · Evaluación inicial con Lic. Julia Paredes</p></div></div>
+              <div class="nt sq" style="--a:.5;--w:.22"><svg><use href="#logo"/></svg><div><div class="nt-h"><span>Consultorio Online</span><span>ahora</span></div><b>Seña acreditada</b><p>$ 6.000 por Mercado Pago, en tu cuenta.</p></div></div>
+            </div>
+            <div class="ml card sc sq" aria-hidden="true" style="--a:.3;--w:.26">
+              <div class="ml-h"><span class="cm">CA</span><div><b>Consultorio Almagro</b><span>para Lucía Giménez</span></div><time>08:11</time></div>
+              <h5>Tu turno del jueves 19 de noviembre, 10:30</h5>
+              <div class="ml-box"><b>Evaluación inicial · 45 min</b><span>Lic. Julia Paredes · Consultorio Almagro</span></div>
+              <p>Si no podés venir, cambialo o cancelalo desde acá. No hace falta llamar.</p>
+              <div class="ml-a"><span class="pill-b">Cambiar día y horario</span><span class="txt-b">Cancelar turno</span></div>
+            </div>
+          </div></div></div>
+          <figcaption><b>FIG. 3</b><span>El aviso push en el celular del profesional y el mail que recibe el paciente.</span></figcaption>
+        </figure>
+      </article>
+
+      <!-- 3 · Llegada y sala -->
+      <article class="ch" data-t0="624" data-t1="631" data-l="Llegada y sala">
+        <div class="ch-txt">
+          <p class="mono"><b><span class="rm-only">10:24 · </span>Llegada y sala</b> · media mañana</p>
+          <h3>Llegó, espera, pasa.</h3>
+          <p>Secretaría marca la llegada con un clic y el profesional llama desde su pantalla. En el plan Clínica, un televisor en la sala muestra a quién le toca y a qué consultorio va.</p>
+        </div>
+        <figure class="ch-fig f3">
+          <div class="plate" data-scrub><div class="plate-in"><div class="f-row">
+            <div class="rc card sc" aria-hidden="true">
+              <div class="top"><b>Recepción</b><span class="chips"><i class="on">Todos 6</i><i>Por llegar 3</i><i>En sala 1</i></span><span class="when">Hoy</span></div>
+              <div class="rc-row"><time>10:00</time><span class="av" style="--c:#3d7010">MS</span><div><b>Héctor Molina</b><em>Osteopatía · Lic. Martín Sosa</em></div><span class="tag attending">En atención</span><span class="rc-btn ghost">Llamar</span></div>
+              <div class="rc-row hot sq" style="--a:.16;--w:.14"><time>10:30</time><span class="av" style="--c:#1f4fbe">JP</span><div><b>Lucía Giménez</b><em>Evaluación inicial · Lic. Julia Paredes</em></div>
+                <span class="swap"><span class="tag confirmed sq s0" style="--a:.16;--w:.08">Por llegar</span><span class="tag insala sq sq2 s1" style="--a:.2;--w:.08;--b:.52">En sala 3'</span><span class="tag called sq s1" style="--a:.56;--w:.08">Llamado</span></span>
+                <span class="swap"><span class="rc-btn pri sq s0" style="--a:.16;--w:.08">Llegó</span><span class="rc-btn pri sq sq2 s1" style="--a:.2;--w:.08;--b:.52">Llamar</span><span class="rc-btn sq s1" style="--a:.56;--w:.08">En atención</span></span></div>
+              <div class="rc-row"><time>10:30</time><span class="av" style="--c:#0f3781">CB</span><div><b>Rocío Maidana</b><em>Terapia manual · Dra. Carla Benítez</em></div><span class="tag confirmed">Por llegar</span><span class="rc-btn">Llegó</span></div>
+              <div class="rc-row"><time>11:00</time><span class="av" style="--c:#3d7010">MS</span><div><b>Camila Duarte</b><em>Evaluación inicial · Lic. Martín Sosa</em></div><span class="tag confirmed">Por llegar</span><span class="rc-btn">Llegó</span></div>
+              <div class="rc-row"><time>09:30</time><span class="av" style="--c:#1f4fbe">JP</span><div><b>Nicolás Herrera</b><em>Sesión de kinesiología · Lic. Julia Paredes</em></div><span class="tag done">✓ Atendido</span><span class="rc-btn ghost">Llamar</span></div>
+            </div>
+            <div class="tv sc" aria-hidden="true">
+              <div class="tv-top"><span>Consultorio Almagro · Sala de espera</span><span class="live">En vivo</span></div>
+              <div class="tv-call"><small>Llamado</small><b>Lucía G.</b><span>Consultorio 2 · Lic. Julia Paredes</span>
+                <div class="tv-idle sq" style="--a:.6;--w:.12"><b>Te damos la bienvenida.</b><span>Sala de espera</span></div></div>
+              <ul><li><span>Rocío M.</span><span>10:30</span></li><li><span>Camila D.</span><span>11:00</span></li></ul>
+            </div>
+          </div></div></div>
+          <figcaption><b>FIG. 4</b><span>Recepción: «Por llegar» pasa a «En sala» y después a «Llamado». Abajo, la pantalla de la sala.</span></figcaption>
+        </figure>
+      </article>
+
+      <!-- 4 · Cobro y caja -->
+      <article class="ch" data-t0="675" data-t1="1180" data-l="Cobro y caja">
+        <div class="ch-txt">
+          <p class="mono"><b><span class="rm-only">19:40 · </span>Cobro y caja</b> · hasta el cierre</p>
+          <h3>Cobrás en el momento. La caja se arma sola.</h3>
+          <p>Efectivo, transferencia, tarjeta o Mercado Pago: cada cobro queda en su turno. Al cerrar ves cuánto entró, por qué medio y cuánto le toca a cada profesional.</p>
+        </div>
+        <figure class="ch-fig f4">
+          <div class="plate" data-scrub><div class="plate-in"><div class="f-row">
+            <div class="cb card sc" aria-hidden="true">
+              <div class="cb-h"><b>Cobrar</b><span>Lucía Giménez · Evaluación inicial</span></div>
+              <div class="cb-amt"><small>Resto en el consultorio</small><strong>$ 12.000</strong></div>
+              <div class="cb-m"><i>Efectivo</i><i class="pick sq" style="--a:.08;--w:.1" data-t="Transferencia">Transferencia</i><i>Tarjeta</i><i>Mercado Pago</i></div>
+              <div class="cb-go"><span>Cobrar $ 12.000</span><span class="ok sq" style="--a:.24;--w:.1">✓ Pagado · Transferencia</span></div>
+            </div>
+            <div class="cj card sc" aria-hidden="true">
+              <div class="top"><b>Caja</b><span class="seg"><i class="on">Día</i><i>Mes</i></span><span class="when">Jue 19 nov</span></div>
+              <div class="cj-kpi"><small>Cobrado hoy</small><strong id="cj-total">$ 412.000</strong><span>23 cobros</span></div>
+              <div class="cj-m sq" style="--a:.4;--w:.4">
+                <h6>Por medio de pago</h6>
+                <div><span>Transferencia</span><u style="--v:1"></u><span>$ 148.000</span></div>
+                <div><span>Efectivo</span><u style="--v:.85"></u><span>$ 126.000</span></div>
+                <div><span>Mercado Pago</span><u style="--v:.65"></u><span>$ 96.000</span></div>
+                <div><span>Tarjeta</span><u style="--v:.28"></u><span>$ 42.000</span></div>
+              </div>
+              <table class="cj-t">
+                <caption>Cobrado por profesional</caption>
+                <tr><th>Profesional</th><th>Total</th><th>Destina</th><th>Recibe</th><th>Neto</th></tr>
+                <tr><td>Julia Paredes</td><td>$ 168.000</td><td>$ 50.400</td><td class="z">$ 0</td><td>$ 117.600</td></tr>
+                <tr><td>Martín Sosa</td><td>$ 140.000</td><td>$ 42.000</td><td class="z">$ 0</td><td>$ 98.000</td></tr>
+                <tr><td>Carla Benítez</td><td>$ 104.000</td><td class="z">$ 0</td><td>$ 92.400</td><td>$ 196.400</td></tr>
+                <tr class="tot"><td>Total</td><td>$ 412.000</td><td>$ 92.400</td><td>$ 92.400</td><td>$ 412.000</td></tr>
+              </table>
+            </div>
+          </div></div></div>
+          <figcaption><b>FIG. 5</b><span>El cobro del turno y la caja del día, con el reparto entre profesionales ya calculado.</span></figcaption>
+        </figure>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ 03 · MÓDULOS ═══════════ -->
+<section class="sec" id="modulos">
+  <div class="wrap">
+    <div class="sec-hd" data-rv="rule">
+      <p class="mono">§ 03 — Módulos</p>
+      <h2><span data-rv="rise"><span>Ocho piezas.</span></span> <span data-rv="rise" style="--i:1"><span><i>Un solo sistema.</i></span></span></h2>
+      <p data-rv="fade" style="--i:2">No son productos sueltos que hay que conectar: el turno que entra por el turnero es el mismo que cobrás, el que suma a la caja y el que aparece en el reporte.</p>
+    </div>
+    <div class="idx">
+      <div class="idx-stage">
+        <figure>
+          <div class="plate" aria-hidden="true">
+            <!-- 1 Agenda y sala -->
+            <div class="mf on"><div class="wk card sc">
+              <div class="top"><b>Agenda</b><span class="seg"><i>Día</i><i class="on">Semana</i><i>Mes</i><i>Lista</i></span></div>
+              <div class="wk-g">
+                <div><b>LUN</b><s></s><s style="--svc:#8ecc30;--bg:rgba(54,179,126,.14)"></s><s></s><s style="--svc:#5e92cc;--bg:rgba(15,30,51,.06)"></s></div>
+                <div><b>MAR</b><s style="--svc:#3d7010"></s><s style="height:48px;--svc:#5e92cc"></s><s style="--svc:#1f4fbe;--bg:rgba(255,176,32,.18)"></s></div>
+                <div><b>MIÉ</b><s style="--bg:rgba(54,179,126,.14)"></s><s style="--svc:#3d7010;--bg:rgba(15,30,51,.06)"></s><s style="--svc:#8ecc30"></s><s></s><s style="--svc:#5e92cc"></s></div>
+                <div><b>JUE</b><s style="height:48px;--svc:#5e92cc"></s><s></s><s style="--svc:#3d7010"></s></div>
+                <div><b>VIE</b><s style="--svc:#3d7010"></s><s></s><s style="--svc:#8ecc30;--bg:rgba(15,30,51,.06)"></s><s></s></div>
+              </div>
+              <div class="wk-f"><span class="tag insala">En sala 2</span><span class="tag called">Llamado 1</span><span class="tag attending">En atención 3</span><span class="tag done">✓ Hecho 11</span></div>
+            </div></div>
+            <!-- 2 Turnero -->
+            <div class="mf"><div class="card sc pad">
+              <div class="lk"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 8a2.6 2.6 0 0 0 3.7 0l2-2A2.6 2.6 0 0 0 8 2.3l-.7.7M8 6a2.6 2.6 0 0 0-3.7 0l-2 2A2.6 2.6 0 0 0 6 11.7l.7-.7"/></svg>consultorio-online.com/c/almagro</div>
+              <span class="h6">¿Con quién querés atenderte?</span>
+              <div class="rowl" style="padding-top:0"><span class="av" style="--c:#1f4fbe">JP</span><div><b>Lic. Julia Paredes</b><em>Kinesiología</em></div><span class="tag confirmed">Elegida</span></div>
+              <div class="rowl"><span class="av" style="--c:#3d7010">MS</span><div><b>Lic. Martín Sosa</b><em>Osteopatía</em></div></div>
+              <div class="rowl"><span class="av" style="--c:#6a7b96">1°</span><div><b>Primer turno disponible</b><em>Con cualquier profesional</em></div></div>
+              <div class="ph-slots" style="grid-template-columns:repeat(4,1fr)"><i>09:00</i><i>09:30</i><i style="background:#1f4fbe;color:#fff;border-color:#1f4fbe">10:30</i><i>11:15</i></div>
+            </div></div>
+            <!-- 3 Historia clínica y fichas -->
+            <div class="mf"><div class="card sc pad">
+              <span class="h6">Historia clínica · Lucía Giménez</span>
+              <div class="rowl" style="padding-top:0"><span class="av" style="--c:#1f4fbe">JP</span><div><b>Evaluación inicial</b><em>Lic. Julia Paredes · 19 nov</em></div><span class="tag pending">Solo vos</span></div>
+              <div class="rowl"><span class="av" style="--c:#3d7010">MS</span><div><b>Sesión de osteopatía</b><em>Lic. Martín Sosa · 12 nov</em></div><span class="tag confirmed">Compartida con vos</span></div>
+              <div class="doc"><div class="doc-p"><div class="doc-m"><span class="cm" style="width:16px;height:16px;border-radius:5px;font-size:7px">CA</span>Consultorio Almagro</div><u style="width:92%"></u><u style="width:78%"></u><u style="width:86%"></u><u style="width:40%"></u></div><div class="fmt"><i>PDF</i><i>WORD</i></div></div>
+            </div></div>
+            <!-- 4 Planes y ejercicios -->
+            <div class="mf"><div class="card sc pad">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div><span class="h6">Plan de tratamiento</span><b style="display:block;font-size:14px;letter-spacing:-.02em;margin-top:2px">Rehabilitación de rodilla</b></div><span class="tag confirmed">Kine · 4/10</span></div>
+              <div class="dots"><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="n"></i><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="exs">
+                <div class="ex"><svg viewBox="0 0 40 44"><circle cx="20" cy="6" r="4"/><path d="M20 10v14M20 14l-9 6M20 14l9 6M20 24l-7 16M20 24l7 16"/></svg>Sentadilla asistida</div>
+                <div class="ex"><svg viewBox="0 0 40 44"><circle cx="8" cy="20" r="4"/><path d="M12 22h16M28 22l8 10M28 22l6-12M16 22l-2 12"/></svg>Puente de glúteos</div>
+                <div class="ex"><svg viewBox="0 0 40 44"><circle cx="18" cy="6" r="4"/><path d="M18 10v16M18 14l10 4M18 26l-6 14M18 26l12 2 2 12"/></svg>Elevación de pierna</div>
+              </div>
+              <div class="lk"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 8a2.6 2.6 0 0 0 3.7 0l2-2A2.6 2.6 0 0 0 8 2.3l-.7.7M8 6a2.6 2.6 0 0 0-3.7 0l-2 2A2.6 2.6 0 0 0 6 11.7l.7-.7"/></svg>Compartido por link con Lucía</div>
+            </div></div>
+            <!-- 5 Cobros y cargos -->
+            <div class="mf"><div class="card sc pad">
+              <span class="h6">Cobros online</span>
+              <div class="rowl" style="padding-top:0"><div><b>Seña · Lucía Giménez</b><em>Evaluación inicial · jue 19, 10:30</em></div><span class="amt">$ 6.000</span><span class="tag paid">✓ Pagado MP</span></div>
+              <div class="rowl"><div><b>Turno completo · Bruno Ledesma</b><em>Osteopatía · jue 19, 12:00</em></div><span class="amt">$ 22.000</span><span class="tag paid">✓ Pagado MP</span></div>
+              <div class="rowl"><div><b>Cargo por ausencia · Iván Peralta</b><em>No vino al turno del jue 19, 08:30</em></div><span class="amt">$ 9.000</span><span class="tag due">Por cobrar</span></div>
+              <div class="lk" style="font-family:var(--font);font-weight:600;color:var(--navy-700)">La plata entra a la cuenta de Mercado Pago del consultorio.</div>
+            </div></div>
+            <!-- 6 Caja y reparto -->
+            <div class="mf"><div class="cj card sc">
+              <div class="top"><b>Caja</b><span class="seg"><i class="on">Día</i><i>Mes</i></span><span class="when">Jue 19 nov</span></div>
+              <div class="cj-kpi"><small>Cobrado hoy</small><strong>$ 412.000</strong><span>23 cobros</span></div>
+              <table class="cj-t"><caption>Cobrado por profesional</caption>
+                <tr><th>Profesional</th><th>Total</th><th>Destina</th><th>Neto</th></tr>
+                <tr><td>Julia Paredes</td><td>$ 168.000</td><td>$ 50.400</td><td>$ 117.600</td></tr>
+                <tr><td>Martín Sosa</td><td>$ 140.000</td><td>$ 42.000</td><td>$ 98.000</td></tr>
+                <tr><td>Carla Benítez</td><td>$ 104.000</td><td class="z">$ 0</td><td>$ 196.400</td></tr>
+              </table>
+            </div></div>
+            <!-- 7 Reportes -->
+            <div class="mf"><div class="card sc pad">
+              <div style="display:flex;justify-content:space-between;align-items:center"><div><span class="h6">Ingresos · últimos 6 meses</span><b style="display:block;font-family:var(--mono);font-weight:500;font-size:22px;letter-spacing:-.05em;margin-top:2px">$ 6.180.000</b></div><span class="xls">Descargar Excel</span></div>
+              <div class="bars"><i style="--h:48"></i><i style="--h:56"></i><i style="--h:52"></i><i style="--h:71"></i><i style="--h:82"></i><i style="--h:96"></i></div>
+              <div class="bars-x"><span>JUN</span><span>JUL</span><span>AGO</span><span>SEP</span><span>OCT</span><span>NOV</span></div>
+            </div></div>
+            <!-- 8 Portal del paciente -->
+            <div class="mf"><div class="pt sc" style="max-width:300px">
+              <div class="ph-bar"><span class="cm">CA</span>Consultorio Almagro</div>
+              <div class="pt-hi">Hola, Lucía</div>
+              <div class="pt-next"><small>Tu próximo turno</small><b>Jueves 19 de noviembre, 10:30</b><span>Evaluación inicial · Lic. Julia Paredes</span><div><i>Cambiar día y horario</i><i>Ver turno</i></div></div>
+              <div class="pt-q"><i>Sacar turno</i><i>Mis turnos</i><i>Documentos</i><i>Pagos</i></div>
+            </div></div>
+          </div>
+          <figcaption class="idx-cap"><b id="idx-n">FIG. 6</b><span id="idx-c">Agenda en vista Semana y el resumen de la sala.</span></figcaption>
+        </figure>
+      </div>
+      <ol class="idx-list">
+        <li class="on" data-c="Agenda en vista Semana y el resumen de la sala."><button class="idx-row" type="button"><span class="n">01</span><h3>Agenda y sala de espera</h3><p>Día, semana, lista y mes, con varios profesionales lado a lado. Recepción marca quién llegó y cada profesional llama al siguiente.</p><span class="mono plan">Pantalla para la sala: plan Clínica</span></button></li>
+        <li data-c="El turnero público: el paciente elige con quién y cuándo."><button class="idx-row" type="button"><span class="n">02</span><h3>Turnero online</h3><p>Un link propio para que tus pacientes reserven solos: eligen profesional, servicio y horario.</p></button></li>
+        <li data-c="Cada ficha lleva su autor. Se exporta con el membrete del consultorio."><button class="idx-row" type="button"><span class="n">03</span><h3>Historia clínica y fichas</h3><p>Cada ficha es de quien la escribe y se comparte a elección. Con diagnóstico, y en PDF o Word con el membrete del consultorio.</p></button></li>
+        <li data-c="Un plan sesión por sesión y sus ejercicios con fotos."><button class="idx-row" type="button"><span class="n">04</span><h3>Planes y ejercicios</h3><p>Planes de tratamiento sesión por sesión, y ejercicios con fotos que le compartís al paciente por link.</p></button></li>
+        <li data-c="Seña, pago completo y un cargo por ausencia pendiente."><button class="idx-row" type="button"><span class="n">05</span><h3>Cobros online y cargos</h3><p>Señas y pagos con Mercado Pago, a tu cuenta. Y cargos por ausencia cuando alguien falta sin avisar.</p></button></li>
+        <li data-c="La caja del día y cuánto destina cada profesional."><button class="idx-row" type="button"><span class="n">06</span><h3>Caja y reparto</h3><p>La caja del día por medio de pago, y el reparto entre profesionales calculado solo.</p></button></li>
+        <li data-c="Ingresos por mes, con descarga a Excel."><button class="idx-row" type="button"><span class="n">07</span><h3>Reportes</h3><p>Ingresos, turnos y pacientes, con descarga a Excel.</p></button></li>
+        <li data-c="El inicio del portal, como lo ve el paciente."><button class="idx-row" type="button"><span class="n">08</span><h3>Portal del paciente</h3><p>Tu paciente cancela, reprograma, paga y ve sus documentos. Se instala en el celular como una app.</p></button></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ BOCETO DEL RESTO ═══════════ -->
+<section class="sec" id="resto">
+  <div class="wrap">
+    <div class="sec-hd" data-rv="rule">
+      <p class="mono">Boceto — no es diseño final</p>
+      <h2><span data-rv="rise"><span>Cómo sigue la página</span></span> <span data-rv="rise" style="--i:1"><span><i>en esta dirección.</i></span></span></h2>
+      <p data-rv="fade" style="--i:2">Mismas reglas para todas: filete arriba, número de sección en mono, titular en dos pesos y una lámina cuando hay algo del producto para mostrar.</p>
+    </div>
+    <ol class="sk">
+      <li><span class="n">§ 04</span><svg viewBox="0 0 74 50"><rect x="5" y="6" width="14" height="3" class="k"/><rect x="5" y="14" width="13" height="30"/><rect x="22" y="14" width="13" height="30"/><rect x="39" y="14" width="13" height="30" class="s"/><rect x="56" y="14" width="13" height="30"/></svg>
+        <h4><small>Para cada rol</small>Lo que ve cada uno cuando entra.</h4><p>Cuatro columnas con filete (Profesional, Secretaría, Titular, Paciente). Al pasar por una, su lámina muestra la pantalla de inicio de ese rol. En celular, pestañas con la lámina debajo.</p></li>
+      <li><span class="n">§ 05</span><svg viewBox="0 0 74 50"><rect x="5" y="6" width="26" height="3" class="k"/><rect x="5" y="14" width="26" height="30"/><rect x="43" y="14" width="26" height="30" class="s"/><rect x="34" y="27" width="6" height="3" class="l"/></svg>
+        <h4><small>¿Venís de otro sistema o de una planilla?</small>Tus pacientes entran con vos.</h4><p>A la izquierda, una planilla con columnas desprolijas; a la derecha, la misma lista ya importada. El scroll las «plancha»: las filas pasan de un lado al otro.</p></li>
+      <li><span class="n">§ 06</span><svg viewBox="0 0 74 50"><rect x="5" y="6" width="40" height="38" class="s"/><rect x="49" y="6" width="20" height="3" class="k"/><rect x="49" y="13" width="20" height="14"/><rect x="49" y="31" width="20" height="13" class="l"/></svg>
+        <h4><small>Tu sitio web y la oferta lanzamiento</small>Tu consultorio, con dirección propia.</h4><p>Lámina grande del sitio del consultorio y, al margen, una nota destacada en lima: pagando el año en Consultorio o Clínica, el sitio ($ 149.000 por única vez) va bonificado.</p></li>
+      <li><span class="n">§ 07</span><svg viewBox="0 0 74 50"><rect x="5" y="6" width="20" height="3" class="k"/><rect x="5" y="15" width="64" height="1.5"/><rect x="5" y="24" width="64" height="1.5"/><rect x="5" y="33" width="64" height="1.5"/><rect x="5" y="42" width="64" height="1.5"/><rect x="5" y="18" width="22" height="3" class="s"/><rect x="5" y="27" width="30" height="3" class="s"/><rect x="5" y="36" width="18" height="3" class="s"/></svg>
+        <h4><small>Seguridad y datos</small>Los datos son del consultorio. Y del paciente.</h4><p>Cuatro renglones a todo el ancho, sin íconos: verificación en dos pasos, exportación completa, nada se borra por error, y el paciente puede pedir la supresión de sus datos.</p></li>
+      <li><span class="n">§ 08</span><svg viewBox="0 0 74 50"><rect x="5" y="6" width="18" height="3" class="k"/><rect x="5" y="14" width="64" height="7"/><rect x="5" y="23" width="64" height="7" class="s"/><rect x="5" y="32" width="64" height="7"/><rect x="5" y="41" width="64" height="4" class="l"/></svg>
+        <h4><small>Precios</small>Un precio por mes. Sin letra chica.</h4><p>Tabla de cuatro renglones con el precio en mono: Individual $ 29.900 · Consultorio $ 79.900 · Clínica $ 139.900 · Libre a medida. Interruptor mensual/anual (10 % menos) y la oferta al pie.</p></li>
+      <li><span class="n">§ 09</span><svg viewBox="0 0 74 50"><rect x="5" y="6" width="16" height="3" class="k"/><rect x="5" y="22" width="64" height="1.5"/><rect x="8" y="19" width="7" height="7" rx="3.5" class="k"/><rect x="33" y="19" width="7" height="7" rx="3.5" class="k"/><rect x="58" y="19" width="7" height="7" rx="3.5" class="l"/><rect x="5" y="31" width="16" height="12"/><rect x="29" y="31" width="16" height="12"/><rect x="53" y="31" width="16" height="12"/></svg>
+        <h4><small>Cómo empezás</small>En una tarde queda andando.</h4><p>Tres pasos sobre una línea que se traza con el scroll: creás la cuenta, cargás servicios y horarios, compartís tu turnero.</p></li>
+      <li><span class="n">§ 10</span><svg viewBox="0 0 74 50"><rect x="5" y="6" width="22" height="3" class="k"/><rect x="5" y="15" width="64" height="1.5"/><rect x="5" y="24" width="64" height="1.5"/><rect x="5" y="33" width="64" height="1.5"/><rect x="5" y="18" width="36" height="3"/><rect x="5" y="27" width="44" height="3"/><rect x="5" y="36" width="30" height="3"/><rect x="64" y="18" width="5" height="3" class="k"/><rect x="64" y="27" width="5" height="3" class="k"/><rect x="64" y="36" width="5" height="3" class="k"/></svg>
+        <h4><small>Preguntas</small>Lo que nos preguntan antes de empezar.</h4><p>Lista con filetes; cada pregunta abre su respuesta con un barrido corto. Sin tarjetas.</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ═══════════ CIERRE ═══════════ -->
+<section class="end" id="cierre">
+  <div class="wrap">
+    <div class="end-g">
+      <div class="end-mark" data-rv="mark" aria-hidden="true"><svg viewBox="8 8 34 32"><path pathLength="1" d="M30.88 14.17 A12 12 0 1 0 30.88 33.83"/><circle cx="36" cy="24" r="4.4"/></svg></div>
+      <h2><span data-rv="rise"><span><i>Probalo con</i></span></span> <span data-rv="rise" style="--i:1"><span>tu propia agenda.</span></span></h2>
+      <div class="end-b">
+        <p data-rv="fade" style="--i:2">14 días gratis en todos los planes, sin tarjeta. Si venís de otro sistema o de una planilla, importás tus pacientes y seguís desde donde estabas.</p>
+        <div class="cta-row" data-rv="fade" style="--i:3">
+          <a class="btn" href="#top">Probá 14 días gratis</a>
+          <a class="lnk" href="#resto">Ver precios <svg aria-hidden="true"><use href="#arr"/></svg></a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="wrap ft mono">
+  <span>Consultorio Online · www.consultorio-online.com</span>
+  <span>LAB-3 · Dirección A · prototipo con datos ficticios</span>
+</footer>
+
+<script>
+(() => {
+  const root = document.documentElement;
+  const rm = root.classList.contains("rm");
+  const $ = (s, c = document) => c.querySelector(s);
+  const $$ = (s, c = document) => [...c.querySelectorAll(s)];
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+
+  // Menú del celular.
+  const btn = $(".hd-menu"), panel = $("#menu");
+  const setMenu = (o) => { panel.classList.toggle("open", o); btn.setAttribute("aria-expanded", o); btn.textContent = o ? "Cerrar" : "Menú"; };
+  btn.addEventListener("click", () => setMenu(!panel.classList.contains("open")));
+  panel.addEventListener("click", (e) => e.target.closest("a") && setMenu(false));
+
+  // Módulos: la fila activa cambia la lámina. Con mouse manda el hover; sin él, la posición en pantalla.
+  const rows = $$(".idx-list li"), figs = $$(".idx-stage .mf"), cap = $("#idx-c"), capN = $("#idx-n"), stage = $(".idx-stage");
+  let cur = 0;
+  const pick = (i) => {
+    if (i === cur) return;
+    rows[cur].classList.remove("on"); figs[cur].classList.remove("on");
+    cur = i;
+    rows[i].classList.add("on"); figs[i].classList.add("on");
+    cap.textContent = rows[i].dataset.c; capN.textContent = "FIG. " + (6 + i);
+  };
+  rows.forEach((li, i) => {
+    li.addEventListener("mouseenter", () => pick(i));
+    $("button", li).addEventListener("focus", () => pick(i));
+    $("button", li).addEventListener("click", () => pick(i));
+  });
+
+  // Sin hover, gana la fila que cruza la línea de lectura. Corre también con movimiento reducido: cambia contenido, no anima.
+  function pickByScroll() {
+    if (matchMedia("(hover:hover)").matches && (stage.matches(":hover") || $(".idx-list").matches(":hover"))) return;
+    const line = innerWidth < 900 ? stage.getBoundingClientRect().bottom + 70 : innerHeight * 0.42;
+    let k = 0; rows.forEach((li, i) => { if (li.getBoundingClientRect().top < line) k = i; });
+    pick(k);
+  }
+  if (rm) { addEventListener("scroll", pickByScroll, { passive: true }); return; }
+
+  // Apariciones: una sola vez, cuando entra en pantalla.
+  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -10% 0px", threshold: 0.01 });
+  $$("[data-rv]").forEach((el) => io.observe(el));
+
+  // Escenas atadas al scroll: cada lámina publica su avance en `--p` (con un poco de inercia para que no tiemble).
+  const scenes = $$("[data-scrub]").map((el) => ({ el, cur: 0, tgt: 0 }));
+  const chs = $$(".ch"), clk = $("#clk"), clkN = $("#clk-n"), clkL = $("#clk-l"), dayBody = $(".day-body");
+  let tCur = 490, tTgt = 490, raf = 0, active = -1;
+  const fmt = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(Math.round(m) % 60).padStart(2, "0");
+
+  function measure() {
+    const vh = innerHeight;
+    const end = innerWidth < 900 ? 112 : 104;
+    scenes.forEach((s) => { const r = s.el.getBoundingClientRect(); s.tgt = clamp((vh * 0.6 - r.top) / (vh * 0.6 - end)); });
+    // Capítulo activo: el último cuya lámina ya cruzó el 62 % de la pantalla.
+    let a = 0;
+    chs.forEach((c, i) => { if ($(".plate", c).getBoundingClientRect().top < vh * 0.62) a = i; });
+    if (a !== active) { active = a; clkN.textContent = "0" + (a + 1) + " / 04"; clkL.textContent = chs[a].dataset.l; }
+    const sc = scenes[a], c = chs[a];
+    tTgt = +c.dataset.t0 + (+c.dataset.t1 - +c.dataset.t0) * clamp((sc.tgt - 0.25) / 0.75);
+    const db = dayBody.getBoundingClientRect();
+    dayBody.style.setProperty("--day", clamp((vh * 0.5 - db.top) / db.height).toFixed(4));
+    pickByScroll();
+    if (!raf) raf = requestAnimationFrame(tick);
+  }
+  function tick() {
+    raf = 0; let moving = false;
+    scenes.forEach((s) => {
+      const d = s.tgt - s.cur;
+      if (Math.abs(d) > 0.0012) { s.cur += d * 0.16; moving = true; } else s.cur = s.tgt;
+      s.el.style.setProperty("--p", s.cur.toFixed(4));
+    });
+    const dt = tTgt - tCur;
+    if (Math.abs(dt) > 0.5) { tCur += dt * 0.14; moving = true; } else tCur = tTgt;
+    clk.textContent = fmt(tCur);
+    if (moving) raf = requestAnimationFrame(tick);
+  }
+  addEventListener("scroll", measure, { passive: true });
+  addEventListener("resize", measure);
+  measure();
+})();
+</script>
+</body>
+</html>

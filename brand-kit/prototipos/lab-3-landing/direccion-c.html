@@ -1,0 +1,924 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Dirección C libre</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Onest:wght@200..800&display=swap" rel="stylesheet">
+<script>
+  document.documentElement.classList.add("js");
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("rm");
+</script>
+<style>
+/* ════════════════════════════════════════════════════════════════════════════
+   LAB-3 · Dirección C — Libre: «La vuelta del día»
+   Idea: el logo leído como un reloj. La C es el día de trabajo del consultorio;
+   el hueco de la C es cuando está cerrado; el punto lima es lo que sigue
+   online. La página entera es una vuelta: arranca de madrugada con el punto en
+   el hueco, el punto recorre la C durante «Un día en tu consultorio» mientras
+   la luz de la página cambia (mañana → mediodía → atardecer → noche) y, al
+   cierre, vuelve a su lugar y el dial se convierte en el logo.
+   Movimiento: JS propio (sin librería). Un solo valor de scroll suavizado mueve
+   el punto, la hora, la luz y la rueda de escenas que gira alrededor del dial.
+   ════════════════════════════════════════════════════════════════════════════ */
+:root{
+  --sky-50:#f3f8fe;--sky-100:#e6effa;--sky-200:#d2e2f4;--sky-300:#b5cfec;--sky-400:#8fb5dd;--sky-500:#5e92cc;--sky-600:#3d74b5;--sky-700:#1f4fbe;--sky-800:#0f3781;
+  --lime-100:#ebfac1;--lime-300:#c8f564;--lime-400:#b4e94a;--lime-500:#8ecc30;--lime-700:#3d7010;
+  --navy-900:#0f1e33;--navy-700:#1b2d4a;--navy-500:#3a4d6c;--navy-300:#6a7b96;--navy-100:#c6cfdd;--night:#0b1830;
+  --line:rgba(15,30,51,.08);
+  --font:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace;
+  --ease:cubic-bezier(.22,.8,.2,1);--ease-io:cubic-bezier(.7,0,.2,1);
+  --gut:clamp(16px,4.4vw,64px);
+}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%}
+html{overflow-x:hidden}
+body{overflow-x:clip}
+body{background:var(--night);color:#fff;font-family:var(--font);font-size:17px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+ul,ol{list-style:none;padding:0}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:inherit}
+.mono{font-family:var(--mono);font-size:12px;letter-spacing:.07em;text-transform:uppercase}
+:focus-visible{outline:2px solid var(--lime-300);outline-offset:3px;border-radius:6px}
+
+/* La luz de la página: una capa fija que el JS va tiñendo. Sin JS, cada sección trae su propio fondo. */
+.sky{position:fixed;inset:0;z-index:-1;background:var(--night)}
+section[data-sky]{position:relative;background:var(--bg)}
+html.mv section[data-sky]{background:transparent}
+[data-ink="light"]{--ink:#fff;--ink2:rgba(255,255,255,.74);--hair:rgba(255,255,255,.2);--soft:rgba(255,255,255,.08)}
+[data-ink="dark"]{--ink:#0f1e33;--ink2:#3a4d6c;--hair:rgba(15,30,51,.2);--soft:rgba(15,30,51,.06)}
+section[data-ink],.auto{color:var(--ink)}
+.auto{transition:color .5s linear}
+
+h1,h2,h3{font-weight:300;letter-spacing:-.04em;line-height:1.04}
+h1 b,h2 b,h3 b{font-weight:500}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:54px;padding:0 26px;border-radius:999px;background:var(--lime-300);color:var(--navy-900);font-size:16px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;transition:box-shadow .5s var(--ease),background .3s}
+.btn:hover{box-shadow:0 0 0 7px rgba(200,245,100,.22)}
+.btn.sm{height:40px;padding:0 18px;font-size:14px}
+.tl{font-size:16px;font-weight:500;display:inline-flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--hair);transition:border-color .3s}
+.tl:hover{border-color:currentColor}
+.short{display:none}
+
+/* ── Encabezado: el reloj de la página ocupa el lugar del menú. ─────────── */
+.hd{position:fixed;top:0;left:0;right:0;z-index:50;height:72px;padding:0 var(--gut);display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;color:var(--ink);transition:color .5s linear}
+.logo{display:inline-flex;align-items:center;gap:10px;font-size:17px;letter-spacing:-.025em;white-space:nowrap;justify-self:start}
+.logo svg{width:30px;height:30px;flex:none}
+.logo b{font-weight:700}.logo i{font-style:normal;font-weight:500;opacity:.7}
+.clk{display:inline-flex;align-items:center;gap:10px;height:42px;padding:0 16px 0 10px;border-radius:999px;border:1px solid var(--hair);background:var(--soft);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:border-color .5s,background .5s}
+.clk svg{width:24px;height:24px;overflow:visible}
+.clk .m-tr{fill:none;stroke:currentColor;stroke-opacity:.28;stroke-width:5;stroke-linecap:round}
+.clk .m-dot{fill:var(--lime-400);stroke:var(--ink);stroke-width:1.2}
+.clk-t{font-size:14px;letter-spacing:0;font-variant-numeric:tabular-nums;text-transform:none}
+.clk-l{font-size:13.5px;font-weight:500;color:var(--ink2);white-space:nowrap}
+.hd .btn{justify-self:end}
+.idx{position:absolute;top:64px;left:50%;width:min(340px,calc(100vw - 32px));transform:translate(-50%,-8px);background:rgba(11,24,48,.96);color:#fff;border:1px solid rgba(255,255,255,.14);border-radius:20px;padding:8px;opacity:0;visibility:hidden;transition:opacity .3s,transform .5s var(--ease),visibility 0s linear .3s}
+.idx.open{opacity:1;visibility:visible;transform:translate(-50%,0);transition:opacity .3s,transform .5s var(--ease),visibility 0s}
+.idx a{display:grid;grid-template-columns:54px 1fr;align-items:baseline;padding:11px 12px;border-radius:12px;font-size:15.5px;font-weight:500}
+.idx a:hover{background:rgba(255,255,255,.08)}
+.idx a span{font-family:var(--mono);font-size:12px;color:var(--lime-300)}
+
+/* ── Hero: el logo como reloj, de madrugada ────────────────────────────── */
+.hero{min-height:100vh;min-height:100svh;display:grid;place-items:center;overflow:hidden;--D:min(94vh,62vw)}
+.hero-glow{position:absolute;inset:0;background:radial-gradient(60% 55% at 78% 50%,rgba(31,79,190,.5),transparent 70%);pointer-events:none;-webkit-mask-image:linear-gradient(#000 62%,transparent);mask-image:linear-gradient(#000 62%,transparent)}
+.hero-stage{position:relative;width:100%;height:100vh;height:100svh;min-height:640px}
+.ring{position:absolute;left:50%;top:52%;width:var(--D);height:var(--D);transform:translate(-50%,-50%);overflow:visible}
+.ring-c{fill:none;stroke:#fff;stroke-opacity:.22;stroke-width:1.6;stroke-linecap:round}
+.ticks line{stroke:#fff;stroke-opacity:.4;stroke-width:1.4;stroke-linecap:round}
+.ticks text{fill:#fff;fill-opacity:.5;font-family:var(--mono);font-size:18px;text-anchor:middle;dominant-baseline:middle}
+.ring-dot{fill:var(--lime-300)}
+.ring-halo{fill:var(--lime-300);opacity:.3;transform-box:fill-box;transform-origin:50% 50%}
+.hero-txt{position:absolute;left:50%;top:52%;width:calc(var(--D)*.66);transform:translate(-50%,-50%);display:grid;gap:22px;justify-items:center;text-align:center}
+.hero-txt .mono{color:var(--lime-300)}
+h1{font-size:clamp(34px,calc(var(--D)*.074),60px);text-wrap:balance}
+.hero-txt>p:not(.mono){font-size:17px;line-height:1.5;color:var(--ink2);max-width:25em}
+.ctas{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:14px 26px}
+.night{position:absolute;left:calc(50% + var(--D)*.44 + 40px);top:52%;transform:translateY(-50%);display:grid;gap:8px;width:min(300px,calc(50vw - var(--D)*.44 - 40px - var(--gut)))}
+.night li{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:baseline;padding:9px 13px;border-radius:14px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);font-size:13.5px;line-height:1.35;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.night time{font-family:var(--mono);font-size:11.5px;color:var(--lime-300)}
+.night li:first-child{opacity:.55}
+.key{position:absolute;left:var(--gut);bottom:34px;max-width:230px;font-size:13px;line-height:1.5;color:var(--ink2);display:grid;gap:8px}
+.key svg{width:34px;height:34px;overflow:visible}
+.key path{fill:none;stroke:#fff;stroke-width:6.5;stroke-linecap:round}.key circle{fill:var(--lime-300)}
+.down{position:absolute;right:var(--gut);bottom:34px;color:var(--ink2)}
+
+/* ════════════════════════════════════════════════════════════════════════
+   KIT DE ESCENAS (el mismo de A y B).
+   ════════════════════════════════════════════════════════════════════════ */
+[data-scrub]{--p:1}
+.sq{--t:clamp(0,calc((var(--p) - var(--a,0)) / var(--w,.2)),1)}
+.sc{font-family:var(--font);font-size:12px;line-height:1.3;color:var(--navy-900);text-align:left;letter-spacing:0}
+.card{background:#fff;border-radius:14px;box-shadow:0 1px 2px rgba(15,30,51,.04),0 8px 24px rgba(15,30,51,.07)}
+.av{width:22px;height:22px;border-radius:50%;background:var(--c,#1f4fbe);color:#fff;font-size:9px;font-weight:700;display:inline-grid;place-items:center;flex:none;letter-spacing:.02em}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;line-height:1.25;padding:3px 9px;border-radius:999px;white-space:nowrap;border:1px solid transparent}
+.tag.pending{background:rgba(15,30,51,.06);color:#1b2d4a}
+.tag.confirmed{background:rgba(31,79,190,.12);color:#1f4fbe}
+.tag.done{background:rgba(54,179,126,.14);color:#1b704b}
+.tag.noshow,.tag.hold{background:rgba(255,176,32,.18);color:#9a5b00}
+.tag.insala{background:rgba(200,245,100,.45);color:#0f1e33}
+.tag.called{background:#1f4fbe;color:#fff}
+.tag.attending{background:#0f1e33;color:#fff}
+.tag.paid{background:#fff;color:#1b704b;border-color:rgba(27,112,75,.28)}
+.tag.due{background:transparent;color:#1b2d4a;border:1px dashed rgba(15,30,51,.4)}
+.seg{display:inline-flex;background:rgba(15,30,51,.05);border-radius:9px;padding:2px}
+.seg i{font-style:normal;font-size:10.5px;font-weight:600;color:var(--navy-500);padding:4px 8px;border-radius:7px}
+.seg i.on{background:#fff;color:var(--navy-900);box-shadow:0 1px 2px rgba(15,30,51,.12)}
+.top{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.top>b{font-size:13px;font-weight:700;letter-spacing:-.01em}
+.top time,.top .when{margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--navy-500);white-space:nowrap}
+
+/* Agenda · vista Día por profesional: barra = servicio, fondo = estado. */
+.ag{overflow:hidden;--row:54px;--head:38px}
+.ag-grid{display:grid;grid-template-columns:42px repeat(var(--cols),minmax(0,1fr));position:relative}
+.ag-head{height:var(--head);display:flex;align-items:center;gap:6px;padding:0 8px;border-left:1px solid var(--line);border-bottom:1px solid var(--line);font-size:11px;font-weight:600;min-width:0}
+.ag-head span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ag-corner{border-bottom:1px solid var(--line)}
+.ag-hours{display:grid;grid-auto-rows:var(--row);font-family:var(--mono);font-size:9.5px;color:var(--navy-300);text-align:right;padding-right:6px}
+.ag-hours span{padding-top:3px}
+.ag-col{position:relative;border-left:1px solid var(--line);height:calc(var(--rows)*var(--row));background:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--row) - 1px),var(--line) calc(var(--row) - 1px),var(--line) var(--row))}
+.ap{position:absolute;left:3px;right:3px;top:calc(var(--s)*var(--row)/2 + 2px);height:calc(var(--d)*var(--row)/2 - 4px);border-radius:8px;background:rgba(255,255,255,.9);border:1px solid rgba(31,79,190,.14);padding:3px 6px 3px 10px;overflow:hidden;display:flex;flex-direction:column;justify-content:center;gap:1px}
+.ap::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--svc,#1f4fbe)}
+.ap b{font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ap em{font-style:normal;font-size:10px;color:var(--navy-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ap.done{background:rgba(54,179,126,.12);border-color:rgba(27,112,75,.28)}
+.ap.noshow{background:rgba(255,176,32,.14);border-color:rgba(154,91,0,.32)}
+.ap .tag{position:absolute;right:4px;bottom:4px;font-size:9px;padding:1px 6px}
+.ag-now{position:absolute;left:42px;right:0;top:calc(var(--head) + var(--now)*var(--row)/2);height:0;border-top:1.5px solid #c2410c;z-index:2}
+.ag-now::before{content:attr(data-t);position:absolute;left:-42px;top:-8px;width:40px;text-align:center;font-family:var(--mono);font-size:9px;font-weight:700;color:#fff;background:#c2410c;border-radius:4px;padding:1px 0}
+
+/* Teléfono · turnero público. */
+.ph{width:236px;border-radius:34px;background:var(--navy-900);padding:7px;flex:none;box-shadow:0 18px 40px rgba(15,30,51,.18)}
+.ph-screen{border-radius:28px;background:linear-gradient(165deg,#d9e6f5,#f2f6fc 46%);overflow:hidden;height:438px;position:relative;padding:16px 12px 12px;display:flex;flex-direction:column;gap:9px}
+.ph-bar{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:700}
+.cm{width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,#1f4fbe,#5e92cc);color:#fff;font-size:9px;font-weight:700;display:grid;place-items:center}
+.ph-steps{display:flex;gap:4px}.ph-steps li{height:3px;flex:1;border-radius:2px;background:rgba(15,30,51,.12)}.ph-steps li.ok{background:var(--sky-700)}.ph-steps li.on{background:linear-gradient(90deg,var(--sky-700) 50%,rgba(15,30,51,.12) 50%)}
+.ph h5{font-size:17px;font-weight:700;letter-spacing:-.03em;line-height:1.15;margin-top:2px}
+.ph-sub{font-size:10.5px;color:var(--navy-500)}
+.ph-days{display:flex;gap:5px}.ph-days i{font-style:normal;font-size:10.5px;font-weight:600;padding:5px 9px;border-radius:999px;background:#fff;color:var(--navy-700)}.ph-days i.on{background:var(--navy-900);color:#fff}
+.ph-slots{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.ph-slots i{font-style:normal;font-family:var(--mono);font-size:11px;font-weight:500;text-align:center;padding:8px 0;border-radius:9px;background:#fff;border:1px solid rgba(31,79,190,.14);position:relative}
+.ph-slots i.pick::after{content:attr(data-t);position:absolute;inset:-1px;display:grid;place-items:center;border-radius:9px;background:var(--sky-700);color:#fff;opacity:var(--t);transform:scale(calc(.9 + .1*var(--t)))}
+.ph-sum{background:#fff;border-radius:12px;padding:9px 10px;display:grid;gap:6px;margin-top:auto}
+.ph-sum small{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-300)}
+.ph-sum div{display:flex;justify-content:space-between;gap:8px;font-size:10.5px}.ph-sum span{color:var(--navy-500)}.ph-sum b{font-weight:600;text-align:right}
+.ph-sum .sq{opacity:calc(.25 + .75*var(--t))}
+.ph-cta{height:36px;border-radius:11px;background:var(--sky-700);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;opacity:calc(.45 + .55*var(--t))}
+.ph-ok{position:absolute;inset:auto 0 0 0;height:58%;background:#fff;border-radius:22px 22px 0 0;box-shadow:0 -12px 30px rgba(15,30,51,.14);padding:18px 14px;display:grid;gap:6px;align-content:start;justify-items:start;transform:translateY(calc((1 - var(--t))*104%))}
+.chk{width:30px;height:30px;border-radius:50%;background:rgba(54,179,126,.16);color:#1b704b;display:grid;place-items:center;font-size:15px;font-weight:700}
+.ph-ok b{font-size:16px;font-weight:700;letter-spacing:-.03em}.ph-ok p{font-size:10.5px;line-height:1.4;color:var(--navy-500)}
+.ph-ok dl{width:100%;margin-top:4px;border-top:1px solid var(--line);padding-top:8px;display:grid;gap:5px;font-size:10.5px}
+.ph-ok dl div{display:flex;justify-content:space-between}.ph-ok dt{color:var(--navy-500)}.ph-ok dd{margin:0;font-weight:600}
+
+/* Tira de la agenda (una columna) donde cae el turno nuevo. */
+.strip{flex:1;min-width:0;align-self:center}
+.strip ul{padding:8px;display:grid;gap:6px}
+.strip li{display:grid;grid-template-columns:38px 1fr auto;gap:8px;align-items:center;padding:8px 8px 8px 12px;border-radius:9px;border:1px solid rgba(31,79,190,.14);background:#fff;position:relative;overflow:hidden}
+.strip li::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--svc,#1f4fbe)}
+.strip time{font-family:var(--mono);font-size:10.5px;color:var(--navy-500)}
+.strip b{display:block;font-size:11.5px;font-weight:600}.strip em{display:block;font-style:normal;font-size:10px;color:var(--navy-500)}
+.strip li.new{opacity:var(--t);transform:translateY(calc((1 - var(--t))*-10px));box-shadow:0 0 0 calc(var(--t)*3px) rgba(200,245,100,.55)}
+.strip li.free{border-style:dashed;background:transparent;color:var(--navy-300);opacity:calc(1 - var(--t));position:absolute;left:8px;right:8px}
+.strip li.free::before{display:none}
+.strip .slot2{position:relative;display:grid}
+
+/* Avisos: push en la pantalla bloqueada + mail al paciente. */
+.lock{width:236px;flex:none;border-radius:26px;background:linear-gradient(160deg,#0f3781,#0f1e33 70%);color:#fff;padding:22px 12px 16px;display:grid;gap:14px;align-content:start;min-height:300px;box-shadow:0 18px 40px rgba(15,30,51,.18)}
+.lock-t{font-family:var(--mono);font-size:44px;font-weight:400;letter-spacing:-.06em;text-align:center;line-height:1}
+.lock-d{font-size:11px;text-align:center;opacity:.7;margin-top:-8px}
+.nt{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:10px;display:grid;grid-template-columns:26px 1fr;gap:9px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);opacity:var(--t);transform:translateY(calc((1 - var(--t))*18px)) scale(calc(.96 + .04*var(--t)))}
+.nt svg{width:26px;height:26px}
+.nt-h{display:flex;justify-content:space-between;font-size:10px;opacity:.75;margin-bottom:2px}
+.nt b{font-size:11.5px;font-weight:700;display:block}.nt p{font-size:10.5px;line-height:1.35;opacity:.86}
+.ml{flex:1;min-width:0;padding:14px;display:grid;gap:9px;align-content:start;opacity:var(--t);transform:translateY(calc((1 - var(--t))*18px))}
+.ml-h{display:flex;align-items:center;gap:8px;font-size:11px}.ml-h div{display:grid;min-width:0}.ml-h span{color:var(--navy-500);font-size:10px}.ml-h time{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--navy-300)}
+.ml h5{font-size:15px;font-weight:700;letter-spacing:-.025em;line-height:1.2}
+.ml p{font-size:11px;line-height:1.45;color:var(--navy-500)}
+.ml-box{background:var(--sky-50);border-radius:10px;padding:9px 10px;display:grid;gap:3px;font-size:11px}.ml-box b{font-weight:600}
+.ml-a{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.pill-b{height:30px;padding:0 12px;border-radius:9px;background:var(--sky-700);color:#fff;font-size:11px;font-weight:700;display:inline-grid;place-items:center}
+.txt-b{font-size:11px;font-weight:600;color:var(--sky-700);text-decoration:underline;text-underline-offset:2px}
+
+/* Recepción + pantalla de la sala. */
+.rc{overflow:hidden}
+.chips{display:flex;gap:4px;min-width:0}.chips i{font-style:normal;font-size:10px;font-weight:600;padding:3px 8px;border-radius:999px;background:rgba(15,30,51,.05);color:var(--navy-500);white-space:nowrap}.chips i.on{background:var(--navy-900);color:#fff}
+.rc-row{display:grid;grid-template-columns:36px 22px minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line);position:relative}
+.rc-row:last-child{border-bottom:0}
+.rc-row time{font-family:var(--mono);font-size:10.5px;color:var(--navy-500)}
+.rc-row b{display:block;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-row em{display:block;font-style:normal;font-size:10px;color:var(--navy-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-row.hot::before{content:"";position:absolute;inset:0;background:rgba(200,245,100,.2);opacity:var(--t)}
+.rc-row.hot>*{position:relative}
+.swap{display:inline-grid;justify-items:end}.swap>*{grid-area:1/1}
+.sq2{--u:clamp(0,calc((var(--p) - var(--b,1)) / var(--w2,.08)),1)}
+.s0{opacity:calc(1 - var(--t))}.s1{opacity:var(--t)}.s1.sq2{opacity:calc(var(--t)*(1 - var(--u)))}
+.rc-btn{font-size:10.5px;font-weight:700;height:26px;min-width:52px;padding:0 10px;border-radius:8px;display:inline-grid;place-items:center;border:1px solid rgba(15,30,51,.16);background:#fff}
+.rc-btn.pri{background:var(--sky-700);border-color:var(--sky-700);color:#fff}
+.rc-btn.ghost{visibility:hidden}
+.tv{width:230px;flex:none;border-radius:12px;background:#0b1626;color:#fff;border:5px solid #1b2d4a;padding:10px 12px 12px;display:grid;gap:8px;box-shadow:0 18px 40px rgba(15,30,51,.22)}
+.tv-top{display:flex;justify-content:space-between;align-items:center;font-size:9px;opacity:.75;gap:8px}.tv-top span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.live{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.live::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--lime-300)}
+.tv-call{border-radius:9px;background:var(--sky-700);padding:10px 11px;display:grid;gap:1px;position:relative;overflow:hidden}
+.tv-call small{font-size:8.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;opacity:.8}
+.tv-call b{font-size:22px;font-weight:700;letter-spacing:-.035em;line-height:1.1}
+.tv-call span{font-size:10.5px;opacity:.92}
+.tv-idle{position:absolute;inset:0;background:#132238;display:grid;align-content:center;padding:0 11px;gap:2px;clip-path:inset(0 0 calc(var(--t)*100%) 0)}
+.tv-idle b{font-size:15px}.tv-idle span{opacity:.7}
+.tv ul{display:grid;gap:4px;font-size:10px;opacity:.8}.tv li{display:flex;justify-content:space-between}
+
+/* Cobro en el turno + caja del día. */
+.cb{width:216px;flex:none;padding:14px;display:grid;gap:10px;align-content:start}
+.cb-h b{font-size:14px;font-weight:700;letter-spacing:-.02em;display:block}.cb-h span{font-size:10.5px;color:var(--navy-500)}
+.cb-amt{display:grid;gap:1px;padding:10px 0;border-block:1px solid var(--line)}
+.cb-amt small{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-300)}
+.cb-amt strong{font-family:var(--mono);font-size:26px;font-weight:500;letter-spacing:-.05em}
+.cb-m{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.cb-m i{font-style:normal;font-size:10.5px;font-weight:600;text-align:center;padding:7px 4px;border-radius:9px;border:1px solid rgba(15,30,51,.14);position:relative}
+.cb-m i.pick::after{content:attr(data-t);position:absolute;inset:-1px;border-radius:9px;display:grid;place-items:center;background:var(--navy-900);color:#fff;opacity:var(--t)}
+.cb-go{height:36px;border-radius:10px;background:var(--sky-700);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;position:relative;overflow:hidden}
+.cb-go span{grid-area:1/1}
+.cb-go .ok{position:absolute;inset:0;display:grid;place-items:center;background:#1b704b;clip-path:inset(0 calc((1 - var(--t))*100%) 0 0)}
+.cj{flex:1;min-width:0;overflow:hidden}
+.cj-kpi{padding:12px 12px 10px;display:grid;gap:2px}
+.cj-kpi small{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-300)}
+.cj-kpi strong{font-family:var(--mono);font-size:30px;font-weight:500;letter-spacing:-.055em;line-height:1.05}
+.cj-kpi span{font-size:10.5px;color:var(--navy-500)}
+.cj-m{padding:0 12px 10px;display:grid;gap:5px}
+.cj-m h6,.cj-t caption{font-size:10px;font-weight:700;color:var(--navy-500);text-align:left;margin-bottom:2px}
+.cj-m div{display:grid;grid-template-columns:86px 1fr 62px;gap:8px;align-items:center;font-size:10.5px}
+.cj-m u{display:block;height:6px;border-radius:3px;background:rgba(15,30,51,.06);position:relative;overflow:hidden;text-decoration:none}
+.cj-m u::after{content:"";position:absolute;inset:0;background:var(--sky-700);border-radius:3px;transform-origin:0 50%;transform:scaleX(calc(var(--v)*var(--t)))}
+.cj-m span:last-child,.cj-t td,.cj-t th{font-family:var(--mono);font-size:10px;text-align:right;white-space:nowrap}
+.cj-t{width:100%;border-collapse:collapse;border-top:1px solid var(--line)}
+.cj-t caption{padding:9px 12px 3px;caption-side:top}
+.cj-t th{font-family:var(--font);font-weight:600;color:var(--navy-300);font-size:9.5px;padding:4px 6px}
+.cj-t td{padding:6px;border-top:1px solid var(--line)}
+.cj-t th:first-child,.cj-t td:first-child{text-align:left;font-family:var(--font);font-size:11px;font-weight:600;padding-left:12px}
+.cj-t th:last-child,.cj-t td:last-child{padding-right:12px;font-weight:700}
+.cj-t tr.tot td{background:var(--sky-50);font-weight:700}
+.cj-t .z{color:var(--navy-100)}
+.card{box-shadow:0 2px 4px rgba(8,16,40,.06),0 26px 60px rgba(8,20,50,.2)}
+.ph,.lock,.tv{box-shadow:0 26px 60px rgba(8,20,50,.3)}
+.bk{display:grid;grid-template-columns:38px 1fr auto;gap:8px;align-items:center;padding:10px 10px 10px 14px;border-radius:12px;position:relative;overflow:hidden}
+.bk::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:#8ecc30}
+.bk time{font-family:var(--mono);font-size:10.5px;color:var(--navy-500)}
+.bk b{display:block;font-size:11.5px;font-weight:600}.bk em{display:block;font-style:normal;font-size:10px;color:var(--navy-500)}
+
+/* ── «Un día en tu consultorio» ───────────────────────────────────────── */
+.day-intro{padding:22vh var(--gut) 12vh;display:grid;gap:22px;justify-items:center;text-align:center}
+.day-intro .mono{color:var(--ink2)}
+h2{font-size:clamp(34px,5.4vw,78px)}
+.day-intro p:last-child{font-size:19px;color:var(--ink2);max-width:27em;letter-spacing:-.01em}
+.stage{padding:40px var(--gut) 120px}
+.dial{display:none}
+.chs{display:grid;gap:96px;max-width:1180px;margin-inline:auto}
+.chp{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:48px;align-items:center}
+.chp-txt{display:grid;gap:14px}
+.chp-txt .mono{color:var(--ink2)}
+.chp-txt h3{font-size:clamp(26px,2.5vw,34px);line-height:1.1;max-width:13em}
+.chp-txt p:last-child{font-size:16.5px;color:var(--ink2);max-width:25em}
+.chp-in{display:flex;align-items:center;justify-content:center}
+.c1 .ph{zoom:1.18}
+.c2 .lock{zoom:1.1}.c2 .ml{zoom:1.06;flex:none;width:290px;margin:110px 0 0 -44px;position:relative;z-index:2}
+.c3 .rc{zoom:1.06;flex:none;width:460px}.c3 .tv{zoom:1.22;margin:200px 0 0 -110px;position:relative;z-index:2}
+.c4 .chp-in{flex-direction:column;gap:14px}
+.c4 .bk{zoom:1.3;width:350px}.c4 .cb{zoom:1.3}
+.c5 .cj{zoom:1.16;flex:none;width:420px}
+
+/* Con movimiento: escenario fijo, dial y rueda de escenas. */
+html.mv .day-scroll{height:calc(100vh + 5*96vh)}
+html.mv .stage{position:sticky;top:0;height:100vh;height:100svh;padding:0;overflow:hidden}
+html.mv .dial{display:block;position:absolute;left:var(--dx);top:var(--dy);width:var(--ds);height:var(--ds);transform:translate(-50%,-50%)}
+.dial svg{width:100%;height:100%;overflow:visible}
+.d-tr{fill:none;stroke:currentColor;stroke-opacity:.2;stroke-width:2.5;stroke-linecap:round}
+.d-pr{fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1}
+.d-tk line{stroke:currentColor;stroke-opacity:.45;stroke-width:1.5;stroke-linecap:round}
+.d-tk text{fill:currentColor;fill-opacity:.6;font-family:var(--mono);font-size:11px;text-anchor:middle;dominant-baseline:middle}
+.d-dot{fill:var(--lime-400);stroke:var(--ink);stroke-width:2;transition:stroke .5s}
+.d-halo{fill:var(--lime-400);opacity:.28}
+.dial-c{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:4px;text-align:center}
+.dial-t{font-family:var(--mono);font-weight:400;font-size:calc(var(--ds)*.2);letter-spacing:-.07em;line-height:1;font-variant-numeric:tabular-nums}
+.dial-n{font-size:calc(var(--ds)*.045 + 4px);font-weight:500;letter-spacing:-.01em;margin-top:6px}
+.dial-k{color:var(--ink2);font-size:11px}
+html.mv .chs{display:block;max-width:none;margin:0}
+html.mv .chp{display:contents}
+html.mv .chp-txt{position:absolute;left:var(--tx);top:var(--ty);width:var(--tw);opacity:0;transform:translateY(14px);transition:opacity .45s linear,transform .7s var(--ease);pointer-events:none}
+html.mv .chp.on .chp-txt{opacity:1;transform:none;transition-delay:.12s}
+html.mv .chp-txt .mono{display:none}
+/* La escena cuelga del centro del dial: girar el brazo la mueve por la órbita y la inclina como una aguja. */
+html.mv .chp-sc{position:absolute;left:var(--dx);top:var(--dy);width:0;height:0;transform:rotate(calc(var(--ta) + var(--o,0)*var(--step)));opacity:var(--op,0);will-change:transform,opacity}
+html.mv .chp-in{position:absolute;left:var(--R);top:0;width:max-content;transform:translate(-50%,-50%) rotate(calc(-1*var(--ta)))}
+
+/* ── Precios: órbitas ─────────────────────────────────────────────────── */
+.pr{padding:150px var(--gut) 130px}
+.pr-hd{display:grid;gap:20px;justify-items:center;text-align:center}
+.pr-hd .mono{color:var(--lime-300)}
+.pr-hd p:last-child{font-size:18px;color:var(--ink2);max-width:28em}
+.pr-g{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,6fr);gap:56px;align-items:center;max-width:1180px;margin:64px auto 0}
+.orb{position:relative;aspect-ratio:1;max-width:540px;width:100%;justify-self:center}
+.orb svg{width:100%;height:100%;overflow:visible}
+.or{fill:none;stroke:#fff;stroke-opacity:.16;stroke-width:1.2;transition:stroke-opacity .6s,stroke .6s}
+.o4 .or{stroke-dasharray:2 7}
+.od{transform-origin:200px 200px;animation:spin var(--s,120s) linear infinite}
+.o2 .od{animation-direction:reverse}
+.od circle{fill:#fff;fill-opacity:.28;transition:fill .5s,fill-opacity .5s,r .6s var(--ease)}
+@keyframes spin{to{transform:rotate(360deg)}}
+[data-plan="individual"] .o1 .or,[data-plan="consultorio"] .o2 .or,[data-plan="clinica"] .o3 .or,[data-plan="libre"] .o4 .or{stroke:var(--lime-300);stroke-opacity:.75}
+[data-plan="individual"] .o1 .od circle,[data-plan="consultorio"] .o2 .od circle,[data-plan="clinica"] .o3 .od circle,[data-plan="libre"] .o4 .od circle{fill:var(--lime-300);fill-opacity:1;r:8px}
+.sat{opacity:0;transform:scale(.3);transform-box:fill-box;transform-origin:50% 50%;transition:opacity .4s,transform .7s var(--ease)}
+.sat rect{fill:var(--night);stroke:var(--lime-300);stroke-width:1.6}
+.sat path{stroke:var(--lime-300);stroke-width:1.4;fill:none}
+.sat text{fill:var(--lime-300);font-family:var(--mono);font-size:8.5px;letter-spacing:.06em}
+[data-bill="anio"][data-plan="consultorio"] .sat.s2,[data-bill="anio"][data-plan="clinica"] .sat.s3{opacity:1;transform:none}
+.orb-c{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;pointer-events:none}
+.orb-c b{font-family:var(--mono);font-weight:400;font-size:clamp(34px,4.4vw,58px);letter-spacing:-.07em;line-height:1}
+.orb-c span{font-size:12.5px;color:var(--ink2);margin-top:4px}
+.tg{position:relative;display:inline-grid;grid-template-columns:1fr 1fr;padding:4px;border-radius:999px;border:1px solid var(--hair)}
+.tg button{position:relative;z-index:1;height:40px;padding:0 20px;border-radius:999px;font-size:14.5px;font-weight:600;color:var(--ink2);text-align:center;transition:color .4s;white-space:nowrap}
+.tg button b{font-family:var(--mono);font-weight:500;font-size:12px;margin-left:6px;color:var(--lime-300);transition:color .4s}
+.tg button.on{color:var(--navy-900)}.tg button.on b{color:var(--lime-700)}
+.tg i{position:absolute;top:4px;bottom:4px;left:4px;width:calc(50% - 4px);border-radius:999px;background:#fff;transition:transform .6s var(--ease),background .4s}
+[data-bill="anio"] .tg i{transform:translateX(100%);background:var(--lime-300)}
+.pl-top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.pl-top p{font-size:13.5px;color:var(--ink2)}
+.pl ul{margin-top:22px;border-top:1px solid var(--hair)}
+.pl-row{border-bottom:1px solid var(--hair)}
+.pl-row>button{width:100%;display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:6px 14px;align-items:baseline;padding:20px 0 18px}
+.pl-row>button::before{content:"";width:11px;height:11px;border-radius:50%;border:1.5px solid var(--hair);align-self:center;transition:background .4s,border-color .4s,box-shadow .5s var(--ease)}
+.pl-row.on>button::before{background:var(--lime-300);border-color:var(--lime-300);box-shadow:0 0 0 5px rgba(200,245,100,.2)}
+.pl-name{font-size:clamp(26px,2.7vw,36px);font-weight:300;letter-spacing:-.04em;line-height:1.1;color:var(--ink2);transition:color .4s}
+.pl-name small{font-family:var(--mono);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;margin-left:12px;color:var(--ink2)}
+.pl-row.on .pl-name{color:#fff;font-weight:400}
+.pl-p{font-family:var(--mono);font-size:clamp(20px,2.1vw,28px);letter-spacing:-.06em;white-space:nowrap;color:var(--ink2);transition:color .4s}
+.pl-p b{font-weight:400}.pl-p small{font-size:12px;letter-spacing:0;margin-left:4px}
+.pl-row.on .pl-p{color:#fff}
+.pl-more{display:grid;grid-template-rows:0fr;transition:grid-template-rows .6s var(--ease)}
+.pl-row.on .pl-more{grid-template-rows:1fr}
+.pl-more>div{overflow:hidden;padding-left:36px}
+.pl-more p{font-size:15.5px;color:var(--ink2);max-width:27em;padding-bottom:6px}
+.pl-x{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding-bottom:20px;min-height:20px}
+.pl-y{font-size:12px;letter-spacing:0;text-transform:none;color:var(--ink2);display:none}
+.pl-gift{display:none;font-size:13px;font-weight:600;height:28px;padding:0 12px;border-radius:999px;background:var(--lime-300);color:var(--navy-900);align-items:center}
+[data-bill="anio"] .pl-y{display:inline}[data-bill="anio"] .pl-gift{display:inline-flex}
+.of{margin-top:26px;border:1px solid rgba(200,245,100,.5);border-radius:22px;padding:18px 20px 20px;display:grid;gap:10px;justify-items:start;transition:background .5s,color .5s,border-color .5s}
+.of .mono{color:var(--lime-300);transition:color .5s}
+.of p{font-size:15.5px;line-height:1.5;color:#fff;transition:color .5s}
+.of p b{font-weight:600}
+.of button{font-size:14.5px;font-weight:600;border-bottom:1px solid currentColor;padding:2px 0;color:var(--lime-300);transition:color .5s}
+[data-bill="anio"] .of{background:var(--lime-300);border-color:var(--lime-300)}
+[data-bill="anio"] .of .mono,[data-bill="anio"] .of p,[data-bill="anio"] .of button{color:var(--navy-900)}
+
+/* ── Boceto: la vuelta completa ───────────────────────────────────────── */
+.sk{padding:110px var(--gut) 120px}
+.sk-in{max-width:980px;margin-inline:auto}
+.sk .mono{color:var(--lime-300);display:inline-block;border:1px dashed rgba(200,245,100,.6);border-radius:999px;padding:6px 12px}
+.sk h2{font-size:clamp(30px,4.2vw,58px);margin-top:20px}
+.sk-in>p:not(.mono){font-size:17px;color:var(--ink2);max-width:34em;margin-top:16px}
+.sk ol{margin-top:44px;position:relative}
+.sk ol::before{content:"";position:absolute;left:79px;top:10px;bottom:10px;width:1px;background:var(--hair)}
+.sk li{display:grid;grid-template-columns:62px 36px minmax(0,3fr) minmax(0,5fr);gap:0 14px;align-items:baseline;padding:14px 0}
+.sk time{font-family:var(--mono);font-size:13px;color:var(--ink2)}
+.sk i{width:13px;height:13px;border-radius:50%;background:var(--c);border:1.5px solid rgba(255,255,255,.55);justify-self:center;align-self:center;position:relative;z-index:1}
+.sk h4{font-size:19px;font-weight:500;letter-spacing:-.02em;line-height:1.25}
+.sk li p{font-size:14.5px;line-height:1.5;color:var(--ink2)}
+.sk li.done h4::after{content:"en este prototipo";font-family:var(--mono);font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--lime-300);margin-left:10px;font-weight:400;white-space:nowrap}
+
+/* ── Cierre: el dial vuelve a ser el logo ─────────────────────────────── */
+.end{min-height:100vh;min-height:100svh;display:grid;place-items:center;overflow:hidden;--D:min(86vh,60vw)}
+.end-glow{position:absolute;inset:0;background:linear-gradient(180deg,rgba(11,24,48,.9),transparent 45%),radial-gradient(70% 50% at 50% 108%,rgba(94,146,204,.75),transparent 70%);pointer-events:none}
+.end-stage{position:relative;width:100%;height:100vh;height:100svh;min-height:640px}
+.e-arc{fill:none;stroke:#fff;stroke-opacity:.16;stroke-width:var(--sw,150);stroke-linecap:round}
+.e-dot{fill:var(--lime-300)}
+.end .hero-txt .mono{color:var(--lime-300)}
+.end h2{font-size:clamp(34px,calc(var(--D)*.07),56px);text-wrap:balance}
+.ft{position:relative;padding:22px var(--gut) 30px;display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;color:rgba(255,255,255,.6);background:var(--night)}
+
+/* ── Movimiento por tiempo (entrada del hero, pulsos) ──────────────────── */
+@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes soft{from{opacity:0;transform:translateY(14px);filter:blur(8px)}to{opacity:1;transform:none;filter:none}}
+@keyframes toast{from{opacity:0;transform:translateX(-16px)}}
+@keyframes pulse{0%{transform:scale(1);opacity:.42}70%,100%{transform:scale(3.1);opacity:0}}
+@keyframes popdot{from{transform:scale(0)}60%{transform:scale(1.25)}to{transform:scale(1)}}
+html.js:not(.rm) .ring-c{stroke-dasharray:1;animation:draw 2.2s var(--ease-io) .1s both}
+html.js:not(.rm) .ring-dot{transform-box:fill-box;transform-origin:50% 50%;animation:popdot .7s var(--ease) 1.9s both}
+html.js:not(.rm) .ring-halo{animation:pulse 2.8s var(--ease) 2.4s infinite}
+html.js:not(.rm) .ticks{animation:soft 1.2s var(--ease) 1.2s both}
+html.js:not(.rm) .hero-txt>*{animation:soft 1.1s var(--ease) both;animation-delay:calc(.35s + var(--i)*.13s)}
+html.js:not(.rm) .night li{animation:toast .8s var(--ease) both;animation-delay:calc(2.3s + var(--i)*.75s)}
+html.js:not(.rm) .key,html.js:not(.rm) .down{animation:soft 1s var(--ease) 2.6s both}
+html.js:not(.rm) .e-halo{animation:pulse 2.8s var(--ease) infinite}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ════════════════════════════════════════════════════════════════════════
+   CELULAR — la C se agranda y se sale por la izquierda: quedan sus dos puntas
+   y el punto a la derecha. En «Un día», el dial va arriba y las escenas pasan
+   por debajo como un péndulo.
+   ════════════════════════════════════════════════════════════════════════ */
+@media (max-width:899px){
+  body{font-size:16px}
+  .hd{height:60px;grid-template-columns:auto 1fr auto;gap:8px}
+  .logo span{display:none}
+  .clk{justify-self:center;height:38px;padding:0 13px 0 8px}
+  .clk-l{display:none}
+  .full{display:none}.short{display:inline}
+  .hd .btn.sm{height:38px;padding:0 15px;font-size:13.5px}
+  .hero,.end{--D:150vw;display:block}
+  .hero-stage,.end-stage{height:auto;min-height:max(100svh,780px);padding:104px 16px 40px}
+  .hero-glow{background:radial-gradient(90% 40% at 100% 52%,rgba(31,79,190,.55),transparent 70%)}
+  .ring{left:20vw;top:430px}
+  .hero-txt{position:relative;left:auto;top:auto;width:auto;transform:none;justify-items:start;text-align:left;gap:18px}
+  h1,.end h2{font-size:clamp(34px,10vw,48px)}
+  .hero-txt>p:not(.mono){font-size:16px;max-width:17.5em}
+  .hero .ctas{position:absolute;left:16px;right:16px;top:626px;justify-content:flex-start}
+  .ctas .btn{width:100%}
+  .night{left:auto;right:16px;top:462px;transform:none;width:252px}
+  .night li{font-size:12.5px;padding:8px 11px}
+  .key,.down,.ticks text{display:none}
+  .day-intro{padding:16vh 16px 8vh;justify-items:start;text-align:left}
+  .day-intro p:last-child{font-size:17px}
+  .stage{padding:20px 16px 80px}
+  .chs{gap:64px}
+  .chp{grid-template-columns:1fr;gap:22px}
+  .chp-txt h3{font-size:24px}
+  .chp-txt p:last-child{font-size:15px;line-height:1.48}
+  .c1 .ph{zoom:.82}
+  .c2 .chp-in{justify-content:flex-start;width:330px}
+  .c2 .lock{zoom:.84;min-height:270px}.c2 .ml{zoom:.8;width:250px;margin:120px 0 0 -96px}
+  .c3 .chp-in{display:block;width:346px}
+  .c3 .rc{zoom:.88;width:auto}.c3 .tv{zoom:.94;margin:-58px -4px 0 auto}
+  .c3 .rc-row .rc-btn{display:none}.c3 .rc-row{grid-template-columns:36px 22px minmax(0,1fr) auto}
+  .c3 .rc .chips i:nth-child(n+3){display:none}
+  .c4 .bk{zoom:1;width:338px}.c4 .cb{zoom:1.12}
+  .c5 .chp-in{display:block;width:346px}
+  .c5 .cj{zoom:.9;width:auto}
+  html.mv .day-scroll{height:calc(100vh + 5*88vh)}
+  .pr{padding:96px 16px 88px}
+  .pr-hd{justify-items:start;text-align:left}
+  .pr-g{grid-template-columns:1fr;gap:26px;margin-top:36px}
+  .orb{max-width:300px}
+  .pl-top{flex-direction:column;align-items:flex-start;gap:10px}
+  .tg{width:100%}
+  .pl-row>button{grid-template-columns:20px minmax(0,1fr) auto;padding:17px 0 15px}
+  .pl-name small{display:block;margin:5px 0 0}
+  .pl-more>div{padding-left:34px}
+  .sk{padding:72px 16px 88px}
+  .sk ol::before{left:6px}
+  .sk li{grid-template-columns:13px minmax(0,1fr);gap:2px 16px;padding:13px 0}
+  .sk i{grid-row:1/4;align-self:start;margin-top:5px}
+  .sk time,.sk h4,.sk li p{grid-column:2}
+  .sk li.done h4::after{display:block;margin:3px 0 0}
+  .end-stage{min-height:max(100svh,800px)}
+  .end .ring{top:610px}
+  .e-arc{stroke-opacity:.1!important}
+  .end .ctas{position:static;margin-top:6px}
+}
+</style>
+</head>
+<body>
+<div class="sky" aria-hidden="true"></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f4fbe"/><stop offset="1" stop-color="#5e92cc"/></linearGradient>
+    <symbol id="logo" viewBox="0 0 48 48">
+      <rect width="48" height="48" rx="14" fill="url(#lg)"/>
+      <svg x="4.8" y="4.8" width="38.4" height="38.4" viewBox="0.6 0 48 48"><path d="M30.88 14.17 A12 12 0 1 0 30.88 33.83" stroke="#fff" stroke-width="6.5" stroke-linecap="round" fill="none"/><circle cx="36" cy="24" r="4.4" fill="#c8f564"/></svg>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="hd" data-ink="light">
+  <a class="logo" href="#top" aria-label="Consultorio Online, inicio"><svg aria-hidden="true"><use href="#logo"/></svg><span><b>Consultorio</b> <i>Online</i></span></a>
+  <button class="clk" type="button" aria-expanded="false" aria-controls="idx" aria-label="Hora de la página e índice">
+    <svg viewBox="0 0 48 48" aria-hidden="true"><path class="m-tr" d="M30.88 14.17 A12 12 0 1 0 30.88 33.83"/><circle class="m-dot" id="m-dot" cx="36" cy="24" r="4.4"/></svg>
+    <span class="mono clk-t" id="h-t">07:30</span><span class="clk-l" id="h-l">Antes de abrir</span>
+  </button>
+  <a class="btn sm" href="#cierre"><span class="full">Probá 14 días gratis</span><span class="short">Probar gratis</span></a>
+  <nav class="idx" id="idx" aria-label="Índice">
+    <a href="#top"><span>07:30</span>Antes de abrir</a>
+    <a href="#dia"><span>08:10</span>Un día en tu consultorio</a>
+    <a href="#precios"><span>20:15</span>Precios y oferta lanzamiento</a>
+    <a href="#resto"><span>21:30</span>La vuelta completa</a>
+    <a href="#cierre"><span>Mañana</span>Empezar</a>
+  </nav>
+</header>
+
+<main>
+<!-- ═══════════ HERO · 07:30 ═══════════ -->
+<section class="hero" id="top" data-sky="#0b1830" data-ink="light" data-t="450" data-l="Antes de abrir" style="--bg:#0b1830">
+  <div class="hero-glow"></div>
+  <div class="hero-stage" id="hero-stage">
+    <svg class="ring" id="h-ring" viewBox="0 0 1000 1000" aria-hidden="true">
+      <path class="ring-c" pathLength="1" d="M752.4 139.6 A440 440 0 1 0 752.4 860.4"/>
+      <g class="ticks" id="h-ticks"></g>
+      <circle class="ring-halo" id="h-halo" cx="940" cy="500" r="20"/>
+      <circle class="ring-dot" id="h-dot" cx="940" cy="500" r="20"/>
+    </svg>
+    <div class="hero-txt" id="h-txt">
+      <p class="mono" style="--i:0">07:30 · todavía no abriste</p>
+      <h1 style="--i:1">El consultorio cierra.<br><b>La agenda sigue abierta.</b></h1>
+      <p style="--i:2">Agenda, turnos online, historia clínica y cobros para tu consultorio. Para un profesional solo o para un equipo con secretaría.</p>
+      <div class="ctas" style="--i:3">
+        <a class="btn" href="#cierre">Probá 14 días gratis</a>
+        <a class="tl" href="#precios">Ver precios</a>
+      </div>
+    </div>
+    <ol class="night" id="h-night" aria-label="Lo que pasó con el consultorio cerrado (datos ficticios)">
+      <li style="--i:0"><time>ayer 19:40</time><span>Caja cerrada · $ 412.000</span></li>
+      <li style="--i:1"><time>23:14</time><span>Bruno L. reservó para el viernes</span></li>
+      <li style="--i:2"><time>06:50</time><span>Sofía A. pagó la seña · $ 6.000</span></li>
+      <li style="--i:3"><time>07:42</time><span>Lucía G. reservó · hoy 10:30</span></li>
+    </ol>
+    <div class="key" aria-hidden="true">
+      <svg viewBox="8 8 34 32"><path d="M30.88 14.17 A12 12 0 1 0 30.88 33.83"/><circle cx="36" cy="24" r="4.4"/></svg>
+      <span>La C es el día de trabajo del consultorio. El punto, lo que sigue online cuando cerrás.</span>
+    </div>
+    <p class="mono down" aria-hidden="true">Bajá: empieza el día ↓</p>
+  </div>
+</section>
+
+<!-- ═══════════ UN DÍA EN TU CONSULTORIO · 08:10 → 19:40 ═══════════ -->
+<section class="day" id="dia" data-sky="#b5cfec" data-ink="dark" data-t="490" data-l="Un día" style="--bg:#e6effa">
+  <div class="day-intro auto">
+    <p class="mono">08:00 · abre el consultorio</p>
+    <h2>Un día<br><b>en tu consultorio</b></h2>
+    <p>El punto recorre la jornada. Seguilo: de la primera reserva al cierre de caja.</p>
+  </div>
+  <div class="day-scroll" id="day-scroll">
+    <div class="stage auto" id="stage" data-ink="dark">
+      <div class="dial" id="dial" aria-hidden="true">
+        <svg viewBox="0 0 400 400">
+          <path class="d-tr" d="M296.4 62.4 A168 168 0 1 0 296.4 337.6"/>
+          <path class="d-pr" id="d-pr" pathLength="1" d="M296.4 62.4 A168 168 0 1 0 296.4 337.6"/>
+          <g class="d-tk" id="d-tk"></g>
+          <circle class="d-halo" id="d-halo" cx="296.4" cy="62.4" r="16"/>
+          <circle class="d-dot" id="d-dot" cx="296.4" cy="62.4" r="9"/>
+        </svg>
+        <div class="dial-c"><span class="dial-t" id="d-t">08:10</span><span class="dial-n" id="d-n">Reserva online</span><span class="mono dial-k" id="d-k">01 / 05</span></div>
+      </div>
+      <ol class="chs">
+        <li class="chp c1 on" data-t0="490" data-t1="490" data-n="Reserva online" data-sky="#b5cfec">
+          <div class="chp-txt"><p class="mono">08:10 · Reserva online</p><h3>Reservan desde tu link, <b>sin llamarte.</b></h3><p>Cada consultorio tiene su turnero. El paciente elige profesional, servicio y horario, y el turno entra solo a la agenda. Si querés, con seña por Mercado Pago.</p></div>
+          <div class="chp-sc" data-scrub><div class="chp-in">
+            <div class="ph sc" aria-hidden="true"><div class="ph-screen">
+<div class="ph-bar"><span class="cm">CA</span>Consultorio Almagro</div>
+<ol class="ph-steps"><li class="ok"></li><li class="ok"></li><li class="on"></li><li></li></ol>
+<h5>Elegí día y horario</h5>
+<p class="ph-sub">Lic. Julia Paredes · Evaluación inicial</p>
+<div class="ph-days"><i class="on">Jue 19</i><i>Vie 20</i><i>Lun 23</i></div>
+<div class="ph-slots"><i>09:00</i><i>09:30</i><i class="pick sq" style="--a:.1;--w:.12" data-t="10:30">10:30</i><i>11:15</i><i>15:00</i><i>16:30</i></div>
+<div class="ph-sum"><small>Tu turno</small><div><span>Profesional</span><b>Lic. Julia Paredes</b></div><div><span>Fecha y hora</span><b class="sq" style="--a:.2;--w:.1">Jue 19 nov, 10:30</b></div></div>
+<div class="ph-cta sq" style="--a:.28;--w:.1">Confirmar turno</div>
+<div class="ph-ok sq" style="--a:.42;--w:.2"><span class="chk">✓</span><b>¡Turno confirmado!</b><p>Te mandamos un email con los datos del turno.</p>
+<dl><div><dt>Profesional</dt><dd>Lic. Julia Paredes</dd></div><div><dt>Fecha y hora</dt><dd>Jue 19 nov, 10:30</dd></div><div><dt>Seña pagada</dt><dd>$ 6.000</dd></div></dl></div>
+</div></div>
+          </div></div>
+        </li>
+        <li class="chp c2" data-t0="491" data-t1="491" data-n="Aviso" data-sky="#d2e2f4">
+          <div class="chp-txt"><p class="mono">08:11 · Aviso</p><h3>El aviso sale solo, <b>para los dos lados.</b></h3><p>A vos te llega al celular apenas alguien reserva. Al paciente, un mail con su turno: desde ahí puede cambiarlo o cancelarlo.</p></div>
+          <div class="chp-sc" data-scrub><div class="chp-in">
+            <div class="lock sc" aria-hidden="true">
+<div class="lock-t">08:11</div><div class="lock-d">jueves 19 de noviembre</div>
+<div class="nt sq" style="--a:.12;--w:.22"><svg><use href="#logo"/></svg><div><div class="nt-h"><span>Consultorio Online</span><span>ahora</span></div><b>Nuevo turno online</b><p>Lucía Giménez · hoy 10:30 · Evaluación inicial con Lic. Julia Paredes</p></div></div>
+<div class="nt sq" style="--a:.5;--w:.22"><svg><use href="#logo"/></svg><div><div class="nt-h"><span>Consultorio Online</span><span>ahora</span></div><b>Seña acreditada</b><p>$ 6.000 por Mercado Pago, en tu cuenta.</p></div></div>
+</div>
+            <div class="ml card sc sq" aria-hidden="true" style="--a:.3;--w:.26">
+<div class="ml-h"><span class="cm">CA</span><div><b>Consultorio Almagro</b><span>para Lucía Giménez</span></div><time>08:11</time></div>
+<h5>Tu turno del jueves 19 de noviembre, 10:30</h5>
+<div class="ml-box"><b>Evaluación inicial · 45 min</b><span>Lic. Julia Paredes · Consultorio Almagro</span></div>
+<p>Si no podés venir, cambialo o cancelalo desde acá. No hace falta llamar.</p>
+<div class="ml-a"><span class="pill-b">Cambiar día y horario</span><span class="txt-b">Cancelar turno</span></div>
+</div>
+          </div></div>
+        </li>
+        <li class="chp c3" data-t0="624" data-t1="631" data-n="Llegada y sala" data-sky="#f3f8fe">
+          <div class="chp-txt"><p class="mono">10:24 · Llegada y sala</p><h3>Llegó, espera, <b>pasa.</b></h3><p>Secretaría marca la llegada con un clic y el profesional llama desde su pantalla. En el plan Clínica, el televisor de la sala muestra a quién le toca.</p></div>
+          <div class="chp-sc" data-scrub><div class="chp-in">
+            <div class="rc card sc" aria-hidden="true">
+<div class="top"><b>Recepción</b><span class="chips"><i class="on">Todos 6</i><i>Por llegar 3</i><i>En sala 1</i></span><span class="when">Hoy</span></div>
+<div class="rc-row"><time>10:00</time><span class="av" style="--c:#3d7010">MS</span><div><b>Héctor Molina</b><em>Osteopatía · Lic. Martín Sosa</em></div><span class="tag attending">En atención</span><span class="rc-btn ghost">Llamar</span></div>
+<div class="rc-row hot sq" style="--a:.16;--w:.14"><time>10:30</time><span class="av" style="--c:#1f4fbe">JP</span><div><b>Lucía Giménez</b><em>Evaluación inicial · Lic. Julia Paredes</em></div>
+<span class="swap"><span class="tag confirmed sq s0" style="--a:.16;--w:.08">Por llegar</span><span class="tag insala sq sq2 s1" style="--a:.2;--w:.08;--b:.52">En sala 3'</span><span class="tag called sq s1" style="--a:.56;--w:.08">Llamado</span></span>
+<span class="swap"><span class="rc-btn pri sq s0" style="--a:.16;--w:.08">Llegó</span><span class="rc-btn pri sq sq2 s1" style="--a:.2;--w:.08;--b:.52">Llamar</span><span class="rc-btn sq s1" style="--a:.56;--w:.08">En atención</span></span></div>
+<div class="rc-row"><time>10:30</time><span class="av" style="--c:#0f3781">CB</span><div><b>Rocío Maidana</b><em>Terapia manual · Dra. Carla Benítez</em></div><span class="tag confirmed">Por llegar</span><span class="rc-btn">Llegó</span></div>
+<div class="rc-row"><time>11:00</time><span class="av" style="--c:#3d7010">MS</span><div><b>Camila Duarte</b><em>Evaluación inicial · Lic. Martín Sosa</em></div><span class="tag confirmed">Por llegar</span><span class="rc-btn">Llegó</span></div>
+<div class="rc-row"><time>09:30</time><span class="av" style="--c:#1f4fbe">JP</span><div><b>Nicolás Herrera</b><em>Sesión de kinesiología · Lic. Julia Paredes</em></div><span class="tag done">✓ Atendido</span><span class="rc-btn ghost">Llamar</span></div>
+</div>
+            <div class="tv sc" aria-hidden="true">
+<div class="tv-top"><span>Consultorio Almagro · Sala de espera</span><span class="live">En vivo</span></div>
+<div class="tv-call"><small>Llamado</small><b>Lucía G.</b><span>Consultorio 2 · Lic. Julia Paredes</span>
+<div class="tv-idle sq" style="--a:.6;--w:.12"><b>Te damos la bienvenida.</b><span>Sala de espera</span></div></div>
+<ul><li><span>Rocío M.</span><span>10:30</span></li><li><span>Camila D.</span><span>11:00</span></li></ul>
+</div>
+          </div></div>
+        </li>
+        <li class="chp c4" data-t0="672" data-t1="675" data-n="Cobro" data-sky="#e6effa">
+          <div class="chp-txt"><p class="mono">11:15 · Cobro</p><h3>Cobrás en el momento, <b>con el medio que sea.</b></h3><p>Efectivo, transferencia, tarjeta o Mercado Pago. El cobro queda anotado en el turno: sabés qué se pagó y qué falta.</p></div>
+          <div class="chp-sc" data-scrub><div class="chp-in">
+            <div class="bk card sc" aria-hidden="true"><time>10:30</time><div><b>Lucía Giménez</b><em>Evaluación inicial</em></div><span class="swap"><span class="tag due sq s0" style="--a:.3;--w:.1">Por cobrar</span><span class="tag paid sq s1" style="--a:.34;--w:.1">✓ Pagado · Transferencia</span></span></div>
+            <div class="cb card sc" aria-hidden="true">
+<div class="cb-h"><b>Cobrar</b><span>Lucía Giménez · Evaluación inicial</span></div>
+<div class="cb-amt"><small>Resto en el consultorio</small><strong>$ 12.000</strong></div>
+<div class="cb-m"><i>Efectivo</i><i class="pick sq" style="--a:.08;--w:.1" data-t="Transferencia">Transferencia</i><i>Tarjeta</i><i>Mercado Pago</i></div>
+<div class="cb-go"><span>Cobrar $ 12.000</span><span class="ok sq" style="--a:.24;--w:.1">✓ Pagado · Transferencia</span></div>
+</div>
+          </div></div>
+        </li>
+        <li class="chp c5" data-t0="1140" data-t1="1180" data-n="Caja" data-sky="#0f3781">
+          <div class="chp-txt"><p class="mono">19:40 · Caja</p><h3>Cerrás el día <b>con la caja hecha.</b></h3><p>Cuánto entró, por qué medio y cuánto le toca a cada profesional. El reparto se calcula solo.</p></div>
+          <div class="chp-sc" data-scrub><div class="chp-in">
+            <div class="cj card sc" aria-hidden="true">
+<div class="top"><b>Caja</b><span class="seg"><i class="on">Día</i><i>Mes</i></span><span class="when">Jue 19 nov</span></div>
+<div class="cj-kpi"><small>Cobrado hoy</small><strong>$ 412.000</strong><span>23 cobros</span></div>
+<div class="cj-m sq" style="--a:.4;--w:.4">
+<h6>Por medio de pago</h6>
+<div><span>Transferencia</span><u style="--v:1"></u><span>$ 148.000</span></div>
+<div><span>Efectivo</span><u style="--v:.85"></u><span>$ 126.000</span></div>
+<div><span>Mercado Pago</span><u style="--v:.65"></u><span>$ 96.000</span></div>
+<div><span>Tarjeta</span><u style="--v:.28"></u><span>$ 42.000</span></div>
+</div>
+<table class="cj-t">
+<caption>Cobrado por profesional</caption>
+<tr><th>Profesional</th><th>Total</th><th>Destina</th><th>Recibe</th><th>Neto</th></tr>
+<tr><td>Julia Paredes</td><td>$ 168.000</td><td>$ 50.400</td><td class="z">$ 0</td><td>$ 117.600</td></tr>
+<tr><td>Martín Sosa</td><td>$ 140.000</td><td>$ 42.000</td><td class="z">$ 0</td><td>$ 98.000</td></tr>
+<tr><td>Carla Benítez</td><td>$ 104.000</td><td class="z">$ 0</td><td>$ 92.400</td><td>$ 196.400</td></tr>
+<tr class="tot"><td>Total</td><td>$ 412.000</td><td>$ 92.400</td><td>$ 92.400</td><td>$ 412.000</td></tr>
+</table>
+</div>
+          </div></div>
+        </li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ PRECIOS · 20:15 ═══════════ -->
+<section class="pr" id="precios" data-sky="#0b1830" data-ink="light" data-t="1215" data-l="Precios" data-bill="mes" data-plan="consultorio" style="--bg:#0b1830">
+  <div class="pr-hd">
+    <p class="mono">20:15 · con el consultorio cerrado</p>
+    <h2>¿Cuántos son<br><b>en tu consultorio?</b></h2>
+    <p>El plan se elige por la cantidad de personas que lo usan. Los 14 días de prueba son gratis en todos, sin tarjeta.</p>
+  </div>
+  <div class="pr-g">
+    <div class="orb" aria-hidden="true">
+      <svg viewBox="0 0 400 400">
+        <g class="o o4"><circle class="or" cx="200" cy="200" r="192"/><g class="od" style="--s:200s"><circle cx="200" cy="8" r="4"/><circle cx="200" cy="8" r="4" transform="rotate(27 200 200)"/><circle cx="200" cy="8" r="4" transform="rotate(54 200 200)"/><circle cx="200" cy="8" r="4" transform="rotate(81 200 200)"/><circle cx="200" cy="8" r="4" transform="rotate(108 200 200)"/><circle cx="200" cy="8" r="4" transform="rotate(135 200 200)"/><circle cx="200" cy="8" r="4" transform="rotate(162 200 200)"/><circle cx="200" cy="8" r="4" transform="rotate(189 200 200)"/><circle cx="200" cy="8" r="4" transform="rotate(216 200 200)"/><circle cx="200" cy="8" r="4" transform="rotate(243 200 200)"/><circle cx="200" cy="8" r="4" transform="rotate(270 200 200)"/><circle cx="200" cy="8" r="4" transform="rotate(297 200 200)"/><circle cx="200" cy="8" r="4" transform="rotate(324 200 200)"/></g></g>
+        <g class="o o3"><circle class="or" cx="200" cy="200" r="152"/><g class="od" style="--s:150s"><circle cx="200" cy="48" r="5"/><circle cx="200" cy="48" r="5" transform="rotate(36 200 200)"/><circle cx="200" cy="48" r="5" transform="rotate(72 200 200)"/><circle cx="200" cy="48" r="5" transform="rotate(108 200 200)"/><circle cx="200" cy="48" r="5" transform="rotate(144 200 200)"/><circle cx="200" cy="48" r="5" transform="rotate(180 200 200)"/><circle cx="200" cy="48" r="5" transform="rotate(216 200 200)"/><circle cx="200" cy="48" r="5" transform="rotate(252 200 200)"/><circle cx="200" cy="48" r="5" transform="rotate(288 200 200)"/><circle cx="200" cy="48" r="5" transform="rotate(324 200 200)"/></g></g>
+        <g class="o o2"><circle class="or" cx="200" cy="200" r="108"/><g class="od" style="--s:110s"><circle cx="200" cy="92" r="5"/><circle cx="200" cy="92" r="5" transform="rotate(72 200 200)"/><circle cx="200" cy="92" r="5" transform="rotate(144 200 200)"/><circle cx="200" cy="92" r="5" transform="rotate(216 200 200)"/><circle cx="200" cy="92" r="5" transform="rotate(288 200 200)"/></g></g>
+        <g class="o o1"><circle class="or" cx="200" cy="200" r="64"/><g class="od" style="--s:70s"><circle cx="200" cy="136" r="5"/></g></g>
+        <g class="sat s2"><path d="M288.5 138.1 L318 118"/><rect x="281.5" y="131.1" width="14" height="14" rx="3.5"/><text x="323" y="117">SITIO WEB</text><text x="323" y="128">BONIFICADO</text></g>
+        <g class="sat s3"><path d="M324.5 112.8 L348 96"/><rect x="317.5" y="105.8" width="14" height="14" rx="3.5"/><text x="352" y="92">SITIO WEB</text><text x="352" y="103">BONIFICADO</text></g>
+      </svg>
+      <div class="orb-c"><b id="o-n">5</b><span id="o-l">personas, como máximo</span></div>
+    </div>
+    <div class="pl">
+      <div class="pl-top">
+        <div class="tg" role="group" aria-label="Forma de pago">
+          <button type="button" class="on" data-m="mes" aria-pressed="true">Mensual</button>
+          <button type="button" data-m="anio" aria-pressed="false">Anual<b>−10 %</b></button>
+          <i aria-hidden="true"></i>
+        </div>
+        <p>Precio por mes.</p>
+      </div>
+      <ul>
+        <li class="pl-row" data-k="individual" data-n="1" data-l="persona" data-mes="29900" data-anio="26910">
+          <button type="button" aria-pressed="false"><span class="pl-name">Individual<small>1 usuario</small></span><span class="pl-p">$&nbsp;<b>29.900</b></span></button>
+          <div class="pl-more"><div><p>Todo lo esencial para atender solo: agenda, turnos online, historia clínica y cobros.</p><div class="pl-x"><span class="mono pl-y">$ 322.920 al año, en un pago</span></div></div></div>
+        </li>
+        <li class="pl-row on" data-k="consultorio" data-n="5" data-l="personas, como máximo" data-mes="79900" data-anio="71910">
+          <button type="button" aria-pressed="true"><span class="pl-name">Consultorio<small>hasta 5</small></span><span class="pl-p">$&nbsp;<b>79.900</b></span></button>
+          <div class="pl-more"><div><p>Para un equipo. Suma las salas del consultorio.</p><div class="pl-x"><span class="mono pl-y">$ 862.920 al año, en un pago</span><span class="pl-gift">+ Sitio web bonificado</span></div></div></div>
+        </li>
+        <li class="pl-row" data-k="clinica" data-n="10" data-l="personas, como máximo" data-mes="139900" data-anio="125910">
+          <button type="button" aria-pressed="false"><span class="pl-name">Clínica<small>hasta 10</small></span><span class="pl-p">$&nbsp;<b>139.900</b></span></button>
+          <div class="pl-more"><div><p>Suma la sala de espera con llamado y la pantalla de TV.</p><div class="pl-x"><span class="mono pl-y">$ 1.510.920 al año, en un pago</span><span class="pl-gift">+ Sitio web bonificado</span></div></div></div>
+        </li>
+        <li class="pl-row" data-k="libre" data-n="+10" data-l="a medida">
+          <button type="button" aria-pressed="false"><span class="pl-name">Libre<small>a medida</small></span><span class="pl-p" style="font-family:var(--font);letter-spacing:-.02em">Hablemos</span></button>
+          <div class="pl-more"><div><p>¿Son más de diez o necesitan otra cosa? Lo armamos con vos.</p><div class="pl-x"></div></div></div>
+        </li>
+      </ul>
+      <div class="of">
+        <span class="mono">Oferta lanzamiento</span>
+        <p>Pagando el año en <b>Consultorio</b> o <b>Clínica</b>, el sitio web de tu consultorio va bonificado. Vale $ 149.000 por única vez.</p>
+        <button type="button" data-go="anio">Ver con pago anual</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ BOCETO · LA VUELTA COMPLETA ═══════════ -->
+<section class="sk" id="resto" data-sky="#0f1e33" data-ink="light" data-t="1290" data-l="La vuelta completa" style="--bg:#0f1e33">
+  <div class="sk-in">
+    <p class="mono">Boceto · no es diseño final</p>
+    <h2>La vuelta completa:<br><b>cada sección, a su hora.</b></h2>
+    <p>En esta dirección el orden de la home sigue el reloj. De día se muestra el producto trabajando; de noche, con el consultorio cerrado, lo que hay detrás; y a la mañana siguiente, cómo empezar.</p>
+    <ol>
+      <li class="done" style="--c:#0b1830"><time>07:30</time><i></i><h4>Antes de abrir</h4><p>Hero. El logo como reloj, con el punto en el hueco y lo que entró de noche.</p></li>
+      <li class="done" style="--c:#b5cfec"><time>08:10</time><i></i><h4>Un día en tu consultorio</h4><p>El punto recorre la C: reserva, aviso, llegada y sala, cobro y caja. La luz acompaña.</p></li>
+      <li style="--c:#f3f8fe"><time>13:00</time><i></i><h4>Para cada rol</h4><p>Mediodía, luz plena. Cuatro agujas sobre el mismo dial (Profesional, Secretaría, Titular, Paciente): cada una abre su pantalla.</p></li>
+      <li style="--c:#d2e2f4"><time>15:30</time><i></i><h4>Módulos</h4><p>Las ocho escenas colgadas de la rueda. Se gira con el scroll o arrastrando; la que queda en el hueco de la C se reproduce.</p></li>
+      <li style="--c:#8fb5dd"><time>17:00</time><i></i><h4>¿Venís de otro sistema o de una planilla?</h4><p>Una planilla que entra por una punta de la C y sale ordenada por la otra.</p></li>
+      <li style="--c:#1f4fbe"><time>18:30</time><i></i><h4>Tu sitio web y la oferta lanzamiento</h4><p>Atardecer. El sitio del consultorio como una segunda órbita alrededor del punto; la oferta, en lima.</p></li>
+      <li style="--c:#0f3781"><time>19:40</time><i></i><h4>Seguridad y datos</h4><p>Se cierra con llave: la C se completa en un anillo mientras se enumeran las cuatro garantías.</p></li>
+      <li class="done" style="--c:#0b1830"><time>20:15</time><i></i><h4>Precios</h4><p>De noche. Las órbitas: un punto por persona.</p></li>
+      <li style="--c:#0b1830"><time>22:00</time><i></i><h4>Preguntas</h4><p>Lista simple sobre fondo de noche; la abierta enciende su punto.</p></li>
+      <li style="--c:#0f3781"><time>06:30</time><i></i><h4>Cómo empezás</h4><p>Amanece. Tres marcas sobre el dial antes de las 8: creás la cuenta, cargás servicios y horarios, compartís tu turnero.</p></li>
+      <li class="done" style="--c:#5e92cc"><time>07:30</time><i></i><h4>Cierre</h4><p>El punto vuelve al hueco y el dial se convierte en el logo.</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ═══════════ CIERRE · MAÑANA ═══════════ -->
+<section class="end" id="cierre" data-sky="#0f3781" data-ink="light" data-t="1380" data-l="Mañana" style="--bg:#0f3781">
+  <div class="end-glow"></div>
+  <div class="end-stage">
+    <svg class="ring" viewBox="0 0 1000 1000" aria-hidden="true">
+      <path class="e-arc" id="e-arc" pathLength="1" d="M752.4 139.6 A440 440 0 1 0 752.4 860.4"/>
+      <circle class="ring-halo e-halo" id="e-halo" cx="940" cy="500" r="60"/>
+      <circle class="e-dot" id="e-dot" cx="940" cy="500" r="92"/>
+    </svg>
+    <div class="hero-txt">
+      <p class="mono">Mañana · 07:30</p>
+      <h2>Mañana a las ocho,<br><b>tu agenda ya está armada.</b></h2>
+      <p>14 días gratis en todos los planes, sin tarjeta. Si venís de otro sistema o de una planilla, importás tus pacientes y seguís.</p>
+      <div class="ctas">
+        <a class="btn" href="#top">Probá 14 días gratis</a>
+        <a class="tl" href="#precios">Ver precios</a>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+<footer class="ft mono"><span>Consultorio Online · www.consultorio-online.com</span><span>LAB-3 · Dirección C · prototipo con datos ficticios</span></footer>
+
+<script>
+(() => {
+  const root = document.documentElement;
+  const rm = root.classList.contains("rm");
+  const $ = (s, c = document) => c.querySelector(s);
+  const $$ = (s, c = document) => [...c.querySelectorAll(s)];
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const sm = (t) => t * t * (3 - 2 * t);                       // smoothstep
+  const sm2 = (t) => t * t * t * (t * (t * 6 - 15) + 10);      // smootherstep: arranca y frena sin tirón
+  const rad = (d) => (d * Math.PI) / 180;
+  const NS = "http://www.w3.org/2000/svg";
+  const fmtN = (n) => new Intl.NumberFormat("es-AR").format(Math.round(n));
+  const hhmm = (m) => { m = ((Math.round(m) % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); };
+  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const mix = (a, b, t) => a.map((v, i) => Math.round(lerp(v, b[i], t)));
+
+  // ── El reloj: la jornada (08:10 → 19:40) recorre la C; fuera de hora, el punto va al hueco. ──
+  const T0 = 490, T1 = 1180;
+  function angleAt(t) {                    // grados; 0 = hueco (las 3), −55 = punta de arriba, −305 = punta de abajo
+    if (t < T0) return lerp(0, -55, clamp((t - 450) / (T0 - 450)));
+    if (t <= T1) return -55 - 250 * ((t - T0) / (T1 - T0));
+    return lerp(-305, -360, sm(clamp((t - T1) / 80)));
+  }
+  const place = (el, cx, cy, r, deg) => { el.setAttribute("cx", (cx + r * Math.cos(rad(deg))).toFixed(2)); el.setAttribute("cy", (cy + r * Math.sin(rad(deg))).toFixed(2)); };
+  function ticks(g, cx, cy, r, len, lab, every) {
+    for (let h = 9; h <= 19; h++) {
+      const a = rad(angleAt(h * 60)), c = Math.cos(a), s = Math.sin(a), l = document.createElementNS(NS, "line");
+      l.setAttribute("x1", cx + (r + len * 0.6) * c); l.setAttribute("y1", cy + (r + len * 0.6) * s);
+      l.setAttribute("x2", cx + (r + len * 1.6) * c); l.setAttribute("y2", cy + (r + len * 1.6) * s);
+      g.appendChild(l);
+      if (h % every === 0) { const t = document.createElementNS(NS, "text"); t.setAttribute("x", cx + (r + lab) * c); t.setAttribute("y", cy + (r + lab) * s); t.textContent = String(h).padStart(2, "0"); g.appendChild(t); }
+    }
+  }
+  ticks($("#h-ticks"), 500, 500, 440, 12, 46, 2);
+  ticks($("#d-tk"), 200, 200, 168, 5, 23, 2);
+
+  // ── Índice (el reloj del encabezado lo abre). ──
+  const clk = $(".clk"), idx = $("#idx");
+  const setIdx = (o) => { idx.classList.toggle("open", o); clk.setAttribute("aria-expanded", o); };
+  clk.addEventListener("click", (e) => { e.stopPropagation(); setIdx(!idx.classList.contains("open")); });
+  document.addEventListener("click", () => setIdx(false));
+
+  // ── Precios: plan elegido y forma de pago. ──
+  const pr = $(".pr"), rows = $$(".pl-row"), tgs = $$(".tg button");
+  function setPlan(li) {
+    rows.forEach((r) => { const on = r === li; r.classList.toggle("on", on); $("button", r).setAttribute("aria-pressed", on); });
+    pr.dataset.plan = li.dataset.k; $("#o-n").textContent = li.dataset.n; $("#o-l").textContent = li.dataset.l;
+  }
+  rows.forEach((r) => $("button", r).addEventListener("click", () => setPlan(r)));
+  function setBill(m) {
+    pr.dataset.bill = m;
+    tgs.forEach((b) => { const on = b.dataset.m === m; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+    $(".pl-top p").textContent = m === "anio" ? "Precio por mes, pagando el año." : "Precio por mes.";
+    rows.forEach((r) => {
+      if (!r.dataset.mes) return;
+      const b = $(".pl-p b", r), from = +(b.dataset.v || r.dataset.mes), to = +r.dataset[m]; b.dataset.v = to;
+      if (rm) { b.textContent = fmtN(to); return; }
+      const t0 = performance.now();
+      (function step(now) { const k = clamp((now - t0) / 700), e = 1 - Math.pow(1 - k, 4); b.textContent = fmtN(lerp(from, to, e)); if (k < 1) requestAnimationFrame(step); })(t0);
+    });
+  }
+  tgs.forEach((b) => b.addEventListener("click", () => setBill(b.dataset.m)));
+  $("[data-go]").addEventListener("click", () => { setBill("anio"); if (pr.dataset.plan !== "clinica") setPlan(rows[1]); });
+
+  // Con movimiento reducido no hay nada atado al scroll: cada sección con su fondo, capítulos en lista.
+  if (rm) return;
+  root.classList.add("mv");
+
+  const sky = $(".sky"), hd = $(".hd"), hT = $("#h-t"), hL = $("#h-l"), mDot = $("#m-dot");
+  const hGlow = $(".hero-glow"), hero = $(".hero"), hDot = $("#h-dot"), hHalo = $("#h-halo"), hTxt = $("#h-txt"), hNight = $("#h-night"), hRing = $("#h-ring");
+  const dayScroll = $("#day-scroll"), stage = $("#stage"), chps = $$(".chp"), scs = $$(".chp-sc");
+  const dT = $("#d-t"), dN = $("#d-n"), dK = $("#d-k"), dPr = $("#d-pr"), dDot = $("#d-dot"), dHalo = $("#d-halo");
+  const end = $(".end"), eArc = $("#e-arc"), eDot = $("#e-dot"), eHalo = $("#e-halo");
+  const secs = $$("section[data-sky]");
+  const N = chps.length, DWELL = 0.6;
+  const stops = chps.map((c) => hex(c.dataset.sky));
+  let vh, vw, S = [], dayTop, dayLen, heroH, endTop, endH, mobile, lastInk = "", lastOn = -1;
+
+  function measure() {
+    vh = innerHeight; vw = innerWidth; mobile = vw < 900;
+    S = secs.map((el) => { const r = el.getBoundingClientRect(); return { el, top: r.top + scrollY, h: r.height, c: hex(el.dataset.sky), t: +el.dataset.t, l: el.dataset.l }; });
+    const dr = dayScroll.getBoundingClientRect(); dayTop = dr.top + scrollY; dayLen = dr.height - vh;
+    heroH = hero.offsetHeight; const er = end.getBoundingClientRect(); endTop = er.top + scrollY; endH = er.height;
+    // Geometría del escenario: centro del dial, y dónde queda la escena activa (radio y ángulo de la órbita).
+    const ds = mobile ? 184 : Math.min(360, vh * 0.47), dx = mobile ? vw / 2 : vw * 0.25, dy = mobile ? 158 : vh * 0.425;
+    const ax = mobile ? vw / 2 : vw * 0.685, ay = mobile ? Math.max(604, vh * 0.735) : vh * 0.545;
+    const st = stage.style;
+    st.setProperty("--ds", ds + "px"); st.setProperty("--dx", dx + "px"); st.setProperty("--dy", dy + "px");
+    st.setProperty("--R", Math.hypot(ax - dx, ay - dy) + "px"); st.setProperty("--ta", Math.atan2(ay - dy, ax - dx) + "rad");
+    st.setProperty("--step", (mobile ? 42 : 29) + "deg");
+    st.setProperty("--tx", (mobile ? 16 : dx - ds / 2) + "px"); st.setProperty("--ty", (dy + ds / 2 + (mobile ? 18 : 34)) + "px"); st.setProperty("--tw", mobile ? vw - 32 + "px" : "min(420px,34vw)");
+  }
+
+  function render(y) {
+    if (!vh || !(dayLen > 0)) return;   // sin tamaño (iframe oculto): nada que dibujar todavía
+    // Hero: al bajar, el punto deja el hueco y sube a la punta de la C (empieza el día); el texto se retira.
+    const hp = clamp(y / (heroH * 0.9));
+    const ha = lerp(0, -55, sm(clamp(hp * 1.35)));
+    place(hDot, 500, 500, 440, ha); place(hHalo, 500, 500, 440, ha);
+    const out = clamp((hp - 0.18) / 0.5);
+    hTxt.style.opacity = hNight.style.opacity = 1 - out;
+    hRing.style.transform = `translate(-50%,-50%) scale(${1 + hp * 0.14})`;
+    hGlow.style.opacity = 1 - clamp(hp * 1.2);
+
+    // Un día: c avanza de 0 a N; cada capítulo se queda quieto (DWELL) mientras corre su escena y después gira al siguiente.
+    const dp = clamp((y - dayTop) / dayLen), c = dp * N, i = Math.min(N - 1, Math.floor(c)), f = c - i;
+    const turn = i < N - 1 ? sm2(clamp((f - DWELL) / (1 - DWELL))) : 0, w = i + turn;
+    scs.forEach((sc, k) => {
+      const o = k - w, op = clamp(1 - Math.abs(o) * 1.4);
+      sc.style.setProperty("--o", o.toFixed(4)); sc.style.setProperty("--op", op.toFixed(3)); sc.style.visibility = op > 0 ? "visible" : "hidden";
+      sc.style.setProperty("--p", (k < i ? 1 : k > i ? 0 : clamp((f - 0.04) / (DWELL - 0.1))).toFixed(4));
+    });
+    const on = Math.round(w);
+    if (on !== lastOn) { chps.forEach((ch, k) => ch.classList.toggle("on", k === on)); dN.textContent = chps[on].dataset.n; dK.textContent = "0" + (on + 1) + " / 0" + N; lastOn = on; }
+    const ch = chps[i], nx = chps[i + 1];
+    const tDay = turn > 0 && nx ? lerp(+ch.dataset.t1, +nx.dataset.t0, turn) : lerp(+ch.dataset.t0, +ch.dataset.t1, clamp(f / DWELL));
+    dT.textContent = hhmm(tDay);
+    const da = angleAt(tDay); place(dDot, 200, 200, 168, da); place(dHalo, 200, 200, 168, da);
+    dPr.style.strokeDashoffset = (1 - (tDay - T0) / (T1 - T0)).toFixed(4);
+    const dayCol = mix(stops[i], stops[i + 1] || stops[i], turn);
+
+    // La luz: se mezcla el color de cada sección con el de la siguiente cuando el límite cruza la pantalla.
+    const yc = y + vh / 2; let col = S[0].c, tPage = 450, lab = S[0].l;
+    S.forEach((s, j) => {
+      const sc = s.el.id === "dia" ? dayCol : s.c;
+      if (!j) { col = sc; return; }
+      const k = sm(clamp((yc - (s.top - vh * 0.22)) / (vh * 0.5)));
+      col = mix(col, sc, k);
+      if (yc > s.top) lab = s.l;
+    });
+    if (y > dayTop - vh * 0.4 && y <= dayTop + dayLen) lab = chps[on].dataset.n;
+    sky.style.backgroundColor = `rgb(${col})`;
+    const lum = (0.2126 * col[0] + 0.7152 * col[1] + 0.0722 * col[2]) / 255, ink = lum > 0.5 ? "dark" : "light";
+    if (ink !== lastInk) { root.dataset.ink = ink; hd.dataset.ink = ink; stage.dataset.ink = ink; $(".day-intro").dataset.ink = ink; lastInk = ink; }
+
+    // La hora de la página (encabezado): 07:30 arriba, la jornada en el medio, la noche después y de vuelta 07:30.
+    if (y < dayTop - vh * 0.5) tPage = lerp(450, T0, clamp(y / Math.max(1, dayTop - vh * 0.5)));
+    else if (y <= dayTop + dayLen) tPage = tDay;
+    else { const k = clamp((y - (dayTop + dayLen)) / Math.max(1, endTop - (dayTop + dayLen))); tPage = lerp(T1, 1440 + 450, Math.pow(k, 0.8)); }
+    hT.textContent = hhmm(tPage);
+    if (hL.textContent !== lab) hL.textContent = lab;
+    place(mDot, 24, 24, 12, angleAt(tPage > 1440 ? 1260 : tPage));
+
+    // Cierre: el arco fino engorda hasta el grosor del logo y el punto baja de la punta al hueco.
+    const cp = clamp((y + vh - endTop) / endH), g = sm2(clamp((cp - 0.25) / 0.7));
+    eArc.style.setProperty("--sw", lerp(3, 150, g).toFixed(1));
+    eArc.style.strokeOpacity = lerp(0.3, 0.16, g);
+    const ea = lerp(-305, -360, g); place(eDot, 500, 500, 440, ea); place(eHalo, 500, 500, 440, ea);
+    eDot.setAttribute("r", lerp(15, 92, g).toFixed(1)); eHalo.setAttribute("r", lerp(15, 62, g).toFixed(1));
+  }
+
+  // Un solo scroll suavizado mueve todo: da inercia sin secuestrar el scroll nativo.
+  let sy = scrollY, raf = 0;
+  function frame() {
+    const d = scrollY - sy;
+    sy = Math.abs(d) < 0.4 ? scrollY : sy + d * 0.16;
+    render(sy);
+    raf = sy !== scrollY ? requestAnimationFrame(frame) : 0;
+  }
+  addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(frame); }, { passive: true });
+  addEventListener("resize", () => { measure(); render(sy); });
+  measure(); render(sy);
+  document.fonts && document.fonts.ready.then(() => { measure(); render(sy); });
+})();
+</script>
+</body>
+</html>
