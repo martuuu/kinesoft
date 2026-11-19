@@ -1,0 +1,127 @@
+{
+  "video": "promo-sitio-web",
+  "nombre": "Promo · Sitio web del consultorio",
+  "formato": "1080x1920",
+  "cuadros_por_segundo": 30,
+  "duracion_s": 9,
+  "cuadros": 270,
+  "bpm": 120,
+  "pulso_s": 0.5,
+  "pulsos": 18,
+  "nota": "Todos los tiempos caen en un pulso (0,5 s) o en un medio pulso (0,25 s) de 120 BPM. «corte» = cambia el plano; «acento» = cambia algo adentro del plano; «marca» = animación del logo (A5, A6, C2).",
+  "leyenda": null,
+  "cortes": [
+    {
+      "t": 0,
+      "cuadro": 0,
+      "codigo": "00:00:00",
+      "pulso": 1,
+      "tipo": "corte",
+      "que": "Portada"
+    },
+    {
+      "t": 0.5,
+      "cuadro": 15,
+      "codigo": "00:00:15",
+      "pulso": 2,
+      "tipo": "acento",
+      "que": "segundo renglón"
+    },
+    {
+      "t": 1,
+      "cuadro": 30,
+      "codigo": "00:01:00",
+      "pulso": 3,
+      "tipo": "acento",
+      "que": "punto lima"
+    },
+    {
+      "t": 1.5,
+      "cuadro": 45,
+      "codigo": "00:01:15",
+      "pulso": 4,
+      "tipo": "acento",
+      "que": "bajada"
+    },
+    {
+      "t": 2.5,
+      "cuadro": 75,
+      "codigo": "00:02:15",
+      "pulso": 6,
+      "tipo": "corte",
+      "que": "La página y los tres niveles"
+    },
+    {
+      "t": 3.5,
+      "cuadro": 105,
+      "codigo": "00:03:15",
+      "pulso": 8,
+      "tipo": "acento",
+      "que": "nivel «Base»"
+    },
+    {
+      "t": 4,
+      "cuadro": 120,
+      "codigo": "00:04:00",
+      "pulso": 9,
+      "tipo": "acento",
+      "que": "nivel «Sitio»"
+    },
+    {
+      "t": 4.5,
+      "cuadro": 135,
+      "codigo": "00:04:15",
+      "pulso": 10,
+      "tipo": "acento",
+      "que": "nivel «Sitio PRO»"
+    },
+    {
+      "t": 5,
+      "cuadro": 150,
+      "codigo": "00:05:00",
+      "pulso": 11,
+      "tipo": "acento",
+      "que": "profesionales"
+    },
+    {
+      "t": 5.5,
+      "cuadro": 165,
+      "codigo": "00:05:15",
+      "pulso": 12,
+      "tipo": "acento",
+      "que": "servicios"
+    },
+    {
+      "t": 6.5,
+      "cuadro": 195,
+      "codigo": "00:06:15",
+      "pulso": 14,
+      "tipo": "corte",
+      "que": "Cierre con el logo (A1)"
+    },
+    {
+      "t": 7,
+      "cuadro": 210,
+      "codigo": "00:07:00",
+      "pulso": 15,
+      "tipo": "acento",
+      "que": "punto lima del titular"
+    },
+    {
+      "t": 7.5,
+      "cuadro": 225,
+      "codigo": "00:07:15",
+      "pulso": 16,
+      "tipo": "acento",
+      "que": "bajada"
+    },
+    {
+      "t": 8,
+      "cuadro": 240,
+      "codigo": "00:08:00",
+      "pulso": 17,
+      "tipo": "acento",
+      "que": "botón"
+    }
+  ]
+}

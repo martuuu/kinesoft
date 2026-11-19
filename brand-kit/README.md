@@ -9,6 +9,8 @@ app ni del deploy**: tiene su propio `package.json` y la app nunca importa nada 
   tono y recaudos de precios).
 - **Para publicar en Instagram:** [`guidelines/SOCIAL.md`](guidelines/SOCIAL.md) (grilla de 9, posteos, reels,
   calendario, bio y cómo usar el kit con Canva y CapCut).
+- **Para los videos (reels y promos):** [`video/README.md`](video/README.md): qué hay, cómo se exportan y cómo sumarles
+  música.
 - **Para mirar y elegir:** `prototipos/galeria.html` abre todos los prototipos.
 
 ## El kit base (MKT-1)
@@ -20,13 +22,15 @@ app ni del deploy**: tiene su propio `package.json` y la app nunca importa nada 
 | `tokens/` | **Colores, tipografía, radios y movimiento** exportados de `app/globals.css`: `tokens.json`, `tokens.css` y la paleta para Canva (`paleta-canva.md` con los HEX, y la misma en SVG y PNG). | `node brand-kit/tokens/build.mjs` |
 | `backgrounds/` | **Fondos estáticos en PNG**: los cuatro patrones aprobados (Ondas, Trama, Bruma, Cadena) en Sky, Navy y App claro, a 1080 × 1350, 1080 × 1920 y 1920 × 1080 (36 archivos) y `muestra.jpg`. Los PNG no están en git (pesan ~47 MB): ver su [`README.md`](backgrounds/README.md). | `node brand-kit/backgrounds/build.mjs` |
 | `guidelines/` | `BRAND.md` (guía de marca) · `SOCIAL.md` (plan de redes con la identidad final) · `investigacion-redes.md` (MKT-0: investigación, normas y el brief original de las 18 piezas). | A mano |
-| `out/` | Lo renderizado que no se versiona: hoy, las secuencias de cuadros de `logo-motion/`. Ignorado por git. | Los scripts de arriba |
+| `video/` | **Los videos cortos (MKT-2):** 3 reels, 4 promos de 8 a 10 s y 3 versiones 4:5 para el feed, cada uno como una composición HTML con una línea de tiempo determinística (`seek(ms)`), más sus cortes para la música en `cortes/` y `render.mjs`, que los pasa a cuadros PNG y, si hay ffmpeg, a MP4. Detalle y guía de música en su [`README.md`](video/README.md). | `node brand-kit/video/_fuente/build.mjs` · `node brand-kit/video/render.mjs` |
+| `out/` | Lo renderizado que no se versiona: las secuencias de cuadros de `logo-motion/` y los cuadros, hojas y MP4 de `video/` (un reel en PNG pesa 1 GB o más). Ignorado por git. | Los scripts de arriba |
 
 Los scripts se corren **desde la raíz del repo**: usan el Playwright que ya está instalado ahí, sin sumar dependencias.
-También están como scripts de este `package.json` (`logo`, `motion`, `motion:render`, `tokens`, `fondos`, `redes`).
+También están como scripts de este `package.json` (`logo`, `motion`, `motion:render`, `tokens`, `fondos`, `redes`, `video`,
+`video:render`).
 
-Orden si se regenera todo: `logo` → `motion` → `tokens` → `fondos` → `redes` (las animaciones leen el nombre trazado de
-`logo/svg/lockup-color.svg`).
+Orden si se regenera todo: `logo` → `motion` → `tokens` → `fondos` → `redes` → `video` (las animaciones leen el nombre
+trazado de `logo/svg/lockup-color.svg`; los videos incrustan A5, A6 y C2 de `logo-motion/` y las escenas de LAB-4).
 
 ## Prototipos
 
@@ -37,6 +41,7 @@ Orden si se regenera todo: `logo` → `motion` → `tokens` → `fondos` → `re
 | `prototipos/lab-3-landing/` | LAB-3 · tres direcciones de landing (`direccion-a.html` sobria, `direccion-b.html` audaz, `direccion-c.html` libre) con su portada comparativa y `NOTAS.md`. Elegida: B. |
 | `prototipos/lab-4-sistema/` | LAB-4 · **el sistema visual aprobado** (`sistema.html`), la home v2 (`landing-home.html`) y las páginas secundarias (`landing-paginas.html`), con sus fuentes en `_fuente/` (`kit.css`, patrones y escenas, que también usa el prototipo de redes). |
 | `prototipos/mkt-1-redes/` | MKT-1 · **la grilla de 9 (dos variantes) y los 6 posteos** en un HTML, para aprobar antes de exportar. `NOTAS.md` y `_fuente/build.mjs`. |
+| `prototipos/mkt-2-videos/` | MKT-2 · **los diez videos reproduciéndose en loop**, a tamaño de celular, con pausa, barra y zona segura, para aprobar antes de exportar. Lo genera `video/_fuente/build.mjs`; cada marco carga su composición de `video/`. |
 | `prototipos/set-0-configuracion/` | SET-0 · prototipo de la Configuración ordenada (un solo `index.html`). |
 | `prototipos/ayu-0-ayuda/` | AYU-0 · prototipos de la ayuda: portada de `/ayuda`, artículo, página por rol, ayuda del paciente y la ayuda dentro de la app. |
 | `prototipos/bil-0-planes/` | BIL-0 · prototipos de planes y pago: «Plan y uso», elegir plan, pagar, facturación y avisos. |
@@ -48,8 +53,11 @@ con sus propias reglas (tokens de `app/globals.css`, presupuesto de bundle, supe
 
 ## Lo que viene
 
-MKT-2 (plantillas HTML → PNG, las 15 piezas exportadas con su texto en `instagram/`, portadas de destacadas y `extras/`)
-y MKT-3 (los tres reels compuestos por código en `video/`). El detalle está en el §5.4 del plan.
+- **Hecho en MKT-2 (19-nov):** los videos de `video/` (los tres reels, cuatro promos y tres versiones para el feed),
+  compuestos en HTML con lo que ya había, sin Remotion.
+- **Falta:** exportar los MP4 (en esta máquina no hay ffmpeg: [`video/README.md` §3](video/README.md)), elegir la
+  música, y lo que el plan llamaba MKT-2: plantillas HTML → PNG, las 15 piezas exportadas con su texto en `instagram/`,
+  las portadas de destacadas y `extras/`. El detalle está en el §5.4 del plan.
 
 ## Cómo está aislada de la app
 
@@ -65,6 +73,6 @@ y MKT-3 (los tres reels compuestos por código en `video/`). El detalle está en
 Al revés sí se puede leer: `tokens/build.mjs` **lee** `app/globals.css` y `backgrounds/build.mjs` usa el Playwright de la
 raíz. Lo que no puede pasar es que la app importe algo de acá.
 
-Si una herramienta de acá necesita dependencias propias (Remotion para el video), van en **este** `package.json` (que
-sigue `private`), nunca en el de la raíz: un `workspaces` o un `file:brand-kit` allá haría que el build de Vercel las
-instale.
+Si una herramienta de acá llega a necesitar dependencias propias, van en **este** `package.json` (que sigue `private`),
+nunca en el de la raíz: un `workspaces` o un `file:brand-kit` allá haría que el build de Vercel las instale. Hoy no hay
+ninguna (los videos se hicieron sin Remotion, con el Playwright de la raíz).

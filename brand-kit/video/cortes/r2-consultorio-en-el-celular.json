@@ -1,0 +1,183 @@
+{
+  "video": "r2-consultorio-en-el-celular",
+  "nombre": "R2 · Tu consultorio, en el celular",
+  "formato": "1080x1920",
+  "cuadros_por_segundo": 30,
+  "duracion_s": 26,
+  "cuadros": 780,
+  "bpm": 120,
+  "pulso_s": 0.5,
+  "pulsos": 52,
+  "nota": "Todos los tiempos caen en un pulso (0,5 s) o en un medio pulso (0,25 s) de 120 BPM. «corte» = cambia el plano; «acento» = cambia algo adentro del plano; «marca» = animación del logo (A5, A6, C2).",
+  "leyenda": null,
+  "cortes": [
+    {
+      "t": 0,
+      "cuadro": 0,
+      "codigo": "00:00:00",
+      "pulso": 1,
+      "tipo": "marca",
+      "que": "A5 · apertura, con el gancho escrito"
+    },
+    {
+      "t": 1.5,
+      "cuadro": 45,
+      "codigo": "00:01:15",
+      "pulso": 4,
+      "tipo": "acento",
+      "que": "A5 · la pantalla se encoge al sello"
+    },
+    {
+      "t": 3,
+      "cuadro": 90,
+      "codigo": "00:03:00",
+      "pulso": 7,
+      "tipo": "marca",
+      "que": "A5 · se abre el iris lima"
+    },
+    {
+      "t": 4.5,
+      "cuadro": 135,
+      "codigo": "00:04:15",
+      "pulso": 10,
+      "tipo": "acento",
+      "que": "entra el texto"
+    },
+    {
+      "t": 6,
+      "cuadro": 180,
+      "codigo": "00:06:00",
+      "pulso": 13,
+      "tipo": "acento",
+      "que": "un turno pasa a «En sala»"
+    },
+    {
+      "t": 7.5,
+      "cuadro": 225,
+      "codigo": "00:07:15",
+      "pulso": 16,
+      "tipo": "corte",
+      "que": "La historia clínica"
+    },
+    {
+      "t": 9,
+      "cuadro": 270,
+      "codigo": "00:09:00",
+      "pulso": 19,
+      "tipo": "acento",
+      "que": "entra la ficha nueva"
+    },
+    {
+      "t": 9.5,
+      "cuadro": 285,
+      "codigo": "00:09:15",
+      "pulso": 20,
+      "tipo": "acento",
+      "que": "se escribe la ficha"
+    },
+    {
+      "t": 11,
+      "cuadro": 330,
+      "codigo": "00:11:00",
+      "pulso": 23,
+      "tipo": "corte",
+      "que": "Los cobros"
+    },
+    {
+      "t": 12,
+      "cuadro": 360,
+      "codigo": "00:12:00",
+      "pulso": 25,
+      "tipo": "acento",
+      "que": "elige «Transferencia»"
+    },
+    {
+      "t": 13,
+      "cuadro": 390,
+      "codigo": "00:13:00",
+      "pulso": 27,
+      "tipo": "acento",
+      "que": "queda «Pagado»"
+    },
+    {
+      "t": 14.5,
+      "cuadro": 435,
+      "codigo": "00:14:15",
+      "pulso": 30,
+      "tipo": "corte",
+      "que": "Del otro lado: el portal del paciente (cambia el fondo a Sky)"
+    },
+    {
+      "t": 15.5,
+      "cuadro": 465,
+      "codigo": "00:15:15",
+      "pulso": 32,
+      "tipo": "acento",
+      "que": "el próximo turno"
+    },
+    {
+      "t": 16,
+      "cuadro": 480,
+      "codigo": "00:16:00",
+      "pulso": 33,
+      "tipo": "acento",
+      "que": "los accesos"
+    },
+    {
+      "t": 18.5,
+      "cuadro": 555,
+      "codigo": "00:18:15",
+      "pulso": 38,
+      "tipo": "corte",
+      "que": "La agenda en la compu y en el celular"
+    },
+    {
+      "t": 19,
+      "cuadro": 570,
+      "codigo": "00:19:00",
+      "pulso": 39,
+      "tipo": "acento",
+      "que": "se completa la agenda"
+    },
+    {
+      "t": 19.5,
+      "cuadro": 585,
+      "codigo": "00:19:15",
+      "pulso": 40,
+      "tipo": "acento",
+      "que": "entra el celular"
+    },
+    {
+      "t": 21,
+      "cuadro": 630,
+      "codigo": "00:21:00",
+      "pulso": 43,
+      "tipo": "marca",
+      "que": "A6 · el aro lima se cierra"
+    },
+    {
+      "t": 22.5,
+      "cuadro": 675,
+      "codigo": "00:22:15",
+      "pulso": 46,
+      "tipo": "acento",
+      "que": "A6 · la C abraza el punto"
+    },
+    {
+      "t": 24,
+      "cuadro": 720,
+      "codigo": "00:24:00",
+      "pulso": 49,
+      "tipo": "acento",
+      "que": "A6 · nombre y titular"
+    },
+    {
+      "t": 25,
+      "cuadro": 750,
+      "codigo": "00:25:00",
+      "pulso": 51,
+      "tipo": "acento",
+      "que": "A6 · botón «Link en la bio»"
+    }
+  ]
+}

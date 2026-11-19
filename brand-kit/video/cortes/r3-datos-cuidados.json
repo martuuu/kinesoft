@@ -1,0 +1,215 @@
+{
+  "video": "r3-datos-cuidados",
+  "nombre": "R3 · Tus datos, cuidados",
+  "formato": "1080x1920",
+  "cuadros_por_segundo": 30,
+  "duracion_s": 26.5,
+  "cuadros": 795,
+  "bpm": 120,
+  "pulso_s": 0.5,
+  "pulsos": 53,
+  "nota": "Todos los tiempos caen en un pulso (0,5 s) o en un medio pulso (0,25 s) de 120 BPM. «corte» = cambia el plano; «acento» = cambia algo adentro del plano; «marca» = animación del logo (A5, A6, C2).",
+  "leyenda": null,
+  "cortes": [
+    {
+      "t": 0,
+      "cuadro": 0,
+      "codigo": "00:00:00",
+      "pulso": 1,
+      "tipo": "marca",
+      "que": "A5 · apertura, con la pregunta escrita"
+    },
+    {
+      "t": 1.5,
+      "cuadro": 45,
+      "codigo": "00:01:15",
+      "pulso": 4,
+      "tipo": "acento",
+      "que": "A5 · la pantalla se encoge al sello"
+    },
+    {
+      "t": 3,
+      "cuadro": 90,
+      "codigo": "00:03:00",
+      "pulso": 7,
+      "tipo": "marca",
+      "que": "A5 · se abre el iris lima"
+    },
+    {
+      "t": 4.5,
+      "cuadro": 135,
+      "codigo": "00:04:15",
+      "pulso": 10,
+      "tipo": "acento",
+      "que": "entra el texto"
+    },
+    {
+      "t": 5,
+      "cuadro": 150,
+      "codigo": "00:05:00",
+      "pulso": 11,
+      "tipo": "acento",
+      "que": "se escribe el código (6 números, uno cada medio pulso: 0,25 s)"
+    },
+    {
+      "t": 6.5,
+      "cuadro": 195,
+      "codigo": "00:06:15",
+      "pulso": 14,
+      "tipo": "acento",
+      "que": "«Verificado»"
+    },
+    {
+      "t": 7.5,
+      "cuadro": 225,
+      "codigo": "00:07:15",
+      "pulso": 16,
+      "tipo": "corte",
+      "que": "Dos consultorios separados; en uno, tres personas con su rol"
+    },
+    {
+      "t": 8,
+      "cuadro": 240,
+      "codigo": "00:08:00",
+      "pulso": 17,
+      "tipo": "acento",
+      "que": "la línea que separa"
+    },
+    {
+      "t": 8.5,
+      "cuadro": 255,
+      "codigo": "00:08:15",
+      "pulso": 18,
+      "tipo": "acento",
+      "que": "el otro consultorio"
+    },
+    {
+      "t": 9.5,
+      "cuadro": 285,
+      "codigo": "00:09:15",
+      "pulso": 20,
+      "tipo": "acento",
+      "que": "cambia el texto · rol «Titular»"
+    },
+    {
+      "t": 10,
+      "cuadro": 300,
+      "codigo": "00:10:00",
+      "pulso": 21,
+      "tipo": "acento",
+      "que": "rol «Profesional»"
+    },
+    {
+      "t": 10.5,
+      "cuadro": 315,
+      "codigo": "00:10:15",
+      "pulso": 22,
+      "tipo": "acento",
+      "que": "rol «Secretaría»"
+    },
+    {
+      "t": 11.5,
+      "cuadro": 345,
+      "codigo": "00:11:15",
+      "pulso": 24,
+      "tipo": "corte",
+      "que": "La historia clínica: «Solo vos» y «Compartida con vos»"
+    },
+    {
+      "t": 12.5,
+      "cuadro": 375,
+      "codigo": "00:12:15",
+      "pulso": 26,
+      "tipo": "acento",
+      "que": "ficha «Solo vos»"
+    },
+    {
+      "t": 13.5,
+      "cuadro": 405,
+      "codigo": "00:13:15",
+      "pulso": 28,
+      "tipo": "acento",
+      "que": "ficha «Compartida con vos»"
+    },
+    {
+      "t": 15,
+      "cuadro": 450,
+      "codigo": "00:15:00",
+      "pulso": 31,
+      "tipo": "corte",
+      "que": "Exportación: el botón y el archivo que baja"
+    },
+    {
+      "t": 16,
+      "cuadro": 480,
+      "codigo": "00:16:00",
+      "pulso": 33,
+      "tipo": "acento",
+      "que": "toca «Exportar CSV»"
+    },
+    {
+      "t": 16.5,
+      "cuadro": 495,
+      "codigo": "00:16:15",
+      "pulso": 34,
+      "tipo": "acento",
+      "que": "baja el archivo"
+    },
+    {
+      "t": 18.5,
+      "cuadro": 555,
+      "codigo": "00:18:15",
+      "pulso": 38,
+      "tipo": "corte",
+      "que": "Configuración › Archivados: algo se restaura"
+    },
+    {
+      "t": 20,
+      "cuadro": 600,
+      "codigo": "00:20:00",
+      "pulso": 41,
+      "tipo": "acento",
+      "que": "cambia el texto"
+    },
+    {
+      "t": 20.5,
+      "cuadro": 615,
+      "codigo": "00:20:15",
+      "pulso": 42,
+      "tipo": "acento",
+      "que": "toca «Restaurar»: queda restaurado"
+    },
+    {
+      "t": 21.5,
+      "cuadro": 645,
+      "codigo": "00:21:15",
+      "pulso": 44,
+      "tipo": "corte",
+      "que": "Cierre: C2 «la O encendida» sobre Navy"
+    },
+    {
+      "t": 22,
+      "cuadro": 660,
+      "codigo": "00:22:00",
+      "pulso": 45,
+      "tipo": "acento",
+      "que": "C2 · suben las letras"
+    },
+    {
+      "t": 23,
+      "cuadro": 690,
+      "codigo": "00:23:00",
+      "pulso": 47,
+      "tipo": "acento",
+      "que": "C2 · se enciende el punto y se dibuja la O"
+    },
+    {
+      "t": 25,
+      "cuadro": 750,
+      "codigo": "00:25:00",
+      "pulso": 51,
+      "tipo": "acento",
+      "que": "C2 · late el punto · «Más en la bio»"
+    }
+  ]
+}

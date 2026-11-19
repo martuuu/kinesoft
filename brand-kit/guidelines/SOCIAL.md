@@ -7,7 +7,10 @@ Navy, patrones aprobados, animaciones oficiales, regla nueva de precios y tono p
   investigación, las normas, las zonas seguras y los textos largos de cada publicación. Acá está lo que cambió y lo que
   hay que producir. Cuando los dos documentos difieren, **manda este**.
 - **Se ve en** [`prototipos/mkt-1-redes/index.html`](../prototipos/mkt-1-redes/index.html): la grilla de 9 (dos
-  variantes) y los 6 posteos, en HTML, para aprobar antes de exportar.
+  variantes) y los 6 posteos, en HTML, para aprobar antes de exportar. **Los videos** (los tres reels y las promos de
+  §4b) se ven en [`prototipos/mkt-2-videos/index.html`](../prototipos/mkt-2-videos/index.html).
+- **Grilla elegida (Martin, 19-nov): B «Ondas sobre Navy»** para arrancar; la A «Baldosa» queda para reusar. Las dos son
+  base de publicaciones y de reels.
 - Las reglas de marca (logo, color, tipografía, tono, precios) están en [`BRAND.md`](BRAND.md).
 
 ---
@@ -73,8 +76,8 @@ quedar entero cada vez que se suman tres ([`investigacion-redes.md` §1.3](inves
 | A favor | Es el logo, literal: el perfil se lee como el ícono de la app. La más simple de sostener. | Más contraste (blanco y lima sobre navy) y más textura: las piezas de las esquinas no quedan vacías cuando se ven sueltas. |
 | En contra | G1, G3, G7 y G9 sueltas son casi un fondo liso. Abajo a la derecha el azul es claro y el texto blanco contrasta menos (3,6:1, alcanza para texto grande). | El perfil deja de ser azul: el azul de la marca queda en la banda y el resplandor. |
 
-**Recomendación: A** para el lanzamiento (el perfil **es** el logo, y el avatar repite la misma baldosa), y guardar el
-lenguaje de B (Navy con ondas) para la segunda tanda de publicaciones. Lo decide Martin mirando el prototipo.
+**Decidido (Martin, 19-nov): B para arrancar**; A queda para reusar. La recomendación de MKT-1 era A (el perfil **es** el
+logo). Los videos de §4b ya usan el lenguaje de B.
 
 ### 2.3 Qué dice cada pieza
 
@@ -221,6 +224,12 @@ Todos son carruseles a 4:5. Están completos en el prototipo, pieza por pieza. `
 
 ## 4. Los tres reels
 
+**Están compuestos** (MKT-2, 19-nov) en [`brand-kit/video/`](../video/README.md) y se ven en
+[`prototipos/mkt-2-videos/index.html`](../prototipos/mkt-2-videos/index.html). Las tablas de abajo son el guion; **los
+tiempos reales están corridos al pulso** (un corte cada medio segundo, a 120 BPM, para que la música calce) y son los de
+`video/cortes/<video>.json`: R1 dura 24,5 s, R2 26 s y R3 26,5 s. Lo que cambió del guion está en
+[`video/README.md` §2](../video/README.md).
+
 **Comunes a los tres**
 
 - 1080 × 1920, 30 cuadros por segundo, sin voz en off. El texto en pantalla hace de subtítulo y va entre x 60 y 960 y
@@ -235,7 +244,10 @@ Todos son carruseles a 4:5. Están completos en el prototipo, pieza por pieza. `
 - Entre planos, corte seco. Una sola transición de marca por reel: el iris lima de A5 y el aro de A6.
 - Si el cierre nombra la prueba gratis o un precio, **la leyenda legal se ve al menos 5 segundos**: el último cuadro de
   A6 se sostiene hasta completar 5,5 s con la banda al pie.
-- Música de la Meta Sound Collection o con licencia comercial.
+- Música con licencia comercial, **sumada afuera de Instagram** para que no aparezca el cartel de la canción: la guía
+  está en [`video/README.md` §5](../video/README.md). Los videos se exportan sin sonido y se entienden sin él.
+- En 9:16 la banda de la leyenda llega hasta el pie y **el texto va arriba** (entre y 1430 y 1545), donde no lo tapa la
+  interfaz de Instagram.
 - Portada (se elige al subir): el titular entre y 420 y 1500, sobre Sky con Ondas.
 
 ### R1 · «Tus turnos entran solos, desde tu link» (24 s)
@@ -284,8 +296,27 @@ producir.**
 | 21,5 a 26,1 | **C2** («la O encendida») sobre Navy, y debajo la dirección. | Navy | «Tus datos, cuidados. Más en la bio.» |
 
 - R3 cierra con **C2 y no con A6**: es el reel de la marca, y el nombre es el mensaje.
-- **Escenas que faltan** (no están en LAB-4; se construyen en MKT-3 con las mismas reglas): verificación en dos pasos,
-  consultorios y roles, exportación y Archivados. También el marco de celular de R2.
+- **Las escenas que faltaban** (verificación en dos pasos, consultorios y roles, exportación, Archivados y el marco de
+  celular de R2) se construyeron en MKT-2 con las mismas reglas: están en `video/_fuente/videos.mjs`, no en LAB-4.
+
+---
+
+## 4b. Promos cortas y versiones para el feed
+
+Videos de 8 a 10 segundos con la estética de la grilla B (Navy, Ondas, resplandor sky y aros lima), para historias,
+reels cortos y anuncios. Cierran con el lockup entrando con A1. Detalle y exportación en
+[`video/README.md`](../video/README.md).
+
+| Video | Dura | 9:16 | 4:5 (feed) | Leyenda | Qué dice |
+|---|---|---|---|---|---|
+| **Oferta lanzamiento** | 10 s | sí | sí | todo el video | «Pagás el año y tu sitio web va bonificado.» · la página del consultorio ($ 149.000 por única vez) · tres pasos, «mientras la suscripción esté paga» y las dos fechas. |
+| **Prueba gratis de 14 días** | 8 s | sí | sí | todo el video | El contador llega a 14 · «días gratis. Sin tarjeta. En todos los planes.» · «Agenda, turnos online, historia clínica y cobros.» · «Probalo 14 días gratis.» |
+| **Sitio web del consultorio** | 9 s | sí | no | no lleva (sin precio) | «Tu consultorio, con página propia.» · los tres niveles (Base, Sitio, Sitio PRO) · «Se configura desde la app.» |
+| **Toda la gestión, en un solo lugar** | 8 s | sí | sí | no lleva | El titular de la marca, un renglón por pulso · la agenda y el turnero · el logo. |
+
+- **La oferta no sale sin las dos fechas** (hoy van punteadas; se cargan en `video/_fuente/videos.mjs` › `DATOS`).
+- La promo del sitio no nombra el precio para no llevar leyenda; si se quiere el precio, se suma la leyenda.
+- La de la prueba gratis depende de BIL, igual que G9: si la prueba todavía no funciona, no se publica.
 
 ---
 
@@ -399,8 +430,9 @@ dure) · **Seguridad** · **Novedades**.
 6. **Cuidado:** nada de material con datos reales; música y plantillas solo con licencia comercial; no subir a Instagram
    un video con la marca de agua de otra aplicación.
 
-Los reels completos se van a componer por código en MKT-3 (Remotion): CapCut queda para los subtítulos, la música y las
-piezas sueltas.
+Los reels y las promos ya están compuestos por código en [`video/`](../video/README.md) (HTML animado, sin Remotion):
+CapCut o Canva quedan para **sumarles la música** ([`video/README.md` §5](../video/README.md)) y para piezas sueltas.
+El texto ya está escrito en pantalla: no hacen falta subtítulos automáticos.
 
 ---
 
@@ -416,6 +448,8 @@ piezas sueltas.
       condiciones publicada.
 - [ ] No queda ningún dato punteado.
 - [ ] Texto alternativo cargado y hasta 5 hashtags.
+- [ ] Si es un video: la lista de [`video/README.md` §6](../video/README.md) (música con licencia o sin música, leyenda
+      5 s o más, mirado en un celular).
 
 **Datos que faltan para exportar:** dominio final · usuario de Instagram · fecha de vigencia de los precios · fechas de
 inicio y de fin de la oferta · dirección de la página de condiciones.

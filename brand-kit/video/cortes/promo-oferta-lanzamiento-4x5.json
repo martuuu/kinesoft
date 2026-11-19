@@ -1,0 +1,139 @@
+{
+  "video": "promo-oferta-lanzamiento-4x5",
+  "nombre": "Promo · Oferta lanzamiento",
+  "formato": "1080x1350",
+  "cuadros_por_segundo": 30,
+  "duracion_s": 10,
+  "cuadros": 300,
+  "bpm": 120,
+  "pulso_s": 0.5,
+  "pulsos": 20,
+  "nota": "Todos los tiempos caen en un pulso (0,5 s) o en un medio pulso (0,25 s) de 120 BPM. «corte» = cambia el plano; «acento» = cambia algo adentro del plano; «marca» = animación del logo (A5, A6, C2).",
+  "leyenda": {
+    "desde_s": 0,
+    "hasta_s": 10,
+    "segundos": 10
+  },
+  "cortes": [
+    {
+      "t": 0,
+      "cuadro": 0,
+      "codigo": "00:00:00",
+      "pulso": 1,
+      "tipo": "corte",
+      "que": "Portada: «Oferta lanzamiento»"
+    },
+    {
+      "t": 0.5,
+      "cuadro": 15,
+      "codigo": "00:00:15",
+      "pulso": 2,
+      "tipo": "acento",
+      "que": "segundo renglón"
+    },
+    {
+      "t": 1,
+      "cuadro": 30,
+      "codigo": "00:01:00",
+      "pulso": 3,
+      "tipo": "acento",
+      "que": "tercer renglón"
+    },
+    {
+      "t": 1.5,
+      "cuadro": 45,
+      "codigo": "00:01:15",
+      "pulso": 4,
+      "tipo": "acento",
+      "que": "punto lima del titular"
+    },
+    {
+      "t": 3,
+      "cuadro": 90,
+      "codigo": "00:03:00",
+      "pulso": 7,
+      "tipo": "corte",
+      "que": "Qué es el Sitio: la página del consultorio"
+    },
+    {
+      "t": 3.5,
+      "cuadro": 105,
+      "codigo": "00:03:15",
+      "pulso": 8,
+      "tipo": "acento",
+      "que": "el consultorio"
+    },
+    {
+      "t": 4,
+      "cuadro": 120,
+      "codigo": "00:04:00",
+      "pulso": 9,
+      "tipo": "acento",
+      "que": "profesionales"
+    },
+    {
+      "t": 4.5,
+      "cuadro": 135,
+      "codigo": "00:04:15",
+      "pulso": 10,
+      "tipo": "acento",
+      "que": "servicios"
+    },
+    {
+      "t": 5,
+      "cuadro": 150,
+      "codigo": "00:05:00",
+      "pulso": 11,
+      "tipo": "acento",
+      "que": "el precio"
+    },
+    {
+      "t": 6.5,
+      "cuadro": 195,
+      "codigo": "00:06:15",
+      "pulso": 14,
+      "tipo": "corte",
+      "que": "Cómo funciona, en tres pasos"
+    },
+    {
+      "t": 7,
+      "cuadro": 210,
+      "codigo": "00:07:00",
+      "pulso": 15,
+      "tipo": "acento",
+      "que": "paso 1 · punto lima del titular"
+    },
+    {
+      "t": 7.5,
+      "cuadro": 225,
+      "codigo": "00:07:15",
+      "pulso": 16,
+      "tipo": "acento",
+      "que": "paso 2"
+    },
+    {
+      "t": 8,
+      "cuadro": 240,
+      "codigo": "00:08:00",
+      "pulso": 17,
+      "tipo": "acento",
+      "que": "paso 3"
+    },
+    {
+      "t": 8.5,
+      "cuadro": 255,
+      "codigo": "00:08:15",
+      "pulso": 18,
+      "tipo": "acento",
+      "que": "vigencia"
+    },
+    {
+      "t": 9,
+      "cuadro": 270,
+      "codigo": "00:09:00",
+      "pulso": 19,
+      "tipo": "acento",
+      "que": "botón"
+    }
+  ]
+}

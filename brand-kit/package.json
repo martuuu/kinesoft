@@ -10,6 +10,8 @@
     "motion:render": "node logo-motion/render.mjs",
     "tokens": "node tokens/build.mjs",
     "fondos": "node backgrounds/build.mjs",
-    "redes": "node prototipos/mkt-1-redes/_fuente/build.mjs"
+    "redes": "node prototipos/mkt-1-redes/_fuente/build.mjs",
+    "video": "node video/_fuente/build.mjs",
+    "video:render": "node video/render.mjs"
   }
 }

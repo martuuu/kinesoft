@@ -1,0 +1,195 @@
+{
+  "video": "r1-turnos-online",
+  "nombre": "R1 · Tus turnos entran solos, desde tu link",
+  "formato": "1080x1920",
+  "cuadros_por_segundo": 30,
+  "duracion_s": 24.5,
+  "cuadros": 735,
+  "bpm": 120,
+  "pulso_s": 0.5,
+  "pulsos": 49,
+  "nota": "Todos los tiempos caen en un pulso (0,5 s) o en un medio pulso (0,25 s) de 120 BPM. «corte» = cambia el plano; «acento» = cambia algo adentro del plano; «marca» = animación del logo (A5, A6, C2).",
+  "leyenda": {
+    "desde_s": 19,
+    "hasta_s": 24.5,
+    "segundos": 5.5
+  },
+  "cortes": [
+    {
+      "t": 0,
+      "cuadro": 0,
+      "codigo": "00:00:00",
+      "pulso": 1,
+      "tipo": "marca",
+      "que": "A5 · apertura, con el gancho escrito"
+    },
+    {
+      "t": 1.5,
+      "cuadro": 45,
+      "codigo": "00:01:15",
+      "pulso": 4,
+      "tipo": "acento",
+      "que": "A5 · la pantalla se encoge al sello"
+    },
+    {
+      "t": 3,
+      "cuadro": 90,
+      "codigo": "00:03:00",
+      "pulso": 7,
+      "tipo": "marca",
+      "que": "A5 · se abre el iris lima"
+    },
+    {
+      "t": 4,
+      "cuadro": 120,
+      "codigo": "00:04:00",
+      "pulso": 9,
+      "tipo": "acento",
+      "que": "entra el aviso «Nuevo turno online»"
+    },
+    {
+      "t": 4.5,
+      "cuadro": 135,
+      "codigo": "00:04:15",
+      "pulso": 10,
+      "tipo": "acento",
+      "que": "entra el texto"
+    },
+    {
+      "t": 7,
+      "cuadro": 210,
+      "codigo": "00:07:00",
+      "pulso": 15,
+      "tipo": "corte",
+      "que": "El link del consultorio"
+    },
+    {
+      "t": 7.5,
+      "cuadro": 225,
+      "codigo": "00:07:15",
+      "pulso": 16,
+      "tipo": "acento",
+      "que": "el link"
+    },
+    {
+      "t": 8,
+      "cuadro": 240,
+      "codigo": "00:08:00",
+      "pulso": 17,
+      "tipo": "acento",
+      "que": "WhatsApp"
+    },
+    {
+      "t": 8.5,
+      "cuadro": 255,
+      "codigo": "00:08:15",
+      "pulso": 18,
+      "tipo": "acento",
+      "que": "bio de Instagram"
+    },
+    {
+      "t": 9,
+      "cuadro": 270,
+      "codigo": "00:09:00",
+      "pulso": 19,
+      "tipo": "acento",
+      "que": "sitio web"
+    },
+    {
+      "t": 10,
+      "cuadro": 300,
+      "codigo": "00:10:00",
+      "pulso": 21,
+      "tipo": "corte",
+      "que": "El turnero en el celular"
+    },
+    {
+      "t": 11,
+      "cuadro": 330,
+      "codigo": "00:11:00",
+      "pulso": 23,
+      "tipo": "acento",
+      "que": "elige 10:30"
+    },
+    {
+      "t": 11.5,
+      "cuadro": 345,
+      "codigo": "00:11:15",
+      "pulso": 24,
+      "tipo": "acento",
+      "que": "resumen del turno"
+    },
+    {
+      "t": 12,
+      "cuadro": 360,
+      "codigo": "00:12:00",
+      "pulso": 25,
+      "tipo": "acento",
+      "que": "toca «Confirmar turno»"
+    },
+    {
+      "t": 12.5,
+      "cuadro": 375,
+      "codigo": "00:12:15",
+      "pulso": 26,
+      "tipo": "corte",
+      "que": "Cobros online: la seña"
+    },
+    {
+      "t": 14,
+      "cuadro": 420,
+      "codigo": "00:14:00",
+      "pulso": 29,
+      "tipo": "acento",
+      "que": "la seña pasa a «Pagado»"
+    },
+    {
+      "t": 15.5,
+      "cuadro": 465,
+      "codigo": "00:15:15",
+      "pulso": 32,
+      "tipo": "corte",
+      "que": "La agenda: cae el turno nuevo"
+    },
+    {
+      "t": 17,
+      "cuadro": 510,
+      "codigo": "00:17:00",
+      "pulso": 35,
+      "tipo": "acento",
+      "que": "el turno aparece en el horario libre"
+    },
+    {
+      "t": 19,
+      "cuadro": 570,
+      "codigo": "00:19:00",
+      "pulso": 39,
+      "tipo": "marca",
+      "que": "A6 · el aro lima se cierra (entra la leyenda)"
+    },
+    {
+      "t": 20.5,
+      "cuadro": 615,
+      "codigo": "00:20:15",
+      "pulso": 42,
+      "tipo": "acento",
+      "que": "A6 · la C abraza el punto"
+    },
+    {
+      "t": 22,
+      "cuadro": 660,
+      "codigo": "00:22:00",
+      "pulso": 45,
+      "tipo": "acento",
+      "que": "A6 · nombre y titular"
+    },
+    {
+      "t": 23,
+      "cuadro": 690,
+      "codigo": "00:23:00",
+      "pulso": 47,
+      "tipo": "acento",
+      "que": "A6 · botón «Probalo 14 días gratis»"
+    }
+  ]
+}

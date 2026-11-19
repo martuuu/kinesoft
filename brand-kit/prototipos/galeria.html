@@ -87,6 +87,7 @@
     <h1>Prototipos para <em>elegir</em></h1>
     <p class="lede">Arriba, lo nuevo del 20 de noviembre con tus elecciones aplicadas; abajo, los siete bloques originales (patrones y planes ya actualizados). Abrilos en el celular y en la compu, elegí y recién ahí se construye. Todos usan datos ficticios.</p>
     <ul class="jump">
+      <li><a href="#videos"><b>★</b> Videos</a></li>
       <li><a href="#ronda3"><b>★</b> Transiciones y redes</a></li>
       <li><a href="#ronda2"><b>★</b> Nuevo: sistema y landing v2</a></li>
       <li><a href="#logo"><b>01</b> Logo y CO</a></li>
@@ -99,6 +100,28 @@
       <li><a href="#informes"><b>+</b> Informes</a></li>
     </ul>
   </header>
+
+  <section id="videos">
+    <div class="head">
+      <div>
+        <p class="kicker">Nuevo · corrida 4</p>
+        <h2>Videos para reels y promos</h2>
+        <p>Tres reels de 24 a 27 segundos y cuatro promos de 8 a 10, en 9:16, más tres versiones 4:5 para el feed. Sin audio, con los cortes marcados a 120 BPM para sumarles música después. Se exportan a MP4 con un comando cuando esté instalado ffmpeg.</p>
+      </div>
+      <div class="decide">
+        <h3>Qué revisar</h3>
+        <ul><li>Ritmo y textos de cada reel.</li><li>La banda con la leyenda de precios en las promos (la valida el abogado).</li><li>Fechas de la oferta, todavía como dato a completar.</li></ul>
+        <p class="rec"><b>Para exportar:</b> <code>brew install ffmpeg</code> y después <code>node brand-kit/video/render.mjs --limpiar</code>.</p>
+      </div>
+    </div>
+    <div class="grid">
+      <a class="card" href="prototipos/mkt-2-videos/index.html"><img src="miniaturas/mkt2.jpg" alt="Todos los videos" loading="lazy" width="768" height="480"><div class="body"><div class="t">Todos los videos <span class="tag">nuevo</span></div><div class="d">Los diez en loop, con pausa y adelantar.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="video/r1-turnos-online.html"><img src="miniaturas/mkt2.jpg" alt="Reel 1" loading="lazy" width="768" height="480"><div class="body"><div class="t">Reel 1 · Turnos online</div><div class="d">24,5 s. Del link del turnero al turno confirmado.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="video/r2-consultorio-en-el-celular.html"><img src="miniaturas/mkt2.jpg" alt="Reel 2" loading="lazy" width="768" height="480"><div class="body"><div class="t">Reel 2 · El consultorio en el celular</div><div class="d">26 s.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="video/r3-datos-cuidados.html"><img src="miniaturas/mkt2.jpg" alt="Reel 3" loading="lazy" width="768" height="480"><div class="body"><div class="t">Reel 3 · Datos cuidados</div><div class="d">26,5 s. Verificación en dos pasos, roles, exportación y archivados.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="video/promo-oferta-lanzamiento.html"><img src="miniaturas/mkt2.jpg" alt="Promo oferta" loading="lazy" width="768" height="480"><div class="body"><div class="t">Promo · Oferta lanzamiento</div><div class="d">10 s, con la leyenda de precios.</div><div class="go">Abrir →</div></div></a>
+    </div>
+  </section>
 
   <section id="ronda3">
     <div class="head">
