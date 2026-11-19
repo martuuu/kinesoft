@@ -45,6 +45,9 @@
   min-height: 36px;
   white-space: nowrap;
   flex-shrink: 0;
+  /* CF6d Z (ZB-4): `scrollIntoView({ inline: "nearest" })` (controls.tsx) dejaba la pestaña activa pegada al borde,
+     debajo del degradé de 40 px (el menú de cuenta manda directo a «Mi perfil», una de las últimas). 40 + aire. */
+  scroll-margin-inline: 44px;
   border-radius: 999px;
   border: none;
   font: inherit;

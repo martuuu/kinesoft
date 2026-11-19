@@ -785,14 +785,47 @@ function storedHeader(mapping: Prisma.JsonValue): string[] {
  * puede re-mapear (la action pide «Recargá la página»): se descarta y se vuelve a subir (QF-SUP-D2).
  */
 async function clearImportHeadersInTx(tx: Tx, tenantId: string, keys: ErasedPersonKeys): Promise<number> {
-  const lots = await tx.patientImportBatch.findMany({ where: { tenantId, purgedAt: null }, select: { id: true, mapping: true } });
-  const ids = lots.filter((b) => headerNamesPerson(storedHeader(b.mapping), keys)).map((b) => b.id);
-  if (ids.length === 0) return 0;
-  const cleared = await tx.patientImportBatch.updateMany({
-    where: { tenantId, id: { in: ids }, purgedAt: null },
-    data: { mapping: { header: [], fields: [] } },
+  const lots = await tx.patientImportBatch.findMany({
+    where: { tenantId, purgedAt: null },
+    select: { id: true, mapping: true, fileName: true },
   });
-  return cleared.count;
+  // QF-SUP-H1 (decidido en el cierre Z de CF6d): el nombre del archivo («pacientes-de-Ana-Paz.csv») también puede nombrar a
+  // la persona y la supresión lo dejaba hasta la purga (2 o 7 días). El lote que matchea (por encabezado o por el nombre
+  // del archivo) queda con `fileName` NULL, como lo deja la purga; el `mapping` se vacía solo si lo nombra el ENCABEZADO
+  // (un borrador cuyo encabezado es de verdad se puede seguir re-mapeando).
+  const byHeader = new Set(lots.filter((b) => headerNamesPerson(storedHeader(b.mapping), keys)).map((b) => b.id));
+  const byFile = lots.filter((b) => b.fileName !== null && headerNamesPerson(fileNameCells(b.fileName), keys)).map((b) => b.id);
+  const named = [...new Set([...byHeader, ...byFile])];
+  if (named.length === 0) return 0;
+  let count = 0;
+  if (byHeader.size > 0) {
+    const cleared = await tx.patientImportBatch.updateMany({
+      where: { tenantId, id: { in: [...byHeader] }, purgedAt: null },
+      data: { mapping: { header: [], fields: [] }, fileName: null },
+    });
+    count += cleared.count;
+  }
+  const fileOnly = named.filter((id) => !byHeader.has(id));
+  if (fileOnly.length > 0) {
+    const cleared = await tx.patientImportBatch.updateMany({
+      where: { tenantId, id: { in: fileOnly }, purgedAt: null },
+      data: { fileName: null },
+    });
+    count += cleared.count;
+  }
+  return count;
+}
+
+/**
+ * QF-SUP-H1: el nombre del archivo como «celdas» para `headerNamesPerson`. Sin la extensión y partido por espacios, `_`,
+ * `-`, `+`, paréntesis, corchetes, comas y punto y coma: «pacientes-de-Ana-Paz.xlsx» → «pacientes», «de», «Ana», «Paz»
+ * (cubren el nombre completo, mismo criterio estricto de QF-SUP-D1) y «ficha 30.123.456.csv» → «30.123.456» (DNI). Los
+ * puntos y la `@` no parten: un DNI con puntos o un email quedan enteros. El nombre entero NO es una celda: los dígitos de
+ * una fecha («2026-11-18» → 20261118) podrían coincidir con un DNI de 8 cifras.
+ */
+function fileNameCells(fileName: string): string[] {
+  const base = fileName.replace(/\.[A-Za-z0-9]{1,5}$/, "");
+  return base.split(/[\s_\-+()[\]{},;]+/).filter((c) => c !== "");
 }
 
 /** Escapa los metacaracteres de una regex (POSIX ARE de Postgres acepta el mismo `\\` que JS). */

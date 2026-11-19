@@ -87,6 +87,11 @@ describe("[CF6D-UIX4] aviso empezado y tarde: «Seguir mandando» (LEG-UI-D2)", 
     expect(t).toContain("31 de marzo de 2027");
     expect(t).toContain("menos de 15 días");
     expect(t).toContain("«Seguir mandando»");
+    // ZB-9: la fecha es la PREVISTA (no «entra en vigencia el …», que contradecía «recién 15 días después»).
+    expect(t).toBe(
+      "El aviso empezó a salir pero todavía no llegó a todos, y la vigencia prevista (el 31 de marzo de 2027) está a menos de 15 días. Podés terminarlo con «Seguir mandando»: a los que faltan les llega con menos de 15 días, y la versión nueva entra en vigencia recién 15 días después de que el aviso quede completo."
+    );
+    expect(t).not.toContain("entra en vigencia el ");
     // Los textos de corte nombran el botón que se ve.
     expect(noticeStoppedText({ sent: 1, failed: 0, remaining: 3 }, LEGAL_ADMIN_COPY.continueLabel)).toContain("«Seguir mandando»");
     expect(noticeDoneText({ sent: 1, failed: 0, remaining: 3, stalled: true }, LEGAL_ADMIN_COPY.continueLabel)).toContain(

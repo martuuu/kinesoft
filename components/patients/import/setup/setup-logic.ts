@@ -49,14 +49,14 @@ export function formatFileSize(bytes: number): string {
 
 // ── Columnas ────────────────────────────────────────────────────────────────
 
-/** Valor del `<select>` para «No importar» (los campos usan su clave; ninguna es vacía). */
+/** Valor del `<select>` para «Ignorar columna» (los campos usan su clave; ninguna es vacía). */
 export const IGNORE_VALUE = "";
 
 export const REQUIRED_FIELDS: readonly ImportField[] = ["firstName", "lastName"];
 
 export type MappingOption = { value: string; label: string };
 
-/** Opciones del selector: «No importar» primero y después los campos en el orden de `IMPORT_FIELDS`. */
+/** Opciones del selector: «Ignorar columna» primero y después los campos en el orden de `IMPORT_FIELDS`. */
 export function mappingOptions(ignoreLabel: string): MappingOption[] {
   return [
     { value: IGNORE_VALUE, label: ignoreLabel },
@@ -69,7 +69,7 @@ export function mappingOptions(ignoreLabel: string): MappingOption[] {
   ];
 }
 
-/** Lo que eligió el usuario en un `<select>` → campo del mapeo (cualquier valor desconocido = «No importar»). */
+/** Lo que eligió el usuario en un `<select>` → campo del mapeo (cualquier valor desconocido = «Ignorar columna»). */
 export function fieldFromSelect(value: string): ImportField | null {
   return (IMPORT_FIELDS as readonly string[]).includes(value) ? (value as ImportField) : null;
 }

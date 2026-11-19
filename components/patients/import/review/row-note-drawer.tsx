@@ -30,16 +30,23 @@ export function RowNote({
   rowNumber,
   note,
   matchHasNote,
+  discarded = false,
+  prevImported = false,
 }: {
   rowNumber: number;
   note: string | null;
   matchHasNote: boolean;
+  /** ZB-1: la fila está en «No importar» (el commit no la escribe: la nota no llega a ninguna ficha). */
+  discarded?: boolean;
+  /** ZB-1: la unidad es un «Ya importado» (la vuelta atrás es «Completar vacíos», no «Volver a incluir»). */
+  prevImported?: boolean;
 }) {
   const s = useReviewSave();
   const [open, setOpen] = useState(false);
   const key = noteSaveKey(rowNumber);
   return (
-    <span className={styles.noteCell}>
+    // `data-note-discarded` (ZB-1): el render test fija que la tabla le pasa «No importar» (el Drawer monta recién al abrir).
+    <span className={styles.noteCell} data-note-discarded={discarded ? (prevImported ? "prev" : "") : undefined}>
       {note !== null && <span className={styles.pillSky}>{REVIEW_COPY.hasNote}</span>}
       <Button
         type="button"
@@ -58,6 +65,8 @@ export function RowNote({
           rowNumber={rowNumber}
           initialNote={note}
           matchHasNote={matchHasNote}
+          discarded={discarded}
+          prevImported={prevImported}
           busy={s.busy}
           saving={s.isBusy(key)}
           onSave={(raw, willClear) => s.saveNote(rowNumber, raw, willClear)}
@@ -73,6 +82,8 @@ export function RowNoteDrawer({
   rowNumber,
   initialNote,
   matchHasNote,
+  discarded = false,
+  prevImported = false,
   busy,
   saving,
   onSave,
@@ -82,6 +93,8 @@ export function RowNoteDrawer({
   rowNumber: number;
   initialNote: string | null;
   matchHasNote: boolean;
+  discarded?: boolean;
+  prevImported?: boolean;
   /** Hay un guardado del lote en vuelo (cualquiera): no se puede mandar otro. */
   busy: boolean;
   /** Este guardado está en vuelo («Guardando…»). */
@@ -107,7 +120,7 @@ export function RowNoteDrawer({
   }
 
   return (
-    <Drawer open={open} onClose={onClose} title={OFFICE_NOTE_COPY.title} dirty={dirty}>
+    <Drawer open={open} onClose={onClose} title={OFFICE_NOTE_COPY.title} dirty={dirty} dirtyMessage={REVIEW_COPY.noteDirty}>
       <form
         className={styles.noteForm}
         onSubmit={(e) => {
@@ -115,8 +128,14 @@ export function RowNoteDrawer({
           void save();
         }}
       >
-        <p className={styles.noteFor}>{REVIEW_COPY.noteFor(rowNumber)}</p>
-        {matchHasNote && (
+        <p className={styles.noteFor}>{discarded ? REVIEW_COPY.noteForDiscarded(rowNumber) : REVIEW_COPY.noteFor(rowNumber)}</p>
+        {/* ZB-1: en «No importar» el commit no escribe la fila; sin este aviso la nota se perdía sin que nadie lo dijera. */}
+        {discarded && (
+          <p className={styles.noteWarn} role="note">
+            {prevImported ? REVIEW_COPY.noteDiscardedPrev : REVIEW_COPY.noteDiscarded}
+          </p>
+        )}
+        {!discarded && matchHasNote && (
           <p className={styles.noteWarn} role="note">
             {IMPORT_ROW_NOTE_COPY.matchHasNote}
           </p>

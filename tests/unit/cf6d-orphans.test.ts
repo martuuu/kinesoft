@@ -206,6 +206,37 @@ export function parseModule(src: string): Parsed {
 type Audit = { orphanModules: string[]; orphanActions: string[]; ms: number };
 let cached: Audit | null = null;
 
+/**
+ * El recorrido desde las raíces: qué se alcanza (`seen`) y qué nombres de valor usa cada módulo (`used`). Puro (recibe
+ * cómo leer y resolver) para que el caso sintético de `[CF6D-GRD2]` corra el MISMO código que la auditoría.
+ *
+ * CF6d Z (ZA-7, = W3-REV-4): un `import type` hacia un `.tsx` no lo monta (se borra al compilar): antes se encolaba
+ * igual y un componente vivo SOLO por sus tipos contaba como alcanzado (falso verde). Hacia un `.ts` se sigue: los
+ * módulos de tipos (`*-types.ts`) no son componentes y `components/**` no tiene `.ts` que se monten.
+ */
+function reach(roots: readonly string[], parse: (file: string) => Parsed, resolve: (spec: string, from: string) => string | null) {
+  const seen = new Set<string>(roots);
+  const queue = [...roots];
+  const used = new Map<string, Set<string> | "*">();
+  while (queue.length) {
+    const file = queue.shift()!;
+    for (const u of parse(file).uses) {
+      const target = resolve(u.spec, file);
+      if (!target) continue;
+      if (target !== file && !u.typeOnly) {
+        const prev = used.get(target);
+        if (prev !== "*") used.set(target, u.names === "*" ? "*" : new Set([...(prev ?? []), ...u.names]));
+      }
+      if (u.typeOnly && /\.tsx$/.test(target)) continue;
+      if (!seen.has(target)) {
+        seen.add(target);
+        queue.push(target);
+      }
+    }
+  }
+  return { seen, used };
+}
+
 function audit(): Audit {
   if (cached) return cached;
   const t0 = Date.now();
@@ -219,24 +250,7 @@ function audit(): Audit {
     return p;
   };
   const roots = [...walk(abs("app")), abs("middleware.ts"), abs("instrumentation.ts")].filter((f) => existsSync(f));
-  const seen = new Set<string>(roots);
-  const queue = [...roots];
-  const used = new Map<string, Set<string> | "*">();
-  while (queue.length) {
-    const file = queue.shift()!;
-    for (const u of get(file).uses) {
-      const target = resolveLocal(u.spec, file);
-      if (!target) continue;
-      if (target !== file && !u.typeOnly) {
-        const prev = used.get(target);
-        if (prev !== "*") used.set(target, u.names === "*" ? "*" : new Set([...(prev ?? []), ...u.names]));
-      }
-      if (!seen.has(target)) {
-        seen.add(target);
-        queue.push(target);
-      }
-    }
-  }
+  const { seen, used } = reach(roots, get, resolveLocal);
   const orphanModules = walk(abs("components"))
     .filter((f) => !seen.has(f))
     .map(rel)
@@ -295,6 +309,27 @@ describe("[CF6D-GRD2] analizador: entiende lo que tiene que entender (sin esto, 
     expect(by("@/x/retipo")?.typeOnly).toBe(true);
     // Un statement no se come al siguiente: `import "efecto"` + `export { f } from "re"` no le suman `default` a «re».
     expect(by("@/x/despues")?.names).toEqual(["k"]);
+  });
+
+  it("ZA-7: un `import type` hacia un `.tsx` no lo monta (no cuenta como alcanzado); hacia un `.ts` y un import de valor, sí", () => {
+    const SRC: Record<string, string> = {
+      "/r/page.tsx": `import type { Props } from "./solo-tipos";\nimport { Vivo } from "./vivo";\nimport type { T } from "./tipos";\n`,
+      "/r/solo-tipos.tsx": `export type Props = { a: 1 };\nexport function Fantasma() { return null; }\n`,
+      "/r/vivo.tsx": `import type { Props } from "./solo-tipos";\nexport function Vivo() { return null; }\n`,
+      "/r/tipos.ts": `export type T = 1;`,
+    };
+    const { seen } = reach(
+      ["/r/page.tsx"],
+      (f) => parseModule(SRC[f]),
+      (spec, from) => {
+        const base = from.slice(0, from.lastIndexOf("/") + 1) + spec.replace(/^\.\//, "");
+        return [`${base}.tsx`, `${base}.ts`].find((c) => c in SRC) ?? null;
+      }
+    );
+    expect(seen.has("/r/vivo.tsx")).toBe(true);
+    expect(seen.has("/r/tipos.ts")).toBe(true);
+    // Vivo solo por sus tipos (desde la página y desde otro componente): huérfano.
+    expect(seen.has("/r/solo-tipos.tsx")).toBe(false);
   });
 
   it("`import()` literales: next/dynamic, desestructurado, Promise.all, posición de tipo y el resto conservador", () => {

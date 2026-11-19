@@ -1,5 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import type { Discipline } from "@/lib/plans-constants";
+// ZA-2 de CF6d: solo el tipo (se borra al compilar), para sacar las 3 columnas crudas de M40 de `PatientCore`.
+import type { OfficeNoteColumns } from "@/lib/patient-office-note-internal";
 
 /**
  * S32 (ES4): chip de un plan ACTIVE y vivo (`liveProgramWhere`) en el
@@ -162,9 +164,15 @@ export type ActivityEvent = {
 // Lazy-loaded patient slices — types declared here so client components
 // can import them without dragging in the "use server" file.
 
-export type PatientCore = Prisma.PatientGetPayload<{
-  include: { coverages: true; emergency: true };
-}>;
+// ZA-2 de CF6d (= W3-REV-7): sin las 3 columnas crudas de M40. El perfil recibe la nota SOLO como vista
+// (`officeNoteView`); el loader las saca de la rama `full` (antes viajaban en el RSC: el texto dos veces y el userId del
+// editor). Las claves salen de `OfficeNoteColumns` (C-QF-NOTE8: el nombre de la columna no se escribe fuera de la lista).
+export type PatientCore = Omit<
+  Prisma.PatientGetPayload<{
+    include: { coverages: true; emergency: true };
+  }>,
+  keyof OfficeNoteColumns
+>;
 
 /**
  * CF6d · QF-PAT (C-QF-NOTE2, ADR-055): la «Nota del consultorio» (`Patient.officeNote`) como la ve el PERFIL, en los

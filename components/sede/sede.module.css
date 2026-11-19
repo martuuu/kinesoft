@@ -32,7 +32,10 @@
 /* ── Barra superior ───────────────────────────────────────────── */
 .top {
   position: sticky; top: 0; z-index: 20;
-  background: rgba(247, 250, 253, 0.92);
+  /* CF6d Z (ZB-5, preexistente de CF3): era rgba(247,250,253,0.92) y el texto oscuro del hero se leía por debajo de la
+     marca al scrollear. ZB propuso `backdrop-filter: blur`, pero las superficies públicas van sin blur (D-VX9: en una
+     barra fija se re-pinta en cada scroll y cuesta GPU en celulares): opaca, del mismo color que el fondo de la página. */
+  background: #f7fafd;
   border-bottom: 1px solid var(--line);
 }
 .topIn { display: flex; align-items: center; gap: var(--space-4); min-height: 64px; }

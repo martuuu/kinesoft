@@ -133,7 +133,7 @@ describe.skipIf(!RUN)("CF6d QF-SUP · nota del consultorio y encabezado del impo
   async function batchWith(
     t: EphemeralTenant,
     header: string[],
-    o: { status?: "DRAFT" | "COMMITTED" | "UNDONE"; purgedAt?: Date; committedAt?: Date; note?: string | null } = {}
+    o: { status?: "DRAFT" | "COMMITTED" | "UNDONE"; purgedAt?: Date; committedAt?: Date; note?: string | null; fileName?: string } = {}
   ): Promise<string> {
     const id = `cf6dsup-${uniqueSuffix()}`;
     const status = o.status ?? "COMMITTED";
@@ -146,7 +146,7 @@ describe.skipIf(!RUN)("CF6d QF-SUP · nota del consultorio y encabezado del impo
         status,
         source: "generic",
         fileKind: "csv",
-        fileName: "pacientes.csv",
+        fileName: o.fileName ?? "pacientes.csv",
         fileSha256: "0".repeat(64),
         rowCount: 1,
         counts: { byKind: { NEW: 1 } },
@@ -267,9 +267,12 @@ describe.skipIf(!RUN)("CF6d QF-SUP · nota del consultorio y encabezado del impo
       for (const id of [byDni, byCuit, byEmail, byPhone, byNameCols, byNameOne]) {
         const b = await batchState(id);
         expect(b.mapping, id).toEqual(EMPTY_MAPPING);
-        // Solo el `mapping`: ni estado, ni versión, ni archivo, ni marca de purga.
+        // [CF6D-ZF1-9] QF-SUP-H1 (decidido en el cierre Z): el lote que matchea pierde también el nombre del archivo
+        // (`fileName` NULL, como la purga), en la misma tx.
+        expect(b.fileName, id).toBeNull();
+        // Solo `mapping` y `fileName`: ni estado, ni versión, ni marca de purga.
         const prev = before.get(id)!;
-        expect({ ...b, mapping: null }, id).toEqual({ ...prev, mapping: null });
+        expect({ ...b, mapping: null, fileName: null }, id).toEqual({ ...prev, mapping: null, fileName: null });
       }
       for (const id of [other, realHeader, purged, otherTenant]) expect(await batchState(id), id).toEqual(before.get(id));
       // Las filas de esos lotes (de otras personas) no cambian.
@@ -280,6 +283,43 @@ describe.skipIf(!RUN)("CF6d QF-SUP · nota del consultorio y encabezado del impo
          WHERE "tenantId" = ${tA.tenantId} AND "purgedAt" IS NULL
            AND (mapping::text ILIKE ${"%" + S + "%"} OR mapping::text LIKE ${"%" + dotted + "%"})`;
       expect(Number(left[0]!.n)).toBe(0);
+    },
+    T_OUT
+  );
+
+  // ── [CF6D-ZF1-9] ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  it(
+    "[CF6D-ZF1-9] QF-SUP-H1: el `fileName` que nombra a la ficha borrada (nombre o DNI) queda en NULL en la tx de la supresión; un encabezado real no se toca; otro nombre de archivo, otra persona y otro consultorio tampoco",
+    async () => {
+      const fx = await fixture();
+      const S = fx.sentinels.A;
+      const tA = fx.A.t;
+      const dniA = String(30_000_000 + Math.floor(Math.random() * 9_000_000));
+      await db.patient.update({ where: { id: fx.A.patientId }, data: { documentId: dniA } });
+      const dotted = `${dniA.slice(0, 2)}.${dniA.slice(2, 5)}.${dniA.slice(5)}`;
+      const real = ["Nombre", "Apellido", "DNI"];
+      // Nombre completo en el archivo (con guiones y mayúsculas), y el DNI con puntos.
+      const byName = await batchWith(tA, real, { fileName: `pacientes-de-ANA-${S.toUpperCase()}-Paz.xlsx` });
+      const byDni = await batchWith(tA, real, { fileName: `ficha ${dotted}.csv`, status: "DRAFT" });
+      // No se tocan: un nombre de archivo cualquiera, otra persona que comparte el nombre de pila, y el mismo nombre de
+      // archivo en otro consultorio.
+      const plain = await batchWith(tA, real, { fileName: "pacientes-2026-11-18.csv" });
+      const otherPerson = await batchWith(tA, real, { fileName: "Ana-Gomez.csv" });
+      const otherTenant = await batchWith(fx.B.t, real, { fileName: `pacientes-de-ANA-${S.toUpperCase()}-Paz.xlsx` });
+      const all = [byName, byDni, plain, otherPerson, otherTenant];
+      const before = new Map<string, Awaited<ReturnType<typeof batchState>>>();
+      for (const id of all) before.set(id, await batchState(id));
+
+      expect(await execute(fx)).toMatchObject({ ok: true, data: { already: false } });
+
+      for (const id of [byName, byDni]) {
+        const b = await batchState(id);
+        expect(b.fileName, id).toBeNull();
+        // El encabezado no nombra a nadie: el `mapping` queda (un borrador se puede seguir re-mapeando).
+        expect(b, id).toEqual({ ...before.get(id)!, fileName: null });
+      }
+      for (const id of [plain, otherPerson, otherTenant]) expect(await batchState(id), id).toEqual(before.get(id));
     },
     T_OUT
   );

@@ -99,6 +99,8 @@ import { AccountMenuPanel } from "@/components/layout/topbar-account-menu-panel"
 import { loadAccountPanel } from "@/components/layout/topbar-account-menu";
 import { MobileNavDrawer } from "@/components/layout/mobile-nav-drawer";
 import { MY_PROFILE_HREF } from "@/components/layout/my-profile-href";
+import { ProfileMenu } from "@/components/global/profile-menu";
+import { DEFAULT_PREFERENCES } from "@/lib/preferences-constants";
 import { TenantChoiceProvider } from "@/components/layout/tenant-switcher";
 import { TenantModulesProvider } from "@/components/layout/tenant-modules-context";
 import { TenantBrandProvider } from "@/components/layout/tenant-brand-context";
@@ -385,5 +387,36 @@ describe("[CF6D-PRF5] «Más» de la PWA: «Mi perfil» arriba de «Mi perfil p�
     expect(pub).toBeGreaterThan(own);
     // Entre los dos `href` solo cabe la apertura de la fila de «Mi perfil público» (ninguna otra fila en el medio).
     expect((html.slice(own, pub).match(/<a /g) ?? []).length).toBe(1);
+  });
+});
+
+describe("[CF6D-PRF6] menú de cuenta de la BARRA LATERAL (`ProfileMenu`, chrome default de escritorio): «Mi perfil» (QF-E2E-B-H1)", () => {
+  const menu = (own: boolean) =>
+    wrap(
+      <ProfileMenu
+        name="Ana Gómez"
+        preferences={DEFAULT_PREFERENCES}
+        ownPublicBooking={own ? { practitionerId: "p1", enabled: true } : null}
+        defaultOpen
+      />
+    );
+  const items = (html: string) => Array.from(html.matchAll(/<(a|button)[^>]*role="menuitem"[^>]*>[\s\S]*?<\/\1>/g), (x) => x[0]);
+
+  it("quien no atiende también la tiene (su único camino a la foto en la compu); va a `?tab=mi-perfil` con el avatar de 18", () => {
+    const html = menu(false);
+    const entry = items(html).find((i) => i.includes(`href="${MY_PROFILE_HREF}"`)) ?? "";
+    expect(text(entry)).toContain("Mi perfil");
+    expect(entry).toContain("data-my-profile");
+    // ZB-6: el avatar del mismo tamaño que en el menú del topbar (decorativo: el texto ya dice adónde va).
+    expect(entry).toMatch(/<span aria-hidden="true"[^>]*>[\s\S]*?(width|height):\s*18px/);
+  });
+
+  it("va después de «Cambiar de consultorio» y antes de «Seguridad de la cuenta», también para quien atiende", () => {
+    for (const own of [false, true]) {
+      const labels = items(menu(own)).map((i) => text(i).trim());
+      const at = labels.findIndex((l) => l.endsWith("Mi perfil"));
+      expect(at, String(own)).toBeGreaterThan(-1);
+      expect(labels[at + 1], String(own)).toContain("Seguridad de la cuenta");
+    }
   });
 });

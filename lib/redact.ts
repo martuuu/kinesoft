@@ -55,6 +55,20 @@ const STRING_RULES: Array<[RegExp, string]> = [
   // DNI explícito ("DNI 30.123.456", "dni: 30123456") o con formato de puntos.
   [/\bDNI\s*:?\s*[\d.]{7,11}/gi, "DNI [redacted]"],
   [/\b\d{1,2}\.\d{3}\.\d{3}\b/g, "[dni]"],
+  // ZA-1 de CF6d: el DETAIL de Postgres que copia la FILA ENTERA (23514 de un CHECK, 23502 de un NOT NULL): «Failing row
+  // contains (…)» lleva nombre, teléfono, DNI sin puntos, la HC congelada (`notes`) y, desde M40, la «Nota del
+  // consultorio». Lo traen el `message` de Prisma (tipado: `detail: Some("…")` con escapes de Rust; raw P2010: con saltos de
+  // línea REALES dentro de la fila) y `meta.message`. Se corta hasta el FINAL del string, no del renglón: con `$`/`m` la
+  // segunda línea de una nota pasaba entera. El código y el nombre del constraint van antes del DETAIL y quedan.
+  [/Failing row contains \([\s\S]*$/g, "Failing row contains ([redacted])"],
+  // ZA-1 de CF6d: «Key (cols)=(vals) already exists» (23505), «… is not present / is still referenced» (23503) y «…
+  // conflicts with existing key (…)=(…)» (23P01): el único `Patient_tenantId_documentIdNorm_key` trae el DNI pelado. Las
+  // columnas pueden tener paréntesis anidados (índice de expresión `patient_dni_norm("documentId")`): se busca el primer
+  // `)=(` del renglón, no el primer `)`. Las columnas quedan (sirven para debuggear); los valores no.
+  [
+    /\b([Kk]ey) \(([^\n]*?)\)=\(([\s\S]*?)\)(?= already exists| is not present| is still referenced| conflicts with|\.?["'`]?\s*$|\.(?=[\s"'`]))/g,
+    "$1 ($2)=([redacted])",
+  ],
 ];
 
 export function redactString(s: string): string {

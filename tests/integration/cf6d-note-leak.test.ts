@@ -205,6 +205,13 @@ describe.skipIf(!RUN)("[CF6D-LEAK-B] C-QF-NOTE8 (b) · la «Nota del consultorio
     const core = await payload("perfil", () => getPatientCore(patientId));
     expect(core.json).toContain(SENTINEL); // el barrido la ve donde corresponde: `expectClean` no puede ser vacuo
     expect((core.value as { officeNoteView?: { text?: string } | null } | null)?.officeNoteView?.text).toBe(SENTINEL);
+    // [CF6D-ZF1-5] ZA-2 de CF6d (= W3-REV-7): la rama `full` mandaba también las 3 columnas crudas de M40 (`...patient`): el
+    // texto dos veces en el RSC y el userId del editor. Solo `officeNoteView`: el centinela UNA vez y sin las columnas.
+    expect(core.json.split(SENTINEL).length - 1).toBe(1);
+    for (const k of ["officeNote", "officeNoteUpdatedAt", "officeNoteUpdatedByUserId"]) {
+      expect(Object.prototype.hasOwnProperty.call(core.value as object, k), k).toBe(false);
+    }
+    expect(core.json).not.toContain("officeNoteUpdatedByUserId");
   }, T_OUT);
 
   it("[CF6D-LEAK-B1] portal del paciente: perfil, inicio, turnos, pagos y el resto de sus lecturas", async () => {

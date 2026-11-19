@@ -53,3 +53,16 @@ describe("[PL-A] reportError", () => {
     expect(() => reportError("y.failed", circular)).not.toThrow();
   });
 });
+
+// [CF6D-ZF1-2] ZA-1 de CF6d: `stack` repetía las líneas de un `message` de varias líneas (Prisma): con el DETAIL de un 23514
+// raw (saltos de línea reales dentro de la fila), los «frames» llevaban pedazos de la fila que ninguna regla del valor
+// reconoce por separado (la segunda línea de la nota no dice «Failing row contains»). Solo los frames (`at …`).
+describe("[CF6D-ZF1-2] serializeError: el stack son solo frames, nunca líneas del mensaje", () => {
+  it("un mensaje de varias líneas no se cuela en `stack`", () => {
+    const e = new Error("Raw query failed.\nDETAIL: Failing row contains (Ana, NOTA\nCENTINELA-ZF1-2 sigue).");
+    const s = serializeError(e);
+    expect(s.stack!.length).toBeGreaterThan(0);
+    expect(s.stack!.every((l) => l.startsWith("at "))).toBe(true);
+    expect(JSON.stringify(s.stack)).not.toContain("CENTINELA-ZF1-2");
+  });
+});

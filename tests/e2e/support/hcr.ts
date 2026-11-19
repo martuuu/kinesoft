@@ -361,6 +361,12 @@ export type LeakWatch = {
   counts: () => LeakCounts;
   /** Lo mismo, de todo el contexto (no lo limpia `reset()`; sale en el log al cerrar el contexto). */
   totals: () => LeakCounts;
+  /**
+   * CF6d Z (ZA-6): cuerpos leídos desde el último DOCUMENTO de `page` (la última `goto`/`reload`/navegación dura), estén
+   * antes o después del `reset()`. Es lo que el router del cliente puede reusar sin volver a pedirlo (prefetch, caché de
+   * 30 s de Next 14): un RSC pedido antes del `reset()` y mostrado por un clic después no se vuelve a pedir.
+   */
+  documentEntries: (page: Page) => Promise<LeakEntry[]>;
   reset: () => void;
 };
 
@@ -429,6 +435,30 @@ async function watchLeaks(ctx: BrowserContext, opts: LeakWatchOptions = {}): Pro
   // Los pedidos que pasaron por la ruta. Cualquier otra respuesta del mismo origen de un tipo que la ruta debió tomar se
   // marca «sin inspeccionar» (red de seguridad: si Playwright dejara pasar alguna, no queda como limpia en silencio).
   const routed = new WeakSet<Request>();
+  // ZA-6: cada pedido queda anotado con su página y el «documento» en el que se hizo (sube con cada navegación del frame
+  // principal). `reset()` no limpia esta lista: el barrido del centinela mira además lo del documento actual.
+  const docEpoch = new WeakMap<Page, number>();
+  const tagged: { page: Page | null; epoch: number; job: Promise<LeakEntry | null> }[] = [];
+  const pageOf = (req: Request): Page | null => {
+    try {
+      return req.frame().page();
+    } catch {
+      return null; // pedidos sin frame (service worker): no son del router de ninguna página
+    }
+  };
+  const tag = (req: Request, kind: LeakKind, job: Promise<LeakEntry | null>) => {
+    const pg = pageOf(req);
+    if (pg && kind === "document") {
+      let main = false;
+      try {
+        main = req.isNavigationRequest() && req.frame().parentFrame() === null;
+      } catch {
+        main = false;
+      }
+      if (main) docEpoch.set(pg, (docEpoch.get(pg) ?? 0) + 1);
+    }
+    tagged.push({ page: pg, epoch: pg ? docEpoch.get(pg) ?? 0 : -1, job });
+  };
 
   const miss = (myGen: number, kind: LeakKind, req: Request, reason: string) => {
     const line = `${kind} ${req.method()} ${new URL(req.url()).pathname} (${reason})`;
@@ -490,6 +520,7 @@ async function watchLeaks(ctx: BrowserContext, opts: LeakWatchOptions = {}): Pro
         await res.dispose().catch(() => {});
         return { kind, method: req.method(), path, status: res.status(), body: buf.toString("utf8") };
       })();
+      tag(req, kind, job);
       pending.push(job);
       await job;
     }
@@ -515,6 +546,7 @@ async function watchLeaks(ctx: BrowserContext, opts: LeakWatchOptions = {}): Pro
         return null;
       }
     })();
+    tag(req, kind, job);
     pending.push(job);
   });
   ctx.on("close", () => console.log(`[hcr] cuerpos del contexto: ${formatLeakCounts(totals)}`));
@@ -526,6 +558,11 @@ async function watchLeaks(ctx: BrowserContext, opts: LeakWatchOptions = {}): Pro
     uninspected: () => [...skipped],
     counts: () => structuredClone(counts),
     totals: () => structuredClone(totals),
+    documentEntries: async (page: Page) => {
+      const epoch = docEpoch.get(page) ?? 0;
+      const mine = tagged.filter((t) => t.page === page && t.epoch === epoch).map((t) => t.job);
+      return (await Promise.all(mine)).filter((e): e is LeakEntry => e !== null);
+    },
     reset: () => {
       gen += 1;
       pending = [];
@@ -535,12 +572,20 @@ async function watchLeaks(ctx: BrowserContext, opts: LeakWatchOptions = {}): Pro
   };
 }
 
-/** Ni en el DOM (texto o atributos) ni en lo que bajó por la red desde el último `leaks.reset()`. */
+/**
+ * Ni en el DOM (texto o atributos) ni en lo que bajó por la red desde el último `leaks.reset()`, ni en lo que bajó antes
+ * dentro del documento actual de la página (ZA-6: lo que el router del cliente puede reusar sin pedirlo de nuevo).
+ */
 export async function expectNoLeak(s: HcrSession, sentinels: readonly string[]): Promise<void> {
   // Como `gotoSettled` (support/mb2.ts): que termine lo diferido (timeline, permisos), sin colgarse si algo sondea.
   await s.page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
   const html = await s.page.content();
   const entries = await s.leaks.entries();
+  // ZA-6: el centinela se busca también en lo que bajó ANTES del `reset()` dentro del documento actual (lo que el router
+  // pudo reusar en un clic sin volver a pedirlo). No en documentos anteriores: un test que mostró el dato a quien SÍ
+  // podía verlo y después navega con `goto` (todos los de hoy) no se pone rojo por eso. Leído ≠ limpio sigue por
+  // generación (`uninspected`, conteos).
+  const swept = [...new Set([...entries, ...(await s.leaks.documentEntries(s.page))])];
   // QF-HCR (ZG-5): CUALQUIER respuesta sin leer desde el `reset()` hace fallar, sea o no de la ruta que se mira. Antes
   // se perdonaban las de otra ruta (una action de /dashboard cortada al navegar), pero ahora el cuerpo se lee en Node
   // aunque el navegador abandone el pedido: lo que queda sin leer es un server que no terminó o un fetch que falló.
@@ -551,7 +596,7 @@ export async function expectNoLeak(s: HcrSession, sentinels: readonly string[]):
     await expect(s.page.getByText(x), `${x} en pantalla`).toHaveCount(0);
     expect(html.includes(x), `${x} en el DOM`).toBe(false);
     expect(
-      entries.filter((e) => e.body.includes(x)).map((e) => `${e.kind} ${e.method} ${e.path} ${e.status}`),
+      swept.filter((e) => e.body.includes(x)).map((e) => `${e.kind} ${e.method} ${e.path} ${e.status}`),
       `${x} en una respuesta del server`
     ).toEqual([]);
   }

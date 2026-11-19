@@ -400,6 +400,35 @@
       plan es `PlanPolicyRule` (seña y multa juntas, versionada como `AbsenceFeeRule`); la «seña del plan» (pago único al
       empezar el plan) no es la seña por turno de T5 / BC3. «Supresión» es borrado real a pedido del paciente
       (`PatientErasureRequest`): no es «archivar» de BC4. El «push único» de CF6 no es el del 16-nov.
+  - **§37 del plan (18-nov; «CF6d» = QA y feedback del cliente antes del push único; plan
+    `necesito-que-asumas-el-prancy-rossum.md` §37, brief `wip-20/brief-cf6d.md`, diseño `wip-20/cf6d-design.md`):**
+    - **Olas.** «W0» (sesión «QF-MIG», sola, = **M40** `cf6d_nota_consultorio`), «W1..W4» y «Z», cada una con su «W<n>-REV»
+      e «INT-W<n>». Sesiones **«QF-*»**: QF-MIG, QF-K, QF-LK, QF-PSM, QF-PORT, QF-PUB, QF-HCR, QF-PRF, QF-UIX (W1), QF-STG,
+      QF-ACT, QF-COMMIT, QF-PAT, QF-SUP, QF-LEAK (W2), QF-UR, QF-UC, QF-UP, QF-GRD, QF-STG2 (W3), QF-E2E-A, QF-E2E-B (W4).
+      **No** son las «QA-M/QA-E» de T6/T7 ni el QA manual. Cierre «ZA/ZB/ZF1/ZF2/ZG/DOC» **de CF6d**: no son los de CF6a/b/c,
+      BC1-BC4, F1, PP ni CZ. El push único pasa a ser **M36 → M40**.
+    - **Contratos y decisiones.** «C-QF-PRF», «C-QF-PUB», «C-QF-PORT», «C-QF-GRD», «C-QF-IMP1..10» y «C-QF-NOTE1..8» (no son
+      los C1-C14 de Planes ni los C-* de otras tandas). Las decisiones de Martin del 18-nov son las de §37.2 sobre CF6a/b/c
+      (asentadas en sus Rondas); las «decisiones técnicas del orquestador» de Z van en AUDIT «Ronda CF6d».
+    - **Hallazgos.** «QF-<SESIÓN>-Hn» / «-Dn» (QF-MIG-H1, QF-PSM-H2, QF-PRF-D3, QF-STG2-D1, QF-E2E-B-H2…), «W0-REV-n»..«W3-REV-n»,
+      «INT-W1-Hn»..«INT-W3-Hn», «ZA-1..9», «ZB-1..11», «ZF1-H1..H3» y «ZG-1..5» **de CF6d** (AUDIT «Ronda CF6d»): no son H1-H6
+      ni los de otras tandas. El «Recap de pendientes (CF6a..CF6d)» de AUDIT junta los defaults sin confirmar de CF6.
+    - **IDs de test** `[CF6D-<SESIÓN><n>]`: `[CF6D-MIG1..6]`, `[CF6D-LK1..4]`, `[CF6D-PSM1..2]`, `[CF6D-PORT1..6]` /
+      `[CF6D-PORT-R1/R2]`, `[CF6D-PUB1..7]`, `[CF6D-HCR1..2]`, `[CF6D-PRF1..6]`, `[CF6D-UIX1..4]`, `[CF6D-K1..4]`,
+      `[CF6D-STG1..3]`, `[CF6D-ACT1..4]`, `[CF6D-C1..5]` (commit), `[CF6D-PAT1..2]`, `[CF6D-SUP2..5]`, `[CF6D-LEAK0..6]` /
+      `[CF6D-LEAK-B0..B7]`, `[CF6D-UR1..4]`, `[CF6D-UC1..3]`, `[CF6D-UP1..2]`, `[CF6D-GRD1..3]`, `[CF6D-INT3-1]`,
+      `[CF6D-ZF1-1..11]`, `[CF6D-E2E1..5]`, `[CF6D-E2E5a..i]`, `[CF6D-E2E6a..b]`, `[CF6D-E2E7a..b]`. `[CF6D-*]` (con D) no
+      son los `[CF6-*]` de CF6a/b/c.
+    - **Migración y ADR.** «M40» = `cf6d_nota_consultorio` (`Patient.officeNote*`, `PatientImportRow.note`, 3 CHECK y el
+      parcial de «Ya importados»); **ADR-055** = «Nota del consultorio».
+    - **Vocabulario.** **«Nota del consultorio»** = `Patient.officeNote` (+ sello `officeNoteUpdatedAt` /
+      `officeNoteUpdatedByUserId`): nota interna del equipo, **no** es HC, ni `Patient.notes` (HC congelada), ni
+      `PatientClinicalSummary`, ni la «nota de la fila» del import (`PatientImportRow.note`, que la llena al confirmar).
+      **«Ya importados»** = pestaña del import con las unidades FILL/SAME cuyo paciente ya entró con un lote confirmado
+      (aviso `PREV_IMPORTED`, «No importar» precargado); no es «Import deshecho» ni «Archivados». **«No importar»** =
+      decisión `DISCARD` (antes «Descartar»); «Ignorar columna» es la opción del mapeo. **«Mi perfil»** = la pestaña
+      personal de Configuración `?tab=mi-perfil` (foto y matrícula de la persona): **no** es «Mi perfil público» (la
+      página pública del profesional) ni «Mi agenda».
   - «Plan» choca en tres sentidos: plan de tratamiento, plan SaaS del tenant y plan de la obra social.
   - «Vertical» (`Tenant.vertical`: General / Kinesiología) es el tipo de consultorio: no es la «disciplina» de un
     servicio o plan (Kine / Osteo) ni el plan SaaS (`Tenant.plan`). «Kine PRO» = vertical Kinesiología + plan PRO.

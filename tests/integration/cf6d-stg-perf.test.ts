@@ -97,8 +97,21 @@ const quadraticAccess = (root: PlanNode): string[] => {
     const conds = [n, ...(n.Plans ?? []).flatMap(flatten).filter((c) => c["Node Type"] === "Bitmap Index Scan")].map((c) => c["Index Cond"] ?? "");
     return n["Relation Name"] === "PatientImportRow" && conds.some((c) => c.includes(`"batchId" =`)) && !conds.some((c) => /\bp\./.test(c));
   };
+  /**
+   * ZG-1 de CF6d: un `Nested Loop` cuyo lado EXTERNO solo lee `PatientImportBatch` recorre las filas del import una vez
+   * POR LOTE (dentro del CTE `prev`, que corre una vez por sentencia), no por paciente. Con el plan genérico y las
+   * estadísticas que dejó la suite completa en `:owner`, el planner eligió `Seq Scan on PatientImportBatch` (loops 1) →
+   * `Bitmap Heap Scan on PatientImportRow` por el parcial de M40 `[("tenantId" = $1)]` con el lote como filtro (loops 1):
+   * 39 ms y el `perBatch` de arriba no lo reconocía porque `"batchId" =` no está en el `Index Cond`. Falso rojo, 1 de 3
+   * corridas solo. Si el lote se repitiera (varios lotes), `Actual Loops > 1` lo sigue marcando abajo.
+   */
+  const batchDriven = (nl: PlanNode) => {
+    const outer = (nl.Plans ?? []).find((c) => c["Parent Relationship"] === "Outer");
+    const rels = outer ? flatten(outer).flatMap((c) => (c["Relation Name"] ? [c["Relation Name"]] : [])) : [];
+    return rels.length > 0 && rels.every((r) => r === "PatientImportBatch");
+  };
   for (const n of flatten(root)) {
-    if (n["Node Type"] === "Nested Loop") {
+    if (n["Node Type"] === "Nested Loop" && !batchDriven(n)) {
       const inner = (n.Plans ?? []).find((c) => c["Parent Relationship"] === "Inner");
       const hit = inner ? flatten(inner).filter((h) => touchesImportRows(h) && !perBatch(h)) : [];
       for (const h of hit) out.push(`Nested Loop → inner ${label(h)} (loops ${h["Actual Loops"] ?? "-"})`);

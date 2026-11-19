@@ -288,4 +288,14 @@ describe("[CF6D-PUB] turnero en celular (< 561 px)", () => {
     expect(read("components/booking/public-booking.module.css")).not.toMatch(/1a436c|53a0aa/i);
     expect(BOOKING_CSS.replace(/\s+/g, "").match(/rgba\(31,79,190/g)).toHaveLength(11);
   });
+
+  it("[CF6D-PUB7] ZB-3: «MN» y el número de matrícula nunca se separan (espacio duro), con la especialidad delante", () => {
+    const c = clinic(1);
+    c.practitioners = [tpro("Ana", { locationIds: ["L1"], acceptedInsurerIds: ["P"], specialty: "Kinesiología", licenseNumber: "12345" })];
+    const html = renderToStaticMarkup(
+      <PractitionerStep clinic={c} filters={{ insurerId: null, locationId: null }} onFiltersChange={() => {}} mode="pick" value={null} onPick={() => {}} onAny={() => {}} />
+    );
+    expect(html).toContain("Kinesiología · MN\u00a012345");
+    expect(html).not.toContain("MN 12345");
+  });
 });

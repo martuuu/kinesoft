@@ -2406,9 +2406,10 @@ aceptar los legales.
 
 ### Mails (a mano, Mailpit o Resend de prueba)
 - [ ] Confirmación: va a la casilla de la cuenta, vence a las 72 h y no lleva nombre ni consultorio.
-- [ ] Resultado: con el flag apagado, los consultorios en el párrafo «…todavía no la podemos borrar nosotros: le avisamos a
-  tu consultorio; pedíselo a él.» (literal de C-SUP12; ZB-2, decide Martin); un consultorio que conserva por HC o cobros,
-  nombrado con su motivo.
+- [ ] Resultado: con el flag apagado, los consultorios en el párrafo «En estos consultorios tu ficha no tiene historia
+  clínica ni registros de cobro, pero todavía no la podemos borrar: se conserva hasta que habilitemos el borrado y le
+  avisamos a tu consultorio.» (C-SUP12 enmendado por ZB-2, decisión de Martin del 18-nov, hecho en CF6d); un consultorio
+  que conserva por HC o cobros, nombrado con su motivo.
 - [ ] Constancia a `PLATFORM_INBOX_EMAIL`: «Supresión ejecutada · pedido <id>» con identidad, «Confirmado», «Ejecutado» y la
   mención de «Repetir supresiones después de un restore», **sin** email ni nombre del titular (ZG-2: en la E2E queda
   `skipped`).
@@ -2424,3 +2425,96 @@ aceptar los legales.
   de fichas apagado) y el mail lo explica.
 - [ ] **17.** Ingresar con el mismo email → cuenta nueva y vacía; el nombre no aparece en Tickets ni en Usuarios.
 - [ ] **18.** `/terminos/proxima` → 404 mientras el texto está en borrador; nadie tiene que volver a aceptar.
+
+## CF6d · QA y feedback del cliente antes del push único (18-nov-2026)
+
+Plan §37.7 (lo que entra al humo después del push, en el consultorio de QA, nunca en TMP) más lo que sumaron las sesiones.
+Hallazgos y decisiones en [AUDIT «Ronda CF6d»](AUDIT.md#ronda-cf6d). Lo cubierto por E2E está marcado; el humo en prod sigue
+(la nota y la re-subida con datos reales). Probar en el celular (390) y en la compu (1366).
+
+### Cómo probarlo y cómo intentar romperlo (§37.7)
+- [ ] **1. Nota al importar** (E2E `[CF6D-E2E1]`). Nota en 2 filas y confirmar → aparece en «Nota del consultorio» del
+  perfil con «Editada por <quien importó> · dd/mm». **No** aparece en el portal, la agenda, el drawer del turno, Recepción
+  ni Reportes; el CSV del reporte dice solo «Con nota: Sí». Otro profesional la edita → «Editada por <él>».
+- [ ] **2. No importar** (E2E). «No importar» en 3 filas (el botón está en la fila, no en el detalle) → la barra dice «… · 3
+  no se importan» y no los cuenta como nuevos; el reporte los dice **«Marcado «No importar»»** (C-QF-IMP9; §37.1 decía «No
+  importado», W1-REV-6); ninguna ficha cambió. El paso de columnas dice «Ignorar columna» (ya no «No importar»).
+- [ ] **3. Ya importados** (E2E `[CF6D-E2E2]`). Subir dos veces el mismo archivo (el primero confirmado) → el segundo avisa
+  de entrada «N pacientes de este archivo ya se importaron (el dd/mm/aaaa)…», pestaña «Ya importados» con «No importar»
+  marcado; «Completar vacíos» completa sin pisar (fecha cargada intacta). Sin «Volver a incluir» en esa pestaña.
+- [ ] **4. Obras sociales** (E2E). «Aplicar a todas: Dejar como texto» con confirmación → una sola llamada; cambiar una
+  después → queda; recargar conserva todo. Con una obra social **archivada** en el consultorio, no aparece en ningún select
+  (`[CF6D-INT3-1]`).
+- [ ] **5. Mi perfil** (E2E `cf6d-ui`). Titular que **no** atiende, en la PWA: «Más» → «Mi perfil» → «Subir foto» → aparece
+  en el avatar. Si atiende y la publica, aparece en el turnero y la sede. En la compu, probar los **dos** chromes: barra
+  lateral (Inicio → avatar → «Mi perfil») y barra superior (Apariencia → «Barra superior» → menú de cuenta → «Mi perfil»: el
+  menú queda **encima** del contenido y recibe el clic). La Secretaria ve «Mi perfil» sin el switch del turnero ni la
+  matrícula. «Mi agenda» termina en «Tu foto y tu matrícula están en Mi perfil.» (link). En la compu, entrando por el menú,
+  la pestaña activa no queda tapada por el degradé del borde. Verificar en TMP si la cuenta del Titular es `clinical = false`
+  (por eso no encontraba la foto, §37.1 ítem 4).
+- [ ] **6. Sede y turnero a 390** (E2E `[CF6D-E2E6/7]`). `/<slug>`: 2 profesionales por fila, mismas alturas, botón al pie
+  alineado; 4 por fila en la compu (3 con «modo tablet» forzado). Turnero: header en 2 líneas como mucho, sin cápsula
+  gigante; horario en una línea con «…» (completo al pasar el mouse); sin el eyebrow que repetía el nombre; stepper «Paso 1
+  de 4 · Profesional» sin cortar; profesionales de a 2 con la foto arriba; «MN 12345» nunca partido. Comparar contra
+  `error.jpeg`. La barra fija de la sede ya no deja ver el texto del hero por debajo.
+- [ ] **7. Alta del portal** (E2E `[CF6D-E2E3/4]`). Invitación de un paciente cargado → nombre, apellido, DNI y celular
+  precargados y editables; confirmar sin ningún error intermedio (ni «Algo falló al guardar» de 1 segundo); doble clic = un
+  solo envío. Igual en la re-aceptación de legales. Además (QF-PORT): una cuenta con **dos** consultorios entrando por el hub
+  → no precarga; por el link de un turno de uno de ellos → precarga la de ese consultorio. Una ficha con el mismo email pero
+  **sin** vínculo → solo el nombre de Google.
+- [ ] **8. Seña y plan.** Finalizar un plan con seña pendiente → la seña queda perdonada y el portal deja de pedirla; el link
+  de «Seña del plan» que estaba vivo queda anulado (Cobros) y su preferencia de MP vencida. Lo mismo al cancelar y al
+  archivar. Reactivar el plan finalizado no vuelve a pedir la seña. El link del saldo no se toca.
+- [ ] **9. Locks** (integración `npm run test:integration -- cf6d-lk`, ≈ 30 s, solo). Crear plan ∥ primer turno de un
+  importado común (20 rondas en el Docker) → sin 40P01.
+
+### La «Nota del consultorio» en el perfil (QF-PAT, QF-UP)
+- [ ] La Secretaria escribe una nota → «Editada por <ella> · dd/mm»; la borra («Borrar nota» → confirm) → «Borrada por <ella>».
+- [ ] Dos pestañas con la misma nota: la segunda guarda → «Alguien cambió la nota mientras la editabas…» con «Recargar»,
+  que muestra «Última versión» **sin** perder lo escrito; el próximo «Guardar» la reemplaza.
+- [ ] Sesión de soporte: la ve, sin «Editar» («Soporte solo puede ver la nota.» si fuerza la action). Solo lectura (plan
+  vencido): igual. Un profesional con acceso `basic`: la ve y la edita, entre los datos y el «Próximo turno».
+- [ ] Contador «n / 2.000»; una nota de 2.000 entra; pegar más de 2.000 → «La nota puede tener hasta 2.000 caracteres…».
+  Rótulo del campo «Nota del consultorio»; «Cancelar» cierra directo; Esc / fondo / X con cambios preguntan.
+- [ ] Pestaña Actividad: «Nota del consultorio actualizada», **sin** el texto.
+- [ ] A 390: el bloque ocupa la fila entera al final del hero; «Editar» ≥ 44 px; sin scroll horizontal. Una nota de ~1.500
+  caracteres empuja las pestañas (ZB-2 de CF6d, decide Martin: recorte «Ver toda» en una tanda de pulido).
+- [ ] Una Secretaria sin nombre que edita → «Editada por Usuario sin nombre · dd/mm» (no «Profesional sin nombre»).
+- [ ] Export completo del consultorio: `officeNote` + sello en `patients` (y en ningún otro archivo).
+- [ ] Una ficha archivada: la nota se puede editar (QF-PAT-H4).
+
+### Import: nota por fila y casos borde (QF-UR, QF-UC, QF-COMMIT, QF-STG)
+- [ ] Importar un paciente que ya tiene nota del consultorio con otra nota en la fila → la ficha conserva la suya («Editada
+  por» no cambia); el reporte trae el motivo «La ficha ya tenía una nota del consultorio: no la cambiamos.» y «Con nota: Sí».
+  El Drawer de esa fila avisa «Ya tiene una nota del consultorio: la tuya no la reemplaza».
+- [ ] Una fila en «No importar» (o un «Ya importado») con nota → el Drawer avisa que la nota llega a la ficha solo si lo
+  volvés a incluir / elegís «Completar vacíos»; confirmar sin incluirlo no escribe la nota.
+- [ ] Guardar una nota y enseguida «No importar» en otra fila → sin «Alguien más cambió esta importación».
+- [ ] «Completar vacíos» en un ya importado con nota y ficha sin nota → la barra lo cuenta en «completan vacíos» (no «sin
+  cambios»), igual que el resultado.
+- [ ] La nota nunca se ofrece en una fila con error ni confirmando; el texto no se ve en la tabla (solo «Con nota»).
+- [ ] Deshacer un import con notas: un alta intacta se archiva con su nota; una ficha que ya existía conserva la nota (el
+  confirm lo dice).
+
+### Supresión (QF-SUP, con el flag prendido **solo en local**)
+- [ ] Mail de resultado con el flag apagado: el texto nuevo de ZB-2 (arriba, en «CF6c»).
+- [ ] Una ficha que vino en la fila 1 de una planilla sin encabezado (su nombre, DNI o email en el «encabezado») → la
+  supresión deja el lote con el paso de mapeo vacío, el reporte sin encabezado y el nombre del archivo vacío; un lote cuyo
+  nombre de archivo es «pacientes-de-<nombre>.csv» pierde solo el nombre. Otra persona con el mismo nombre de pila: intacto.
+
+### Plataforma y UI de CF6a/b/c ajustada (QF-UIX)
+- [ ] Titular abre /biblioteca con un «Solo yo» de un colega → **un solo** chip «Creado por <nombre>»; una plantilla con ese
+  ejercicio sigue diciendo «Privado de <nombre>».
+- [ ] Plataforma › consultorio › Equipo › Archivar → el confirm nombra las tres vueltas («… si lo restauran ahí, si lo
+  restaurás desde acá o si lo invitás de nuevo.»).
+- [ ] Plan sin foto con regla de solo Ausente → «Aplicar la regla vigente» dice «si el paciente falta a una sesión…»; solo
+  cancelación tardía → «si se cancela tarde…»; con los dos, el literal.
+- [ ] Legales (local, `announced` simulado) con un aviso cortado a la mitad y la vigencia a < 15 días → «Seguir mandando»
+  con el confirm de los < 15 días y la tarjeta sin contradicciones («la vigencia prevista (el …) está a menos de 15 días…»);
+  sin reservas, sigue sin botón.
+- [ ] Estando en /configuracion (PWA), «Más» → «Ayuda y soporte» cambia de pestaña (QF-PRF-H1).
+
+### Logs (ZA-1, local)
+- [ ] Forzar un 23514 sobre `Patient` (un CHECK) y un 23505 del DNI: en el log del server y en el evento de Sentry (si hay
+  DSN de prueba) aparece el código y el nombre del constraint, **nunca** «Failing row contains (…)» con datos ni el DNI de
+  «Key (…)=(…)».

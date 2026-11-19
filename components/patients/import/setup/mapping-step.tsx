@@ -3,7 +3,7 @@
 /**
  * BC1 · IMP-UI1: paso «Columnas» de «Importar pacientes» (§B.2). Se muestra cuando el server no pudo armar el mapeo
  * solo (`needsMapping`: falta nombre o apellido, o un campo quedó en dos columnas). Por cada columna del archivo, un
- * `<select>` con los campos de la ficha del paciente o «No importar».
+ * `<select>` con los campos de la ficha del paciente o «Ignorar columna».
  *
  * - La validación es `validateMapping`, la MISMA que corre `setImportMapping` (vía `mappingState`): el botón se
  *   habilita exactamente cuando el server lo va a aceptar, y los errores se ven en la columna que los causa.

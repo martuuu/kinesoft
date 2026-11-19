@@ -21,6 +21,7 @@ import { formatARS } from "@/lib/format";
 import { expirePreferencesBestEffort } from "@/lib/mp-connect/account-client";
 import { releaseOnPlanCancel } from "@/lib/plan-payment-logic";
 import { loadPlanAllocationInTx, lockPlanMoneyInTx, writeAllocationPlanInTx } from "@/lib/plan-payments-internal";
+import { PLAN_DEPOSIT_CHARGE_CONCEPT } from "@/lib/plan-deposit-types";
 import type { BookingChangeBy } from "@/lib/push-events-logic";
 import {
   PLAN_LIFECYCLE_COPY,
@@ -301,6 +302,32 @@ export async function waivePlanDepositsOnCloseInTx(
   return res.count;
 }
 
+/**
+ * QF-PSM-H1 (decidido en el cierre Z de CF6d): al cerrar el plan (cancelar, archivar o finalizar) se anula el link VIVO
+ * de «Seña del plan» (`OnlineCharge` ACTIVE del plan con ese concepto) en la MISMA tx que perdona la seña. Antes quedaba
+ * vivo: si el paciente lo pagaba después, entraba ACTIVE → PAID como un pago normal del plan (crédito «a favor», sin aviso)
+ * y pagaba una seña que ya no se pedía. Anulado, el webhook lo trata como duplicado (`collectedLink`: un pago del plan
+ * CANCELLED) con «Reintegrar». Molde de la anulación del perdón manual (`waivePlanDepositInTx`, `cancelReason = 'manual'`,
+ * quién lo hizo en `cancelledByUserId`; `plan_closed` no está en `OnlineCharge_cancel_check` y no hay migración en Z). El
+ * link del SALDO no se toca (la decisión es sobre la seña). Un AUTHORIZED tampoco (MP lo está procesando; lo resuelve su
+ * webhook). 1 sentencia, después de la seña (orden C-PSM12: paso 3, con `lockPlanPatient` del caller). Devuelve los ids,
+ * ordenados: el caller vence sus preferencias DESPUÉS del commit (`expirePreferencesBestEffort`).
+ */
+export async function cancelPlanDepositLinksOnCloseInTx(
+  tx: DbClient,
+  o: { tenantId: string; programId: string; byUserId: string | null; now: Date }
+): Promise<string[]> {
+  const nowIso = o.now.toISOString();
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    UPDATE "OnlineCharge"
+       SET "status" = 'CANCELLED', "cancelledAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC'), "cancelledByUserId" = ${o.byUserId},
+           "cancelReason" = 'manual', "updatedAt" = (${nowIso}::timestamptz AT TIME ZONE 'UTC')
+     WHERE "tenantId" = ${o.tenantId} AND "programId" = ${o.programId} AND "status" = 'ACTIVE'
+       AND "concept" = ${PLAN_DEPOSIT_CHARGE_CONCEPT}
+    RETURNING "id"`;
+  return rows.map((r) => r.id).sort();
+}
+
 /** Copy del aviso de P7 (voseo; sin PHI). */
 export const PLAN_CANCEL_MONEY_COPY = {
   releasedToCredit: (cents: number) => `Lo pagado por adelantado de los turnos cancelados (${formatARS(cents)}) quedó a favor del plan.`,
@@ -552,6 +579,11 @@ export type ProgramTransitionTxResult = {
   refs: BookingChangeRef[];
   /** [PP-PLANPAY-b] Solo al cancelar el plan con «cancelar los turnos» (P7). */
   planMoney?: PlanCancelMoney;
+  /**
+   * Cobros anulados en la tx que hay que vencer en MP después del commit: los de P7 (`planMoney.expireChargeIds`) y,
+   * desde CF6d (QF-PSM-H1), el link vivo de «Seña del plan» al cerrar el plan.
+   */
+  expireChargeIds: string[];
 };
 
 /**
@@ -612,11 +644,20 @@ export async function applyProgramTransitionInTx(
   // es solo de CANCELLED): con «cancelar los turnos», `cancelBookingsInTx` ya bloqueó los turnos (paso 2 de C-PSM12) y el
   // UPDATE de abajo toma la seña (paso 3), bajo el `lockPlanPatient` del flujo (paso 1). Reactivar el plan finalizado
   // (COMPLETED → ACTIVE) no la regenera: una seña perdonada no vuelve (D-CF6-B17).
-  const depositsWaived =
-    o.to === "CANCELLED" || o.to === "COMPLETED" || o.archive
-      ? (planMoney?.depositsWaived ??
-        (await waivePlanDepositsOnCloseInTx(tx, { tenantId: actor.tenantId, programId: program.id, now: o.now })))
-      : 0;
+  const closes = o.to === "CANCELLED" || o.to === "COMPLETED" || !!o.archive;
+  const depositsWaived = closes
+    ? (planMoney?.depositsWaived ??
+      (await waivePlanDepositsOnCloseInTx(tx, { tenantId: actor.tenantId, programId: program.id, now: o.now })))
+    : 0;
+  // CF6d QF-PSM-H1: y su link vivo, en la misma tx (también por P7: `cancelPlanFutureWithMoneyInTx` no lo anula).
+  const depositLinkIds = closes
+    ? await cancelPlanDepositLinksOnCloseInTx(tx, {
+        tenantId: actor.tenantId,
+        programId: program.id,
+        byUserId: actor.userId ?? null,
+        now: o.now,
+      })
+    : [];
 
   const updatedAt = await casProgramUpdateInTx(tx, actor.tenantId, program, {
     status: o.to,
@@ -644,10 +685,13 @@ export async function applyProgramTransitionInTx(
         : {}),
       // CF6b C-PSM11: solo si se perdonó una seña (el payload de un plan sin seña queda igual que antes).
       ...(depositsWaived > 0 ? { planDepositsWaived: depositsWaived } : {}),
+      // CF6d QF-PSM-H1: solo si había un link vivo de la seña.
+      ...(depositLinkIds.length > 0 ? { planDepositLinksCancelled: depositLinkIds.length } : {}),
       ...(o.auditExtra ?? {}),
     },
   });
-  return { updatedAt, bookings, refs, ...(planMoney ? { planMoney } : {}) };
+  const expireChargeIds = [...new Set([...(planMoney?.expireChargeIds ?? []), ...depositLinkIds])].sort();
+  return { updatedAt, bookings, refs, ...(planMoney ? { planMoney } : {}), expireChargeIds };
 }
 
 /**
@@ -766,10 +810,9 @@ export async function applyPatientArchivePlansInTx(
       out.bookings.withPayment += r.bookings.withPayment;
     }
     out.refs.push(...r.refs);
-    if (r.planMoney) {
-      out.moneyToResolve.push(...r.planMoney.moneyToResolve);
-      out.expireChargeIds.push(...r.planMoney.expireChargeIds);
-    }
+    if (r.planMoney) out.moneyToResolve.push(...r.planMoney.moneyToResolve);
+    // P7 + el link de la seña (QF-PSM-H1): `applyProgramTransitionInTx` ya los junta.
+    out.expireChargeIds.push(...r.expireChargeIds);
   }
   return out;
 }
@@ -957,7 +1000,7 @@ export async function changeProgramStatusFlow(
         data: { status: input.to, updatedAt: r.updatedAt.toISOString(), bookings: r.bookings, noop: false },
         ...(notice ? { notice } : {}),
       },
-      commit: { patientId: program.patientId, refs: r.refs, ...(r.planMoney?.expireChargeIds.length ? { expireChargeIds: r.planMoney.expireChargeIds } : {}) },
+      commit: { patientId: program.patientId, refs: r.refs, ...(r.expireChargeIds.length ? { expireChargeIds: r.expireChargeIds } : {}) },
     };
   });
 }
@@ -1047,6 +1090,8 @@ export async function archiveProgramFlow(
     let planMoney: PlanCancelMoney | undefined;
     let status: ProgramStatusValue = program.status;
     let depositsWaived = 0;
+    let expireChargeIds: string[] = [];
+    let depositLinksCancelled = 0;
     if (d.cancelFirst) {
       const r = await applyProgramTransitionInTx(tx, actor, {
         program,
@@ -1061,6 +1106,7 @@ export async function archiveProgramFlow(
       bookings = r.bookings;
       refs = r.refs;
       planMoney = r.planMoney;
+      expireChargeIds = r.expireChargeIds;
       status = "CANCELLED";
     } else {
       // CF6b C-PSM11: archivar un plan COMPLETED (o un CANCELLED de antes de M38) con la seña todavía PENDING la perdona
@@ -1068,6 +1114,14 @@ export async function archiveProgramFlow(
       // `cancelFirst` lo hace `applyProgramTransitionInTx` (`archive: true`). Desde CF6d finalizar ya la perdona (W2-REV-7):
       // acá solo llega PENDING la de un plan finalizado antes de CF6d (o cancelado antes de M38).
       depositsWaived = await waivePlanDepositsOnCloseInTx(tx, { tenantId: actor.tenantId, programId: program.id, now });
+      // CF6d QF-PSM-H1: el link vivo de la seña, en la misma tx (después de la seña, antes del CAS del plan).
+      expireChargeIds = await cancelPlanDepositLinksOnCloseInTx(tx, {
+        tenantId: actor.tenantId,
+        programId: program.id,
+        byUserId: actor.userId ?? null,
+        now,
+      });
+      depositLinksCancelled = expireChargeIds.length;
       updatedAt = await casProgramUpdateInTx(tx, actor.tenantId, program, { archivedAt: now });
       await assertProgramInvariantsInTx(tx, { tenantId: actor.tenantId, programId: program.id });
     }
@@ -1077,12 +1131,17 @@ export async function archiveProgramFlow(
       action: "program.archive",
       entity: "TreatmentProgram",
       entityId: program.id,
-      payload: { status, cancelledFirst: d.cancelFirst != null, ...(depositsWaived > 0 ? { planDepositsWaived: depositsWaived } : {}) },
+      payload: {
+        status,
+        cancelledFirst: d.cancelFirst != null,
+        ...(depositsWaived > 0 ? { planDepositsWaived: depositsWaived } : {}),
+        ...(depositLinksCancelled > 0 ? { planDepositLinksCancelled: depositLinksCancelled } : {}),
+      },
     });
     const notice = bookingsNotice(bookings, planMoney);
     return {
       result: { ok: true, data: { updatedAt: updatedAt.toISOString(), status, bookings }, ...(notice ? { notice } : {}) },
-      commit: { patientId: program.patientId, refs, ...(planMoney?.expireChargeIds.length ? { expireChargeIds: planMoney.expireChargeIds } : {}) },
+      commit: { patientId: program.patientId, refs, ...(expireChargeIds.length ? { expireChargeIds } : {}) },
     };
   });
 }

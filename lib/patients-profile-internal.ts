@@ -480,8 +480,11 @@ export async function patientCoreInTx(
   const mine = clinicalSummaries.find((s) => s.mine);
   // CF6d (C-QF-NOTE2): las columnas de M40 llegan con todo `Patient` (el `include` de arriba); +1 solo con sello.
   const officeNoteView = await officeNoteViewInTx(tx, actor.tenantId, patient);
+  // ZA-2 de CF6d (= W3-REV-7): las 3 columnas crudas NO viajan en el RSC del perfil (iban con `...patient`: el texto dos
+  // veces y el userId del editor). La UI lee solo `officeNoteView`; `PatientFullCore` no las declara.
+  const { officeNote: _note, officeNoteUpdatedAt: _stampAt, officeNoteUpdatedByUserId: _stampBy, ...rest } = patient;
   return {
-    ...patient,
+    ...rest,
     notes: mine?.notes ?? null,
     diagnosisTitle: mine?.diagnosisTitle ?? null,
     diagnosisNote: mine?.diagnosisNote ?? null,

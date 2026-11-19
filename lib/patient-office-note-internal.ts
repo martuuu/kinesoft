@@ -12,7 +12,7 @@
  * audita el texto.
  */
 import "server-only";
-import { displayMemberName } from "@/lib/display-name";
+import { displayUserName } from "@/lib/display-name";
 import type { DbClient } from "@/lib/rls";
 import type { PatientOfficeNoteView } from "@/lib/patients-types";
 
@@ -47,7 +47,7 @@ export function officeNoteLength(note: string | null): number {
 
 /**
  * Nombre del que editó, por su membresía EN ESTE consultorio (C-QF-NOTE2: `Membership { tenantId, userId }` +
- * `displayMemberName`). UNA sentencia con JOIN: un `select` anidado de Prisma 5 (sin `relationJoins`) corre una
+ * `displayMemberName`; desde ZB-8, `displayUserName`). UNA sentencia con JOIN: un `select` anidado de Prisma 5 (sin `relationJoins`) corre una
  * sentencia por relación y el perfil `full` está en su techo (pf2-profile-budget). Sin membresía acá → `null` (el
  * `officeNoteUpdatedByUserId` es un rastro sin FK: no se le busca el nombre en `UserProfile` a secas, porque podría ser
  * alguien de otro consultorio). Una membresía archivada o deshabilitada sigue dando el nombre: el sello es historia.
@@ -59,7 +59,9 @@ export async function officeNoteEditorNameInTx(tx: DbClient, tenantId: string, u
       JOIN "UserProfile" u ON u."id" = m."userId"
      WHERE m."tenantId" = ${tenantId} AND m."userId" = ${userId}
      LIMIT 1`;
-  return rows.length === 0 ? null : displayMemberName(rows[0].fullName);
+  // ZB-8 de CF6d (QF-PAT-D5): `displayUserName` y no `displayMemberName`: el editor puede ser una Secretaria o Facturación,
+  // y sin nombre firmaba «Profesional sin nombre» (un rol que no tiene). Desvío mínimo del literal de C-QF-NOTE2.
+  return rows.length === 0 ? null : displayUserName(rows[0].fullName);
 }
 
 /**

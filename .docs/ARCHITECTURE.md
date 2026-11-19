@@ -2599,6 +2599,10 @@ de WhatsApp Business.
 marco igual para todos; el logo del consultorio adentro de la app; los colores de TMP (`design_source/tmp-brand/`).
 Hasta acá solo existía `UserProfile.avatarUrl`, la URL de Google/Facebook que el login pisa.
 
+> **Nota CF6d (18-nov):** la sección de la foto (y la matrícula si atiende) vive desde CF6d en la pestaña personal **«Mi
+> perfil»** de Configuración, para todo el equipo (antes, al final de «Mi agenda», desde CF4 `efcf3e9`; quien no atendía
+> no tenía dónde subirla). Ver ARCHITECTURE «CF6d».
+
 **Decisión** (M24 `20261105130000_cf3_practitioner_photo`):
 - **Foto por persona, opt-in por consultorio.** `UserProfile.photoStorageKey` + `photoUpdatedAt` (las dos o ninguna,
   CHECK) en el bucket privado `practice-assets` bajo `users/<userId>/photo/<nonce>.<png|jpg>`; el CHECK
@@ -4493,9 +4497,11 @@ los propios de todo el consultorio (F1, D-EJ-1) y Archivados no miraba el autor 
     no está en el consultorio. Podés pasarlo a «Todo el consultorio»; después no vas a poder volver a «Solo yo».») y
     `hidden` (no autor sobre un «Todo el consultorio»).
   - Chips de la tarjeta y del detalle: «Catálogo», «Mío», «Del consultorio», más «Solo yo» o «Privado de <nombre>»
-    (`components/biblioteca/exercise-audience-chips.ts`). EJP-U2-D1: un privado ajeno lleva **dos** chips («Del
-    consultorio» + «Privado de X»; huérfano: «Privado de alguien que ya no está»). ZB-4 propone dejar solo «Privado de X»:
-    decide Martin.
+    (`components/biblioteca/exercise-audience-chips.ts`). **Enmienda CF6d (ZB-4, decisión de Martin del 18-nov,
+    QF-UIX):** un «Solo yo» ajeno (lo ven Titular y Co-titular) lleva **un solo chip «Creado por <nombre>»** (key
+    `author`, sin «privado»; huérfano: «Creado por alguien que ya no está»), en lugar de los dos de EJP-U2-D1. Las
+    plantillas y los errores para quien **no** lo ve (`privateOf`, C-EJP8 / C-EJP14) siguen diciendo «Privado de X»
+    (`[CF6D-UIX1]`).
   - Píldoras: «Mis ejercicios» / «Mis maniobras» = `?mine=1` (`mineOnly`), solo si el viewer puede ser autor
     (`Capabilities.canAuthor`, EJP-U2-D2); «Del consultorio» = `?priv=1` (`privateOnly`, el filtro que antes se llamaba
     «Mis ejercicios», EJP-U2-H1).
@@ -4574,19 +4580,19 @@ el oráculo del slug (ZA-3: un sufijo `-1` solo confirma que el slug existe en a
     `createBooking` relee el paciente de la fila; «Deshacer Ausente» en Recepción mapea el P0001 al copy (antes, 500). Ni
     `sessions.ts` ni `plans-move-internal.ts` reabren (patch solo `scheduledFor`, CZP-BK-H1).
   - **Plan para un archivado (C-CZP4, CZ-MIG-H5 cerrado).** `createPlanInTx` toma `lockPlanPatientReadingArchive` (el
-    advisory `plan-patient` + la ficha en una sentencia) y rechaza a todo archivado: «Ese paciente está en Archivados
-    (importación deshecha). Restauralo antes de armarle un plan.» / «Ese paciente está archivado. Restauralo antes de
-    armarle un plan.» (D-CF6-A7; también desde Diagnóstico). El rechazo va después de la búsqueda por `idempotencyKey`
-    (CZP-PLAN-D1). **Enmienda C-CZP4 (CZP-PLAN-H1, W1-REV-1): `FOR SHARE`, no `FOR KEY SHARE`:** con KEY SHARE la lectura
-    veía la versión vieja de la ficha cuando competía con el archivado a mano (`[CF6-CZP-PLAN5]`); SHARE choca con el
-    UPDATE común y fuerza la relectura. **Ciclos aceptados (ZA-2, deducidos por lectura, sin repro):** el alta del plan
-    toma la ficha `FOR SHARE` y después claves de agenda; el trigger `Booking_import_autoassign` (M30, ficha con
-    `autoAssignOnFirstBooking`) y el turnero con consentimiento de WhatsApp toman claves de agenda y después hacen UPDATE
-    de la ficha. Mismo paciente y mismo profesional/día en simultáneo → 40P01 raro, sin datos corruptos: `createPlan`
-    reintenta una vez; `createBooking` y el turnero muestran el error genérico. Arreglo propuesto (backlog): partir la
-    primitiva en `pg_advisory_xact_lock` + `SELECT … FOR KEY SHARE` (+1 sentencia), con un test de concurrencia que
-    reproduzca el 40P01 primero. Los otros caminos sobre un plan existente siguen sin mirar el archivo (CZP-PLAN-H3,
-    backlog).
+    advisory `plan-patient` y **después** la ficha `FOR KEY SHARE`, **dos sentencias**, `lib/plan-lock.ts`) y rechaza a
+    todo archivado: «Ese paciente está en Archivados (importación deshecha). Restauralo antes de armarle un plan.» / «Ese
+    paciente está archivado. Restauralo antes de armarle un plan.» (D-CF6-A7; también desde Diagnóstico). El rechazo va
+    después de la búsqueda por `idempotencyKey` (CZP-PLAN-D1). Historia: CF6a puso `FOR SHARE` en la misma sentencia
+    que el advisory (CZP-PLAN-H1: con KEY SHARE en la misma sentencia la lectura veía la versión vieja frente al archivado
+    a mano, `[CF6-CZP-PLAN5]`), y eso abría dos ciclos 40P01 (ZA-2 de CF6a: el alta del plan contra el trigger
+    `Booking_import_autoassign` de M30 y contra el consentimiento de WhatsApp del turnero, que toman claves de agenda y
+    después hacen UPDATE de la ficha). **Enmienda CF6d (QF-LK, ZA-2 cerrado):** los dos ciclos se reprodujeron con dos
+    conexiones (`tests/integration/cf6d-lk.test.ts`, `[CF6D-LK1/2/4]`) y se cerraron partiendo la primitiva: el advisory
+    da el orden y KEY SHARE solo choca con FOR UPDATE, DELETE o un UPDATE de columna clave (`id`, `tenantId`, `userId`).
+    El archivado a mano y el «Deshacer importación» se siguen viendo (`[CF6-CZP-PLAN5/6]`, `[CF6D-LK3]`). Costo: +1
+    sentencia (`p.createPlan.20` 37 en la tx, techo 60). **No volver a una sola sentencia ni a SHARE.** Los otros caminos
+    sobre un plan existente siguen sin mirar el archivo (CZP-PLAN-H3, backlog).
 - **ADR-050 · «Restaurar miembro» en Plataforma (C-RM1..5, ARC-TEAM-H7).** `platformRestoreMember`
   (`requirePlatformAdmin("team.manage")`, zod `.strict()`, CAS por `expectedArchivedAt`) llama a `restoreMemberInTx`: la
   membresía sigue archivada, la cuenta no está deshabilitada ni archivada en Plataforma, hay cupo de su tipo (su
@@ -4595,7 +4601,9 @@ el oráculo del slug (ZA-3: un sufijo `-1` solo confirma que el slug existe en a
   con `mapRestoreConflict` (W1-REV-5, `[CF6-RM-U5]`). Lectura: `PlatformTenantTeam.archived` (+1 en la misma
   `$transaction`, tope 200, `blockedReason` espejo exacto del cupo, RM-S-H2/H3). UI: card «Archivados» debajo de
   «Invitaciones» con «Restaurar» por `usePlatformSave` y `useConfirm` (botón de 44 px, ZB-11). El autor de ejercicios
-  restaurado recupera su autoría (`[CF6-RM-S9]`).
+  restaurado recupera su autoría (`[CF6-RM-S9]`). **Enmienda de C-RM5 (CF6d, ZB-12, decisión de Martin del 18-nov):** el
+  confirm de archivar un miembro (`archiveMemberConfirm`) dice «… Vuelve si lo restauran ahí, si lo restaurás desde acá o
+  si lo invitás de nuevo. …» (`[CF6D-UIX2]`).
 
 ### Módulos nuevos de CF6a
 
@@ -4680,7 +4688,11 @@ plan podía pedir seña por turno.
   PAID con la seña PENDING la deja PAID(ONLINE, `paidChargeId`, `paidAt = approvedAt`) en la misma tx del webhook
   (`settlePlanDepositForPlanChargeInTx`, +2: UPDATE + audit `plan_deposit.paid_online`); si ese cobro pasa a REFUNDED, la
   seña queda WAIVED `refunded` con el rastro (`plan_deposit.refunded`). También la salda un pago por menos que la seña (letra
-  del contrato, W2-REV-6) y un duplicado de un link anulado (`CANCELLED → PAID`, ZA-3, decide Martin). El equipo genera el
+  del contrato, W2-REV-6). **Enmienda CF6d (ZA-3 de CF6b, decisión de Martin del 18-nov, QF-PSM):** solo salda la seña un
+  pago que entra **desde un link vivo**: `const enters = o.to === "PAID" && (o.from === "ACTIVE" || o.from ===
+  "AUTHORIZED");` (`lib/plan-deposit-settle-internal.ts`). Un duplicado de un link anulado (`CANCELLED → PAID`) entra como
+  crédito y la seña se sigue pidiendo (`[CF6D-PSM2]`). Un link **vencido** que MP igual cobra (`EXPIRED → PAID`) tampoco
+  la salda hoy (ZA-4 de CF6d, decide Martin: la recomendación es sumar `EXPIRED`). El equipo genera el
   link siempre (`createPlanPaymentLink({ purpose: "deposit" })`); el portal ofrece «Pagar la seña» (`sena:<programId>`,
   `startPortalPlanDepositPayment`) con MP prendido, cuenta ACTIVE, política distinta de OFF y `chargeViaMp` de la foto, sin
   mirar `planPaymentMode`. **Un link vivo por plan** (M28): el de la seña reemplaza al del saldo y al revés (PSM-PAY-D2; el
@@ -4737,9 +4749,15 @@ plan podía pedir seña por turno.
   tx (`waivedByUserId` NULL; el conteo va en el audit del plan, PSM-PLAN-D1/D2); el predicado «hay plata del plan» suma la
   seña PENDING / PAID, así entra al camino de la plata. La pagada sigue `releaseOnPlanCancel`: lo asignado a futuros vuelve al
   crédito, cubre realizados impagos y el resto queda «a favor»; nunca libera la asignación de un turno con plata propia
-  (`moneySafe`). Devolverla = «Anular cobro» o el reintegro total de Cobros (sin parcial hasta M29). **COMPLETED no la
-  perdona** (letra del contrato; PSM-PLAN-H4 / W2-REV-7, decide Martin). Repreciar a «sin precio»: rechazo con seña pagada;
-  con una pendiente, WAIVED. El traspaso de responsable no mueve `PlanDeposit.practitionerId`.
+  (`moneySafe`). Devolverla = «Anular cobro» o el reintegro total de Cobros (sin parcial hasta M29). **Enmienda CF6d
+  (W2-REV-7, decisión de Martin del 18-nov, QF-PSM):** pasar a **Finalizado** (COMPLETED) también la perdona (WAIVED
+  `plan_closed`, el mismo `waivePlanDepositsOnCloseInTx`, +1 sentencia solo al finalizar; PAUSED no); reactivar un plan
+  finalizado no la regenera (D-CF6-B17) (`[CF6D-PSM1]`). **Y el link vivo de la «Seña del plan» se anula** al cancelar,
+  finalizar o archivar (QF-PSM-H1, ZF1: `cancelPlanDepositLinksOnCloseInTx`, `OnlineCharge` ACTIVE con ese concepto →
+  CANCELLED `manual` con `cancelledByUserId` = quien cerró, porque `plan_closed` no está en `OnlineCharge_cancel_check` y Z no
+  lleva migración; la preferencia de MP se vence después del commit por `expireChargeIds`; el link del saldo no se toca;
+  `[CF6D-ZF1-10/11]`). Repreciar a «sin precio»: rechazo con seña pagada; con una pendiente, WAIVED (su link queda vivo:
+  ZF1-H1, backlog). El traspaso de responsable no mueve `PlanDeposit.practitionerId`.
 - **Locks (C-PSM12).** Orden único: (1) `lockPlanPatient`; (2) `Booking FOR UPDATE` por id; (3) `PlanDeposit FOR UPDATE`; (4)
   `BookingFee FOR UPDATE`; (5) `OnlineCharge FOR UPDATE` por id; (6) `OnlineChargeAllocation`. `lockPlanMoneyInTx` suma el paso
   3 (3 → 4 sentencias). Todo escritor de `PlanDeposit` toma (1) primero (PSM-PLAN-H5). `applyPlanPolicyRule` toma solo la
@@ -4765,8 +4783,9 @@ plan podía pedir seña por turno.
   6 sentencias con `getActor`). Gate `account.manage` o el responsable + módulo `planes` (PSM-PLAN-D3). Rechaza plan
   archivado, sin responsable, sin multa vigente y CANCELLED / COMPLETED (`applyRuleClosed`, D-INT-W2-1); `"changed"` →
   `rule-changed` (la UI relee); ya con foto = no-op `ok`. Audit `plan_policy_rule.apply { programId, planRuleId }`. El botón
-  sale solo con `canApplyRule` del server (ZB-13) y el `useConfirm` literal (ZB-18, el texto con un solo motivo, decide
-  Martin).
+  sale solo con `canApplyRule` del server (ZB-13). **Enmienda CF6d (ZB-18, decisión de Martin del 18-nov, QF-UIX):** el
+  `useConfirm` (`applyRuleConfirmMessage`) se adapta al motivo prendido: «si el paciente falta a una sesión de este plan»
+  / «si se cancela tarde una sesión de este plan»; con los dos (o sin regla), el literal de C-PSM16 (`[CF6D-UIX3]`).
 - **UI.** «Planes: seña y multa» en Configuración › General (debajo de «Cargo por ausencia») y en la sección del profesional
   de «Mi agenda» / «Por profesional», con `dynamic()` y las actions por `import()` al guardar (PSM-U-CFG-D2); «Cobrar por
   Mercado Pago» solo con cobros online, con aviso si no hay cuenta con qué cobrar (ZB-11). Panel «Pagos del plan»: título
@@ -4983,7 +5002,8 @@ contra el reimport (D-CF6-C9); período de enfriamiento (D-CF6-C10); minimizar l
 - Restaurar un backup anterior a una supresión la revive: procedimiento en el RUNBOOK (con la constancia de la bandeja).
 - Rollback de código con M39: los pedidos quedan como constancia; lo suprimido no vuelve (ni debe).
 - Backlog: el índice de `Patient.portalUnlinkedUserId` si `Patient` crece (P0C-H20, SUP-ERASE-H7, ARC-PERF-5); limpiar
-  el rastro en `linkPatientCas` (SUP-SCOPE-H1); `mapping.header` del lote del import (SUP-ERASE-H3, antes del push B).
+  el rastro en `linkPatientCas` (SUP-SCOPE-H1). (`mapping.header` del lote del import, SUP-ERASE-H3: **hecho en CF6d**,
+  ver la enmienda de ADR-054 en «CF6d».)
 
 ### Legales por versión: borrador, aviso de 15 días y re-aceptación (CF6c, L1-L7; parte de ADR-054)
 
@@ -5020,8 +5040,12 @@ mecanismo. Al paciente del portal se le pedía aceptar una sola vez, sin mirar l
   fallidos reintentables (LEG-NOTICE-D3, default; lo escribe también el reintento que deja 0). Con la versión de la
   pantalla distinta de la del deploy → `stale_version`. Plataforma › Legales (`getLegalNoticeStatus`, conteos sin PHI;
   una cuenta suprimida cuenta como entregada, ZA-4): «Enviar aviso» en loop por tandas dentro de un `usePlatformSave`
-  (`legal.notice`, high) y «Reintentar los fallidos»; con un aviso empezado y la vigencia ya a menos de 15 días no se
-  ofrece seguir (LEG-UI-D2: hay que mover la vigencia).
+  (`legal.notice`, high) y «Reintentar los fallidos». **Enmienda CF6d (LEG-UI-D2, decisión de Martin del 18-nov,
+  QF-UIX):** un aviso empezado (reservas de la misma versión) y no completo, con la vigencia ya a menos de 15 días, **se
+  puede terminar de mandar** con «Seguir mandando» (`noticeAvailability` → `continue_late`) y un `useConfirm` que avisa
+  que a los que faltan les llega con menos de 15 días. El primer envío sigue exigiendo ≥ 15 días (`too_soon`, el núcleo
+  ya dejaba seguir un aviso empezado: `legal-notice-internal.ts`) y el push B sigue exigiendo `pre.LEG.notice`: la
+  protección legal no cambia (`[CF6D-UIX4]`). `continue_late` también aplica con la vigencia ya cumplida (QF-UIX-D2).
 - **L5 · Bloqueo del bump prematuro, tres capas:** la acción no avisa si la vigencia < hoy(AR) + 15 en el primer envío;
   `[CF6-LEG-K1..5]` (`LEGAL_VERSION` = última fila del historial, sin fecha futura, ≥ `noticeCompletedOn` + 15,
   `LEGAL_NEXT` posterior, `lib/legal.ts` sin imports); `pre.LEG.notice` contra prod (fechas AR de la base; FAIL sin
@@ -5079,6 +5103,182 @@ mecanismo. Al paciente del portal se le pedía aceptar una sola vez, sin mirar l
 | `app/(platform)/plataforma/legales/**` · `components/plataforma/legal/*` · `components/plataforma/inbox/privacy-erasure-{card.tsx,logic.ts}` | Plataforma › Legales y la tarjeta «Supresión de datos» |
 | `components/portal/auth/{onboarding-gate.ts,legal-update-form.tsx}` · `components/portal/profile/{delete-account.tsx,profile-copy.ts}` | Gate por versión, re-aceptación y la casilla de supresión |
 | `tests/integration/cf6-{sup,leg}-*.test.ts` · `tests/unit/cf6-{sup,leg}-*.test.ts(x)` · `tests/unit/render/cf6-{sup,leg}-*.test.tsx` · `tests/e2e/cf6-{sup,leg}.spec.ts` · `tests/helpers/erasure-{cleanup,fixture}.ts` | M39, suites por sesión, guard, render y E2E |
+
+## CF6d (18-nov-2026): QA y feedback del cliente antes del push único (M40, ADR-055)
+
+Cuarta tanda de CF6 (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §37; diseño en `wip-20/cf6d-design.md`,
+hallazgos en `wip-20/cf6d-hallazgos.md`; AUDIT «Ronda CF6d»). Hace las decisiones de Martin del 18-nov sobre CF6a/b/c y el
+feedback del cliente (6 ítems): la «Nota del consultorio» y el import (M40), «Mi perfil», las superficies públicas en
+celular, el alta del portal precargada y sin error intermedio. Sale con el push único: **M36 → M37 → M38 → M39 → M40**.
+
+### ADR-055 — «Nota del consultorio» (status: ACCEPTED, CF6d, 18-nov-2026)
+
+**Contexto.** El cliente quería anotar algo por paciente al importar («llamar antes», «paga la hija»). No había ninguna nota
+que no fuera historia clínica: `Patient.notes` está congelada desde M32 (ADR-046, C-HCR8) y fuerza la conservación en la
+supresión (`LEGACY_TEXT`, C-SUP3); `PatientClinicalSummary` es clínica y por autor.
+
+**Decisión (C-QF-NOTE1..8, M40).**
+- **Modelo.** `Patient.officeNote` (TEXT, ≤ 2000 code points con al menos un carácter visible, CHECK) +
+  `officeNoteUpdatedAt` / `officeNoteUpdatedByUserId` (la **última** edición; id de `UserProfile` sin FK, rastro; CHECK de
+  sello: fecha y autor juntos, nota no nula exige sello, nota NULL con sello = «Borrada por…»). Nombre `officeNote`, no
+  `clinicNote` (choca con `ClinicalNote`). Es **interna y no clínica**: no es HC ni `Patient.notes`.
+- **Quién la ve y la edita.** Todo el que abre el perfil del paciente, en los tres niveles (`full`, `admin`, `basic`;
+  Secretaria incluida, sin `patients.editAdmin`); soporte solo la ve. **El paciente no la ve nunca** (portal, mails,
+  documentos, nada que se le entregue), ni la agenda, ni Recepción, ni Reportes, ni el CSV de pacientes, ni la HC exportada.
+- **Escritores (C-QF-NOTE1).** Solo `setPatientOfficeNote` (`lib/patient-office-note.ts`, `"use server"`) y el commit del
+  import. La action: soporte → «Soporte solo puede ver la nota.» → `writableError` → `rateLimit("pnote:<tenant>:<user>",
+  30/min)` → zod (crudo ≤ 4000) + `normalizeOfficeNote` (pura, `lib/patient-office-note-logic.ts`: CRLF y CR sueltos → LF, sin
+  controles, sin bidi ni U+200B/U+FEFF, ≤ 2 saltos seguidos, trim, `""` → `null`) → `patientAccessFor ≠ "none"` → **CAS sobre
+  `officeNoteUpdatedAt`** (no `updatedAt`): mismo texto = ok sin escribir; `count 0` → «Alguien cambió la nota mientras la
+  editabas. Recargá para ver la última versión.». El sello nuevo es siempre mayor que el leído (QF-PAT-D2). Guardar **sí**
+  mueve `Patient.updatedAt` (QF-PAT-D1: el deshacer de un import la ve «modificada» y la conserva). Borrar algo que nunca
+  existió no escribe (QF-PAT-D6). La nota se puede editar en una ficha archivada (QF-PAT-H4, decisión técnica del
+  orquestador; igual que el domicilio).
+- **Lectura, solo en el perfil (C-QF-NOTE2).** `patientCoreInTx` (`lib/patients-profile-internal.ts`) arma
+  `officeNoteView: { text, stamp, editedAtIso, editedByName } | null` en las tres ramas con `lib/patient-office-note-internal.ts`
+  (`OFFICE_NOTE_SELECT`, +1 sentencia solo si hay sello: `Membership JOIN UserProfile` por `{tenantId, userId}`). El nombre
+  sale con `displayUserName` («Usuario sin nombre» para cualquier rol, ZB-8 de CF6d: desvío mínimo del `displayMemberName`
+  literal, que firmaba «Profesional sin nombre» a una Secretaria); una membresía archivada sigue dando el nombre (es
+  historia) y un id sin membresía en este consultorio da `null` («Editada · dd/mm»). La rama `full` **no** manda las 3
+  columnas crudas (ZA-2 de CF6d: `PatientCore` las omite por tipo; antes viajaban en el RSC del perfil con el userId del editor).
+- **Audit (C-QF-NOTE4).** `patient.officeNote.update { length, cleared, source: "profile" | "import"[, batchId] }`, nunca el
+  texto; etiqueta «Nota del consultorio actualizada» en Actividad. Los logs tampoco llevan texto (ver «Redacción del DETAIL
+  de Postgres», abajo).
+- **UI (C-QF-NOTE5).** `components/patients/profile/office-note.tsx` debajo de la fila de datos del hero (`PatientHero`,
+  `PatientAdminHero`) y entre los datos y el «Próximo turno» en `PatientBasicView`; en el celular, fila entera al final del
+  hero. Título «Nota del consultorio», texto `pre-wrap` entero (sin recorte: ZB-2 de CF6d, decide Martin) y, en chico,
+  «Editada por <nombre> · dd/mm» / «Borrada por…» (fecha AR). El Drawer (`office-note-drawer.tsx`) entra por `next/dynamic`
+  (el perfil está a 1,9 kB de su techo): `FormField` textarea con rótulo «Nota del consultorio», contador «n / 2.000» en code
+  points, hint «Nota interna del equipo: el paciente no la ve. No es historia clínica: lo clínico va en las fichas.»,
+  dirty-guard, `useSaveAction` (`errorTo: "inline"`), borrar = dejarla vacía con `useConfirm` antes de `run`, CAS perdido →
+  «Recargar» (`router.refresh()`, `// refresh-ok`) que conserva lo escrito y muestra «Última versión». «Cancelar» cierra
+  directo (convención del Drawer; Esc, fondo y X preguntan). `canEditOfficeNote = !actor.support && writableError(actor) ===
+  null` lo calcula la página.
+- **Export (C-QF-NOTE6).** Solo el export completo del consultorio suma las 3 columnas (al final de `patients`).
+- **Supresión (C-QF-NOTE7).** No fuerza la conservación (C-SUP3 es HC y plata); `LEGACY_TEXT` no cambia; se borra con la ficha.
+- **Barreras (C-QF-NOTE8).** (a) `tests/unit/cf6d-office-note-allowlist.test.ts` (`[CF6D-LEAK0..6]`, AST): `officeNote*`
+  solo en la allowlist con motivo; en `lib/patient-import.ts` solo como `"officeNote" IS [NOT] NULL`; `officeNoteView` solo en
+  tipos, loader, la action y los componentes del perfil; ratchet exacto de lecturas de la ficha sin `select` (también
+  `update`/`create`/`upsert` cuyo resultado se usa) en el portal, Reportes, el turnero público, `app/(portal|booking|sede)`,
+  `app/api/portal`, `lib/email`, `lib/whatsapp` y los exports (`LEAK4_ALLOW = { "lib/public-booking-internal.ts": 3,
+  "lib/tenant-export-internal.ts": 1 }`, ZA-3); ratchet de `patient: { include` (`lib/bookings.ts: 1`, QF-LEAK-H1). (b)
+  `tests/integration/cf6d-note-leak.test.ts` (`[CF6D-LEAK-B0..B7]`): centinela en la nota y `JSON.stringify` de los símbolos
+  reales del portal (19 lecturas), la agenda, el drawer del turno, `/sala`, Reportes, el CSV, el ICS y la HC impresa / PDF;
+  B0 = control positivo (el perfil la trae **una** vez).
+
+**Consecuencias.** Una lectura futura de la ficha entera sin `select` que llegue a una superficie del paciente la
+filtraría: la custodian los dos guards. `listBookingsInRange` (`lib/bookings.ts`) sigue leyendo la ficha con `include`
+(proyecta campo por campo; pasarla a `select` en la próxima sesión serial de `bookings.ts`, QF-LEAK-H1).
+
+### Enmiendas de CF6d a ADR-047 (Importar pacientes, C-QF-IMP1..10)
+
+- **C-IMP5 enmendado (C-QF-IMP5).** «Nunca escribe `notes`, `diagnosis*` ni HC; escribe `officeNote` **solo si está
+  vacía**, desde `PatientImportRow.note`, con sello = (T, el que importa)». Nota de cada paciente = la primera no nula de sus
+  filas por `rowNumber`. Altas: en el `createManyAndReturn`; existentes: `COALESCE("officeNote", $n)` con el sello en `CASE
+  WHEN "officeNote" IS NULL` (también en OVERWRITE: la nota nunca se pisa). Si la ficha ya tenía **otra** nota, queda la suya
+  y la fila que traía nota suma `NOTE_KEPT` («La ficha ya tenía una nota del consultorio: no la cambiamos.», QF-COMMIT-D1) en
+  la misma sentencia del APPLIED. Un SAME con nota para escribir hace UPDATE y cuenta como «completó vacíos». DISCARD y ERROR
+  no escriben. Audit `patient.officeNote.update { source: "import", batchId }` por ficha (`auditInTx` en loop, no
+  `createMany`, por `withSupportSession`, QF-COMMIT-D3); `patient.import.fill` / `.reactivate` suman `"officeNote"`.
+- **«Ya importado» (C-QF-IMP1/2).** Una unidad FILL o SAME cuyo paciente tiene una fila `APPLIED` en un lote `COMMITTED`
+  distinto lleva el aviso `PREV_IMPORTED` en la líder, `data.prevImport = { batchId, committedAtIso }` (el más reciente) y
+  `DISCARD` precargado en todas sus filas con `decidedById` NULL («lo propuso el sistema»). Nunca REACTIVATE, CONFLICT, NEW
+  ni MERGED. Pestaña «Ya importados» (después de «Completar vacíos», que las excluye); «Errores y advertencias» no lista las
+  filas cuyo único aviso es `PREV_IMPORTED`, que tampoco suma a `withWarnings`. Banner en DRAFT: «N pacientes de este archivo
+  ya se importaron (el dd/mm/aaaa). No se importan de nuevo salvo que elijas «Completar vacíos».» (tono sky). Se recalcula
+  en cada re-mapeo.
+  - **Forma de la consulta (enmienda de forma, INT-W2-H1 + QF-STG2).** La `LEFT JOIN LATERAL … LIMIT 1` por paciente del
+    contrato elegía, con estadísticas viejas (un lote grande recién confirmado), el índice de M33b recorrido entero por
+    paciente: O(N²), medido. Un CTE `DISTINCT ON` + `LEFT JOIN` también cayó (4 s con 6.000: el planner lo ponía del lado
+    interno de un Nested Loop). Quedó: un CTE `prev AS MATERIALIZED` que lee **una vez** las filas `APPLIED` (literal, para el
+    parcial de M40) con `resultPatientId IS NOT NULL` de lotes `COMMITTED` ≠ el actual del consultorio (`DISTINCT ON` por
+    paciente, el `committedAt` más reciente, desempate por `batchId`), lo agrega en un mapa `jsonb` y cada paciente lo busca
+    por id con un sub-SELECT no correlacionado (InitPlan: sin join). O(filas) + O(pacientes · log), +0 sentencias
+    (`existingSnapshotSql`, `lib/patient-import-stage-internal.ts`). Lo custodia `[CF6D-STG3]` (6.000 + 6.000, sin ANALYZE y
+    con estadísticas desfasadas, plan a medida y genérico, 3 roles).
+- **Nota por fila (C-QF-IMP3/4).** `setImportRowNote(batchId, rowNumber, note | null, expectedVersion)` (`lib/patient-import.ts`):
+  `importGate` → `limited("decide")` → zod → `normalizeOfficeNote` → `lockDraft` (COMMITTING = `closed`) → CAS de versión;
+  ERROR → «Esa fila no se importa»; crudo > 4000 → `OFFICE_NOTE_COPY.tooLong` (ZB-7). Sin audit (es staging), sin texto en
+  logs. En la UI va con el mismo guardado y la misma versión que las decisiones (`saveNote`); el Drawer
+  (`row-note-drawer.tsx`) se ofrece en la líder, en filas SPLIT y de conflicto, y en cualquier fila que ya traiga nota;
+  nunca en ERROR. Con la unidad en «No importar» el Drawer avisa que la nota llega a la ficha solo si la vuelven a incluir
+  (ZB-1). El re-mapeo guarda `{ rowNumber, note }` antes del `deleteMany` y las repone.
+- **«No importar» (C-QF-IMP8/9).** `DISCARD` = «No importar», pastilla «No se importa», vuelta «Volver a incluir» (en «Ya
+  importados»: «Completar vacíos»), resultado «Marcado «No importar»»; la opción del mapeo pasa a «Ignorar columna». El
+  botón va en la fila líder de cada unidad sin conflicto (QF-UR-D1). La barra de confirmar usa `summary.ready` del server
+  (solo DRAFT, `readyCountsFrom` en `lib/patient-import/ready-counts.ts`): «X no se importan» suma «No importar» y «Ya
+  importados»; un SAME con nota para escribir cuenta en `filled` (igual que el resultado).
+- **Reporte (C-QF-IMP7).** Columna «Con nota» («Sí» o vacío) por una segunda consulta de `rowNumber`; el texto nunca se lee.
+- **«Aplicar a todas» (C-QF-IMP10).** `bulkInsurerMaps` (puro, `commit-logic.ts`): «Usar la sugerida» (una sugerida que ya no
+  está viva → texto), «Dejar como texto» o «Particular (sin obra social)», con `useConfirm`, un llamado a
+  `setImportInsurerMap` por tramo de ≤ 2000 (el server valida todo o nada, no cambió). Las obras sociales archivadas ya no
+  vienen en el DTO del lote (QF-UC-H1, preexistente de BC4, `[CF6D-INT3-1]`).
+- **Purga, supresión y deshacer (C-QF-IMP6).** Purga y supresión ponen `PatientImportRow.note` en NULL. El deshacer no
+  cambia: las notas puestas en fichas existentes no se revierten (lo dice `confirmBody`).
+
+### Enmiendas de CF6d a ADR-054 (supresión) y al logging
+
+- **Mail con el borrado de fichas apagado (ZB-2 de CF6c, enmienda de C-SUP12).** `PRIVACY_ERASURE_TERMS_PENDING_COPY`
+  (`lib/email/templates-privacy.ts`) = «En estos consultorios tu ficha no tiene historia clínica ni registros de cobro, pero
+  todavía no la podemos borrar: se conserva hasta que habilitemos el borrado y le avisamos a tu consultorio.» (`[CF6-TOK-M5]`).
+- **El lote del import en la supresión (SUP-ERASE-H3, criterio corregido).** El encabezado guardado es la fila 1 del archivo
+  y nunca entra al staging. En el paso 8, por ficha borrada, `clearImportHeadersInTx` (`lib/patient-erasure-internal.ts`)
+  lee los lotes **no purgados** del consultorio y compara en memoria: si una celda del encabezado coincide con el DNI
+  normalizado (≥ 4 dígitos, también CUIT), un email (de la ficha o de la cuenta), la clave de teléfono, o si las celdas cubren
+  el nombre completo (≥ 2 palabras, todas del nombre: criterio estricto, QF-SUP-D1, decisión técnica del orquestador), vacía
+  `mapping` (`header` y `fields` en `[]`) **y** `fileName` (NULL). Si solo el nombre del archivo nombra a la persona, se vacía
+  solo `fileName` (QF-SUP-H1, ZF1). Siempre `updateMany`, nunca `delete` (`[ARC-G7]`). Un borrador que pierde su encabezado
+  no se puede re-mapear: hay que volver a subirlo (QF-SUP-D2). `[CF6D-SUP3]`, `[CF6D-ZF1-9]`.
+- **La nota en la supresión.** `officeNote` se va con la ficha; `PatientImportRow.note` de sus filas a NULL (`[CF6-ERASE1]` con
+  centinela).
+- **Redacción del DETAIL de Postgres (ZA-1 de CF6d, `lib/redact.ts` + `lib/error-report.ts`).** Un error de Prisma sobre
+  `Patient` traía la fila entera («Failing row contains (…)», nombre, teléfono, DNI, la HC congelada y ahora la nota) en
+  `e.message`, que iba a logs y a Sentry. `STRING_RULES` tapa «Failing row contains» **hasta el final del string**
+  (`[\s\S]*$`: el raw P2010 trae saltos de línea reales) y los valores de «Key (cols)=(vals)» de 23505 / 23503 / 23P01 (con
+  columnas con paréntesis anidados, `patient_dni_norm("documentId")`). `serializeError().stack` = solo los frames `at …`.
+  `redact` corre en el `logger` y en el `beforeSend` de Sentry. El catch del tramo del commit del import loguea solo `{
+  tenantId, batchId, err: name, code }` sin Sentry (W2-REV-4). `[CF6D-ZF1-1..4]`.
+
+### «Mi perfil», superficies públicas y alta del portal (CF6d)
+
+- **«Mi perfil» (C-QF-PRF; nota a ADR-038).** La foto de la persona (y la matrícula si atiende) vive desde CF6d en la pestaña
+  personal `mi-perfil` de Configuración, **primera de las personales**, para todo miembro (no soporte ni demo; `miPerfilTabFor`,
+  `lib/configuracion-page-loader.ts`). El switch «Mostrar mi foto en el turnero y la sede» y la matrícula, solo si atiende.
+  «Mi agenda» perdió la tarjeta y termina en «Tu foto y tu matrícula están en [Mi perfil].» (link sin comillas, molde de la
+  línea «Avisos»). Entradas «Mi perfil» → `/configuracion?tab=mi-perfil` (`MY_PROFILE_HREF`, `components/layout/my-profile-href.ts`)
+  en los tres menús de cuenta: el del topbar (`topbar-account-menu-panel.tsx`), el «Más» de la PWA (`mobile-nav-drawer.tsx`)
+  y el **«Menú de perfil» de la barra lateral** (`components/global/profile-menu.tsx`, el chrome default de escritorio;
+  QF-E2E-B-H1). `initialConfigTab` no cambió. `<ConfiguracionClient key={rawTab ?? ""}>`: una navegación con otro `?tab=`
+  remonta (QF-PRF-H1). La barra superior (`.topbar`) tiene `position: relative; z-index: 40` (debajo del backdrop del Drawer,
+  45): antes el contenido de `<main>` tapaba su menú de cuenta y el «Más ▾» (QF-E2E-B-H2, preexistente de MB2).
+- **Superficies públicas (C-QF-PUB, solo CSS y markup, 0 kB de JS).** Sede `/<slug>`: profesionales en 2 / 3 / 4 columnas
+  (< 768 / 768-1023 / `--k-desktop`; con «modo tablet» forzado, 3), tarjeta vertical con foto arriba (72 en celular por `zoom`,
+  96 en desktop), servicios recortados a 3 con «y N más», botón al pie alineado; la barra fija es opaca (`#f7fafd`, sin blur por
+  D-VX9). Turnero en < 561 px: header en 2 filas con radio `--r-lg` (nombre con elipsis + «Iniciar sesión»; horario en una
+  línea con `title`), sin el eyebrow que repetía el nombre, stepper «Paso N de 4 · Etiqueta» + 4 puntos; paso 1 con `.proGrid`
+  de 2 columnas y foto de 64 arriba (`.grid2` intacto); «MN 12345» con espacio duro.
+- **Alta del portal (C-QF-PORT).** `/portal/incorporacion` precarga nombre, apellido, DNI y celular desde **la ficha ya
+  vinculada** (`Patient.userId = me.id AND archivedAt IS NULL`, `me` de `getPortalUser()`; la del `slug` de `next` o, si no,
+  solo si hay exactamente una), campo por campo detrás de `PatientUserProfile` y antes del nombre de Google; nunca por email,
+  token, `ks_claim` ni un pedido de vínculo; la fecha de nacimiento no (`lib/portal-onboarding-prefill-internal.ts`). Las
+  actions que hacen `redirect()` y devuelven un objeto declaran `Promise<T | undefined>`, y los forms tratan `undefined`
+  como «navegando» (`components/portal/auth/redirect-result.ts`): se fue el «Algo falló al guardar» de 1 segundo. Ratchet
+  `tests/unit/cf6d-redirect-result.test.ts`.
+- **Guardas contra regresiones (C-QF-GRD).** `tests/unit/cf6d-feature-map.test.ts` (mapa por rol de pestañas y entradas de
+  los tres menús) y `tests/unit/cf6d-orphans.test.ts` (módulos y exports `"use server"` sin llamador alcanzable desde
+  `app/**`, allowlist exacta con motivo; un `import type` hacia un `.tsx` no lo monta, ZA-7). Detalle en TESTING.
+
+### Módulos nuevos de CF6d
+
+| Módulo | Qué es |
+| --- | --- |
+| `prisma/migrations/20261122120000_cf6d_nota_consultorio` | M40: `Patient.officeNote*`, `PatientImportRow.note`, 3 CHECK y el parcial de «Ya importados» |
+| `lib/patient-office-note{,-internal,-logic}.ts` | La nota: action, lectura con sello, normalización y copy |
+| `lib/patient-import/ready-counts.ts` | Reductor puro de la barra de confirmar (`summary.ready`) |
+| `lib/portal-onboarding-prefill-internal.ts` · `components/portal/auth/redirect-result.ts` | Precarga del alta del portal y «navegando» |
+| `components/patients/profile/office-note{.tsx,-drawer.tsx,.module.css}` · `components/patients/import/review/row-note-drawer.tsx` | UI de la nota en el perfil y en la revisión del import |
+| `components/configuracion/panels/mi-perfil-{panel.tsx,logic.ts}` · `components/layout/my-profile-href.ts` | «Mi perfil» |
+| `tests/{integration,unit,unit/render,e2e}/cf6d-*` · `tests/e2e/support/cf6d{,-ui}.ts` | M40, suites por sesión, guards, render y E2E |
 
 ## Cache & cookies (what is implemented — updated 30-sep-2026)
 

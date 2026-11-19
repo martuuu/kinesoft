@@ -97,11 +97,10 @@ async function reachMiPerfilAt390(page: Page, who: string, opts: { attends: bool
 
 /**
  * Escritorio (1366). Con la barra lateral (el chrome DEFAULT, `UI_DEFAULTS.chrome = "sidebar"`) no hay menú de cuenta
- * fuera del Inicio, y el del Inicio («Menú de perfil», `ProfileMenu`) no tiene «Mi perfil» (QF-E2E-B-H1,
- * `[CF6D-E2E5g]`). El menú de cuenta del topbar («Menú de cuenta de <nombre>», `TopbarAccountMenu`), que es el que tocó
- * C-QF-PRF, solo se monta con la «barra superior» (`ks_ui` chrome=topbar) y ahí queda TAPADO por el contenido de la
- * página (QF-E2E-B-H2, `[CF6D-E2E5i]`). Por eso el camino que hoy funciona en escritorio, y el que prueban 5c y 5d, es
- * Configuración → pestaña «Mi perfil».
+ * fuera del Inicio; el del Inicio («Menú de perfil», `ProfileMenu`) no tenía «Mi perfil» hasta ZF2 de CF6d
+ * (QF-E2E-B-H1, `[CF6D-E2E5g]`). El menú de cuenta del topbar («Menú de cuenta de <nombre>», `TopbarAccountMenu`), que es
+ * el que tocó C-QF-PRF, solo se monta con la «barra superior» (`ks_ui` chrome=topbar) y quedaba TAPADO por el contenido
+ * de la página hasta ZF2 (QF-E2E-B-H2, `[CF6D-E2E5i]`). 5c y 5d prueban además Configuración → pestaña «Mi perfil».
  */
 const TOPBAR = { chrome: "topbar" } as const;
 
@@ -267,8 +266,8 @@ test.describe("[CF6D-E2E5] «Mi perfil» por rol, a 390 y a 1366", () => {
 
   /**
    * Barra lateral (el chrome DEFAULT de escritorio): el menú de cuenta es «Menú de perfil» del Inicio (`ProfileMenu`,
-   * `components/global/profile-menu.tsx`). Control positivo: el menú abre y tiene sus entradas de siempre; así el fixme de
-   * abajo no se explica por un menú que no abre.
+   * `components/global/profile-menu.tsx`). Control positivo: el menú abre y tiene sus entradas de siempre; así un rojo de
+   * 5g no se explica por un menú que no abre.
    */
   test("[CF6D-E2E5f] a 1366 con barra lateral (default): el «Menú de perfil» del Inicio abre con sus entradas", async ({ browser }) => {
     const s = await staffPage(browser, fx!.owner, VP_1366);
@@ -290,10 +289,10 @@ test.describe("[CF6D-E2E5] «Mi perfil» por rol, a 390 y a 1366", () => {
    * QF-E2E-B-H1 (→ ZF2): C-QF-PRF pidió la entrada «Mi perfil» en el «menú de cuenta de escritorio», y QF-PRF la puso en
    * `topbar-account-menu-panel.tsx`, que solo se monta con la barra superior, en el riel de tablet y en la barra móvil.
    * Con la barra lateral (el default de escritorio) el menú de cuenta es `ProfileMenu` y no la tiene: el Titular que no
-   * atiende, en la compu, sigue sin un camino directo a su foto (el ítem 4 de §37.1). Comportamiento CORRECTO afirmado:
-   * se da vuelta (`test.fixme` → `test`) cuando ZF2 sume la entrada.
+   * atiende, en la compu, seguía sin un camino directo a su foto (el ítem 4 de §37.1). ZF2 de CF6d sumó la entrada (entre
+   * «Cambiar de consultorio» y «Seguridad de la cuenta») y dio vuelta el `test.fixme`.
    */
-  test.fixme("[CF6D-E2E5g] QF-E2E-B-H1: a 1366 con barra lateral (default), «Menú de perfil» → «Mi perfil» lleva a la pestaña", async ({ browser }) => {
+  test("[CF6D-E2E5g] QF-E2E-B-H1: a 1366 con barra lateral (default), «Menú de perfil» → «Mi perfil» lleva a la pestaña", async ({ browser }) => {
     const s = await staffPage(browser, fx!.owner, VP_1366);
     try {
       await settle(s.page, "/dashboard");
@@ -323,7 +322,7 @@ test.describe("[CF6D-E2E5] «Mi perfil» por rol, a 390 y a 1366", () => {
       const names = await s.page.getByRole("menuitem").evaluateAll((els) => els.map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim()));
       expect(names.findIndex((n) => n.endsWith("Mi perfil"))).toBeLessThan(names.findIndex((n) => n.endsWith("Cerrar sesión")));
       expect(names.some((n) => n.endsWith("Mi agenda")), "el Titular que no atiende no tiene «Mi agenda»").toBe(false);
-      await shot(s.page, "mi-perfil-1366-barra-superior-menu-tapado");
+      await shot(s.page, "mi-perfil-1366-barra-superior-menu");
     } finally {
       await s.ctx.close();
     }
@@ -335,9 +334,10 @@ test.describe("[CF6D-E2E5] «Mi perfil» por rol, a 390 y a 1366", () => {
    * class="k-glass topbar">` tiene `backdrop-filter` y arma su propio contexto de apilamiento sin `position`/`z-index`, así
    * que todo lo que viene después en `<main>` con otro contexto (`.k-glass`, botones posicionados) se pinta encima: medido
    * en /dashboard, /agenda, /pacientes y /configuracion, los 8 ítems tapados (incluso «Cerrar sesión»). El clic de
-   * Playwright reintenta 60 s («subtree intercepts pointer events»); una persona toca la tarjeta de abajo.
+   * Playwright reintenta 60 s («subtree intercepts pointer events»); una persona toca la tarjeta de abajo. ZF2 de CF6d le dio
+   * a `.topbar` `position: relative; z-index: 40` (`shell.module.css`, debajo de los drawers en 45) y dio vuelta el fixme.
    */
-  test.fixme("[CF6D-E2E5i] QF-E2E-B-H2: a 1366 con barra superior, «Mi perfil» del menú de cuenta recibe el clic y lleva a la pestaña", async ({ browser }) => {
+  test("[CF6D-E2E5i] QF-E2E-B-H2: a 1366 con barra superior, «Mi perfil» del menú de cuenta recibe el clic y lleva a la pestaña", async ({ browser }) => {
     const s = await staffPage(browser, fx!.owner, VP_1366, { ui: TOPBAR });
     try {
       await settle(s.page, "/pacientes");

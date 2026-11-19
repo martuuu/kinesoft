@@ -151,11 +151,11 @@ describe("[EV1-C2] copy por vertical", () => {
     };
     const g = renderToStaticMarkup(<PractitionerStep clinic={clinic("GENERAL")} {...props} />);
     expect(g).not.toContain("Kinesiología");
-    expect(g).toContain("MN 123");
+    expect(g).toContain("MN\u00a0123") /* CF6d ZB-3: espacio duro */;
     for (const v of ["KINESIOLOGY", undefined] as const) {
       const k = renderToStaticMarkup(<PractitionerStep clinic={clinic(v)} {...props} />);
       expect(k).not.toContain("Kinesiología");
-      expect(k).toContain("MN 123");
+      expect(k).toContain("MN\u00a0123") /* CF6d ZB-3: espacio duro */;
     }
   });
 });

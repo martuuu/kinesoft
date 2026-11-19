@@ -329,6 +329,13 @@
    alto). Ahora: pastillas en una línea (`nowrap`), el nav recorta y lo que no entra va a «Más ▾» (`topbarFit`, lo mide
    el TopBar con un ResizeObserver). */
 .topbar {
+  /* CF6d QF-E2E-B-H2 (preexistente desde MB2-W2 `737d9b9`): `.k-glass` (backdrop-filter) arma un contexto de apilamiento
+     y, sin z-index propio, lo que viene después en <main> con contexto propio (otras `.k-glass`, botones posicionados) se
+     pintaba y recibía el clic ENCIMA del menú de cuenta y del «Más ▾» (`.topMorePanel`, z 30 dentro de este contexto):
+     los 8 ítems tapados en /dashboard, /agenda, /pacientes y /configuracion (`[CF6D-E2E5i]`). 40 = debajo del backdrop
+     del Drawer (45) y de los modales, que tienen que seguir tapando la barra; encima de la barra inferior (30, < 768). */
+  position: relative;
+  z-index: calc(var(--z-drawer-backdrop) - 5);
   margin: 18px;
   padding: 10px 18px;
   border-radius: var(--r-xl);

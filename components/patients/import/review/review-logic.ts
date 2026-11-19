@@ -77,10 +77,19 @@ export const REVIEW_COPY = {
   noteAria: (row: number) => `Nota del paciente de la fila ${row}`,
   hasNote: "Con nota",
   noteFor: (row: number) => `Paciente de la fila ${row} del archivo. Al importar, la nota queda en su ficha.`,
+  // CF6d Z (ZB-1, W3-REV-9): el commit no escribe las filas en «No importar»; una nota ahí se perdía sin aviso. No se
+  // esconde el botón (puede querer anotar y después incluirlo): sin la promesa y con el aviso.
+  noteForDiscarded: (row: number) => `Paciente de la fila ${row} del archivo.`,
+  noteDiscarded: "Este paciente está en «No importar»: la nota llega a su ficha solo si lo volvés a incluir.",
+  noteDiscardedPrev: "Este paciente ya se importó antes: la nota llega a su ficha solo si elegís «Completar vacíos».",
   noteSave: "Guardar",
   noteCancel: "Cancelar",
-  noteSaved: "Nota guardada.",
-  noteCleared: "Nota borrada.",
+  // ZB-2 (W3-REV-8): sin punto, la convención de los toasts de `useSaveAction` y la del perfil (`office-note.tsx`).
+  noteSaved: "Nota guardada",
+  noteCleared: "Nota borrada",
+  // ZB-2: el mismo aviso de cambios sin guardar que el Drawer de la nota del perfil (`OFFICE_NOTE_UI_COPY.dirty`; no se
+  // importa de ahí para no traer el módulo del perfil a la revisión del import).
+  noteDirty: "Tenés cambios en la nota sin guardar. Si cerrás, se pierden.",
 } as const;
 
 // ── CF6d · «Ya importados», «No importar» y la nota de la fila ─────────────

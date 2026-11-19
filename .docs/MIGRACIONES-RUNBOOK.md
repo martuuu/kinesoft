@@ -16,14 +16,15 @@
 > prod» son la referencia técnica de cada migración; [historico/PUSH-DIA.md](historico/PUSH-DIA.md) fue la guía del push
 > de T3..PV (archivada).
 
-- **Prod: 63 migraciones** (hasta M33b `20261117120000_bc_guardas_import_autor`). **Local: 67. Pendientes en prod: 4 (M36 y M37 de CF6a, cerrada el 17-nov; M38 de CF6b, cerrada el 18-nov; M39 de CF6c, cerrada el 18-nov; ver «M36 en prod» … «M39 en prod»). CF6 está completa en `develop` (HEAD `c08682b` + el árbol de Z de CF6c) y el gate final ZG (18-nov) dio verde sobre las 4: `--post` local 170 PASS · 0 WARN · 0 FAIL · 3 SKIP, `migrate diff` = las 41 aceptadas.** No se aplican sueltas: salen juntas en la ventana del push único de CF6 (abajo).
+- **Prod: 63 migraciones** (hasta M33b `20261117120000_bc_guardas_import_autor`). **Local: 68. Pendientes en prod: 5 (M36 y M37 de CF6a, cerrada el 17-nov; M38 de CF6b y M39 de CF6c, cerradas el 18-nov; M40 de CF6d, cerrada el 18-nov; ver «M36 en prod» … «M40 en prod»). CF6 + CF6d están completas en `develop` (HEAD `2ef86cd` + el árbol de Z de CF6d) y el gate final ZG de CF6d (18-nov) dio verde sobre las 5: `--post` local 174 PASS · 0 WARN · 0 FAIL · 3 SKIP, `migrate diff` = las 41 aceptadas (M40 no suma).** No se aplican sueltas: salen juntas en la ventana del push único de CF6 (abajo).
   `origin/main` = `f843f84`. El push único del 16-nov (01:30-02:00): `--pre` 103 PASS, backup 1,7 MB, `db:prod:deploy`
   M25 → M33b sin errores, `--post` 147 PASS / 1 SKIP.
-- **Lo que sigue: CF6** (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §36, resumen en el §36 del plan
-  maestro). Tres tandas **CF6a → CF6b → CF6c**, con commit local por ola en `develop` (desde `main` = `f843f84`; el agente no crea ramas),
-  **cuatro migraciones nuevas M36 → M39, todas aditivas; M36 y M37 escritas y verificadas en CF6a (✅ 17-nov; ver «M36 en prod» y «M37 en prod»), M38 en CF6b (✅ 18-nov; ver «M38 en prod») y M39 en CF6c (✅ 18-nov; ver «M39 en prod»)**, y **un solo push al final** (decisión 9
-  de Martin, 17-nov). El ítem 7 de CF6 (inventario de configuraciones) queda para una sesión aparte, al cerrar CF6. M29
-  sigue reservada (reintegro parcial del plan). Orden por timestamp:
+- **Lo que sigue: el push único de CF6** (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §36 y §37).
+  Cuatro tandas **CF6a → CF6b → CF6c → CF6d** (CF6d = QA y feedback del cliente antes del push, §37), con commit local por
+  ola en `develop` (desde `main` = `f843f84`; el agente no crea ramas), **cinco migraciones nuevas M36 → M40, todas
+  aditivas** (M36 y M37 de CF6a, ✅ 17-nov; M38 de CF6b, M39 de CF6c y M40 de CF6d, ✅ 18-nov; cada una con su «Mxx en
+  prod»), y **un solo push al final** (decisión 9 de Martin, 17-nov). El ítem 7 de CF6 (inventario de configuraciones) queda
+  para una sesión aparte. M29 sigue reservada (reintegro parcial del plan). Orden por timestamp:
 
   | # | Carpeta | Tanda | Qué hace | Locks |
   |---|---|---|---|---|
@@ -34,46 +35,59 @@
   | M40 | `20261122120000_cf6d_nota_consultorio` | CF6d | `Patient.officeNote*` («Nota del consultorio»), `PatientImportRow.note`, 3 CHECK y el parcial de «Ya importados» (ver «M40 en prod») | ACCESS EXCLUSIVE breve sobre `PatientImportRow` y después `Patient`: **sin importaciones abiertas** (`pre.M40.activity`) |
 
   Cada una nace **sola en el W0 de su tanda**: se aplica en local (`dotenv -e .env.local -- npx prisma migrate deploy`),
-  se verifica objeto por objeto y el DOC de cierre de esa tanda escribe su «M36 en prod» … «M39 en prod».
+  se verifica objeto por objeto y el DOC de cierre de esa tanda escribe su «M36 en prod» … «M40 en prod».
   <a id="push-cf6"></a>**Push único de CF6** (plan §36.5; mismo procedimiento que el del 16-nov: lo ejecuta **Martin, paso a
-  paso por chat**, pega la salida entera de cada check y el agente la lee antes del paso siguiente). Antes: el commit del
-  árbol de Z de CF6c (excluir `error.jpeg`, ZG-5) y `git status` limpio.
+  paso por chat**, pega la salida entera de cada check y el agente la lee antes del paso siguiente; plan §37.5). Antes: el
+  commit del árbol de Z de CF6d (excluir `error.jpeg`) y `git status` limpio.
   1. **Consola antes (días antes, sin tocar prod).**
      - **`PLATFORM_INBOX_EMAIL` en Vercel › Production** (ZA-3 de CF6c): desde CF6c, en Production «Suprimir» se niega con
        `no_inbox` si falta, porque sin esa casilla no sale la constancia que dice qué supresiones repetir después de un
        restore. No frena el push, pero setearla antes deja la supresión lista desde el primer día (si se setea después,
        redeploy). [EXTERNAL-CONFIG](EXTERNAL-CONFIG.md) (fila `PLATFORM_INBOX_EMAIL`) y [DEPLOYMENT «Variables de
        entorno»](DEPLOYMENT.md).
-     - `pg_dump` 17 en el `PATH` (con el 14, `pre.pgdump.version` da FAIL) y `.env.prod.local` con `DATABASE_URL` y
-       `DIRECT_URL` (`grep -c`).
+     - **Bucket `exercise-media` ampliado** en Supabase › Storage (7 tipos, 50 MB; P0-DOC2-H1, decidido el 18-nov:
+       [EXTERNAL-CONFIG §0.21](EXTERNAL-CONFIG.md#f1)).
+     - `pg_dump` 17 en el `PATH` (con el 14, `pre.pgdump.version` da FAIL; P0-PRE-H4) y `.env.prod.local` con
+       `DATABASE_URL` y `DIRECT_URL` (`grep -c`).
      - Pendientes de P6 del 16-nov que conviene cerrar: `CRON_SECRET` + `CRON_HOURLY_URL` en GitHub Actions (abajo).
   2. **`--pre` (solo lectura, puede ser el día anterior):** `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre`.
      Todo FAIL frena. **Tienen que dar 0 o PASS:** `pre.M36.undoneOpen`, `pre.M38.depositDrift`, `pre.M38.md5` y
      `pre.LEG.portalTerms` (toda cuenta del portal con los legales aceptados tiene `LEGAL_VERSION`; si no, el gate por
      versión del portal la mandaría a re-aceptar al deployar). `pre.LEG.notice` da PASS «versión inicial: no hay aviso que
-     exigir» (CF6 no sube `LEGAL_VERSION`). La cadena: `pre.M36..M39.lastMigration` = «última = M33b (M36 → M39 van
-     juntas)». Informativos para el mensaje a TMP: `pre.M37.authors`, `pre.M38.planBookingDeposits` y `pre.M39.info`.
+     exigir» (CF6 no sube `LEGAL_VERSION`). La cadena: `pre.M36..M40.lastMigration` = «última = M33b (M36 → M40 van
+     juntas)». **`pre.M40.activity`** (WARN, nunca FAIL): con una importación confirmándose, deshaciéndose o un borrador
+     tocado hace menos de 30 min, se espera o se le pide a TMP que no importe. Informativos para el mensaje a TMP:
+     `pre.M37.authors`, `pre.M38.planBookingDeposits`, `pre.M39.info` y `pre.M40.info`.
   3. **Mensaje a TMP antes de la ventana** (lo arma el agente con esos números; lo manda Martin): ejercicios (desde ahora
      solo el autor edita y «Solo yo» es privado), seña y multa del plan (nacen apagadas; un turno de plan deja de ofrecer
-     seña por turno), supresión de la cuenta del portal a pedido del paciente (el consultorio recibe un aviso; ninguna ficha
-     se borra hasta los Términos v2), y el horario de mantenimiento.
-  4. **Ventana fuera del horario del turnero** (M38 toma ACCESS EXCLUSIVE sobre `TreatmentProgram`, `BookingFee` y
-     `OnlineChargeAllocation`): `--pre` otra vez → `npm run db:prod:backup` (verificar con `pg_restore -l` y el `ls -lh`)
-     → `npm run db:prod:deploy` (M36 → M37 → M38 → M39; si una cae por 55P03 o 40P01: `migrate resolve --rolled-back
-     <nombre>` y se reintenta **solo esa**, cada «Mxx en prod» dice cómo) → `npm run db:prod:status` («Database schema is
-     up to date!») → **enseguida** `npm run db:prod:precheck -- --post`. Cualquier FAIL = no se pushea: pegar la salida.
+     seña por turno; finalizar un plan perdona la seña pendiente), supresión de la cuenta del portal a pedido del paciente
+     (el consultorio recibe un aviso; ninguna ficha se borra hasta los Términos v2), lo de CF6d («Mi perfil» para la foto;
+     la «Nota del consultorio» en el perfil, interna; al importar: nota por fila, «No importar» y «Ya importados»; sede y
+     turnero más prolijos en el celular; el alta del portal viene precargada), el horario de mantenimiento y **que no
+     importen pacientes durante la ventana** (M40).
+  4. **Ventana fuera del horario del turnero y sin importaciones abiertas** (M38 toma ACCESS EXCLUSIVE sobre
+     `TreatmentProgram`, `BookingFee` y `OnlineChargeAllocation`; M40, sobre `PatientImportRow` y `Patient`): `--pre` otra
+     vez → `npm run db:prod:backup` (verificar con `pg_restore -l` y el `ls -lh`) → `npm run db:prod:deploy` (M36 → M37 →
+     M38 → M39 → M40; si una cae por 55P03 o 40P01: `migrate resolve --rolled-back <nombre>` y se reintenta **solo esa**,
+     cada «Mxx en prod» dice cómo) → `npm run db:prod:status` («Database schema is up to date!») → **enseguida** `npm run
+     db:prod:precheck -- --post`. Cualquier FAIL = no se pushea: pegar la salida.
+     **Si una cae (vale para M36..M40, W0-REV-3 de CF6d):** después del P3009 la fila de esa migración queda en
+     `_prisma_migrations` sin `finished_at` ni `rolled_back_at`, así que el `--pre` de antes del `resolve` da **FAIL
+     esperado** en `pre.migrations.failed` (los `pre.Mxx.absent` / `lastMigration` de la caída sí dan PASS). Orden: `--pre`
+     (leer los locks; ese FAIL es el esperado) → `migrate resolve --rolled-back <nombre>` → `--pre` limpio → `db:prod:deploy`.
   5. **Push (misma ventana):** `git checkout main && git merge --ff-only develop && git push origin main` (si `--ff-only`
      falla, frenar). En el log de Vercel, `[vercel-build]` tiene que decir «No pending migrations»; si intenta aplicar algo,
      frenar y pegarlo. `develop` se pushea **después** de `main` (los Preview usan la base de prod y no migran).
-  6. **Humo post-push** con la lista del plan §36.8 (ítems 1-18) en el consultorio de QA, nunca en TMP: [QA «CF6a»,
-     «CF6b» y «CF6c»](QA.md).
+  6. **Humo post-push** con la lista del plan §36.8 (ítems 1-18) y la de §37.7 (ítems 1-9) en el consultorio de QA, nunca
+     en TMP: [QA «CF6a», «CF6b», «CF6c» y «CF6d»](QA.md).
 
-  **Rollback de CF6:** código con «Instant Rollback» de Vercel (seguro con las 4, sin pérdida de datos: con M37 los «Solo
+  **Rollback de CF6:** código con «Instant Rollback» de Vercel (seguro con las 5, sin pérdida de datos: con M37 los «Solo
   yo» vuelven a verse; con M38 y señas ya cobradas a mano, el código viejo subestima «Pagado», deja la seña fuera de Caja /
   Ingresos / Reportes —el arqueo no cierra hasta volver a deployar: avisar a TMP— y el export completo falla; detalle en
   «M38 en prod»; con M39, los pedidos de supresión ya creados quedan como constancia y nadie los ve hasta volver a
-  deployar). La base, solo ante pérdida real de datos; si se restaura un backup, ver [«Repetir supresiones después de un
-  restore»](#repetir-supresiones).
+  deployar; con M40, las notas del consultorio ya cargadas quedan en la base y nadie las ve hasta volver a deployar, y las
+  filas de importaciones en revisión conservan su nota). La base, solo ante pérdida real de datos; si se restaura un
+  backup, ver [«Repetir supresiones después de un restore»](#repetir-supresiones).
 
   <a id="legales-push-ab"></a>**Después, con el abogado: dos pushes chicos, sin migración** (C-LEG6 y C-LEG7; nunca un cambio
   automático por fecha, D-CF6-C13). Cada uno con su gate local completo y su commit; el `--pre` de prod se corre igual.
@@ -93,8 +107,8 @@
     re-aceptación; el mail de `TERMS_PENDING` deja de salir. Docs: EXTERNAL-CONFIG y la decisión 14 de AUDIT. **Antes del
     push:** `pre.LEG.notice` en **PASS** contra prod (FAIL = sin `completed` de esa versión, con menos de 15 días o antes
     de la vigencia) y `pre.LEG.portalTerms` informativo (con la versión nueva, toda cuenta va a re-aceptar: es lo buscado).
-    **Antes del push B, además:** el OK de Martin a ZA-1 y la decisión de SUP-ERASE-H3 ([AUDIT «Ronda
-    CF6c»](AUDIT.md#cf6c-decisiones)): con el flag prendido, el paso 8 de la supresión empieza a borrar fichas.
+    Con el flag prendido, el paso 8 de la supresión empieza a borrar fichas: ZA-1 (campanas por link exacto) lo aprobó
+    Martin el 18-nov y SUP-ERASE-H3 (el encabezado y el nombre del archivo del lote del import) se hizo en CF6d.
 - **Pendiente de Martin del push del 16-nov (P6):** `CRON_SECRET` + `CRON_HOURLY_URL` en GitHub Actions
   ([EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp)); el mensaje a TMP con lo que tiene que configurar (plazos del portal,
   modo de cobro de planes, y el plazo, la seña y la multa de cada profesional: la multa nació apagada); el humo de
@@ -114,12 +128,13 @@
 - **Prechecks y postchecks automatizados:** `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre` y
   `… -- --post` (`scripts/prod-precheck.ts`, lógica en `scripts/lib/prod-precheck-core.ts`, una tx READ ONLY, tabla
   PASS/WARN/FAIL sin secretos, exit 1 si hay FAIL). Desde el Paso 0 de CF6a (C-P0-1..3) M25..M33b están en
-  `APPLIED_MIGRATIONS`; `PENDING_MIGRATIONS` tiene **M36, M37 y M38** (cada tanda de CF6 suma la suya con sus gates
+  `APPLIED_MIGRATIONS`; `PENDING_MIGRATIONS` tiene **M36 … M40** (cada tanda de CF6 sumó la suya con sus gates
   `pre.M3x.*` / `post.M3x.*`). El `--pre` **exige M12..M33b presentes** (aplicadas con su
   checksum y con sus objetos: `pre.state.*` + `pre.<key>.present`; una pendiente o con otro checksum es FAIL) y corre
   `pre.migrations.*`, `pre.repo.checksums`, `pre.M22.reservedSlugs` (siempre), `pre.activity.longTx` y
   `pre.activity.locks` (tablas `Booking`, `PatientFile`, `Patient` y `Exercise`; desde CF6b también `TreatmentProgram`,
-  `BookingFee`, `OnlineChargeAllocation`, `Practitioner` y `Tenant`, P0-4), `pre.pgdump.version`, la Data API
+  `BookingFee`, `OnlineChargeAllocation`, `Practitioner` y `Tenant`, P0-4; desde CF6d `PatientImportRow`, justo después
+  de `Patient`), `pre.pgdump.version`, la Data API
   (`dataapi.anon`), los buckets (`storage.buckets`) y el rol. Los gates de aplicación de M25..M33b (`pre.M25.*` …
   `pre.M33b.*`, R1..R9 incluidos) se podaron con su migración aplicada, como antes los de M20..M24.
   El `--post` re-verifica M12..M35, M33b y las de CF6 aplicadas objeto por objeto, los md5 de las funciones y el checksum de cada migración
@@ -3000,8 +3015,12 @@ importaciones abiertas** (`pre.M40.activity`). `lock_timeout` 5 s. `pre.activity
 - Sin reescritura: `[CF6D-MIG2]` deshace M40 en una tx con ROLLBACK, re-corre el DDL literal y ni `Patient` ni `PatientImportRow`
   cambian de `relfilenode` ni sus filas de `xmin`.
 - `[CF6D-MIG1..6]` (`tests/integration/cf6d-mig.test.ts`) en los 3 roles (app, owner, service), más `inf-prod-precheck`,
-  `imp-mig`, `cf6-sup-mig`, `cf6-psm-mig`, `cf6-gd-mig` y `cf6-ejp-mig` con la expectativa acumulada; `[CF6D-MIG4]`: el EXPLAIN de
-  la consulta de «Ya importados» (LATERAL de C-QF-IMP1) usa el índice nuevo.
+  `imp-mig`, `cf6-sup-mig`, `cf6-psm-mig`, `cf6-gd-mig` y `cf6-ejp-mig` con la expectativa acumulada; `[CF6D-MIG4]`: el índice
+  nuevo es **elegible** para la consulta de «Ya importados» (prueba del índice; la consulta real de la subida pasó a un CTE con
+  mapa `jsonb`, QF-STG2, y la custodia `[CF6D-STG3]`). `post.M40.columns` cae también con un índice hecho a mano sobre las
+  columnas nuevas (W0-REV-1, `[CF6D-MIG5]`).
+- **Gate final ZG de CF6d (18-nov):** `migrate deploy` / `status` 68 al día, `--post` local 174 PASS · 0 WARN · 0 FAIL · 3
+  SKIP, `migrate diff` 41 (M40 no suma), integración completa en los 3 roles.
 - sha256 de `migration.sql` = checksum de `_prisma_migrations` = `PENDING_MIGRATIONS`:
   `c476db7b0143c43e14088995c21d91bd376f0d6894b484653f88643fbeb5a9ca`.
 - `--post` local: 174 PASS · 0 WARN · 0 FAIL · 3 SKIP (`post.M40.*` y `post.M30.columns` / `post.M30.checks` acumulados:
@@ -3323,7 +3342,8 @@ de abajo (el `--pre` del precheck lo confirma contra `_prisma_migrations`):
 | 49 | `20261118120000_cf6_guardas` | M36: CF6a guardas — trigger `PatientFile_no_hard_delete` (DELETE directo de un adjunto → P0001; reusa `pp_no_hard_delete()` de M27, la cascada desde `Patient` pasa) y función + trigger `Booking_reject_import_undone_reopen` (reabrir un turno CANCELLED / NO_SHOW de un «Import deshecho» → P0001 `import-undone`, el cuarto trigger de `Booking`). Aditiva; primera del push de CF6 | GD-MIG (CF6a) — **ver «M36 en prod»** · ⏳ pendiente en prod |
 | 50 | `20261119120000_cf6_ejercicios_autor` | M37: CF6a ejercicios por autor — `Exercise.audience` ('TENANT' = «Todo el consultorio», default; 'AUTHOR' = «Solo yo») + CHECK `Exercise_audience_check` ('AUTHOR' exige consultorio y autor). Sin backfill (el autor ya es `createdById`), sin índice, sin trigger, RLS sin cambios (la visibilidad por usuario vive en la app). Aditiva; segunda del push de CF6 | EJP-MIG (CF6a) — **ver «M37 en prod»** · ⏳ pendiente en prod |
 | 51 | `20261120120000_cf6_plan_sena_multa` | M38: CF6b seña y multa del plan — `PlanPolicyRule` (regla versionada), `PlanDeposit` (seña), `TreatmentProgram.planRuleId` (foto), segunda fuente de `OnlineChargeAllocation` (`depositId`) y cargo de turno de plan (`BookingFee.planRuleId`); 3 funciones reemplazadas. Aditiva (2 DROP NOT NULL); tercera del push de CF6, fuera del horario del turnero | PSM-MIG (CF6b) — **ver «M38 en prod»** · ⏳ pendiente en prod |
-| 52 | `20261121120000_cf6_supresion` | M39: CF6c supresión a pedido — `PatientErasureRequest` (constancia del pedido: estados, hash del token, resultado; SERVICE_ONLY, nunca se borra), 6 CHECK, 3 únicos parciales, guard + 2 triggers, FK RESTRICT a `SupportThread`. Aditiva; cuarta y última del push de CF6 | SUP-MIG (CF6c) — **ver «M39 en prod»** · ⏳ pendiente en prod |
+| 52 | `20261121120000_cf6_supresion` | M39: CF6c supresión a pedido — `PatientErasureRequest` (constancia del pedido: estados, hash del token, resultado; SERVICE_ONLY, nunca se borra), 6 CHECK, 3 únicos parciales, guard + 2 triggers, FK RESTRICT a `SupportThread`. Aditiva; cuarta del push de CF6 | SUP-MIG (CF6c) — **ver «M39 en prod»** · ⏳ pendiente en prod |
+| 53 | `20261122120000_cf6d_nota_consultorio` | M40: CF6d «Nota del consultorio» — `Patient.officeNote` + sello (`officeNoteUpdatedAt`, `officeNoteUpdatedByUserId` sin FK), `PatientImportRow.note`, 3 CHECK y el índice parcial `PatientImportRow_tenantId_resultPatientId_applied_idx` («Ya importados»). Aditiva (4 columnas NULL, solo catálogo); quinta y última del push de CF6, **sin importaciones abiertas** | QF-MIG (CF6d) — **ver «M40 en prod»** · ⏳ pendiente en prod |
 
 **#1-#32 están aplicadas en prod** desde el reset del 29/30-oct (más las 15 de base de [DEPLOYMENT.md](DEPLOYMENT.md):
 47 en total), **#33 (M20) y #34 (M21)** desde el push de CF2 del 02-nov (49), **#35 (M22), #36 (M23) y #37 (M24)**

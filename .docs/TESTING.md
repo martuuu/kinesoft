@@ -689,11 +689,10 @@ su alcance queda vacío (anti falso verde).
     (o el margen de 1 s de `refundFromPanel`, W1-REV-1 de CZ). El gate de CZ no lo vio;
   - E2E: `[IMP-E2E-4/8]` (gate de CZ, 1 de 4: el modal de la otra pestaña pierde el paciente preseleccionado después del
     deshacer; desde CF6a (C-CZP5) afirma el paciente «armado» y «tras el deshacer» con mensajes distintos, así el que cae
-    dice cuándo se perdió; el gate de CF6a lo corrió 4 veces: 9/9 las 4) y `[HCR-E2E5]` (2 de 4 en el gate de CF6a:
-    `expectNoLeak` encuentra la action de `/configuracion` «sin terminar» aunque la transferencia se hizo; subir
-    `HCR_LEAK_GUARD_MS` no lo arregla porque el cuerpo no llega nunca. Causa en el harness, ZG-5 de CF6a: `watchLeaks`
-    cuenta como limpia una respuesta cuyo cuerpo Chromium no pudo leer). Para conservar el trace, cada corrida con su
-    `PW_OUTPUT_DIR` (`playwright.config.ts`);
+    dice cuándo se perdió; el gate de CF6a lo corrió 4 veces: 9/9 las 4; verde a la primera en el gate de CF6d). **`[HCR-E2E5]`
+    ya no es intermitente:** caía por el harness (ZG-5 de CF6a: Chromium no entregaba el cuerpo de RSC y actions); desde CF6d
+    los cuerpos se leen en Node (QF-HCR) y dio verde 5 corridas seguidas, la última en el gate de CF6d (ZG-5 de CF6d). Para
+    conservar el trace, cada corrida con su `PW_OUTPUT_DIR` (`playwright.config.ts`);
   - integración, rol app: `[IAM-4b]` y `[HCR-R-FILE6]` por el mismo corte de conexión al Docker; `[SV06b]` (`day-lock`) y
     `[CF6-EJP-ENT2]` una vez cada uno bajo carga (INT-W1-H2, EJP-TPL-H5 de CF6a);
   - integración, rol service con la máquina cargada (gate de CF6a, 38 min): `[AUS-R2]` (`aus-race.test.ts:351`, el webhook
@@ -706,6 +705,14 @@ su alcance queda vacío (anti falso verde).
   - integración completa, rol service (gate final de CF6, ZG-1 de CF6c): `[PP-OTP6]` (`pp-otp-portal.test.ts:376`,
     `verifyCalls()` da 0 en vez de 5: el canje responde BAD sin llamar a GoTrue, como si cortara un tope previo). Solo, 3 de
     3 en verde; el archivo no cambió en CF6 (último cambio en PP-Z).
+  - CF6d: `public-booking.test.ts` («idempotencia…», rol service, integración completa de INT-W1) por el mismo corte de
+    conexión al Docker (`Can't reach database server`), solo 3 de 3 en verde (INT-W1-H1). En la corrida de INT-W2 (65 min,
+    el Docker venía cargado): `cf-p-turnero` (corte de conexión), `plans-m1-new-tables` (timeout del worker al cargar el
+    archivo), `authz-matrix` (S26b `setPatientDiagnosis` a 30 s) y `[CF5-MIG3]`; solos, 778/778 (INT-W2-H2). `plans-move`
+    («sin deadlock contra un commit de plan…», rol service) cayó una vez con errores de conexión simultáneos mientras otra
+    sesión usaba el Docker (QF-LK-H4); 4 repeticiones verdes. Ninguno salió en el gate de CF6d. **`[CF6D-STG3]` (a) con plan
+    genérico en owner** dio un rojo falso del matcher en el gate (ZG-1 de CF6d, arreglado en el test: ver «Patrones de
+    CF6d»).
 
 ### Patrones nuevos de BC1 (Importar pacientes y Reportes, M30, 12/13-nov-2026)
 
@@ -1105,6 +1112,83 @@ su alcance queda vacío (anti falso verde).
   regraba las 117 rutas y esconde el crecimiento de las demás. `/plataforma/mensajes/[id]` quedó +6,5 % sobre la base
   vieja, debajo del 10 %.
 
+### Patrones nuevos de CF6d (nota del consultorio, import, «Mi perfil», públicas y alta del portal; M40, 18-nov-2026)
+
+- **IDs.** Migración `[CF6D-MIG1..6]` (`cf6d-mig`). Integración: `[CF6D-LK1..4]` (`cf6d-lk`), `[CF6D-PSM1..2]`
+  (`cf6-psm-plan`, `cf6-psm-pay`), `[CF6D-PORT1..6]` / `[CF6D-PORT1b]` (`cf6d-port`, render de la página), `[CF6D-STG1..2]`
+  (`cf6d-stg`; STG1 también unit en `imp-classify`), `[CF6D-STG3]` (`cf6d-stg-perf`), `[CF6D-ACT1..4]` + `[CF6D-INT3-1]`
+  (`cf6d-act`, 10 casos), `[CF6D-C1..5]` + `[IMP-COMMIT5]` enmendado (`cf6d-commit`, 7 casos), `[CF6D-PAT1..2]` (`cf6d-pat`,
+  12 casos; PAT2 también en `pf2-profile-budget` y `tenant-export-logic`), `[CF6D-SUP2..5]` (`cf6d-sup`, SUP5 en `imp-undo`),
+  `[CF6D-LEAK-B0..B7]` (`cf6d-note-leak`). Unit: `[CF6D-K1..4]` (`cf6d-k`), `[CF6D-LEAK0..6]` (`cf6d-office-note-allowlist`),
+  `[CF6D-PORT-R1/R2]` (`cf6d-redirect-result`), `[CF6D-UIX1..4]` (`cf6d-uix`), `[CF6D-GRD1]` (`cf6d-feature-map`, 52 casos),
+  `[CF6D-GRD2/3]` (`cf6d-orphans`). Render: `[CF6D-PUB1..7]`, `[CF6D-PRF1..6]`, `[CF6D-UC1..3]`, `[CF6D-UR1..4]`,
+  `[CF6D-UP1..2]` (`cf6d-office-note`, 23 casos). Cierre: `[CF6D-ZF1-1..11]` (ZF1: `logger-redact`, `error-report`,
+  `cf6d-zf1-redact` —errores reales de Prisma contra el Docker—, `cf6d-note-leak`, `cf6d-office-note-allowlist`, `cf6d-act`,
+  `cf6d-pat`, `cf6d-sup`, `cf6-psm-pay`). Harness: `[CF6D-HCR1..2]`. E2E: `[CF6D-E2E1..5]` (`cf6d-import`, `cf6d-portal`; E2E5 =
+  la revisión del import a 390) y `[CF6D-E2E5a..i]`, `[CF6D-E2E6a..b]`, `[CF6D-E2E7a..b]` (`cf6d-ui`, 14 tests con el setup).
+  Los `QF-*`, `W*-REV`, `INT-W*` y `ZA/ZB/ZF1/ZF2/ZG` de CF6d no son los de CF6a/b/c ni de otras tandas (las `QF-*` tampoco
+  son las «QA-M/QA-E» de T6/T7).
+- **`cf6d-lk` (≈ 30 s) se corre solo.** Reproduce los dos ciclos 40P01 de ZA-2 de CF6a con dos conexiones reales y una
+  barrera (una 3.ª conexión con la clave de cupo del primer día del plan; `pg_blocking_pids` + `lock_timeout`, sin sleeps), y
+  afirma la intercalación (`otherBlockedByPlan = false`, `planStillWaiting = true`), no solo «terminó ok»: el reintento de
+  `createPlan` no puede esconder el rojo. `[CF6D-LK4]` cuenta deadlocks con `pg_stat_database.deadlocks` **de toda la base**
+  (con dos esperas de 11 s por PGSTAT_IDLE_INTERVAL): un 40P01 de otra sesión que use el mismo Docker en esos ~60 s da un
+  rojo falso, nunca un verde falso (W1-REV-8).
+- **`cf6d-stg-perf` (`[CF6D-STG3]`).** Inserta 6.000 fichas + 6.000 filas APPLIED y corre la sentencia REAL de la foto bajo
+  `runWithRls`, con plan a medida y genérico (`force_generic_plan`), en dos escenarios: (a) sin ANALYZE y (b) estadísticas
+  desfasadas (ANALYZE con las tablas chicas y después los inserts; ese ANALYZE persiste en el Docker compartido: correrlo de
+  a un comando). Afirma `quadraticAccess(plan) = []` (ningún `Nested Loop` con `PatientImportRow` o el CTE `prev` del lado
+  interno por paciente; ningún nodo de esas tablas con loops > 1), techo 2 s por sentencia y la subida real ≤ 3 s; imprime
+  el plan. **ZG-1:** el matcher exime el recorrido **por lote** dentro del CTE (`Nested Loop` cuyo lado externo solo lee
+  `PatientImportBatch`, loops 1): con las estadísticas que deja la suite completa el planner lo elige, no es por paciente.
+- **Harness de fugas de HC (`tests/e2e/support/hcr.ts`, QF-HCR).** Los cuerpos de documento, RSC, actions y fetch de la app
+  se leen en Node con `ctx.route` del mismo origen + `route.fetch({ maxRedirects: 0 })` (con `accept-encoding: identity`) +
+  `route.fulfill` (sin `content-encoding/length` ni `transfer-encoding`), **nunca** con `response.text()` (Chromium no guarda
+  esos cuerpos con la interceptación prendida). Una lectura que falla o vence (`HCR_LEAK_GUARD_MS`, 20 s) aborta ese pedido
+  y queda «sin inspeccionar»: `expectNoLeak` falla con cualquier «sin inspeccionar» desde el `reset()` y exige ≥ 1 respuesta
+  leída. `counts()` y el log `[hcr] cuerpos del contexto` dan leídas / sin leer por tipo al cerrar cada contexto. Desde ZF2
+  (ZA-6 de CF6d) el barrido del centinela mira también lo leído desde el último **documento** de la página
+  (`documentEntries`): un RSC prefetcheado antes del `reset()` y mostrado por un clic después no se vuelve a pedir. Seam de
+  test: `hcrContext(…, { simulateUnreadable: "fail" | "hang", guardMs })`, solo para `[CF6D-HCR1]`. EventSource y WebSocket
+  no se interceptan.
+- **Guards nuevos (C-QF-GRD).**
+  - `cf6d-feature-map` (`[CF6D-GRD1]`): tabla `MAP` por perfil (los 7 roles del contrato, las delegaciones que cambian lo que
+    se ve y soporte) → pestañas de Configuración en orden, la inicial, el menú de cuenta del topbar (`AccountMenuPanel`), el
+    «Menú de perfil» de la barra lateral (`ProfileMenu`, desde ZF2) y el «Más» de la PWA (`MobileNavDrawer`), renderizados.
+    Cada fila lleva `why` con su decisión: cambiar quién llega a qué obliga a editar la tabla con el motivo. Un bloque «todo
+    apagado» fija el entorno de prod de hoy. `gatesFor` del loader se compila con esbuild y se le inyectan sus dependencias
+    reales (QF-GRD-D1); el pegamento de la página se replica en `accessOf` y se ancla por nombres de claves (W3-REV-5: si
+    cambia cómo se calcula un flag, el test no se entera; backlog `configAccessFor` puro compartido).
+  - `cf6d-orphans` (`[CF6D-GRD2/3]`): todo módulo de `components/**` y todo export de un `"use server"` tiene que ser
+    alcanzable desde `app/**` (más `middleware.ts` e `instrumentation.ts`) o estar en `ORPHAN_MODULES` / `ORPHAN_ACTIONS`
+    (allowlists exactas, ordenadas, motivo ≥ 20 caracteres, que no se pudren). Un `import type` hacia un `.tsx` no lo monta
+    (ZA-7, con caso sintético). Corren en ~2 s y < 1 s, sin DB.
+  - `cf6d-office-note-allowlist` (`[CF6D-LEAK0..6]`): ver ARCHITECTURE ADR-055 (C-QF-NOTE8). Cada regla se prueba contra
+    fuentes sintéticas en LEAK0 (rojo por la razón correcta).
+  - `cf6d-redirect-result` (`[CF6D-PORT-R2]`): todo export de un `"use server"` que llama a `redirect(` y devuelve un objeto
+    declara `| undefined` (o `| void`). Usa AST y exige que las 3 actions del alta aparezcan como «redirigen». No ve un
+    `redirect` con alias ni dentro de un helper (W1-REV-7, sin casos hoy).
+- **E2E de CF6d.**
+  - **«Ningún error intermedio» (`installAlertWatch`, `tests/e2e/support/cf6d.ts`):** `MutationObserver` + sondeo de 50 ms +
+    binding a Node, con control positivo antes del envío real. **`page.getByRole("alert")` cuenta siempre 1** (el
+    anunciador de rutas de Next, `#__next-route-announcer__`, dentro de un shadow root): usar
+    `page.locator('[role="alert"]:not(#__next-route-announcer__)').filter({ hasText: /\S/ })` (QF-E2E-A-H1).
+  - **La sede se publica por la UI** (Configuración › «Sitio web», `[CF6D-E2E6a]`): la action revalida `CLINIC_SITES_TAG`.
+    Un UPDATE directo deja la sede en 404 en la suite completa, porque `/c/<slug>/booking` llena antes el mismo snapshot
+    cacheado (`getClinicSite`, 10 min). El describe es `serial`: si E2E6a cae, los demás se saltean.
+  - `cf6d-ui` no usa el tag `@390`: cada test abre sus contextos con sus anchos (360 / 390 / 1366, touch abajo de 1024) y
+    corre una sola vez en `chromium` (QF-E2E-B-D1). `CF6D_SHOTS_DIR=<dir>` copia las capturas con nombre claro.
+  - Desde CF6d, volver a subir en el **mismo** consultorio filas de un lote confirmado las trae en «Ya importados» con «No
+    importar» precargado (QF-STG-H2): una E2E que re-suba y espere «Completar vacíos» aplicado tiene que pasarlas a mano.
+    `imp-importar` y `ficha-import` no lo hacen (usan `freshDnis`).
+- **Render con `useTransition` (QF-UR-H3).** `cf6d-ur` llama a `saveNote` del provider real después del render (como un
+  clic) y reemplaza solo `useTransition` de `react` (Fizz tira «startTransition cannot be called during server rendering»);
+  `useSaveAction` / `runSave` son los reales. El clic de verdad, en la E2E.
+- **Ratchet de bundle a mano (ZG de CF6d).** Se regrabaron **solo** `/pacientes/importar/[batchId]` (156,2 → 164,6) y
+  `/pacientes/[id]` (175,2 → 178,1) en `scripts/bundle-baseline.json`. `/plataforma/mensajes/[id]` (+6,5 %), `/suspendido`
+  (+3,9 %) y `/portal/ajustes` (+2,4 %) siguen con la base vieja, debajo del 10 % (ZG-3): regrabarlas con su motivo cuando
+  se toquen.
+
 ### Precheck de prod después del push del 16-nov (CF6a, Paso 0)
 
 Prod tiene **63 migraciones**: M25…M35 y M33b se aplicaron el 16-nov con el push único (`origin/main` = `f843f84`). El
@@ -1370,6 +1454,12 @@ Corren en CI **sin levantar DB ni server**, parseando el repo. Sesión `ci-pipel
   `platform-admin-guard` con la primera sentencia y la clave exacta de la supresión y de legales (`[CF6-SUP-ZF1-12]`);
   `[CF6-SUP-UIL3]` (Anexo D de LEGALES-ABOGADO = constantes); `[CF6-LEG-K1..5]` (bump prematuro); `[LG-3]` con
   `CLIENT_ISLANDS` (la isla de `/privacidad/confirmar`) (ver «Patrones nuevos de CF6c»).
+- **Guards de CF6d** — en la unit: `cf6d-office-note-allowlist` (C-QF-NOTE8 (a): la nota solo en su allowlist; lecturas de
+  la ficha sin `select` en superficies del paciente con ratchet exacto), `cf6d-redirect-result` (actions que redirigen
+  declaran `| undefined`), `cf6d-feature-map` (quién llega a qué pestaña y entrada de menú, por rol) y `cf6d-orphans`
+  (módulos y exports `"use server"` sin llamador alcanzable, allowlist exacta); `logger-redact` / `error-report` con el
+  DETAIL de Postgres (`[CF6D-ZF1-1/2]`); en la integración, el centinela `cf6d-note-leak` y `cf6d-zf1-redact` (ver «Patrones
+  nuevos de CF6d»).
 - **Guards de la cara pública (VX)** — también en la unit: `public-surface-imports`, `public-claims`, `ui-ratchets`,
   `tokens-contract`, `bundle-groups`, `module-wall-page-cut` (ver «Patrones nuevos de VX»). El presupuesto de bundle
   corre después del build (`check-bundle-budget.mjs`).

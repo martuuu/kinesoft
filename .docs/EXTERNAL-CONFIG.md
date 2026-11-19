@@ -35,12 +35,16 @@ Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 >    - Con `MP_CONNECT_MODE=off` el cargo existe igual y se cobra a mano en Recepción.
 > 5. **PP** (§0.20): antes de prender el código del portal (`PORTAL_AUTH_MODE=otp`), «Email OTP Length» = 8 y el rate
 >    limit de «token verifications» en Supabase, Google y Meta, y `diagnose-auth` S13-S19 en verde (Node 22 ya está).
-> 6. **CF6** (plan §36: CF6a, CF6b y CF6c ✅ en `develop` el 17/18-nov; un solo push con M36 → M39,
->    [RUNBOOK «Push único de CF6»](MIGRACIONES-RUNBOOK.md#push-cf6)):
->    - **Antes del push: `PLATFORM_INBOX_EMAIL` en Vercel › Production** (fila abajo). Desde CF6c, en Production
->      «Suprimir» se niega con `no_inbox` si falta: es la casilla de la constancia de cada supresión (ZA-3).
->    - Para el backup de la ventana, `pg_dump` 17 en el `PATH` (P0-PRE-H4); opcional, ampliar el bucket `exercise-media`
->      (§0.21, P0-DOC2-H1).
+> 6. **CF6 + CF6d** (plan §36 y §37: CF6a, CF6b, CF6c y CF6d ✅ en `develop` el 17/18-nov; un solo push con M36 → M40,
+>    [RUNBOOK «Push único de CF6»](MIGRACIONES-RUNBOOK.md#push-cf6)). **Antes del push, los tres (decididos por Martin el
+>    18-nov, plan §37.2):**
+>    - **`PLATFORM_INBOX_EMAIL` en Vercel › Production** (fila abajo). Desde CF6c, en Production «Suprimir» se niega con
+>      `no_inbox` si falta: es la casilla de la constancia de cada supresión (ZA-3 de CF6c; el rechazo queda).
+>    - **Ampliar el bucket `exercise-media`** a los 7 tipos del catálogo y 50 MB (§0.21, P0-DOC2-H1): sin eso, la media del
+>      catálogo de Plataforma que no sea JPEG/PNG de ≤ 2 MB no sube.
+>    - **`pg_dump` 17 en el `PATH`** para el `--pre` y el backup de la ventana (P0-PRE-H4):
+>      `export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"`.
+>    - CF6d no suma variables ni consolas: M40 es solo base y la «Nota del consultorio» no sale por ningún canal externo.
 >    - **Legales, pendiente de Martin:** los datos de `LEGAL_ENTITY` (razón social o nombre, CUIT, domicilio legal,
 >      confirmar la jurisdicción, inscripción de la base en la AAIP si existe, retención y protección de los backups de
 >      Supabase y de las copias locales; Anexo E de [LEGALES-ABOGADO.md](LEGALES-ABOGADO.md)) y mandarle al abogado ese
@@ -694,7 +698,7 @@ F1 trajo **M31** ([RUNBOOK «M31 en prod»](MIGRACIONES-RUNBOOK.md)), en prod de
 
 | Qué | Dónde | Cuándo / cómo |
 |---|---|---|
-| Bucket `exercise-media` **privado** | Supabase → Storage → Buckets | 🟢 **Hecho** (P0 del 16-nov): privado, «Allowed MIME types» `image/jpeg` e `image/png`, «File size limit» 2 MB; el `--pre` del 16-nov lo dio PASS (antes tenía los tipos sin `image/`). ⚠️ Con ese límite y esos tipos, la media del catálogo de Plataforma que no sea JPEG/PNG de ≤ 2 MB (videos, GIF, WebP, hasta 50 MB) no sube y la action devuelve «No pudimos subir el archivo.» (hallazgo P0-DOC2-H1 de CF6a: decide Martin si se amplía). Para rehacerlo: si no existe, crearlo privado (sin «Public bucket»). Si tiene «Allowed MIME types», que incluya `image/jpeg` (y `image/png` para el catálogo); si tiene «File size limit», **≥ 1,5 MB** (el tope del server para una foto; el catálogo de Plataforma sube hasta 50 MB, así que conviene dejarlo en 50 MB o sin límite). Verificar con `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre`: `storage.buckets` PASS (existe y es privado). El MIME y el límite ya no los mira el precheck (el gate `pre.M31.storage` se podó en CF6a, con M31 aplicada): se revisan a mano en la consola |
+| Bucket `exercise-media` **privado** | Supabase → Storage → Buckets | 🟢 **Hecho** (P0 del 16-nov): privado, «Allowed MIME types» `image/jpeg` e `image/png`, «File size limit» 2 MB; el `--pre` del 16-nov lo dio PASS (antes tenía los tipos sin `image/`). ⚠️ Con ese límite y esos tipos, la media del catálogo de Plataforma que no sea JPEG/PNG de ≤ 2 MB (videos, GIF, WebP, hasta 50 MB) no sube y la action devuelve «No pudimos subir el archivo.» (hallazgo P0-DOC2-H1 de CF6a). **Decidido por Martin el 18-nov: se amplía antes del push único de CF6** (7 tipos: `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `video/mp4`, `video/webm`, `video/quicktime`; 50 MB). Para rehacerlo: si no existe, crearlo privado (sin «Public bucket»). Si tiene «Allowed MIME types», que incluya `image/jpeg` (y `image/png` para el catálogo); si tiene «File size limit», **≥ 1,5 MB** (el tope del server para una foto; el catálogo de Plataforma sube hasta 50 MB, así que conviene dejarlo en 50 MB o sin límite). Verificar con `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre`: `storage.buckets` PASS (existe y es privado). El MIME y el límite ya no los mira el precheck (el gate `pre.M31.storage` se podó en CF6a, con M31 aplicada): se revisan a mano en la consola |
 | `NEXT_PUBLIC_APP_URL` | Vercel → Production (verificar) | Mismo valor que §0.19. Si apunta a otro host, la imagen de la vista previa de WhatsApp sale con una URL que no abre |
 | QA en dispositivos reales | iPhone (Safari), Android, Mac (Safari y Firefox) | [QA «F1»](QA.md): fotos desde el celular, «Compartir…», impresión automática en iOS, fotos laterales impresas y la vista previa en WhatsApp. Con el push |
 

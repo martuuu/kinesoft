@@ -265,7 +265,7 @@ describe("[PH-U2] turnero · ¿Con quién querés atenderte?", () => {
     expect(badge).toContain(`src="${LOGO}"`);
     // La foto antes del nombre, y el nombre sigue siendo el texto del botón.
     expect(ana.indexOf(PHOTO)).toBeLessThan(ana.indexOf("Lic. Ana Pérez"));
-    expect(ana).toContain("MN 123");
+    expect(ana).toContain("MN\u00a0123") /* CF6d ZB-3: espacio duro */;
 
     for (const [b, ini] of [
       [beto, "BG"],

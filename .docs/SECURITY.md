@@ -1786,3 +1786,58 @@ suite temporal de concurrencia con varias conexiones: sin bloqueantes; las media
 - **Ruido de logs (ZA-8, preexistente).** Un no superadmin en `/plataforma/*` deja `ForbiddenError` / `UnauthenticatedError`
   en el log del server (layout y page en paralelo); no hay fuga (la page no renderiza). Filtrarlo en Sentry queda fuera de
   CF6c.
+
+## 36. Nota del consultorio, alta del portal precargada y fugas (CF6d, 18-nov-2026; en `develop`, sin push)
+
+> M40 solo en el Docker local: sale con el push único de CF6, quinta y última (M36 → M40). Flags sin cambios:
+> `TENANT_RECORD_ERASURE_ENABLED = false`, `LEGAL_VERSION = "2026-10-31"`, `LEGAL_NEXT.status = "draft"`.
+
+Diseño en [ARCHITECTURE «CF6d»](ARCHITECTURE.md) (ADR-055 y las enmiendas de ADR-047, ADR-052 y ADR-054); hallazgos y
+decisiones en [AUDIT «Ronda CF6d»](AUDIT.md#ronda-cf6d). ZA revisó el diff `635d6b3..2ef86cd` con 3 mutaciones temporales
+(una lectura sin `select` en el portal, la precarga por email y sin `archivedAt IS NULL`: las tres las atajó un test) y un
+barrido AST propio: sin bloqueantes; ZA-1 (media) quedó arreglada en ZF1.
+
+### 36.1 La «Nota del consultorio» (`Patient.officeNote`)
+
+- **Qué es y quién la ve.** Nota **interna y no clínica** del equipo. La ve y la edita todo el que abre el perfil (`full`,
+  `admin` y `basic`, Secretaria incluida); soporte solo la ve (la action la corta antes de todo). **El paciente no la ve
+  nunca.** No es HC ni `Patient.notes`: no fuerza la conservación en la supresión y se borra con la ficha.
+- **Una sola lectura.** `patientCoreInTx` la arma como `officeNoteView` (texto, sello, fecha, nombre del editor). La rama
+  `full` ya no manda las columnas crudas en el RSC del perfil (ZA-2: el texto iba dos veces, con el userId del editor). El
+  export completo del consultorio es la única otra salida (las 3 columnas al final de `patients`).
+- **Barreras (C-QF-NOTE8).** Guard estático por AST (`cf6d-office-note-allowlist`): el token `officeNote*` solo en una
+  allowlist con motivo; ratchet exacto de lecturas de la ficha sin `select` (y de `update` / `create` / `upsert` cuyo
+  resultado se usa) en el portal, Reportes, el turnero público, `app/(portal|booking|sede)`, `app/api/portal`, `lib/email`,
+  `lib/whatsapp` y los exports (ZA-3). Centinela de integración (`cf6d-note-leak`, 3 roles) sobre los símbolos reales del
+  portal, la agenda, el drawer del turno, `/sala`, Reportes, el CSV, el ICS y la HC exportada, con control positivo.
+- **Escritura.** CAS por el sello (`officeNoteUpdatedAt`), sello estrictamente creciente, rate limit 30/min por persona,
+  normalización (sin controles, sin bidi ni caracteres invisibles), audit con largo y `cleared`, nunca el texto. El import la
+  escribe solo si la ficha no tiene nota (`COALESCE`), con el sello del que importa.
+- **Riesgo residual.** `listBookingsInRange` (`lib/bookings.ts`) y 3 lecturas del turnero público leen la ficha entera
+  (proyectan campo por campo; ratchet exacto). Una lectura nueva sin `select` en esas superficies hace caer el guard.
+
+### 36.2 Logs y Sentry sin la fila de Postgres (ZA-1)
+
+- Un error de Prisma por un CHECK, un único o una FK sobre `Patient` traía el `DETAIL` de Postgres con la fila entera
+  (nombre, teléfono, DNI, la HC congelada y la nota) en `e.message`, que iba al log y a Sentry. `lib/redact.ts` tapa «Failing
+  row contains (…)» hasta el final del string y los valores de «Key (…)=(…)» (23505 / 23503 / 23P01), conservando el código
+  y el nombre del constraint; `serializeError().stack` solo lleva los frames. `redact` corre en el `logger` y en el
+  `beforeSend` de Sentry. El catch del tramo del commit del import loguea solo `name` y `code`, sin Sentry (W2-REV-4).
+  Probado con errores reales del Docker (`[CF6D-ZF1-1..4]`).
+
+### 36.3 Alta del portal precargada (C-QF-PORT)
+
+- **Fuente única.** La precarga de `/portal/incorporacion` (nombre, apellido, DNI, celular) sale **solo** de una ficha ya
+  vinculada a la cuenta (`Patient.userId = me.id AND archivedAt IS NULL`, `me` verificado y no denegado). Nunca por email (un
+  email compartido no precarga), ni por el token de la invitación, ni por `ks_claim`, ni por un pedido de vínculo PENDING. Con
+  dos fichas vinculadas y sin el `slug` del consultorio en `next`, no precarga. La fecha de nacimiento no se precarga. No se
+  propaga nada al consultorio (D-PP-12). El log del fallo lleva solo `name`. ZA lo mutó (por email, sin `archivedAt`) y los
+  tests cayeron (`[CF6D-PORT2/4]`).
+
+### 36.4 Harness de fugas de HC en E2E (ZG-5 de CF6a, ZA-6 de CF6d)
+
+- `tests/e2e/support/hcr.ts` lee los cuerpos de documento, RSC, actions y fetch en Node (`ctx.route` + `route.fetch` +
+  `fulfill`), así Chromium no los pierde. Una lectura que falla o vence cuenta como «sin inspeccionar» y hace fallar
+  `expectNoLeak` (antes 410 contaban como limpias). Desde ZF2, el barrido del centinela mira además lo leído desde el último
+  documento de la página (`documentEntries`): un RSC prefetcheado antes del `reset()` y mostrado por un clic después también
+  se revisa.

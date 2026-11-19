@@ -55,6 +55,7 @@ import {
   formatImportDob,
   importRowName,
   isFileConflict,
+  isPrevImportedUnit,
   isUnitUndecided,
   reviewHref,
   reviewMode,
@@ -311,7 +312,13 @@ function UnitBody({ unit, mode, started }: { unit: ImportPreviewUnit; mode: Revi
         const inLead = discardInRow && r.rowNumber === leadRow;
         const note = r.note ?? null;
         const noteSlot = canNoteRow(unit, r, mode) ? (
-          <RowNote rowNumber={r.rowNumber} note={note} matchHasNote={rowNoteMatchWarning(unit, r)} />
+          <RowNote
+            rowNumber={r.rowNumber}
+            note={note}
+            matchHasNote={rowNoteMatchWarning(unit, r)}
+            discarded={current === "DISCARD" || r.decision === "DISCARD"}
+            prevImported={isPrevImportedUnit(unit)}
+          />
         ) : note !== null ? (
           <span className={styles.noteCell}>
             <span className={styles.pillSky}>{REVIEW_COPY.hasNote}</span>

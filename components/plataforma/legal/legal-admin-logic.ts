@@ -76,9 +76,13 @@ export function tooSoonCopy(version: string, deadline: string): string {
   return `La versión nueva entra en vigencia el ${dateLong(version)}: el aviso tiene que salir al menos ${LEGAL_NOTICE_MIN_DAYS} días antes (a más tardar el ${dateLong(deadline)}). Mové la fecha de vigencia antes de mandarlo.`;
 }
 
-/** D2 (`continue_late`): el texto de la tarjeta cuando el aviso empezó y ya no quedan 15 días. */
+/**
+ * D2 (`continue_late`): el texto de la tarjeta cuando el aviso empezó y ya no quedan 15 días. CF6d Z (ZB-9): decía «entra
+ * en vigencia el <fecha>» y, en la misma oración, «puede entrar en vigencia recién 15 días después de que el aviso quede
+ * completo»: se contradecía. La fecha es la PREVISTA; la vigencia real la fija el aviso completo.
+ */
 export function continueLateCopy(version: string): string {
-  return `El aviso empezó a salir pero todavía no llegó a todos, y la versión nueva entra en vigencia el ${dateLong(version)}: a los que faltan les llega con menos de ${LEGAL_NOTICE_MIN_DAYS} días. Podés terminar de mandarlo con «Seguir mandando»; la versión nueva puede entrar en vigencia recién ${LEGAL_NOTICE_MIN_DAYS} días después de que el aviso quede completo.`;
+  return `El aviso empezó a salir pero todavía no llegó a todos, y la vigencia prevista (el ${dateLong(version)}) está a menos de ${LEGAL_NOTICE_MIN_DAYS} días. Podés terminarlo con «Seguir mandando»: a los que faltan les llega con menos de ${LEGAL_NOTICE_MIN_DAYS} días, y la versión nueva entra en vigencia recién ${LEGAL_NOTICE_MIN_DAYS} días después de que el aviso quede completo.`;
 }
 
 export function readyDeadlineCopy(deadline: string): string {

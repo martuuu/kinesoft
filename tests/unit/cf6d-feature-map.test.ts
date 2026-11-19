@@ -19,8 +19,9 @@
  *  - armado de `access`: el de `app/(app)/configuracion/page.tsx` + `ConfiguracionClient`. Ese pegamento no es una función
  *    exportable; se replica en `accessOf` y se ANCLA por texto (claves exactas de los dos objetos y de `ConfigTabAccess`),
  *    así una pestaña nueva con su flag no puede quedar fuera del mapa;
- *  - pestañas: `visibleConfigTabs` / `initialConfigTab`; menús: `AccountMenuPanel` y `MobileNavDrawer` renderizados (con
- *    `ownPublicBooking` y `showPublicProfile` armados como el layout `(app)` y `TopbarAccountMenu`).
+ *  - pestañas: `visibleConfigTabs` / `initialConfigTab`; menús: `AccountMenuPanel`, `ProfileMenu` (el menú de cuenta de la
+ *    barra lateral, el chrome default de escritorio; CF6d Z, QF-E2E-B-H1) y `MobileNavDrawer` renderizados (con
+ *    `ownPublicBooking` y `showPublicProfile` armados como el layout `(app)`, `TopbarAccountMenu` y el Inicio).
  * Se mockean solo lo de Next (`next/navigation`, `next/cache`, `react.cache`) y el ENTORNO (`lib/env`, `lib/directory-mode`):
  * la tabla es con todo prendido (cobros online, directorio, WhatsApp y VAPID), lo máximo a lo que se puede llegar; el bloque
  * «todo apagado» fija qué cae con el entorno de prod de hoy, y nada más.
@@ -68,6 +69,8 @@ import { CONFIG_TABS, initialConfigTab, visibleConfigTabs, type ConfigTabAccess,
 import { AccountMenuPanel } from "@/components/layout/topbar-account-menu-panel";
 import { showsPublicProfileEntry } from "@/components/layout/topbar-account-menu";
 import { MobileNavDrawer } from "@/components/layout/mobile-nav-drawer";
+import { ProfileMenu } from "@/components/global/profile-menu";
+import { DEFAULT_PREFERENCES } from "@/lib/preferences-constants";
 import { OnlinePaymentsProvider } from "@/components/layout/sidebar";
 import { TenantChoiceProvider } from "@/components/layout/tenant-switcher";
 import { TenantModulesProvider } from "@/components/layout/tenant-modules-context";
@@ -236,6 +239,20 @@ function accountMenu(p: Profile): string[] {
   return [...html.matchAll(/<(a|button)[^>]*role="menuitem"[^>]*>([\s\S]*?)<\/\1>/g)].map((x) => label(x[2]));
 }
 
+/**
+ * Menú de cuenta de la BARRA LATERAL (`ProfileMenu`, solo en el Inicio): el chrome default de escritorio
+ * (`lib/ui-tier.ts`, `chrome: "sidebar"`). `ownPublicBooking` = el del Inicio (ficha propia). CF6d Z (QF-E2E-B-H1): el
+ * mapa miraba solo el del topbar y este no tenía «Mi perfil»: el Titular que no atiende seguía sin camino a su foto en
+ * la compu. «Instalar la app» y el switch del turnero bajan aparte (no hay en el render del server).
+ */
+function sidebarMenu(p: Profile): string[] {
+  const own = p.practitionerId ? { practitionerId: p.practitionerId, enabled: true, myMp: ENV.mp !== "off" } : null;
+  const menu = h(ProfileMenu, { name: "Ana Gómez", preferences: DEFAULT_PREFERENCES, ownPublicBooking: own, defaultOpen: true });
+  const modules = h(TenantModulesProvider, { modules: KINE, vertical: "KINESIOLOGY", children: menu });
+  const html = renderToStaticMarkup(h(ToastProvider, { children: h(ConfirmProvider, { children: modules }) }));
+  return [...html.matchAll(/<(a|button)[^>]*role="menuitem"[^>]*>([\s\S]*?)<\/\1>/g)].map((x) => label(x[2]));
+}
+
 /** «Más» de la PWA con las caps del actor (las que el layout le pasa al chrome). */
 function mas(p: Profile): string[] {
   const options = p.membership
@@ -252,7 +269,15 @@ function mas(p: Profile): string[] {
 
 // ─── EL MAPA (con todo prendido). Editarlo = escribir el motivo en `why`. ──────────────────────────────────────────
 
-type Row = { tabs: readonly Tab[]; initial: Tab; menu: readonly string[] | null; mas: readonly string[] | null; why: string };
+type Row = {
+  tabs: readonly Tab[];
+  initial: Tab;
+  menu: readonly string[] | null;
+  /** `ProfileMenu` (barra lateral del Inicio). */
+  sidebar: readonly string[] | null;
+  mas: readonly string[] | null;
+  why: string;
+};
 
 /** Lo del consultorio que ve quien tiene «Configuración» y lo delicado (`tenant.sensitive`). */
 const CONSULTORIO: readonly Tab[] = [
@@ -282,6 +307,9 @@ const MENU_ATIENDE = [
   "Cerrar sesión",
 ];
 const MENU_NO_ATIENDE = ["Apariencia", "Ayuda y soporte", "Mi perfil", "Seguridad de la cuenta", "Cerrar sesión"];
+/** Menú de cuenta de la barra lateral (chrome default de escritorio), QF-E2E-B-H1: «Mi perfil» para todo miembro. */
+const SIDEBAR_ATIENDE = ["Ajustes", "Mi perfil", "Seguridad de la cuenta", "Mi agenda", "Ayuda y soporte", "Mi Mercado Pago", "Cerrar sesión"];
+const SIDEBAR_NO_ATIENDE = ["Ajustes", "Mi perfil", "Seguridad de la cuenta", "Ayuda y soporte", "Cerrar sesión"];
 const AJUSTES = ["Configuración", "Apariencia", "Ayuda y soporte"];
 const CLINICO = ["Planes", "Seguimiento", "Ejercicios", "Terapia Manual"];
 const MAS_STAFF = ["Caja", "Cobros", "Reportes", ...AJUSTES, "Mi perfil", "Cerrar sesión"];
@@ -291,6 +319,7 @@ const MAP: Record<Name, Row> = {
     tabs: [...CONSULTORIO, "plan", "facturacion", ...ATIENDE, "archivados", "soporte", "exportar"],
     initial: "general",
     menu: MENU_ATIENDE,
+    sidebar: SIDEBAR_ATIENDE,
     mas: [...CLINICO, "Caja", "Cobros", "Reportes", ...AJUSTES, "Mi perfil", "Mi perfil público", "Cerrar sesión"],
     why: "Todo (OWNER + clínico). Entra por General (D-CF3-13); «Mi perfil» primera de las personales (C-QF-PRF).",
   },
@@ -298,6 +327,7 @@ const MAP: Record<Name, Row> = {
     tabs: [...CONSULTORIO, "plan", "facturacion", "mi-perfil", "avisos", "archivados", "soporte", "exportar"],
     initial: "general",
     menu: MENU_NO_ATIENDE,
+    sidebar: SIDEBAR_NO_ATIENDE,
     mas: MAS_STAFF,
     why: "Sin lo clínico (decisión 8, H-PL1): sin «Mi agenda», «Mis fichas», «Mi Mercado Pago» ni Planes/Seguimiento/Ejercicios. «Avisos» por «Paciente nuevo» (D-CF4-6, con VAPID). «Mi perfil» es su ÚNICO camino a la foto (hallazgo 4 de §37.1).",
   },
@@ -305,6 +335,7 @@ const MAP: Record<Name, Row> = {
     tabs: [...CONSULTORIO, ...ATIENDE, "archivados", "soporte", "exportar"],
     initial: "general",
     menu: MENU_ATIENDE,
+    sidebar: SIDEBAR_ATIENDE,
     mas: [...CLINICO, "Caja", "Cobros", "Reportes", ...AJUSTES, "Mi perfil", "Mi perfil público", "Cerrar sesión"],
     why: "Lo del Titular salvo la suscripción: nunca «Plan y uso» ni «Facturación»; «Exportar datos» sí (CF3b, decisión de Martin del 05-nov, CT-K1).",
   },
@@ -312,6 +343,7 @@ const MAP: Record<Name, Row> = {
     tabs: [...ATIENDE, "archivados", "soporte"],
     initial: "mi-agenda",
     menu: MENU_ATIENDE,
+    sidebar: SIDEBAR_ATIENDE,
     mas: [...CLINICO, "Caja", "Reportes", ...AJUSTES, "Mi perfil", "Mi perfil público", "Cerrar sesión"],
     why: "Lo personal + Archivados de lo propio + Soporte (PL-F1b). Entra por «Mi agenda» (D-CF3-13). Sin «Cobros» (la plata online del consultorio).",
   },
@@ -319,6 +351,7 @@ const MAP: Record<Name, Row> = {
     tabs: [...CONSULTORIO, ...ATIENDE, "archivados", "soporte"],
     initial: "general",
     menu: MENU_ATIENDE,
+    sidebar: SIDEBAR_ATIENDE,
     mas: [...CLINICO, "Caja", "Reportes", ...AJUSTES, "Mi perfil", "Mi perfil público", "Cerrar sesión"],
     why: "«Configuración» le abre lo del consultorio y lo delicado (T3, decisión 4 del 19-oct); la suscripción y Exportar, no.",
   },
@@ -326,6 +359,7 @@ const MAP: Record<Name, Row> = {
     tabs: ["mi-perfil", "archivados", "soporte"],
     initial: "mi-perfil",
     menu: MENU_NO_ATIENDE,
+    sidebar: SIDEBAR_NO_ATIENDE,
     mas: MAS_STAFF,
     why: "Sin delegaciones: «Mi perfil» (C-QF-PRF; antes entraba por Soporte, QF-PRF-D3), Archivados de lo que opera (C-ARC3) y Soporte.",
   },
@@ -333,6 +367,7 @@ const MAP: Record<Name, Row> = {
     tabs: ["general", "sedes", "profesionales", "servicios", "obras-sociales", "diagnosticos", "mi-perfil", "archivados", "soporte"],
     initial: "general",
     menu: MENU_NO_ATIENDE,
+    sidebar: SIDEBAR_NO_ATIENDE,
     mas: MAS_STAFF,
     why: "Corte de staff (T3, decisión 3 del 19-oct): lo operativo, nunca lo delicado (cobros online, WhatsApp, directorio, sitio web, usuarios).",
   },
@@ -340,6 +375,7 @@ const MAP: Record<Name, Row> = {
     tabs: ["mi-perfil", "archivados", "soporte"],
     initial: "mi-perfil",
     menu: MENU_NO_ATIENDE,
+    sidebar: SIDEBAR_NO_ATIENDE,
     mas: MAS_STAFF,
     why: "ADMIN sin «Configuración» delegada (PL-1, C-PL5): como la Secretaria. Nunca atiende (§20.17).",
   },
@@ -347,6 +383,7 @@ const MAP: Record<Name, Row> = {
     tabs: [...CONSULTORIO, "mi-perfil", "archivados", "soporte"],
     initial: "general",
     menu: MENU_NO_ATIENDE,
+    sidebar: SIDEBAR_NO_ATIENDE,
     mas: MAS_STAFF,
     why: "El ADMIN de siempre (backfill de M8): lo del consultorio y lo delicado; ni la suscripción ni Exportar (BO5-C).",
   },
@@ -354,6 +391,7 @@ const MAP: Record<Name, Row> = {
     tabs: ["mi-perfil", "soporte"],
     initial: "mi-perfil",
     menu: MENU_NO_ATIENDE,
+    sidebar: SIDEBAR_NO_ATIENDE,
     mas: ["Cobros", "Reportes", ...AJUSTES, "Mi perfil", "Cerrar sesión"],
     why: "«Mi perfil» y Soporte. Sin Archivados (ARC-K-H4: ningún tipo le corresponde) ni Caja.",
   },
@@ -361,6 +399,7 @@ const MAP: Record<Name, Row> = {
     tabs: ["mi-perfil", "soporte"],
     initial: "mi-perfil",
     menu: MENU_NO_ATIENDE,
+    sidebar: SIDEBAR_NO_ATIENDE,
     mas: ["Cobros", "Reportes", ...AJUSTES, "Mi perfil", "Cerrar sesión"],
     why: "«Planes y pagos» no le abre nada: el corte de staff le saca `account.billing` (T3, decisión 3). Ver QF-GRD-H7.",
   },
@@ -368,6 +407,7 @@ const MAP: Record<Name, Row> = {
     tabs: [...CONSULTORIO, "archivados", "soporte"],
     initial: "general",
     menu: null,
+    sidebar: null,
     mas: null,
     why: "No es miembro: sin «Mi perfil» (su foto no es de este consultorio), sin la suscripción ni Exportar (BO-D4); lo del consultorio en solo lectura (SUPPORT_CAPS). El chrome no sabe si es soporte (QF-PRF-D2): sus menús no se fijan acá.",
   },
@@ -394,6 +434,10 @@ describe("[CF6D-GRD1] mapa de funciones por rol: pestañas de Configuración, me
     expect(accountMenu(PROFILES[n]), n).toEqual(MAP[n].menu);
   });
 
+  it.each(MEMBERS)("%s: menú de cuenta de la barra lateral (chrome default de escritorio, QF-E2E-B-H1)", (n) => {
+    expect(sidebarMenu(PROFILES[n]), n).toEqual(MAP[n].sidebar);
+  });
+
   it.each(MEMBERS)("%s: «Más» de la PWA", (n) => {
     expect(mas(PROFILES[n]), n).toEqual(MAP[n].mas);
   });
@@ -404,6 +448,7 @@ describe("[CF6D-GRD1] mapa de funciones por rol: pestañas de Configuración, me
       expect(vis, n).toContain("mi-perfil");
       expect(initialConfigTab("mi-perfil", vis), n).toBe("mi-perfil");
       expect(accountMenu(PROFILES[n]), n).toContain("Mi perfil");
+      expect(sidebarMenu(PROFILES[n]), n).toContain("Mi perfil");
       expect(mas(PROFILES[n]), n).toContain("Mi perfil");
     }
     expect(visibleConfigTabs(accessOf(PROFILES.Soporte), KINE)).not.toContain("mi-perfil");
@@ -437,6 +482,7 @@ describe("[CF6D-GRD1] todo apagado (el entorno de prod de hoy): qué cae y nada 
     off(() => {
       expect(visibleConfigTabs(accessOf(p), KINE), n).toEqual(row.tabs.filter(kept));
       if (row.menu) expect(accountMenu(p), n).toEqual(row.menu.filter((i) => !OFF_ITEMS.includes(i)));
+      if (row.sidebar) expect(sidebarMenu(p), n).toEqual(row.sidebar.filter((i) => !OFF_ITEMS.includes(i)));
       if (row.mas) expect(mas(p), n).toEqual(row.mas.filter((i) => !OFF_ITEMS.includes(i)));
     });
   });

@@ -24,7 +24,6 @@ import { canImportPatients } from "@/lib/patient-import/access";
 import { runWithRls } from "@/lib/rls";
 import { rateLimit } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
-import { reportError } from "@/lib/error-report";
 import { readOnlyFailure, withReadOnlyResult } from "@/lib/read-only-result";
 import { IMPORT_ERROR_COPY } from "@/lib/patient-import/copy";
 import {
@@ -147,7 +146,16 @@ async function commitPatientImportChunkImpl(batchIdRaw: string, versionRaw: numb
     const ro = readOnlyFailure(e);
     if (ro) return ro;
     // Timeout de la tx (P2028), un único inesperado, la conexión: el tramo se revirtió entero. Sin PHI en el reporte.
-    reportError("patientImport.chunk.failed", e, { tenantId: actor.tenantId, batchId: id.data });
+    // W2-REV-4 de CF6d (decidido en el cierre Z): solo `name` y `code`, como `setPatientOfficeNote`. El `message` de
+    // Prisma de un 23514 / 23502 sobre `Patient` trae la fila entera en el DETAIL (nombre, DNI y, desde M40, la «Nota del
+    // consultorio»); `lib/redact.ts` lo tapa (ZA-1), pero acá no se manda ni el mensaje ni el stack.
+    const err = e as { name?: unknown; code?: unknown } | null;
+    logger.error("patientImport.chunk.failed", {
+      tenantId: actor.tenantId,
+      batchId: id.data,
+      err: e instanceof Error ? e.name : "unknown",
+      code: typeof err?.code === "string" || typeof err?.code === "number" ? String(err.code) : null,
+    });
     return { ok: false, error: IMPORT_ERROR_COPY.generic };
   }
   if (out.kind !== "ok") return { ok: false, error: outcomeError(out) };

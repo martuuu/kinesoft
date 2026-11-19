@@ -128,6 +128,11 @@ export default async function ConfiguracionPage({
 
   return (
     <ConfiguracionClient
+      // CF6d Z (QF-PRF-H1): estando en /configuracion, un `next/link` a otra pestaña (el «Ayuda y soporte» del «Más» de
+      // la PWA) cambiaba la URL pero el cliente conservaba su `useState(() => initialConfigTab(…))` y la pestaña no
+      // cambiaba. Con la key, una navegación con otro `?tab=` remonta; los cambios de pestaña internos usan
+      // `history.replaceState` (no vuelven a pedir la página), así que no remontan ni pierden lo escrito.
+      key={rawTab ?? ""}
       role={uiRole}
       support={!!actor.support}
       // T3 (C-AS1): `sensitive` = `tenant.sensitive` (lo delicado de Configuración) para que la UI se lo esconda a la

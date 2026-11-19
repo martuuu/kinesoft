@@ -373,13 +373,17 @@ describe("[CF6D-UP2] editar: Drawer con dirty-guard, contador, `useSaveAction` y
     expect(out).toMatch(/<textarea[^>]*>Prefiere turnos a la mañana\.\nAvisar por WhatsApp el día anterior\.<\/textarea>/);
     expect(out).toContain(OFFICE_NOTE_COPY.hint);
     expect(out).toContain("Nota interna del equipo: el paciente no la ve. No es historia clínica: lo clínico va en las fichas.");
-    expect(out).toContain(`${[...NOTE].length} / ${OFFICE_NOTE_MAX_CHARS}`);
+    // ZB-2: con separador de miles («2.000»), como el Drawer del import.
+    expect(out).toContain(`${[...NOTE].length} / 2.000`);
     expect(out).toMatch(/<button[^>]*type="button"[^>]*>Cancelar<\/button>/);
     expect(out).toMatch(/<button[^>]*type="submit"[^>]*>Guardar<\/button>/);
-    // Sin nota todavía: textarea vacío, «0 / 2000».
+    // Sin nota todavía: textarea vacío, «0 / 2.000».
     const empty = drawer(null);
     expect(empty).toMatch(/<textarea[^>]*><\/textarea>/);
-    expect(empty).toContain(`0 / ${OFFICE_NOTE_MAX_CHARS}`);
+    expect(empty).toContain("0 / 2.000");
+    expect(OFFICE_NOTE_MAX_CHARS).toBe(2000);
+    // ZB-2: el textarea se llama «Nota del consultorio» (como en el Drawer del import), no «Nota» a secas.
+    expect(out).toMatch(/<label[^>]*>Nota del consultorio<\/label>/);
   });
 
   it("dirty-guard: compara la nota NORMALIZADA (lo que guardaría el server) contra la que se abrió", () => {

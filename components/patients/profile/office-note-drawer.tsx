@@ -33,6 +33,7 @@ import {
   officeNoteDisplay,
   officeNoteStaleResolved,
   submitOfficeNote,
+  thousands,
   type OfficeNoteSaved,
 } from "./office-note";
 import styles from "./office-note.module.css";
@@ -79,20 +80,6 @@ export function OfficeNoteDrawer({
   const busy = save.isBusy("office-note");
   const normalized = normalizeOfficeNote(draft);
   const clearing = normalized.ok && normalized.note === null && base.text !== null;
-
-  // «Cancelar» pasa por el mismo aviso que la X / Esc / el fondo (el Drawer solo guarda esos tres).
-  async function requestClose() {
-    if (dirty && !busy) {
-      const ok = await confirm({
-        title: "¿Descartar los cambios?",
-        message: OFFICE_NOTE_UI_COPY.dirty,
-        confirmLabel: "Descartar",
-        tone: "danger",
-      });
-      if (!ok) return;
-    }
-    onClose();
-  }
 
   async function submit() {
     if (save.busy || !dirty || over) return;
@@ -160,7 +147,9 @@ export function OfficeNoteDrawer({
           />
           {/* Sin `aria-live` (anunciaría el contador en cada tecla): describe al campo por `describedBy` (molde CF3). */}
           <div id={counterId} className={[styles.counter, over && styles.counterOver].filter(Boolean).join(" ")}>
-            {count} / {OFFICE_NOTE_MAX_CHARS}
+            {/* ZB-2 (W3-REV-8): «0 / 2.000», con separador de miles, como el Drawer de la nota del import y el copy de
+                «La nota puede tener hasta 2.000 caracteres». */}
+            {thousands(count)} / {thousands(OFFICE_NOTE_MAX_CHARS)}
           </div>
         </div>
         {save.error && (
@@ -186,7 +175,9 @@ export function OfficeNoteDrawer({
           </div>
         )}
         <div {...{ [DRAWER_FOOTER_ATTR]: "" }} className={styles.footer}>
-          <Button type="button" variant="ghost" onClick={() => void requestClose()} disabled={busy}>
+          {/* ZB-2 (W3-REV-8): «Cancelar» cierra directo, la convención del `Drawer` (`components/ui/drawer.tsx`): la
+              intención de descartar es explícita. La X, Esc y el fondo siguen preguntando por el `dirty` del Drawer. */}
+          <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
             {OFFICE_NOTE_UI_COPY.cancel}
           </Button>
           <Button type="submit" disabled={!dirty || over} busy={busy} busyText={OFFICE_NOTE_UI_COPY.busy}>

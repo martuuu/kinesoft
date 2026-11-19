@@ -141,7 +141,9 @@ export function PractitionerStep({
           {pros.map((p) => {
             // CF4 (PRO): sin especialidad cargada no se muestra nada (solo la matrícula, si hay). Antes Kinesiología
             // rellenaba «Kinesiología», falso para el osteópata del mismo consultorio (EV1-C2 ya lo sacaba en General).
-            const line = [p.specialty, p.licenseNumber ? `MN ${p.licenseNumber}` : null]
+            // CF6d Z (ZB-3): espacio duro (U+00A0) entre «MN» y el número: a 360/390 «MN» quedaba al final de una línea y
+            // el número en la siguiente.
+            const line = [p.specialty, p.licenseNumber ? `MN\u00a0${p.licenseNumber}` : null]
               .filter(Boolean)
               .join(" · ");
             return (

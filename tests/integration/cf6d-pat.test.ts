@@ -20,7 +20,7 @@ import type { PrismaClient } from "@prisma/client";
 import { getPatientCore } from "@/lib/patients";
 import { setPatientOfficeNote } from "@/lib/patient-office-note";
 import { OFFICE_NOTE_COPY } from "@/lib/patient-office-note-logic";
-import { displayMemberName } from "@/lib/display-name";
+import { displayUserName } from "@/lib/display-name";
 import { __rateLimitInternals } from "@/lib/rate-limit";
 import { SUPPORT_COOKIE, makeSupportCookieValue } from "@/lib/support-session-internal";
 import { tenantExportChunks } from "@/lib/tenant-export-internal";
@@ -65,7 +65,7 @@ describe.skipIf(!RUN)("[CF6D-PAT] Nota del consultorio en el perfil", () => {
       orderBy: { createdAt: "asc" },
     });
   const fullNameOf = async (userId: string) =>
-    displayMemberName((await db.userProfile.findUniqueOrThrow({ where: { id: userId }, select: { fullName: true } })).fullName);
+    displayUserName((await db.userProfile.findUniqueOrThrow({ where: { id: userId }, select: { fullName: true } })).fullName);
   const newPatient = () => addPatient(db, A, { assignedPractitionerId: kineACargo.practitionerId });
   const asSupport = () => {
     asUser(superadmin);
@@ -385,6 +385,21 @@ describe.skipIf(!RUN)("[CF6D-PAT] Nota del consultorio en el perfil", () => {
         where: { userId_tenantId: { userId: kineBasico.userId, tenantId: A.tenantId } },
         data: { disabledAt: null },
       });
+    }
+  });
+
+  it("[CF6D-ZF1-8] ZB-8 (QF-PAT-D5): un editor SIN nombre firma «Usuario sin nombre», nunca un rol falso («Profesional sin nombre»)", async () => {
+    const p = await newPatient();
+    const prev = (await db.userProfile.findUniqueOrThrow({ where: { id: secretaria }, select: { fullName: true } })).fullName;
+    await db.userProfile.update({ where: { id: secretaria }, data: { fullName: null } });
+    try {
+      asUser(secretaria);
+      const r = await setPatientOfficeNote({ patientId: p, note: "Nota de la Secretaria sin nombre", expectedStamp: null });
+      expect(r.ok).toBe(true);
+      if (r.ok) expect(r.data.officeNoteView?.editedByName).toBe("Usuario sin nombre");
+      expect(viewOf(await getPatientCore(p))?.editedByName).toBe("Usuario sin nombre");
+    } finally {
+      await db.userProfile.update({ where: { id: secretaria }, data: { fullName: prev } });
     }
   });
 

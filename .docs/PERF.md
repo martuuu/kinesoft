@@ -566,7 +566,7 @@ PERF_OUT_DIR=<dir> npm run test:perf -- loaders && npx tsx tests/perf/compare.ts
 | Archivados `ownExercise` `own` (Profesional) | 1 sobre `getActor`, 1 tx | PERF3 |
 | `createPlanTemplate` (3 ejercicios, uno «Solo yo») | 7 (6 en la tx) / 1 tx | Techo 7 (PERF4) |
 | `getTemplatePrefill`: autor / tercero con el privado de otro | 8 / 10, 1 tx | +2 exacto (EJP-TPL-H2) |
-| `createPlan` desde plantilla (2 sesiones) y `p.createPlan.20` | 36 (35 en la tx) / 1 tx | ≤ 60 en 1 tx (PERF4; sin cambio desde CZP-PLAN) |
+| `createPlan` desde plantilla (2 sesiones) y `p.createPlan.20` | 38 (37 en la tx) / 1 tx | ≤ 60 en 1 tx (PERF4; +1 en CF6d QF-LK: la primitiva del archivo son 2 sentencias) |
 | `loadConfiguracionPage` Titular / Profesional, con 1 y con 12 versiones de la multa | 43 / 3 tx y 7 / 1 tx, iguales | 0 sentencias del historial (PERF5) |
 | `getAbsenceFeeRuleHistory` («Ver cambios»), consultorio y profesional | 1 tx · 1 sentencia sobre el gate | C-MH1 (PERF5) |
 
@@ -596,8 +596,8 @@ PERF_OUT_DIR=<dir> npm run test:perf -- plans && npx tsx tests/perf/compare.ts <
 | Cerrar un turno de plan con cargo posible: la pregunta / «Cobrar» | 9 / 19 (1 y 2 tx) | Turno suelto con multa de BC3: 10 / 20. El de plan cuesta **1 menos** (la regla viene en los hechos); techo +2 (PERF2) |
 | Cerrar un turno de plan sin foto | 12 / 2 tx, sin pregunta | — |
 | `toggleBilling` (`setBookingCopagoPaid`): plan con foto y seña PENDING, plan sin foto, turno suelto | 8 / 1 tx en los tres | +0, techo 12 (PERF3, `[AS-1c]` 11) |
-| `createPlanInTx` (10 sesiones con turno): con regla y seña / con regla sin precio / sin foto | **34** / 33 / 33, 1 tx | La seña +1 exacto; techo 60 (PERF4, `[CF6-PSM-PLAN9]`) |
-| `p.createPlan.20` (`plans.perf`, sin regla) | 36 en la tx / 37 | Igual que ZA-2 de CF6a; la lectura de la regla no suma una sentencia propia (B.0.5 estimaba 38) |
+| `createPlanInTx` (10 sesiones con turno): con regla y seña / con regla sin precio / sin foto | **35** / 34 / 34, 1 tx (CF6d QF-LK +1) | La seña +1 exacto; techo 60 (PERF4, `[CF6-PSM-PLAN9]`) |
+| `p.createPlan.20` (`plans.perf`, sin regla) | 37 en la tx / 38 (desde CF6d; 36 / 37 en CF6b) | +1 de QF-LK (ZA-2 de CF6a cerrado); la lectura de la regla no suma una sentencia propia (B.0.5 estimaba 38) |
 | Seña a mano: cobrar (3 turnos → 2 asignaciones, 1 PAID) / anular / perdonar | 20 / 17 / 9, 1 tx cada uno | = `[CF6-PSM-DEP12]` (PERF5). Cobrar crece +1 por asignación y +1 por turno que queda PAID |
 | Webhook de un pago del plan con la seña PENDING (ruta real + MP falso) | 25 / 5 tx | Sin seña: 23 / 5 tx. **+2** = UPDATE … RETURNING a PAID(ONLINE) + audit (PERF6) |
 | `getPlanPaymentPanel`: sin foto / con foto sin seña / con la seña PENDING | 8 / 8 / 11, 1 tx | +3 con la seña PENDING (fila + sesiones + turnos, PSM-PAYR-D2; PERF7) |
@@ -667,6 +667,49 @@ de 40. Lo que se midió en las sesiones (Docker local, `EXPLAIN ANALYZE`; el Doc
 - **`/agenda` sigue a ≤ 0,1 kB del techo (ZG-3):** CF6c no tocó su first load.
 - Gate ZG de CF6c: `tests/perf` 84 verdes; `compare.ts` sin regresiones fuera de umbral (118 escenarios, 88 nuevos);
   `agendaPayloadBytes` 327.633 ≤ 400.000; ningún `tests/perf/*.json` sin seguimiento.
+
+## CF6d · nota del consultorio, import y superficies públicas (18-nov-2026, QF-* y ZG)
+
+Lo que se midió en las sesiones (Docker local; los presupuestos de sentencias son tests, no estimaciones):
+
+| Qué | Medido | Nota |
+|---|---|---|
+| `lockPlanPatientReadingArchive` (QF-LK) | 1 → **2** sentencias | Advisory y después la ficha `FOR KEY SHARE` (ZA-2 de CF6a); `p.createPlan.20` 37 en la tx, `ejp.createPlan.fromTemplate` 37, `psm.createPlan.*` 35 / 34 / 34; techos en 60 sin moverse (`[CF6-CZP-PLAN4]` 1 → 2) |
+| Foto de la subida con «Ya importado» (`existingSnapshotSql`, QF-STG2) | 28-198 ms la sentencia con 6.000 fichas + 6.000 filas APPLIED (app); 34-54 owner; 50-63 service; +0 sentencias | CTE `prev` materializado + mapa `jsonb` vía InitPlan: el acceso a `PatientImportRow` siempre con loops 1, con cualquier estadística. La `LATERAL` del contrato elegía a veces el índice de M33b recorrido entero por paciente (1,4 s con 6.000; con ANALYZE pasó el timeout de 5 s) y un `LEFT JOIN` al CTE dio 4,0-4,2 s (INT-W2-H1, QF-STG2-D1). `[CF6D-STG3]`, techo 2 s por sentencia y la subida real ≤ 3 s |
+| Re-mapeo con notas (QF-STG) | +1 sentencia (el `findMany` de las notas, solo con `replace: true`) | La subida inicial, +0 |
+| `summary.ready` (barra de confirmar, QF-ACT) | +1 sentencia, solo en DRAFT | Agrupa por unidad en SQL y reduce en `readyCountsFrom` |
+| Commit con nota (QF-COMMIT) | hasta +1 INSERT de audit por paciente con nota (≤ 250 por tramo) | Sin caso de perf con nota en todas las filas (QF-COMMIT-H2); `[IMP-COMMIT10]` (6.231 filas, sin notas) igual |
+| Perfil con la nota (`pf2-profile-budget`, QF-PAT) | +1 sentencia **solo con sello** (`Membership JOIN UserProfile`): admin 14 → 15, basic 7 → 8, full 28 → 29 | `FULL_PROFILE_STATEMENTS` sigue en 42 |
+| «Mi perfil» en Configuración (`pf2-config-budget`, QF-PRF) | +1 solo para quien no atiende: `[PF2-d]` Titular 45, ADMIN 22 → **23**, Profesional 8 | El perfil propio se lee para todo miembro |
+| Alta del portal precargada (QF-PORT) | +1 sentencia como máximo | `SELECT … JOIN "Tenant" … LIMIT 2` |
+
+**Bundle (ZG de CF6d, gate final de CF6 + CF6d: `next build` en copia aislada + `perf:bundle`, 117 rutas, 0 pasadas).**
+
+| Ruta | CF6c | CF6d | Techo |
+|---|---|---|---|
+| `/agenda` | 179,9 | **179,9** (+0) | 180 |
+| `/pacientes/[id]` | 176,2 (base 175,2) | **178,1** (+1,7 % sobre la base; regrabada a mano) | 180 |
+| `/pacientes/importar/[batchId]` | 156,2 (base) | **164,6** (+5,4 %; regrabada a mano) | 180 |
+| `/dashboard` | — | 159,4 (+0,2 %: `my-profile-href` en `ProfileMenu`) | 180 |
+| `/configuracion` | 146,4 | 146,5 | 180 |
+| Portal (máx., `/portal/ajustes`) | 117,4 | 117,4 | 125 |
+| Públicas (máx., `/forgot`) · `/[slug]` | 115,2 · 100,9 | 115,1 · 101,6 | 120 |
+| Turnero (`/c/[slug]/booking`) | 124,2 | 124,3 | 135 |
+| Plataforma (máx.) · `/tv` | 156,7 · 117,4 | 156,7 · 117,4 | 180 · 125 |
+
+- **`/pacientes/[id]` quedó a 1,9 kB del techo (ZG-2)** y `/agenda` a 0,1: lo próximo que entre al first load de esas rutas
+  tiene que restar antes (o bajarse con `dynamic`). La nota entra estática (`office-note.tsx`: texto y botón); su Drawer, la
+  action y `useSaveAction` van por `next/dynamic` (QF-UP-D1). `/agenda` no importa nada de la nota (`[CF6D-UP2]`).
+- **`/pacientes/importar/[batchId]` +8,4 kB:** «Ya importados», «No importar» por fila, la nota por fila con su Drawer
+  (`Drawer` + `FormField` + `use-focus-trap` estáticos) y «Aplicar a todas». Si crece otros ~3 kB, `RowNoteDrawer` por
+  `next/dynamic` como en el perfil (W3-REV-10).
+- **Superficies públicas (C-QF-PUB):** solo CSS y markup, 0 kB de JS nuevo (turnero +0,1, sede server component).
+- **Baseline:** ZG regrabó **solo** esas dos líneas de `scripts/bundle-baseline.json` (sin `--write-baseline`, techos sin
+  tocar). Siguen con la base vieja, debajo del ratchet del 10 % y sin cambios de CF6d que las expliquen (ZG-3):
+  `/plataforma/mensajes/[id]` +6,5 % (la tarjeta de supresión de CF6c), `/suspendido` +3,9 % (ninguno de sus imports
+  directos cambió desde `635d6b3`) y `/portal/ajustes` +2,4 %. Regrabarlas con su motivo cuando se toquen.
+- Gate ZG de CF6d: `tests/perf` 8 archivos, 84 verdes; `compare.ts` sin regresiones fuera de umbral (118 escenarios, 88
+  nuevos); `agendaPayloadBytes` 327.633 ≤ 400.000; ningún `tests/perf/*.json` sin seguimiento.
 
 ## Qué confirman o refutan estos números (hallazgos de la auditoría del 23-sep)
 

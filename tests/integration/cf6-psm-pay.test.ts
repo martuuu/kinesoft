@@ -60,6 +60,8 @@ import type { PlanCreateInput, PlanPreview, PlanRowResolution } from "@/lib/plan
 import { setBookingCopagoPaid } from "@/lib/bookings";
 import { refundOnlineCharge } from "@/lib/online-charge-actions";
 import { createPlanPaymentLink } from "@/lib/plan-payments";
+import { archivePlan, changePlanStatus } from "@/lib/plans-lifecycle";
+import { chargeFlagsOf } from "@/lib/online-charges-view";
 import { getPlanPaymentPanel } from "@/lib/plan-payments-staff";
 import { createPlanDepositLinkInTx, lockPlanMoneyInTx, planMoneyByProgramInTx } from "@/lib/plan-payments-internal";
 import { balanceOf, loadPlansInTx } from "@/lib/plans-read-internal";
@@ -67,7 +69,7 @@ import { loadPortalAccount } from "@/lib/portal-account-internal";
 import type { TenantModule } from "@/lib/tenant-modules";
 import { runWithRls } from "@/lib/rls";
 import { asAnonymous, asUser } from "@/tests/helpers/actor";
-import { connectFakeAccount, fakeMpFailNext, installFakeMp, payFake, resetFakeMp, type InstalledFakeMp } from "@/tests/helpers/mp-connect-fake";
+import { connectFakeAccount, fakeMpFailNext, fakeMpGetPreference, installFakeMp, payFake, resetFakeMp, type InstalledFakeMp } from "@/tests/helpers/mp-connect-fake";
 import { addPlanSession } from "@/tests/helpers/plan-factory";
 import {
   addPatient,
@@ -422,6 +424,81 @@ describe.skipIf(!RUN)("[CF6-PSM-PAY] la seña en la plata del plan: saldo, webho
     expect(again.charge).toMatchObject({ concept: "Seña del plan", amountCents: SENA, status: "ACTIVE" });
     await payFake(again.charge.preferenceId!, "approved");
     expect(await depRow(d)).toMatchObject({ status: "PAID", paidVia: "ONLINE", paidChargeId: again.chargeId });
+  }, T_OUT);
+
+  // ── CF6d · ZF1 · QF-PSM-H1 (decidido en el cierre Z) ──────────────────────────────────────────────────────────────
+
+  it("[CF6D-ZF1-10] QF-PSM-H1: finalizar, cancelar o archivar el plan anula en la misma tx el link vivo de «Seña del plan» (y vence su preferencia); el link del saldo no se toca", async () => {
+    const at = async (programId: string) =>
+      (await db.treatmentProgram.findUniqueOrThrow({ where: { id: programId }, select: { updatedAt: true } })).updatedAt.toISOString();
+    const cases: Array<{ label: string; bookings: number; legacyCompleted?: boolean; close: (programId: string) => Promise<{ ok: boolean }> }> = [
+      {
+        label: "finalizar (dejar los turnos)",
+        bookings: 0,
+        close: async (id) => changePlanStatus({ programId: id, expectedUpdatedAt: await at(id), to: "COMPLETED", futureBookings: "keep" }),
+      },
+      {
+        // Con la seña PENDING entra por P7 (`cancelPlanFutureWithMoneyInTx`), que perdona la seña con sus locks.
+        label: "cancelar (cancelar los turnos, P7)",
+        bookings: 1,
+        close: async (id) =>
+          changePlanStatus({ programId: id, expectedUpdatedAt: await at(id), to: "CANCELLED", futureBookings: "cancel", confirm: true }),
+      },
+      {
+        label: "archivar un plan abierto (cancela primero)",
+        bookings: 0,
+        close: async (id) => archivePlan({ programId: id, expectedUpdatedAt: await at(id), cancelOpen: true }),
+      },
+      {
+        // Un plan finalizado ANTES de CF6d (la seña quedaba PENDING con su link vivo): archivarlo los cierra.
+        label: "archivar un plan ya finalizado",
+        bookings: 0,
+        legacyCompleted: true,
+        close: async (id) => archivePlan({ programId: id, expectedUpdatedAt: await at(id) }),
+      },
+    ];
+    for (const c of cases) {
+      const p = await plan({ bookings: c.bookings });
+      const d = await deposit(p);
+      const sena = await planLink(p.programId, { purpose: "deposit" });
+      expect(sena.charge, c.label).toMatchObject({ concept: "Seña del plan", status: "ACTIVE" });
+      if (c.legacyCompleted) await db.$executeRawUnsafe(`UPDATE "TreatmentProgram" SET status = 'COMPLETED' WHERE id = $1`, p.programId);
+      expect(await c.close(p.programId), c.label).toMatchObject({ ok: true });
+      expect(await depRow(d), c.label).toMatchObject({ status: "WAIVED", waiveReason: "plan_closed" });
+      const link = await db.onlineCharge.findUniqueOrThrow({ where: { id: sena.chargeId } });
+      expect(link, c.label).toMatchObject({ status: "CANCELLED", cancelReason: "manual", cancelledByUserId: T.userId });
+      expect(link.cancelledAt, c.label).not.toBeNull();
+      // Después del commit se vence su preferencia en MP (best effort), como cualquier link anulado.
+      expect(fakeMpGetPreference(sena.charge.preferenceId!)?.expired, c.label).toBe(true);
+    }
+
+    // Control: el link del SALDO del plan (otro concepto) no es la seña: cerrar el plan no lo anula acá.
+    const p = await plan({ bookings: 0 });
+    const saldo = await planLink(p.programId);
+    expect(saldo.charge).toMatchObject({ concept: "Saldo del plan", status: "ACTIVE" });
+    expect(await changePlanStatus({ programId: p.programId, expectedUpdatedAt: await at(p.programId), to: "COMPLETED", futureBookings: "keep" })).toMatchObject({ ok: true });
+    expect(await db.onlineCharge.findUniqueOrThrow({ where: { id: saldo.chargeId } })).toMatchObject({ status: "ACTIVE" });
+  }, T_OUT);
+
+  it("[CF6D-ZF1-11] QF-PSM-H1: si el link de la seña anulado al cerrar el plan igual se paga (MP no llegó a vencerlo), es duplicado con «Reintegrar» y la seña sigue perdonada", async () => {
+    const p = await plan({ bookings: 0 });
+    const d = await deposit(p);
+    const sena = await planLink(p.programId, { purpose: "deposit" });
+    // Vencer la preferencia falla (best effort después del commit): el paciente todavía puede pagarla.
+    fakeMpFailNext("preference.update", 500);
+    const pr = await db.treatmentProgram.findUniqueOrThrow({ where: { id: p.programId }, select: { updatedAt: true } });
+    expect(
+      await changePlanStatus({ programId: p.programId, expectedUpdatedAt: pr.updatedAt.toISOString(), to: "COMPLETED", futureBookings: "keep" })
+    ).toMatchObject({ ok: true });
+    expect(await db.onlineCharge.findUniqueOrThrow({ where: { id: sena.chargeId } })).toMatchObject({ status: "CANCELLED" });
+
+    const pay = await payFake(sena.charge.preferenceId!, "approved");
+    expect(pay.webhookResult).toBe("applied");
+    const c = await db.onlineCharge.findUniqueOrThrow({ where: { id: sena.chargeId } });
+    expect(c.status).toBe("PAID");
+    // Antes: entraba ACTIVE → PAID como un pago normal del plan, sin aviso. Ahora es un link anulado: duplicado.
+    expect(chargeFlagsOf(c.rawPayload, { mpPaymentId: c.mpPaymentId }).duplicate).toBe(true);
+    expect(await depRow(d)).toMatchObject({ status: "WAIVED", waiveReason: "plan_closed", paidVia: null, paidChargeId: null });
   }, T_OUT);
 
   // ── locks (C-PSM12) ─────────────────────────────────────────────────────────────────────────────────────────────

@@ -39,7 +39,7 @@ import { toARDateKey } from "@/lib/datetime-ar";
 import { withReadOnlyResult } from "@/lib/read-only-result";
 import { bookablePractitionerWhere } from "@/lib/practitioner-scope";
 import { IMPORT_ERROR_COPY, IMPORT_ROW_NOTE_COPY, IMPORT_TABS, type ImportTabKey } from "@/lib/patient-import/copy";
-import { normalizeOfficeNote, OFFICE_NOTE_RAW_MAX } from "@/lib/patient-office-note-logic";
+import { normalizeOfficeNote, OFFICE_NOTE_COPY, OFFICE_NOTE_RAW_MAX } from "@/lib/patient-office-note-logic";
 import { readyCountsFrom, type ImportReadyCounts } from "@/lib/patient-import/ready-counts";
 import { validateMapping } from "@/lib/patient-import/columns";
 import { validateInsurerDecisionsInTx } from "@/lib/patient-import/payer-match-internal";
@@ -659,6 +659,12 @@ async function setImportRowNoteImpl(
   const id = BatchId.safeParse(batchIdRaw);
   const v = Version.safeParse(versionRaw);
   const input = RowNoteInput.safeParse({ rowNumber: rowNumberRaw, note: noteRaw });
+  // ZB-7 de CF6d (W2-REV-7): una nota cruda de más de 4000 es «muy larga», no «datos inválidos»: el mismo copy que la nota
+  // del perfil (`setPatientOfficeNote`, QF-PAT-D3). Solo si lo demás del input es válido (no tapa otro error).
+  const rowOk = RowNoteInput.shape.rowNumber.safeParse(rowNumberRaw).success;
+  if (id.success && v.success && rowOk && typeof noteRaw === "string" && noteRaw.length > OFFICE_NOTE_RAW_MAX) {
+    return { ok: false, error: OFFICE_NOTE_COPY.tooLong };
+  }
   if (!id.success || !v.success || !input.success) return { ok: false, error: BAD_INPUT };
   const normalized = normalizeOfficeNote(input.data.note);
   if (!normalized.ok) return { ok: false, error: normalized.error };

@@ -117,9 +117,11 @@ frena el deploy). Hasta A0b cada Preview migraba también y compartía la base d
 
 Las 48 siguientes, con qué hace cada una y su estado en prod: [MIGRACIONES-RUNBOOK §2 «Tabla de migraciones»](MIGRACIONES-RUNBOOK.md).
 Prod tiene **63** (47 desde el reset del 29/30-oct, M20 + M21 el 02-nov, M22-M24 el 05-nov y M25 → M35 + M33b el 16-nov,
-con el push único del Bloque C: `origin/main` = `f843f84`). Local: **67** (M36 → M39 de CF6, solo en el Docker). Lo que
-sigue es el **push único de CF6** (plan §36): cuatro migraciones aditivas **M36 → M39**, juntas
-([RUNBOOK «Push único de CF6»](MIGRACIONES-RUNBOOK.md#push-cf6)).
+con el push único del Bloque C: `origin/main` = `f843f84`). Local: **68** (M36 → M40 de CF6 y CF6d, solo en el Docker). Lo
+que sigue es el **push único de CF6** (plan §36 y §37): cinco migraciones aditivas **M36 → M40**, juntas, fuera del horario
+del turnero y sin importaciones abiertas ([RUNBOOK «Push único de CF6»](MIGRACIONES-RUNBOOK.md#push-cf6)). **Antes del
+push (Martin, consola):** `PLATFORM_INBOX_EMAIL` en Vercel › Production, el bucket `exercise-media` ampliado (7 tipos, 50 MB)
+y `pg_dump` 17 en el `PATH` ([EXTERNAL-CONFIG](EXTERNAL-CONFIG.md), punto 6).
 
 ## Variables de entorno
 

@@ -195,6 +195,19 @@ function nonBooleanNoteMentions(tokens: Token[]): Array<{ line: number; hit: str
 }
 
 const FIND_RE = /^find(?:First|Unique|Many)(?:OrThrow)?$/;
+/**
+ * [CF6D-ZF1-6] ZA-3 de CF6d: una escritura de la ficha también DEVUELVE la fila entera si no lleva `select` (Prisma
+ * devuelve todas las columnas escalares, la nota incluida). Cuenta solo si el resultado se usa: una sentencia suelta
+ * (`await tx.patient.update(…);`) o un `void` lo descartan.
+ */
+const WRITE_RE = /^(?:update|create|upsert)$/;
+
+/** ¿El resultado de la llamada se descarta? (`x(…);`, `await x(…);`, `void x(…)`, con o sin paréntesis). */
+function resultDiscarded(n: ts.Node): boolean {
+  let p = n.parent;
+  while (p && (ts.isAwaitExpression(p) || ts.isParenthesizedExpression(p))) p = p.parent;
+  return !!p && (ts.isExpressionStatement(p) || ts.isVoidExpression(p));
+}
 
 function propName(p: ts.ObjectLiteralElementLike): string | null {
   if ((ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p) || ts.isMethodDeclaration(p)) && p.name) {
@@ -204,8 +217,9 @@ function propName(p: ts.ObjectLiteralElementLike): string | null {
 }
 
 /**
- * [CF6D-LEAK4]: `.patient.find*(…)` cuyo primer argumento no es un objeto literal con `select` de primer nivel. Un
- * argumento que no es literal (variable, spread) tampoco se puede verificar: cuenta como violación.
+ * [CF6D-LEAK4]: `.patient.find*(…)` (y, desde ZA-3, `.patient.update|create|upsert(…)` cuyo resultado se usa) cuyo
+ * primer argumento no es un objeto literal con `select` de primer nivel. Un argumento que no es literal (variable,
+ * spread) tampoco se puede verificar: cuenta como violación.
  */
 function patientFindsWithoutSelect(path: string, src: string): Array<{ line: number; call: string }> {
   const kind = /\.(tsx|jsx)$/.test(path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
@@ -215,7 +229,8 @@ function patientFindsWithoutSelect(path: string, src: string): Array<{ line: num
     if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
       const method = n.expression.name.text;
       const target = n.expression.expression;
-      if (FIND_RE.test(method) && ts.isPropertyAccessExpression(target) && target.name.text === "patient") {
+      const reads = FIND_RE.test(method) || (WRITE_RE.test(method) && !resultDiscarded(n));
+      if (reads && ts.isPropertyAccessExpression(target) && target.name.text === "patient") {
         const arg = n.arguments[0];
         const ok =
           arg !== undefined &&
@@ -249,7 +264,28 @@ const isPortalOrReports = (f: string) =>
   /^lib\/portal-[^/]+\.(ts|tsx)$/.test(f) ||
   f === "lib/portal.ts" ||
   /^lib\/reports\/.+\.(ts|tsx)$/.test(f) ||
-  /^components\/portal\/.+\.(ts|tsx)$/.test(f);
+  /^components\/portal\/.+\.(ts|tsx)$/.test(f) ||
+  // [CF6D-ZF1-6] ZA-3 de CF6d: lo demás que llega al paciente o sale de la app. El turnero público (canal service, sin
+  // Actor), las rutas del portal, los mails y WhatsApp, y los exports (`lib/*-export*`).
+  /^lib\/public-booking[^/]*\.(ts|tsx)$/.test(f) ||
+  /^app\/\((?:portal|booking|sede)\)\/.+\.(ts|tsx)$/.test(f) ||
+  /^app\/api\/portal\/.+\.(ts|tsx)$/.test(f) ||
+  /^lib\/(?:email|whatsapp)\/.+\.(ts|tsx)$/.test(f) ||
+  /^lib\/[^/]*-export[^/]*\.(ts|tsx)$/.test(f);
+
+/**
+ * [CF6D-ZF1-6] ZA-3 de CF6d (W2-REV-3): ratchet EXACTO de lecturas de la ficha sin `select` en esas superficies. Las de
+ * hoy son previas a CF6d y no sacan la nota: el turnero público (`include` de la cobertura) proyecta campo por campo lo
+ * que devuelve (lo cubre `[CF6D-LEAK-B*]` con el centinela). Pasarlas a `select` baja la cuenta (sacar la fila); subirla
+ * o sumar un archivo, nunca para poner el gate en verde.
+ */
+const LEAK4_ALLOW: Record<string, number> = {
+  "lib/public-booking-internal.ts": 3,
+  // El export COMPLETO del consultorio (C-QF-NOTE6: lleva las 3 columnas a propósito, el Titular se lleva sus datos). Tiene
+  // `select` (`selectOf("patients")`, la lista de `tenant-export-logic.ts`) pero con `...a` (el cursor del lote), que el
+  // escáner no puede verificar.
+  "lib/tenant-export-internal.ts": 1,
+};
 
 // ─── casos ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -291,6 +327,30 @@ describe("[CF6D-LEAK] C-QF-NOTE8 (a) · la «Nota del consultorio» solo donde e
       "prisma.booking.findMany({ where: {} });",
     ].join("\n");
     expect(patientFindsWithoutSelect("lib/portal-x.ts", finds).map((f) => f.line)).toEqual([1, 2, 3, 4]);
+    // [CF6D-ZF1-6] ZA-3: una escritura cuyo resultado se USA devuelve la fila entera; descartada (sentencia suelta, `void`)
+    // o con `select`, no.
+    const writes = [
+      "const p = await tx.patient.update({ where: { id }, data });",
+      "return prisma.patient.create({ data });",
+      "await tx.patient.update({ where: { id }, data });",
+      "void tx.patient.upsert({ where: { id }, create, update });",
+      "const q = await tx.patient.update({ where: { id }, data, select: { id: true } });",
+      "send((await db.patient.upsert({ where: { id }, create, update })).firstName);",
+      "tx.patient.create({ data });",
+    ].join("\n");
+    expect(patientFindsWithoutSelect("lib/public-booking-x.ts", writes).map((f) => f.line)).toEqual([1, 2, 6]);
+    // El alcance de ZA-3: el turnero, las rutas del portal, mails, WhatsApp y los exports entran; el perfil del staff no.
+    for (const f of [
+      "lib/public-booking-internal.ts",
+      "app/(portal)/portal/page.tsx",
+      "app/api/portal/x/route.ts",
+      "lib/email/templates-bookings.ts",
+      "lib/whatsapp/copy.ts",
+      "lib/patients-export-internal.ts",
+    ]) {
+      expect(isPortalOrReports(f), f).toBe(true);
+    }
+    expect(isPortalOrReports("lib/patients-profile-internal.ts")).toBe(false);
     expect(STAR_RE.test('sql`SELECT p.* FROM "Patient" p`')).toBe(true);
     expect(STAR_RE.test("sql`SELECT * FROM x`")).toBe(true);
     expect(STAR_RE.test('sql`SELECT count(*)::int AS n, p."firstName" FROM "Patient" p`')).toBe(false);
@@ -348,16 +408,25 @@ describe("[CF6D-LEAK] C-QF-NOTE8 (a) · la «Nota del consultorio» solo donde e
     expect(scoped).toContain("lib/portal-profile-internal.ts");
     expect(scoped).toContain("lib/reports/patients-internal.ts");
     expect(scoped).toContain("components/portal/clinic/home-data.ts");
+    // [CF6D-ZF1-6] ZA-3: y lo que se sumó (el turnero, los mails y los exports).
+    expect(scoped).toContain("lib/public-booking-internal.ts");
+    expect(scoped).toContain("lib/patients-export-internal.ts");
+    expect(scoped.some((f) => f.startsWith("lib/email/"))).toBe(true);
     const offenders: string[] = [];
+    const found: Record<string, number> = {};
     let finds = 0;
     for (const f of scoped) {
       const raw = readFileSync(join(ROOT, f), "utf8");
       finds += (raw.match(/\.patient\.find/g) ?? []).length;
-      for (const v of patientFindsWithoutSelect(f, raw)) offenders.push(`${f}:${v.line} ${v.call}`);
+      const hits = patientFindsWithoutSelect(f, raw);
+      if (hits.length > 0) found[f] = hits.length;
+      if (!(f in LEAK4_ALLOW)) for (const v of hits) offenders.push(`${f}:${v.line} ${v.call}`);
       for (const t of codeTokens(f, raw)) if (STAR_RE.test(t.text)) offenders.push(`${f}:${t.line} SELECT */alias.* ${t.text.slice(0, 80)}`);
     }
     expect(finds).toBeGreaterThan(0); // hay lecturas de la ficha en el portal: la regla mira algo real
     expect(offenders, "lectura de la ficha sin `select` (traería officeNote): C-QF-NOTE8 (a)").toEqual([]);
+    // Ratchet exacto: uno de más, uno nuevo o uno que se arregló (bajá la fila) rompen.
+    expect(found).toEqual(LEAK4_ALLOW);
   });
 
   it("[CF6D-LEAK5] `patient: true` / `patient: { include` en lib, app y components: ratchet exacto (la ficha entera)", () => {

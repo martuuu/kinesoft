@@ -46,11 +46,14 @@ export function serializeError(err: unknown): SerializedError {
     const digest = str(e.digest);
     if (digest) out.digest = digest;
     if (e.stack) {
+      // Solo los frames (`at …`). ZA-1 de CF6d: el `stack` de V8 empieza con «Name: message» y un `message` de VARIAS
+      // líneas (Prisma) se colaba como «frames»; con el DETAIL de un 23514 raw, la segunda línea de la fila (una nota con
+      // saltos de línea) salía al log sin nada que la redacte, porque ya no decía «Failing row contains».
       out.stack = e.stack
         .split("\n")
         .slice(1)
         .map((l) => l.trim())
-        .filter(Boolean)
+        .filter((l) => l.startsWith("at "))
         .slice(0, STACK_FRAMES);
     }
     return out;

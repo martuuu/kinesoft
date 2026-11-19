@@ -18,6 +18,7 @@ import { useUiTier } from "@/components/layout/ui-prefs-context";
  */
 export { SUPPORT_HELP_HREF } from "@/components/layout/shell-links";
 import { MY_AGENDA_HREF, SUPPORT_HELP_HREF } from "@/components/layout/shell-links";
+import { MY_PROFILE_HREF } from "@/components/layout/my-profile-href";
 
 /**
  * PF1.1-dashboard (C-PF2): «Ajustes» (paleta + indicadores fijados) se baja al abrirlo. `ssr: false` es seguro: nunca
@@ -302,6 +303,16 @@ export function ProfileMenu({
               <IconHome size={14} /> Cambiar de consultorio
             </a>
           )}
+          {/* CF6d (C-QF-PRF, QF-E2E-B-H1): la foto (y la matrícula si atiende) de todo miembro. Con la barra lateral (el
+              default de escritorio) este es el menú de cuenta: sin la entrada, el Titular que no atiende solo llegaba
+              a su foto por Configuración → «Mi perfil». Avatar de 18 como en `topbar-account-menu-panel.tsx` (ZB-6:
+              el mismo menú con dos tamaños se nota, y a 14 la foto es un punto). */}
+          <a href={MY_PROFILE_HREF} role="menuitem" data-my-profile style={menuLinkStyle}>
+            <span aria-hidden="true" style={{ display: "inline-flex" }}>
+              <UserAvatar name={name} size={18} />
+            </span>
+            Mi perfil
+          </a>
           <a
             href="/cuenta/seguridad"
             role="menuitem"

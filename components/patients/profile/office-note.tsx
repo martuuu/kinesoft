@@ -37,11 +37,22 @@ import {
 } from "@/lib/patient-office-note-logic";
 import styles from "./office-note.module.css";
 
+/**
+ * `2000` → `2.000` (ZB-2): el contador del Drawer con el mismo formato que el del import y que `OFFICE_NOTE_COPY.tooLong`.
+ * Copia del helper de `import/review/review-logic.ts` (importarlo traería la revisión del import al perfil); sin
+ * `toLocale*`, que depende del locale del host.
+ */
+export function thousands(n: number): string {
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
 /** Copy de la UI de la nota (lo de la action y el hint viven en `OFFICE_NOTE_COPY`, una sola fuente con el server). */
 export const OFFICE_NOTE_UI_COPY = {
   add: "Agregar nota",
   edit: "Editar",
-  label: "Nota",
+  // ZB-2: «Nota del consultorio» en los dos Drawers (el del import ya lo dice); un lector anuncia el campo fuera de
+  // contexto y «Nota» sola no dice cuál.
+  label: "Nota del consultorio",
   placeholder: "Ej.: prefiere turnos a la mañana; avisarle por WhatsApp el día anterior.",
   save: "Guardar",
   clear: "Borrar nota",

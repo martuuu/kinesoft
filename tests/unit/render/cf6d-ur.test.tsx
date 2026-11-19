@@ -42,6 +42,7 @@ import { ImportReview } from "@/components/patients/import/review/import-review"
 import { ReviewSaveProvider, useReviewSave } from "@/components/patients/import/review/review-actions";
 import { RowNoteDrawer } from "@/components/patients/import/review/row-note-drawer";
 import {
+  REVIEW_COPY,
   canNoteRow,
   isPrevImportedUnit,
   rowNoteCounter,
@@ -395,5 +396,57 @@ describe("[CF6D-UR3] la ficha ya tiene «Nota del consultorio»", () => {
       rows: [row(7), row(8, { isLead: false, decision: "SPLIT", note: "Otra persona" })],
     });
     expect(text(render(page("merged", [merged])))).not.toContain(MATCH_HAS_NOTE);
+  });
+});
+
+describe("[CF6D-UR4] ZB-1 (W3-REV-9): nota en una unidad en «No importar»", () => {
+  const open = (discarded: boolean, prevImported = false) =>
+    renderToStaticMarkup(
+      <ToastProvider>
+        <ConfirmProvider>
+          <RowNoteDrawer
+            open
+            rowNumber={4}
+            initialNote={null}
+            matchHasNote={true}
+            discarded={discarded}
+            prevImported={prevImported}
+            busy={false}
+            saving={false}
+            onSave={async () => ({ kind: "ok", data: null })}
+            onClose={() => {}}
+          />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+  it("[CF6D-UR4] el Drawer no promete «queda en su ficha» y avisa (con la vuelta atrás que corresponde)", () => {
+    const off = text(open(true));
+    expect(off).toContain("Paciente de la fila 4 del archivo.");
+    expect(off).not.toContain("Al importar, la nota queda en su ficha.");
+    expect(off).toContain("Este paciente está en «No importar»: la nota llega a su ficha solo si lo volvés a incluir.");
+    // El aviso de «la ficha ya tiene nota» no aplica: la fila no se escribe.
+    expect(off).not.toContain(MATCH_HAS_NOTE);
+    expect(open(true)).toMatch(/<p[^>]*role="note"[^>]*>Este paciente está en «No importar»/);
+    const prev = text(open(true, true));
+    expect(prev).toContain("Este paciente ya se importó antes: la nota llega a su ficha solo si elegís «Completar vacíos».");
+    const on = text(open(false));
+    expect(on).toContain("Paciente de la fila 4 del archivo. Al importar, la nota queda en su ficha.");
+    expect(on).not.toContain("«No importar»: la nota");
+  });
+
+  it("[CF6D-UR4] la tabla le pasa «No importar» y «Ya importado» al botón «Nota»; una unidad incluida no", () => {
+    const fill = unit(6, "FILL", { match: MATCH });
+    const fillOff = unit(7, "FILL", { match: MATCH, rows: [row(7, { decision: "DISCARD" })] });
+    const html = render(page("fill", [fill, fillOff, prevUnit(9)]));
+    expect(rowHtml(html, 6)).not.toContain("data-note-discarded");
+    expect(rowHtml(html, 7)).toMatch(/data-note-discarded=""/);
+    expect(rowHtml(html, 9)).toMatch(/data-note-discarded="prev"/);
+  });
+
+  it("[CF6D-UR4] ZB-2: el Drawer de la fila pregunta con el mismo texto que el del perfil y los toasts van sin punto", () => {
+    expect(REVIEW_COPY.noteDirty).toBe("Tenés cambios en la nota sin guardar. Si cerrás, se pierden.");
+    expect(REVIEW_COPY.noteSaved).toBe("Nota guardada");
+    expect(REVIEW_COPY.noteCleared).toBe("Nota borrada");
   });
 });

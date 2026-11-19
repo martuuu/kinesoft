@@ -80,7 +80,7 @@ archivar (se puede restaurar). La única excepción es la supresión a pedido de
 | # | Dato | Titular | Finalidad | Base (a confirmar por vos) | Rol | Dónde vive | Retención real | Proveedor |
 |---|---|---|---|---|---|---|---|---|
 | T1 | Cuenta del equipo: email, nombre, teléfono, foto, matrícula de la persona, 2FA (sí/no; el secreto lo guarda el proveedor de ingreso) | Profesional / Secretaría / Titular | Ingresar y operar el consultorio; seguridad | Contrato | Responsable | Base de datos (Supabase, São Paulo) + ingreso (Supabase Auth) | Indefinida. Quitar a alguien del equipo = archivar (deshabilitado, restaurable) | Supabase |
-| T2 | Ficha del paciente: nombre, apellido, DNI, fecha de nacimiento, sexo, email y teléfono (y hasta 5 extra de cada uno), domicilio, cobertura (obra social, número de afiliado), contacto de emergencia, notas | Paciente | Atención y gestión del consultorio | Contrato de atención / art. 5 y 8 Ley 25.326 | Encargado | Base de datos | Indefinida. «Eliminar» = archivar. Sin purga | Supabase |
+| T2 | Ficha del paciente: nombre, apellido, DNI, fecha de nacimiento, sexo, email y teléfono (y hasta 5 extra de cada uno), domicilio, cobertura (obra social, número de afiliado), contacto de emergencia, notas, y la **«Nota del consultorio»** (nota interna del equipo, no clínica, que el paciente no ve; desde el 18-nov: §9) | Paciente | Atención y gestión del consultorio | Contrato de atención / art. 5 y 8 Ley 25.326 | Encargado | Base de datos | Indefinida. «Eliminar» = archivar. Sin purga | Supabase |
 | T3 | Historia clínica: evoluciones (con versiones, anulables pero no borrables), resumen clínico, diagnósticos, planes de tratamiento, escala de dolor (EVA), archivos adjuntos (estudios, imágenes), documentos compartidos al portal | Paciente | Atención; obligación legal del profesional (Ley 26.529) | Art. 8 Ley 25.326; Ley 26.529 | Encargado | Base de datos + almacenamiento de archivos (buckets privados) | **Indefinida y protegida por la base**: ni evoluciones, ni documentos, ni archivos (desde el 18-nov) aceptan un borrado directo | Supabase |
 | T4 | Turnos: fecha, hora, profesional, servicio, sede, estado, llegada a recepción, notas del turno; turnos online de personas sin ficha (nombre, email, teléfono) | Paciente | Agenda | Contrato | Encargado | Base de datos | Indefinida. Archivar un turno = cancelarlo y ocultarlo | Supabase |
 | T5 | Cobros y plata: copagos, cobros online con Mercado Pago, señas por turno, **seña del plan**, cargos por ausencia, **multa del plan**, montos a cargo de la obra social, reintegros | Paciente (y el consultorio) | Cobrar la atención | Contrato; obligación fiscal | Encargado | Base de datos + Mercado Pago | **Indefinida y protegida por la base** (no se borran). La plata va directo a la cuenta de Mercado Pago del consultorio o del profesional | Supabase, Mercado Pago |
@@ -88,7 +88,7 @@ archivar (se puede restaurar). La única excepción es la supresión a pedido de
 | T7 | Ingreso del paciente con código de 6 a 8 números por mail | Paciente | Ingresar sin contraseña | Contrato | Responsable | Base de datos: **solo un hash con clave del email y de la IP** (nunca el email, la IP ni el código en claro) | **2 días** (purga diaria) | Supabase, Resend |
 | T8 | Dispositivos con avisos push (dirección técnica que da el navegador y claves de cifrado), con nombre opcional | Equipo y pacientes | Avisos de turnos | Consentimiento (lo activa la persona en su dispositivo) | Responsable | Base de datos | Hasta que la persona lo quita, cierra sesión en ese dispositivo, el navegador lo invalida, o se archiva la cuenta | Supabase; los servicios de push del navegador (Apple, Google, Mozilla) **no figuran** en la lista de proveedores del v1 |
 | T9 | Ejercicios: catálogo, ejercicios propios del consultorio con fotos (privados del autor o de todo el consultorio), ejercicios compartidos al paciente con un **link público** `/e/<código>` | Profesional (autor) / paciente (lo compartido) | Indicar ejercicios | Contrato | Encargado | Base de datos + almacenamiento | Indefinida (archivar / revocar). El link público no muestra ni el paciente ni el profesional | Supabase; videos embebidos de **YouTube (modo sin cookies)**, que no figura en la lista del v1 |
-| T10 | Importación de pacientes desde planillas | Paciente | Migrar la base del consultorio | Instrucción del consultorio | Encargado | Base de datos (área temporal) | Borradores y descartados: **48 h**. Importaciones confirmadas: al vencer la ventana de deshacer (**7 días**) se vacían el contenido de cada fila y el nombre del archivo; quedan estados y conteos | Supabase |
+| T10 | Importación de pacientes desde planillas (con una nota por fila opcional que pasa a la «Nota del consultorio») | Paciente | Migrar la base del consultorio | Instrucción del consultorio | Encargado | Base de datos (área temporal) | Borradores y descartados: **48 h**. Importaciones confirmadas: al vencer la ventana de deshacer (**7 días**) se vacían el contenido de cada fila, su nota y el nombre del archivo; quedan estados y conteos | Supabase |
 | T11 | Mails enviados (recordatorios, códigos, avisos, cobros) | Destinatario | Avisos | Contrato | Responsable (cuenta) / encargado (pacientes) | Resend (envío) + registro de envíos en la base: **hash sha256 sin sal del email** + email enmascarado (`j***@dominio`) + tipo + id | Registro: indefinido. Lo que guarda Resend: según su política (**no lo sabemos**) | Resend (EE. UU.) |
 | T12 | Registro de actividad del consultorio (quién hizo qué): acción, id, IP, navegador, detalle | Equipo (y pacientes cuando actúan desde el portal) | Seguridad y trazabilidad | Interés legítimo / seguridad | Encargado | Base de datos | **Indefinida** (el v1 dice 12 meses: §3, fila 7) | Supabase |
 | T13 | Registro de seguridad de la cuenta: ingresos, 2FA, **aceptación de los legales** (versión y pantalla), pedidos de supresión; con IP y navegador | Cualquier persona con cuenta | Seguridad; prueba del consentimiento | Interés legítimo / obligación de demostrar el consentimiento | Responsable | Base de datos, **solo inserción** (la base rechaza modificarlo o borrarlo) | **Indefinida** | Supabase |
@@ -97,7 +97,7 @@ archivar (se puede restaurar). La única excepción es la supresión a pedido de
 | T16 | Avisos internos («campana») | Equipo | Avisar eventos | Contrato | Encargado | Base de datos | Indefinida (no encontramos purga) | Supabase |
 | T17 | Pantalla de sala de espera (TV) | Paciente | Llamar al paciente | Instrucción del consultorio | Encargado | Navegador de la TV | Solo en pantalla: **nombre de pila e inicial del apellido** («María G.») o la hora del turno | Vercel |
 | T18 | WhatsApp (solo si el consultorio conecta su número): mensajes de turnos, con el consentimiento del paciente registrado en la ficha (fecha, quién y versión) | Paciente | Avisos | Consentimiento | Encargado | Base de datos + Meta | Indefinida; los mensajes recibidos se guardan sin vínculo, solo con un hash con clave | Meta WhatsApp Business (apagado salvo que el consultorio lo conecte) |
-| T19 | Errores técnicos | — | Corregir fallas | Interés legítimo | Responsable | Sentry (solo del servidor; con redacción automática de emails, DNI, tokens, cookies y encabezados de autenticación, y sin datos personales por defecto) | Según Sentry (**no la fijamos nosotros**) | Sentry (EE. UU.) |
+| T19 | Errores técnicos | — | Corregir fallas | Interés legítimo | Responsable | Sentry (solo del servidor; con redacción automática de emails, DNI, tokens, cookies y encabezados de autenticación, y desde el 18-nov también de la fila que la base adjunta a un error, y sin datos personales por defecto) | Según Sentry (**no la fijamos nosotros**) | Sentry (EE. UU.) |
 | T20 | Copias de seguridad | Todos | Recuperación ante fallas | Seguridad | Responsable / encargado | Backups de Supabase + copias completas de la base que el operador baja a su computadora antes de cada cambio de estructura | **A confirmar** (dato que falta: Anexo E) | Supabase; equipo del operador |
 | T21 | Límites de uso (direcciones IP por un rato) | Visitantes | Frenar abusos | Interés legítimo | Responsable | Memoria del servidor; Upstash cuando se contrate | Minutos | Upstash figura en la lista, pero **su contratación está diferida**: hoy el límite es por instancia |
 
@@ -230,9 +230,10 @@ mails ya enviados son otra cosa: conservan los datos tal como estaban (ver el ú
     (es un mail: no se edita);
   - con el borrado de fichas prendido: un **aviso interno sin link** que nombra a otra persona con el mismo nombre y
     apellido exactos se borra igual (residuo hacia el lado de borrar de más, nunca de dejar datos), y si la ficha borrada
-    vino de una **planilla importada** en los últimos 7 días, el nombre del archivo y la primera fila de la planilla
-    pueden quedar en el registro de esa importación hasta que se vacíe sola a los 7 días (decisión pendiente del
-    operador antes de prender el borrado de fichas);
+    vino de una **planilla importada** que todavía no se vació sola (7 días), desde el 18-nov la supresión vacía en el
+    momento la primera fila guardada de la planilla y el nombre del archivo cuando nombran a esa persona (por su DNI,
+    email, teléfono o nombre completo). Queda un residuo menor: una fila guardada que la nombre solo de otra forma (por
+    ejemplo, solo con su nombre de pila);
   - si la cuenta cambió de email después del aviso de 15 días, el registro de ese mail queda con el hash y el email
     enmascarado de la casilla vieja.
 
@@ -251,10 +252,10 @@ link: si no confirma, el pedido se cierra «sin confirmar». La ejecución la ha
   lo exige la ley 26.529» o «los registros de cobro») y que la copia se la pide a ese consultorio; dice además que los
   turnos de las fichas borradas también se borraron (ver A6). Un consultorio donde se borró una ficha y se conservó otra
   de la misma cuenta figura solo entre los que conservan. **Mientras el borrado de fichas esté apagado**, las fichas que
-  se borrarían salen en un párrafo aparte, con el texto del diseño: «En estos consultorios tu ficha no tiene historia
-  clínica ni registros de cobro, pero todavía no la podemos borrar nosotros: le avisamos a tu consultorio; pedíselo a
-  él.» El consultorio, en la app, no puede borrar una ficha (solo archivarla): por eso proponemos cambiar ese texto (ver
-  A6).
+  se borrarían salen en un párrafo aparte: «En estos consultorios tu ficha no tiene historia clínica ni registros de
+  cobro, pero todavía no la podemos borrar: se conserva hasta que habilitemos el borrado y le avisamos a tu consultorio.»
+  (Cambiado el 18-nov: el texto anterior le decía al titular «pedíselo a él», pero en la app el consultorio no puede
+  borrar una ficha, solo archivarla. Ver A6.)
 - **Al Titular del consultorio**, en la campana:
   - ficha borrada, **sin nombre ni link**: «Se suprimió la ficha de un paciente a su pedido» / «Ejerció su derecho de
     supresión (Ley 25.326). No tenía historia clínica ni cobros. Se liberaron N turnos»;
@@ -272,7 +273,8 @@ ficha por nuestra cuenta**. Por eso:
 - la **supresión de la cuenta** funciona desde el deploy de esta tanda (somos responsables de la cuenta, y el v1 ya
   dice «pedilo por el mismo formulario»);
 - el **borrado de fichas** sale **apagado**: hasta la vigencia de la v2, toda ficha borrable se conserva con el motivo
-  «Términos» y el mail le dice al titular «le avisamos a tu consultorio; pedíselo a él».
+  «Términos» y el mail le dice al titular que la ficha «se conserva hasta que habilitemos el borrado y le avisamos a tu
+  consultorio».
 
 La v2 de los Términos suma, en el acuerdo de tratamiento, esta cláusula (texto base del diseño, para que la ajustes):
 
@@ -380,6 +382,8 @@ aceptan los términos estándar de cada uno). Ver A9.
 | **«Restaurar miembro» desde Plataforma** | Plataforma puede devolver al equipo a alguien que el consultorio había quitado (vuelve sin permisos extra); queda registrado | Política v2 (acceso del soporte) |
 | **Archivos de la historia clínica que no se borran nunca** | Desde el 18-nov la base rechaza el borrado directo de un archivo adjunto | Refuerza «nada se purga» frente a «90 días… los borramos» (§3, fila 8) |
 | **Supresión a pedido** | §4 | Política v2 (derechos) y Términos v2 (instrucción permanente) |
+| **«Nota del consultorio»** (tanda del 18-nov, antes de publicar) | Una nota interna por paciente que escribe el equipo del consultorio (por ejemplo «prefiere turnos a la mañana»). **No es historia clínica.** La ve y la edita el equipo que abre el perfil del paciente, con quién la editó por última vez y cuándo. **El paciente no la ve nunca** (ni en el portal ni en mails) y no aparece en la agenda, la recepción ni los reportes. Se puede cargar al importar una planilla. Sale en el export completo del consultorio. En una supresión se borra con la ficha y no obliga a conservarla (no es historia clínica ni cobro) | Política v2: es un dato más de la ficha (T2), del consultorio, que el titular no ve. ¿Hace falta mencionarlo aparte o alcanza con «notas» de T2? |
+| **Alta del portal precargada** | Cuando el paciente crea su cuenta del portal desde la invitación de su consultorio, el formulario viene con su nombre, apellido, DNI y celular **tal como los cargó ese consultorio**, solo si su ficha ya está vinculada a esa cuenta (nunca por coincidencia de email). Los puede corregir; lo que cambie no se le pasa al consultorio | Política v2 (cuenta del paciente, T6) |
 
 ---
 
@@ -551,10 +555,11 @@ Las trece del diseño, literales, con el contexto que las motiva.
 - **A5** ¿alcanza el control de la casilla como identidad? *(Sin vía manual para quien perdió la casilla: §4.2)*
 - **A6** ¿el mail puede nombrar los consultorios que conservan? *(Hoy los nombra y dice que los turnos de las fichas
   borradas se borraron; los que borraron no se nombran: §4.7. Si preferís solo conteos, se cambia en un lugar.)*
-  **Ampliada:** mientras el borrado de fichas está apagado, el mail dice «…le avisamos a tu consultorio; pedíselo a él»,
-  pero en la app el consultorio no puede borrar una ficha (solo archivarla). Proponemos: «En estos consultorios tu ficha
-  no tiene historia clínica ni registros de cobro, pero todavía no la podemos borrar: se conserva hasta que habilitemos
-  el borrado y le avisamos a tu consultorio.» ¿Te parece bien?
+  **Ampliada:** mientras el borrado de fichas está apagado, el mail decía «…le avisamos a tu consultorio; pedíselo a él»,
+  pero en la app el consultorio no puede borrar una ficha (solo archivarla). **Ya lo cambiamos (18-nov)** a: «En estos
+  consultorios tu ficha no tiene historia clínica ni registros de cobro, pero todavía no la podemos borrar: se conserva
+  hasta que habilitemos el borrado y le avisamos a tu consultorio.» ¿Te parece bien? Si preferís otro texto, se cambia en
+  un lugar.
 - **A7** ¿el paciente vuelve a aceptar o basta informarle? *(Hoy el diseño le pide aceptar con casilla: §0 y Anexo C. Si
   no acepta, puede dar de baja su cuenta desde esa misma pantalla, §7; si no hace ninguna de las dos cosas, no entra al
   portal)*

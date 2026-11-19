@@ -1216,11 +1216,20 @@ profesional en Reportes y Reportes en los planes (§36, `wip-20/cf6-design-a.md`
 - Tabla, decisiones y cierres en [«Ronda CF6c»](#ronda-cf6c). Enmiendas de C-SUP1/2/3/4/5/6/7/8/9/10 y C-LEG3/4/5; ADR-054
   nueva y ADR-050 enmendada; §5.123-130 nuevos.
 
+**Ronda 56 · CF6d (18-nov-2026):** QA y feedback del cliente antes del push único (ADR-055; §37, `wip-20/cf6d-design.md`).
+- **Con migración M40** (`20261122120000_cf6d_nota_consultorio`), aditiva, solo en local. Sale con el push único de CF6,
+  quinta y última (M36 → M40), sin importaciones abiertas; RUNBOOK «Push único de CF6» y «M40 en prod».
+- `develop`: `2cb370b` (W0) · `ad054c4` (W1) · `e40feae` (W2) · `a53ef31` (W3) · `2ef86cd` (W4), más Z sin commit al
+  cierre, **sin push**. Gate ZG ✅ (gate final de CF6 + CF6d; E2E 349 ✓ · 0 ✗ · 0 flaky).
+- Tabla, decisiones del 18-nov, lo que decide Martin y el [recap de pendientes de CF6](#cf6-recap) en [«Ronda
+  CF6d»](#ronda-cf6d). ADR-055 nueva; ADR-047/052/054 y C-CZP4, C-EJP13, C-RM5, C-PSM16 enmendadas; §5.113 reescrito y
+  §5.131-137 nuevos.
+
 > **Estado en prod (18-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24), y CF4 → CZ desde el 16-nov (push único M25 → M35 + M33b; 63 migraciones en prod,
 > `origin/main` = `f843f84`). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
-> **CF6** (§36 del plan maestro): CF6a, CF6b y CF6c ✅ en `develop` (M36 → M39 solo en local, 67); falta el push único,
-> guiado por chat, y después los pushes A y B de legales con el abogado.
+> **CF6 + CF6d** (§36 y §37 del plan maestro): CF6a, CF6b, CF6c y CF6d ✅ en `develop` (M36 → M40 solo en local, 68);
+> falta el push único, guiado por chat, y después los pushes A y B de legales con el abogado.
 
 ## Cómo leer la severidad
 
@@ -4981,10 +4990,10 @@ máquina estaba cargada (otro proyecto corría 3 `tsc`, load ~10).
 
 | ID | Pregunta | Recomendación |
 |---|---|---|
-| ZG-5 · ZG-4 | El harness de HCR (`tests/e2e/support/hcr.ts`, `watchLeaks`) da por «inspeccionada y limpia» una respuesta cuyo cuerpo Chromium no pudo leer: en una corrida fueron 328 (casi todos los RSC, las actions y 5 documentos de `/pacientes/<id>`). O sea, el chequeo de bodies de C-HCR3 casi no mira RSC ni actions (los de DOM y pantalla sí corren). Cuando la lectura cuelga, `[HCR-E2E5]` cae (2 de 4) | **No bloquear el push de CF6** (es del harness de BC2/CZ, no de código de CF6a). Sigue abierto después de CF6b (el gate de CF6b no lo vio caer). Ítem aparte: una lectura fallida cuenta como «sin inspeccionar», y los bodies se capturan con `ctx.route` del mismo origen + `route.fetch` + `fulfill` |
-| ZB-4 · EJP-U2-D1 | Un «Solo yo» de un colega (solo lo ven Titular y Co-titular) muestra dos chips: «Del consultorio» + «Privado de X», que se leen como contradictorios (a 390, con «Maniobra» y «2 fotos», son 4) | **Un solo chip «Privado de X»** (enmienda de C-EJP13; un cambio en `exerciseOwnershipChips` y sus tests). Si prefiere el literal, queda como está |
-| ZB-12 | «Vuelve si lo restauran ahí o desde acá» (confirmación de archivar un miembro en Plataforma) mezcla sujetos y perdió «o si lo invitás de nuevo», que sigue siendo cierto | **«… Vuelve si lo restauran ahí, si lo restaurás desde acá o si lo invitás de nuevo. …»** (enmienda de C-RM5, 1 string). Si no se quiere tocar el contrato, queda |
-| ZA-2 | El `FOR SHARE` de C-CZP4 abre dos ciclos de locks raros (alta de plan contra el primer turno de un importado común, o contra el turnero con consentimiento de WhatsApp, mismo paciente y profesional/día a la vez) → 40P01; `createPlan` reintenta, `createBooking` y el turnero muestran el error genérico. Sin datos corruptos, deducido por lectura | **Aceptado como está** para el push; CF6b no lo empeora (P0B-H17) y sigue en backlog (partir la primitiva en advisory + `FOR KEY SHARE`, +1 sentencia, con un test de concurrencia que lo reproduzca primero) |
+| ZG-5 · ZG-4 ✅ CF6d (QF-HCR) | El harness de HCR (`tests/e2e/support/hcr.ts`, `watchLeaks`) da por «inspeccionada y limpia» una respuesta cuyo cuerpo Chromium no pudo leer: en una corrida fueron 328 (casi todos los RSC, las actions y 5 documentos de `/pacientes/<id>`). O sea, el chequeo de bodies de C-HCR3 casi no mira RSC ni actions (los de DOM y pantalla sí corren). Cuando la lectura cuelga, `[HCR-E2E5]` cae (2 de 4) | **No bloquear el push de CF6** (es del harness de BC2/CZ, no de código de CF6a). Sigue abierto después de CF6b (el gate de CF6b no lo vio caer). Ítem aparte: una lectura fallida cuenta como «sin inspeccionar», y los bodies se capturan con `ctx.route` del mismo origen + `route.fetch` + `fulfill` |
+| ZB-4 · EJP-U2-D1 ✅ CF6d (QF-UIX, «Creado por X») | Un «Solo yo» de un colega (solo lo ven Titular y Co-titular) muestra dos chips: «Del consultorio» + «Privado de X», que se leen como contradictorios (a 390, con «Maniobra» y «2 fotos», son 4) | **Un solo chip «Privado de X»** (enmienda de C-EJP13; un cambio en `exerciseOwnershipChips` y sus tests). Si prefiere el literal, queda como está |
+| ZB-12 ✅ CF6d (QF-UIX) | «Vuelve si lo restauran ahí o desde acá» (confirmación de archivar un miembro en Plataforma) mezcla sujetos y perdió «o si lo invitás de nuevo», que sigue siendo cierto | **«… Vuelve si lo restauran ahí, si lo restaurás desde acá o si lo invitás de nuevo. …»** (enmienda de C-RM5, 1 string). Si no se quiere tocar el contrato, queda |
+| ZA-2 ✅ CF6d (QF-LK, repro + arreglo) | El `FOR SHARE` de C-CZP4 abre dos ciclos de locks raros (alta de plan contra el primer turno de un importado común, o contra el turnero con consentimiento de WhatsApp, mismo paciente y profesional/día a la vez) → 40P01; `createPlan` reintenta, `createBooking` y el turnero muestran el error genérico. Sin datos corruptos, deducido por lectura | **Aceptado como está** para el push; CF6b no lo empeora (P0B-H17) y sigue en backlog (partir la primitiva en advisory + `FOR KEY SHARE`, +1 sentencia, con un test de concurrencia que lo reproduzca primero) |
 | P0-DOC2-H1 | El bucket `exercise-media` de prod solo acepta JPEG/PNG de ≤ 2 MB: la media del catálogo de Plataforma (video, GIF, WebP, hasta 50 MB) no sube | **Ampliarlo en la consola** (7 tipos, 50 MB), sin código ([EXTERNAL-CONFIG §0.21](EXTERNAL-CONFIG.md#f1)) |
 | P0-PRE-H4 | Con el `PATH` por defecto, `pg_dump` es la 14 y el `--pre` da FAIL en `pre.pgdump.version` (prod es 16/17) | Antes del backup de la ventana de CF6: `export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"` |
 
@@ -5013,11 +5022,11 @@ todavía no se usan en prod); **P0-DOC2-H1** y **P0-PRE-H4**: los hace Martin en
 | P0-DOC3-H1..H3 · P0-DOC1-H3/H4 · P0-REV-1..3 | baja | docs de estado | 🟢 Paso 0 / DOC | Sellos «en prod desde el 16-nov» con la fecha real de cada tanda; filas #38..#48 del RUNBOOK en «✅ en prod»; EXTERNAL-CONFIG §0.21 sin `pre.M31.storage`; «§36 del plan maestro» ya existe |
 | P0-DOC1-H1 | info | ROADMAP «Lo que sigue» | 🔵 Martin | Pendientes del push del 16-nov (humo de QA «CZ», P6, `git push origin develop`): sale del brief, no de un registro de Martin |
 | P0-DOC1-H2 | baja | «Estado de ejecución» | 🟢 DOC | Suma las líneas de CZ y CF6a |
-| P0-DOC2-H1 | media | bucket `exercise-media` | 🔵 consola | Arriba |
+| P0-DOC2-H1 | media | bucket `exercise-media` | 🔵 consola (decidido 18-nov: Martin lo amplía antes del push) | Arriba |
 | P0-DOC2-H2 | baja | precheck | 🟢 P0-REV | `exercise-media` volvió a `BUCKETS` (existe y es privado); MIME y límite, a mano |
 | P0-DOC2-H3 | info | rama | 🟢 | Se trabajó en `develop` (la rama `dev-cf6` no existe); el RUNBOOK dice `develop` |
 | P0-DOC2-H4 · P0-PRE-H1..H3 · P0-MIGT-H1..H4 · P0-REV-4 | info | precheck y tests de migración | ⚪ | Helpers `pre` que siguen probados con ROLLBACK, cobertura podada a propósito (los únicos y guards de M30..M35 ya están en prod), backfills sellados con `BACKFILL_SEAL` |
-| P0-PRE-H4 | baja | `pg_dump` 14 en el `PATH` | 🔵 ambiente | Arriba |
+| P0-PRE-H4 | baja | `pg_dump` 14 en el `PATH` | 🔵 ambiente (decidido 18-nov: Martin, antes del push) | Arriba |
 | P0-PRE-H5 · P0-MIGT-H5 · P0-REV-5 | baja | títulos de gates y de `it` | 🟡 | Cosméticos; se dejaron para no cambiar IDs citados |
 | P0-REV-6 | baja | `scripts/diagnose-email.ts:109` | 🔴 backlog | `tsc -p tsconfig.scripts.json` da 1 error (faltan 8 `EmailKind`); viene de antes de CF6 |
 | GD-MIG-H1 · W0a-REV-1 · EJP-MIG-H1 · W0b-REV-1 | media | `aus-mig`, `plans-m1-backfill`, `cf6-gd-mig` | 🟢 INT-W0a/W0b | Aserciones que M36 / M37 daban vuelta (cuarto trigger, segunda pendiente); `cf6-gd-mig` deriva la lista de `PENDING_MIGRATIONS` (no vuelve a caer con M38/M39) |
@@ -5030,7 +5039,7 @@ todavía no se usan en prod); **P0-DOC2-H1** y **P0-PRE-H4**: los hace Martin en
 | CZP-E2E-H2..H4 | info / baja | `support/hcr.ts`, `[HCR-E2E5]` | 🟢 | `HCR_LEAK_GUARD_MS` con `throw` si no es numérico; espera de la action de custodia (ZG la cambió, ZG-4) |
 | CZP-BK-H2/H3 | info | `cf6-czp-bk` | ⚪ | La suite distingue «rechaza la app» de «rechaza el trigger» por la sentencia que falla; `[CF6-CZP-BK2]` fija 25 sentencias medidas |
 | CZP-PLAN-H1 · W1-REV-1 | alta → aceptado | `lib/plan-lock.ts:83` | 🟡 | `FOR SHARE` en vez del `FOR KEY SHARE` literal de C-CZP4 (con KEY SHARE el plan se creaba para un archivado en la carrera, `[CF6-CZP-PLAN5]`). Enmienda de C-CZP4 en ARCHITECTURE «CF6a» |
-| ZA-2 | baja | `lib/plan-lock.ts:76-84` | 🔵 / 🟡 | Ciclos del `FOR SHARE`: arriba |
+| ZA-2 | baja | `lib/plan-lock.ts` | 🟢 CF6d QF-LK | Ciclos del `FOR SHARE`: reproducidos con dos conexiones y cerrados partiendo la primitiva (advisory + `FOR KEY SHARE`, 2 sentencias; `[CF6D-LK1..4]`) |
 | CZP-PLAN-D1 · W1-REV-8 | info | `plans-engine-internal.ts` | 🟡 | El rechazo va después de la idempotencia (un reintento de un plan ya creado no se contradice) |
 | CZP-PLAN-H2 | info | suites de planes | 🟢 | Ninguna crea planes para archivados (24 archivos + 15 fuera del patrón) |
 | CZP-PLAN-H3 | media | generar, re-planificar, agregar sesiones, mover, adoptar | 🔴 backlog | C-CZP4 cubre solo el plan **nuevo**; «agregar sesiones» sin turno a un archivado sigue pasando (en la práctica el archivado a mano cierra sus planes) |
@@ -5067,7 +5076,7 @@ todavía no se usan en prod); **P0-DOC2-H1** y **P0-PRE-H4**: los hace Martin en
 | W2-REV-6 | info | Excel de Ingresos | 🟡 → QA | «Cargos por ausencia» trae el total y las filas por profesional: sumar la columna entera cuenta dos veces |
 | EJP-U1-D1/D2 · EJP-U1-H1 · ZB-2 | baja | `AudienceField` | 🟢 ZF2 | Hints finales de ZB-2; el alta y abrir no confirman; doble submit frenado con un ref |
 | EJP-U2-D2 · EJP-U2-H1/H2 | info | biblioteca | 🟡 | «Mis …» solo con `canAuthor`; `?mine=1` y `?priv=1` («Del consultorio»); el detalle cambió «Propio» por los chips |
-| EJP-U2-D1 · ZB-4 | baja | chips | 🔵 | Arriba |
+| EJP-U2-D1 · ZB-4 | baja | chips | 🟢 CF6d QF-UIX | Un solo chip «Creado por X» (`[CF6D-UIX1]`) |
 | EJP-U3-D1/D2 · EJP-U3-H1 | info | plantillas | 🟡 → QA | Quitar un privado pide confirmación; aviso del prefill por autor |
 | EJP-U3-H2 · ZB-5 | baja | `template-drawer.tsx` | 🟢 ZF2 | «1 ejercicio … se saca al guardar.» |
 | REPM | — | `lib/saas-plans-public.ts` | 🟢 | Sin hallazgos; `[CF6-REPM1]` |
@@ -5089,14 +5098,14 @@ todavía no se usan en prod); **P0-DOC2-H1** y **P0-PRE-H4**: los hace Martin en
 | EJP-E2E-H2 | info | `[EJ-E2E1]` | 🟢 | Assert «Propio» viejo de F1; W3 no corrió esa E2E |
 | EJP-E2E-H3 · ZB-16 · EJP-E2E-D1 | info | biblioteca, plantillas | ⚪ QA | Tocar la tarjeta abre la vista rápida (sin chips de audiencia); editar la plantilla de un colega pide «Configuración»; «Ver ficha completa» usa «ficha» (glosario: es la clínica) → PF/MB |
 | ZB-1 · ZB-6 · ZB-7 · ZB-11 · ZB-13 | baja | UI de CF6a | 🟢 ZF2 | Hint bloqueado a contraste pleno; `privateKept` sin «de un colega»; chip de la plantilla con borde; «Restaurar» de Plataforma de 44 px; aviso de no disponibles con «no se cargó» |
-| ZB-12 | baja | `team-panel.tsx:256` | 🔵 | Arriba |
+| ZB-12 | baja | `team-panel.tsx` | 🟢 CF6d QF-UIX | Texto completo (`[CF6D-UIX2]`) |
 | ZB-14 · ZB-15 | info | chips, `clinicOwned` | 🟡 | «Del consultorio» como píldora incluye lo «Mío» (literal de C-EJP13); a un ejercicio sin autor también le dice «Quien lo creó ya no está» (en prod casi no hay) |
 | ZB-17 | info | revisión | ⚪ | Literales de contrato, `formatARS`, hora AR, `useSaveAction` / `usePlatformSave` / `useConfirm` verificados |
 | ZA-4 | info | `lib/booking-import-undone.ts` | 🟢 ZF1 | El texto `import-undone` lo levantan las funciones de M33b y de M36, con el mismo mapeo |
 | ZG-1 | info | `[AUS-R2]`, rol service | ⚪ intermitente | Webhook 500 por una tx de 8,3 s (timeout 5 s) con la máquina cargada; CF6a no toca ese camino. TESTING «Intermitentes» |
 | ZG-2 | baja | `[BO-Z B1]` | 🟢 ZG | Con carga, la transferencia perdedora sale con `ForbiddenError` antes de la tx: `Promise.allSettled` y las dos salidas; sigue afirmando un solo Titular |
 | ZG-3 | baja | `[CF6-EJP-E2E4]` | 🟢 ZG | Copy viejo de `hintAuthorLocked` en el E2E (ZF2 no corrió E2E) |
-| ZG-4 · ZG-5 | media | `[HCR-E2E5]`, `support/hcr.ts` | 🔵 | Arriba |
+| ZG-4 · ZG-5 | media | `[HCR-E2E5]`, `support/hcr.ts` | 🟢 CF6d QF-HCR | Cuerpos leídos en Node; lectura fallida = sin inspeccionar (`[CF6D-HCR1..2]`); `[HCR-E2E5]` verde 5 corridas seguidas (ZG-5 de CF6d) |
 | ZG-6 | info | `migrate diff` | 🟢 DOC | 38 sentencias, todas drift aceptado; el RUNBOOK decía «exactamente 3 líneas» (era de M1) |
 | ZG-7 | info | `/agenda` 179,9/180 | 🟢 CF6b | 0,1 kB de margen: CF6b midió en el gate y quedó en 179,9 (+0; ZG-1 de CF6b) |
 
@@ -5141,11 +5150,11 @@ el código**; si no contesta, queda el default salvo donde la recomendación dic
 |---|---|---|---|
 | **D-INT-W1-1** (W1-REV-2, PSM-K2-H6) | Cobrar la seña a mano cuando al plan le falta pagar **menos** que la seña (p. ej. plan de $100.000 con $90.000 pagados y seña de $20.000). La seña pasa a PAID por su monto entero: cobrarla deja $10.000 «a favor» | **Bloqueado** con `covered`: «Al plan le falta pagar menos que la seña: perdoná la seña y, si falta algo, cobralo como pago del plan.»; el panel ofrece «Perdonar seña» al lado (`[CF6-PSM-DEP9]`) | **Mantener.** No se le cobra de más al paciente. La alternativa (cobrarla entera, «a favor» y aviso en el `useConfirm`) no cambia Caja (PSM-$-D1) |
 | **D-INT-W2-1** (W2-REV-2, PSM-FEE-H6) · **ZA-4** | ¿La multa del plan rige con el plan cancelado, finalizado o archivado? (un turno que sigue CONFIRMED en un plan cerrado «dejando los turnos»). ZA-4: Ausente con «Cobrar» ∥ cancelar el plan deja un cargo PENDING en un plan CANCELLED (orden serial «cargo → cancelar», no es anomalía) | **Solo con el plan vivo** (ACTIVE / PAUSED sin archivar): en un plan cerrado no hay pregunta, cargo, «Generar cargo» ni aviso del portal; «Aplicar la regla vigente» rechaza un plan cerrado (`applyRuleClosed`). Cancelar un plan **no** perdona sus cargos PENDING | **Mantener las dos.** El paciente que faltó con el plan vivo debe el cargo; un plan cerrado no genera cargos nuevos. Volver atrás son 2 líneas (`booking-fees-internal.ts:281`, `plans-edit-internal.ts:345`) |
-| **W2-REV-7 · PSM-PLAN-H4** | Pasar el plan a **Finalizado** (COMPLETED) con la seña PENDING: ¿se perdona? | **No** (letra de C-PSM11: solo cancelar y archivar). La seña queda pendiente y el portal la sigue pidiendo (`min(seña, falta)`) hasta archivar o perdonar | **Sumar COMPLETED al cierre** (WAIVED `plan_closed`, 1 línea en `applyProgramTransitionInTx` + un caso en `cf6-psm-plan`), coherente con D-INT-W2-1. Lo que falte del plan se sigue pidiendo como «Pagar el plan» |
+| **W2-REV-7 · PSM-PLAN-H4** ✅ CF6d (QF-PSM) | Pasar el plan a **Finalizado** (COMPLETED) con la seña PENDING: ¿se perdona? | **No** (letra de C-PSM11: solo cancelar y archivar). La seña queda pendiente y el portal la sigue pidiendo (`min(seña, falta)`) hasta archivar o perdonar | **Sumar COMPLETED al cierre** (WAIVED `plan_closed`, 1 línea en `applyProgramTransitionInTx` + un caso en `cf6-psm-plan`), coherente con D-INT-W2-1. Lo que falte del plan se sigue pidiendo como «Pagar el plan» |
 | **PSM-DEP-D3** | «Anular cobro» de la seña libera turnos: ¿se les re-aplica el crédito de **otros** pagos del plan? | **No**: ese crédito queda «a favor» y se aplica con «Aplicar saldo a favor», como hoy | **Mantener.** Anular es devolver la seña; mezclar dos acciones cuesta +3 sentencias y esconde de dónde sale la plata |
 | **PSM-PAYR-D6** | La Secretaría ve la seña, «Cargos por ausencia pendientes» y «Debe del plan» en el saldo del plan (proyección `admin`) | **Sí** (ya veía `pendingCents` y `collectedCents`; ZB lo revisó: coherente) | **Mantener.** Ojo: «Secretaria ve conteos, nunca montos» (QA 14 de §B.6) es de **Reportes** (C-RC3), no del plan |
-| **ZA-3** (con C-PSM5 y D-CF6-B17) | Un pago del plan **anulado** que igual se paga (`CANCELLED → PAID`, duplicado de un link reemplazado) salda la seña PENDING y anula el link de la seña; si se reintegra como duplicado, la seña queda WAIVED `refunded` **para siempre**: el plan pierde el pedido de la seña (sin doble conteo de plata) | **Así** (letra de C-PSM5: «cualquier pago del plan que entra a PAID») | **Aplicar la línea de ZA:** `const enters = o.to === "PAID" && (o.from === "ACTIVE" \|\| o.from === "AUTHORIZED");` en `lib/plan-deposit-settle-internal.ts:92` + un caso en `cf6-psm-pay`. Un duplicado entra como crédito y la seña se sigue pidiendo |
-| **ZB-18 · W3-REV-10** (copy de plata) | El `useConfirm` de «Aplicar la regla vigente» dice «si el paciente falta **o** se cancela tarde» aunque la regla cobre un solo motivo: con solo Ausente, promete un cobro por cancelación tardía que no existe | **El literal de C-PSM16** (aprobado el 17-nov) | **Adaptar solo la condición al motivo prendido** (ZB): «si el paciente falta a una sesión de este plan» / «si se cancela tarde una sesión de este plan»; con los dos, el literal |
+| **ZA-3** (con C-PSM5 y D-CF6-B17) ✅ CF6d (QF-PSM) | Un pago del plan **anulado** que igual se paga (`CANCELLED → PAID`, duplicado de un link reemplazado) salda la seña PENDING y anula el link de la seña; si se reintegra como duplicado, la seña queda WAIVED `refunded` **para siempre**: el plan pierde el pedido de la seña (sin doble conteo de plata) | **Así** (letra de C-PSM5: «cualquier pago del plan que entra a PAID») | **Aplicar la línea de ZA:** `const enters = o.to === "PAID" && (o.from === "ACTIVE" \|\| o.from === "AUTHORIZED");` en `lib/plan-deposit-settle-internal.ts:92` + un caso en `cf6-psm-pay`. Un duplicado entra como crédito y la seña se sigue pidiendo |
+| **ZB-18 · W3-REV-10** (copy de plata) ✅ CF6d (QF-UIX) | El `useConfirm` de «Aplicar la regla vigente» dice «si el paciente falta **o** se cancela tarde» aunque la regla cobre un solo motivo: con solo Ausente, promete un cobro por cancelación tardía que no existe | **El literal de C-PSM16** (aprobado el 17-nov) | **Adaptar solo la condición al motivo prendido** (ZB): «si el paciente falta a una sesión de este plan» / «si se cancela tarde una sesión de este plan»; con los dos, el literal |
 | PSM-K2-H1 (default de sesión) | Tope de la seña del plan | $1.000.000 (techo de `PlanDeposit_amount_check` y de un pago de MP; antes un 50 % de $3.000.000 abortaba el **alta** del plan con 23514), además del tope del pactado | **Mantener** |
 | D-K1-1 · PSM-K1-H3 (default de sesión) | Multa PERCENT en un plan con precio cuya sesión no tiene cuota (NULL, o 0 en una de cortesía) | Sin cargo (no cae al precio Particular; letra de C-PSM8) | **Mantener**; el aviso del portal tampoco promete nada (PSM-PORT-H6) |
 
@@ -5172,7 +5181,7 @@ finaliza ya sabe que la seña se cae»), **ZA-3** (la línea de ZA: solo ACTIVE/
 | P0B-H5..H12 | baja | precheck, dueños, firmas | 🟢 (P0-1, P0-2, P0-4, P0-10..P0-15) | `lastMigrationGate("M38")`, `M38_REPLACED_MD5`, tablas de `pre.activity.locks`, action de C-PSM16 en `plans-edit.ts`, `ruleId` aditivo, W2 en tres tandas, rutas de U-PLAN, suites de PSM-T |
 | P0B-H13 · PSM-$-H3 | info | export del consultorio | 🔴 backlog | `PlanPolicyRule`, `PlanDeposit`, `BookingFee` y `AbsenceFeeRule` no se exportan (portabilidad, desde BC3); sí `depositId` y `planRuleId` |
 | P0B-H14 · H15 · H16 · H18 · H19 · H20 | info | bytes, RAISE, md5, rama, C-PSM5 | ⚪ | Grafo del first load de `/agenda` sin PSM; md5 predichos = medidos; se trabajó en `develop` |
-| P0B-H17 | info | ZA-2 de CF6a | 🔴 backlog | CF6b no lo empeora (la seña es fila nueva; el cobro entra por el advisory) |
+| P0B-H17 | info | ZA-2 de CF6a | 🟢 CF6d QF-LK | CF6b no lo empeoraba; ZA-2 quedó cerrado en CF6d |
 | PSM-MIG-H1 · W0-REV-4 | baja | `post.M38.sources` | 🟡 | FAIL solo si una fila viola «exactamente una»; los conteos son informativos (con prod viva darían FAIL falso). La fila de §B.2 del anexo quedó vieja (el RUNBOOK dice lo aplicado) |
 | PSM-MIG-H2..H5 | info | tests y precheck | ⚪ | TRUNCATE con CASCADE para llegar al guard; `[CF6-GD-MIG6/7]` se curan con la lista acumulada; `deleteTenantDeep` borra seña y cargo de planes ajenos; `pg_dump` 14 local |
 | PSM-MIG-H6 · W0-REV-1 · ZA-2 | media | RUNBOOK | 🟢 DOC | Estado vivo (66, #51) y el rollback de M38 completo: Caja / Ingresos / Reportes sin la seña a mano, asignaciones `released`, `planCovered` viejo y el export |
@@ -5220,7 +5229,7 @@ finaliza ya sabe que la seña se cae»), **ZA-3** (la línea de ZA: solo ACTIVE/
 | W2-REV-4 | info | JSDoc de `paidCents` | 🟢 INT-W2 | «… + la seña PAID a mano» |
 | W2-REV-5 | info | `applyPlanPolicyRuleInTx` | 🟢 ZF1 | `UPDATE … RETURNING`, 7 → 6 (`[CF6-PSM-ZF1-10]`) |
 | W2-REV-6 | info | C-PSM5 | ⚪ | Un pago por menos que la seña la salda: letra, sin doble conteo |
-| W2-REV-7 · PSM-PLAN-H4 | baja | COMPLETED | 🔵 | Arriba |
+| W2-REV-7 · PSM-PLAN-H4 | baja | COMPLETED | 🟢 CF6d QF-PSM | Finalizar perdona la seña PENDING (`[CF6D-PSM1]`) |
 | PSM-PORT-H2 | media | `PayChoice` sin «sena:» | 🟢 PSM-U-PORT | La hoja ya despacha `{ kind: "deposit" }` |
 | PSM-PORT-D1 · D3 · D4 | info | portal | 🟡 | Claves solo con algo que pedir; invitado sin aviso; aviso y cargo con los mismos hechos |
 | PSM-PORT-D2 · ZB-14 | baja | seña con un pago en proceso | 🟢 ZF1 + ZF2 | `pay: "in-flight"` y «Tenés un pago del plan en proceso en Mercado Pago: cuando se acredite, cubre la seña.» (`[CF6-PSM-ZF1-11]`, `[CF6-PSM-ZF2-7]`) |
@@ -5243,7 +5252,7 @@ finaliza ya sabe que la seña se cae»), **ZA-3** (la línea de ZA: solo ACTIVE/
 | W3-REV-6 | baja | `depositTransition` | 🟢 ZF2 | Flujo puro con el `useConfirm` antes y «Volver» sin escribir (`[CF6-PSM-ZF2-13]`) |
 | W3-REV-8 · PSM-PERF-1 | baja | panel de un plan sin foto | 🟡 | 2 actions al abrir (+1 sentencia de datos); medido y fijado (`[CF6-PSM-PERF7]`). Aceptado |
 | W3-REV-9 · ZB-8 | baja | línea del alta con seña FIJA | 🟢 ZF1 | «…, sin pasar del total del plan.» (`[CF6-PSM-ZF1-3]`) |
-| W3-REV-10 · ZB-18 | baja | literal de C-PSM16 | 🔵 | Arriba |
+| W3-REV-10 · ZB-18 | baja | literal de C-PSM16 | 🟢 CF6d QF-UIX | Confirm según el motivo prendido (`[CF6D-UIX3]`) |
 | W3-REV-11 | info | formato | 🟢 INT-W3 | — |
 | INT-W2-H1 | info | `availability-loader` (SR1a), `[WA-S2]` | ⚪ intermitente | Una vez en la integración completa de W2, rol app; solos 36/36. ZG no los vio (TESTING «Intermitentes») |
 | INT-W2-H2 | info | `tests/perf/plans.json` | 🟢 | Salida de perf sin `PERF_OUT_DIR`; ZG: ningún JSON suelto |
@@ -5259,7 +5268,7 @@ finaliza ya sabe que la seña se cae»), **ZA-3** (la línea de ZA: solo ACTIVE/
 | ZB-9 · ZB-10 · ZB-17 · ZB-19 · ZB-20 | baja | alta, tarjeta, panel | 🟢 ZF1 / ZF2 | Sin recuadro sin regla; error del monto una vez; hint de C-PSM16; «Perdonar seña» `danger`; «Se cobran desde el turno, en la agenda.» |
 | ZB-15 · ZB-16 | baja | copy del paciente y del server | 🟢 ZF1 | Rechazos de «Pagar la seña» en lenguaje del paciente; «finalizado»; `removeWithFee`; `stale` / `notFound` sin «recargá» (`[CF6-PSM-ZF1-4/5]`) |
 | ZA-2 | media | rollback del RUNBOOK | 🟢 DOC | Arriba (PSM-MIG-H6) |
-| ZA-3 | baja | `plan-deposit-settle-internal.ts:92` | 🔵 | Arriba |
+| ZA-3 | baja | `plan-deposit-settle-internal.ts` | 🟢 CF6d QF-PSM | La línea literal (`[CF6D-PSM2]`); `EXPIRED → PAID` queda como ZA-4 de CF6d |
 | ZA-4 | info | cargo ∥ cancelar el plan | 🔵 → D-INT-W2-1 | Arriba |
 | ZA-5 | info | seña a mano ∥ pago del plan vivo | ⚪ | La plata entró dos veces de verdad: el pago sale como duplicado con «Reintegrar»; Caja cuenta cada una una vez |
 | ZG-1 | info | `/agenda` 179,9/180 | ⚪ | Lo próximo que entre a su first load tiene que restar antes de sumar |
@@ -5317,10 +5326,10 @@ contesta, queda el default salvo donde la recomendación dice otra cosa).
 | **LEG-NOTICE-D3** | ¿El aviso queda «completo» (y corren los 15 días) con mails fallidos pendientes de reintento? | **No**: `completed` solo con `remaining = 0` **y** 0 fallidos reintentables; lo escribe también el reintento que deja 0 | **Mantener.** Así nadie recibe el aviso con menos de 15 días hasta la vigencia |
 | **ZA-1** (con W2-REV-5, INT-W2-H3) | Las campanas del paso 8 se apartan del literal de C-SUP4 (que borraba por `contains` del nombre en todo el consultorio y se llevaba homónimos y «Mariana» por «Ana») | Aplicado en ZF1: ids por link **exacto** a la ficha o, sin link, por el nombre como palabra entera; un solo `deleteMany` (`[CF6-SUP-ZF1-1]`). Latente: con el flag apagado el paso 8 no corre | **Aprobar** (es lo que cumple la última frase de C-SUP1). Residual para A4 del abogado: una campana sin link con un homónimo exacto entra igual |
 | **ZA-3** | En Production, ¿«Suprimir» puede ejecutarse sin `PLATFORM_INBOX_EMAIL` (sin la constancia para repetir supresiones tras un restore)? | **No**: `no_inbox` antes de tocar nada, solo en Vercel Production (`[CF6-SUP-ZF1-3]`); la constancia trae identidad y fechas y se reintenta desde la tarjeta | **Setear `PLATFORM_INBOX_EMAIL` en Production antes del push** (paso 1 del RUNBOOK). Alternativa: pedir que se quite el rechazo (no recomendado) |
-| **ZB-2** | Con el flag apagado, el mail le dice al paciente «le avisamos a tu consultorio; pedíselo a él», pero el consultorio no puede borrar una ficha (solo archivarla) | El mail sigue el **literal de C-SUP12**; la campana al Titular ya dice la verdad («…por ahora solo podés archivarla.», ZF1) | **Enmendar C-SUP12** al texto de ZB: «En estos consultorios tu ficha no tiene historia clínica ni registros de cobro, pero todavía no la podemos borrar: se conserva hasta que habilitemos el borrado y le avisamos a tu consultorio.» (cambian `PRIVACY_ERASURE_TERMS_PENDING_COPY` y `[CF6-TOK-M5]`). Va también como A6 al abogado |
-| **SUP-ERASE-H3** (antes del push B) | El lote de un import guarda `fileName` y `mapping.header` (la primera fila de la planilla) hasta la purga de 7 días: la supresión de esa persona dentro de la ventana deja su nombre ahí | Sin cambio (C-SUP4 literal; el lote es del consultorio) | **Vaciar `mapping.header` en la misma tx si la ficha borrada fue la `rowNumber` mínima del lote** (sin migración), antes de prender el flag. Hoy es latente |
+| **ZB-2** ✅ CF6d (QF-SUP) | Con el flag apagado, el mail le dice al paciente «le avisamos a tu consultorio; pedíselo a él», pero el consultorio no puede borrar una ficha (solo archivarla) | El mail sigue el **literal de C-SUP12**; la campana al Titular ya dice la verdad («…por ahora solo podés archivarla.», ZF1) | **Enmendar C-SUP12** al texto de ZB: «En estos consultorios tu ficha no tiene historia clínica ni registros de cobro, pero todavía no la podemos borrar: se conserva hasta que habilitemos el borrado y le avisamos a tu consultorio.» (cambian `PRIVACY_ERASURE_TERMS_PENDING_COPY` y `[CF6-TOK-M5]`). Va también como A6 al abogado |
+| **SUP-ERASE-H3** (antes del push B) ✅ CF6d (QF-SUP, por contenido) | El lote de un import guarda `fileName` y `mapping.header` (la primera fila de la planilla) hasta la purga de 7 días: la supresión de esa persona dentro de la ventana deja su nombre ahí | Sin cambio (C-SUP4 literal; el lote es del consultorio) | **Vaciar `mapping.header` en la misma tx si la ficha borrada fue la `rowNumber` mínima del lote** (sin migración), antes de prender el flag. Hoy es latente |
 | LEG-NOTICE-D4 (default de sesión) | «Tope de 3» del reintento del aviso | 3 **reenvíos** por persona (4 intentos en total) | **Mantener** (es una constante si se prefiere 3 en total) |
-| LEG-UI-D2 (default de sesión) | Un aviso empezado y no completo, con la vigencia ya a menos de 15 días | No se ofrece «Enviar aviso»: hay que mover la vigencia (un push A nuevo) | **Mantener.** Seguir mandando daría menos de 15 días a los que faltan |
+| LEG-UI-D2 (default de sesión) ✅ cambiado en CF6d (QF-UIX) | Un aviso empezado y no completo, con la vigencia ya a menos de 15 días | No se ofrece «Enviar aviso»: hay que mover la vigencia (un push A nuevo) | **Mantener.** Seguir mandando daría menos de 15 días a los que faltan |
 | ZG-5 | `error.jpeg` (captura del turnero de prod) en la raíz, sin seguimiento | Sin tocar | Excluirlo del commit (`':!error.jpeg'`) o sacarlo del repo |
 
 **Decidido por Martin el 18-nov** (plan §37.2): se mantienen INT-W2-D1, INT-W2-D2, LEG-NOTICE-H2, LEG-NOTICE-D3 y
@@ -5387,7 +5396,7 @@ falten menos de 15 días, con confirmación; el primer envío y el push B conser
 | SUP-PUB-H1 | media | `/privacidad/confirmar` | 🟢 | Isla de cliente: el envío nativo con `no-referrer` sale con `Origin: null` y Next da 500 |
 | SUP-PUB-H2..H6 | media / info | `[LG-3]`, cupo, copy, headers | 🟢 INT-W2 / ZF1 / SUP-E2E | `CLIENT_ISLANDS`; cupo antes de leer; copy de ZB-16/17; headers reales en `[CF6-SUP-E2E3]` |
 | SUP-ERASE-H1 · H2 · H4 · H6 · H10 · H12 | media / info | núcleo | 🟢 | Firma con `PlatformActorRef`; vista previa sin efectos antes del ban; más conservador en el paso 8; `[CF6-SUPG3]`; deshacer un import con la ficha borrada no falla (`[CF6-ERASE14]`) |
-| SUP-ERASE-H3 | media | lote del import | 🔵 (antes del push B) | Arriba |
+| SUP-ERASE-H3 | media | lote del import | 🟢 CF6d QF-SUP + ZF1 | Encabezado y nombre del archivo vaciados por contenido (`[CF6D-SUP3]`, `[CF6D-ZF1-9]`) |
 | SUP-ERASE-H5 | info | copy de la ejecución | 🟢 ZB / ZF1 | Revisado; la campana con el flag apagado cambió con ZB-2 |
 | SUP-ERASE-H11 | info | proceso que muere entre commit y `finalize` | 🟡 (constancia 🟢 ZA-3) | La constancia se reconstruye y reintenta; el mail al titular, las campanas y el aviso a la agenda se pierden |
 | SUP-PORT-D1 · W2-REV-1 | media | pedido vivo de Plataforma | 🔵 → INT-W2-D1 | Arriba |
@@ -5419,7 +5428,7 @@ falten menos de 15 días, con confirmación; el primer envío y el push B conser
 | SUP-UI-D1 · D2 · H1..H4 | info / baja | tarjeta | 🟢 | Actions por prop; plazo sin feriados (A18); `accountBusy`; resultado en conteos; `scope_view` a pedido |
 | LEG-PUB-D1 · D2 · H2..H4 | info | `/proxima` y casilla | 🟢 INT-W3 | Aviso fuera del `<label>`; rutas literales; una sola regla; meta `noindex` |
 | LEG-UI-D1 · D3 · D4 · H3 · H5 | info | Plataforma › Legales | 🟢 / ⚪ | Completo sin botón; loop en un `run`; `platform.read`; seq scan aceptable; QA |
-| LEG-UI-D2 | media | aviso empezado con < 15 días | 🟡 | Arriba (tabla de decisiones) |
+| LEG-UI-D2 | media | aviso empezado con < 15 días | 🟢 CF6d QF-UIX | «Seguir mandando» con confirm (`[CF6D-UIX4]`) |
 | LEG-UI-H1 · ZA-4 · INT-W3-H2 | baja | «Sin entrega» fantasma | 🟢 ZF1 (cuenta suprimida) · 🔴 backlog (destinatario que dejó de serlo) | `[CF6-LEG-ZF1-1]` |
 | LEG-UI-H2 | baja | «Faltan N» antes del primer envío | 🔴 backlog | Exportar un conteo del núcleo |
 | W3-REV-1 | media | copy falso con la cuenta `staff_history` | 🟢 INT-W3 + ZF2 (ZB-4) | `eraseRefusedStaff` reemplaza al error (`[CF6-SUP-UIP3]`, `[CF6-SUP-E2E8]`) |
@@ -5434,21 +5443,323 @@ falten menos de 15 días, con confirmación; el primer envío y el push B conser
 | SUP-E2E-H4 · ZG-4 | info | `bundle-baseline.json` | 🟢 ZG | Solo `/portal/incorporacion` regrabado a mano (102,4 → 111,5); `/plataforma/mensajes/[id]` +6,5 % sobre la base vieja, bajo el ratchet |
 | SUP-E2E-D1 · D2 | info | E2E | ⚪ | Token sembrado; step-up con código de recuperación |
 | ZB-1 | media | copy de la hoja con el flag | 🟢 ZF2 | «Hoy tus fichas no se borran…»; `[CF6-ZB1]` obliga a reescribirlo al prender el flag |
-| ZB-2 | media | mail y campana con el flag apagado | 🔵 (mail) · 🟢 ZF1 (campana) | Arriba |
+| ZB-2 | media | mail y campana con el flag apagado | 🟢 CF6d QF-SUP (mail) · 🟢 ZF1 (campana) | `[CF6-TOK-M5]` con el texto nuevo |
 | ZB-3..ZB-17 · ZB-20 | baja | copy y UX | 🟢 ZF1 / ZF2 | `[CF6-SUP-ZF1-8..10]`, `[CF6-ZB14]` y los render de CF6c |
-| ZA-1 | media | campanas del paso 8 | 🟢 ZF1 · 🔵 OK de Martin | Arriba |
+| ZA-1 | media | campanas del paso 8 | 🟢 ZF1 · ✅ aprobado por Martin el 18-nov | Arriba |
 | ZA-2 | baja-media | `emailLog` del paso 8 | 🟢 ZF1 | `[CF6-SUP-ZF1-2]` |
-| ZA-3 | media | constancia | 🟢 ZF1 + ZG + DOC · 🔵 consola | `no_inbox`, constancia con identidad y fechas, reintentable; RUNBOOK «Repetir supresiones después de un restore» |
+| ZA-3 | media | constancia | 🟢 ZF1 + ZG + DOC · 🔵 consola (decidido 18-nov: Martin setea `PLATFORM_INBOX_EMAIL` antes del push) | `no_inbox`, constancia con identidad y fechas, reintentable; RUNBOOK «Repetir supresiones después de un restore» |
 | ZA-7 | baja | `platform-admin-guard` | 🟢 ZF1 | Primera sentencia y clave exacta (`[CF6-SUP-ZF1-12]`) |
 | ZA-10 | info | canje ∥ cierre | ⚪ QA | Al cerrar un CONFIRMED por link, avisarle al titular por el ticket |
 | ZG-1 | info | `[PP-OTP6]` rol service | ⚪ intermitente | Fuera de CF6 (TESTING «Intermitentes») |
 | ZG-3 | info | `/agenda` 179,9/180 | ⚪ | Lo próximo que entre a su first load resta antes de sumar |
 | ZG-5 | info | `error.jpeg` | 🔵 Martin | Arriba |
 
+### <a id="ronda-cf6d"></a>Ronda CF6d (18-nov): QA y feedback del cliente antes del push único (M40, ADR-055)
+
+Cuarta tanda de CF6 (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §37; diseño en `wip-20/cf6d-design.md`,
+brief en `wip-20/brief-cf6d.md`). El detalle sesión por sesión está en `wip-20/cf6d-hallazgos.md` y `wip-20/cf6d-handoffs.md`.
+Las sesiones `QF-*` (no son las «QA-M/QA-E» de T6/T7), los `W0..W3-REV`, `INT-W1..W3` y `ZA/ZB/ZF1/ZF2/ZG/DOC` de esta ronda
+son **de CF6d**: no son los de CF6a, CF6b, CF6c, BC1-BC4, F1, PP ni CZ.
+
+Qué hizo: las decisiones de Martin del 18-nov sobre CF6a/b/c (asentadas en sus tablas, arriba) y los 6 ítems del cliente
+(§37.1): «Nota del consultorio» (M40, ADR-055) y el import (nota por fila, «No importar», «Ya importados», «Aplicar a
+todas»), «Mi perfil», sede y turnero en el celular (contra `error.jpeg`), alta del portal precargada y sin el error de 1 s.
+
+En `develop`, **sin push**:
+- `2cb370b` (W0, QF-MIG = **M40** `cf6d_nota_consultorio`, sus gates y las decisiones del 18-nov en AUDIT)
+- `ad054c4` (W1: QF-K, QF-LK, QF-PSM, QF-PORT, QF-PUB, QF-HCR, QF-PRF, QF-UIX)
+- `e40feae` (W2: QF-STG, QF-ACT, QF-COMMIT, QF-PAT, QF-SUP, QF-LEAK)
+- `a53ef31` (W3: QF-UR, QF-UC, QF-UP, QF-GRD, más QF-STG2)
+- `2ef86cd` (W4: QF-E2E-A, QF-E2E-B)
+- Z (ZA, ZB, ZF1, ZF2, ZG y DOC) sin commit al escribir esto: 44 archivos modificados + `tests/integration/cf6d-zf1-redact.test.ts`.
+
+M40 está aplicada solo en el Docker local (68 migraciones) y sale con el **push único de CF6, quinta y última** (M36 → M37 →
+M38 → M39 → M40; [RUNBOOK «Push único de CF6»](MIGRACIONES-RUNBOOK.md#push-cf6) y «M40 en prod»): antes del deploy y **sin
+importaciones abiertas** (`pre.M40.activity`). Flags sin cambios: `TENANT_RECORD_ERASURE_ENABLED = false`, `LEGAL_VERSION =
+"2026-10-31"`, `LEGAL_NEXT.status = "draft"`. El modelo está en ARCHITECTURE «CF6d» (ADR-055 y las enmiendas de ADR-047,
+ADR-052, ADR-054, C-CZP4, C-EJP13, C-RM5, C-PSM16 y legales), la seguridad en SECURITY §36 y el QA en [QA «CF6d»](QA.md).
+
+**Gate ZG (18-nov) ✅ — gate final de CF6 + CF6d.** HEAD `2ef86cd` + el árbol de ZF1/ZF2 + lo de ZG, en serie, un comando
+pesado por vez. Build y E2E en copia aislada (`git archive` + rsync sin `.env*`, `find` = 0, `diff -rq` idéntica,
+`node_modules` con `cp -cR`, los dos locks, todo borrado al final).
+- `tsc` 0, `guard:isolation` OK, `next lint` 0 errores (los 3 warnings viejos), `check:actions` OK (556 ids, manifest 577).
+- Unit: 873 archivos, 13.110 en UTC y 13.110 en AR.
+- Integración: app 6.431 + 27 skip (516 archivos), owner 6.374 + 83 skip con **1 rojo** (`[CF6D-STG3]` (a) plan genérico:
+  falso rojo del matcher, ZG-1, arreglado en el test; después 2/2 ×3 en owner y 2/2 en app y service), service 6.431 + 27
+  skip a la primera.
+- `migrate deploy` / `status`: 68, al día. `--post` local: **174 PASS · 0 WARN · 0 FAIL · 3 SKIP**. `--pre` local
+  informativo: 56 PASS · 5 WARN (M36-M40 ya aplicadas) · 1 FAIL (`pg_dump` 14.18, del entorno) · 29 SKIP; `pre.LEG.portalTerms`
+  y `pre.LEG.notice` PASS. `migrate diff`: las 41 aceptadas (M40 no suma).
+- `perf:bundle` 0 rutas pasadas (117): `/agenda` **179,9**/180 · `/pacientes/[id]` **178,1**/180 · `/pacientes/importar/[batchId]`
+  164,6 · `/dashboard` 159,4 · portal máx. 117,4/125 · públicas máx. 115,1/120 · turnero 124,3/135 · Plataforma máx. 156,7 ·
+  `/tv` 117,4/125.
+- E2E completa (4 proyectos): **349 ✓ · 9 skip · 0 ✗ · 0 flaky** (20 min), a la primera; `cf6d-ui` 14/14 con `[CF6D-E2E5g]`
+  y `[CF6D-E2E5i]` activos; `mb2-desk`, `mb2-tablet`, `brand` y `mb2-tap-audit` verdes sin subir conteos; `[HCR-E2E5]` e
+  `[IMP-E2E-4/8]` verdes a la primera.
+- `tests/perf`: 84 verdes; `compare.ts` sin regresiones fuera de umbral (118 escenarios, 88 nuevos); `agendaPayloadBytes`
+  327.633 / 400.000.
+
+<a id="cf6d-18nov"></a>**Decisiones de Martin del 18-nov (asentadas en las tablas de CF6a, CF6b y CF6c; qué hizo CF6d).**
+
+| ID (ronda) | Decisión | Hecho en CF6d |
+|---|---|---|
+| ZA-2 (CF6a) | Arreglar ahora, con repro primero | QF-LK: los dos ciclos 40P01 reproducidos con dos conexiones y cerrados (advisory + `FOR KEY SHARE`, 2 sentencias), `[CF6D-LK1..4]` |
+| ZG-5 · ZG-4 (CF6a) | Arreglar el harness de HCR ahora | QF-HCR: cuerpos leídos en Node; lectura fallida = sin inspeccionar (`[CF6D-HCR1..2]`) |
+| ZB-4 (CF6a) | Un solo chip «Creado por X» | QF-UIX (`[CF6D-UIX1]`) |
+| ZB-12 (CF6a) | Texto completo del confirm | QF-UIX (`[CF6D-UIX2]`) |
+| P0-DOC2-H1 · P0-PRE-H4 (CF6a) | Los hace Martin antes del push | Consola: bucket `exercise-media` ampliado y `pg_dump` 17 (RUNBOOK paso 1) |
+| D-INT-W1-1, D-INT-W2-1 + ZA-4, PSM-DEP-D3, PSM-PAYR-D6, PSM-K2-H1, D-K1-1 (CF6b) | Se mantienen | — |
+| W2-REV-7 (CF6b) | Finalizar perdona la seña PENDING | QF-PSM (`[CF6D-PSM1]`) |
+| ZA-3 (CF6b) | Solo ACTIVE/AUTHORIZED → PAID salda la seña | QF-PSM, línea literal (`[CF6D-PSM2]`) |
+| ZB-18 (CF6b) | Confirm según el motivo prendido | QF-UIX (`[CF6D-UIX3]`) |
+| INT-W2-D1, INT-W2-D2, LEG-NOTICE-H2, LEG-NOTICE-D3, LEG-NOTICE-D4 (CF6c) | Se mantienen; **ZA-1 aprobado** | — |
+| ZA-3 (CF6c) | Martin setea `PLATFORM_INBOX_EMAIL` antes del push; el `no_inbox` queda | Consola (RUNBOOK paso 1) |
+| ZB-2 (CF6c) | Texto nuevo del mail con el borrado apagado | QF-SUP (`[CF6-TOK-M5]`); A6 de LEGALES-ABOGADO |
+| SUP-ERASE-H3 (CF6c) | Ahora, por contenido del encabezado | QF-SUP + ZF1 (`[CF6D-SUP3]`, `[CF6D-ZF1-9]`) |
+| LEG-UI-D2 (CF6c) | «Seguir mandando» un aviso empezado, con confirm | QF-UIX (`[CF6D-UIX4]`) |
+
+<a id="cf6d-orquestador"></a>**Decisiones técnicas del orquestador en Z** (sobre lo que dejaron INT-W1/W2; se aplicaron, pero
+Martin no las confirmó: van también al recap de abajo): W2-REV-4 **sí** (el catch del tramo del commit loguea solo `name` y
+`code`) · W2-REV-5 + QF-SUP-D1: **criterio estricto** por nombre en la supresión (se mantiene) · QF-SUP-H1 **sí** (`fileName`
+del lote en NULL en la misma tx) · QF-PAT-H4: la nota **se puede editar** en una ficha archivada (se mantiene) · QF-PSM-H1
+**sí** (al cerrar el plan se anula el link vivo de «Seña del plan») · QF-PRF-H1 **sí** (`key={rawTab ?? ""}`) · QF-E2E-B-H1 y
+H2 **sí** (ZF2) · W1-REV-5 aceptado («… en [Mi perfil].» sin comillas).
+
+<a id="cf6d-decisiones"></a>**Lo que decide Martin** (cada fila tiene un default **ya aplicado en el código**; si no
+contesta, queda el default).
+
+| # | ID | Pregunta | Default aplicado | Recomendación |
+|---|---|---|---|---|
+| 1 | **ZA-4** (media, plata; QF-PSM-H2) | Un link del plan (o el de «Seña del plan») que **venció** y Mercado Pago igual cobró (`EXPIRED → PAID`): ¿salda la seña? | **No** (letra de la decisión del 18-nov, que hablaba de pagos **anulados**): la plata entra como crédito del plan y el portal sigue pidiendo la seña a un paciente que pagó. El webhook avisa «Pago de un link vencido» | **Sumar `EXPIRED`** (`o.from === "EXPIRED"` en `lib/plan-deposit-settle-internal.ts`) con `[CF6D-PSM3]`, en la próxima tanda. Si prefiere la letra, anotarlo y ajustar el copy de «Pago de un link vencido» |
+| 2 | ZB (1) | Turnero en la compu, paso 1: hoy 2 profesionales por fila con la foto al costado; §37.1 decía «2 / 4» y C-QF-PUB solo fijó el celular | Así | **Dejarlo así**: al lado del resumen «Tu turno» la columna mide ~800 px y 4 tarjetas verticales cortan el nombre |
+| 3 | ZB (2) · QF-UP-H3 | Una «Nota del consultorio» larga (hasta 2.000) en el hero a 390 empuja las pestañas | Entera | **Entera en CF6d**; recorte a ~6 líneas con «Ver toda» en una tanda de pulido si el cliente carga notas largas (exige una variante por tier) |
+| 4 | ZB-5 · D-VX9 | La barra fija de la sede dejaba ver el texto del hero por debajo; ZB propuso blur, pero D-VX9 prohíbe `backdrop-filter` en superficies públicas | ZF2 la dejó **opaca** (`#f7fafd`, el fondo de la página) | **Dejarla opaca**; pedir una excepción a D-VX9 solo si la quiere translúcida |
+| 5 | **ZF1-H1** (baja, plata) | Repreciar un plan a «sin precio» perdona la seña PENDING pero deja vivo su link (el mismo caso de QF-PSM-H1, que la decisión nombraba solo para cancelar, archivar y finalizar) | Sin cambio | **Arreglarlo en la próxima tanda** con el mismo molde (`cancelPlanDepositLinksOnCloseInTx` + `expireChargeIds` del edit) |
+| 6 | QF-GRD-H1..H6 | Diagnóstico dormido (4 componentes + 2 pantallas + `getPatientName`), código muerto de UI (`coming-soon`, `read-only-write-guard`, `portal-tabs`, `profile-change-form`) y 12 endpoints `"use server"` sin UI (cada uno con su gate, sin fuga) | En las allowlists de `cf6d-orphans` con motivo; nada borrado | **Conservar Diagnóstico** (decisión vigente de CF4); el resto en una tanda de limpieza (borrar el muerto, pasar los endpoints a no exportados; `adoptBookingSeries` solo si «adoptar una serie a un plan» sale del planning) |
+
+<a id="cf6d-cierres"></a>**Cierres de filas de rondas anteriores** (además de las decisiones del 18-nov, arriba).
+
+| ID (ronda) | Qué cerró | Evidencia |
+|---|---|---|
+| P0B-H17 (CF6b) | ZA-2 de CF6a | QF-LK |
+| QF-UC-H1 = preexistente de BC4 (C-ARC4) | Obras sociales archivadas en el DTO del lote del import | INT-W3, `[CF6D-INT3-1]` |
+| QF-E2E-B-H2 = preexistente de MB2-W2 (`737d9b9`) | Con la barra superior, el menú de cuenta y el «Más ▾» quedaban debajo del contenido | ZF2, `[CF6D-E2E5i]` |
+| ZG-4 (CF6a) · `[HCR-E2E5]` | Ya no es intermitente: 5 corridas seguidas verdes | ZG-5 de CF6d |
+| Ítems 1-6 del feedback del cliente (§37.1) | Nota al importar, «No importar», «Ya importado», «Aplicar a todas», 2 / 4 por fila, la foto («Mi perfil»), el turnero en el celular, el alta del portal precargada y sin el error de 1 s | Esta ronda, QA «CF6d» |
+
+<a id="cf6d-hallazgos"></a>**Hallazgos** (🟢 cerrado · 🟡 aceptado o default · 🔵 decide Martin, arriba · 🔴 backlog · ⚪ info).
+
+| ID | Sev. | Dónde | Estado | Qué |
+|---|---|---|---|---|
+| QF-MIG-H1 | media | foto de «Ya importados» | 🟢 QF-STG2 (`[CF6D-STG3]`) | Con estadísticas viejas el planner recorría el índice de M33b entero por paciente |
+| QF-MIG-H2 | baja | `[CF6D-MIG4]` | ⚪ | El ANALYZE dentro de la tx con ROLLBACK actualiza `reltuples` (no transaccional); solo el Docker local |
+| QF-MIG-H3 | baja | `pg_dump` 14 | 🔵 ambiente | = P0-PRE-H4: `pg_dump` 17 en el `PATH` antes del push |
+| QF-MIG-D1..D3 | info | precheck de M40 | 🟡 | `pre.M40.activity` WARN con lotes en curso o borradores de < 30 min; `pre.M40.targets` exige las 21 columnas exactas de M30; `post.M30.*` acumulan con `m40Applied` |
+| W0-REV-1 · W0-REV-2 | baja | `m40ColumnsCheck`, `[CF6D-MIG5/6]` | 🟢 INT-W1 | Índice hecho a mano sobre las columnas nuevas → FAIL; casos «sin M40» de los acumulados |
+| W0-REV-3 | baja | RUNBOOK, reintento de M36..M40 | 🟢 DOC | Antes del `resolve`, `pre.migrations.failed` da FAIL esperado: el procedimiento del push lo dice |
+| W0-REV-4 | info | dueños, `[CF6D-MIG4]` | ⚪ | Cambios previstos fuera de la lista; MIG4 prueba que el índice es elegible, no que el planner lo elija |
+| QF-PSM-H1 · W1-REV (apoyo) | baja | cerrar el plan con link vivo de la seña | 🟢 ZF1 (decisión del orquestador) | Cancelar, finalizar o archivar anula el link de «Seña del plan» (`manual`, la preferencia se vence después del commit; `[CF6D-ZF1-10/11]`) |
+| QF-PSM-H2 → ZA-4 | media | `EXPIRED → PAID` | 🔵 | Arriba |
+| QF-PSM-H3 · QF-PSM-D1 | info | duplicado del plan, lector del portal | ⚪ | Coherentes con la decisión; sin cambio |
+| QF-PORT-D1..D5 | baja | precarga del alta | 🟡 | Celular AR sin 0 ni 15, DNI como lo cargó el consultorio; `slug` ajeno → regla «exactamente una»; campo por campo; «navegando» sin timer; si la lectura falla, sin precarga y log sin PHI |
+| QF-PORT-H1 | baja | `hooks/use-light-save.ts` | 🔴 backlog | El hook no sabe de «navegando»: hoy lo garantizan el ratchet y `tsc` |
+| QF-PORT-H2 · H3 | info | barrido, bundle | 🟢 / ⚪ | 6 actions que redirigen, las 3 del contrato tenían el bug; isla de 3.739 B gz |
+| QF-PUB-D1..D5 | baja | sede y turnero | 🟡 | Foto de 72 por `zoom` (Firefox < 126 la deja en 96); un bloque `max-width: 560px`; colores del stepper; «y N más» en `sede-page.tsx`; tarjeta centrada con botón a todo el ancho |
+| QF-PUB-H1 · H2 | baja / info | bundle, orden del header | 🟢 ZG / ⚪ | 0 kB de JS (turnero 124,3, `/[slug]` 101,6) |
+| QF-LK-H1 | media | `lib/plan-lock.ts` | 🟢 QF-LK | ZA-2 de CF6a confirmado por repro y cerrado |
+| QF-LK-H2 · H3 | info | familia de ciclos | ⚪ | KEY SHARE cierra la familia; forma residual teórica sin caso en el repo |
+| QF-LK-D1 · D2 | info | primitiva, `[CF6D-LK4]` | 🟡 | Advisory por `lockPlanPatient`; deadlocks por `pg_stat_database` (toda la base) |
+| QF-LK-H4 | info | `plans-move` (service) | ⚪ intermitente | Errores de conexión con otra sesión en el Docker; no salió en ZG |
+| QF-UIX-H1 · H2 | info | núcleo del aviso, «Seguir mandando» | ⚪ | El núcleo ya dejaba seguir; con todos reservados y fallidos corre una vuelta vacía (inocuo) |
+| QF-UIX-D1 · ZB-9 | baja | copy de «Seguir mandando» | 🟢 ZF2 | La tarjeta ya no se contradice («la vigencia prevista (el …) está a menos de 15 días…») |
+| QF-UIX-D2 | baja | `continue_late` con la vigencia ya cumplida | 🟡 | Se ofrece igual; el push B sigue frenado por `pre.LEG.notice` (cortar el día de la vigencia es una línea) |
+| QF-HCR-H1 · H2 | info | harness | 🟢 | Antes 410 lecturas fallidas contadas como limpias; después 0 sin inspeccionar en 567 cuerpos; `[HCR-E2E5]` 43 s → 5 s |
+| QF-HCR-D1..D4 | info | harness | 🟡 | `expectNoLeak` estricto con ≥ 1 leída; qué se intercepta; lectura fallida aborta el pedido; seam de test |
+| QF-PRF-H1 | baja | «Ayuda y soporte» estando en `/configuracion` | 🟢 ZF2 (decisión del orquestador) | `key={rawTab ?? ""}` en `<ConfiguracionClient>` |
+| QF-PRF-H2 | baja | `MI_AGENDA_COPY.sectionProfile`, `photo` / `license` | 🔴 backlog | Sin uso; borrar con `ct-l-user-license` y `ph-s-user-photo` |
+| QF-PRF-H3 · W1-REV-1 | media | `sede.module.css` breakpoint crudo | 🟢 INT-W1 | `@media (--k-desktop)`; con «modo tablet» forzado la sede va en 3 columnas (INT-W1-H2) |
+| QF-PRF-D1 · W1-REV-5 | baja | «… en [Mi perfil].» | 🟢 aceptado (orquestador) | El link no lleva comillas (molde de «Avisos») |
+| QF-PRF-D2..D4 | baja | menús, entrada, intro de la foto | 🟡 | «Mi perfil» en el menú del topbar para todos (soporte cae en otra pestaña); Secretaria sin delegaciones entra por «Mi perfil»; intro «Es tu avatar en la app…» |
+| QF-K-D1 | baja | `normalizeOfficeNote` | 🟡 | Un CR suelto también es salto de línea (`[CF6D-K1]`) |
+| QF-K-D2 · W1-REV-6 | baja | resultado del reporte | 🟡 / 🟢 DOC | «Marcado «No importar»» (literal de C-QF-IMP9) y no «No importado» de §37.1; el QA quedó alineado |
+| QF-K-D3 · QF-K-D4 | info | copy sin literal, forma de `summary.ready` | 🟢 ZB-11 / 🟡 | Revisados por ZB; el server agrupa por unidad y reduce |
+| QF-K-H1 · W1-REV-3 | baja | fixture con `imported` | 🟢 INT-W1 | `tsc` 0 |
+| QF-K-H2 | baja | textos viejos fuera de dueño | 🟢 QF-UR + ZF2 (ZB-10) | «No se importa» / «Volver a incluir»; comentarios del mapeo a «Ignorar columna» |
+| W1-REV-2 | alta | `configuracion/page.tsx` sin `miPerfil` | 🟢 INT-W1 | Sin eso la pestaña no existía |
+| W1-REV-4 | media | `ej-ejercicios.spec.ts` con los chips viejos | 🟢 INT-W1 + ZG | Verde en la E2E completa |
+| W1-REV-7 | baja | ratchet `[CF6D-PORT-R2]` | 🔴 backlog | No ve `redirect` con alias ni dentro de un helper (0 casos hoy) |
+| W1-REV-8 · INT-W1-H1 · INT-W2-H2 | info | `[CF6D-LK4]`, intermitentes | 🟢 DOC | TESTING: `cf6d-lk` se corre solo (~30 s, deadlocks de toda la base); `public-booking` y otros por corte de conexión |
+| W1-REV-9 | info | proceso | ⚪ | Algunos tests no nacieron `it.fails` (con evidencia de rojo) |
+| INT-W1-H2 | info | sede con «modo tablet» | 🟢 DOC | 3 columnas a ≥ 1024 con `ks_ui` tablet (ARCHITECTURE «CF6d») |
+| QF-COMMIT-D1..D3 | baja | commit con nota | 🟡 | `NOTE_KEPT` solo en filas que traían nota y con otro texto; `.reactivate` también suma `officeNote`; audit con `auditInTx` en loop |
+| QF-COMMIT-H1 · W2-REV-1 | media | barra vs resultado (SAME con nota) | 🟢 INT-W2 | `noteFill` en SQL con el alias corregido (`[CF6D-ACT3]`) |
+| QF-COMMIT-H2 | baja | perf del commit con nota en todas las filas | 🔴 backlog | Sin medir (estimado < 1 s por tramo, techo 8 s) |
+| QF-COMMIT-H3 | info | tramo en filas vs barra en unidades | ⚪ | Ya era así |
+| QF-ACT-D1..D4 | baja | actions del import | 🟡 | `prevImported` de `data.prevImport` (+0); la nota de fila sube la versión aunque sea igual y vale en una descartada; forma Prisma de «Errores…»; coincidencias por `$queryRaw` con el booleano |
+| QF-ACT-H1 | baja | `needsReview.tab` | 🟢 QF-ACT | Un «ya importado» frenado mandaba a la pestaña equivocada |
+| QF-ACT-H2 · QF-PAT · QF-UR-H1 · QF-UP-H2 · W3-REV-3 | baja | `server-surface-guard` | 🟢 INT-W2 / INT-W3 | Entradas puestas y sacadas al montar la UI |
+| QF-ACT-H3 | info | tests que simulan la subida | 🟢 INT-W2 | `cf6d-act` + `cf6d-stg` juntos en los 3 roles |
+| QF-STG-H1 · QF-STG2-H1 · ZA-8 | info | plan de la foto | ⚪ | Con cientos de lotes confirmados (o miles sin ANALYZE), mirar el plan; hoy decenas |
+| QF-STG-H2 | media | re-subidas después de confirmar | 🟢 ZG | `imp-importar` y `ficha-import` no re-suben; `[CF6D-E2E2]` lo cubre |
+| QF-STG-H3 · QF-UR-H2 · ZB-10 | baja | re-mapeo y «Ya importados» | 🟢 ZB | El re-mapeo solo se ofrece con `needsMapping` (todas ERROR): no hay decisiones que perder |
+| QF-STG-D1..D3 | info | re-mapeo | 🟡 | La nota vuelve aunque la fila quede ERROR; `prevImport` ausente fuera de la líder; +1 sentencia en el re-mapeo |
+| INT-W2-H1 · QF-STG2-D1 | media | forma de C-QF-IMP1 | 🟢 QF-STG2 | CTE + mapa `jsonb` vía InitPlan (enmienda de forma en ARCHITECTURE; el `LEFT JOIN` al CTE dio 4 s) |
+| QF-STG2-H2 | info | ANALYZE de `[CF6D-STG3]` (b) | 🟢 DOC | Persiste en el Docker compartido: correrlo solo |
+| QF-PAT-D1..D4 · D6 | baja | la nota en el perfil | 🟡 | Guardar mueve `updatedAt` (otro «Editar datos» abierto ve «La ficha cambió…»); sello monotónico; > 4.000 crudos = `tooLong`; copys; borrar lo inexistente no escribe |
+| QF-PAT-D5 · ZB-8 | baja | nombre del editor | 🟢 ZF1 | «Usuario sin nombre» para cualquier rol (desvío mínimo del literal de C-QF-NOTE2) |
+| QF-PAT-H1 · W3-REV-7 · ZA-2 | baja | columnas crudas en el RSC del perfil | 🟢 ZF1 | `PatientCore` las omite; `[CF6D-ZF1-5]` |
+| QF-PAT-H2 · H3 | baja | fixtures, `PatientFullCore` | 🟢 INT-W2 | `tsc` 0 |
+| QF-PAT-H4 | baja | nota en una ficha archivada | 🟡 (decisión del orquestador) | Se puede editar (como el domicilio) |
+| QF-SUP-D1 · W2-REV-5 | baja | criterio por nombre del encabezado | 🟡 (decisión del orquestador) | Estricto: las celdas cubren el nombre completo; una ficha de 3 palabras con «Ana» y «Paz» en dos celdas no entra (sí por DNI, email o teléfono); la clave de teléfono puede coincidir con el DNI de otro (costo: re-subir un borrador) |
+| QF-SUP-D2 | baja | borrador sin encabezado | 🟡 | No se puede re-mapear: hay que volver a subirlo |
+| QF-SUP-H1 | baja | `fileName` del lote | 🟢 ZF1 (decisión del orquestador) | NULL cuando el encabezado o el nombre del archivo nombran a la persona (`[CF6D-ZF1-9]`) |
+| QF-SUP-H2 · W2-REV-8 | info | lock del import en la supresión | ⚪ | Ventana de ms con un re-mapeo; un 40P01 con un tramo del commit cae en «busy» y se reintenta |
+| QF-SUP-H3 · H4 | info | `result.scrubbed`, función privada | ⚪ | Los encabezados vaciados no se cuentan en la constancia; la comparación la cubre `[CF6D-SUP3]` |
+| QF-LEAK-D1..D5 | info | guard de la nota | 🟡 | La action nombra la vista; la supresión = los 2 módulos; más estricto que el literal; sin `it.fails` (LEAK0 y B0 son el rojo); exime solo `"patient.officeNote.update"` |
+| QF-LEAK-H1 | baja | `lib/bookings.ts` `listBookingsInRange` | 🔴 backlog | Lee la ficha con `include` (proyecta campo por campo): a `select` en la próxima sesión serial de `bookings.ts` |
+| QF-LEAK-H2 · H3 | info | intermitente, componentes | ⚪ / 🟢 | No se reprodujo; QF-UP no nombra la vista en la página |
+| W2-REV-2 | baja | allowlist de quién importa `patient-office-note-internal` | 🔴 backlog | `OFFICE_NOTE_SELECT` lee la nota sin nombrarla: un importador nuevo pasaría LEAK1/LEAK3 |
+| W2-REV-3 · ZA-3 | baja | ratchet de lecturas sin `select` | 🟢 ZF1 | Turnero, `app/(portal)`, `app/(booking)`, `app/(sede)`, `app/api/portal`, mails, WhatsApp y exports; `update/create/upsert` usados (`[CF6D-ZF1-6]`) |
+| W2-REV-4 | baja | `reportError` del commit | 🟢 ZF1 (decisión del orquestador) | Solo `name` y `code`, sin Sentry (`[CF6D-ZF1-4]`) |
+| W2-REV-6 | info | texto de QF-ACT-D2 | 🟢 DOC | Con `needsMapping` todas las filas son ERROR: `setImportRowNote` las rechaza (el código está bien) |
+| W2-REV-7 · ZB-7 | baja | > 4.000 crudos en `setImportRowNote` | 🟢 ZF1 | `OFFICE_NOTE_COPY.tooLong` (`[CF6D-ZF1-7]`) |
+| W2-REV nit · ZF1-H3 | info | `noteLength` duplicado | ⚪ | No cambia nada |
+| QF-UC-D1 · D2 | baja | barra y «Aplicar a todas» | 🟢 aceptado (ZB-11) | Una sola cifra «X no se importan»; «Aplicar a todas» con ≥ 2 y manda todos los grupos |
+| QF-UC-D3 | info | `readySummary` exportada | 🔴 backlog | Volverla privada |
+| QF-UC-H1 | media | obras sociales archivadas en el DTO | 🟢 INT-W3 | Preexistente de BC4 (`[CF6D-INT3-1]`) |
+| QF-UC-H2 | info | tope 2.000 duplicado | 🔴 backlog | A un `*-constants.ts` |
+| QF-UC-H3 · W3-REV-2 | media | la página pasaba la barra vieja | 🟢 INT-W3 | `readyBarCounts(summary)` |
+| QF-UR-D1..D6 | baja | revisión del import | 🟡 (D3 y D6 aceptados por ZB) | «No importar» en la líder; «Nota» también en filas que ya traen nota; copy; aviso «la tuya no la reemplaza»; texto crudo al server; banner sky |
+| QF-UR-H3 | info | render con `useTransition` | 🟢 DOC | TESTING |
+| QF-UP-D1..D6 | baja | la nota en el perfil | 🟡 (D6 con el rótulo de ZB-2) | Drawer por `next/dynamic`; debajo de la fila de datos; borrar = vaciar con confirm; «Recargar» conserva el borrador; sin nota y sin poder editar no se pinta; copy |
+| QF-UP-H1 | media | `patient-profile-admin` (mock) | 🟢 INT-W3 | `writableError` en el mock |
+| QF-UP-H3 | baja | nota larga a 390 | 🔵 | Arriba (#3) |
+| QF-UP-H4 · W3-REV-10 | info | bundles | 🟢 ZG | `/pacientes/[id]` 178,1 y el import 164,6, baseline regrabada a mano |
+| QF-GRD-H1 | baja | Diagnóstico dormido | 🔵 | Arriba (#6; conservar) |
+| QF-GRD-H2..H6 | baja | código muerto y endpoints sin UI | 🔵 | Arriba (#6; limpieza) |
+| QF-GRD-H7 | baja | `controls.tsx:30` | 🔴 backlog | Comentario viejo sobre «Planes y pagos» de la Secretaria |
+| QF-GRD-D1 · D2 | info | mapa por rol | 🟡 | `gatesFor` compilado con esbuild; soporte sin fila de menús |
+| W3-REV-1 | alta | `refresh-ratchet` | 🟢 INT-W3 | `// refresh-ok` en el «Recargar» del Drawer |
+| W3-REV-4 · ZA-7 | baja | `[CF6D-GRD2]` y `import type` | 🟢 ZF2 | Un `import type` a un `.tsx` no lo monta; caso sintético |
+| W3-REV-5 | baja | `accessOf` copia el pegamento | 🔴 backlog | `configAccessFor` puro compartido y `gatesFor` exportado |
+| W3-REV-6 | baja | `.then((m) => …)` en el analizador | 🔴 backlog | Cortar la búsqueda en el `)` del `.then` (solo puede esconder, nunca inventar) |
+| W3-REV-8 · ZB-2 | baja | los dos Drawers de la nota | 🟢 ZF2 | Toasts sin punto, contador «2.000», rótulo «Nota del consultorio», «Cancelar» cierra directo |
+| W3-REV-9 · ZB-1 | media | nota en una unidad en «No importar» | 🟢 ZF2 | El Drawer avisa que la nota llega a la ficha solo si la incluyen |
+| INT-W3-H1 | info | QF-UC-H1 en INT-W3 | 🟢 DOC | `cf6d-act` 10 casos |
+| QF-E2E-A-H1 | info | `getByRole("alert")` | 🟢 DOC | El anunciador de rutas de Next cuenta siempre 1 (TESTING) |
+| QF-E2E-A-H2 | info | `ErrorsTable` sin `data-row` | 🔴 backlog (opcional) | Sin efecto para el usuario |
+| QF-E2E-B-H1 | media | «Mi perfil» en la barra lateral | 🟢 ZF2 | `ProfileMenu` (chrome default de escritorio), avatar de 18 (ZB-6); en el mapa por rol; `[CF6D-E2E5g]` |
+| QF-E2E-B-H2 | **alta** | menú de cuenta y «Más ▾» del topbar tapados | 🟢 ZF2 | Preexistente de MB2-W2, en prod: `.topbar { position: relative; z-index: 40 }` (debajo del backdrop del Drawer, 45); `[CF6D-E2E5i]`; `mb2-desk`, `mb2-tablet`, `brand`, `mb2-tap-audit` verdes |
+| QF-E2E-B-D1 · D2 | info | `cf6d-ui` | 🟡 | Sin tag `@390` (fija sus anchos); la sede se publica por la UI |
+| ZB-3 · ZB-4 · ZB-6 | baja | «MN 12345», pestaña bajo el degradé, avatar | 🟢 ZF2 | Espacio duro; `scroll-margin-inline: 44px`; avatar de 18 |
+| ZB-5 | baja | barra fija de la sede | 🟢 ZF2 · 🔵 | Opaca por D-VX9 (desvío de la propuesta de blur): arriba (#4) |
+| ZB-11 | info | revisión de copy | ⚪ | Aceptados QF-UC-D1/D2, QF-UR-D3/D6, QF-UP-D6, QF-PAT-D4, QF-K-D3, QF-PUB-D4, W1-REV-5 y las observaciones de QF-E2E-B |
+| ZB (1) | info | turnero en la compu | 🔵 | Arriba (#2) |
+| ZA-1 | media | DETAIL de Postgres en logs y Sentry | 🟢 ZF1 | `lib/redact.ts` («Failing row contains» hasta el final, «Key (…)=(…)» con paréntesis anidados) y `serializeError().stack` solo frames (`[CF6D-ZF1-1..3]`, errores reales del Docker) |
+| ZA-4 | media | `EXPIRED → PAID` | 🔵 | Arriba (#1) |
+| ZA-5 | baja | RUNBOOK «Push único de CF6» | 🟢 DOC | M36 → M40, `pre.M40.activity` / `info`, «las 5», QA «CF6d» |
+| ZA-6 | baja | harness HCR y RSC prefetcheado | 🟢 ZF2 | Desvío de la propuesta: en vez de `allEntries`, `documentEntries` (lo leído desde el último documento de la página) |
+| ZA-9 | info | SUP-ERASE-H3 por contenido | ⚪ | Falso positivo residual: una celda numérica de otra persona igual al DNI de la borrada (costo: re-subir un borrador) |
+| ZF1-H1 | baja | repreciar a «sin precio» | 🔵 | Arriba (#5) |
+| ZF1-H2 | info | Sentry | ⚪ | El error del tramo del commit ya no va a Sentry; los demás `reportError` sobre `Patient` sí, redactados |
+| ZG-1 | baja | `[CF6D-STG3]` (a) genérico, owner | 🟢 ZG | Falso rojo del matcher: el recorrido por lote dentro del CTE (loops 1) no es por paciente; el lib no cambió |
+| ZG-2 | info | `/pacientes/[id]` 178,1/180 | ⚪ | Con `/agenda` (179,9), lo próximo que entre a su first load resta antes |
+| ZG-3 | info | `bundle-baseline.json` | 🟢 DOC | `/plataforma/mensajes/[id]` +6,5 %, `/suspendido` +3,9 %, `/portal/ajustes` +2,4 % siguen con la base vieja (PERF) |
+| ZG-4 | info | `error.jpeg` | 🔵 Martin | Excluirlo del commit (`':!error.jpeg'`) o sacarlo |
+| ZG-5 | info | `[HCR-E2E5]` | 🟢 | Quinta corrida seguida verde: ZG-4 de CF6a cerrado |
+
+### <a id="cf6-recap"></a>Recap de pendientes (CF6a..CF6d): defaults que Martin todavía no confirmó
+
+Insumo del recap final con Martin. Están **todas** las decisiones de severidad media o baja de las Rondas CF6a, CF6b, CF6c
+y CF6d que quedaron con un default o una recomendación **ya aplicados** y que Martin no confirmó explícitamente. Las que
+contestó el 18-nov (tabla de arriba) **no** van. Si no contesta, queda el default. «Técnico» = sin efecto para el usuario.
+
+**CF6d · lo que decide Martin** (la tabla [«Lo que decide Martin»](#cf6d-decisiones), arriba): **ZA-4** (`EXPIRED → PAID` y
+la seña; rec. sumar `EXPIRED`) · **turnero en la compu** 2 por fila (rec. dejarlo) · **nota larga** a 390 (rec. entera
+ahora, «Ver toda» después) · **barra de la sede opaca** por D-VX9 (rec. dejarla) · **ZF1-H1** repreciar a «sin precio» (rec.
+próxima tanda) · **QF-GRD** Diagnóstico y código muerto (rec. conservar Diagnóstico, limpiar el resto en otra tanda).
+
+**CF6d · decisiones del orquestador y defaults de sesión con efecto visible.**
+
+| ID | Sev. | Qué es, en simple | Default aplicado | Recomendación |
+|---|---|---|---|---|
+| QF-PAT-H4 | baja | ¿Se puede editar la nota de un paciente archivado? | Sí (como el domicilio) | Mantener |
+| QF-SUP-D1 · W2-REV-5 | baja | Al suprimir a alguien, ¿cuándo se considera que el encabezado de una planilla importada lo nombra por su nombre? | Solo si las celdas cubren el nombre completo (≥ 2 palabras); DNI, email y teléfono valen solos | Mantener (borrar de menos el encabezado de otro es peor que dejar un nombre de pila) |
+| QF-SUP-H1 | baja | ¿Se borra también el nombre del archivo importado cuando nombra a la persona suprimida? | Sí (NULL en la misma tx) | Mantener |
+| QF-PSM-H1 | baja | Al cerrar un plan, ¿se anula el link de pago de la seña que seguía vivo? | Sí, como «anulado a mano» por quien cerró (no hay motivo `plan_closed` sin migración) | Mantener |
+| W2-REV-4 | baja | Un error al confirmar un tramo del import, ¿va a Sentry? | No: solo al log, con nombre y código | Mantener (Sentry ya redacta; el resto de los errores de la ficha sí va) |
+| W1-REV-5 · QF-PRF-D1 | baja | Texto «Tu foto y tu matrícula están en Mi perfil.» con o sin comillas | Sin comillas (es un link, como «Avisos») | Mantener |
+| QF-K-D2 · W1-REV-6 | baja | El reporte del import dice «Marcado «No importar»» (contrato) o «No importado» (resumen del 18-nov) | «Marcado «No importar»» | Mantener (es lo que dice el botón) |
+| QF-UIX-D2 | baja | «Seguir mandando» un aviso de legales también si la vigencia ya pasó | Se ofrece igual (el push B sigue frenado) | Mantener |
+| QF-UC-D1 | baja | La barra del import junta «No importar» y «Ya importados» en una cifra «X no se importan» | Una cifra | Mantener |
+| QF-UC-D2 | baja | «Aplicar a todas» las obras sociales: cuándo aparece y qué manda | Con ≥ 2 obras sociales; manda todas, con confirmación | Mantener |
+| QF-UR-D1 · D2 | baja | «No importar» en la fila (líder) y «Nota» también en filas que ya traen nota | Así | Mantener |
+| QF-UR-D6 | baja | Color del aviso «ya se importaron» | Celeste (informativo), no ámbar | Mantener |
+| QF-UP-D2 · D3 · D5 | baja | Dónde va la nota en el perfil; borrar = dejarla vacía con confirmación; sin nota y sin permiso, no se muestra nada | Así | Mantener |
+| QF-PAT-D1 | baja | Guardar la nota cuenta como edición de la ficha (otro «Editar datos» abierto en otra pestaña avisa «La ficha cambió…») | Sí | Mantener (así el deshacer de un import no la pierde) |
+| QF-PAT-D5 | baja | El «Editada por» de alguien que ya no está en el equipo | Sigue mostrando su nombre; sin membresía en este consultorio, «Editada · dd/mm» | Mantener |
+| QF-COMMIT-D1 · D2 · D3 | baja | Aviso «la ficha ya tenía nota» solo en la fila que traía nota; reactivar también registra la nota; un audit por ficha | Así | Mantener |
+| QF-ACT-D2 | baja | Se puede escribir la nota de una fila descartada (vuelve si la incluyen) | Sí | Mantener (ZB-1 avisa en el Drawer) |
+| QF-STG-D1 | baja | Al re-mapear, la nota vuelve aunque la fila quede con error | Sí (la purga la limpia igual) | Mantener |
+| QF-SUP-D2 | baja | Un borrador del import que pierde su encabezado por una supresión no se puede re-mapear | Hay que volver a subirlo | Mantener |
+| QF-PORT-D1..D4 | baja | Precarga del alta del portal: formato del celular y del DNI, slug ajeno, campo por campo, «Guardando…» hasta cambiar de página | Así | Mantener |
+| QF-PRF-D2 · D3 · D4 | baja | «Mi perfil» en el menú del topbar para todos; la Secretaria sin delegaciones entra a Configuración por «Mi perfil»; texto de la foto para quien no atiende | Así | Mantener |
+| QF-PUB-D1 · D3 · D5 | baja | Foto de 72 en la sede del celular (Firefox viejo la deja en 96); colores del stepper; tarjeta centrada con botón a todo el ancho | Así | Mantener |
+| Técnicos de CF6d | info / baja | QF-MIG-D1..D3, QF-LK-D1/D2, QF-HCR-D1..D4, QF-K-D1/D4, QF-ACT-D1/D3/D4, QF-STG-D2/D3, QF-STG2-D1, QF-LEAK-D1..D5, QF-GRD-D1/D2, QF-E2E-B-D1/D2, QF-PAT-D2..D4/D6, QF-UR-D3..D5, QF-UP-D1/D4/D6, QF-PUB-D2/D4, QF-PORT-D5 | Así | Mantener |
+
+**CF6a.**
+
+| ID | Sev. | Qué es, en simple | Default aplicado | Recomendación |
+|---|---|---|---|---|
+| EJP-IMG-D2 · W2-REV-7 | media | Un Profesional ya no puede cargar fotos a un ejercicio propio **sin autor** (los viejos); el Titular sí | Así | Mantener y avisarle a TMP en el mensaje del push |
+| EJP-K-D1 · W1-REV-3 | baja | Solo los roles que crean ejercicios cuentan como posible autor | Así (enmienda de C-EJP1) | Mantener |
+| MH-S-H1 · W1-REV-4 | baja | «Ver cambios» de la multa muestra las últimas 30 versiones, por alcance | Así (enmienda de C-MH1) | Mantener |
+| EJP-ARC-H1 · W2-REV-3 (b) | baja | Archivados de ejercicios cuesta una consulta más si hay de otro autor | Medido y aceptado | Mantener |
+| RM-S-H2..H5 · RM-U-H3/H4 | baja | «Restaurar miembro» en Plataforma: tope de 200 archivados y copys | Así | Mantener |
+| EJP-EXP-H1..H3 | baja | El export completo trae también los «Solo yo» de todos | Así (D-CF6-A21: el dato es del consultorio) | Mantener |
+| RC-S-H1..H5 | baja | Cargos por profesional en Reportes: JSON por profesional, Excel en formato largo | Así | Mantener |
+| EJP-G-H4 · técnicos | baja | Guard de ejercicios con residuales revisados a mano; títulos cosméticos de gates (P0-PRE-H5, P0-MIGT-H5, P0-REV-5); cadenas prohibidas sin comentarios (GD-MIG-H3 y otros); gates de M36/M37 (GD-MIG-H4..H6, EJP-MIG-H3..H6) | Así | Mantener |
+
+**CF6b.**
+
+| ID | Sev. | Qué es, en simple | Default aplicado | Recomendación |
+|---|---|---|---|---|
+| PSM-K1-H4 (D-K1-2) | baja | Al cerrar un turno de plan ya pago, dice «La sesión ya está paga…» en vez de «El copago ya está cobrado.» | Así | Mantener |
+| PSM-K1-H5 (D-K1-3) | baja | El aviso de la multa del plan en el portal es una línea, sin los plazos | Así | Mantener |
+| PSM-FEE-H2 · H3 | baja | Reactivar un turno de plan o cerrar uno viejo sin regla cuesta +2 consultas | Medido, dentro del techo | Mantener |
+| W3-REV-8 · PSM-PERF-1 | baja | Abrir el panel de pagos de un plan sin regla hace 2 pedidos | Medido y aceptado | Mantener |
+| PSM-MIG-H1 · W0-REV-4 | baja | El postcheck de M38 da FAIL solo si una fila rompe la regla; los conteos son informativos | Así | Mantener |
+| W1-REV-4 | baja | El guard de JOIN no ve un `ON` en varias líneas (revisados a ojo) | Así | Mantener |
+| Defaults info de plata (para mirar) | info | Un plan en pausa no paga la seña online (PSM-K2-H5); el link de la seña no anula los de los turnos (PSM-PAY-D1); perdonar la seña anula su link y la seña a mano se cobra con el plan en pausa (PSM-DEP-D2/D4) | Así | Mantener |
+
+**CF6c.**
+
+| ID | Sev. | Qué es, en simple | Default aplicado | Recomendación |
+|---|---|---|---|---|
+| SUP-PORT-D2 | media | El aviso a la casilla de Plataforma de un pedido de supresión nuevo trae nombre y email del titular (queda en el mail) | Así; va a A4 del abogado | Mantener hasta la respuesta del abogado |
+| SUP-PLAT-D3 · SUP-UI-D3 · ZA-9 | media | La tarjeta de supresión en Plataforma muestra el email de la cuenta mientras el pedido está abierto | Así (el server re-verifica; en «Suprimir» se tipea vacío) | Mantener; minimizar con hash es opcional |
+| LEG-NOTICE-H1 | media | El aviso de legales manda 40 mails seguidos por tanda; si Resend frena (429), van al reintento | Así | Mantener; si pasa en prod, espaciar |
+| SUP-ARCH-H2 · SUP-UI-USR-H1 | baja | Restaurar una cuenta del portal que ya estaba deshabilitada la deja habilitada | Así (el confirm de archivar lo avisa; el de restaurar no) | Mantener |
+| SUP-PORT-D3 · D4 · H2..H4 | baja | Mensaje fijo en el hilo del portal; una cuenta del equipo no puede pedir supresión; doble envío frenado por lock; un lock ocupado responde «probá de nuevo» (sin test propio) | Así | Mantener |
+| SUP-G-H6 | baja | El guard de «nada se borra» no ve un acceso dinámico raro (revisado con grep: 0) | Así | Mantener |
+
+**Backlog sin decisión (media / baja; no son defaults, quedan para una tanda).**
+- **CF6d:** QF-PRF-H2, QF-PORT-H1, W1-REV-7, QF-COMMIT-H2, QF-LEAK-H1, W2-REV-2, QF-UC-D3, QF-UC-H2, QF-GRD-H7, W3-REV-5,
+  W3-REV-6, QF-E2E-A-H2 (tabla de hallazgos, arriba).
+- **CF6a:** CZP-PLAN-H3 (media: agregar sesiones a un plan de un archivado sigue pasando), RM-U-H2, P0-REV-6, el 404 dentro
+  del stream en `seguimiento/[sessionId]` y `planes/[discipline]`; info: W3-REV-5 (caso jsdom de «Ver cambios»), `?? []`
+  de Reportes, P0-DOC1-H1 (pendientes del push del 16-nov: humo «CZ», P6, `git push origin develop`).
+- **CF6b:** W0-REV-2 (título «6 compuestas» de `post.M38.fks`); info: P0B-H13 (export sin regla, seña ni cargos = A14),
+  W1-REV-5, INT-W3-H1.
+- **CF6c:** P0C-H17 · LEG-DOC-H1 (media, export incompleto = A14), LEG-DOC-H2 · H3 (media: procedimiento de incidentes y
+  retención de los backups locales = A15 y Anexo E, Martin con el abogado), SUP-SCOPE-H1 (limpiar el rastro al revincular),
+  W1-REV-3 (frase del v2, push A), SUP-TOK-H4, W2-REV-3, W2-REV-4, SUP-PLAT-H1, LEG-UI-H1 (residual), LEG-UI-H2; info:
+  P0C-H20, W1-REV-7, W2-REV-8, LEG-E2E-H1. Las preguntas del abogado (LEG-TXT-H2/H7/H8 = A9/A10/A18) son de él.
+
 ### Resumen del checklist (al 2026-09-29)
 
 > **Histórico.** Los conteos son del 29-sep y no se recuentan: el estado vivo está en cada tabla de ronda (la última,
-> «Ronda CF6c»).
+> «Ronda CF6d»).
 
 93 filas en total (26 confirmados + 62 menores + 5 ítems nuevos). No incluye los hallazgos de la
 auditoría del 23-sep ni los de A2/A3 (tabla de arriba). *Los conteos de abajo son del 29-sep; los cierres
@@ -6194,9 +6505,10 @@ era intencional.
     - Todo `unstable_cache` que dependa del viewer lleva `gate.viewerKey` en la clave **y** `cacheTags.exercises(tenantId)`
       en las tags (`diagnosis:catalog` incluido): sin la tag, un slot ya lleno sigue sirviendo el ejercicio que se cerró.
     - `createdById` nunca se actualiza; quien no ve un ejercicio recibe la misma respuesta que un id inexistente.
-113. **`createPlanInTx` lee la ficha `FOR SHARE`, no `FOR KEY SHARE` (CF6a, C-CZP4 enmendado).** Con KEY SHARE la lectura
-    veía la versión vieja frente al archivado a mano (`[CF6-CZP-PLAN5]`). Volver a KEY SHARE solo partiendo la primitiva
-    (advisory primero, ficha después, ZA-2), con un test de concurrencia.
+113. **`createPlanInTx` lee la ficha `FOR KEY SHARE` en una sentencia APARTE, después del advisory (CF6a C-CZP4, enmendado
+    en CF6d QF-LK por ZA-2).** En la misma sentencia que el advisory, KEY SHARE veía la versión vieja frente al archivado a
+    mano (`[CF6-CZP-PLAN5]`); `FOR SHARE` (CF6a) abría dos ciclos 40P01 con el trigger `Booking_import_autoassign` y con el
+    consentimiento de WhatsApp del turnero (`[CF6D-LK1..4]`). No volver a una sola sentencia ni a SHARE.
 114. **M36: `PatientFile` sin borrado duro y sin reabrir turnos de un «Import deshecho», también en la base.** Los triggers
     `PatientFile_no_hard_delete` y `Booking_reject_import_undone_reopen` son drift aceptado; las listas acumuladas del
     precheck (`post.M27.noHardDelete`, `bookingTriggersExpected`) se amplían, no se reemplazan. Un test que necesite el
@@ -6271,6 +6583,27 @@ era intencional.
     aparecer literal en `.docs/LEGALES-ABOGADO.md`: si el abogado cambia el anexo, se cambia la constante en el mismo
     cambio (y al revés). La sección del RUNBOOK «Repetir supresiones después de un restore» la nombra el mail de
     constancia: el título no se cambia solo.
+131. **La «Nota del consultorio» se lee solo en el perfil (CF6d, C-QF-NOTE2/8, ADR-055).** `officeNote*` solo en la
+    allowlist de `cf6d-office-note-allowlist`; `officeNoteView` solo en tipos, loader, la action y los componentes del
+    perfil; ninguna lectura de la ficha entera sin `select` en el portal, Reportes, el turnero, mails, WhatsApp ni exports
+    (ratchet exacto). No es HC ni `Patient.notes`: no fuerza la conservación en la supresión. No se «arregla» sumándola a
+    otra superficie.
+132. **CAS de la nota por su sello, no por `Patient.updatedAt` (CF6d, C-QF-NOTE3).** Cambiar los datos de la ficha no
+    invalida una nota abierta; el sello nuevo es siempre mayor que el leído. Guardar la nota sí mueve `updatedAt` (el
+    deshacer de un import la ve «modificada» y la conserva).
+133. **El import escribe la nota solo si la ficha no tiene (`COALESCE`) y nunca escribe HC (CF6d, C-QF-IMP5).** Si ya tenía
+    otra, queda la suya y la fila suma `NOTE_KEPT`. El sello va con `CASE WHEN "officeNote" IS NULL` en la misma sentencia.
+134. **«Ya importado» por un CTE materializado y un mapa `jsonb`, nunca por paciente (CF6d, QF-STG2).** Una `LATERAL` o un
+    `LEFT JOIN` al CTE dejan al planner recorrer `PatientImportRow` por paciente con estadísticas viejas (O(N²), medido: 1,4 s
+    y 4 s con 6.000). `'APPLIED'` va literal (habilita el parcial de M40). Lo custodia `[CF6D-STG3]`.
+135. **Solo un pago desde un link vivo salda la seña del plan (CF6d, ZA-3 de CF6b).** `enters = to PAID && from ∈
+    {ACTIVE, AUTHORIZED}`: un duplicado de un link anulado entra como crédito. Cerrar el plan (cancelar, finalizar,
+    archivar) perdona la seña PENDING y anula el link vivo de «Seña del plan» en la misma tx.
+136. **Los logs y Sentry no llevan la fila de Postgres (CF6d, ZA-1).** `lib/redact.ts` corta «Failing row contains» hasta
+    el final del string y los valores de «Key (…)=(…)»; `serializeError().stack` solo frames. No aflojar la regla a una
+    línea (`.*$`): el raw P2010 trae saltos reales.
+137. **Una action que hace `redirect()` y devuelve un objeto declara `| undefined` (CF6d, C-QF-PORT).** El cliente trata
+    `undefined` como «navegando»; lo custodia `cf6d-redirect-result`. Sin eso vuelve el «Algo falló al guardar» de 1 s.
 
 ---
 

@@ -247,12 +247,15 @@ describe.skipIf(!RUN)("[CF6D-ACT] QF-ACT · «Ya importados», nota de la fila, 
     v = ok(await setImportRowNote(batchId, 3, null, v)).version;
     expect((await row(3)).note).toBeNull();
 
-    // 2000 code points (4000 unidades UTF-16) entra justo; 2001 no; > 4000 crudos = datos inválidos.
+    // 2000 code points (4000 unidades UTF-16) entra justo; 2001 no. [CF6D-ZF1-7] ZB-7 / W2-REV-7: > 4000 crudos también da
+    // `OFFICE_NOTE_COPY.tooLong` (antes «Datos inválidos.», distinto del perfil), con el lote y la versión válidos.
     const emoji2000 = "😀".repeat(2000);
     v = ok(await setImportRowNote(batchId, 5, emoji2000, v)).version;
     expect((await row(5)).note).toBe(emoji2000);
     expect(await setImportRowNote(batchId, 5, "a".repeat(2001), v)).toEqual({ ok: false, error: OFFICE_NOTE_COPY.tooLong });
-    expect(await setImportRowNote(batchId, 5, "a".repeat(4001), v)).toEqual({ ok: false, error: "Datos inválidos." });
+    expect(await setImportRowNote(batchId, 5, "a".repeat(4001), v)).toEqual({ ok: false, error: OFFICE_NOTE_COPY.tooLong });
+    // …pero con la fila inválida sigue siendo «Datos inválidos.» (el tope no tapa otro error del input).
+    expect(await setImportRowNote(batchId, 1, "a".repeat(4001), v)).toEqual({ ok: false, error: "Datos inválidos." });
     expect(await setImportRowNote(batchId, 5, 42 as never, v)).toEqual({ ok: false, error: "Datos inválidos." });
     expect(await setImportRowNote(batchId, 1, "x", v)).toEqual({ ok: false, error: "Datos inválidos." });
     expect((await row(5)).note).toBe(emoji2000);
