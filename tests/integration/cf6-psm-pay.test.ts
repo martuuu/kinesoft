@@ -61,6 +61,7 @@ import { setBookingCopagoPaid } from "@/lib/bookings";
 import { refundOnlineCharge } from "@/lib/online-charge-actions";
 import { createPlanPaymentLink } from "@/lib/plan-payments";
 import { archivePlan, changePlanStatus } from "@/lib/plans-lifecycle";
+import { repricePlan } from "@/lib/plans-edit";
 import { chargeFlagsOf } from "@/lib/online-charges-view";
 import { getPlanPaymentPanel } from "@/lib/plan-payments-staff";
 import { createPlanDepositLinkInTx, lockPlanMoneyInTx, planMoneyByProgramInTx } from "@/lib/plan-payments-internal";
@@ -426,6 +427,26 @@ describe.skipIf(!RUN)("[CF6-PSM-PAY] la seña en la plata del plan: saldo, webho
     expect(await depRow(d)).toMatchObject({ status: "PAID", paidVia: "ONLINE", paidChargeId: again.chargeId });
   }, T_OUT);
 
+  it("[CF6D-PSM3] ZA-4: el link de «Seña del plan» vencido por el cron que MP igual cobra (pago diferido) SALDA la seña: «si cobró, se saldó»", async () => {
+    const p = await plan({ bookings: 0 });
+    const d = await deposit(p);
+    const sena = await planLink(p.programId, { purpose: "deposit" });
+    expect(sena.charge).toMatchObject({ concept: "Seña del plan", amountCents: SENA, status: "ACTIVE" });
+    // El cron lo marca vencido (molde de [TP-2w]): «vencido» es nuestro estado, MP no lo sabe.
+    await db.onlineCharge.update({ where: { id: sena.chargeId }, data: { status: "EXPIRED" } });
+
+    // El paciente había pagado en efectivo (Rapipago) y MP lo aprueba después: EXPIRED → PAID.
+    const pay = await payFake(sena.charge.preferenceId!, "approved");
+    expect(pay.webhookResult).toBe("applied");
+    expect(await db.onlineCharge.findUniqueOrThrow({ where: { id: sena.chargeId } })).toMatchObject({ status: "PAID" });
+
+    // La seña quedó PAID por ese cobro y el portal deja de pedirla.
+    expect(await depRow(d)).toMatchObject({ status: "PAID", paidVia: "ONLINE", paidChargeId: sena.chargeId });
+    expect(await db.auditEvent.count({ where: { tenantId: T.tenantId, action: "plan_deposit.paid_online", entityId: d } })).toBe(1);
+    const m = (await runWithRls(T.tenantId, (tx) => planMoneyByProgramInTx(tx, T.tenantId, [p.programId]))).get(p.programId);
+    expect(m?.deposit).toMatchObject({ status: "PAID" });
+  }, T_OUT);
+
   // ── CF6d · ZF1 · QF-PSM-H1 (decidido en el cierre Z) ──────────────────────────────────────────────────────────────
 
   it("[CF6D-ZF1-10] QF-PSM-H1: finalizar, cancelar o archivar el plan anula en la misma tx el link vivo de «Seña del plan» (y vence su preferencia); el link del saldo no se toca", async () => {
@@ -499,6 +520,19 @@ describe.skipIf(!RUN)("[CF6-PSM-PAY] la seña en la plata del plan: saldo, webho
     // Antes: entraba ACTIVE → PAID como un pago normal del plan, sin aviso. Ahora es un link anulado: duplicado.
     expect(chargeFlagsOf(c.rawPayload, { mpPaymentId: c.mpPaymentId }).duplicate).toBe(true);
     expect(await depRow(d)).toMatchObject({ status: "WAIVED", waiveReason: "plan_closed", paidVia: null, paidChargeId: null });
+  }, T_OUT);
+
+  it("[CF6D-ZF1-12] ZF1-H1: repreciar a «sin precio» con la seña PENDING la perdona y anula en la misma tx su link vivo (y vence su preferencia)", async () => {
+    const p = await plan({ bookings: 0 });
+    const d = await deposit(p);
+    const sena = await planLink(p.programId, { purpose: "deposit" });
+    expect(sena.charge).toMatchObject({ concept: "Seña del plan", status: "ACTIVE" });
+    const pr = await db.treatmentProgram.findUniqueOrThrow({ where: { id: p.programId }, select: { updatedAt: true } });
+    expect(await repricePlan({ programId: p.programId, expectedUpdatedAt: pr.updatedAt.toISOString(), pricing: null })).toMatchObject({ ok: true });
+    expect(await depRow(d)).toMatchObject({ status: "WAIVED", waiveReason: "plan_closed" });
+    const link = await db.onlineCharge.findUniqueOrThrow({ where: { id: sena.chargeId } });
+    expect(link).toMatchObject({ status: "CANCELLED", cancelReason: "manual", cancelledByUserId: T.userId });
+    expect(fakeMpGetPreference(sena.charge.preferenceId!)?.expired).toBe(true);
   }, T_OUT);
 
   // ── locks (C-PSM12) ─────────────────────────────────────────────────────────────────────────────────────────────

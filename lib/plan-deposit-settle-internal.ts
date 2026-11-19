@@ -95,7 +95,11 @@ export async function settlePlanDepositForPlanChargeInTx(
   // anulado `collected`, que el webhook marca «Reintegrar») entra como crédito del plan y NO salda la seña, que se sigue
   // pidiendo. Antes (`from !== "PAID"`) la saldaba con ese duplicado; si después se lo reintegraba, la seña quedaba WAIVED
   // `refunded` para siempre y el plan perdía el pedido de la seña (D-CF6-B17: una seña perdonada no se regenera).
-  const enters = o.to === "PAID" && (o.from === "ACTIVE" || o.from === "AUTHORIZED");
+  // CF6d (ZA-4, decisión de Martin del 18-nov: «si cobró, se saldó»): `EXPIRED → PAID` también salda. «Vencido» es nuestro
+  // estado interno del link (lo pone el cron), no algo que MP sepa: un paciente que abrió el pago antes del vencimiento, o
+  // que pagó con un medio diferido (efectivo en Rapipago o Pago Fácil, acreditado días después), queda aprobado con el link
+  // ya vencido. No es un duplicado (`collectedLink` exige `from === "CANCELLED"`), así que es el pago de la seña.
+  const enters = o.to === "PAID" && (o.from === "ACTIVE" || o.from === "AUTHORIZED" || o.from === "EXPIRED");
   const refunded = o.from === "PAID" && o.to === "REFUNDED";
   if (!enters && !refunded) return null;
   const nowIso = o.now.toISOString();

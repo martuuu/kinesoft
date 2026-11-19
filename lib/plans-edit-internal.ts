@@ -34,7 +34,7 @@ import { capabilitiesForMembership, MEMBER_ACCESS_SELECT, type Capability } from
 import { assertPlanAuthorizeInTx, assertPlanManageInTx } from "@/lib/plan-authz-internal";
 import { lockPlanPatient } from "@/lib/plan-lock";
 import { planHasPaymentsInTx } from "@/lib/plan-payments-internal";
-import { waivePlanDepositsOnCloseInTx } from "@/lib/plans-lifecycle-internal";
+import { cancelPlanDepositLinksOnCloseInTx, waivePlanDepositsOnCloseInTx } from "@/lib/plans-lifecycle-internal";
 import { assertModule } from "@/lib/authz";
 import { isActorPractitioner } from "@/lib/practitioner-scope";
 import { loadPlanPolicyForPlanInTx } from "@/lib/plan-policy-internal";
@@ -197,6 +197,8 @@ export type RepriceInTxResult = {
   sessionsChanged: number;
   refs: BookingChangeRef[];
   patientId: string;
+  /** CF6d ZF1-H1: el link vivo de «Seña del plan» anulado al pasar a «sin precio» (`write` vence su preferencia). */
+  expireChargeIds: string[];
 };
 
 /** Preview del reprecio (solo lectura): mismo cálculo puro que el commit, sin locks. */
@@ -269,6 +271,13 @@ export async function repricePlanInTx(
   // vuelve a tener precio (D-CF6-B17).
   const depositsWaived =
     input.pricing == null ? await waivePlanDepositsOnCloseInTx(tx, { tenantId, programId: program.id, now }) : 0;
+  // CF6d ZF1-H1 (decisión de Martin del 18-nov): con la seña perdonada, su link vivo se anula en la misma tx (molde de
+  // QF-PSM-H1 al cerrar el plan). Antes quedaba vivo y, si el paciente lo pagaba, entraba como pago del plan («a favor»)
+  // de una seña que ya no se pedía. +1 sentencia, solo al pasar a «sin precio»; el link del saldo no se toca.
+  const depositLinkIds =
+    input.pricing == null
+      ? await cancelPlanDepositLinksOnCloseInTx(tx, { tenantId, programId: program.id, byUserId: actor.userId ?? null, now })
+      : [];
   const sessions = sessionChangesOf(rows, r);
   const written = await writeRepriceInTx(tx, { tenantId, programId: program.id, sessions, stamps: r.stamps, now });
   const before = pricingJson(programPricingOf(program));
@@ -289,6 +298,7 @@ export async function repricePlanInTx(
       stampedBookingIds: written.stampedBookingIds,
       branches: countBranches(r.stamps),
       ...(depositsWaived > 0 ? { planDepositsWaived: depositsWaived } : {}),
+      ...(depositLinkIds.length > 0 ? { planDepositLinksCancelled: depositLinkIds.length } : {}),
     },
   });
   return {
@@ -297,6 +307,7 @@ export async function repricePlanInTx(
     sessionsChanged: sessions.length,
     refs: written.refs,
     patientId: head.patientId,
+    expireChargeIds: depositLinkIds,
   };
 }
 

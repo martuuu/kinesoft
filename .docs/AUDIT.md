@@ -5674,6 +5674,19 @@ Insumo del recap final con Martin. Están **todas** las decisiones de severidad 
 y CF6d que quedaron con un default o una recomendación **ya aplicados** y que Martin no confirmó explícitamente. Las que
 contestó el 18-nov (tabla de arriba) **no** van. Si no contesta, queda el default. «Técnico» = sin efecto para el usuario.
 
+**Recap con Martin (18-nov, después del cierre Z de CF6d):**
+- **ZA-4 · ✅ hecho antes del push:** «si cobró, se saldó». `EXPIRED → PAID` también salda la seña («vencido» es nuestro
+  estado del link; un pago diferido —Rapipago, Pago Fácil— o un checkout abierto antes del vencimiento se aprueba
+  después). `lib/plan-deposit-settle-internal.ts` (`enters`), `[CF6D-PSM3]` (rojo con el código viejo, verde después).
+- **ZF1-H1 · ✅ hecho antes del push:** repreciar a «sin precio» con la seña PENDING anula en la misma tx el link vivo de
+  «Seña del plan» y vence su preferencia (molde QF-PSM-H1). `lib/plans-edit-internal.ts` (`repricePlanInTx`),
+  `[CF6D-ZF1-12]` (rojo antes, verde después); `cf6-psm pp-planpay plans-reprice plans-edit` 140/140 en los 3 roles;
+  `plans.perf` y `cf6-psm.perf` verdes.
+- **EJP-IMG-D2 · se mantiene:** hoy no hay ningún ejercicio propio sin autor en TMP; no hace falta avisar.
+- **SUP-PORT-D2, SUP-PLAT-D3 · SUP-UI-D3 · ZA-9 y LEG-NOTICE-H1 · ⏸ diferidas a legales:** quedan como están hasta revisarlas
+  con el abogado (Martin las mira con calma; a priori sin complejidad).
+- **El resto de esta lista (CF6d, CF6a, CF6b y CF6c) queda con la recomendación** salvo que Martin diga otra cosa.
+
 **CF6d · lo que decide Martin** (la tabla [«Lo que decide Martin»](#cf6d-decisiones), arriba): **ZA-4** (`EXPIRED → PAID` y
 la seña; rec. sumar `EXPIRED`) · **turnero en la compu** 2 por fila (rec. dejarlo) · **nota larga** a 390 (rec. entera
 ahora, «Ver toda» después) · **barra de la sede opaca** por D-VX9 (rec. dejarla) · **ZF1-H1** repreciar a «sin precio» (rec.
