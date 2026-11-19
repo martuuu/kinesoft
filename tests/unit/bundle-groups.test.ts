@@ -91,4 +91,26 @@ describe("[VX F-e] scripts/bundle-groups.mjs", () => {
     expectGroup("/[slug]x", "workspace");
     expectGroup("/[otro]", "workspace");
   });
+
+  // [GA-WEB-0A-2] Plan «GA» §5.2: las páginas del sitio de la marca (`app/(marketing)/` y `app/(ayuda)/`; `cleanRoute`
+  // saca el grupo) son la cara pública del producto: grupo `public` (≤120, bloqueante) desde ANTES de que existan, así la
+  // primera que se cree ya queda bajo el tope en vez de caer en `workspace` (180) sin que CI lo note.
+  it("[GA-WEB-0A-2] las rutas públicas de GA → public (120, bloqueante); los prefijos parecidos, /cuenta/seguridad y /plataforma/precios no", () => {
+    for (const r of [
+      "/funcionalidades",
+      "/funcionalidades/[modulo]",
+      "/precios",
+      "/seguridad",
+      "/para/[tipo]",
+      "/ayuda",
+      "/ayuda/[area]/[slug]",
+      "/ayuda/rol/[rol]",
+    ]) {
+      expectGroup(r, "public");
+      expect(groupFor(r), r).toMatchObject({ budget: 120, blocking: true });
+    }
+    for (const r of ["/preciosos", "/funcionalidadesx", "/seguridad-x", "/parar", "/ayudante"]) expectGroup(r, "workspace");
+    expectGroup("/cuenta/seguridad", "workspace");
+    expectGroup("/plataforma/precios", "plataforma");
+  });
 });

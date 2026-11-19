@@ -110,6 +110,24 @@ describe("[CF3-SDR] RESERVED_SLUGS cubre las rutas de primer nivel de app/ y pub
     }
   });
 
+  // [GA-WEB-0A-1] Plan «GA» §5.2: las páginas públicas del sitio de la marca (`/funcionalidades`, `/precios`, `/seguridad`,
+  // `/para/<tipo>`, `/ayuda`) se reservan en WEB-0 A, ANTES de que existan sus carpetas. La derivación de arriba solo ve lo
+  // que ya está en `app/`: sin este caso, un alta entre hoy y el deploy de las páginas podría tomar uno de estos slugs. Los
+  // cinco tienen forma de slug (pasan `SLUG_RE`), así que lo único que los frena es la reserva. En prod los chequea
+  // `pre.WEB.reservedSlugs` (`tests/unit/ga-web0a-precheck.test.ts`).
+  it("[GA-WEB-0A-1] los cinco slugs de las páginas públicas de GA están reservados aunque sus rutas todavía no existan", () => {
+    for (const s of ["funcionalidades", "precios", "seguridad", "ayuda", "para"]) {
+      expect(SLUG_RE.test(s), s).toBe(true);
+      expect(RESERVED_SLUGS.has(s), s).toBe(true);
+      expect(isValidSlug(s), s).toBe(false);
+      expect(isValidSlug(slugify(s)), `slugify(${s})`).toBe(true);
+    }
+    // La reserva es exacta: los que empiezan igual siguen libres (`para-kine` es lo que devuelve `slugify("Para")`).
+    for (const s of ["paraiso-kine", "para-kine", "precioso", "ayudarte", "seguridad-vial", "funcionalidades-kine"])
+      expect(isValidSlug(s), s).toBe(true);
+    expect(slugify("Para")).toBe("para-kine");
+  });
+
   it("slugs de sede que se parecen a una ruta siguen siendo válidos (la reserva es exacta, no por prefijo)", () => {
     for (const s of ["tvsalud", "salamanca-kine", "cajal-kine", "planeta-salud", "contactokine", "iconica"]) {
       expect(SLUG_RE.test(s), s).toBe(true);

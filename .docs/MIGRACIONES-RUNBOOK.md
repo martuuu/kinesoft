@@ -131,7 +131,8 @@
   `APPLIED_MIGRATIONS`; `PENDING_MIGRATIONS` tiene **M36 … M40** (cada tanda de CF6 sumó la suya con sus gates
   `pre.M3x.*` / `post.M3x.*`). El `--pre` **exige M12..M33b presentes** (aplicadas con su
   checksum y con sus objetos: `pre.state.*` + `pre.<key>.present`; una pendiente o con otro checksum es FAIL) y corre
-  `pre.migrations.*`, `pre.repo.checksums`, `pre.M22.reservedSlugs` (siempre), `pre.activity.longTx` y
+  `pre.migrations.*`, `pre.repo.checksums`, `pre.M22.reservedSlugs`, `pre.WEB.reservedSlugs` y `pre.WEB.dormantRooms`
+  (los tres siempre: dependen del código, no de una migración; ver «GA · WEB-0» abajo), `pre.activity.longTx` y
   `pre.activity.locks` (tablas `Booking`, `PatientFile`, `Patient` y `Exercise`; desde CF6b también `TreatmentProgram`,
   `BookingFee`, `OnlineChargeAllocation`, `Practitioner` y `Tenant`, P0-4; desde CF6d `PatientImportRow`, justo después
   de `Patient`), `pre.pgdump.version`, la Data API
@@ -140,6 +141,23 @@
   El `--post` re-verifica M12..M35, M33b y las de CF6 aplicadas objeto por objeto, los md5 de las funciones y el checksum de cada migración
   contra el sha256 del repo. `post.M32.backfill` y `post.M33.f2Backfill` dan SKIP («verificado en el push del 16-nov;
   compara contra el instante del deploy»: eran de un solo uso) y el flag `--f2-deferred` ya no existe.
+- <a id="ga-web0"></a>**GA · WEB-0 (sin migración; grupo `WEB` del `--pre`).** El `--pre` va **antes de pushear la rama que
+  trae WEB-0**, no antes del push de las páginas públicas:
+  - **`pre.WEB.reservedSlugs`** (FAIL frena). La reserva de `funcionalidades`, `precios`, `seguridad`, `ayuda` y `para`
+    rige **desde que se deploya el código de WEB-0 A** (`RESERVED_SLUGS` de `lib/onboarding-logic.ts`), aunque las
+    páginas todavía no existan: el portal, la PWA, el logo de la sede y los avisos ya descartan un slug reservado, así que
+    el consultorio con uno de esos se queda sin sede, portal ni PWA. Con FAIL en una fila `Tenant`: renombrarlo antes del
+    push (Plataforma → consultorio → slug). Ojo: el renombre deja el slug viejo como alias (`TenantSlugAlias`) y el
+    `--pre` sigue en FAIL por esa fila; un alias así solo pierde la redirección de los links viejos, y Plataforma no tiene
+    pantalla para quitarlo ni renombrarlo. Si aparece, frenar y decidir con el agente (aceptar ese FAIL sabiendo qué se
+    pierde, o un arreglo puntual que decide Martin).
+  - **`pre.WEB.dormantRooms`** (informativo: WARN, nunca FAIL). WEB-0E baja el módulo `salas` a Consultorio. Lista los
+    consultorios en plan Consultorio con salas activas, franjas vigentes, turnos futuros o bloqueos con sala (cargados
+    cuando fueron Clínica/Libre): con el deploy esas salas **despiertan** (el motor vuelve a estampar la sala de la franja
+    y a chequear capacidad; las franjas guardadas mientras dormían no se chequearon contra choques de sala). WARN = alguno
+    despierta: avisarle al consultorio antes del push, o ponerle «Salas» en «Deshabilitado a mano» desde Plataforma
+    (consultorio → Módulos; se puede aunque hoy su plan no las traiga) para que sigan dormidas. Los que ya tenían `salas` en `moduleGrants` (andaban) o en `moduleRevokes` (siguen dormidas) salen
+    aparte y no dan WARN.
 - **`pg_dump` ≥ el server:** el del PATH de Martin es 14.18; antes del `--pre` y del backup,
   `export PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH"` (el `--pre` marca FAIL `pre.pgdump.version` si no).
 - **Histórico:** el push único del Bloque C (16-nov), el «go-live con reset» del 07-oct (nunca se hizo), las secciones de

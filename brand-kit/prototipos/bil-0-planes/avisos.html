@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<title>Avisos de acceso</title>
+<style>
+/* BIL-0 · base común de los prototipos de planes y pago. Tokens copiados de app/globals.css (sky, lima, navy,
+   radios 10/16/22, vidrio, estados) para que la familia visual sea la de la app. Se inyecta en cada HTML con
+   _fuente/build.mjs: cada página queda autocontenida. */
+:root{
+  --sky-50:#f3f8fe;--sky-100:#e6effa;--sky-200:#d2e2f4;--sky-300:#b5cfec;--sky-400:#8fb5dd;--sky-500:#5e92cc;--sky-600:#3d74b5;--sky-700:#1f4fbe;--sky-800:#0f3781;
+  --lime-100:#ebfac1;--lime-300:#c8f564;--lime-400:#b4e94a;--lime-500:#8ecc30;--lime-700:#3d7010;
+  --navy-900:#0f1e33;--navy-700:#1b2d4a;--navy-500:#3a4d6c;--navy-400:#5a6b87;--navy-300:#6a7b96;--navy-200:#9ba9bf;--navy-100:#c6cfdd;
+  --bg-app:linear-gradient(165deg,#c7dbef 0%,#e5eef8 35%,#f2f6fc 100%);--bg-panel:#f6f9fd;
+  --card-bg:#fff;--glass-bg:rgba(255,255,255,.55);--glass-bg-strong:rgba(255,255,255,.72);--glass-border:rgba(255,255,255,.7);
+  --glass-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 8px 28px rgba(31,79,190,.12);
+  --shadow-card:0 1px 2px rgba(15,30,51,.04),0 8px 24px rgba(15,30,51,.06);
+  --shadow-lg:0 2px 4px rgba(15,30,51,.05),0 18px 48px rgba(15,30,51,.12);
+  --r-sm:10px;--r-md:16px;--r-lg:22px;
+  --danger-fg:#9f1f1f;--danger-solid:#c62828;--danger-bg:rgba(228,70,70,.1);--danger-border:rgba(176,32,32,.32);
+  --warn-fg:#7a4a00;--warn-bg:rgba(255,176,32,.14);--warn-bg-strong:rgba(255,176,32,.24);--warn-border:rgba(154,91,0,.32);
+  --success-fg:#1b704b;--success-bg:rgba(54,179,126,.12);--success-border:rgba(27,112,75,.28);
+  --line:rgba(15,30,51,.08);
+  --focus-ring:0 0 0 2px #fff,0 0 0 4px var(--sky-700);
+  --font:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;background:#e5eef8;color:var(--navy-900);font-family:var(--font);font-size:14px;line-height:1.45;overflow-x:hidden}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:var(--bg-app)}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--sky-700)}
+:focus-visible{outline:2px solid transparent;box-shadow:var(--focus-ring)}
+h1,h2,h3,h4,p{margin:0}
+svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.mono,.amt{font-family:var(--mono);letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.amt{font-weight:600;white-space:nowrap}
+.eyebrow{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-500)}
+.muted{color:var(--navy-400)}
+.small{font-size:12.5px}
+.fill{display:inline-block;border:1px dashed var(--sky-500);background:var(--sky-50);color:var(--sky-800);border-radius:6px;padding:0 6px;font-weight:600;font-size:.92em;white-space:nowrap}
+
+/* ── Barra del prototipo (no es parte de la app) ── */
+.pbar{position:sticky;top:0;z-index:60;background:var(--navy-900);color:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 16px}
+.pbar-title{font-weight:800;font-size:13px;letter-spacing:.02em;margin-right:auto;display:flex;align-items:center;gap:8px;white-space:nowrap;color:#fff;text-decoration:none}
+.pbar-title i{font-style:normal;background:var(--lime-300);color:var(--navy-900);border-radius:6px;padding:2px 7px;font-size:11px}
+.pbar .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0;max-width:100%}
+.seg{display:inline-flex;background:rgba(255,255,255,.12);border-radius:999px;padding:3px;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.seg button{border:0;background:transparent;color:rgba(255,255,255,.78);min-height:30px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.seg button[aria-pressed="true"]{background:var(--lime-300);color:var(--navy-900)}
+.pbar label{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:rgba(255,255,255,.75);min-width:0;max-width:100%}
+.pbar select{height:34px;border-radius:999px;background:var(--navy-700);color:#fff;border:1px solid rgba(255,255,255,.25);padding:0 10px;font-size:12.5px;font-weight:600;max-width:100%;min-width:0}
+
+/* ── App simulada ── */
+.topbar{display:flex;align-items:center;gap:12px;margin:12px 16px 0;padding:8px 10px 8px 8px;border-radius:var(--r-lg)}
+.glass{background:var(--glass-bg);-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
+.logo{width:36px;height:36px;border-radius:11px;background:var(--navy-900);color:var(--lime-300);display:grid;place-items:center;font-weight:800;font-size:13px;letter-spacing:-.02em;flex:none}
+.tb-name{display:grid;line-height:1.15;min-width:0}
+.tb-name b{font-size:14px}
+.tb-name span{font-size:11.5px;color:var(--navy-400)}
+.tb-sp{flex:1}
+.avatar{width:34px;height:34px;border-radius:50%;background:var(--sky-200);color:var(--sky-800);display:grid;place-items:center;font-weight:700;font-size:12px;flex:none}
+.page{max-width:1180px;margin:0 auto;padding:20px 16px 80px}
+.crumb{font-size:12.5px;color:var(--navy-400);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.crumb b{color:var(--navy-700);font-weight:600}
+.ph{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:4px 0 16px}
+.ph h1{font-size:28px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+@media (max-width:640px){.ph h1{font-size:23px}.topbar{margin:10px 10px 0}.page{padding:16px 16px 96px}}
+
+/* ── Primitivas ── */
+.card{background:var(--card-bg);border-radius:var(--r-lg);box-shadow:var(--shadow-card);padding:20px;min-width:0}
+.card.pad-lg{padding:24px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;border:0;font-size:14px;font-weight:700;text-decoration:none;white-space:nowrap;transition:transform .15s var(--ease),box-shadow .15s var(--ease),background .15s}
+.btn:hover{transform:translateY(-1px)}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.5;cursor:not-allowed;transform:none}
+.btn[aria-busy="true"]{opacity:.75;cursor:progress;transform:none}
+.btn-primary{background:var(--sky-700);color:#fff;box-shadow:0 4px 14px rgba(31,79,190,.3)}
+.btn-lime{background:var(--lime-300);color:var(--navy-900);box-shadow:0 4px 14px rgba(160,210,60,.35)}
+.btn-dark{background:var(--navy-900);color:#fff}
+.btn-ghost{background:rgba(255,255,255,.75);color:var(--navy-900);border:1px solid rgba(15,30,51,.1)}
+.btn-link{background:none;border:0;padding:0;min-height:0;color:var(--sky-700);font-weight:700;font-size:inherit}
+.btn-link:hover{transform:none;text-decoration:underline}
+.btn-sm{min-height:36px;padding:0 14px;font-size:13px}
+.btn-block{width:100%}
+@media (max-width:767px){.btn-sm{min-height:44px}}
+.tag{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap;line-height:1.3}
+.t-sky{background:var(--sky-100);color:var(--sky-700)}
+.t-lime{background:var(--lime-300);color:var(--navy-900)}
+.t-soft{background:rgba(15,30,51,.05);color:var(--navy-700)}
+.t-ok{background:var(--success-bg);color:var(--success-fg)}
+.t-warn{background:var(--warn-bg-strong);color:var(--warn-fg)}
+.t-danger{background:var(--danger-bg);color:var(--danger-fg)}
+.t-dark{background:var(--navy-900);color:#fff}
+.dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+
+/* Bandas de aviso */
+.band{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:var(--r-md);border:1px solid transparent;font-size:13.5px;line-height:1.45}
+.band .ic{margin-top:1px}
+.band .b-body{flex:1;min-width:0}
+.band .b-body b{display:block;font-size:14px;margin-bottom:1px}
+.band .b-act{display:flex;gap:8px;flex-wrap:wrap;align-items:center;flex:none}
+.b-info{background:var(--sky-50);border-color:var(--sky-200);color:var(--sky-800)}
+.b-warn{background:#fff6e5;border-color:var(--warn-border);color:var(--warn-fg)}
+.b-danger{background:#fdf0f0;border-color:var(--danger-border);color:var(--danger-fg)}
+.b-ok{background:#effaf4;border-color:var(--success-border);color:var(--success-fg)}
+.b-lime{background:var(--lime-100);border-color:rgba(61,112,16,.25);color:var(--navy-900)}
+@media (max-width:640px){.band{flex-wrap:wrap}.band .b-act{width:100%}.band .b-act .btn{flex:1}}
+
+/* Filas de datos */
+.rows{display:grid}
+.rows>div{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line);align-items:baseline}
+.rows>div:first-child{border-top:0}
+.rows dt{color:var(--navy-500);margin:0}
+.rows dd{margin:0;text-align:right;font-weight:600}
+
+/* Medidor */
+.meter{height:8px;border-radius:999px;background:rgba(15,30,51,.07);overflow:hidden}
+.meter i{display:block;height:100%;border-radius:inherit;background:var(--sky-700)}
+
+/* Recibo: borde de abajo troquelado (máscara) y sombra con drop-shadow para que siga el troquel. */
+.ticket-wrap{filter:drop-shadow(0 1px 1px rgba(15,30,51,.05)) drop-shadow(0 12px 24px rgba(15,30,51,.10))}
+.ticket{background:#fff;border-radius:var(--r-lg) var(--r-lg) 0 0;padding:20px 20px 28px;
+  -webkit-mask:radial-gradient(circle 7px at 50% 100%,#0000 96%,#000) 0 0/18px 100% repeat-x;
+  mask:radial-gradient(circle 7px at 50% 100%,#0000 96%,#000) 0 0/18px 100% repeat-x}
+.tl{display:flex;align-items:baseline;gap:8px;font-size:13.5px;padding:5px 0}
+.tl .lbl{flex:0 1 auto;min-width:0}
+.tl .lead{flex:1;border-bottom:1.5px dotted rgba(15,30,51,.22);transform:translateY(-4px);min-width:12px}
+.tl .amt{flex:none}
+.tl.minus .amt{color:var(--success-fg)}
+.tl.sub{font-size:12px;color:var(--navy-400);padding-top:0}
+.ttotal{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-top:1.5px dashed rgba(15,30,51,.18);margin-top:10px;padding-top:12px}
+.ttotal .amt{font-size:26px;font-weight:700;letter-spacing:-.03em}
+
+/* Opción seleccionable (radio con tarjeta) */
+.opt{display:flex;gap:12px;align-items:flex-start;text-align:left;width:100%;padding:14px;border-radius:var(--r-md);border:1px solid rgba(15,30,51,.12);background:#fff;transition:border-color .15s,box-shadow .15s}
+.opt[aria-checked="true"]{border-color:var(--sky-700);box-shadow:0 0 0 1px var(--sky-700)}
+.opt .radio{width:20px;height:20px;border-radius:50%;border:2px solid var(--navy-200);flex:none;margin-top:1px;display:grid;place-items:center}
+.opt[aria-checked="true"] .radio{border-color:var(--sky-700)}
+.opt[aria-checked="true"] .radio::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--sky-700)}
+
+/* Interruptor */
+.switch{position:relative;width:44px;height:26px;border-radius:999px;background:var(--navy-200);border:0;flex:none;transition:background .15s}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .2s var(--ease)}
+.switch[aria-checked="true"]{background:var(--sky-700)}
+.switch[aria-checked="true"]::after{transform:translateX(18px)}
+
+/* Toast */
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;background:var(--navy-900);color:#fff;padding:12px 18px;border-radius:999px;font-weight:600;font-size:13.5px;box-shadow:var(--shadow-lg);z-index:90;transition:opacity .2s,transform .2s var(--ease);pointer-events:none;max-width:calc(100% - 32px)}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* Nota del prototipo (no es parte de la app) */
+.pnote{border:1px dashed rgba(15,30,51,.25);border-radius:var(--r-md);padding:10px 12px;font-size:12.5px;color:var(--navy-500);background:rgba(255,255,255,.45)}
+.pnote b{color:var(--navy-700)}
+
+.fade-in{animation:fadeIn .35s var(--ease) both}
+@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:24px;align-items:start}
+@media (max-width:1100px){.stage{grid-template-columns:1fr}}
+.flabel{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--navy-500);letter-spacing:.06em;text-transform:uppercase;margin-bottom:8px}
+.dwrap{position:relative;overflow:hidden}
+.desk{width:980px;transform-origin:0 0;border-radius:14px;overflow:hidden;box-shadow:var(--shadow-lg);background:var(--bg-app);border:1px solid rgba(15,30,51,.12)}
+.chrome{height:30px;background:#e9eef5;display:flex;align-items:center;gap:6px;padding:0 12px;border-bottom:1px solid rgba(15,30,51,.08)}
+.chrome i{width:10px;height:10px;border-radius:50%;background:#cfd8e4}
+.chrome span{margin-left:12px;font-size:11px;color:var(--navy-400);background:#fff;border-radius:6px;padding:2px 10px}
+.dapp{display:grid;grid-template-columns:64px 1fr;min-height:520px}
+.drail{background:rgba(255,255,255,.55);border-right:1px solid rgba(255,255,255,.7);display:grid;align-content:start;justify-items:center;gap:6px;padding:12px 0}
+.drail .logo{width:34px;height:34px;font-size:12px;margin-bottom:8px}
+.drail b{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;color:var(--navy-500)}
+.drail b.on{background:var(--navy-900);color:#fff}
+.dmain{padding:14px 18px;min-width:0}
+.dtop{display:flex;align-items:center;gap:10px;margin-top:12px}
+.dtop h3{font-size:20px;font-weight:800;letter-spacing:-.02em}
+.grid3{display:grid;grid-template-columns:52px repeat(3,1fr);gap:0;margin-top:12px;background:#fff;border-radius:14px;overflow:hidden;box-shadow:var(--shadow-card)}
+.grid3 .hd{padding:8px;font-size:12px;font-weight:700;border-bottom:1px solid var(--line);background:var(--bg-panel)}
+.grid3 .hr{font-size:11px;color:var(--navy-400);padding:6px;border-top:1px solid var(--line);height:46px}
+.grid3 .cell{border-top:1px solid var(--line);border-left:1px solid var(--line);height:46px;padding:3px;position:relative}
+.appt{position:absolute;left:3px;right:3px;top:3px;border-radius:8px;padding:5px 8px;font-size:11px;line-height:1.25;border-left:3px solid var(--sky-700);background:var(--st-confirmed-bg,rgba(31,79,190,.12))}
+.appt.l{border-left-color:var(--lime-700);background:rgba(200,245,100,.35)}
+.appt b{display:block;font-size:11.5px}
+.ro .appt{cursor:default}
+.lockbtn{display:inline-flex;align-items:center;gap:6px}
+.tip{position:absolute;right:0;top:calc(100% + 10px);z-index:2;width:250px;background:var(--navy-900);color:#fff;font-size:12px;padding:8px 10px;border-radius:10px;max-width:250px;box-shadow:var(--shadow-lg)}
+.tip::before{content:"";position:absolute;top:-6px;right:30px;border:6px solid transparent;border-top:0;border-bottom-color:var(--navy-900)}
+
+/* Teléfono */
+.phone{width:340px;max-width:100%;margin:0 auto;border-radius:38px;padding:10px;background:#0f1e33;box-shadow:var(--shadow-lg)}
+.screen{border-radius:30px;overflow:hidden;background:var(--bg-app);height:680px;position:relative;display:flex;flex-direction:column}
+.notch{height:26px;display:flex;justify-content:center;align-items:center;font-size:11px;font-weight:700;color:var(--navy-900)}
+.mhead{display:flex;align-items:center;gap:8px;padding:6px 12px}
+.mhead .logo{width:30px;height:30px;font-size:11px;border-radius:9px}
+.mhead b{font-size:14px;flex:1}
+.mband{margin:4px 10px 0;border-radius:14px;padding:10px 12px;font-size:12.5px;line-height:1.4;display:grid;gap:8px;border:1px solid transparent}
+.mband .row{display:flex;gap:8px;align-items:flex-start}
+.mband .ic{width:16px;height:16px;margin-top:1px}
+.mband .btn{min-height:40px;font-size:13px}
+.mlist{padding:10px;display:grid;gap:8px;overflow:hidden;flex:1;align-content:start}
+.mitem{background:#fff;border-radius:14px;padding:10px 12px;box-shadow:var(--shadow-card);display:flex;gap:10px;align-items:center;font-size:12.5px;border-left:4px solid var(--sky-700)}
+.mitem b{display:block;font-size:13px}
+.mitem .t{font-family:var(--mono);font-weight:600;font-size:12px;color:var(--navy-500)}
+.mnav{display:grid;grid-template-columns:repeat(4,1fr);background:rgba(255,255,255,.9);border-top:1px solid var(--line);padding:8px 4px 14px}
+.mnav span{display:grid;justify-items:center;font-size:10px;color:var(--navy-400);gap:2px}
+.mnav span.on{color:var(--sky-700);font-weight:700}
+.fab{position:absolute;right:16px;bottom:78px;width:52px;height:52px;border-radius:50%;background:var(--sky-700);color:#fff;display:grid;place-items:center;box-shadow:0 6px 16px rgba(31,79,190,.35)}
+.fab.off{background:var(--navy-200);box-shadow:none}
+
+/* Notas y calendario */
+.notes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:20px}
+@media (max-width:900px){.notes{grid-template-columns:1fr}}
+.notes h3{font-size:14px;margin-bottom:6px}
+.notes p,.notes li{font-size:13px;color:var(--navy-500)}
+.notes ul{margin:0;padding-left:18px;display:grid;gap:4px}
+.cal{margin-top:20px}
+.cal table{width:100%;border-collapse:collapse;font-size:13px}
+.cal th,.cal td{text-align:left;padding:9px 10px;border-top:1px solid var(--line);vertical-align:top}
+.cal th{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--navy-400);border-top:0}
+.cal td:first-child{font-family:var(--mono);font-weight:600;white-space:nowrap}
+.cal .wrapx{overflow-x:auto}
+.pub{max-width:360px;margin-top:10px;background:#fff;border-radius:var(--r-lg);box-shadow:var(--shadow-card);padding:18px}
+.mtabs{display:none}
+@media (max-width:640px){.mtabs{display:inline-flex;margin-bottom:12px}.stage[data-show="phone"] .dcol{display:none}.stage[data-show="desk"] .pcol{display:none}}
+</style>
+</head>
+<body>
+<div class="pbar">
+  <a class="pbar-title" href="index.html"><i>BIL-0</i> Bandas y avisos</a>
+  <div class="ctl">
+    <label>Estado
+      <select id="selState">
+        <option value="prueba">Quedan 5 días de prueba</option>
+        <option value="vencio">Se terminó la prueba (gracia)</option>
+        <option value="vencido">Pago vencido (gracia)</option>
+        <option value="lectura">Solo lectura</option>
+      </select>
+    </label>
+    <div class="seg" id="segRol" role="group" aria-label="Quién mira">
+      <button data-v="titular" aria-pressed="true">Titular</button><button data-v="secretaria" aria-pressed="false">Secretaria</button>
+    </div>
+  </div>
+</div>
+
+<main class="page" style="max-width:1320px">
+  <div class="ph" style="margin-top:6px"><h1>Bandas y avisos</h1><span class="small muted" id="who"></span></div>
+  <div class="seg mtabs" id="segView" role="group" aria-label="Dispositivo" style="background:var(--navy-900)">
+    <button data-v="phone" aria-pressed="true">Celular</button><button data-v="desk" aria-pressed="false">Compu</button>
+  </div>
+  <div class="stage" id="stage" data-show="phone">
+    <div class="dcol" style="min-width:0"><div class="flabel"><span data-ic="monitor"></span>Compu · Agenda</div><div class="dwrap" id="dwrap"><div class="desk" id="desk"></div></div></div>
+    <div class="pcol"><div class="flabel"><span data-ic="phone"></span>Celular · Agenda</div><div class="phone"><div class="screen" id="screen"></div></div></div>
+  </div>
+
+  <div class="notes" id="notes"></div>
+
+  <section class="card cal">
+    <div class="eyebrow">Calendario de avisos al Titular (mail + campana; push si lo tiene activo)</div>
+    <div class="wrapx"><table>
+      <thead><tr><th>Cuándo</th><th>Prueba</th><th>Pago vencido (ya pagaba)</th></tr></thead>
+      <tbody>
+        <tr><td>−7 días</td><td>«Te queda una semana de prueba». Banda en la app desde acá.</td><td>—</td></tr>
+        <tr><td>−3 / −1</td><td>«Tu prueba termina el 23/11». Con el link a elegir plan.</td><td>Débito: «El 4 vamos a debitar $ X» (2 días antes).</td></tr>
+        <tr><td>Día 0</td><td>«Se terminó tu prueba: tenés 7 días para pagar».</td><td>Día 9: «Venció tu cargo: tenés 10 días».</td></tr>
+        <tr><td>Mitad</td><td>Día 4 de gracia: recordatorio con el monto.</td><td>Día 5 de gracia: recordatorio. Si falló el débito, «Cambiá la tarjeta o pagá con otro medio».</td></tr>
+        <tr><td>Último día</td><td>«Mañana el consultorio pasa a solo lectura».</td><td>Igual.</td></tr>
+        <tr><td>Solo lectura</td><td>«Tu consultorio está en solo lectura. Tus datos están todos». Uno por semana, hasta 4.</td><td>Igual.</td></tr>
+        <tr><td>Al pagar</td><td colspan="2">«Recibimos tu pago» con el comprobante. Si estaba en solo lectura: «Tu consultorio ya está activo».</td></tr>
+      </tbody>
+    </table></div>
+    <p class="small muted" style="margin-top:10px">La Secretaria y los profesionales no reciben mails de plata: ven la banda en la app y pueden tocar «Avisarle al Titular», que le llega por la campana.</p>
+  </section>
+</main>
+
+<script>
+/* BIL-0 · helpers comunes. Las cuentas imitan lib/saas-billing-logic.ts: centavos enteros, proporcional
+   half-up `floor((2·c·d + p) / (2·p))`, días civiles con el fin del período EXCLUSIVO (el 4 siguiente). */
+"use strict";
+const HOY = "2026-11-19"; // fecha fija del prototipo: todas las pantallas cuentan desde acá
+const PLANES = {
+  INDIVIDUAL: { label: "Individual", mes: 2990000, users: 1 },
+  CONSULTORIO: { label: "Consultorio", mes: 7990000, users: 5 },
+  CLINICA: { label: "Clínica", mes: 13990000, users: 10 },
+  LIBRE: { label: "Libre", mes: null, users: null },
+};
+const ORDEN = ["INDIVIDUAL", "CONSULTORIO", "CLINICA", "LIBRE"];
+const SITIO = 14900000;
+const anual = (mesC) => (mesC * 12 * 9) / 10; // 10 % off: entero porque mes·108 es múltiplo de 10
+const ahorroAnual = (mesC) => mesC * 12 - anual(mesC);
+
+const _ARS = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
+const _ARSC = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Igual que formatARS: sin decimales si el monto es entero. */
+function fmt(c) { if (c == null) return ""; return (c % 100 !== 0 ? _ARSC : _ARS).format(c / 100); }
+
+function parseKey(k) { const [y, m, d] = k.split("-").map(Number); return { y, m, d }; }
+function key(y, m, d) { const t = new Date(Date.UTC(y, m - 1, d)); return t.toISOString().slice(0, 10); }
+function addDays(k, n) { const { y, m, d } = parseKey(k); return key(y, m, d + n); }
+function addMonths(k, n) { const { y, m, d } = parseKey(k); return key(y, m + n, d); }
+function diffDays(a, b) { const A = parseKey(a), B = parseKey(b); return Math.round((Date.UTC(B.y, B.m - 1, B.d) - Date.UTC(A.y, A.m - 1, A.d)) / 864e5); }
+function dm(k) { const { m, d } = parseKey(k); return `${d}/${m}`; }
+function dmy(k) { const { y, m, d } = parseKey(k); return `${d}/${m}/${y}`; }
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+function largo(k) { const { y, m, d } = parseKey(k); return `${d} de ${MESES[m - 1]}${y !== 2026 ? " de " + y : ""}`; }
+function halfUp(c, d, p) { return Math.floor((2 * c * d + p) / (2 * p)); }
+/** Próximo día 4 estrictamente después de `k` (o el mismo si cae 4 y `incl`). */
+function next4(k, incl) { const { y, m, d } = parseKey(k); if (d < 4 || (incl && d === 4)) return key(y, m, 4); return key(y, m + 1, 4); }
+/** Período mensual que contiene `k`: [inicio, fin) anclado al 4. */
+function periodOf(k) { const end = next4(k, false); return { start: addMonths(end, -1), end }; }
+/** Proporcional desde `from` (incluido) hasta `end` (excluido) sobre el período [start, end). */
+function prorate(diffC, from, start, end) { const p = diffDays(start, end); const d = Math.min(p, diffDays(from, end)); return { cents: d > 0 && diffC > 0 ? halfUp(diffC, d, p) : 0, days: d, periodDays: p }; }
+
+const ICON = {
+  check: '<path d="M5 12.5l4.2 4.2L19 7"/>',
+  alert: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17.2v.3"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.8v.3"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 018 0v2.5"/>',
+  card: '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/>',
+  bank: '<path d="M3 10l9-5 9 5M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/>',
+  wallet: '<path d="M4 7.5A2.5 2.5 0 016.5 5H18v4"/><rect x="4" y="7.5" width="16.5" height="11.5" rx="2.5"/><path d="M16 13.2h1.5"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0013.5 4h-7A2.5 2.5 0 004 6.5v7A2.5 2.5 0 006.5 16H8"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  users: '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0"/><path d="M16 5.2a3.5 3.5 0 010 6.6M18 14.2a6.5 6.5 0 013.5 5.8"/>',
+  receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
+  cal: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.8 2.6 15.2 0 18M12 3c-2.6 2.8-2.6 15.2 0 18"/>',
+  down: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  bell: '<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 004 0"/>',
+  refresh: '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 5v6h-6"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 014.8.9c0 1.7-2.4 2.1-2.4 3.6M12 17v.3"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  monitor: '<rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M8 20h8M12 16.5V20"/>',
+};
+function ic(name, cls) { return `<svg class="ic ${cls || ""}" viewBox="0 0 24 24" aria-hidden="true">${ICON[name] || ""}</svg>`; }
+function hydrateIcons(root) { (root || document).querySelectorAll("[data-ic]").forEach((el) => { el.outerHTML = ic(el.dataset.ic, el.className); }); }
+
+/** Grupo segmentado: botones con data-v; devuelve el valor al cambiar. */
+function initSeg(el, onChange) {
+  el.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-v]");
+    if (!b) return;
+    el.querySelectorAll("button[data-v]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    onChange(b.dataset.v);
+  });
+}
+function setSeg(el, v) { el.querySelectorAll("button[data-v]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.v === v))); }
+
+let _toastT;
+function toast(msg) {
+  let t = document.getElementById("toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+  t.textContent = msg; t.classList.add("on");
+  clearTimeout(_toastT); _toastT = setTimeout(() => t.classList.remove("on"), 2200);
+}
+async function copyText(text, label) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+    const ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select();
+    try { ok = document.execCommand("copy"); } catch (e2) { ok = false; } ta.remove();
+  }
+  toast(ok ? `Copiado: ${label}` : "No pudimos copiar. Seleccioná el texto y copialo a mano.");
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+/** Lee ?x=… de la URL (para abrir una pantalla en un estado desde otra). */
+function qp(name) { try { return new URLSearchParams(location.search).get(name); } catch (e) { return null; } }
+
+const TIT = "Laura Gómez";
+const D = {
+  titular: {
+    prueba: { k: "b-info", ic: "clock", t: "Te quedan 5 días de prueba", d: "Termina el 23/11. Elegí cómo pagar y seguís sin cortes.", a: [["Elegir plan", "btn-primary"]], close: true, m: "Quedan 5 días de prueba." },
+    vencio: { k: "b-warn", ic: "alert", t: "Se terminó tu prueba", d: "Pagá antes del 22/11 para seguir cargando turnos y pacientes.", a: [[`Pagar ${fmt(4794000)}`, "btn-primary"]], m: "Se terminó tu prueba. Pagá antes del 22/11." },
+    vencido: { k: "b-warn", ic: "alert", t: "Tu pago está vencido", d: `Faltan ${fmt(2990000)} del cargo de noviembre. Tenés hasta el 20/11; después, solo lectura.`, a: [[`Pagar ${fmt(2990000)}`, "btn-primary"]], m: "Pago vencido. Tenés hasta el 20/11." },
+    lectura: { k: "b-danger", ic: "lock", t: "Solo lectura", d: "Se puede ver todo, pero no cargar ni modificar. El turnero online está pausado. Pagá y se reactiva en minutos.", a: [[`Pagar ${fmt(15980000)}`, "btn-primary"]], m: "Solo lectura. Pagá y se reactiva en minutos.", ro: true },
+  },
+  secretaria: {
+    prueba: { k: "b-info", ic: "info", t: "El consultorio está en prueba hasta el 23/11", d: `Para seguir usándolo después, ${TIT} (Titular) tiene que elegir un plan.`, a: [], close: true, m: "En prueba hasta el 23/11." },
+    vencio: { k: "b-warn", ic: "alert", t: "Falta un pago del consultorio", d: `Desde el 23/11 no se van a poder cargar turnos. Avisale a ${TIT} (Titular).`, a: [["Avisarle", "btn-ghost"]], m: "Falta un pago. Desde el 23/11 no se van a poder cargar turnos." },
+    vencido: { k: "b-warn", ic: "alert", t: "Falta un pago del consultorio", d: `Desde el 21/11 no se van a poder cargar turnos. Avisale a ${TIT} (Titular).`, a: [["Avisarle", "btn-ghost"]], m: "Falta un pago. Desde el 21/11 no se van a poder cargar turnos." },
+    lectura: { k: "b-danger", ic: "lock", t: "El consultorio está en solo lectura", d: `Podés ver la agenda y los pacientes, pero no cargar ni modificar. Para reactivarlo, avisale a ${TIT} (Titular).`, a: [["Avisarle", "btn-ghost"]], m: "Solo lectura: podés ver, no cargar.", ro: true },
+  },
+};
+const APPTS = [[0, 0, "Pérez, Juana", "Kinesio · OSDE"], [1, 0, "Gómez, Raúl", "Osteopatía"], [2, 1, "Sosa, Mía", "Kinesio"], [0, 2, "Luna, Pablo", "Kinesio · IOMA"], [1, 3, "Ríos, Ana", "Osteopatía", "l"], [2, 4, "Paz, Leo", "Kinesio"], [0, 5, "Vera, Ema", "Kinesio"]];
+let st = qp("estado") || "prueba", rol = qp("rol") || "titular";
+
+function bandD(b) {
+  return `<div class="band ${b.k}" style="margin:0;border-radius:12px">${ic(b.ic)}<div class="b-body"><b>${esc(b.t)}</b>${esc(b.d)}</div><div class="b-act">${b.a.map(([t, c]) => `<button class="btn ${c} btn-sm" data-a="${esc(t)}">${esc(t)}</button>`).join("")}${b.close ? `<button class="btn btn-link" aria-label="Ocultar por hoy" data-a="ocultar" style="color:inherit">${ic("x")}</button>` : ""}</div></div>`;
+}
+function desk() {
+  const b = D[rol][st];
+  const hours = ["9:00", "9:30", "10:00", "10:30", "11:00", "11:30"];
+  let g = `<div class="hd"></div><div class="hd">Laura Gómez</div><div class="hd">Martín Ruiz</div><div class="hd">Sofía Paz</div>`;
+  hours.forEach((h, r) => {
+    g += `<div class="hr">${h}</div>`;
+    for (let c = 0; c < 3; c++) { const a = APPTS.find((x) => x[0] === c && x[1] === r); g += `<div class="cell">${a ? `<div class="appt ${a[4] || ""}"><b>${a[2]}</b>${a[3]}</div>` : ""}</div>`; }
+  });
+  const nb = b.ro ? `<button class="btn btn-primary btn-sm lockbtn" aria-disabled="true">${ic("lock")}Nuevo turno</button>` : `<button class="btn btn-primary btn-sm">${ic("plus")}Nuevo turno</button>`;
+  return `<div class="chrome"><i></i><i></i><i></i><span>consultorio.online/agenda</span></div><div class="dapp ${b.ro ? "ro" : ""}"><div class="drail"><div class="logo">CO</div><b class="on">${ic("cal")}</b><b>${ic("users")}</b><b>${ic("wallet")}</b><b>${ic("bell")}</b></div>
+  <div class="dmain" style="position:relative">${bandD(b)}<div class="dtop"><h3>Agenda</h3><span class="tag t-soft">Jueves 19/11</span><div style="flex:1"></div><span style="position:relative">${nb}${b.ro ? `<div class="tip">${rol === "titular" ? "Solo lectura: para cargar turnos, pagá desde Plan y uso." : `Solo lectura: para cargar turnos, ${TIT} tiene que reactivar el consultorio.`}</div>` : ""}</span></div><div class="grid3">${g}</div></div></div>`;
+}
+function phone() {
+  const b = D[rol][st];
+  const items = APPTS.slice(0, 5).map((a, i) => `<div class="mitem" style="${a[4] ? "border-left-color:var(--lime-700)" : ""}"><span class="t">${["9:00", "9:00", "9:30", "10:00", "10:30"][i]}</span><span style="min-width:0"><b>${a[2]}</b>${a[3]}</span></div>`).join("");
+  const act = b.a[0] ? `<button class="btn ${b.a[0][1]} btn-block" data-a="${esc(b.a[0][0])}">${esc(b.a[0][0])}</button>` : "";
+  return `<div class="notch">10:42</div><div class="mhead"><div class="logo">CO</div><b>Agenda</b><span class="avatar" style="width:30px;height:30px;font-size:11px">${rol === "titular" ? "LG" : "AL"}</span></div>
+  <div class="mband ${b.k}"><div class="row">${ic(b.ic)}<span style="flex:1">${rol === "titular" ? `<b>${esc(b.m)}</b>` : `<b>${esc(b.m)}</b> ${b.a[0] ? `Avisale a ${TIT}.` : ""}`}</span>${b.close ? `<button class="btn-link" data-a="ocultar" aria-label="Ocultar por hoy" style="color:inherit;min-height:24px">${ic("x")}</button>` : ""}</div>${act}</div>
+  <div class="mlist">${items}</div><div class="fab ${b.ro ? "off" : ""}" aria-label="${b.ro ? "Nuevo turno, deshabilitado en solo lectura" : "Nuevo turno"}">${ic(b.ro ? "lock" : "plus")}</div>
+  <div class="mnav"><span class="on">${ic("cal")}Agenda</span><span>${ic("users")}Pacientes</span><span>${ic("wallet")}Caja</span><span>${ic("bell")}Avisos</span></div>`;
+}
+function notes() {
+  const tit = rol === "titular";
+  return `<section class="card"><h3>Qué ve ${tit ? "el Titular" : "la Secretaria"}</h3><ul>${tit
+    ? "<li>La banda con el monto y el botón para pagar, en todas las pantallas.</li><li>Prueba: se puede ocultar por hoy. Gracia y solo lectura: no se oculta.</li><li>Lo mismo ve quien tenga «Planes y pagos» delegado.</li>"
+    : `<li>Sin montos ni deudas: solo qué pasa y desde cuándo.</li><li>«Avisarle» le manda a ${TIT} un aviso a la campana (una vez por día).</li><li>Igual para los profesionales del equipo.</li>`}</ul></section>
+  <section class="card"><h3>En solo lectura</h3><ul><li>Se ve todo: agenda, pacientes e historia clínica.</li><li>Los botones de cargar quedan deshabilitados con un candado y explican por qué.</li><li>El turnero online se pausa: los pacientes ven el aviso de abajo.</li></ul></section>
+  <section class="card"><h3>Turnero público en solo lectura</h3><div class="pub"><b style="font-size:15px">Kinesio Sur</b><p style="margin-top:6px;font-size:13.5px;color:var(--navy-700)">En este momento no estamos tomando turnos online. Escribinos o llamanos para coordinar.</p><p class="small muted" style="margin-top:6px">Sin decir por qué: al paciente no le contamos que el consultorio debe.</p></div></section>`;
+}
+function fitDesk() {
+  const w = document.getElementById("dwrap"), d = document.getElementById("desk");
+  const s = Math.min(1, w.clientWidth / 980);
+  d.style.transform = `scale(${s})`; w.style.height = d.offsetHeight * s + "px";
+}
+function render() {
+  document.getElementById("desk").innerHTML = desk();
+  document.getElementById("screen").innerHTML = phone();
+  document.getElementById("notes").innerHTML = notes();
+  document.getElementById("who").textContent = rol === "titular" ? "Mirando como Laura Gómez, Titular" : "Mirando como Ana López, Secretaria";
+  fitDesk();
+}
+const sel = document.getElementById("selState"); sel.value = st;
+sel.addEventListener("change", () => { st = sel.value; render(); });
+initSeg(document.getElementById("segRol"), (v) => { rol = v; render(); });
+setSeg(document.getElementById("segRol"), rol);
+initSeg(document.getElementById("segView"), (v) => { document.getElementById("stage").dataset.show = v; fitDesk(); });
+if (qp("vista") === "desk") { document.getElementById("stage").dataset.show = "desk"; setSeg(document.getElementById("segView"), "desk"); }
+window.addEventListener("resize", fitDesk);
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("[data-a]"); if (!a) return;
+  const v = a.dataset.a;
+  toast(v === "Avisarle" ? `Le avisamos a ${TIT}. Vas a poder volver a avisarle mañana.` : v === "ocultar" ? "Oculta la banda hasta mañana." : "Abre Plan y uso / Pagar.");
+});
+hydrateIcons(); render();
+</script>
+</body>
+</html>

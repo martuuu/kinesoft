@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dar un turno · Ayuda</title>
+<!--FONTS-->
+<style>
+/*BASE*/
+/*MOCK*/
+/* ── Artículo ── */
+.site-head .hsearch{margin-left:auto;width:min(340px,42vw)}
+.site-head .hsearch .search-box{min-height:42px;border-radius:12px;padding-left:12px;box-shadow:none;gap:8px}
+.site-head .hsearch .search-box input{height:40px;font-size:15px}
+.site-head .hsearch .search-box .ic{width:17px;height:17px}
+.site-head .hsearch .results{width:min(480px,calc(100vw - 32px));left:auto;right:0}
+.site-head nav{margin-left:8px}
+@media (max-width:760px){.site-head .hsearch{display:none}.site-head nav{margin-left:auto}}
+
+.layout{display:grid;gap:32px;padding-top:12px}
+@media (min-width:1080px){.layout{grid-template-columns:232px minmax(0,720px);justify-content:center;gap:56px}}
+.toc-side{display:none}
+@media (min-width:1080px){.toc-side{display:block;position:sticky;top:20px;align-self:start;max-height:calc(100vh - 40px);overflow:auto;padding-top:118px}}
+.toc-side h2,.toc-m summary{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-500)}
+.toc-side ol,.toc-m ol{list-style:none;margin:10px 0 0;padding:0;border-left:2px solid var(--line)}
+.toc-side a,.toc-m a{display:block;padding:6px 0 6px 14px;margin-left:-2px;border-left:2px solid transparent;text-decoration:none;color:var(--navy-500);font-size:14px;line-height:1.35}
+.toc-side a:hover{color:var(--navy-900)}
+.toc-side a.on{color:var(--navy-900);font-weight:600;border-left-color:var(--sky-700)}
+.toc-side a .n{font-family:var(--mono);font-size:11.5px;color:var(--sky-600);margin-right:6px}
+.toc-side .back{display:inline-flex;align-items:center;gap:6px;margin-top:22px;font-size:14px;font-weight:600;text-decoration:none}
+.toc-m{display:block;background:rgba(255,255,255,.7);border:1px solid var(--line-2);border-radius:14px;padding:12px 14px;margin:20px 0 0}
+.toc-m summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;min-height:28px}
+.toc-m summary::-webkit-details-marker{display:none}
+.toc-m[open] summary .ic{transform:rotate(180deg)}
+@media (min-width:1080px){.toc-m{display:none}}
+
+.crumbs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14px;color:var(--navy-500)}
+.crumbs a{color:var(--navy-500);text-decoration:none;font-weight:500}
+.crumbs a:hover{color:var(--sky-700);text-decoration:underline}
+.crumbs .ic{width:14px;height:14px;color:var(--navy-300)}
+article h1{font-size:clamp(32px,2.6vw + 20px,50px);letter-spacing:-.035em;line-height:1.04;margin:14px 0 14px}
+.lead{font-size:19px;line-height:1.55;color:var(--navy-700);max-width:62ch}
+.meta-row{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:18px;font-size:13px;color:var(--navy-500)}
+.meta-row .mono{font-size:12px}
+.meta-row span{display:inline-flex;align-items:center;gap:8px}
+.meta-row span+span::before{content:"";width:4px;height:4px;border-radius:50%;background:var(--sky-400)}
+.forwho{margin-top:22px;display:grid;gap:10px}
+.forwho .lbl{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-500)}
+.forwho .chips{display:flex;flex-wrap:wrap;gap:6px}
+.forwho .role small{font-weight:500;color:var(--navy-500);margin-left:2px}
+.rolebar{margin-top:14px}
+.where{margin-top:26px;padding:16px 18px;background:#fff;border:1px solid var(--line-2);border-radius:16px;display:grid;gap:12px}
+.where .lbl{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-500)}
+.where .lbl .ic{color:var(--sky-700)}
+.where .alt{display:grid;gap:6px;font-size:14px;color:var(--navy-500)}
+.before{margin-top:18px}
+.before ul{margin:6px 0 0;padding-left:18px}
+.before li{margin:3px 0}
+
+.prose{font-size:17px;line-height:1.65;color:var(--navy-700)}
+.prose b,.prose strong{color:var(--navy-900);font-weight:650}
+.ui{font-weight:650;color:var(--navy-900);background:rgba(31,79,190,.08);padding:0 4px;border-radius:5px;white-space:nowrap;box-decoration-break:clone}
+.q{font-style:normal;color:var(--navy-900)}
+h2.sh{font-size:26px;margin:56px 0 6px;scroll-margin-top:20px}
+h2.sh+.prose{margin-bottom:8px}
+
+.steps{list-style:none;margin:28px 0 0;padding:0;counter-reset:s}
+.step{position:relative;padding:0 0 44px 56px;scroll-margin-top:20px}
+.step::before{content:"";position:absolute;left:19px;top:44px;bottom:6px;width:2px;background:linear-gradient(var(--sky-200),rgba(181,207,236,.2))}
+.step:last-child::before{display:none}
+.step .num{position:absolute;left:0;top:0;width:40px;height:40px;border-radius:13px;background:var(--navy-900);color:var(--lime-300);display:grid;place-items:center;font-family:var(--mono);font-size:15px;font-weight:600;box-shadow:0 6px 14px rgba(15,30,51,.18)}
+.step h3{font-size:21px;letter-spacing:-.02em;padding-top:7px;margin-bottom:8px}
+.step .prose p+p{margin-top:8px}
+.step .note{margin-top:14px}
+.step.gated .num{background:#fff;color:var(--navy-400);border:1.5px dashed var(--navy-200);box-shadow:none}
+.step.gated h3{color:var(--navy-500)}
+.step .flag{vertical-align:4px;margin-left:6px}
+@media (max-width:560px){.step{padding-left:0}.step::before{display:none}.step .num{position:static;margin-bottom:10px;width:36px;height:36px}.step h3{padding-top:0}}
+.lockwrap{position:relative}
+.lockwrap.locked .stage{filter:grayscale(.6) blur(1.2px);opacity:.55}
+.lockwrap .lockbadge{display:none}
+.lockwrap.locked .lockbadge{display:flex;position:absolute;inset:0;align-items:center;justify-content:center;z-index:4}
+.lockbadge span{display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--sky-200);border-radius:12px;padding:10px 14px;font-weight:600;font-size:14px;box-shadow:var(--shadow-card);color:var(--navy-900)}
+.lockbadge .ic{color:var(--sky-700)}
+
+.also{display:grid;gap:10px;margin-top:14px}
+@media (min-width:640px){.also{grid-template-columns:repeat(3,1fr)}}
+.also a,.also div{display:flex;flex-direction:column;gap:6px;padding:14px;border-radius:14px;background:#fff;border:1px solid var(--line-2);text-decoration:none;color:var(--navy-900)}
+.also a:hover{border-color:var(--sky-400)}
+.also b{font-size:15.5px}
+.also small{font-size:13px;color:var(--navy-500);line-height:1.45}
+.also .flag{align-self:flex-start}
+.also .dim{background:transparent;border-style:dashed}
+
+.prompts{display:grid;gap:8px;margin-top:14px}
+.prompts div{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:baseline;padding:12px 14px;border-radius:12px;background:#fff;border:1px solid var(--line)}
+.prompts .m-b{grid-row:span 2;align-self:center}
+.prompts small{font-size:14px;color:var(--navy-500);line-height:1.45}
+@media (max-width:520px){.prompts div{grid-template-columns:1fr}.prompts .m-b{grid-row:auto;justify-self:start}}
+
+.faq{margin-top:14px;border-top:1px solid var(--line-2)}
+.faq details{border-bottom:1px solid var(--line-2)}
+.faq summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:16px;align-items:center;padding:16px 2px;font-weight:600;font-size:16.5px;min-height:48px}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary .ic{color:var(--sky-700);transition:transform .2s}
+.faq details[open] summary .ic{transform:rotate(45deg)}
+.faq .a{padding:0 2px 18px;font-size:16px;line-height:1.6;color:var(--navy-700);max-width:64ch}
+
+.useful{margin-top:44px;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:16px 18px;border-radius:16px;background:rgba(255,255,255,.7);border:1px solid var(--line-2)}
+.useful b{font-size:16px}
+.useful .bts{display:flex;gap:8px}
+.useful .btn{min-height:40px;font-size:14px}
+.pn{display:grid;gap:10px;margin-top:22px}
+@media (min-width:640px){.pn{grid-template-columns:1fr 1fr}}
+.pn a{display:grid;gap:4px;padding:14px 16px;border-radius:14px;background:#fff;border:1px solid var(--line-2);text-decoration:none;color:var(--navy-900);font-weight:600;font-size:15.5px;line-height:1.35}
+.pn a small{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--navy-500);display:flex;align-items:center;gap:6px}
+.pn a.next{text-align:right}
+.pn a.next small{justify-content:flex-end}
+.pn a:hover{border-color:var(--sky-400);color:var(--sky-700)}
+.updated{margin-top:22px;font-size:13px;color:var(--navy-500)}
+body[data-role="fac"] .steps,body[data-role="fac"] .where{opacity:.6}
+</style>
+</head>
+<body data-role="sec" data-plan="clinica">
+<!--ICONS-->
+<div class="proto" role="region" aria-label="Controles del prototipo">
+  <div class="wrap">
+    <span class="tagp">AYU-0</span><b>Artículo</b>
+    <span>Ver como</span>
+    <span class="seg" role="group" aria-label="Ver como">
+      <button type="button" data-role-set="sec" aria-pressed="true">Secretaría</button>
+      <button type="button" data-role-set="pro" aria-pressed="false">Profesional</button>
+      <button type="button" data-role-set="fac" aria-pressed="false">Facturación</button>
+    </span>
+    <span>Plan</span>
+    <span class="seg" role="group" aria-label="Plan del consultorio">
+      <button type="button" data-plan-set="individual" aria-pressed="false">Individual</button>
+      <button type="button" data-plan-set="clinica" aria-pressed="true">Consultorio</button>
+    </span>
+    <span class="grow"></span>
+    <a href="index.html">← Índice</a>
+  </div>
+</div>
+
+<header class="site-head">
+  <div class="wrap">
+    <a class="logo" href="ayuda.html"><!--LOGO--><span class="sect">Ayuda</span></a>
+    <div class="search hsearch" id="sH">
+      <label class="search-box">
+        <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+        <span class="sr">Buscar en la ayuda</span>
+        <input type="search" placeholder="Buscar en la ayuda" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="rH" aria-autocomplete="list">
+        <kbd>/</kbd>
+      </label>
+      <div class="results" id="rH" role="listbox" aria-label="Resultados" hidden></div>
+    </div>
+    <nav aria-label="Principal"><a href="#" class="btn-in" onclick="event.preventDefault();toast('Lleva a la app (/agenda).')">Ir a la app</a></nav>
+  </div>
+</header>
+
+<main class="wrap layout">
+  <aside class="toc-side" aria-label="En esta página">
+    <h2>En esta página</h2>
+    <ol id="tocSide"></ol>
+    <a class="back" href="ayuda.html"><svg class="ic sm" aria-hidden="true"><use href="#i-back"/></svg>Volver a la ayuda</a>
+  </aside>
+
+  <article>
+    <nav class="crumbs" aria-label="Estás en"><a href="ayuda.html">Ayuda</a><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><a href="ayuda.html#area-agenda">Agenda y recepción</a></nav>
+    <h1>Dar un turno desde la agenda</h1>
+    <p class="lead">Cargás el turno en un solo paso: profesional, servicio, paciente y horario. Si el paciente es nuevo, lo das de alta ahí mismo.</p>
+    <div class="meta-row"><span class="mono">3 min de lectura</span><span>7 pasos</span><span>Sirve en compu y en el celular</span></div>
+
+    <div class="forwho">
+      <span class="lbl">Para quién es</span>
+      <div class="chips">
+        <span class="role r-tit"><i>T</i>Titular y co-titular</span>
+        <span class="role r-sec"><i>S</i>Secretaría</span>
+        <span class="role r-pro"><i>P</i>Profesional <small>· sus pacientes</small></span>
+        <span class="role r-fac off" title="Ve la agenda, pero no da turnos"><i>F</i>Facturación <small>· solo mira</small></span>
+      </div>
+    </div>
+    <div class="rolebar" id="rolebar"></div>
+
+    <details class="toc-m"><summary>En esta página <svg class="ic sm" aria-hidden="true"><use href="#i-down"/></svg></summary><ol id="tocM"></ol></details>
+
+    <section class="where" id="donde" aria-labelledby="dondeL">
+      <span class="lbl" id="dondeL"><svg class="ic sm" aria-hidden="true"><use href="#i-pin"/></svg>Dónde está</span>
+      <ol class="path" aria-label="En la compu">
+        <li><span class="k"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg>Agenda</span></li>
+        <li><span class="sep" aria-hidden="true">›</span><span class="k"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Nuevo turno</span></li>
+      </ol>
+      <div class="alt">
+        <span><b style="color:var(--navy-700)">Más rápido:</b> hacé clic en un horario libre de la grilla. El turno ya viene con el día, la hora y el profesional.</span>
+        <span><b style="color:var(--navy-700)">En el celular:</b> el botón <span class="ui">+</span> de abajo a la derecha, arriba de la barra.</span>
+      </div>
+    </section>
+
+    <div class="note info before" id="antes">
+      <svg class="ic" aria-hidden="true"><use href="#i-info"/></svg>
+      <div><b>Antes de empezar.</b> Para que aparezcan horarios libres, el profesional tiene que tener cargados sus días y horarios, y el servicio habilitado. Si es tu primera vez, mirá <a href="#a-horarios">Cargar los días y horarios de un profesional</a>.</div>
+    </div>
+
+    <h2 class="sh" id="pasos">Paso a paso</h2>
+    <ol class="steps">
+      <!-- 1 -->
+      <li class="step" id="p1">
+        <span class="num">01</span>
+        <h3>Abrí «Nuevo turno»</h3>
+        <div class="prose"><p>En la <span class="ui">Agenda</span>, tocá <span class="ui">Nuevo turno</span> arriba a la derecha. Si ya sabés el horario, hacé clic directo en el hueco libre de la grilla.</p></div>
+        <figure class="shot" data-shot="1">
+          <div class="shot-top"><span class="shot-tabs seg" role="group" aria-label="Ver la captura en"><button type="button" aria-pressed="true" data-dev="pc">Compu</button><button type="button" aria-pressed="false" data-dev="cel">Celular</button></span></div>
+          <div class="stage" data-dev-view="pc">
+            <div class="m-app">
+              <div class="m-tool">
+                <h3>Agenda</h3>
+                <span class="m-date"><svg class="ic sm" aria-hidden="true"><use href="#i-cal"/></svg>Mar 24 nov</span>
+                <span class="m-pills"><span>Día</span><span class="on">Semana</span><span>Mes</span><span>Lista</span></span>
+                <span class="sp"></span>
+                <span class="m-new hot"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Nuevo turno<span class="pin">1</span></span>
+              </div>
+              <div class="m-grid">
+                <span class="h"></span>
+                <span class="h"><span class="av" style="background:#1f4fbe">LF</span>Lucía Ferreyra</span>
+                <span class="h"><span class="av" style="background:#3d7010">TA</span>Tomás Aguirre</span>
+                <span class="h x3"><span class="av" style="background:#9a5b00">VS</span>Valeria Sosa</span>
+                <span class="t">09:00</span>
+                <span class="c"><span class="m-bk conf" style="--svc:#1f4fbe"><b>Martina Rojas</b><small>Kinesiología</small></span></span>
+                <span class="c"><span class="m-bk sala" style="--svc:#8ecc30"><b>Julián Paz</b><small>Osteopatía</small></span></span>
+                <span class="c x3"><span class="m-bk pend" style="--svc:#5e92cc"><b>Carla Benítez</b><small>Evaluación</small></span></span>
+                <span class="t">09:45</span>
+                <span class="c"><span class="m-bk done" style="--svc:#1f4fbe"><b>Roberto Ibáñez</b><small>Kinesiología</small></span></span>
+                <span class="c"></span>
+                <span class="c x3"></span>
+                <span class="t">10:30</span>
+                <span class="c"><span class="m-free hot"><svg class="ic sm" aria-hidden="true"><use href="#i-plus"/></svg>10:30<span class="pin">1</span></span></span>
+                <span class="c"><span class="m-bk conf" style="--svc:#8ecc30"><b>Sofía Medina</b><small>Osteopatía</small></span></span>
+                <span class="c x3"></span>
+              </div>
+            </div>
+          </div>
+          <div class="stage" data-dev-view="cel" hidden>
+            <div class="m-phone"><div class="in">
+              <div class="sb"></div>
+              <div class="ttl"><b>Agenda</b><span class="m-date">Mar 24</span></div>
+              <div class="list">
+                <span class="m-bk conf" style="--svc:#1f4fbe"><b>09:00 · Martina Rojas</b><small>Kinesiología · Lucía F.</small></span>
+                <span class="m-bk sala" style="--svc:#8ecc30"><b>09:00 · Julián Paz</b><small>Osteopatía · Tomás A.</small></span>
+                <span class="m-bk done" style="--svc:#1f4fbe"><b>09:45 · Roberto Ibáñez</b><small>Kinesiología · Lucía F.</small></span>
+                <span class="m-bk conf" style="--svc:#8ecc30"><b>10:30 · Sofía Medina</b><small>Osteopatía · Tomás A.</small></span>
+              </div>
+              <span class="m-fab hot"><svg class="ic lg" aria-hidden="true"><use href="#i-plus"/></svg><span class="pin">1</span></span>
+              <div class="m-tab"><span><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</span><span class="on"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg>Agenda</span><span><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Sala</span><span><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>Pacientes</span><span><svg class="ic" aria-hidden="true"><use href="#i-grid"/></svg>Más</span></div>
+            </div></div>
+          </div>
+          <figcaption><span>Barra de la agenda en la vista Semana.</span><span class="mono">Datos ficticios</span></figcaption>
+        </figure>
+      </li>
+
+      <!-- 2 -->
+      <li class="step" id="p2">
+        <span class="num">02</span>
+        <h3>Elegí el profesional y el servicio</h3>
+        <div class="prose"><p>Arriba está elegido <span class="ui">Turno</span>. Elegí el <span class="ui">Profesional</span> y después el <span class="ui">Servicio</span>: la lista muestra solo lo que ese profesional atiende, y con eso la app ya sabe cuánto dura el turno.</p></div>
+        <figure class="shot">
+          <div class="stage"><div class="m-panel">
+            <div class="m-head"><b>Nuevo turno</b><span class="m-x"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span></div>
+            <div class="m-seg" aria-hidden="true"><span class="on">Turno</span><span><b class="lg" style="font-weight:inherit">Varias sesiones</b><b class="sh" style="font-weight:inherit">Sesiones</b></span><span><b class="lg" style="font-weight:inherit">Bloquear horario</b><b class="sh" style="font-weight:inherit">Bloqueo</b></span></div>
+            <div class="m-row2">
+              <div class="m-f hot"><span class="l">Profesional</span><span class="m-in"><span class="grow">Lucía Ferreyra</span><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></span><span class="pin l">2</span></div>
+              <div class="m-f"><span class="l">Servicio</span><span class="m-in"><span class="grow">Kinesiología</span><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></span></div>
+            </div>
+          </div></div>
+          <figcaption><span>«Nuevo turno», con el modo Turno elegido.</span><span class="mono">Datos ficticios</span></figcaption>
+        </figure>
+        <div class="note warn" id="n-svc">
+          <svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>
+          <div><b>¿No aparece el servicio?</b> Vas a leer «Tomás Aguirre no tiene servicios habilitados». <span data-for="sec">Se habilitan en <a href="#a-servicios">Profesionales</a>, en Configuración. <b>Si no ves esa pestaña, pedíselo al Titular.</b></span><span data-for="pro" hidden>Los tuyos los habilitás en <a href="#a-servicios">Servicios y precios de Mi agenda</a>, en Configuración.</span><span data-for="fac" hidden>Se habilitan en Profesionales, en Configuración: lo hace el Titular.</span></div>
+        </div>
+      </li>
+
+      <!-- 3 -->
+      <li class="step" id="p3">
+        <span class="num">03</span>
+        <h3>Buscá al paciente, o cargalo si es nuevo</h3>
+        <div class="prose"><p>En <span class="ui">Paciente</span>, escribí el nombre o el DNI y elegilo de la lista.</p><p>Si todavía no está cargado, prendé <span class="ui">Nuevo paciente</span> y completá <b>Nombre, Apellido y DNI</b> (los tres son obligatorios), y si los tenés, <b>Teléfono</b> y <b>Obra social</b>. La ficha se crea junto con el turno.</p></div>
+        <figure class="shot">
+          <div class="stage"><div class="m-panel">
+            <div class="m-pl"><span class="l">Paciente</span><span class="m-sw hot">Nuevo paciente<i></i><span class="pin">b</span></span></div>
+            <div class="hot" style="border-radius:10px"><span class="m-in focus"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><span class="grow">Martina Ro</span></span><span class="pin">a</span></div>
+            <div class="m-dd" style="margin-top:-6px">
+              <div class="on"><span>Martina <b>Ro</b>jas</span><small>DNI 30.111.222</small></div>
+              <div><span>Martín <b>Ro</b>dríguez</span><small>DNI 27.333.444</small></div>
+            </div>
+          </div></div>
+          <figcaption><span>(a) Paciente que ya existe · (b) paciente nuevo.</span><span class="mono">Datos ficticios</span></figcaption>
+        </figure>
+      </li>
+
+      <!-- 4 -->
+      <li class="step" id="p4">
+        <span class="num">04</span>
+        <h3>Revisá el copago</h3>
+        <div class="prose"><p>Con el paciente elegido aparece el <span class="ui">Copago</span> con su obra social y un monto sugerido. Abajo dice de dónde sale: el copago de la obra social, el copago propio del paciente, la tarifa particular del consultorio o el precio del servicio.</p><p>Podés cambiar el monto solo para este turno. Si lo cambiás, la app te pregunta si querés guardarlo como el copago de ese paciente.</p></div>
+        <figure class="shot">
+          <div class="stage"><div class="m-panel">
+            <div class="m-copago hot">
+              <div class="top"><div><div class="cap">Copago</div><div class="os">Andes Salud 210</div></div><span class="m-money"><span>$</span>5.000</span></div>
+              <div class="m-ask"><span>¿Actualizar el copago a <b>$ 5.000</b> de <b>Andes Salud 210</b> para este paciente?</span><div class="bts"><span class="m-b p">Sí, actualizar</span><span class="m-b">Sólo este turno</span></div></div>
+              <span class="pin">4</span>
+            </div>
+            <span class="m-hint">Monto sugerido según copago de la obra social.</span>
+          </div></div>
+          <figcaption><span>El copago, después de cambiar el monto sugerido ($ 4.500).</span><span class="mono">Datos ficticios</span></figcaption>
+        </figure>
+      </li>
+
+      <!-- 5 -->
+      <li class="step" id="p5">
+        <span class="num">05</span>
+        <h3>Elegí el día y el horario</h3>
+        <div class="prose"><p>Tocá un día y después un horario libre. Los horarios que ves ya respetan la agenda del profesional, la duración del servicio y la cobertura del paciente. Con <span class="ui">Usar</span> tomás el <b>primer turno libre</b> sin buscarlo.</p></div>
+        <figure class="shot">
+          <div class="stage"><div class="m-panel">
+            <div class="m-first"><span>Primer turno libre: <b>mar 24 nov 10:30</b></span><span class="m-b">Usar</span></div>
+            <div class="m-days"><span class="m-day">lun<b>23</b></span><span class="m-day on">mar<b>24</b></span><span class="m-day">mié<b>25</b></span><span class="m-day">jue<b>26</b></span><span class="m-day">vie<b>27</b></span><span class="m-day off">sáb<b>28</b></span></div>
+            <div class="m-f"><span class="l">Horarios del día</span>
+              <div class="m-slots"><span class="m-slot no">09:00</span><span class="m-slot no">09:45</span><span class="m-slot on hot">10:30<span class="pin">5</span></span><span class="m-slot">11:15</span><span class="m-slot">12:00</span><span class="m-slot">14:00</span><span class="m-slot">14:45</span><span class="m-slot">15:30</span></div>
+            </div>
+          </div></div>
+          <figcaption><span>Horarios de Lucía Ferreyra para Kinesiología.</span><span class="mono">Datos ficticios</span></figcaption>
+        </figure>
+        <div class="note info"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><div><b>¿Dice «No quedan horarios libres este día»?</b> Probá otro día. Si dice «Sin horario de atención este día», el profesional no atiende ese día: podés cargarlo igual fuera de grilla, con la fecha y la hora de abajo.</div></div>
+      </li>
+
+      <!-- 6 (plan) -->
+      <li class="step" id="p6">
+        <span class="num">06</span>
+        <h3>Sede y sala <span class="flag plan" id="planFlag"><svg class="ic sm" aria-hidden="true"><use href="#i-lock"/></svg>Desde el plan Consultorio</span></h3>
+        <div class="prose" id="p6on"><p>Si el consultorio tiene más de una sede, aparece <span class="ui">Sede</span>: por defecto va <span class="q">«Según el horario del profesional»</span>. Con salas cargadas, también <span class="ui">Sala</span>, que toma la del horario o la que elijas.</p><p>¿Es por videollamada? Prendé <span class="ui">Telemedicina</span> y, si ya lo tenés, pegá el link.</p></div>
+        <div class="note plan" id="p6off" hidden><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg><div><b>Disponible desde el plan Consultorio.</b> Las salas vienen con los planes Consultorio, Clínica y Libre. En tu plan este paso no aparece: el turno toma la sede del horario del profesional. <a href="#a-plan-uso">Ver los planes</a></div></div>
+        <figure class="shot lockwrap" id="p6shot">
+          <div class="stage"><div class="m-panel">
+            <div class="m-row2">
+              <div class="m-f"><span class="l">Sede</span><span class="m-in"><span class="grow">Según el horario del profesional</span><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></span></div>
+              <div class="m-f hot"><span class="l">Sala</span><span class="m-in"><span class="grow">Consultorio 2</span><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></span><span class="pin">6</span></div>
+            </div>
+            <div class="m-tele"><div><b>Telemedicina</b><small>Consulta por videollamada. Si ya tenés el link, pegalo acá (es opcional).</small></div><span class="m-box"></span></div>
+          </div></div>
+          <div class="lockbadge"><span><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg>Desde el plan Consultorio</span></div>
+          <figcaption><span>Sede, sala y telemedicina.</span><span class="mono">Datos ficticios</span></figcaption>
+        </figure>
+      </li>
+
+      <!-- 7 -->
+      <li class="step" id="p7">
+        <span class="num">07</span>
+        <h3>Tocá «Crear turno»</h3>
+        <div class="prose"><p>Revisá y tocá <span class="ui">Crear turno</span>. El turno aparece en la agenda al instante, para todo el equipo.</p><p>En el celular, arriba del botón ves un resumen: qué falta (<span class="q">«Falta elegir paciente y horario»</span>) o qué se va a crear.</p></div>
+        <figure class="shot">
+          <div class="stage"><div class="m-panel">
+            <div class="m-foot hot" style="border-top:0;padding-top:0">
+              <p class="m-sum">Martes 24 de noviembre · 10:30 · Kinesiología con Lucía Ferreyra</p>
+              <span class="m-b p big">Crear turno <svg class="ic sm" aria-hidden="true"><use href="#i-arrow"/></svg></span>
+              <span class="m-b big" style="border-color:transparent;background:transparent;color:var(--navy-500)">Cancelar</span>
+              <span class="pin">7</span>
+            </div>
+          </div></div>
+          <figcaption><span>El pie de «Nuevo turno» en el celular.</span><span class="mono">Datos ficticios</span></figcaption>
+        </figure>
+      </li>
+    </ol>
+
+    <h2 class="sh" id="ocupado">Si el horario ya está ocupado</h2>
+    <div class="prose"><p>Si el profesional ya tiene un turno a esa hora, la app no lo pisa: te pregunta qué hacer.</p></div>
+    <div class="prompts">
+      <div><span class="m-b p">Usar próximo libre</span><b>El mismo turno, en el primer hueco que sigue.</b><small>Es lo más común: no tenés que buscar.</small></div>
+      <div><span class="m-b">Cargar como sobreturno</span><b>Lo agenda igual, encima del otro.</b><small>Para cuando lo acordaste con el profesional. <a href="#a-sobreturno">Más sobre sobreturnos</a></small></div>
+      <div><span class="m-b">Volver</span><b>Vuelve al formulario sin crear nada.</b><small>Lo que cargaste queda como estaba.</small></div>
+    </div>
+
+    <h2 class="sh" id="tambien">También podés</h2>
+    <div class="also">
+      <a href="#a-sesiones"><b>Cargar varias sesiones</b><small>Arriba, en <span class="ui">Varias sesiones</span>: elegís días y cantidad y se crean todas juntas.</small></a>
+      <a href="#a-bloquear"><b>Bloquear un horario</b><small>En <span class="ui">Bloquear horario</span>: para un trámite, un feriado o vacaciones.</small></a>
+      <div class="dim"><span class="flag kine">Kinesiología</span><b>Crealo como plan…</b><small>Desde Varias sesiones, abre el perfil del paciente con el plan prellenado. Aparece en consultorios de Kinesiología, para quien arma planes.</small></div>
+    </div>
+
+    <h2 class="sh" id="preguntas">Preguntas relacionadas</h2>
+    <div class="faq">
+      <details><summary>No me aparece ningún horario. ¿Qué hago? <svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></summary><div class="a">Primero elegí el servicio: sin él, la app no sabe cuánto dura el turno y muestra «Elegí el servicio para ver los horarios libres». Si ya está elegido, puede que ese día no haya lugar o que el profesional no atienda: probá otro día o usá «Primer turno libre».</div></details>
+      <details><summary>¿Tengo que cargar al paciente antes de darle el turno? <svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></summary><div class="a">No. Prendé «Nuevo paciente» en el mismo formulario. Los datos que falten los completás después desde su perfil.</div></details>
+      <details><summary>Cerré sin querer. ¿Se guardó? <svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></summary><div class="a">No. Antes de cerrar, la app te avisa: «El turno todavía no se creó. Si cerrás, se pierde lo que cargaste».</div></details>
+      <details><summary>Dice «Este profesional no atiende la cobertura del paciente» <svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></summary><div class="a">El profesional que elegiste no trabaja con la obra social de ese paciente. Elegí otro profesional que la atienda, o hablá con el paciente para atenderlo como particular.</div></details>
+    </div>
+
+    <div class="useful" id="useful"><b>¿Te sirvió este artículo?</b><span class="bts"><button type="button" class="btn ghost" data-u="1"><svg class="ic sm" aria-hidden="true"><use href="#i-thumb"/></svg>Sí</button><button type="button" class="btn ghost" data-u="0"><svg class="ic sm" aria-hidden="true" style="transform:scaleY(-1)"><use href="#i-thumb"/></svg>No</button></span></div>
+
+    <nav class="pn" aria-label="Más artículos">
+      <a href="#a-vistas" class="prev"><small><svg class="ic sm" aria-hidden="true"><use href="#i-back"/></svg>Anterior</small>Ver la agenda por día, por profesional o por sala</a>
+      <a href="#a-sesiones" class="next"><small>Siguiente<svg class="ic sm" aria-hidden="true"><use href="#i-arrow"/></svg></small>Cargar varias sesiones de una vez</a>
+    </nav>
+    <p class="updated">Actualizado el 19 de noviembre de 2026 · Las capturas usan datos ficticios.</p>
+  </article>
+</main>
+<footer class="foot"><div class="wrap"><span>© 2026 Consultorio Online</span><a href="ayuda.html#contacto">¿No lo encontrás? Escribinos</a></div></footer>
+
+<script>
+/*COMMON*/
+mountSearch(document.getElementById("sH"), { max: 6 });
+/* Índice lateral */
+const secs = [["donde", "Dónde está"], ["pasos", "Paso a paso"], ["ocupado", "Si el horario está ocupado"], ["tambien", "También podés"], ["preguntas", "Preguntas relacionadas"]];
+const stepsT = [...document.querySelectorAll(".step")].map((s) => [s.id, s.querySelector("h3").childNodes[0].textContent.trim()]);
+document.getElementById("tocSide").innerHTML = secs.map(([id, t]) => `<li><a href="#${id}" data-toc="${id}">${t}</a></li>` + (id === "pasos" ? stepsT.map(([sid, st], i) => `<li><a href="#${sid}" data-toc="${sid}" style="padding-left:28px"><span class="n">${String(i + 1).padStart(2, "0")}</span>${st}</a></li>`).join("") : "")).join("");
+document.getElementById("tocM").innerHTML = secs.map(([id, t]) => `<li><a href="#${id}">${t}</a></li>`).join("");
+const tocLinks = [...document.querySelectorAll("[data-toc]")];
+const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { tocLinks.forEach((a) => a.classList.toggle("on", a.dataset.toc === e.target.id)); } }), { rootMargin: "-20% 0px -70% 0px" });
+[...secs.map(([id]) => id), ...stepsT.map(([id]) => id)].forEach((id) => io.observe(document.getElementById(id)));
+
+/* Compu / Celular dentro de la captura */
+document.querySelectorAll("[data-dev]").forEach((b) => b.addEventListener("click", () => {
+  const fig = b.closest("figure");
+  fig.querySelectorAll("[data-dev]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  fig.querySelectorAll("[data-dev-view]").forEach((v) => (v.hidden = v.dataset.devView !== b.dataset.dev));
+  fig.querySelector("figcaption span").textContent = b.dataset.dev === "cel" ? "En el celular: el botón + queda arriba de la barra de abajo." : "Barra de la agenda en la vista Semana.";
+}));
+
+/* Ver como (rol) */
+const ROLEBAR = {
+  sec: `<div class="note info"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><div><b>Como Secretaría</b> das turnos en la agenda de todos los profesionales.</div></div>`,
+  pro: `<div class="note info"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><div><b>Como Profesional</b> das turnos a tus pacientes y a pacientes nuevos. Si no ves a un paciente, es porque lo atiende otro profesional: pedile el turno a Secretaría.</div></div>`,
+  fac: `<div class="note warn"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg><div><b>Con el rol Facturación ves la agenda, pero no das turnos.</b> Si lo necesitás para tu trabajo, pedíselo al Titular: puede cambiarte el rol en Usuarios.</div></div>`,
+};
+const setRole = (r) => {
+  document.body.dataset.role = r;
+  document.querySelectorAll("[data-role-set]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.roleSet === r));
+  document.getElementById("rolebar").innerHTML = ROLEBAR[r];
+  document.querySelectorAll("[data-for]").forEach((s) => (s.hidden = s.dataset.for !== r));
+};
+document.querySelectorAll("[data-role-set]").forEach((b) => b.addEventListener("click", () => setRole(b.dataset.roleSet)));
+/* Plan */
+const setPlan = (p) => {
+  document.body.dataset.plan = p;
+  document.querySelectorAll("[data-plan-set]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.planSet === p));
+  const off = p !== "clinica";
+  document.getElementById("p6").classList.toggle("gated", off);
+  document.getElementById("p6on").hidden = off;
+  document.getElementById("p6off").hidden = !off;
+  document.getElementById("p6shot").classList.toggle("locked", off);
+};
+document.querySelectorAll("[data-plan-set]").forEach((b) => b.addEventListener("click", () => setPlan(b.dataset.planSet)));
+const qs = new URLSearchParams(location.search);
+setRole(qs.get("rol") || "sec");
+setPlan(qs.get("plan") || "clinica");
+document.querySelectorAll("[data-u]").forEach((b) => b.addEventListener("click", () => {
+  document.getElementById("useful").innerHTML = b.dataset.u === "1"
+    ? `<b>¡Gracias! Nos ayuda a mejorar el manual.</b>`
+    : `<b>Gracias por avisar.</b><span>¿Qué te faltó? <a href="ayuda.html#contacto">Contanos</a> y lo sumamos.</span>`;
+}));
+</script>
+</body>
+</html>

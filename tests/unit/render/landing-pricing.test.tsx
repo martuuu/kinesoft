@@ -71,11 +71,13 @@ describe("[VX2-c2] LandingPricing", () => {
     expect(text(card(h, "clinica")!)).toContain("Hasta 10 usuarios, profesionales o no");
   });
 
-  it("salas y sala de espera solo en Clínica; evoluciones en Individual (los demás lo heredan)", () => {
+  it("salas desde Consultorio y sala de espera solo en Clínica (GA WEB-0E); evoluciones en Individual (los demás lo heredan)", () => {
     const h = html(catalog());
     expect(text(card(h, "individual")!)).not.toMatch(/Sala/);
-    expect(text(card(h, "consultorio")!)).not.toMatch(/Sala/);
+    expect(text(card(h, "consultorio")!)).toContain("Salas: organizá los turnos por consultorio físico");
+    expect(text(card(h, "consultorio")!)).not.toMatch(/Sala de espera/);
     expect(text(card(h, "clinica")!)).toMatch(/Sala de espera/);
+    expect(text(card(h, "clinica")!)).not.toContain("Salas: organizá");
     expect(text(card(h, "individual")!)).toContain("Fichas de cada consulta en la historia clínica, en PDF para el paciente");
     expect(text(card(h, "consultorio")!)).toContain("Todo lo del plan Individual");
   });

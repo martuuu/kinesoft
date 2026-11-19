@@ -551,7 +551,9 @@ describe("[PL-3c] cambiar de plan desde Plataforma", () => {
 
   it("con la selección que entra se habilita «Cambiar de plan»; Libre explica dónde van sus cupos", () => {
     expect(render(["m-pro", "m-sec"])).not.toMatch(/<button[^>]*type="submit"[^>]*disabled=""/);
-    const libre = render([], preview({ from: "CONSULTORIO", to: "LIBRE", limits: { maxUsers: null, maxProfessionals: null, maxStaff: null }, mustDisable: { professional: 0, staff: 0, total: 0 }, invitesToRevoke: [], modulesLost: [], modulesGained: ["salas", "salaEspera"] }));
+    // GA WEB-0E: desde Individual (en Clínica general), que es el que suma las dos; Consultorio ya trae las salas y a
+    // Libre solo sumaría la sala de espera.
+    const libre = render([], preview({ from: "INDIVIDUAL", to: "LIBRE", limits: { maxUsers: null, maxProfessionals: null, maxStaff: null }, mustDisable: { professional: 0, staff: 0, total: 0 }, invitesToRevoke: [], modulesLost: [], modulesGained: ["salas", "salaEspera"] }));
     expect(libre).toContain("Los cupos de Libre se fijan después en «Editar suscripción»");
     expect(libre).toContain("Suma: Salas, Sala de espera");
     expect(libre).not.toContain("Quiénes pierden el acceso");

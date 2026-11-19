@@ -8,14 +8,16 @@ import s from "./features.module.css";
  * - Turnos online: turnero por link con profesional/servicio/horario (`lib/public-booking.ts`).
  * - HC: evoluciones editables 24 h, después enmienda o anulación con motivo (`lib/clinical-notes-logic.ts:150`).
  * - Cobros: copago y obra social (`lib/copago.ts`). Roles: la HC queda para quien atiende (`lib/visibility.ts`).
- * - Clínica: salas y Recepción. Sin «en vivo» (D-VX26: la sala no depende de realtime para funcionar).
+ * - Clínica: sala de espera y Recepción. Sin «en vivo» (D-VX26: la sala no depende de realtime para funcionar). GA
+ *   WEB-0E: el tile decía «Salas y sala de espera» con el chip «Plan Clínica»; las salas (consultorios físicos) bajaron
+ *   a Consultorio y quedan en su tarjeta de precios, así que el tile nombra solo lo que sigue siendo de Clínica.
  *
  * [HD-18] Dos tiles con flag, que `app/page.tsx` calcula en el render ISR (env del server, no por request):
  * - `onlinePayments` (`mpConnectMode() !== "off"`): «Cobrá la seña con tu Mercado Pago». Desde T5 el cobro del
  *   turnero entra a la cuenta MP del profesional o del consultorio (`lib/mp-connect-types.ts:14`, OAuth del vendedor),
  *   ya no a la de la plataforma: la decisión de VX-Z de no nombrar MP era por eso y deja de aplicar con el flag.
  * - `tvDisplay` (`env.REALTIME_DRIVER === "supabase"`): «Pantalla para la sala de espera», plan Clínica (módulo
- *   `salaEspera`, `lib/tenant-modules.ts:80`; la pantalla lo exige en `lib/display-device-internal.ts:133`).
+ *   `salaEspera`, `CLINICA_UP` de `lib/tenant-modules.ts`; la pantalla lo exige en `lib/display-device-internal.ts:133`).
  * Con los dos apagados (default de prod) la landing queda como antes. WhatsApp no se nombra (`public-claims.test.ts`).
  * Los mocks son decorativos (`aria-hidden`) y sin cifras (D-VX3).
  */
@@ -214,7 +216,7 @@ export function Features({ onlinePayments = false, tvDisplay = false }: FeatureF
           <article className={`${base.card} ${s.tile} ${s.sala}`}>
             <div className={s.salaCopy}>
               <span className={base.planChip}>Plan Clínica</span>
-              <h3 className={`${base.h3} ${s.salaTitle}`}>Salas y sala de espera</h3>
+              <h3 className={`${base.h3} ${s.salaTitle}`}>Sala de espera con llamado</h3>
               <p>Recepción marca quién llegó, cobra el copago y cada profesional llama al siguiente.</p>
             </div>
             <div className={s.board} aria-hidden="true">

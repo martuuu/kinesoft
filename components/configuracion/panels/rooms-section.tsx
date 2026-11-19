@@ -27,9 +27,10 @@
  * Los helpers puros (borrador, validación, orden, textos) se exportan para el
  * unit test (`tests/unit/render/rooms-section.test.tsx`).
  *
- * PL-2f (C-PL1, PL-D7): las salas son del plan Clínica / Libre (módulo `salas`). Sin el módulo la sección es solo
- * un aviso corto: ni lista ni «Nueva sala» (las actions tiran 403 y `listRooms` da `[]`). Las salas cargadas en
- * Clínica no se borran: «duermen» y vuelven al subir de plan.
+ * PL-2f (C-PL1, PL-D7): las salas son del módulo `salas`, que viene desde el plan Consultorio (GA WEB-0E; antes
+ * desde Clínica). Sin el módulo (Individual, o Plataforma se lo sacó) la sección es solo un aviso corto: ni lista ni
+ * «Nueva sala» (las actions tiran 403 y `listRooms` da `[]`). Las salas cargadas mientras el consultorio tenía el
+ * módulo no se borran: «duermen» y vuelven cuando lo recupera (subir de plan o que Plataforma se lo devuelva).
  */
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";

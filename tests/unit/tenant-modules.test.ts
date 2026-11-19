@@ -42,20 +42,25 @@ const BASE: TenantModule[] = [...CORE, ...ALL_PLANS];
 const KINE_ALL: TenantModule[] = ["planes", "sesiones", "diagnostico", "evaluaciones", "ejercicios"];
 const KINE_CONS: TenantModule[] = ["plantillas", "favoritos", "ejerciciosGlobales"];
 const KINE_ONLY: TenantModule[] = [...KINE_ALL, ...KINE_CONS];
-const CLINICA_UP: TenantModule[] = ["salas", "salaEspera"];
+// GA WEB-0E (decisión 8 de Martin, 19-nov-2026; D-GA-14): `salas` baja a Consultorio en las dos verticales;
+// `salaEspera` queda en Clínica. Antes las dos iban juntas en CLINICA_UP.
+const CONSULTORIO_UP: TenantModule[] = ["salas"];
+const CLINICA_UP: TenantModule[] = ["salaEspera"];
+/** Los dos módulos de «sala» (cada uno con su plan mínimo): para lo que vale igual para ambos (overrides, candado). */
+const SALA_MODULES: TenantModule[] = [...CONSULTORIO_UP, ...CLINICA_UP];
 
 const EXPECTED: Record<TenantVertical, Record<SaasPlan, TenantModule[]>> = {
   GENERAL: {
     INDIVIDUAL: BASE,
-    CONSULTORIO: BASE,
-    CLINICA: [...BASE, ...CLINICA_UP],
-    LIBRE: [...BASE, ...CLINICA_UP],
+    CONSULTORIO: [...BASE, ...CONSULTORIO_UP],
+    CLINICA: [...BASE, ...CONSULTORIO_UP, ...CLINICA_UP],
+    LIBRE: [...BASE, ...CONSULTORIO_UP, ...CLINICA_UP],
   },
   KINESIOLOGY: {
     INDIVIDUAL: [...BASE, ...KINE_ALL],
-    CONSULTORIO: [...BASE, ...KINE_ALL, ...KINE_CONS],
-    CLINICA: [...BASE, ...KINE_ONLY, ...CLINICA_UP],
-    LIBRE: [...BASE, ...KINE_ONLY, ...CLINICA_UP],
+    CONSULTORIO: [...BASE, ...KINE_ALL, ...KINE_CONS, ...CONSULTORIO_UP],
+    CLINICA: [...BASE, ...KINE_ONLY, ...CONSULTORIO_UP, ...CLINICA_UP],
+    LIBRE: [...BASE, ...KINE_ONLY, ...CONSULTORIO_UP, ...CLINICA_UP],
   },
 };
 
@@ -101,7 +106,7 @@ describe("[PL-1a] modulesFor — matriz completa (§20.5.2)", () => {
 
   it("falla cerrado ante una vertical o un plan desconocidos (o un plan LEGADO colado)", () => {
     const weird = modulesFor(e("OTRA" as TenantVertical, "CLINICA"));
-    expect(sorted(weird)).toEqual(sorted([...BASE, ...CLINICA_UP]));
+    expect(sorted(weird)).toEqual(sorted([...BASE, ...CONSULTORIO_UP, ...CLINICA_UP]));
     for (const bad of ["PLATINO", "PRO", "ENTERPRISE"]) {
       const m = modulesFor(e("KINESIOLOGY", bad as SaasPlan));
       expect(sorted(m)).toEqual(sorted(EXPECTED.KINESIOLOGY.INDIVIDUAL));
@@ -154,16 +159,17 @@ describe("[PL-1a] invariantes de la matriz", () => {
         for (const k of KINE_ONLY) expect(m.has(k)).toBe(false);
       }
   });
-  it("salas y salaEspera solo en Clínica/Libre (las dos verticales); roomsEnabled/waitingRoomEnabled lo reflejan", () => {
+  it("[GA-WEB-0E] salas desde Consultorio y salaEspera solo en Clínica/Libre (las dos verticales); roomsEnabled/waitingRoomEnabled lo reflejan", () => {
     for (const v of VERTICALS)
       for (const p of PLANS)
         for (const sw of [false, true]) {
-          const want = p === "CLINICA" || p === "LIBRE";
+          const wantRooms = p !== "INDIVIDUAL";
+          const wantWaiting = p === "CLINICA" || p === "LIBRE";
           const m = modulesFor(e(v, p, sw));
-          expect(m.has("salas"), `${v}/${p}`).toBe(want);
-          expect(m.has("salaEspera"), `${v}/${p}`).toBe(want);
-          expect(roomsEnabled(e(v, p, sw))).toBe(want);
-          expect(waitingRoomEnabled(e(v, p, sw))).toBe(want);
+          expect(m.has("salas"), `${v}/${p}`).toBe(wantRooms);
+          expect(m.has("salaEspera"), `${v}/${p}`).toBe(wantWaiting);
+          expect(roomsEnabled(e(v, p, sw))).toBe(wantRooms);
+          expect(waitingRoomEnabled(e(v, p, sw))).toBe(wantWaiting);
         }
   });
   it("turneroPublico = switch en cualquier vertical y plan; isPublicBookingOpen lo refleja", () => {
@@ -186,6 +192,10 @@ describe("[PL-1a] minimumPlanFor", () => {
     expect(minimumPlanFor("turneroPublico", "GENERAL")).toBe("INDIVIDUAL");
     for (const m of KINE_ALL) expect(minimumPlanFor(m, "KINESIOLOGY")).toBe("INDIVIDUAL");
     for (const m of KINE_CONS) expect(minimumPlanFor(m, "KINESIOLOGY")).toBe("CONSULTORIO");
+    for (const m of CONSULTORIO_UP) {
+      expect(minimumPlanFor(m, "GENERAL")).toBe("CONSULTORIO");
+      expect(minimumPlanFor(m, "KINESIOLOGY")).toBe("CONSULTORIO");
+    }
     for (const m of CLINICA_UP) {
       expect(minimumPlanFor(m, "GENERAL")).toBe("CLINICA");
       expect(minimumPlanFor(m, "KINESIOLOGY")).toBe("CLINICA");
@@ -228,10 +238,10 @@ describe("copy y labels", () => {
   it("MODULE_DENIED_COPY tiene un texto no vacío por módulo", () => {
     for (const m of TENANT_MODULES) expect(MODULE_DENIED_COPY[m]?.length).toBeGreaterThan(10);
   });
-  it("[PL-1a] el copy de upsell nombra el plan mínimo (Clínica para salas; Consultorio para plantillas/favoritos/catálogo)", () => {
-    // PL-Z B6: los dos planes que la traen y dónde se cambia.
+  it("[PL-1a] el copy de upsell nombra el plan mínimo (Consultorio para salas desde GA WEB-0E; Clínica para la sala de espera; Consultorio para plantillas/favoritos/catálogo)", () => {
+    // PL-Z B6: los planes que la traen y dónde se cambia.
     expect(MODULE_DENIED_COPY.salas).toBe(
-      "Las salas vienen con los planes Clínica y Libre. El plan se cambia desde Plan y uso, en Configuración."
+      "Las salas vienen con los planes Consultorio, Clínica y Libre. El plan se cambia desde Plan y uso, en Configuración."
     );
     expect(MODULE_DENIED_COPY.salaEspera).toBe(
       "La sala de espera viene con los planes Clínica y Libre. El plan se cambia desde Plan y uso, en Configuración."
@@ -477,7 +487,7 @@ describe("[AS-1k2] overrides de módulos (moduleGrants / moduleRevokes)", () => 
       expect(isModuleOverridable(k, "GENERAL")).toBe(false);
       expect(isModuleOverridable(k, "KINESIOLOGY")).toBe(true);
     }
-    for (const c of CLINICA_UP) {
+    for (const c of SALA_MODULES) {
       expect(isModuleOverridable(c, "GENERAL")).toBe(true);
       expect(isModuleOverridable(c, "KINESIOLOGY")).toBe(true);
     }

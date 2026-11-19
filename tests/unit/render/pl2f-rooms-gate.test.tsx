@@ -1,7 +1,7 @@
 /**
- * [PL-2f] Salas por plan en la UI (C-PL1, PL-D7): sin el módulo `salas` (Individual / Consultorio) Configuración no
- * muestra el CRUD de salas ni el selector de sala de las franjas, y en su lugar va el aviso corto «Las salas están en
- * el plan Clínica». Con el módulo (Clínica), lo de siempre. Render estático (`renderToStaticMarkup`, sin jsdom) de
+ * [PL-2f] Salas por plan en la UI (C-PL1, PL-D7): sin el módulo `salas` (Individual; hasta GA WEB-0E también
+ * Consultorio) Configuración no muestra el CRUD de salas ni el selector de sala de las franjas, y en su lugar va el
+ * aviso corto con los planes que las traen. Con el módulo (desde Consultorio), lo de siempre. Render estático (`renderToStaticMarkup`, sin jsdom) de
  * los componentes reales dentro del `TenantModulesProvider` real; se mockean solo las server actions (red) y
  * `next/navigation`. La barrera es el server (tests/integration/pl2f-rooms-plan.test.ts): esto es UX.
  */
@@ -75,27 +75,39 @@ const rangeEditor = (rows: DraftRange[]) => (
 );
 
 describe("[PL-2f] Configuración › salas según el plan", () => {
-  it("Consultorio: la sección de salas es solo el aviso (sin lista ni «Nueva sala»)", () => {
-    const html = render("CONSULTORIO", <RoomsSection locationId="L1" locationName="Centro" rooms={ROOM_ROWS} />);
+  it("Individual: la sección de salas es solo el aviso (sin lista ni «Nueva sala»)", () => {
+    const html = render("INDIVIDUAL", <RoomsSection locationId="L1" locationName="Centro" rooms={ROOM_ROWS} />);
     expect(text(html)).toContain(ROOMS_COPY.upsell);
-    expect(ROOMS_COPY.upsell).toBe("Las salas vienen con los planes Clínica y Libre. El plan se cambia desde Plan y uso, en Configuración.");
+    expect(ROOMS_COPY.upsell).toBe(
+      "Las salas vienen con los planes Consultorio, Clínica y Libre. El plan se cambia desde Plan y uso, en Configuración."
+    );
     expect(text(html)).not.toContain(ROOMS_COPY.add);
     expect(text(html)).not.toContain("Consultorio 1");
   });
 
-  it("Clínica: la sección de siempre, sin el aviso", () => {
-    const html = render("CLINICA", <RoomsSection locationId="L1" locationName="Centro" rooms={ROOM_ROWS} />);
+  it("[GA-WEB-0E-7] Consultorio y Clínica: la sección de siempre, sin el aviso", () => {
+    for (const plan of ["CONSULTORIO", "CLINICA"] as const) {
+      const html = render(plan, <RoomsSection locationId="L1" locationName="Centro" rooms={ROOM_ROWS} />);
+      expect(text(html), plan).toContain(ROOMS_COPY.add);
+      expect(text(html), plan).toContain("Consultorio 1");
+      expect(text(html), plan).not.toContain(ROOMS_COPY.upsell);
+    }
+  });
+
+  it("[GA-WEB-0E-8] Consultorio sin salas cargadas: el estado vacío de siempre con «Nueva sala», sin el aviso de plan", () => {
+    const html = render("CONSULTORIO", <RoomsSection locationId="L1" locationName="Centro" rooms={[]} />);
+    expect(text(html)).toContain(ROOMS_COPY.empty);
     expect(text(html)).toContain(ROOMS_COPY.add);
-    expect(text(html)).toContain("Consultorio 1");
     expect(text(html)).not.toContain(ROOMS_COPY.upsell);
   });
 
   it("franjas: sin el módulo no hay selector de sala, ni siquiera con una sala dormida en la franja", () => {
     for (const r of [row(), row({ roomId: "c1" })]) {
-      const html = render("CONSULTORIO", rangeEditor([r]));
+      const html = render("INDIVIDUAL", rangeEditor([r]));
       expect(html).not.toContain("Lunes, franja 1: sala");
       expect(text(html)).not.toContain("Sin sala");
     }
+    expect(render("CONSULTORIO", rangeEditor([row()]))).toContain("Lunes, franja 1: sala");
     expect(render("CLINICA", rangeEditor([row()]))).toContain("Lunes, franja 1: sala");
   });
 });

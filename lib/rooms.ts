@@ -10,10 +10,11 @@
  *     SR "UI"), igual que los nombres de las sedes. No hay PHI.
  *   - `includeArchived` (Configuración) y toda escritura: `schedule.configure`
  *     (permiso «Configuración»), como sedes y horarios: la sala define dónde se atiende.
- *   - PL-2f (C-PL1, PL-D7): módulo `salas` (Clínica / Libre, las dos verticales). Sin él, las escrituras tiran
+ *   - PL-2f (C-PL1, PL-D7): módulo `salas` (desde Consultorio en las dos verticales; GA WEB-0E, antes Clínica /
+ *     Libre). Sin él, las escrituras tiran
  *     `ForbiddenError(MODULE_DENIED_COPY.salas)` y las lecturas devuelven `[]` (regla de `lib/authz.ts`: una
- *     lectura compartida no rompe la pantalla). Las salas que el consultorio cargó en Clínica «duermen»: no se
- *     borran ni se archivan, y vuelven tal cual si vuelve a Clínica.
+ *     lectura compartida no rompe la pantalla). Las salas que el consultorio cargó con el módulo «duermen»: no se
+ *     borran ni se archivan, y vuelven tal cual si lo recupera.
  *
  * Tenant: TODA query lleva `where: { tenantId }` a mano dentro de `runWithRls`:
  * en prod la conexión es BYPASSRLS y ese filtro es la única barrera. Una sala o

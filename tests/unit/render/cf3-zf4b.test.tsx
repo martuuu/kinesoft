@@ -224,18 +224,26 @@ describe("[CF3-ZF4b] «Ajustes» arranca con la paleta efectiva (t.palette), no 
 });
 
 // ── 4. «Configuración → Plan y uso» solo a quien la ve ─────────────────────────────────────────────────────────────
-const ENT = { vertical: "GENERAL" as const, plan: "CONSULTORIO" as const, publicBookingEnabled: false, ...NO_MODULE_OVERRIDES };
+// GA WEB-0E: Individual (sin `salas` ni `salaEspera`); hasta entonces Consultorio, que ahora trae las salas.
+const ENT = { vertical: "GENERAL" as const, plan: "INDIVIDUAL" as const, publicBookingEnabled: false, ...NO_MODULE_OVERRIDES };
 
 describe("[CF3-ZF4b] copy del upsell según quién lo lee", () => {
   it("[CF3-ZF4b5] moduleDeniedCopy: sin «Plan y uso» → «Pedile al titular…»; por default, el de siempre", () => {
+    // Cada módulo con SU frase exacta (WEB-0 ZF, B2): una regex común con `(Consultorio, )?` dejaba pasar a la sala de
+    // espera diciendo «Consultorio» o a las salas sin decirlo, justo el error que GA WEB-0E podía meter.
+    const HEAD = {
+      salas: "Las salas vienen con los planes Consultorio, Clínica y Libre.",
+      salaEspera: "La sala de espera viene con los planes Clínica y Libre.",
+    } as const;
     for (const m of ["salas", "salaEspera"] as const) {
       const ask = moduleDeniedCopy(ENT, m, { seesPlan: false });
       expect(ask, m).toContain(ASK_OWNER);
       expect(ask, m).not.toContain("Plan y uso");
-      expect(ask, m).toMatch(/vienen? con los planes Clínica y Libre\./);
+      expect(ask.startsWith(HEAD[m]), `${m}: ${ask}`).toBe(true);
       expect(moduleDeniedCopy(ENT, m), m).toBe(MODULE_DENIED_COPY[m]);
       expect(moduleDeniedCopy(ENT, m, { seesPlan: true }), m).toBe(MODULE_DENIED_COPY[m]);
       expect(MODULE_DENIED_COPY[m], m).toContain("desde Plan y uso, en Configuración.");
+      expect(MODULE_DENIED_COPY[m].startsWith(HEAD[m]), `${m}: ${MODULE_DENIED_COPY[m]}`).toBe(true);
     }
     // Un módulo revocado por Plataforma sigue diciendo «escribinos desde Soporte», lo vea quien lo vea.
     const revoked = { ...ENT, plan: "CLINICA" as const, moduleRevokes: ["salas" as const] };

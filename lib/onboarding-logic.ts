@@ -19,8 +19,9 @@ export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
 /**
  * Segmentos de primer nivel de la app: desde CF3 la sede digital del consultorio vive en `/<slug>` (ADR-036), así que un
  * tenant con el slug de una ruta real (`caja`, `pagar`, `sitemap`…) la taparía o se quedaría sin sede. La lista se
- * deriva del árbol `app/` en `tests/unit/cf3-reserved-slugs.test.ts` (no se mantiene a mano) y en prod la chequea
- * `pre.M22.reservedSlugs`. También la usa el subdominio dormido `<slug>.<SITE_ROOT_DOMAIN>` (`lib/site-host.ts`).
+ * deriva del árbol `app/` en `tests/unit/cf3-reserved-slugs.test.ts` (no se mantiene a mano) y en prod la chequean
+ * `pre.M22.reservedSlugs` y `pre.WEB.reservedSlugs`. También la usa el subdominio dormido `<slug>.<SITE_ROOT_DOMAIN>`
+ * (`lib/site-host.ts`).
  */
 export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "admin", "api", "app", "auth", "agenda", "biblioteca", "booking",
@@ -45,6 +46,12 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   // CF3b (BR-H): `public/sede/` (la foto del encabezado de la sede) crea el segmento `/sede`: un consultorio con ese
   // slug vería su sede tapada por la carpeta estática.
   "sede",
+  // GA (WEB-0 A, plan «GA» §5.2): las páginas públicas del sitio de la marca (`/funcionalidades`, `/precios`,
+  // `/seguridad`, `/para/<tipo>` y `/ayuda`, en `app/(marketing)/` y `app/(ayuda)/`) se reservan ANTES de que existan:
+  // el test derivado del árbol `app/` todavía no las ve, y un alta en el medio tomaría el slug. Ojo: la reserva pega
+  // desde el deploy de ESTE código, no desde el de las páginas (el portal, la PWA, el logo y los avisos ya miran
+  // `RESERVED_SLUGS`), así que el `pre.WEB.reservedSlugs` del precheck va antes de ese push.
+  "funcionalidades", "precios", "seguridad", "ayuda", "para",
 ]);
 
 export function isValidSlug(slug: string): boolean {

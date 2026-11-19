@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<!--@HEAD-->
+<title>Pagar el cargo</title>
+<style>
+/*@BASE_CSS*/
+.pay{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;align-items:start}
+.pay aside{position:sticky;top:64px}
+@media (max-width:980px){.pay{grid-template-columns:1fr}.pay aside{position:static;order:-1}}
+.methods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media (max-width:760px){.methods{grid-template-columns:1fr}}
+.opt .mi{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;flex:none;background:var(--sky-100);color:var(--sky-700)}
+.opt b{display:block;font-size:14px}
+.opt span.h{display:block;font-size:12.5px;color:var(--navy-500);margin-top:2px;line-height:1.4}
+.opt .new{margin-top:6px}
+.panel{margin-top:16px}
+.panel h2{font-size:18px;letter-spacing:-.01em}
+.panel .lead2{font-size:13.5px;color:var(--navy-500);margin-top:4px}
+
+/* Tarjeta del alias */
+.acct{position:relative;overflow:hidden;margin-top:16px;border-radius:var(--r-lg);background:linear-gradient(135deg,#0f1e33 0%,#1b2d4a 60%,#1f4fbe 140%);color:#fff;padding:20px;box-shadow:var(--shadow-lg)}
+.acct::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 92% 8%,rgba(200,245,100,.22),transparent 40%);pointer-events:none}
+.acct .co{position:absolute;right:16px;top:14px;font-weight:800;font-size:15px;color:var(--lime-300);letter-spacing:-.03em}
+.acct .lbl{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.6)}
+.acct .alias{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:4px}
+.acct .alias .mono{font-size:26px;font-weight:700;letter-spacing:.01em;word-break:break-all}
+.acct .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px;margin-top:18px;position:relative}
+.acct .grid .v{display:flex;align-items:center;gap:8px;margin-top:3px;min-width:0;flex-wrap:wrap}
+.acct .grid .v .mono{font-size:14.5px;word-break:break-all}
+.acct .fill{background:rgba(255,255,255,.08);color:#fff;border-color:rgba(200,245,100,.7)}
+.cbtn{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.1);color:#fff;font-size:12.5px;font-weight:700;flex:none}
+.cbtn .ic{width:15px;height:15px}
+.cbtn.light{border-color:rgba(15,30,51,.14);background:#fff;color:var(--navy-900)}
+@media (max-width:640px){.acct .grid{grid-template-columns:1fr}.acct .alias .mono{font-size:21px}.cbtn{min-height:40px}}
+.exact{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px;padding:14px 16px;border-radius:var(--r-md);background:#fff;box-shadow:var(--shadow-card)}
+.exact .amt{font-size:24px}
+.wait{display:flex;gap:12px;align-items:center;margin-top:14px;padding:14px 16px;border-radius:var(--r-md);background:var(--sky-50);border:1px solid var(--sky-200);color:var(--sky-800)}
+.pulse{width:12px;height:12px;border-radius:50%;background:var(--sky-700);flex:none;box-shadow:0 0 0 0 rgba(31,79,190,.5);animation:pulse 1.6s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 10px rgba(31,79,190,0)}100%{box-shadow:0 0 0 0 rgba(31,79,190,0)}}
+.spin{width:18px;height:18px;border-radius:50%;border:2.5px solid var(--sky-200);border-top-color:var(--sky-700);animation:spin 1s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+@media (max-width:640px){.acts .btn{flex:1 1 100%}}
+.rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.rules div{font-size:12.5px;color:var(--navy-500);padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.6);border:1px solid var(--line)}
+.rules b{display:block;color:var(--navy-900);font-size:13px}
+@media (max-width:640px){.rules{grid-template-columns:1fr}}
+.recv{margin-top:14px;background:var(--bg-panel);box-shadow:none;padding:6px 16px}
+.recv .rows dd{font-family:var(--mono);font-weight:600}
+.ok-hero{text-align:center;padding:28px 20px}
+.ok-hero .big{width:72px;height:72px;border-radius:50%;background:var(--lime-300);color:var(--navy-900);display:grid;place-items:center;margin:0 auto 14px;animation:pop .5s var(--ease) both}
+.ok-hero .big .ic{width:36px;height:36px;stroke-width:2.4}
+@keyframes pop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
+.ok-hero h2{font-size:26px;letter-spacing:-.02em}
+.ok-hero .amt{font-size:34px;display:block;margin-top:6px}
+.field{display:grid;gap:6px;margin-top:14px;max-width:420px}
+.field label{font-weight:600;font-size:14px;color:var(--navy-700)}
+.field input{height:44px;border-radius:12px;border:1px solid rgba(15,30,51,.16);padding:0 14px;font-size:15px;background:#fff}
+.field small{color:var(--navy-400);font-size:12.5px}
+.secure{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--navy-400);margin-top:12px}
+.secure .ic{width:16px;height:16px}
+</style>
+</head>
+<body>
+<div class="pbar">
+  <a class="pbar-title" href="index.html"><i>BIL-0</i> Pagar</a>
+  <div class="ctl">
+    <label>Paso
+      <select id="selStep">
+        <option value="elegir">Elegir la forma</option>
+        <optgroup label="Transferencia">
+          <option value="trf:esperando">Esperando tu transferencia</option>
+          <option value="trf:buscando">Ya transferí · buscando</option>
+          <option value="trf:nollego">Todavía no llegó (30 min)</option>
+          <option value="trf:acreditado">Acreditado</option>
+          <option value="trf:menos">Llegó de menos</option>
+          <option value="trf:mas">Llegó de más</option>
+          <option value="trf:otra">Llegó desde otra cuenta</option>
+          <option value="trf:exito">Pantalla de éxito</option>
+        </optgroup>
+        <optgroup label="Mercado Pago">
+          <option value="mp:inicio">Pagar este cargo</option>
+          <option value="mp:pendiente">Vuelta: pendiente (efectivo)</option>
+          <option value="mp:rechazado">Vuelta: rechazado</option>
+          <option value="mp:exito">Vuelta: aprobado</option>
+        </optgroup>
+        <optgroup label="Débito automático">
+          <option value="debito:inicio">Activar el débito</option>
+          <option value="debito:pendiente">Falta autorizar en Mercado Pago</option>
+        </optgroup>
+      </select>
+    </label>
+    <label>Cargo
+      <select id="selCargo">
+        <option value="nov">Noviembre, vencido ($ 79.900)</option>
+        <option value="gracia">Después de la prueba ($ 47.940)</option>
+        <option value="lectura">Solo lectura, 2 cargos ($ 159.800)</option>
+        <option value="vencido">Falta de una transferencia ($ 29.900)</option>
+      </select>
+    </label>
+  </div>
+</div>
+
+<header class="topbar glass">
+  <div class="logo">CO</div>
+  <div class="tb-name"><b>Kinesio Sur</b><span>Consultorio Online</span></div>
+  <div class="tb-sp"></div>
+  <div class="avatar">LG</div>
+</header>
+
+<main class="page">
+  <div class="crumb"><a href="facturacion.html" style="text-decoration:none">Configuración › Facturación</a> <span>›</span> <b>Pagar</b></div>
+  <div class="ph"><h1 id="h1">Pagar</h1></div>
+  <div class="pay">
+    <div id="flow" style="min-width:0"></div>
+    <aside id="what"></aside>
+  </div>
+  <p class="pnote" style="margin-top:24px"><b>Prototipo.</b> Alias y CVU de ejemplo. El titular, el CUIT y la entidad de la cuenta son <span class="fill">datos a completar</span> cuando se elija el proveedor (TRF-0). Hoy es el 19/11/2026.</p>
+</main>
+
+<script>
+/*@BASE_JS*/
+const ALIAS = "KINESUR.CO.PAGOS";
+const CVU = "0000156001234567890123";
+const cvuFmt = CVU.replace(/(\d{4})(?=\d)/g, "$1 ");
+const CARGOS = {
+  nov: { lines: [["Cargo de noviembre · Consultorio, 4/11 al 3/12", 7990000]], due: "Venció el 9/11. Tenés hasta el 20/11 para no pasar a solo lectura.", after: "Próximo cargo: 4/12, $ 79.900." },
+  gracia: { lines: [["Consultorio · 16/11 al 3/12 (18 de 30 días)", 4794000]], due: "Vence el 22/11. Después, solo lectura hasta que pagues.", after: "Próximo cargo: 4/12, $ 79.900 (el primer mes completo)." },
+  lectura: { lines: [["Cargo de octubre (4/10) · vencido", 7990000], ["Cargo de noviembre (4/11) · vencido", 7990000]], due: "Al acreditarse, el consultorio se reactiva en minutos.", after: "Próximo cargo: 4/12, $ 79.900.", reactiva: true },
+  vencido: { lines: [["Cargo de noviembre (4/11)", 7990000], ["Transferencia recibida el 10/11", -5000000]], due: "Lo que falta, hasta el 20/11.", after: "Próximo cargo: 4/12, $ 79.900." },
+};
+let cargo = qp("cargo") && CARGOS[qp("cargo")] ? qp("cargo") : "nov";
+const montoQ = Number(qp("monto"));
+if (montoQ > 0) { CARGOS.plan = { lines: [["Cambio de plan (detalle en el resumen)", montoQ]], due: "Se paga ahora. El cambio queda confirmado al acreditarse.", after: "El detalle de lo que sigue quedó en el resumen del cambio." }; cargo = "plan"; }
+const total = () => CARGOS[cargo].lines.reduce((a, [, v]) => a + v, 0);
+const m0 = qp("metodo"), s0 = qp(m0 === "trf" ? "trf" : m0 === "mp" ? "mp" : "x");
+let method = m0 === "trf" || m0 === "mp" || m0 === "debito" ? m0 : null;
+let step = method ? (s0 || (method === "trf" ? "esperando" : "inicio")) : null;
+
+const RECV = { acreditado: 1, otra: 1, mas: 1 };
+function paidNow() {
+  const T = total();
+  if (method !== "trf") return 0;
+  if (RECV[step]) return T;
+  if (step === "menos") return Math.floor((T * 0.6) / 1000000) * 1000000 || Math.floor(T / 2);
+  return 0;
+}
+function whatHTML() {
+  const c = CARGOS[cargo];
+  const paid = paidNow();
+  const ls = paid ? [...c.lines, ["Transferencia recibida hoy", -paid]] : c.lines;
+  const lines = ls.map(([l, v]) => `<div class="tl ${v < 0 ? "minus" : ""}"><span class="lbl">${esc(l)}</span><span class="lead"></span><span class="amt">${v < 0 ? "− " + fmt(-v) : fmt(v)}</span></div>`).join("");
+  return `<div class="ticket-wrap"><div class="ticket"><h3 style="display:flex;justify-content:space-between;font-size:13px;color:var(--navy-500);margin-bottom:8px"><span>Qué estás pagando</span>${ic("receipt")}</h3>${lines}<div class="ttotal"><span style="font-weight:700">${paid ? "Queda por pagar" : "A pagar"}</span><span class="amt">${fmt(total() - paid)}</span></div><p class="tnote small muted" style="margin-top:10px">${esc(c.due)}</p><p class="small muted" style="margin-top:6px">${esc(c.after)}</p></div></div>
+  <div class="secure">${ic("lock")}<span>No guardamos datos de tarjetas: eso queda en Mercado Pago. Precio final en pesos. Te damos un comprobante de cada pago.</span></div>`;
+}
+
+function methodsHTML() {
+  const opt = (k, icn, t, h, extra) => `<button class="opt" role="radio" aria-checked="${method === k}" data-m="${k}"><span class="mi">${ic(icn)}</span><span style="min-width:0"><b>${t}</b><span class="h">${h}</span>${extra || ""}</span></button>`;
+  return `<div class="card"><h2 style="font-size:16px">¿Cómo querés pagar?</h2><p class="lead2 small muted" style="margin:4px 0 12px">Podés cambiarla cuando quieras desde Facturación.</p>
+  <div class="methods" role="radiogroup" aria-label="Forma de pago">
+    ${opt("trf", "bank", "Transferencia", "A tu alias propio, desde cualquier banco o billetera. Se acredita sola en minutos.", `<span class="tag t-lime new">Nuevo</span>`)}
+    ${opt("mp", "wallet", "Pagar este cargo con Mercado Pago", "Tarjeta, dinero en cuenta o efectivo. Vas a Mercado Pago y volvés acá.")}
+    ${opt("debito", "card", "Débito automático con Mercado Pago", "Se debita solo el 4 de cada mes. Lo cancelás cuando quieras.")}
+  </div></div>`;
+}
+
+function recvRows(rows) { return `<div class="card recv"><dl class="rows">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl></div>`; }
+function successHTML(via, amount, extra) {
+  const c = CARGOS[cargo];
+  return `<div class="card ok-hero fade-in" role="status"><div class="big">${ic("check")}</div><h2>${c.reactiva ? "Pagaste y tu consultorio ya está activo" : "Pago acreditado"}</h2><span class="amt">${fmt(amount)}</span><p class="muted" style="margin-top:8px">${esc(via)} · 19/11/2026 10:42</p>
+  ${extra || ""}
+  <div class="rows" style="text-align:left;max-width:440px;margin:18px auto 0"><div><dt>Imputado a</dt><dd>${esc(c.lines[0][0].split(" · ")[0])}${c.lines.length > 1 && c.lines[1][1] > 0 ? " y " + esc(c.lines[1][0].split(" · ")[0]) : ""}</dd></div><div><dt>Estado</dt><dd><span class="tag t-ok">Pagado</span></dd></div><div><dt>Próximo cargo</dt><dd>4/12 · ${fmt(7990000)}</dd></div></div>
+  <div class="acts" style="justify-content:center"><a class="btn btn-ghost" href="facturacion.html?comp=1">${ic("down")}Ver comprobante</a><a class="btn btn-primary" href="plan-y-uso.html?estado=mensual">Volver a Plan y uso</a></div>
+  <p class="small muted" style="margin-top:14px">También te lo mandamos por mail a laura@kinesiosur.com.ar. El comprobante no es una factura. <span class="tag t-warn">revisar con el contador</span></p></div>`;
+}
+
+function trfHTML() {
+  const T = total();
+  const menos = Math.floor((T * 0.6) / 1000000) * 1000000 || Math.floor(T / 2);
+  const mas = Math.ceil((T * 1.2) / 1000000) * 1000000;
+  const acct = `<div class="acct"><span class="co">CO</span>
+    <div class="lbl">Tu alias para pagar</div>
+    <div class="alias"><span class="mono">${ALIAS}</span><button class="cbtn" data-copy="${ALIAS}" data-what="alias">${ic("copy")}Copiar alias</button></div>
+    <div class="grid">
+      <div><div class="lbl">CVU</div><div class="v"><span class="mono">${cvuFmt}</span><button class="cbtn" data-copy="${CVU}" data-what="CVU">${ic("copy")}Copiar</button></div></div>
+      <div><div class="lbl">Titular</div><div class="v"><span class="fill">[razón social de la plataforma]</span></div></div>
+      <div><div class="lbl">CUIT</div><div class="v"><span class="fill">[30-XXXXXXXX-X]</span></div></div>
+      <div><div class="lbl">Entidad</div><div class="v"><span class="fill">[proveedor del CVU]</span></div></div>
+    </div></div>`;
+  const exact = (amt, lbl) => `<div class="exact"><div><div class="eyebrow">${lbl || "Monto exacto"}</div><span class="amt">${fmt(amt)}</span></div><button class="cbtn light" data-copy="${(amt / 100).toFixed(amt % 100 ? 2 : 0).replace(".", ",")}" data-what="monto">${ic("copy")}Copiar monto</button></div>`;
+  const head = `<div class="card panel fade-in"><h2>Transferencia a tu alias</h2><p class="lead2">Este alias es solo de Kinesio Sur y no cambia: agendalo en tu banco y usalo todos los meses. Cuando transferís, el pago se imputa solo, sin mandar comprobante.</p>`;
+  const S = {
+    esperando: () => `${head}${acct}${exact(T)}
+      <div class="wait">${'<span class="pulse" aria-hidden="true"></span>'}<div><b>Esperando tu transferencia</b><div class="small">Te avisamos acá y por mail apenas llegue. Podés cerrar esta pantalla.</div></div></div>
+      <div class="acts"><button class="btn btn-primary" data-step="buscando">Ya transferí</button><button class="btn btn-ghost" data-m="mp">Prefiero Mercado Pago</button></div>
+      <div class="rules"><div><b>Si transferís de menos</b>El cargo queda abierto con lo que falta.</div><div><b>Si transferís de más</b>Lo que sobra queda a favor para el próximo cargo.</div><div><b>Desde otra cuenta</b>Se acepta igual. Te mostramos de quién vino.</div><div><b>Con anticipación</b>Si no hay cargo abierto, queda a favor y se usa el día 4.</div></div></div>`,
+    buscando: () => `${head}<div class="wait"><span class="spin" aria-hidden="true"></span><div><b>Buscando tu transferencia de ${fmt(T)}…</b><div class="small">Suelen llegar en menos de 5 minutos. Si ya la ves en tu banco, no la repitas.</div></div></div>${acct}<div class="acts"><button class="btn btn-ghost" data-step="esperando">Volver a los datos</button></div></div>`,
+    nollego: () => `${head}<div class="band b-warn" style="margin-top:14px">${ic("clock")}<div class="b-body"><b>Todavía no la vemos</b>Pasaron 30 minutos desde que nos avisaste. Si la hiciste, <b style="display:inline">no la repitas</b>: algunas tardan más. Revisá que el alias sea ${ALIAS} y que figure como enviada.</div></div>
+      <div class="acts"><button class="btn btn-primary" data-step="buscando">Seguir esperando</button><button class="btn btn-ghost" data-toast="Abre «Informar pago» para subir el comprobante.">Mandar el comprobante</button></div>
+      <p class="small muted" style="margin-top:10px">Con el comprobante la buscamos a mano y la imputamos. El plazo para pagar no corre mientras la revisamos. <span class="tag t-warn">decide Martin</span></p></div>`,
+    acreditado: () => `${head}<div class="band b-ok" style="margin-top:14px">${ic("check")}<div class="b-body"><b>Recibimos tu transferencia</b>El cargo quedó pagado.</div></div>${recvRows([["Recibido", fmt(T)], ["De", "Laura Gómez · CUIT 27-28456789-3"], ["Fecha", "19/11/2026 10:42"], ["Imputado a", esc(CARGOS[cargo].lines[0][0].split(" · ")[0])], ["Queda por pagar", fmt(0)]])}<div class="acts"><button class="btn btn-primary" data-step="exito">Listo</button></div></div>`,
+    menos: () => `${head}<div class="band b-warn" style="margin-top:14px">${ic("alert")}<div class="b-body"><b>Llegó de menos: faltan ${fmt(T - menos)}</b>Recibimos ${fmt(menos)} y los imputamos al cargo. Transferí lo que falta al mismo alias, antes del 20/11.</div></div>${recvRows([["Recibido", fmt(menos)], ["De", "Laura Gómez · CUIT 27-28456789-3"], ["Imputado a", "este cargo (pago parcial)"], ["Falta", fmt(T - menos)]])}${exact(T - menos, "Falta transferir")}<div class="wait"><span class="pulse" aria-hidden="true"></span><div><b>Esperando el resto</b><div class="small">Mientras falte algo, el cargo sigue abierto y el plazo corre igual.</div></div></div><div class="acts"><button class="btn btn-ghost" data-m="mp">Pagar lo que falta con Mercado Pago</button></div></div>`,
+    mas: () => `${head}<div class="band b-ok" style="margin-top:14px">${ic("check")}<div class="b-body"><b>Llegó de más: te quedan ${fmt(mas - T)} a favor</b>Recibimos ${fmt(mas)}. Pagamos el cargo y el resto se descuenta solo del próximo.</div></div>${recvRows([["Recibido", fmt(mas)], ["Imputado a este cargo", fmt(T)], ["Saldo a favor", fmt(mas - T)], ["Tu cargo del 4/12", `${fmt(7990000)} − ${fmt(mas - T)} = ${fmt(Math.max(0, 7990000 - (mas - T)))}`]])}<div class="acts"><button class="btn btn-primary" data-step="exito">Listo</button><button class="btn btn-ghost" data-toast="Abre Soporte con el pedido de reintegro del saldo a favor.">Pedir el reintegro del saldo</button></div></div>`,
+    otra: () => `${head}<div class="band b-info" style="margin-top:14px">${ic("info")}<div class="b-body"><b>Llegó desde otra cuenta</b>El CUIT de quien transfirió no es el del consultorio. Lo aceptamos igual y el cargo quedó pagado.</div></div>${recvRows([["Recibido", fmt(T)], ["De", "Martín Ruiz · CUIT 20-31987654-1"], ["Cuenta", "Banco Galicia · CBU terminado en 4417"], ["Imputado a", esc(CARGOS[cargo].lines[0][0].split(" · ")[0])]])}<p class="small muted" style="margin-top:10px">¿No reconocés esta transferencia? <button class="btn-link" data-toast="Abre Soporte con los datos de la transferencia.">Avisanos</button> y la revisamos. Si hay que devolverla, el reintegro vuelve a la cuenta de origen.</p><div class="acts"><button class="btn btn-primary" data-step="exito">Listo</button></div></div>`,
+    exito: () => successHTML(`Transferencia a ${ALIAS}`, T),
+  };
+  return (S[step] || S.esperando)();
+}
+
+function mpHTML() {
+  const T = total();
+  if (step === "exito") return successHTML("Mercado Pago · tarjeta Visa", T);
+  const top = `<div class="card panel fade-in"><h2>Pagar este cargo con Mercado Pago</h2><p class="lead2">Te llevamos a Mercado Pago para pagar ${fmt(T)} con tarjeta, dinero en cuenta o efectivo. Al terminar volvés acá.</p>`;
+  if (step === "pendiente") return `${top}<div class="band b-info" style="margin-top:14px">${ic("clock")}<div class="b-body"><b>Tu pago quedó pendiente</b>Elegiste pagar en efectivo. Cuando pagues en el local, Mercado Pago nos avisa y se acredita solo (puede tardar hasta 2 días hábiles). Si se pasa el plazo del 20/11 antes de que se acredite, igual no perdés lo pagado.</div></div><div class="acts"><a class="btn btn-ghost" href="#" data-toast="Abre el cupón de pago en Mercado Pago.">Ver el cupón</a><button class="btn btn-ghost" data-m="trf">Mejor transfiero (se acredita en minutos)</button></div></div>`;
+  if (step === "rechazado") return `${top}<div class="band b-danger" style="margin-top:14px">${ic("x")}<div class="b-body"><b>Mercado Pago no aprobó el pago</b>No se te cobró nada. Probá con otra tarjeta o pagá por transferencia.</div></div><div class="acts"><button class="btn btn-primary" data-toast="Abre Mercado Pago de nuevo.">Probar de nuevo</button><button class="btn btn-ghost" data-m="trf">Pagar por transferencia</button></div></div>`;
+  return `${top}<div class="acts"><button class="btn btn-primary" data-toast="Abre Mercado Pago. Al volver, se ve el resultado acá.">${ic("wallet")}Pagar ${fmt(T)} en Mercado Pago</button></div><p class="small muted" style="margin-top:10px">Mercado Pago puede sumar el costo de pagar en cuotas si las elegís. El monto de este cargo es ${fmt(T)}.</p></div>`;
+}
+
+function debitoHTML() {
+  const T = total();
+  const note = `<div class="band b-info" style="margin-top:14px">${ic("info")}<div class="b-body"><b>El débito arranca con el próximo cargo (4/12)</b>Este cargo de ${fmt(T)} pagalo ahora con Mercado Pago o por transferencia.</div><div class="b-act"><button class="btn btn-ghost btn-sm" data-m="trf">Transferir</button><button class="btn btn-ghost btn-sm" data-m="mp">Mercado Pago</button></div></div>`;
+  if (step === "pendiente") return `<div class="card panel fade-in"><h2>Débito automático con Mercado Pago</h2><div class="band b-warn" style="margin-top:14px">${ic("clock")}<div class="b-body"><b>Falta autorizar el débito en Mercado Pago</b>Empezaste el 19/11 a las 10:31. Hasta que lo autorices, no se debita nada.</div></div><div class="acts"><button class="btn btn-primary" data-toast="Abre Mercado Pago para terminar la autorización.">Continuar en Mercado Pago</button><button class="btn btn-ghost" data-toast="Cancela la autorización pendiente en Mercado Pago.">Cancelar</button></div>${note}</div>`;
+  return `<div class="card panel fade-in"><h2>Débito automático con Mercado Pago</h2><p class="lead2">Se debita el 4 de cada mes el monto de tu cargo. Te avisamos por mail unos días antes con el monto. Lo cancelás cuando quieras, desde acá o desde Mercado Pago. La tarjeta la cargás en Mercado Pago, no acá.</p>
+  <div class="field"><label for="em">Email de tu cuenta de Mercado Pago</label><input id="em" type="email" autocomplete="email" placeholder="laura@kinesiosur.com.ar"><small>Es el email con el que entrás a Mercado Pago. Ahí autorizás el débito.</small></div>
+  <div class="acts"><button class="btn btn-primary" data-toast="Abre Mercado Pago para autorizar el débito.">Continuar en Mercado Pago</button></div>${note}</div>`;
+}
+
+function render() {
+  document.getElementById("what").innerHTML = whatHTML();
+  let flow = "";
+  const done = step === "exito";
+  document.querySelector(".pay").style.gridTemplateColumns = done ? "minmax(0,720px)" : "";
+  document.querySelector(".pay").style.justifyContent = done ? "center" : "";
+  document.getElementById("what").hidden = done;
+  if (!done && !(method === "trf" && (RECV[step] || step === "menos" || step === "buscando"))) flow += methodsHTML();
+  if (method === "trf") flow += trfHTML();
+  else if (method === "mp") flow += mpHTML();
+  else if (method === "debito") flow += debitoHTML();
+  else flow += `<p class="small muted" style="margin-top:12px;padding:0 4px">Elegí una forma para ver los pasos.</p>`;
+  document.getElementById("flow").innerHTML = flow;
+  document.getElementById("h1").textContent = done ? "Listo" : "Pagar";
+  document.getElementById("selStep").value = method ? `${method}:${step}` : "elegir";
+  document.getElementById("selCargo").value = CARGOS[cargo] && cargo !== "plan" ? cargo : "nov";
+}
+document.getElementById("selStep").addEventListener("change", (e) => {
+  const v = e.target.value; if (v === "elegir") { method = null; step = null; } else { [method, step] = v.split(":"); }
+  render();
+});
+document.getElementById("selCargo").addEventListener("change", (e) => { cargo = e.target.value; render(); });
+document.addEventListener("click", (e) => {
+  const m = e.target.closest("[data-m]"); if (m) { if (method === "trf" && step === "menos") { const c = CARGOS[cargo], got = paidNow(); CARGOS.resto = { lines: [...c.lines, ["Transferencia recibida hoy", -got]], due: c.due, after: c.after, reactiva: c.reactiva }; cargo = "resto"; } method = m.dataset.m; step = method === "trf" ? "esperando" : "inicio"; render(); window.scrollTo({ top: 0 }); return; }
+  const s = e.target.closest("[data-step]"); if (s) { step = s.dataset.step; render(); return; }
+  const c = e.target.closest("[data-copy]"); if (c) { copyText(c.dataset.copy, c.dataset.what); return; }
+  const t = e.target.closest("[data-toast]"); if (t) { e.preventDefault(); toast(t.dataset.toast); }
+});
+hydrateIcons(); render();
+</script>
+</body>
+</html>

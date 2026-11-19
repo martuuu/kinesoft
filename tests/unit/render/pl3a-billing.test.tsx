@@ -135,24 +135,25 @@ const PREVIEW: PlanChangePreview = {
   ],
   invitesToRevoke: [{ invitationId: "i1", email: "nueva@consultorio.test", role: "PRACTITIONER" }],
   reactivatable: [],
-  modulesLost: ["salas", "salaEspera"],
+  // GA WEB-0E: Clínica → Consultorio ya no pierde las salas (bajaron a Consultorio); solo la sala de espera.
+  modulesLost: ["salaEspera"],
   modulesGained: [],
   priceCents: 2500000,
   tenantUpdatedAt: "2026-10-15T12:00:00.000Z",
 };
 
-function review(disable: string[]) {
+function review(disable: string[], preview: PlanChangePreview = PREVIEW) {
   const d = new Set(disable);
   const r = new Set<string>();
   return renderToStaticMarkup(
     <PlanChangeReview
-      preview={PREVIEW}
+      preview={preview}
       toLabel="Consultorio"
       vertical="KINESIOLOGY"
       trialing={false}
       disable={d}
       reactivate={r}
-      state={planChangeSelectionState(PREVIEW, d, r)}
+      state={planChangeSelectionState(preview, d, r)}
       onToggleDisable={() => {}}
       onToggleReactivate={() => {}}
     />
@@ -181,8 +182,16 @@ describe("[PL-3a] drawer de cambio de plan", () => {
     // Precio, módulos que se pierden y salas que «duermen» (PL-D7), invitación que se anula.
     expect(text(html)).toMatch(/\$\s?25\.000 por mes/);
     expect(html).toContain("data-modules-lost");
-    expect(text(html)).toContain("Las salas quedan guardadas: si volvés a un plan con salas (Clínica o Libre), reaparecen como estaban.");
+    // GA WEB-0E: Clínica → Consultorio conserva las salas: no hay aviso de salas «dormidas».
+    expect(text(html)).not.toContain("Las salas quedan guardadas");
     expect(text(html)).toContain("nueva@consultorio.test");
+  });
+
+  it("[GA-WEB-0E-6] bajar a Individual pierde las salas: aviso de que «duermen» con los planes que las traen (desde Consultorio)", () => {
+    const html = review([], { ...PREVIEW, from: "CONSULTORIO", to: "INDIVIDUAL", modulesLost: ["salas"] });
+    expect(text(html)).toContain(
+      "Las salas quedan guardadas: si volvés a un plan con salas (Consultorio, Clínica o Libre), reaparecen como estaban."
+    );
   });
 
   it("con lo justo elegido no hay aviso; con uno de más avisa", () => {

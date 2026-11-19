@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ayuda para pacientes</title>
+<!--FONTS-->
+<style>
+/*BASE*/
+body[data-ctx="pub"] [data-ctx-view="portal"],body[data-ctx="portal"] [data-ctx-view="pub"]{display:none}
+.phero{padding-top:24px;padding-bottom:8px;max-width:820px}
+.phero h1{font-size:clamp(34px,3.4vw + 18px,58px);letter-spacing:-.035em;line-height:1.03;margin:14px 0 12px}
+.phero .lead{font-size:18.5px;color:var(--navy-700);max-width:58ch}
+.phero .search{margin-top:24px;max-width:640px}
+
+/* ¿Con quién hablo? */
+.who2{display:grid;gap:14px;margin-top:40px}
+@media (min-width:860px){.who2{grid-template-columns:1.15fr 1fr}}
+.side{border-radius:22px;padding:22px;display:flex;flex-direction:column;gap:12px;position:relative}
+.side .step{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.04em}
+.side h2{font-size:26px;letter-spacing:-.03em}
+.side p{font-size:15.5px;line-height:1.55}
+.side ul{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:8px}
+.side li{display:grid;grid-template-columns:22px 1fr;gap:10px;font-size:16px;align-items:start}
+.side li .ic{margin-top:3px}
+.side .foot-note{font-size:14px;margin-top:auto;padding-top:12px;border-top:1px solid}
+.s-clinic{background:var(--navy-900);color:#dfe8f5}
+.s-clinic .step{color:var(--lime-300)}
+.s-clinic h2{color:#fff}
+.s-clinic li{color:#fff}
+.s-clinic li .ic{color:var(--lime-300)}
+.s-clinic .foot-note{border-color:rgba(255,255,255,.14);color:#c6d4e8}
+.s-clinic .btn{background:var(--lime-300);color:var(--navy-900);align-self:flex-start}
+.s-us{background:#fff;border:1px solid var(--line-2);box-shadow:var(--shadow-card)}
+.s-us .step{color:var(--sky-700)}
+.s-us li .ic{color:var(--sky-700)}
+.s-us .foot-note{border-color:var(--line);color:var(--navy-500)}
+.s-us p{color:var(--navy-500)}
+
+.sec{margin-top:56px;scroll-margin-top:16px}
+.sec>h2{font-size:28px;letter-spacing:-.03em;margin-bottom:6px}
+.sec>p.sub{font-size:15px;color:var(--navy-500);margin-bottom:14px}
+.pfaq{display:grid;gap:8px}
+@media (min-width:900px){.pfaq{grid-template-columns:1fr 1fr;align-items:start}}
+.pfaq details{background:#fff;border:1px solid var(--line-2);border-radius:16px;scroll-margin-top:16px}
+.pfaq details:target,.pfaq details.flash{border-color:var(--sky-500);box-shadow:0 0 0 3px rgba(94,146,204,.2)}
+.pfaq summary{cursor:pointer;list-style:none;display:grid;grid-template-columns:36px 1fr 20px;gap:12px;align-items:center;padding:14px 16px;font-weight:600;font-size:16.5px;min-height:60px}
+.pfaq summary::-webkit-details-marker{display:none}
+.pfaq summary .ico{width:36px;height:36px;border-radius:11px;background:var(--sky-100);color:var(--sky-700);display:grid;place-items:center}
+.pfaq summary>.ic{color:var(--navy-300);transition:transform .2s}
+.pfaq details[open] summary>.ic{transform:rotate(180deg);color:var(--sky-700)}
+.pfaq .a{padding:0 18px 18px 64px;font-size:16px;line-height:1.6;color:var(--navy-700)}
+.pfaq .a p+p,.pfaq .a p+ol,.pfaq .a ol+p{margin-top:8px}
+.pfaq .a ol{margin:8px 0 0;padding-left:20px}
+.pfaq .a .who-tag{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;padding:3px 9px;border-radius:999px;margin-top:10px}
+.who-tag.c{background:var(--navy-900);color:var(--lime-300)}
+.who-tag.u{background:var(--sky-100);color:var(--sky-800)}
+@media (max-width:520px){.pfaq .a{padding:0 16px 16px}}
+.ui{font-weight:650;color:var(--navy-900);background:rgba(31,79,190,.08);padding:0 4px;border-radius:5px;white-space:nowrap}
+
+.sup{display:grid;gap:12px}
+@media (min-width:760px){.sup{grid-template-columns:repeat(3,1fr)}}
+.sup .card{padding:18px;display:flex;flex-direction:column;gap:6px}
+.sup .ico{width:40px;height:40px;border-radius:12px;background:var(--sky-100);color:var(--sky-700);display:grid;place-items:center;margin-bottom:6px}
+.sup b{font-size:17px}
+.sup p{font-size:14.5px;color:var(--navy-500)}
+.sup .val{font-family:var(--mono);font-size:14.5px;margin-top:4px}
+.sup .btn{margin-top:10px;align-self:flex-start}
+.privacy{margin-top:14px;font-size:14px;color:var(--navy-500)}
+
+/* ── Portal (celular) ── */
+.pgrid{display:grid;gap:36px;padding-top:28px;align-items:start}
+@media (min-width:1100px){.pgrid{grid-template-columns:320px 1fr 1fr;gap:28px}}
+@media (min-width:760px) and (max-width:1099px){.pgrid{grid-template-columns:1fr 1fr}.pgrid .explain{grid-column:1/-1}}
+.explain h1{font-size:clamp(30px,2vw + 20px,40px);letter-spacing:-.03em;margin:12px 0 10px}
+.explain p{font-size:16px;color:var(--navy-700)}
+.explain ol{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:12px;counter-reset:o}
+.explain li{counter-increment:o;display:grid;grid-template-columns:34px 1fr;gap:12px;align-items:start;font-size:15px;color:var(--navy-700)}
+.explain li::before{content:counter(o);width:34px;height:34px;border-radius:11px;background:var(--navy-900);color:var(--lime-300);display:grid;place-items:center;font-family:var(--mono);font-weight:600;font-size:14px}
+.explain li b{display:block;color:var(--navy-900);font-size:16px}
+.explain .note{margin-top:18px;font-size:14px}
+.phcol h2{font-size:14px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--navy-500);text-align:center;margin-bottom:4px}
+.phcol>p{font-size:13.5px;color:var(--navy-500);text-align:center;margin:0 auto 14px;max-width:34ch}
+
+.p-head{display:flex;align-items:center;gap:10px;padding:8px 14px 10px;flex:none}
+.p-tile{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-weight:800;font-size:12.5px;flex:none}
+.p-tile.clinic{background:#0e5f5a;color:#d9fbf3}
+.p-head b{display:block;font-size:14.5px;line-height:1.2}
+.p-head small{display:block;font-size:11.5px;color:var(--navy-500)}
+.p-help{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;padding:7px 10px;border-radius:10px;background:var(--navy-900);color:#fff}
+.p-help .ic{width:15px;height:15px}
+.p-body{flex:1;min-height:0;overflow:auto;padding:4px 12px 84px;display:flex;flex-direction:column;gap:12px;scrollbar-width:none}
+.p-body>*{flex:none}
+.p-body::-webkit-scrollbar{display:none}
+.p-body h3{font-size:22px;letter-spacing:-.03em;padding:2px 4px 0}
+.p-body .kick{font-size:13px;color:var(--navy-500);padding:0 4px;margin-top:-6px}
+.p-card{background:#fff;border-radius:16px;border:1px solid var(--line);overflow:hidden}
+.p-card .ttl{padding:12px 14px 4px;font-size:11.5px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--navy-500);display:flex;justify-content:space-between;gap:8px}
+.p-card .why{padding:0 14px 8px;font-size:12.5px;color:var(--navy-500);line-height:1.4}
+.p-row{display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--line);font-size:14px;min-height:56px}
+.p-row .ri{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--sky-100);color:var(--sky-700)}
+.p-row .ri.wa{background:#e3f7ea;color:#17703d}
+.p-row b{display:block;font-weight:600;font-size:14px}
+.p-row small{display:block;font-size:12px;color:var(--navy-500);font-family:var(--mono)}
+.p-row small.tx{font-family:var(--sans)}
+.p-row>.ic{color:var(--navy-300);width:15px;height:15px}
+.p-card.primary{border:1.5px solid var(--navy-900);box-shadow:0 8px 20px rgba(15,30,51,.1)}
+.p-card.primary .ttl{color:var(--navy-900)}
+.p-q{border-top:1px solid var(--line)}
+.p-q summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px 14px;font-size:14px;font-weight:600;min-height:48px}
+.p-q summary::-webkit-details-marker{display:none}
+.p-q summary .ic{width:15px;height:15px;color:var(--navy-300);transition:transform .2s;flex:none}
+.p-q[open] summary .ic{transform:rotate(180deg)}
+.p-q .a{padding:0 14px 12px;font-size:13.5px;line-height:1.5;color:var(--navy-700)}
+.p-q .a p+p{margin-top:6px}
+.p-tabs{position:absolute;left:0;right:0;bottom:0;height:68px;background:rgba(255,255,255,.94);border-top:1px solid var(--line);display:grid;align-items:center;text-align:center;font-size:10.5px;font-weight:600;color:var(--navy-400);padding-bottom:8px}
+.p-tabs span{display:grid;justify-items:center;gap:3px}
+.p-tabs .ic{width:19px;height:19px}
+.p-tabs .on{color:var(--sky-700)}
+.cl{display:grid;gap:8px;padding:12px 14px;border-top:1px solid var(--line)}
+.cl:first-of-type{border-top:0}
+.cl .nm{display:flex;align-items:center;gap:10px}
+.cl .nm b{font-size:14.5px}
+.cl .nm small{display:block;font-size:12px;color:var(--navy-500)}
+.cl .bts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.cl .bts span{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;border-radius:10px;border:1px solid var(--line-2);font-size:13px;font-weight:600}
+.cl .bts .ic{width:15px;height:15px}
+.cl .bts .wa{background:#e3f7ea;border-color:#c3ebd1;color:#17703d}
+.anno{font-size:12.5px;color:var(--navy-500);text-align:center;margin-top:12px}
+</style>
+</head>
+<body data-ctx="pub">
+<!--ICONS-->
+<div class="proto" role="region" aria-label="Controles del prototipo">
+  <div class="wrap">
+    <span class="tagp">AYU-0</span><b>Ayuda del paciente</b>
+    <span class="seg" role="group" aria-label="Contexto">
+      <button type="button" data-ctx-set="pub" aria-pressed="true">Página pública</button>
+      <button type="button" data-ctx-set="portal" aria-pressed="false">Dentro del portal</button>
+    </span>
+    <span class="grow"></span>
+    <a href="index.html">← Índice</a>
+  </div>
+</div>
+
+<header class="site-head">
+  <div class="wrap">
+    <a class="logo" href="ayuda.html"><!--LOGO--><span class="sect">Ayuda para pacientes</span></a>
+    <nav aria-label="Principal"><a href="ayuda.html" class="hide-sm">Soy del equipo</a><a href="#" class="btn-in" onclick="event.preventDefault();toast('Lleva al ingreso del portal (/portal).')">Entrar al portal</a></nav>
+  </div>
+</header>
+
+<!-- ═════════════ PÁGINA PÚBLICA ═════════════ -->
+<main data-ctx-view="pub">
+  <section class="wrap">
+    <div class="phero">
+      <span class="eyebrow">Ayuda para pacientes</span>
+      <h1>¿En qué te ayudamos?</h1>
+      <p class="lead">Consultorio Online es la app que usa tu consultorio para tus turnos, tus pagos y tu tratamiento. Según lo que necesites, te conviene hablar con ellos o con nosotros.</p>
+      <div class="search" id="sP">
+        <label class="search-box"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Buscar en la ayuda para pacientes</span>
+          <input type="search" placeholder="Ej.: no me llega el código" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="rP" aria-autocomplete="list"><kbd>/</kbd></label>
+        <div class="results" id="rP" role="listbox" aria-label="Resultados" hidden></div>
+      </div>
+    </div>
+
+    <div class="who2">
+      <section class="side s-clinic" aria-labelledby="h-c">
+        <span class="step">PRIMERO · TU CONSULTORIO</span>
+        <h2 id="h-c">Hablá con tu consultorio</h2>
+        <p>Ellos tienen tus turnos, tus pagos y tu historia clínica. Te responden más rápido y son los únicos que pueden cambiarlos.</p>
+        <ul>
+          <li><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg>Un turno: sacarlo, cambiarlo o cancelarlo fuera de plazo</li>
+          <li><svg class="ic" aria-hidden="true"><use href="#i-card"/></svg>Un pago, una seña, un cargo o una factura</li>
+          <li><svg class="ic" aria-hidden="true"><use href="#i-heart"/></svg>Tu tratamiento, tus ejercicios o un tema de salud</li>
+          <li><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Corregir tu nombre, DNI u obra social</li>
+        </ul>
+        <p class="foot-note">Su teléfono, su WhatsApp y su dirección están en el portal, en <b style="color:#fff">Ayuda</b>, y en el mail de cada turno.</p>
+        <a class="btn" href="#" onclick="event.preventDefault();setCtx('portal')">Ver dónde está en el portal <svg class="ic sm" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </section>
+      <section class="side s-us" aria-labelledby="h-u">
+        <span class="step">DESPUÉS · SOPORTE DE LA APP</span>
+        <h2 id="h-u">Hablá con nosotros</h2>
+        <p>Somos el equipo de Consultorio Online. Te ayudamos con tu cuenta y con la app.</p>
+        <ul>
+          <li><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg>No puedo entrar o no me llega el código</li>
+          <li><svg class="ic" aria-hidden="true"><use href="#i-device"/></svg>La app no anda, no carga o se ve mal</li>
+          <li><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Dar de baja mi cuenta o recuperarla</li>
+          <li><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Creo que alguien entró a mi cuenta</li>
+        </ul>
+        <p class="foot-note">No vemos tus turnos ni tu historia clínica, y no podemos cambiarlos.</p>
+        <a class="btn ghost" href="#soporte">Contactar a soporte <svg class="ic sm" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </section>
+    </div>
+
+    <section class="sec" id="preguntas" aria-labelledby="pq">
+      <h2 id="pq">Preguntas frecuentes</h2>
+      <p class="sub">Cada respuesta te dice con quién hablar si no alcanza.</p>
+      <div class="pfaq" id="pfaq"></div>
+    </section>
+
+    <section class="sec" id="soporte" aria-labelledby="ps">
+      <h2 id="ps">Soporte de Consultorio Online</h2>
+      <p class="sub">Para tu cuenta y la app. Lunes a viernes de 9 a 18.</p>
+      <div class="sup">
+        <div class="card"><span class="ico"><svg class="ic" aria-hidden="true"><use href="#i-mail"/></svg></span><b>Por la web</b><p>Completá el formulario. Queda registrado y te respondemos por email.</p><a class="btn primary" href="#" onclick="event.preventDefault();toast('Lleva a /contacto (queda como ticket).')">Abrir el formulario</a></div>
+        <div class="card"><span class="ico"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg></span><b>Por WhatsApp</b><p>Para algo rápido. No mandes datos de salud por acá.</p><span class="val">+54 9 11 0000-0000</span></div>
+        <div class="card"><span class="ico"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg></span><b>Por teléfono</b><p>Si preferís que te expliquemos hablando.</p><span class="val">0800 000 0000</span></div>
+      </div>
+      <p class="privacy">¿Es un pedido sobre tus datos personales (acceso, corrección o supresión)? Usá el <a href="#" onclick="event.preventDefault();toast('Lleva al formulario de privacidad.')">formulario de privacidad</a>. Números de ejemplo.</p>
+    </section>
+  </section>
+</main>
+
+<!-- ═════════════ DENTRO DEL PORTAL ═════════════ -->
+<main data-ctx-view="portal" class="wrap">
+  <div class="pgrid">
+    <div class="explain">
+      <span class="eyebrow">Dentro del portal</span>
+      <h1>«Ayuda», en el mismo orden siempre</h1>
+      <p>El paciente la abre con el botón <b>Ayuda</b> de arriba (dentro de un consultorio) o desde la pestaña <b>Ayuda</b> (en el inicio del portal).</p>
+      <ol>
+        <li><span><b>Tu consultorio</b>WhatsApp, llamar y cómo llegar. Arriba de todo y con borde: es lo que resuelve casi todo.</span></li>
+        <li><span><b>Preguntas frecuentes</b>Las cinco que más llegan, con la respuesta ahí mismo.</span></li>
+        <li><span><b>Soporte de la app</b>Formulario, WhatsApp y teléfono. Solo para la cuenta y la app.</span></li>
+      </ol>
+      <div class="note info"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><div>Las pestañas usan los nombres de la propuesta de Configuración (SET-0): «Mis datos» y «Mi cuenta». Hoy se llaman «Perfil» y «Ajustes».</div></div>
+    </div>
+
+    <div class="phcol">
+      <h2>Dentro de un consultorio</h2>
+      <p>Botón «Ayuda» en la cabecera: la barra ya tiene cinco pestañas.</p>
+      <div class="phone"><div class="scr">
+        <div class="notch"><span class="mono">9:41</span><span class="pill"></span><span class="mono">5G</span></div>
+        <div class="p-head"><span class="p-tile clinic">KP</span><span><b>Kinesio Palermo</b><small>Portal del paciente</small></span><span class="p-help"><svg class="ic" aria-hidden="true"><use href="#i-help"/></svg>Ayuda</span></div>
+        <div class="p-body">
+          <h3>Ayuda</h3>
+          <div class="p-card primary">
+            <div class="ttl"><span>Kinesio Palermo</span></div>
+            <p class="why">Por un turno, un pago o tu tratamiento, hablá con ellos.</p>
+            <div class="p-row"><span class="ri wa"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg></span><span><b>WhatsApp</b><small>11 5555-0101</small></span><svg class="ic" aria-hidden="true"><use href="#i-ext"/></svg></div>
+            <div class="p-row"><span class="ri"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg></span><span><b>Llamar</b><small>011 4555-0101</small></span><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></div>
+            <div class="p-row"><span class="ri"><svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg></span><span><b>Cómo llegar</b><small class="tx">Sede Palermo · Calle Ficticia 1234</small></span><svg class="ic" aria-hidden="true"><use href="#i-ext"/></svg></div>
+          </div>
+          <div class="p-card"><div class="ttl"><span>Preguntas frecuentes</span></div><div id="phFaq1"></div></div>
+          <div class="p-card">
+            <div class="ttl"><span>¿Problemas con la app?</span></div>
+            <p class="why">Soporte de Consultorio Online. No ven tus turnos ni tu historia clínica.</p>
+            <div class="p-row"><span class="ri"><svg class="ic" aria-hidden="true"><use href="#i-mail"/></svg></span><span><b>Escribinos</b><small class="tx">Te respondemos por email</small></span><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></div>
+            <div class="p-row"><span class="ri wa"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg></span><span><b>WhatsApp de soporte</b><small>11 0000-0000</small></span><svg class="ic" aria-hidden="true"><use href="#i-ext"/></svg></div>
+            <div class="p-row"><span class="ri"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg></span><span><b>Llamar a soporte</b><small>0800 000 0000</small></span><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></div>
+          </div>
+        </div>
+        <div class="p-tabs" style="grid-template-columns:repeat(5,1fr)"><span><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</span><span><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg>Turnos</span><span><svg class="ic" aria-hidden="true"><use href="#i-heart"/></svg>Tratamiento</span><span><svg class="ic" aria-hidden="true"><use href="#i-wallet"/></svg>Pagos</span><span><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Mis datos</span></div>
+      </div></div>
+      <p class="anno">«Cómo llegar» sale de la sede del próximo turno (ver dudas).</p>
+    </div>
+
+    <div class="phcol">
+      <h2>Inicio del portal</h2>
+      <p>Para quien se atiende en más de un consultorio: la cuarta pestaña.</p>
+      <div class="phone"><div class="scr">
+        <div class="notch"><span class="mono">9:41</span><span class="pill"></span><span class="mono">5G</span></div>
+        <div class="p-head"><span class="logo"><!--LOGO--></span></div>
+        <div class="p-body">
+          <h3>Ayuda</h3>
+          <p class="kick">Por turnos, pagos o tu tratamiento, hablá con tu consultorio.</p>
+          <div class="p-card primary">
+            <div class="ttl"><span>Tus consultorios</span></div>
+            <div class="cl"><div class="nm"><span class="p-tile clinic">KP</span><span><b>Kinesio Palermo</b><small>Próximo turno: mar 24 nov, 10:30</small></span></div><div class="bts"><span class="wa"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg>WhatsApp</span><span><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>Llamar</span></div></div>
+            <div class="cl"><div class="nm"><span class="p-tile" style="background:#5b3fa8;color:#efe9ff">CN</span><span><b>Centro Osteo Norte</b><small>Sin turnos próximos</small></span></div><div class="bts"><span><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>Llamar</span><span style="color:var(--navy-400);border-style:dashed">Sin WhatsApp</span></div></div>
+          </div>
+          <div class="p-card"><div class="ttl"><span>Preguntas frecuentes</span></div><div id="phFaq2"></div></div>
+          <div class="p-card">
+            <div class="ttl"><span>¿Problemas con la app?</span></div>
+            <div class="p-row"><span class="ri"><svg class="ic" aria-hidden="true"><use href="#i-mail"/></svg></span><span><b>Escribinos</b><small class="tx">Te respondemos por email</small></span><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg></div>
+            <div class="p-row"><span class="ri wa"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg></span><span><b>WhatsApp de soporte</b><small>11 0000-0000</small></span><svg class="ic" aria-hidden="true"><use href="#i-ext"/></svg></div>
+          </div>
+        </div>
+        <div class="p-tabs" style="grid-template-columns:repeat(4,1fr)"><span><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Inicio</span><span><svg class="ic" aria-hidden="true"><use href="#i-grid"/></svg>Consultorios</span><span><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg>Mi cuenta</span><span class="on"><svg class="ic" aria-hidden="true"><use href="#i-help"/></svg>Ayuda</span></div>
+      </div></div>
+      <p class="anno">Un consultorio sin WhatsApp cargado no muestra el botón activo.</p>
+    </div>
+  </div>
+</main>
+
+<footer class="foot"><div class="wrap"><span>© 2026 Consultorio Online</span><a href="#">Términos</a><a href="#">Privacidad</a><span style="margin-left:auto" class="mono">Datos y números ficticios</span></div></footer>
+
+<script>
+/*COMMON*/
+const C = '<span class="who-tag c">Si no alcanza: tu consultorio</span>', U = '<span class="who-tag u">Si no alcanza: soporte de la app</span>';
+const PFAQ = [
+  { id: "p-codigo", i: "key", q: "No me llega el código para entrar", s: "Revisá Spam o Promociones y pedí uno nuevo.",
+    a: `<p>Revisá las carpetas <b>Spam</b> o <b>Promociones</b> del email que pusiste. Puede tardar un minuto.</p><p>Pasado un minuto, tocá <span class="ui">Reenviar código</span>: te llega uno nuevo y el anterior deja de servir. Si preferís, elegí <span class="ui">Prefiero un link por email</span>. Si en la pantalla ves Google o Facebook, también podés entrar con ellos.</p>${U}` },
+  { id: "p-cancelar", i: "swap", q: "¿Cómo cancelo o cambio un turno?", s: "Desde Turnos, dentro del plazo de tu consultorio.",
+    a: `<ol><li>Entrá al portal y abrí <span class="ui">Turnos</span>.</li><li>Tocá el turno.</li><li>Elegí <span class="ui">Cambiar día y horario</span> o <span class="ui">Cancelar turno</span>.</li></ol><p>Cada consultorio decide hasta cuándo se puede hacer desde la app. Si ya pasó ese plazo, o si cancelar tarde tiene un cargo, la app te lo avisa antes de confirmar.</p>${C}` },
+  { id: "p-pagar", i: "card", q: "¿Cómo pago un turno, una seña o un cargo?", s: "Desde Pagos, con Mercado Pago.",
+    a: `<p>En <span class="ui">Pagos</span> ves lo que tenés pendiente, con su botón: <span class="ui">Pagar el turno</span>, <span class="ui">Pagar la seña</span> o <span class="ui">Pagar el cargo</span>. Se paga con Mercado Pago y la plata va directo a tu consultorio.</p><p>Si tu consultorio no cobra por la app, pagás en el consultorio. Si ya pagaste y sigue pendiente, esperá unos minutos.</p>${C}` },
+  { id: "p-instalar", i: "download", q: "¿Cómo instalo la app en el celular?", s: "Agregá el portal a tu pantalla de inicio.",
+    a: `<p>En el inicio del portal tocá <span class="ui">Instalar</span>. Si no aparece:</p><ol><li><b>Android (Chrome):</b> menú ⋮ y <span class="ui">Instalar app</span> o <span class="ui">Agregar a la pantalla de inicio</span>.</li><li><b>iPhone (Safari):</b> el botón Compartir y <span class="ui">Agregar a inicio</span>.</li></ol><p>No hace falta bajar nada de una tienda.</p>${U}` },
+  { id: "p-eliminar", i: "trash", q: "¿Cómo elimino mi cuenta?", s: "Desde Mi cuenta. Qué se borra y qué no.",
+    a: `<p>En el inicio del portal, en <span class="ui">Mi cuenta</span>, tocá <span class="ui">Eliminar mi cuenta</span>. Tu cuenta se da de baja en el acto y ya no vas a poder ingresar.</p><p><b>No se borra</b>: queda archivada y la podemos recuperar si nos escribís. Si además querés que la borremos, marcá <span class="ui">Además quiero que supriman mis datos</span>.</p><p>Tus fichas y tu historia clínica quedan en cada consultorio: la ley les pide guardarlas (Ley 26.529). Y tus turnos no se cancelan solos: si no vas a ir, cancelalos antes.</p>${U}` },
+  { id: "p-sacar", i: "cal", q: "¿Cómo saco un turno nuevo?", s: "Con «Sacar turno», si tu consultorio da turnos online.",
+    a: `<p>Dentro de tu consultorio, tocá <span class="ui">Sacar turno</span>: elegís profesional, servicio y horario. Si no ves el botón, tu consultorio no da turnos por la app: pedilo por WhatsApp o por teléfono.</p>${C}` },
+  { id: "p-datos", i: "user", q: "Mis datos están mal (nombre, DNI, obra social)", s: "Lo corrige tu consultorio.",
+    a: `<p>En <span class="ui">Mis datos</span> de cada consultorio podés pedir el cambio: el consultorio lo revisa antes de cambiarlo. Tu domicilio y tus datos de facturación los cambiás vos desde <span class="ui">Mi cuenta</span>.</p>${C}` },
+];
+/* Buscador del paciente: solo sus preguntas */
+const PPOOL = PFAQ.map((f) => ({ id: f.id, a: "portal", t: f.q, r: ["pac"], s: f.s, k: f.q + " " + f.a.replace(/<[^>]+>/g, " "), href: "#" + f.id }));
+mountSearch(document.getElementById("sP"), { pool: PPOOL });
+document.getElementById("pfaq").innerHTML = PFAQ.map((f) => `<details id="${f.id}"><summary><span class="ico">${ic(f.i)}</span><span>${f.q}</span>${ic("down")}</summary><div class="a">${f.a}</div></details>`).join("");
+const openHash = () => { const d = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1))); if (d && !d.closest(".pfaq")) return; if (d) { d.open = true; d.classList.add("flash"); setTimeout(() => d.classList.remove("flash"), 1800); d.scrollIntoView({ block: "start" }); } };
+window.addEventListener("hashchange", openHash);
+const short = (f) => `<details class="p-q"><summary>${f.q}${ic("down")}</summary><div class="a">${f.a.replace(/<span class="who-tag[^"]*">[^<]*<\/span>/g, "").replace(/<ol>[\s\S]*?<\/ol>/, (m) => m)}</div></details>`;
+const five = ["p-cancelar", "p-pagar", "p-codigo", "p-instalar", "p-eliminar"].map((id) => PFAQ.find((f) => f.id === id));
+document.getElementById("phFaq1").innerHTML = five.map(short).join("");
+document.getElementById("phFaq2").innerHTML = five.map(short).join("");
+/* Contexto */
+function setCtx(c) {
+  document.body.dataset.ctx = c;
+  document.querySelectorAll("[data-ctx-set]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.ctxSet === c));
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll("[data-ctx-set]").forEach((b) => b.addEventListener("click", () => setCtx(b.dataset.ctxSet)));
+setCtx(new URLSearchParams(location.search).get("ctx") === "portal" ? "portal" : "pub");
+openHash();
+</script>
+</body>
+</html>

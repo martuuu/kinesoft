@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<!--@HEAD-->
+<title>Plan y uso</title>
+<style>
+/*@BASE_CSS*/
+/* ── Línea de tiempo del acceso ── */
+.tlx{margin-top:18px}
+.tlx-bar{position:relative;height:12px;border-radius:999px;background:rgba(15,30,51,.06);margin-top:30px}
+.tlx-seg{position:absolute;top:0;bottom:0;border-radius:999px}
+.k-done{background:var(--navy-100)}
+.k-trial{background:var(--sky-500)}
+.k-ok{background:var(--lime-500)}
+.k-warn{background:#f0b43c}
+.k-danger{background:#e46a6a}
+.tlx-seg.fut{opacity:.45;background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.55) 0 4px,transparent 4px 8px)}
+.tlx-today{position:absolute;top:-30px;bottom:-4px;width:0;border-left:2px solid var(--navy-900)}
+.tlx-today span{position:absolute;top:0;transform:translateX(-50%);background:var(--navy-900);color:#fff;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.tlx-today.edge-r span{transform:translateX(-100%)}
+.tlx-today.edge-l span{transform:none}
+.tlx-tick{position:absolute;top:-3px;width:2px;height:18px;background:var(--navy-700);border-radius:2px}
+.tlx-leg{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 16px;margin-top:14px}
+.tlx-leg>div{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;line-height:1.35;min-width:0}
+.tlx-leg i{width:10px;height:10px;border-radius:3px;flex:none;margin-top:3px}
+.tlx-leg i.tick{width:3px;height:12px;background:var(--navy-700);border-radius:2px;margin:2px 3px 0}
+.tlx-leg>div>div{min-width:0}
+.tlx-leg b{display:block;font-weight:700;color:var(--navy-900)}
+.tlx-leg span{color:var(--navy-400)}
+.tlx-leg .now b::after{content:" · hoy";color:var(--sky-700)}
+
+/* ── Variante A: tablero ── */
+.va-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:16px;align-items:start}
+.hero-top{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start}
+.hero-plan{font-size:40px;font-weight:800;letter-spacing:-.035em;line-height:1}
+.hero-price{margin-top:8px;font-size:14px;color:var(--navy-500)}
+.hero-price .amt{color:var(--navy-900);font-size:16px}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:16px}
+.tile h3{font-size:13px;font-weight:700;color:var(--navy-500);display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.tile .big{font-size:22px;font-weight:800;letter-spacing:-.02em}
+.tile p{font-size:13px;color:var(--navy-500);margin-top:6px}
+.tile .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.slots{display:flex;gap:6px;margin:10px 0 4px}
+.slots i{flex:1;height:10px;border-radius:4px;background:rgba(15,30,51,.08)}
+.slots i.on{background:var(--sky-700)}
+.mods{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.foot{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:16px}
+.offer{position:relative;overflow:hidden;background:var(--navy-900);color:#fff;border-radius:var(--r-lg);padding:18px 20px}
+.offer::after{content:"CO";position:absolute;right:-8px;bottom:-34px;font-size:120px;font-weight:800;letter-spacing:-.06em;color:rgba(200,245,100,.10);line-height:1}
+.offer b{color:var(--lime-300)}
+.offer p{font-size:13.5px;color:rgba(255,255,255,.82);margin-top:6px;max-width:46ch;position:relative;z-index:1}
+.offer .acts{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;position:relative;z-index:1}
+.offer .tag{background:var(--lime-300);color:var(--navy-900)}
+.ticket h3{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:700;color:var(--navy-500);margin-bottom:8px}
+.ticket .when{font-size:12.5px;color:var(--navy-400);margin-top:8px}
+.ticket .cta{margin-top:14px;display:grid;gap:8px}
+.leaving{font-size:13px;color:var(--navy-500)}
+.leaving .btn-link{font-size:13px}
+@media (max-width:980px){.va-grid{grid-template-columns:1fr}.tiles{grid-template-columns:1fr 1fr}.foot{grid-template-columns:1fr}}
+@media (max-width:640px){.tiles{grid-template-columns:1fr}.hero-plan{font-size:32px}.hero-top>div:last-child{text-align:left!important}}
+
+/* ── Variante B: ficha ── */
+.vb{max-width:860px}
+.vb .card{padding:4px 20px}
+.brow{display:grid;grid-template-columns:170px minmax(0,1fr) auto;gap:6px 16px;padding:16px 0;border-top:1px solid var(--line);align-items:start}
+.brow:first-child{border-top:0}
+.brow .k{font-size:13px;font-weight:700;color:var(--navy-500);padding-top:2px}
+.brow .v{min-width:0}
+.brow .v .main{font-size:15px;font-weight:700}
+.brow .v .sub{font-size:13px;color:var(--navy-500);margin-top:3px}
+.brow .a{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.steps{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.steps span{font-size:12px;padding:3px 9px;border-radius:999px;background:rgba(15,30,51,.05);color:var(--navy-500);font-weight:600}
+.steps span.now{background:var(--navy-900);color:#fff}
+.steps span.bad{background:var(--danger-bg);color:var(--danger-fg)}
+.steps span.warn{background:var(--warn-bg-strong);color:var(--warn-fg)}
+.steps span.ok{background:var(--success-bg);color:var(--success-fg)}
+.bl{display:grid;gap:2px;margin-top:6px}
+.bl div{display:flex;justify-content:space-between;gap:12px;font-size:13px}
+.bl div.t{font-weight:700;border-top:1px dashed rgba(15,30,51,.18);padding-top:6px;margin-top:4px;font-size:14px}
+@media (max-width:640px){.brow{grid-template-columns:1fr}.brow .a{justify-content:flex-start}.brow .a .btn{flex:1}}
+
+/* Barra de pago fija en el celular */
+.paybar{display:none}
+@media (max-width:640px){
+  .paybar.on{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:40;gap:12px;align-items:center;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:rgba(255,255,255,.92);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-top:1px solid var(--line)}
+  .paybar .pb-t{flex:1;min-width:0;font-size:12px;color:var(--navy-500);line-height:1.25}
+  .paybar .pb-t .amt{display:block;font-size:17px;color:var(--navy-900)}
+}
+</style>
+</head>
+<body>
+<div class="pbar">
+  <a class="pbar-title" href="index.html"><i>BIL-0</i> Plan y uso</a>
+  <div class="ctl">
+    <div class="seg" id="segVar" role="group" aria-label="Variante">
+      <button data-v="A" aria-pressed="true">A · Tablero</button><button data-v="B" aria-pressed="false">B · Ficha</button>
+    </div>
+    <label>Estado
+      <select id="selState">
+        <option value="prueba">En prueba (día 10 de 14)</option>
+        <option value="gracia">Prueba vencida, en gracia</option>
+        <option value="lectura">Solo lectura por falta de pago</option>
+        <option value="mensual">Al día · mensual</option>
+        <option value="anual">Al día · anual</option>
+        <option value="vencido">Con un cargo vencido</option>
+      </select>
+    </label>
+  </div>
+</div>
+
+<header class="topbar glass">
+  <div class="logo">CO</div>
+  <div class="tb-name"><b>Kinesio Sur</b><span>Consultorio Online</span></div>
+  <div class="tb-sp"></div>
+  <div class="avatar" title="Laura Gómez · Titular">LG</div>
+</header>
+
+<main class="page">
+  <div class="crumb">Configuración <span>›</span> <b>Cuenta</b></div>
+  <div class="ph">
+    <h1>Plan y uso</h1>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="btn btn-ghost btn-sm" href="facturacion.html"><span data-ic="receipt"></span>Facturación</a>
+      <a class="btn btn-ghost btn-sm" id="hdrChange" href="elegir-plan.html"><span data-ic="refresh"></span>Cambiar de plan</a>
+    </div>
+  </div>
+  <div id="band" style="margin-bottom:16px"></div>
+  <div id="view"></div>
+  <p class="pnote" style="margin-top:24px"><b>Prototipo.</b> Fecha fija: hoy es el 19/11/2026. Consultorio de ejemplo «Kinesio Sur», plan Consultorio. Los <span class="fill">recuadros punteados</span> son datos a completar. Los montos se calculan en vivo con las reglas de BIL (centavos enteros, proporcional por días con redondeo half-up).</p>
+</main>
+<div class="paybar" id="paybar"></div>
+
+<script>
+/*@BASE_JS*/
+const P = PLANES.CONSULTORIO;
+const stub = (from) => { const end = next4(from, true); return prorate(P.mes, from, addMonths(end, -1), end); };
+
+/* ── Los seis estados ──
+   Cada estado describe: banda, estado (píldora), línea de tiempo, lo próximo a pagar, forma de pago, sitio y la baja. */
+function states() {
+  const s1 = stub("2026-11-24"); // fin de prueba 23/11 → proporcional 24/11–3/12
+  const s2 = stub("2026-11-16"); // fin de prueba 15/11 → proporcional 16/11–3/12
+  return {
+    prueba: {
+      pill: ["En prueba", "t-sky"], period: "Prueba gratis de 14 días · sin tarjeta",
+      band: { k: "b-info", ic: "clock", t: "Te quedan 5 días de prueba", d: "La prueba termina el domingo 23/11. Elegí cómo vas a pagar y seguís sin cortes. Hasta ese día no te cobramos nada.", a: [["Elegir plan y forma de pago", "btn-primary", "elegir-plan.html?desde=prueba"]] },
+      tl: { start: "2026-11-10", end: "2026-12-06", segs: [
+        { from: "2026-11-10", to: "2026-11-23", kind: "k-trial", label: "Prueba gratis", note: "10/11 al 23/11", now: true },
+        { from: "2026-11-24", to: "2026-11-30", kind: "k-warn", fut: true, label: "7 días para pagar", note: "24/11 al 30/11, si no pagaste antes" },
+        { from: "2026-12-01", to: "2026-12-05", kind: "k-danger", fut: true, label: "Solo lectura", note: "desde el 1/12, hasta que pagues" } ] },
+      next: { title: "Cuando termine la prueba", lines: [[`Consultorio · 24/11 al 3/12 (${s1.days} de ${s1.periodDays} días)`, s1.cents]], total: s1.cents, totalLbl: "Primer cargo, el 24/11",
+        when: `Hoy no pagás nada. Desde el 4/12, ${fmt(P.mes)} cada 4 de mes (vence el 9).`, cta: [["Elegir cómo pagar", "btn-primary", "elegir-plan.html?desde=prueba"]] },
+      method: { big: "Sin elegir", p: "Elegila antes del 23/11: débito automático, Mercado Pago o transferencia.", acts: [["Elegir", "btn-ghost", "pagar.html"]] },
+      sitio: "base-oferta", seats: 2, owed: 0,
+      leave: "¿No querés seguir? No hace falta hacer nada: no te cobramos automáticamente ni te queda deuda. Al terminar, el consultorio queda en solo lectura y tus datos se guardan.",
+    },
+    gracia: {
+      pill: ["Prueba terminada", "t-warn"], period: "Tenés 4 días para pagar",
+      band: { k: "b-warn", ic: "alert", t: "Se terminó tu prueba. Tenés hasta el 22/11 para pagar", d: `Después el consultorio queda en solo lectura: se puede ver todo, pero no cargar turnos ni pacientes, y el turnero online se pausa. Pagá ${fmt(s2.cents)} y seguís como hasta ahora.`, a: [[`Pagar ${fmt(s2.cents)}`, "btn-primary", "pagar.html?cargo=gracia"]] },
+      tl: { start: "2026-11-02", end: "2026-11-28", segs: [
+        { from: "2026-11-02", to: "2026-11-15", kind: "k-done", label: "Prueba gratis", note: "2/11 al 15/11" },
+        { from: "2026-11-16", to: "2026-11-22", kind: "k-warn", label: "Días para pagar", note: "16/11 al 22/11", now: true },
+        { from: "2026-11-23", to: "2026-11-27", kind: "k-danger", fut: true, label: "Solo lectura", note: "desde el 23/11, si no pagaste" } ] },
+      next: { title: "A pagar ahora", lines: [[`Consultorio · 16/11 al 3/12 (${s2.days} de ${s2.periodDays} días)`, s2.cents]], total: s2.cents, totalLbl: "Vence el 22/11",
+        when: `El 4/12 llega el primer mes completo: ${fmt(P.mes)}.`, cta: [[`Pagar ${fmt(s2.cents)}`, "btn-primary", "pagar.html?cargo=gracia"], ["Prefiero el anual (Sitio bonificado)", "btn-ghost", "elegir-plan.html?desde=prueba&periodo=anual"]] },
+      method: { big: "Sin elegir", p: "Para este cargo podés pagar con Mercado Pago o transferir a tu alias. El débito automático lo activás para los próximos.", acts: [["Elegir", "btn-ghost", "pagar.html?cargo=gracia"]] },
+      sitio: "base-oferta", seats: 3, owed: s2.cents,
+      leave: "¿No querés seguir? No hace falta hacer nada: si no pagás, el cargo se anula solo y no queda deuda. El consultorio pasa a solo lectura y tus datos se guardan.",
+    },
+    lectura: {
+      pill: ["Solo lectura", "t-danger"], period: "Desde el 21/10 por falta de pago",
+      band: { k: "b-danger", ic: "lock", t: "Tu consultorio está en solo lectura desde el 21/10", d: `Debés ${fmt(2 * P.mes)} (2 cargos). Tus datos están todos: se puede ver todo, pero no cargar ni modificar nada, y el turnero online está pausado. Pagá y se reactiva en minutos.`, a: [[`Pagar ${fmt(2 * P.mes)}`, "btn-primary", "pagar.html?cargo=lectura"]] },
+      tl: { start: "2026-10-04", end: "2026-11-26", segs: [
+        { from: "2026-10-04", to: "2026-10-09", kind: "k-done", label: "Cargo de octubre", note: "4/10, vencía el 9/10" },
+        { from: "2026-10-10", to: "2026-10-20", kind: "k-warn", label: "10 días para pagar", note: "10/10 al 20/10" },
+        { from: "2026-10-21", to: "2026-11-25", kind: "k-danger", label: "Solo lectura", note: "desde el 21/10", now: true } ],
+        ticks: [{ at: "2026-11-04", label: "Cargo de noviembre", note: "4/11, venció el 9/11" }] },
+      next: { title: "Para reactivar", lines: [["Cargo de octubre (4/10) · vencido", P.mes], ["Cargo de noviembre (4/11) · vencido", P.mes]], total: 2 * P.mes, totalLbl: "Total vencido",
+        when: "Si pagás una parte, queda a cuenta; el acceso vuelve cuando no quede nada vencido.", cta: [[`Pagar ${fmt(2 * P.mes)} y reactivar`, "btn-primary", "pagar.html?cargo=lectura"], ["No puedo pagar todo: escribinos", "btn-ghost", "#"]] },
+      method: { big: "Débito automático", tag: ["Rechazado", "t-danger"], p: "Mercado Pago no pudo debitar el 4/10 ni el 4/11. Revisá la tarjeta en Mercado Pago o pagá esta vez con otro medio.", acts: [["Cambiar tarjeta", "btn-ghost", "pagar.html?metodo=debito"], ["Otro medio", "btn-ghost", "pagar.html?cargo=lectura"]] },
+      sitio: "base-pausa", seats: 3, owed: 2 * P.mes,
+      leave: "Si preferís darte de baja, podés hacerlo igual: tus datos quedan guardados y la deuda pendiente se informa antes de confirmar.",
+    },
+    mensual: {
+      pill: ["Al día", "t-ok"], period: "Pago mensual · débito automático",
+      band: null,
+      tl: { start: "2026-11-04", end: "2026-12-11", segs: [
+        { from: "2026-11-04", to: "2026-12-03", kind: "k-ok", label: "Noviembre pagado", note: "4/11 al 3/12", now: true } ],
+        ticks: [{ at: "2026-12-04", label: "Próximo débito", note: "4/12" }, { at: "2026-12-09", label: "Vence", note: "9/12, si el débito falla" }] },
+      next: { title: "Próximo débito", lines: [["Consultorio · 4/12 al 3/1", P.mes]], total: P.mes, totalLbl: "El 4/12",
+        when: "Se debita solo con Mercado Pago. Si falla, te avisamos y tenés hasta el 9/12.", cta: [["Ver facturación", "btn-ghost", "facturacion.html"]] },
+      method: { big: "Débito automático", tag: ["Activo", "t-ok"], p: "Con Mercado Pago, el 4 de cada mes. La tarjeta la manejás en Mercado Pago, no acá.", acts: [["Cambiar", "btn-ghost", "pagar.html?metodo=debito"]] },
+      sitio: "base-oferta", seats: 3, owed: 0,
+      leave: "Podés darte de baja cuando quieras: seguís usando todo hasta el 3/12 y no se cobra más.",
+    },
+    anual: {
+      pill: ["Al día", "t-ok"], period: "Pago anual · hasta el 3/8/2027",
+      band: null,
+      tl: { start: "2026-08-04", end: "2027-08-11", segs: [
+        { from: "2026-08-04", to: "2027-08-03", kind: "k-ok", label: "Año pagado", note: "4/8/2026 al 3/8/2027", now: true } ],
+        ticks: [{ at: "2027-07-20", label: "Te avisamos", note: "20/7/2027, con el precio del año siguiente" }, { at: "2027-08-04", label: "Renueva", note: "4/8/2027" }] },
+      next: { title: "Renovación", lines: [["Consultorio · año 2027-2028", anual(P.mes)]], total: anual(P.mes), totalLbl: "El 4/8/2027",
+        when: "Precio de hoy, congelado hasta el 3/8/2027. 15 días antes te avisamos el precio del año siguiente; si no querés renovar, no se cobra nada.", cta: [["Ver facturación", "btn-ghost", "facturacion.html"]] },
+      method: { big: "Pago anual", tag: ["Pagado", "t-ok"], p: `Pagaste ${fmt(anual(P.mes))} el 4/8 con Mercado Pago. Para renovar elegís el medio en el aviso.`, acts: [["Ver comprobante", "btn-ghost", "facturacion.html"]] },
+      sitio: "sitio-bonif", seats: 3, owed: 0,
+      leave: "Podés darte de baja cuando quieras: seguís usando todo hasta el 3/8/2027 y no se renueva. El año pagado no se reintegra salvo en los primeros 10 días (arrepentimiento).",
+      legal: true,
+    },
+    vencido: {
+      pill: ["Pago vencido", "t-warn"], period: "Pago mensual · transferencia",
+      band: { k: "b-warn", ic: "alert", t: "Tu pago está vencido. Tenés hasta el 20/11", d: `Del cargo del 4/11 recibimos ${fmt(5000000)} por transferencia y faltan ${fmt(P.mes - 5000000)}. Si no se completa, el 21/11 el consultorio pasa a solo lectura.`, a: [[`Pagar ${fmt(P.mes - 5000000)}`, "btn-primary", "pagar.html?cargo=vencido"]] },
+      tl: { start: "2026-11-04", end: "2026-11-26", segs: [
+        { from: "2026-11-04", to: "2026-11-09", kind: "k-done", label: "Cargo de noviembre", note: "4/11, vencía el 9/11" },
+        { from: "2026-11-10", to: "2026-11-20", kind: "k-warn", label: "10 días para pagar", note: "10/11 al 20/11", now: true },
+        { from: "2026-11-21", to: "2026-11-25", kind: "k-danger", fut: true, label: "Solo lectura", note: "desde el 21/11, si falta pagar" } ] },
+      next: { title: "A pagar ahora", lines: [["Cargo de noviembre (4/11)", P.mes], ["Transferencia recibida el 10/11", -5000000]], total: P.mes - 5000000, totalLbl: "Falta, hasta el 20/11",
+        when: "Transferí lo que falta a tu alias de siempre: se imputa solo en minutos.", cta: [[`Pagar ${fmt(P.mes - 5000000)}`, "btn-primary", "pagar.html?cargo=vencido"]] },
+      method: { big: "Transferencia", tag: ["Alias fijo", "t-sky"], p: "KINESUR.CO.PAGOS · se imputa solo, sin mandar comprobante.", acts: [["Copiar alias", "btn-ghost", "copy:KINESUR.CO.PAGOS"], ["Cambiar", "btn-ghost", "pagar.html"]] },
+      sitio: "base-oferta", seats: 3, owed: P.mes - 5000000,
+      leave: "Podés darte de baja cuando quieras. Lo que falta pagar de noviembre se informa antes de confirmar.",
+    },
+  };
+}
+
+const MODS = ["Agenda", "Pacientes", "Historia clínica", "Cobros y copagos", "Obras sociales", "Reportes", "Turnero online", "Planes de tratamiento", "Salas"];
+
+function tlHTML(t) {
+  const total = diffDays(t.start, t.end);
+  const pos = (k) => Math.max(0, Math.min(100, (diffDays(t.start, k) / total) * 100));
+  const segs = t.segs.map((s) => `<div class="tlx-seg ${s.kind} ${s.fut ? "fut" : ""}" style="left:${pos(s.from)}%;width:${pos(addDays(s.to, 1)) - pos(s.from)}%"></div>`).join("");
+  const ticks = (t.ticks || []).map((k) => `<div class="tlx-tick" style="left:${pos(k.at)}%" title="${esc(k.label)}"></div>`).join("");
+  const tp = pos(HOY) + 50 / total;
+  const edge = tp > 85 ? "edge-r" : tp < 12 ? "edge-l" : "";
+  const leg = t.segs.map((s) => `<div class="${s.now ? "now" : ""}"><i class="${s.kind}" style="${s.fut ? "opacity:.5" : ""}"></i><div><b>${esc(s.label)}</b><span>${esc(s.note)}</span></div></div>`).join("")
+    + (t.ticks || []).map((k) => `<div><i class="tick"></i><div><b>${esc(k.label)}</b><span>${esc(k.note)}</span></div></div>`).join("");
+  return `<div class="tlx" role="img" aria-label="Línea de tiempo del acceso"><div class="tlx-bar">${segs}${ticks}<div class="tlx-today ${edge}" style="left:${tp}%"><span>Hoy 19/11</span></div></div><div class="tlx-leg">${leg}</div></div>`;
+}
+function btns(list, cls) {
+  return (list || []).map(([t, c, href]) => href.startsWith("copy:") ? `<button class="btn ${c} ${cls || ""}" data-copy="${href.slice(5)}">${ic("copy")}${esc(t)}</button>` : `<a class="btn ${c} ${cls || ""}" href="${href}">${esc(t)}</a>`).join("");
+}
+function bandHTML(b) {
+  if (!b) return "";
+  return `<div class="band ${b.k} fade-in" role="${b.k === "b-danger" ? "alert" : "status"}">${ic(b.ic)}<div class="b-body"><b>${esc(b.t)}</b>${esc(b.d)}</div><div class="b-act">${btns(b.a, "btn-sm")}</div></div>`;
+}
+function sitioHTML(kind, compact) {
+  if (kind === "sitio-bonif") return { big: "Sitio", tag: ["Bonificado", "t-lime"], p: "Bonificado por la oferta lanzamiento con tu pago anual. Es tuyo: no se vuelve a cobrar.", acts: [["Ver mi sitio", "btn-ghost", "#"], ["Sitio PRO: consultanos", "btn-ghost", "#"]] };
+  if (kind === "base-pausa") return { big: "Base", tag: ["Turnero pausado", "t-danger"], p: "Tu página sigue visible, pero mientras estés en solo lectura los pacientes no pueden sacar turnos.", acts: [] };
+  return { big: "Base", tag: ["Incluido", "t-soft"], p: `Logo y acceso al turnero. El Sitio completo cuesta ${fmt(SITIO)} por única vez, o va bonificado pagando el año en Consultorio o Clínica.`, acts: [["Ver opciones", "btn-ghost", "elegir-plan.html?periodo=anual"]] };
+}
+function ticketHTML(n) {
+  const lines = n.lines.map(([l, c]) => `<div class="tl ${c < 0 ? "minus" : ""}"><span class="lbl">${esc(l)}</span><span class="lead"></span><span class="amt">${c < 0 ? "− " + fmt(-c) : fmt(c)}</span></div>`).join("");
+  return `<div class="ticket-wrap"><div class="ticket"><h3><span>${esc(n.title)}</span>${ic("receipt")}</h3>${lines}<div class="ttotal"><span style="font-weight:700">${esc(n.totalLbl)}</span><span class="amt">${fmt(n.total)}</span></div><p class="when">${esc(n.when)}</p><div class="cta">${btns(n.cta, "btn-block")}</div></div></div>`;
+}
+
+function viewA(s) {
+  const si = sitioHTML(s.sitio);
+  const slots = Array.from({ length: P.users }, (_, i) => `<i class="${i < s.seats ? "on" : ""}"></i>`).join("");
+  const offer = s.sitio === "base-oferta" ? `<div class="offer"><span class="tag">Oferta lanzamiento</span><h3 style="font-size:19px;margin-top:10px;letter-spacing:-.02em">Pagá el año y el <b>Sitio va bonificado</b></h3><p>Consultorio anual: ${fmt(anual(P.mes))} (en vez de ${fmt(P.mes * 12)}). Ahorrás ${fmt(ahorroAnual(P.mes))} más el Sitio de ${fmt(SITIO)}. Vigente hasta el <span class="fill" style="background:rgba(255,255,255,.1);color:#fff;border-color:var(--lime-300)">[fecha]</span>.</p><div class="acts"><a class="btn btn-lime btn-sm" href="elegir-plan.html?periodo=anual${s.pill[0] === "En prueba" || s.pill[0] === "Prueba terminada" ? "&desde=prueba" : ""}">Ver el anual</a></div></div>` : "";
+  return `<div class="va-grid fade-in">
+    <section class="card pad-lg" aria-labelledby="hp">
+      <div class="hero-top"><div><div class="eyebrow">Tu plan</div><div class="hero-plan" id="hp">${P.label}</div>
+      <div class="hero-price">${s.sitio === "sitio-bonif" ? `<span class="amt">${fmt(anual(P.mes))}</span> por año` : `<span class="amt">${fmt(P.mes)}</span> por mes`} · hasta ${P.users} usuarios · con Salas</div></div>
+      <div style="text-align:right"><span class="tag ${s.pill[1]}"><span class="dot"></span>${esc(s.pill[0])}</span><div class="small muted" style="margin-top:6px">${esc(s.period)}</div></div></div>
+      ${tlHTML(s.tl)}
+    </section>
+    <aside>${ticketHTML(s.next)}</aside>
+  </div>
+  <div class="tiles">
+    <section class="card tile"><h3>${ic("users")}Usuarios</h3><div class="big">${s.seats} <span class="muted" style="font-weight:600;font-size:15px">de ${P.users}</span></div><div class="slots" aria-hidden="true">${slots}</div><p>2 profesionales${s.seats > 2 ? " · 1 secretaria" : ""}. Te quedan ${P.users - s.seats} lugares.</p><div class="acts"><a class="btn btn-ghost btn-sm" href="#">Ver equipo</a></div></section>
+    <section class="card tile"><h3>${ic("wallet")}Forma de pago</h3><div class="big">${esc(s.method.big)} ${s.method.tag ? `<span class="tag ${s.method.tag[1]}" style="vertical-align:middle">${esc(s.method.tag[0])}</span>` : ""}</div><p>${esc(s.method.p)}</p><div class="acts">${btns(s.method.acts, "btn-sm")}</div></section>
+    <section class="card tile"><h3>${ic("globe")}Sitio del consultorio</h3><div class="big">${esc(si.big)} <span class="tag ${si.tag[1]}" style="vertical-align:middle">${esc(si.tag[0])}</span></div><p>${esc(si.p)}</p><div class="acts">${btns(si.acts, "btn-sm")}</div></section>
+  </div>
+  <div class="foot">
+    <section class="card"><div class="eyebrow">Incluye</div><div class="mods">${MODS.map((m) => `<span class="tag ${m === "Salas" ? "t-lime" : "t-soft"}">${m}</span>`).join("")}</div><p class="small muted" style="margin-top:10px">Clínica suma la sala de espera con llamado y la pantalla para la TV.</p></section>
+    ${offer || `<section class="card leaving"><div class="eyebrow" style="margin-bottom:6px">Baja</div>${leaveHTML(s)}</section>`}
+  </div>
+  ${offer ? `<section class="card leaving" style="margin-top:16px"><div class="eyebrow" style="margin-bottom:6px">Baja</div>${leaveHTML(s)}</section>` : ""}`;
+}
+function leaveHTML(s) {
+  return `<p>${esc(s.leave)}${s.legal ? ` <span class="tag t-warn" title="Texto a revisar con el abogado">revisar</span>` : ""}</p><p style="margin-top:8px"><button class="btn-link" data-leave>Dar de baja la suscripción</button></p>`;
+}
+
+function viewB(s) {
+  const si = sitioHTML(s.sitio);
+  const steps = s.tl.segs.map((x) => `<span class="${x.now ? "now" : x.kind === "k-danger" ? "bad" : x.kind === "k-warn" ? "warn" : x.kind === "k-ok" ? "ok" : ""}">${esc(x.label)} · ${esc(x.note.split(",")[0])}</span>`).join("")
+    + (s.tl.ticks || []).map((k) => `<span>${esc(k.label)} · ${esc(k.note.split(",")[0])}</span>`).join("");
+  const bl = s.next.lines.map(([l, c]) => `<div><span>${esc(l)}</span><span class="amt">${c < 0 ? "− " + fmt(-c) : fmt(c)}</span></div>`).join("") + `<div class="t"><span>${esc(s.next.totalLbl)}</span><span class="amt">${fmt(s.next.total)}</span></div>`;
+  return `<div class="vb fade-in"><div class="card">
+    <div class="brow"><div class="k">Plan</div><div class="v"><div class="main">${P.label} <span class="tag ${s.pill[1]}" style="margin-left:4px"><span class="dot"></span>${esc(s.pill[0])}</span></div><div class="sub">${s.sitio === "sitio-bonif" ? fmt(anual(P.mes)) + " por año" : fmt(P.mes) + " por mes"} · hasta ${P.users} usuarios · ${esc(s.period)}</div><div class="steps">${steps}</div></div><div class="a"><a class="btn btn-ghost btn-sm" href="elegir-plan.html">Cambiar de plan</a></div></div>
+    <div class="brow"><div class="k">${esc(s.next.title)}</div><div class="v"><div class="bl">${bl}</div><div class="sub">${esc(s.next.when)}</div></div><div class="a">${btns(s.next.cta.slice(0, 1), "btn-sm")}</div></div>
+    <div class="brow"><div class="k">Forma de pago</div><div class="v"><div class="main">${esc(s.method.big)} ${s.method.tag ? `<span class="tag ${s.method.tag[1]}">${esc(s.method.tag[0])}</span>` : ""}</div><div class="sub">${esc(s.method.p)}</div></div><div class="a">${btns(s.method.acts, "btn-sm")}</div></div>
+    <div class="brow"><div class="k">Usuarios</div><div class="v"><div class="main">${s.seats} de ${P.users}</div><div class="meter" style="margin-top:8px;max-width:280px"><i style="width:${(s.seats / P.users) * 100}%"></i></div><div class="sub">2 profesionales${s.seats > 2 ? " · 1 secretaria" : ""}</div></div><div class="a"><a class="btn btn-ghost btn-sm" href="#">Ver equipo</a></div></div>
+    <div class="brow"><div class="k">Sitio</div><div class="v"><div class="main">${esc(si.big)} <span class="tag ${si.tag[1]}">${esc(si.tag[0])}</span></div><div class="sub">${esc(si.p)}</div></div><div class="a">${btns(si.acts.slice(0, 1), "btn-sm")}</div></div>
+    <div class="brow"><div class="k">Incluye</div><div class="v"><div class="mods" style="margin-top:0">${MODS.map((m) => `<span class="tag t-soft">${m}</span>`).join("")}</div></div><div class="a"></div></div>
+    <div class="brow"><div class="k">Baja</div><div class="v leaving">${leaveHTML(s)}</div><div class="a"></div></div>
+  </div></div>`;
+}
+
+let VAR = qp("v") === "B" ? "B" : "A";
+let ST = qp("estado") || "prueba";
+function render() {
+  const s = states()[ST];
+  document.getElementById("band").innerHTML = bandHTML(s.band);
+  document.getElementById("view").innerHTML = VAR === "A" ? viewA(s) : viewB(s);
+  const pb = document.getElementById("paybar");
+  pb.classList.toggle("on", s.owed > 0);
+  pb.innerHTML = s.owed > 0 ? `<div class="pb-t">${ST === "lectura" ? "Para reactivar" : "A pagar"}<span class="amt">${fmt(s.owed)}</span></div><a class="btn btn-primary" href="pagar.html?cargo=${ST}">Pagar</a>` : "";
+  document.body.dataset.state = ST;
+}
+initSeg(document.getElementById("segVar"), (v) => { VAR = v; render(); });
+setSeg(document.getElementById("segVar"), VAR);
+const sel = document.getElementById("selState"); sel.value = ST;
+sel.addEventListener("change", () => { ST = sel.value; render(); });
+document.addEventListener("click", (e) => {
+  const c = e.target.closest("[data-copy]"); if (c) { copyText(c.dataset.copy, c.dataset.copy); return; }
+  if (e.target.closest("[data-leave]")) toast("En la app abre la confirmación con la fecha exacta de fin de acceso.");
+  const a = e.target.closest('a[href="#"]'); if (a) { e.preventDefault(); toast("Fuera del alcance de este prototipo."); }
+});
+hydrateIcons(); render();
+</script>
+</body>
+</html>

@@ -558,7 +558,8 @@ export function AgendaClient(props: Props) {
   // SR-U6: "Por sala" sin catálogo de salas (se archivaron todas con la página
   // abierta, o un link viejo) es el Día de siempre. El server ya lo resuelve
   // así (`resolveAgendaView` con `roomCount`); esto cubre lo que llega igual.
-  // PL-2f (C-PL1, PL-D6/D7): salas y Sala de Espera son de Clínica / Libre. Sin `salas` no hay «Por sala» ni
+  // PL-2f (C-PL1, PL-D6/D7): salas (desde Consultorio, GA WEB-0E) y Sala de Espera (Clínica / Libre) son módulos
+  // aparte y se miran por separado: un Consultorio tiene «Por sala» sin Recepción. Sin `salas` no hay «Por sala» ni
   // filtro de sala (el server ya manda el catálogo vacío; esto cubre un layout que no se re-renderizó tras un
   // cambio de plan); sin `salaEspera` no hay Recepción (el server ya no la resuelve: un link viejo cae al Día).
   // Esconder es UX: la barrera es la action (`markReceptionAction` «Llamar», `lib/rooms.ts`).

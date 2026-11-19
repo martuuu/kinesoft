@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ayuda por rol</title>
+<!--FONTS-->
+<style>
+/*BASE*/
+.site-head .hsearch{margin-left:auto;width:min(340px,42vw)}
+.site-head .hsearch .search-box{min-height:42px;border-radius:12px;padding-left:12px;box-shadow:none;gap:8px}
+.site-head .hsearch .search-box input{height:40px;font-size:15px}
+.site-head .hsearch .search-box .ic{width:17px;height:17px}
+.site-head .hsearch .results{width:min(480px,calc(100vw - 32px));left:auto;right:0}
+.site-head nav{margin-left:8px}
+@media (max-width:760px){.site-head .hsearch{display:none}.site-head nav{margin-left:auto}}
+
+.crumbs{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--navy-500);padding-top:8px}
+.crumbs a{color:var(--navy-500);text-decoration:none}
+.crumbs .ic{width:14px;height:14px;color:var(--navy-300)}
+.rhero{display:grid;gap:28px;padding:18px 0 8px;align-items:start}
+@media (min-width:980px){.rhero{grid-template-columns:1fr 400px;gap:48px}}
+.rmark{display:flex;align-items:center;gap:16px;margin:10px 0 14px}
+.rmark .av{width:64px;height:64px;border-radius:20px;display:grid;place-items:center;font-family:var(--mono);font-weight:600;font-size:24px;color:#fff;background:var(--c);box-shadow:0 10px 24px rgba(15,30,51,.18);position:relative;flex:none}
+.rmark .av::after{content:"";position:absolute;right:-4px;bottom:-4px;width:16px;height:16px;border-radius:50%;background:var(--lime-300);border:3px solid #eaf1f9}
+.rmark h1{font-size:clamp(36px,3vw + 20px,58px);letter-spacing:-.035em}
+.rmark .eyebrow{margin-bottom:6px}
+.rlead{font-size:19px;color:var(--navy-700);max-width:56ch}
+.rnote{margin-top:16px;max-width:62ch}
+
+.menu-card{padding:18px}
+.menu-card h2{font-size:12.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-500);margin-bottom:10px}
+.navlist{display:flex;flex-wrap:wrap;gap:6px}
+.navlist span{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:9px;background:var(--bg-panel);border:1px solid var(--line);font-size:14px;font-weight:600}
+.navlist .ic{width:15px;height:15px;color:var(--sky-700)}
+.navlist small{font-weight:500;color:var(--navy-500);font-size:12px}
+.nope{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
+.nope h3{font-size:12.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-500);margin-bottom:8px}
+.nope dl{margin:0;display:grid;gap:10px}
+.nope dt{font-weight:600;font-size:14.5px;display:flex;gap:8px;align-items:center}
+.nope dt .ic{width:15px;height:15px;color:var(--navy-300)}
+.nope dd{margin:2px 0 0 23px;font-size:14px;color:var(--navy-500);line-height:1.45}
+
+h2.big{font-size:28px;letter-spacing:-.03em}
+.blk{margin-top:56px}
+.blk-h{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.blk-h p{font-size:15px;color:var(--navy-500);max-width:60ch;margin-top:6px}
+
+/* Tu primer día */
+.day{display:grid;gap:24px}
+@media (min-width:980px){.day{grid-template-columns:1fr 300px;align-items:start}}
+.prog{padding:18px;position:sticky;top:16px}
+.prog .val{font-family:var(--mono);font-size:40px;font-weight:500;letter-spacing:-.04em;line-height:1}
+.prog .val small{font-size:18px;color:var(--navy-400)}
+.prog p{font-size:14px;color:var(--navy-500);margin-top:6px}
+.bar{height:8px;border-radius:99px;background:var(--sky-100);margin-top:14px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--sky-700),var(--sky-500));border-radius:99px;transition:width .4s var(--ease)}
+.prog .done{display:none;margin-top:12px;font-size:14px;font-weight:600;color:var(--lime-700)}
+.prog.all .done{display:block}
+@media (max-width:979px){.prog{position:static;order:-1;display:grid;grid-template-columns:auto 1fr;gap:4px 16px;align-items:center}.prog .bar{grid-column:1/-1;margin-top:6px}.prog p{margin:0}}
+.checks{list-style:none;margin:0;padding:0;display:grid;gap:10px;counter-reset:c}
+.checks li{counter-increment:c}
+.ck{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:start;padding:16px;border-radius:16px;background:#fff;border:1px solid var(--line-2);transition:border-color .2s,background .2s}
+.ck input{appearance:none;-webkit-appearance:none;width:28px;height:28px;border-radius:9px;border:2px solid var(--navy-200);margin:0;cursor:pointer;display:grid;place-items:center;transition:background .2s,border-color .2s;background:#fff}
+.ck input::after{content:"";width:12px;height:7px;border-left:2.5px solid #fff;border-bottom:2.5px solid #fff;transform:rotate(-45deg) translate(1px,-1px);opacity:0}
+.ck input:checked{background:var(--sky-700);border-color:var(--sky-700)}
+.ck input:checked::after{opacity:1}
+.ck input:focus-visible{box-shadow:var(--focus-ring)}
+.ck .tx{display:grid;gap:3px}
+.ck .tx .n{font-family:var(--mono);font-size:11.5px;color:var(--sky-600)}
+.ck .tx .n::before{content:"Paso " counter(c,decimal-leading-zero)}
+.ck label{font-weight:650;font-size:17px;cursor:pointer;line-height:1.3}
+.ck .tx p{font-size:14.5px;color:var(--navy-500)}
+.ck .tx a{font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:5px;margin-top:4px;text-decoration:none}
+.ck .tx .flag{justify-self:start;margin-top:4px}
+.ck.is-done{background:rgba(255,255,255,.5);border-style:dashed}
+.ck.is-done label{color:var(--navy-400);text-decoration:line-through;text-decoration-color:var(--navy-200)}
+
+/* Tareas */
+.tg{display:grid;gap:10px;grid-template-columns:1fr}
+@media (min-width:640px){.tg{grid-template-columns:1fr 1fr}}
+@media (min-width:1000px){.tg{grid-template-columns:repeat(4,1fr)}}
+.tk{display:flex;flex-direction:column;gap:8px;padding:16px;text-decoration:none;color:var(--navy-900);min-height:120px;transition:transform .25s var(--ease),box-shadow .25s}
+.tk:hover{transform:translateY(-2px);box-shadow:var(--shadow-lg)}
+.tk .ico{width:36px;height:36px;border-radius:11px;background:var(--sky-100);color:var(--sky-700);display:grid;place-items:center}
+.tk b{font-size:16.5px;line-height:1.25}
+.tk .ft{margin-top:auto;display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--navy-500);flex-wrap:wrap}
+@media (max-width:639px){.tk{min-height:0;flex-direction:row;align-items:center}.tk .ft{margin:0 0 0 auto}.tk .ft .mono{display:none}}
+
+/* Todos los artículos */
+.allg{columns:3 300px;column-gap:12px}
+.allg .ag{break-inside:avoid;margin-bottom:12px}
+.ag{padding:16px 18px}
+.ag h3{display:flex;align-items:center;gap:8px;font-size:16px;margin-bottom:6px}
+.ag h3 .ic{color:var(--sky-700)}
+.ag ul{list-style:none;margin:0;padding:0}
+.ag li a{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:15px;color:var(--navy-900);text-decoration:none}
+.ag li a:hover{color:var(--sky-700)}
+.ag li a .ic{color:var(--navy-300);width:15px;height:15px;margin-top:4px}
+.ask{margin-top:40px;display:grid;gap:14px;padding:20px;border-radius:20px;background:var(--navy-900);color:#dfe8f5}
+@media (min-width:760px){.ask{grid-template-columns:1fr auto;align-items:center}}
+.ask b{color:#fff;font-size:19px;display:block;margin-bottom:4px}
+.ask p{font-size:15px}
+.ask .btn{background:var(--lime-300);color:var(--navy-900)}
+</style>
+</head>
+<body>
+<!--ICONS-->
+<div class="proto" role="region" aria-label="Controles del prototipo">
+  <div class="wrap">
+    <span class="tagp">AYU-0</span><b>Página por rol</b>
+    <span class="seg" role="group" aria-label="Rol" id="rolSeg"></span>
+    <span class="grow"></span>
+    <a href="index.html">← Índice</a>
+  </div>
+</div>
+<header class="site-head">
+  <div class="wrap">
+    <a class="logo" href="ayuda.html"><!--LOGO--><span class="sect">Ayuda</span></a>
+    <div class="search hsearch" id="sH">
+      <label class="search-box"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Buscar en la ayuda</span>
+        <input type="search" placeholder="Buscar en la ayuda" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="rH" aria-autocomplete="list"><kbd>/</kbd></label>
+      <div class="results" id="rH" role="listbox" aria-label="Resultados" hidden></div>
+    </div>
+    <nav aria-label="Principal"><a href="#" class="btn-in" onclick="event.preventDefault();toast('Lleva a la app.')">Ir a la app</a></nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <nav class="crumbs" aria-label="Estás en"><a href="ayuda.html">Ayuda</a><svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg><span id="crumbRole"></span></nav>
+  <section class="rhero">
+    <div>
+      <div class="rmark"><span class="av" id="rAv"></span><div><span class="eyebrow">Ayuda para</span><h1 id="rTitle"></h1></div></div>
+      <p class="rlead" id="rLead"></p>
+      <div class="note info rnote"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><div id="rNote"></div></div>
+    </div>
+    <aside class="card menu-card" aria-labelledby="menuH">
+      <h2 id="menuH">Lo que ves en el menú</h2>
+      <div class="navlist" id="rNav"></div>
+      <div class="nope"><h3>Lo que no ves, y por qué</h3><dl id="rNope"></dl></div>
+    </aside>
+  </section>
+
+  <section class="blk" aria-labelledby="dayH">
+    <div class="blk-h"><div><h2 class="big" id="dayH">Tu primer día</h2><p>Hacelo en orden. Cada paso te lleva a su artículo; marcalo cuando lo termines. Queda guardado en esta compu.</p></div></div>
+    <div class="day">
+      <ol class="checks" id="rDay"></ol>
+      <div class="card prog" id="prog"><span class="val" id="pVal">0<small>/0</small></span><p id="pTxt"></p><div class="bar"><i id="pBar"></i></div><span class="done">Listo. Ya sabés lo de todos los días.</span></div>
+    </div>
+  </section>
+
+  <section class="blk" aria-labelledby="tkH">
+    <div class="blk-h"><div><h2 class="big" id="tkH">Lo de todos los días</h2><p>Las tareas que más hace alguien con tu rol.</p></div></div>
+    <div class="tg" id="rTasks"></div>
+  </section>
+
+  <section class="blk" aria-labelledby="allH">
+    <div class="blk-h"><div><h2 class="big" id="allH">Todos tus artículos</h2><p id="allSub"></p></div></div>
+    <div class="allg" id="rAll"></div>
+  </section>
+
+  <section class="ask">
+    <div><b>¿Necesitás algo que no ves?</b><p id="rAsk"></p></div>
+    <a class="btn" href="ayuda.html#contacto">Hablar con soporte</a>
+  </section>
+</main>
+<footer class="foot"><div class="wrap"><span>© 2026 Consultorio Online</span><a href="ayuda.html">Volver a la ayuda</a></div></footer>
+
+<script>
+/*COMMON*/
+const NAVI = { Inicio: "home", Agenda: "cal", "Sala de espera": "clock", Pacientes: "users", Planes: "plans", Seguimiento: "trend", Ejercicios: "dumbbell", "Terapia Manual": "heart", Caja: "wallet", Cobros: "tag", Reportes: "report", Configuración: "sliders" };
+const R = {
+  sec: {
+    lead: "Das turnos para todo el equipo, recibís a los pacientes y cobrás en la caja. Esta es tu guía para la agenda de un día con mucho movimiento.",
+    note: "<b>Tu rol no entra a la historia clínica.</b> Ves los datos de contacto y la cobertura de los pacientes, nunca lo que escribe el profesional.",
+    nav: ["Inicio", "Agenda", "Sala de espera", "Pacientes", "Caja", ["Cobros", "si hay cobros online"], "Reportes", ["Configuración", "tu perfil y soporte"]],
+    nope: [["Planes, Seguimiento y Ejercicios", "Son clínicos: los ve quien atiende."], ["Servicios, horarios y obras sociales", "Los maneja el Titular. Si te los delega, aparecen en Configuración."], ["La suscripción", "Plan y pagos de Consultorio Online son del Titular."]],
+    day: [["mi-perfil", "Completá tu perfil", "Tu foto y tu nombre, para que el equipo te reconozca."], ["dos-pasos", "Activá la verificación en dos pasos", "Tu cuenta ve datos de pacientes: protegela."], ["vistas", "Conocé la agenda", "Día, Semana, Lista y Recepción. Y cómo filtrar por profesional."], ["dar-turno", "Da tu primer turno", "Con un paciente de prueba, de punta a punta."], ["llego", "Recibí a un paciente", "Marcá que llegó y avisale al profesional."], ["cobrar-caja", "Cobrá un turno", "Efectivo o transferencia: queda en la caja del día."]],
+    tasks: ["dar-turno", "mover", "llego", "cobrar-caja", "alta-paciente", "bloquear", "sobreturno", "cobrar-sena"],
+    ask: "Pedíselo al Titular de tu consultorio: él decide qué puede ver y hacer cada rol. Si algo no funciona, escribinos.",
+  },
+  pro: {
+    lead: "Atendés: manejás tu agenda, tus pacientes y su historia clínica. Lo administrativo lo puede hacer Secretaría; esto es lo tuyo.",
+    note: "<b>Ves la historia clínica de tus pacientes.</b> La de los pacientes de un colega, solo si te la comparte.",
+    nav: ["Inicio", "Agenda", "Sala de espera", "Pacientes", "Planes", "Seguimiento", "Ejercicios", "Terapia Manual", ["Caja", "lo tuyo"], "Reportes", ["Configuración", "Mi agenda y lo tuyo"]],
+    nope: [["Cobros online del consultorio", "Tus cobros los ves en cada turno y en el paciente."], ["Usuarios y la suscripción", "Son del Titular."], ["La historia clínica de otros", "Solo si un colega te la comparte."]],
+    day: [["mi-perfil", "Completá tu perfil y tu matrícula", "Salen en tus fichas y en el turnero."], ["horarios", "Revisá tus días y horarios", "En Mi agenda. Sin horarios no hay turnos libres."], ["servicios", "Revisá tus servicios y precios", "Lo que atendés y cuánto dura."], ["dar-turno", "Da un turno", "A un paciente tuyo o a uno nuevo."], ["hc", "Escribí tu primer registro", "En el perfil del paciente, en Historia clínica."], ["avisos", "Activá los avisos en el celular", "Turno nuevo, cancelado o paciente que llegó."]],
+    tasks: ["hc", "dar-turno", "plan", "ejercicios", "compartir-ficha", "bloquear", "horarios", "avisos"],
+    ask: "Pedíselo al Titular: puede darte «Configuración» para manejar lo del consultorio. Si algo no funciona, escribinos.",
+  },
+  fac: {
+    lead: "Mirás la agenda, cobrás y llevás la caja, los copagos y las obras sociales. No das turnos ni entrás a lo clínico.",
+    note: "<b>Ves la agenda de todos, en modo lectura.</b> Si necesitás dar turnos, el Titular te puede cambiar el rol.",
+    nav: ["Inicio", "Agenda", "Pacientes", "Caja", ["Cobros", "si hay cobros online"], "Reportes", ["Configuración", "tu perfil y soporte"]],
+    nope: [["Sala de espera", "Recibir pacientes es de Secretaría."], ["Dar o mover turnos", "Ves la agenda, pero no la cambiás."], ["Historia clínica, Planes y Ejercicios", "Son clínicos: los ve quien atiende."]],
+    day: [["mi-perfil", "Completá tu perfil", "Tu foto y tu nombre."], ["dos-pasos", "Activá la verificación en dos pasos", "Ves plata y datos de pacientes: protegé tu cuenta."], ["copago", "Entendé de dónde sale cada copago", "Obra social, copago propio, particular o precio del servicio."], ["cobrar-caja", "Cobrá un turno", "Y mirá cómo queda en la caja."], ["caja-dia", "Cerrá la caja del día", "Lo cobrado por profesional y el reparto."]],
+    tasks: ["cobrar-caja", "caja-dia", "copago", "vistas", "mi-perfil", "soporte"],
+    ask: "Pedíselo al Titular de tu consultorio. Si algo no funciona, escribinos.",
+  },
+  tit: {
+    lead: "Configurás el consultorio, sumás al equipo, decidís qué ve cada uno y llevás la suscripción. Si además atendés, también tenés lo del Profesional.",
+    note: "<b>El Co-titular</b> tiene lo mismo que vos, salvo la suscripción y la titularidad. <b>Si no atendés</b>, no ves la historia clínica ni los planes.",
+    nav: ["Inicio", "Agenda", "Sala de espera", "Pacientes", ["Planes", "si atendés"], ["Seguimiento", "si atendés"], ["Ejercicios", "si atendés"], "Caja", ["Cobros", "si hay cobros online"], "Reportes", ["Configuración", "todo"]],
+    nope: [["La historia clínica, si no atendés", "Es de quien atiende. Te la pueden compartir."], ["Funciones de otro plan", "La sala de espera viene con Clínica; las salas, desde Consultorio. Lo ves en Plan y uso."]],
+    day: [["primer-dia", "Recorré la app", "Dónde está cada cosa."], ["horarios", "Cargá los días y horarios", "De cada profesional, por sede."], ["servicios", "Creá tus servicios", "Con su duración y su precio."], ["invitar", "Invitá a tu equipo", "Y elegí el rol de cada uno."], ["turnero", "Prendé el turnero online", "Y compartí el link con tus pacientes."], ["dos-pasos", "Activá la verificación en dos pasos", "Sos quien más ve: protegé tu cuenta."]],
+    tasks: ["invitar", "roles", "turnero", "cargo-ausencia", "caja-dia", "importar", "servicios", "exportar"],
+    ask: "Si buscás una función que no aparece, quizá venga con otro plan: mirá Plan y uso en Configuración, o escribinos.",
+  },
+};
+const byId = Object.fromEntries(ARTS.map((a) => [a.id, a]));
+let role = new URLSearchParams(location.search).get("r");
+if (!R[role]) role = "sec";
+let searchUi = null;
+
+document.getElementById("rolSeg").innerHTML = ["tit", "pro", "sec", "fac"].map((k) => `<button type="button" data-r="${k}" aria-pressed="false">${ROLES[k].n}</button>`).join("");
+document.querySelectorAll("[data-r]").forEach((b) => b.addEventListener("click", () => { render(b.dataset.r); history.replaceState(null, "", "?r=" + b.dataset.r); }));
+
+function load(k) { try { return JSON.parse(localStorage.getItem("ayu0-day-" + k) || "[]"); } catch { return []; } }
+function save(k, v) { try { localStorage.setItem("ayu0-day-" + k, JSON.stringify(v)); } catch {} }
+
+function render(k) {
+  role = k;
+  const d = R[k], r = ROLES[k];
+  document.querySelectorAll("[data-r]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.r === k));
+  document.title = `Ayuda · ${r.n}`;
+  document.getElementById("crumbRole").textContent = r.long;
+  const av = document.getElementById("rAv"); av.textContent = r.i; av.style.setProperty("--c", `var(--role-${k})`);
+  document.getElementById("rTitle").textContent = r.long;
+  document.getElementById("rLead").textContent = d.lead;
+  document.getElementById("rNote").innerHTML = d.note;
+  document.getElementById("rNav").innerHTML = d.nav.map((n) => { const [l, s] = Array.isArray(n) ? n : [n]; return `<span>${ic(NAVI[l])}${l}${s ? ` <small>· ${s}</small>` : ""}</span>`; }).join("");
+  document.getElementById("rNope").innerHTML = d.nope.map(([t, w]) => `<div><dt>${ic("lock")}${t}</dt><dd>${w}</dd></div>`).join("");
+  const done = load(k);
+  document.getElementById("rDay").innerHTML = d.day.map(([id, t, p], i) => { const a = byId[id]; const on = done.includes(i); return `<li class="ck${on ? " is-done" : ""}"><input type="checkbox" id="ck${i}" data-i="${i}" ${on ? "checked" : ""}><span class="tx"><span class="n"></span><label for="ck${i}">${t}</label><p>${p}</p>${a.plan ? `<span class="flag plan">${ic("lock", "sm")}Plan ${a.plan}</span>` : ""}<a href="${hrefOf(a)}">${a.t} ${ic("arrow", "sm")}</a></span></li>`; }).join("");
+  document.querySelectorAll(".ck input").forEach((c) => c.addEventListener("change", () => {
+    const v = [...document.querySelectorAll(".ck input")].filter((x) => x.checked).map((x) => +x.dataset.i);
+    save(k, v); c.closest(".ck").classList.toggle("is-done", c.checked); prog();
+  }));
+  prog();
+  document.getElementById("rTasks").innerHTML = d.tasks.map((id) => { const a = byId[id]; return `<a class="card tk" href="${hrefOf(a)}"><span class="ico">${ic(ICON_OF[a.id] || AREA[a.a].ic)}</span><b>${a.t}</b><span class="ft"><span class="mono">${a.min} min</span>${flags(a)}</span></a>`; }).join("");
+  const mine = ARTS.filter((a) => a.r.includes(k));
+  document.getElementById("allSub").textContent = `${mine.length} artículos de ${AREAS.filter((ar) => mine.some((a) => a.a === ar.k)).length} áreas. Los demás no te aplican.`;
+  document.getElementById("rAll").innerHTML = AREAS.map((ar) => { const l = mine.filter((a) => a.a === ar.k); return l.length ? `<div class="card ag"><h3>${ic(ar.ic)}${ar.n}</h3><ul>${l.map((a) => `<li><a href="${hrefOf(a)}"><span>${a.t} ${flags(a)}</span>${ic("chev")}</a></li>`).join("")}</ul></div>` : ""; }).join("");
+  document.getElementById("rAsk").textContent = d.ask;
+  const box = document.getElementById("sH");
+  if (!searchUi) searchUi = mountSearch(box, { pool: ARTS });
+}
+function prog() {
+  const all = document.querySelectorAll(".ck input"), n = [...all].filter((x) => x.checked).length;
+  document.getElementById("pVal").innerHTML = `${n}<small>/${all.length}</small>`;
+  document.getElementById("pTxt").textContent = n === 0 ? "Empezá por el primero." : n < all.length ? `Te ${all.length - n === 1 ? "falta 1 paso" : `faltan ${all.length - n} pasos`}.` : "Terminaste tu primer día.";
+  document.getElementById("pBar").style.width = (all.length ? (n / all.length) * 100 : 0) + "%";
+  document.getElementById("prog").classList.toggle("all", n === all.length && n > 0);
+}
+render(role);
+</script>
+</body>
+</html>

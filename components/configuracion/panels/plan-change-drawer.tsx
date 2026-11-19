@@ -512,7 +512,7 @@ export function PlanChangeReview({
             </div>
           )}
           {preview.modulesLost.includes("salas") && (
-            <p style={muted}>Las salas quedan guardadas: si volvés a un plan con salas (Clínica o Libre), reaparecen como estaban.</p>
+            <p style={muted}>Las salas quedan guardadas: si volvés a un plan con salas (Consultorio, Clínica o Libre), reaparecen como estaban.</p>
           )}
         </section>
       )}

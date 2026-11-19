@@ -193,7 +193,16 @@ async function loadRows(): Promise<SaasPlanConfigRow[]> {
 // texto de la función cacheada (`toPublicPlans(await loadRows())`): sin esta parte, el Data Cache seguía sirviendo el
 // bullet viejo en /precios hasta 1 h después del deploy. Así cualquier cambio de copy de un bullet invalida solo.
 const BULLETS_KEY = [...MODULE_BULLETS.map((b) => b.text), ...Object.values(PLAN_EXTRA_BULLET)].join("|");
-const cachedCatalog = unstable_cache(async () => toPublicPlans(await loadRows()), ["saas-plans:public", BRAND_NAME, BULLETS_KEY], {
+// GA WEB-0E (salas desde Consultorio): mover un módulo de plan tampoco cambia el texto de la función ni el de ningún
+// bullet, así que /precios seguía mostrando Consultorio sin «Salas» hasta el `revalidate` después del deploy. La matriz
+// pública (módulos por plan × vertical, turnero prendido) va en la clave: cualquier cambio de `modulesFor` la invalida.
+export const MATRIX_KEY = SAAS_PLANS.flatMap((plan) =>
+  VERTICALS.map((vertical) => {
+    const mods = [...modulesFor({ vertical, plan, publicBookingEnabled: true, ...NO_MODULE_OVERRIDES })].sort();
+    return `${plan}/${vertical}:${mods.join(",")}`;
+  })
+).join("|");
+const cachedCatalog = unstable_cache(async () => toPublicPlans(await loadRows()), ["saas-plans:public", BRAND_NAME, BULLETS_KEY, MATRIX_KEY], {
   tags: [SAAS_PLANS_TAG],
   revalidate: ttl.long,
 });

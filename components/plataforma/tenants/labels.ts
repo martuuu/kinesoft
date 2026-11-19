@@ -40,7 +40,7 @@ export const MODULE_LABEL: Record<TenantModule, string | null> = {
   pacientes: "Pacientes",
   facturacion: "Facturación",
   obrasSociales: "Obras sociales",
-  // PL-1a (C-PL1): evoluciones en el núcleo; salas y sala de espera, de Clínica/Libre.
+  // PL-1a (C-PL1): evoluciones en el núcleo; sala de espera, de Clínica/Libre; salas, desde Consultorio (GA WEB-0E).
   // PL-F1c: filtrado hasta que EV2 tenga la pantalla (entonces vuelve a "Evoluciones").
   evoluciones: null,
   salas: "Salas",

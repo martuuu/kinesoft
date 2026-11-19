@@ -1,0 +1,4 @@
+# GA (WEB-0 C, plan «GA» §5.4): `brand-kit/` es el kit de marca y redes (prototipos, guías y, después, plantillas y
+# video), con su propio package.json. No es parte de la app: no se sube al deploy de Vercel. Ningún archivo de la app lo
+# importa (lo fija tests/unit/ga-web0c-brand-kit-isolation.test.ts).
+/brand-kit/

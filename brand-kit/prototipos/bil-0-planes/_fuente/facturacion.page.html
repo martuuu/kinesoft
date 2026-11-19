@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<!--@HEAD-->
+<title>Facturación</title>
+<style>
+/*@BASE_CSS*/
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+@media (max-width:900px){.sum{grid-template-columns:1fr}}
+.sum .card h3{font-size:13px;color:var(--navy-500);display:flex;gap:8px;align-items:center}
+.sum .val{font-size:26px;font-weight:700;margin-top:8px;letter-spacing:-.02em}
+.sum .val.ok{color:var(--success-fg)}
+.sum .val.bad{color:var(--warn-fg)}
+.sum p{font-size:13px;color:var(--navy-500);margin-top:4px}
+.sum .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.sec{margin-top:18px}
+.sec-h{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.sec-h h2{font-size:17px}
+.list{background:#fff;border-radius:var(--r-lg);box-shadow:var(--shadow-card);overflow:hidden}
+.lr{display:grid;gap:12px;align-items:center;padding:12px 18px;border-top:1px solid var(--line);font-size:13.5px}
+.lr:first-child{border-top:0}
+.lr.head{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--navy-400);background:var(--bg-panel);padding-top:10px;padding-bottom:10px}
+.charges .lr{grid-template-columns:minmax(0,2fr) 80px 110px 130px 130px 200px}
+.pays .lr{grid-template-columns:90px minmax(0,2fr) minmax(0,1.4fr) 120px 110px 130px}
+.lr .r{text-align:right}
+.lr .c1 b{display:block;font-size:14px}
+.lr .c1 span{color:var(--navy-400);font-size:12.5px}
+.lr.future{background:repeating-linear-gradient(135deg,rgba(31,79,190,.03) 0 8px,transparent 8px 16px)}
+.lr .act{display:flex;justify-content:flex-end;align-items:center;gap:6px;flex-wrap:wrap}
+.lr .k{display:none}
+.lr .mi{display:inline-flex;align-items:center;gap:8px}
+.lr .mi .ic{color:var(--sky-700)}
+.only-m{display:none}
+.brk{grid-column:1/-1;margin:-4px 0 0;padding:8px 12px;border-radius:10px;background:var(--bg-panel);font-size:12.5px;color:var(--navy-500);display:grid;gap:2px}
+.brk div{display:flex;justify-content:space-between;gap:12px}
+@media (max-width:760px){
+  .lr.head{display:none}
+  .charges .lr,.pays .lr{grid-template-columns:1fr auto;gap:4px 12px;padding:14px 16px}
+  .lr>*{grid-column:1/-1}
+  .lr .c1{grid-column:1/2}
+  .lr .st{grid-column:2/3;grid-row:1;justify-self:end}
+  .lr .r{text-align:left}
+  .lr .k{display:inline;color:var(--navy-400);font-size:12.5px;margin-right:6px}
+  .lr .hide-m{display:none}
+  .lr .only-m{display:flex;margin-top:8px}
+  .lr .act{justify-content:flex-start;margin-top:6px}
+  .lr .act .btn{flex:1}
+}
+.method-row{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.method-row .mi{width:44px;height:44px;border-radius:12px;background:var(--sky-100);color:var(--sky-700);display:grid;place-items:center;flex:none}
+.favor{display:grid;gap:8px}
+.favor div{display:flex;justify-content:space-between;gap:12px;font-size:13.5px}
+
+/* Comprobante */
+.scrim{position:fixed;inset:0;background:rgba(15,30,51,.45);z-index:80;display:grid;place-items:center;padding:16px}
+.scrim[hidden]{display:none}
+.receipt{width:100%;max-width:460px;max-height:calc(100vh - 32px);overflow:auto;background:#fff;border-radius:var(--r-lg);box-shadow:var(--shadow-lg);padding:22px;animation:fadeIn .25s var(--ease) both}
+.receipt .top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.receipt h2{font-size:18px}
+.receipt .no{font-family:var(--mono);font-size:12.5px;color:var(--navy-400);margin-top:2px}
+.receipt .paid{margin:16px 0;padding:14px;border-radius:var(--r-md);background:var(--lime-100);display:flex;justify-content:space-between;align-items:center;gap:12px}
+.receipt .paid .amt{font-size:24px}
+.receipt .rows{font-size:13px}
+.receipt .rows dd{max-width:60%}
+.xbtn{width:36px;height:36px;border-radius:50%;border:0;background:rgba(15,30,51,.06);display:grid;place-items:center;flex:none}
+</style>
+</head>
+<body>
+<div class="pbar">
+  <a class="pbar-title" href="index.html"><i>BIL-0</i> Facturación</a>
+  <div class="ctl">
+    <label>Caso
+      <select id="selCase">
+        <option value="aldia">Al día · débito automático</option>
+        <option value="debe">Con un cargo vencido (pago parcial)</option>
+        <option value="favor">Con saldo a favor · transferencia</option>
+      </select>
+    </label>
+    <button class="btn btn-lime btn-sm" id="openComp" style="min-height:34px">Ver un comprobante</button>
+  </div>
+</div>
+
+<header class="topbar glass">
+  <div class="logo">CO</div>
+  <div class="tb-name"><b>Kinesio Sur</b><span>Consultorio Online</span></div>
+  <div class="tb-sp"></div>
+  <div class="avatar">LG</div>
+</header>
+
+<main class="page">
+  <div class="crumb">Configuración <span>›</span> <b>Cuenta</b></div>
+  <div class="ph"><h1>Facturación</h1><a class="btn btn-ghost btn-sm" href="plan-y-uso.html">Plan y uso</a></div>
+  <div id="band" style="margin-bottom:14px"></div>
+  <div class="sum" id="sum"></div>
+
+  <section class="sec">
+    <div class="sec-h"><h2>Cargos</h2><span class="small muted">Se generan el día 4 y vencen el 9.</span></div>
+    <div class="list charges" id="charges"></div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-h"><h2>Pagos</h2><span class="small muted">Cada pago tiene su comprobante.</span></div>
+    <div class="list pays" id="pays"></div>
+  </section>
+
+  <section class="sec card" style="display:grid;gap:8px">
+    <div class="eyebrow">Facturas</div>
+    <p style="font-size:13.5px">Por ahora no emitimos facturas automáticas: de cada pago te damos un comprobante. <span class="fill">[Cómo pedir la factura: a definir]</span> <span class="tag t-warn">revisar con el contador</span></p>
+    <p class="small muted">¿Querés dejar de usar Consultorio Online? <a href="plan-y-uso.html">Dar de baja desde Plan y uso</a>: seguís hasta el fin de lo que pagaste.</p>
+  </section>
+</main>
+
+<div class="scrim" id="scrim" hidden>
+  <div class="receipt" role="dialog" aria-modal="true" aria-labelledby="rt">
+    <div class="top"><div><h2 id="rt">Comprobante de pago</h2><div class="no">N.º 0001-00000187</div></div><button class="xbtn" id="closeComp" aria-label="Cerrar"><span data-ic="x"></span></button></div>
+    <div class="paid"><div><div class="eyebrow">Pagado</div><span class="amt">$ 79.900</span></div><span class="tag t-ok">Acreditado</span></div>
+    <dl class="rows">
+      <div><dt>Fecha</dt><dd>19/11/2026 10:42</dd></div>
+      <div><dt>Forma</dt><dd>Transferencia a KINESUR.CO.PAGOS</dd></div>
+      <div><dt>Desde</dt><dd>Laura Gómez · CUIT 27-28456789-3</dd></div>
+      <div><dt>Concepto</dt><dd>Plan Consultorio · 4/11 al 3/12/2026</dd></div>
+      <div><dt>Consultorio</dt><dd>Kinesio Sur</dd></div>
+      <div><dt>Cobró</dt><dd><span class="fill">[razón social]</span><br><span class="fill">[CUIT]</span></dd></div>
+      <div><dt>Operación</dt><dd class="mono" style="font-weight:500">TRF-8F2K-41QZ</dd></div>
+    </dl>
+    <p class="small muted" style="margin-top:12px">Este comprobante no es una factura. <span class="tag t-warn">revisar con el contador</span></p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px"><button class="btn btn-primary" data-toast="Descarga el PDF del comprobante."><span data-ic="down"></span>Descargar PDF</button><button class="btn btn-ghost" data-toast="Lo reenvía por mail al Titular.">Mandar por mail</button></div>
+  </div>
+</div>
+
+<script>
+/*@BASE_JS*/
+const M = 7990000;
+// Septiembre: subida Individual → Consultorio el 20/8; período 4/8–4/9 (31 días), quedan 15 → proporcional half-up.
+const SEPT_DIF = halfUp(M - 2990000, 15, 31);
+const SEPT = M + SEPT_DIF;
+const CASES = {
+  aldia: {
+    band: null,
+    saldo: { v: "Al día", cls: "ok", p: "No debés nada.", acts: [] },
+    next: { v: fmt(M), p: "El 4/12, por débito automático. Si falla, tenés hasta el 9/12." },
+    method: { icon: "card", t: "Débito automático con Mercado Pago", p: "Activo desde el 6/10. Se debita el 4 de cada mes.", tag: ["Activo", "t-ok"] },
+    nov: { st: ["Pagado", "t-ok"], paid: M },
+    pays: [["4/11", "card", "Débito automático", "Mercado Pago · Visa", M, "Noviembre", ["Aprobado", "t-ok"]]],
+    favor: null,
+  },
+  debe: {
+    band: { k: "b-warn", t: "El cargo de noviembre está vencido: faltan " + fmt(M - 5000000), d: "Tenés hasta el 20/11. Después el consultorio pasa a solo lectura." },
+    saldo: { v: "Debés " + fmt(M - 5000000), cls: "bad", p: "Del cargo de noviembre. Plazo: 20/11.", acts: [["Pagar " + fmt(M - 5000000), "btn-primary", "pagar.html?metodo=trf&cargo=vencido"]] },
+    next: { v: fmt(M), p: "El 4/12. Lo pagás por transferencia a tu alias." },
+    method: { icon: "bank", t: "Transferencia", p: "A KINESUR.CO.PAGOS · se imputa sola en minutos.", tag: ["Alias fijo", "t-sky"] },
+    nov: { st: ["Vencido", "t-warn"], paid: 5000000, pay: true },
+    pays: [["10/11", "bank", "Transferencia", "De Laura Gómez", 5000000, "Noviembre (parcial)", ["Aprobado", "t-ok"]]],
+    favor: null,
+  },
+  favor: {
+    band: { k: "b-ok", t: "Tenés " + fmt(2010000) + " a favor", d: "Se descuentan solos de tu próximo cargo: el 4/12 pagás " + fmt(M - 2010000) + "." },
+    saldo: { v: "A favor " + fmt(2010000), cls: "ok", p: "Se usa en el cargo del 4/12.", acts: [["Pedir el reintegro", "btn-ghost", "#"]] },
+    next: { v: fmt(M - 2010000), p: `El 4/12: ${fmt(M)} − ${fmt(2010000)} a favor.` },
+    method: { icon: "bank", t: "Transferencia", p: "A KINESUR.CO.PAGOS · se imputa sola en minutos.", tag: ["Alias fijo", "t-sky"] },
+    nov: { st: ["Pagado", "t-ok"], paid: M },
+    pays: [["19/11", "bank", "Transferencia", "De Laura Gómez", 10000000, "Noviembre + " + fmt(2010000) + " a favor", ["Aprobado", "t-ok"]]],
+    favor: true,
+  },
+};
+const OLD_PAYS = [
+  ["6/10", "wallet", "Mercado Pago", "Visa terminada en 4821", M, "Octubre", ["Aprobado", "t-ok"]],
+  ["4/10", "card", "Débito automático", "Mercado Pago · fondos insuficientes", M, "Octubre", ["Rechazado", "t-danger"]],
+  ["7/9", "bank", "Transferencia", "Comprobante revisado a mano", SEPT, "Septiembre", ["Aprobado", "t-ok"]],
+  ["4/8", "wallet", "Mercado Pago", "Dinero en cuenta", 2990000, "Agosto", ["Aprobado", "t-ok"]],
+];
+
+let cs = qp("estado") && CASES[qp("estado")] ? qp("estado") : "aldia";
+function render() {
+  const c = CASES[cs];
+  document.getElementById("band").innerHTML = c.band ? `<div class="band ${c.band.k}">${ic(c.band.k === "b-ok" ? "check" : "alert")}<div class="b-body"><b>${esc(c.band.t)}</b>${esc(c.band.d)}</div></div>` : "";
+  const acts = (l) => l.map(([t, k, h]) => `<a class="btn ${k} btn-sm" href="${h}">${esc(t)}</a>`).join("");
+  document.getElementById("sum").innerHTML = `
+    <section class="card"><h3>${ic("wallet")}Saldo</h3><div class="val ${c.saldo.cls}">${esc(c.saldo.v)}</div><p>${esc(c.saldo.p)}</p><div class="acts">${acts(c.saldo.acts)}</div></section>
+    <section class="card"><h3>${ic("cal")}Próximo cargo</h3><div class="val amt">${c.next.v}</div><p>${esc(c.next.p)}</p></section>
+    <section class="card"><h3>${ic(c.method.icon)}Forma de pago</h3><div style="font-weight:700;font-size:16px;margin-top:8px">${esc(c.method.t)} <span class="tag ${c.method.tag[1]}">${c.method.tag[0]}</span></div><p>${esc(c.method.p)}</p><div class="acts"><a class="btn btn-ghost btn-sm" href="pagar.html">Cambiar</a></div></section>`;
+  const row = (o) => `<div class="lr ${o.future ? "future" : ""}"><div class="c1"><b>${o.t}</b><span>${o.s}</span></div><div class="hide-m">${o.gen}</div><div><span class="k">Vence</span>${o.due}</div><div class="r"><span class="k">Monto</span><span class="amt">${o.amt}</span></div><div class="r"><span class="k">Pagado</span><span class="amt">${o.paid}</span></div><div class="st act">${o.st}</div>${o.brk || ""}</div>`;
+  const n = c.nov;
+  document.getElementById("charges").innerHTML = `<div class="lr head"><div>Concepto</div><div>Generado</div><div>Vence</div><div class="r">Monto</div><div class="r">Pagado</div><div class="r">Estado</div></div>`
+    + row({ future: true, t: "Diciembre", s: "Consultorio · 4/12 al 3/1" + (c.favor ? ` · se descuentan ${fmt(2010000)} a favor` : ""), gen: "4/12", due: "9/12", amt: fmt(c.favor ? M - 2010000 : M), paid: "—", st: `<span class="tag t-soft">Próximo</span>` })
+    + row({ t: "Noviembre", s: "Consultorio · 4/11 al 3/12", gen: "4/11", due: n.pay ? "9/11 · plazo 20/11" : "9/11", amt: fmt(M), paid: fmt(n.paid), st: n.pay ? `<span class="tag t-warn">Vencido</span><a class="btn btn-primary btn-sm hide-m" href="pagar.html?metodo=trf&cargo=vencido">Pagar ${fmt(M - n.paid)}</a>` : `<span class="tag t-ok">Pagado</span>`, brk: n.pay ? `<a class="btn btn-primary only-m" href="pagar.html?metodo=trf&cargo=vencido">Pagar ${fmt(M - n.paid)}</a>` : "" })
+    + row({ t: "Octubre", s: "Consultorio · 4/10 al 3/11", gen: "4/10", due: "9/10", amt: fmt(M), paid: fmt(M), st: `<span class="tag t-ok">Pagado</span>` })
+    + row({ t: "Septiembre", s: "Consultorio · con la subida de plan", gen: "4/9", due: "9/9", amt: fmt(SEPT), paid: fmt(SEPT), st: `<span class="tag t-ok">Pagado</span>`,
+      brk: `<div class="brk"><div><span>Consultorio · 4/9 al 3/10</span><span class="mono">${fmt(M)}</span></div><div><span>Diferencia Individual → Consultorio, 20/8 al 3/9 (15 de 31 días)</span><span class="mono">${fmt(SEPT_DIF)}</span></div></div>` })
+    + row({ t: "Agosto", s: "Individual · 4/8 al 3/9", gen: "4/8", due: "9/8", amt: fmt(2990000), paid: fmt(2990000), st: `<span class="tag t-ok">Pagado</span>` });
+  const pays = [...c.pays, ...OLD_PAYS];
+  document.getElementById("pays").innerHTML = `<div class="lr head"><div>Fecha</div><div>Forma</div><div>Imputado a</div><div class="r">Monto</div><div>Estado</div><div class="r">Comprobante</div></div>`
+    + pays.map(([d, icn, f, sub, amt, imp, st]) => `<div class="lr"><div class="c1"><b>${d}</b></div><div><span class="mi">${ic(icn)}<span><b style="display:block;font-size:13.5px">${esc(f)}</b><span class="small muted">${esc(sub)}</span></span></span></div><div><span class="k">Imputado a</span>${esc(imp)}</div><div class="r"><span class="k">Monto</span><span class="amt">${fmt(amt)}</span></div><div class="st"><span class="tag ${st[1]}">${st[0]}</span></div><div class="act">${st[0] === "Aprobado" ? `<button class="btn btn-ghost btn-sm" data-comp>${ic("receipt")}Ver</button>` : `<span class="small muted">—</span>`}</div></div>`).join("");
+}
+const sel = document.getElementById("selCase"); sel.value = cs;
+sel.addEventListener("change", () => { cs = sel.value; render(); });
+const scrim = document.getElementById("scrim");
+function openComp() { scrim.hidden = false; document.getElementById("closeComp").focus(); }
+function closeComp() { scrim.hidden = true; }
+document.getElementById("openComp").addEventListener("click", openComp);
+document.getElementById("closeComp").addEventListener("click", closeComp);
+scrim.addEventListener("click", (e) => { if (e.target === scrim) closeComp(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeComp(); });
+document.addEventListener("click", (e) => {
+  if (e.target.closest("[data-comp]")) openComp();
+  const t = e.target.closest("[data-toast]"); if (t) toast(t.dataset.toast);
+  const a = e.target.closest('a[href="#"]'); if (a) { e.preventDefault(); toast("Abre Soporte con el pedido de reintegro del saldo a favor."); }
+});
+hydrateIcons(); render();
+if (qp("comp") === "1") openComp();
+</script>
+</body>
+</html>

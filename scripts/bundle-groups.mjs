@@ -51,6 +51,12 @@ export const BUNDLE_GROUPS = [
       // providers ni framer; el JS propio es la galería (≤ 2 kB gz) y el botón «Imprimir». Con la barra: `/e` pelado o
       // `/ejercicios` no son el link (y `/e` no puede ser una sede: `SLUG_RE` pide ≥ 3 caracteres).
       /^\/e\//,
+      // GA (WEB-0 A, plan «GA» §5.2): el sitio de la marca y la ayuda (`app/(marketing)/` y `app/(ayuda)/`; `cleanRoute`
+      // saca el grupo): `/funcionalidades[/<modulo>]`, `/precios`, `/seguridad`, `/para/<tipo>` y `/ayuda[/…]`. Es la cara
+      // pública que llega desde Google y redes: sin el match caían en `workspace` (180). Se suma antes de que existan, así
+      // la primera página que se cree ya queda bajo el tope. `(\/|$)` y no un prefijo pelado: `/preciosos` o `/parar` no
+      // entran, y `/cuenta/seguridad` o `/plataforma/precios` tampoco (anclado al primer segmento).
+      /^\/(funcionalidades|precios|seguridad|para|ayuda)(\/|$)/,
     ],
   },
   { id: "turnero", budget: 135, blocking: true, match: [/^\/c\/\[slug\]\/booking/, /^\/booking\//] },

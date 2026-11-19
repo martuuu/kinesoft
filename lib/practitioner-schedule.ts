@@ -36,9 +36,9 @@
  * `dayKeyToDbDate`/`dbDateToDayKey` de `lib/schedule-validate.ts` (etiqueta de
  * día por UTC, ver ahí por qué). "Hoy" siempre con `toARDateKey`.
  *
- * Salas (PL-2f, C-PL1, PL-D7): la sala por franja es del módulo `salas` (Clínica / Libre). Sin él, una sala NUEVA
- * en una franja o excepción → `ForbiddenError(MODULE_DENIED_COPY.salas)`; la sala que la franja/excepción YA tenía
- * (cargada en Clínica, ahora «dormida») se conserva tal cual al guardar, sin validarla ni chequear choques: el
+ * Salas (PL-2f, C-PL1, PL-D7): la sala por franja es del módulo `salas` (desde Consultorio, GA WEB-0E). Sin él, una
+ * sala NUEVA en una franja o excepción → `ForbiddenError(MODULE_DENIED_COPY.salas)`; la sala que la franja/excepción YA tenía
+ * (cargada con el módulo, ahora «dormida») se conserva tal cual al guardar, sin validarla ni chequear choques: el
  * editor la reenvía sin mostrarla, y borrarla en cada guardado sería perder el dato que vuelve al subir de plan.
  */
 import { displayMemberName } from "@/lib/display-name";

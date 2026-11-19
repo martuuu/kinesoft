@@ -41,6 +41,12 @@
  *  - (B-4) `depositDriftCheck` (la fórmula de M28, la del `--post`) da FAIL con un drift forzado (ROLLBACK).
  *  - [ARC-PRE4] `m35CollisionsCheck` (`post.M35.collisions`) da FAIL con un choque forzado (ROLLBACK).
  *  - [CF3-MIG6] `pre.M22.reservedSlugs` da FAIL si un consultorio o un alias usa un slug que CF3 reserva.
+ *  - [GA-WEB-0A-7] `pre.WEB.reservedSlugs` (GA, WEB-0 A) da FAIL si un consultorio o un alias usa uno de los cinco slugs
+ *    de las páginas públicas nuevas; corre siempre en el `--pre`, en su grupo `WEB` (la lista y la tabla las fija
+ *    `tests/unit/ga-web0a-precheck.test.ts`).
+ *  - [GA-WEB-ZF-1] `pre.WEB.dormantRooms` (GA, WEB-0 ZF): lista los consultorios en plan Consultorio con salas activas,
+ *    franjas vigentes, turnos futuros o bloqueos con sala (despiertan con WEB-0E); WARN, nunca FAIL. El veredicto puro
+ *    (`webDormantRoomsVerdict`) lo fija el unit `ga-web0a-precheck.test.ts`.
  *  - Todo corre en UNA transacción READ ONLY: un write adentro rebota (25006).
  *  - El chequeo de `pg_dump` compara la versión local contra la del server (el backup con un pg_dump viejo falla).
  *  - La tabla impresa no lleva la URL de conexión.
@@ -50,8 +56,9 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
-import { createEphemeralTenant, ownerClient, type EphemeralTenant } from "@/tests/helpers/tenant-factory";
+import { addPatient, addRoom, createEphemeralTenant, ownerClient, type EphemeralTenant } from "@/tests/helpers/tenant-factory";
 import { inTx } from "@/tests/helpers/migration-sql";
 import {
   APPLIED_MIGRATIONS,
@@ -67,6 +74,8 @@ import {
   migrationName,
   PENDING_MIGRATIONS,
   TRACKED_MIGRATIONS,
+  WEB_NEW_RESERVED_SLUGS,
+  webDormantRooms,
   collectRolesChecks,
   formatPrecheckTable,
   legNoticeCheck,
@@ -277,6 +286,12 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     }
     // El Docker no tiene consultorios con slugs reservados: PASS (corre siempre, M22 ya está aplicada).
     expect(pre.rows.find((r) => r.id === "pre.M22.reservedSlugs")?.status).toBe("PASS");
+    // GA (WEB-0 A): tampoco con los de las páginas públicas nuevas; grupo propio, no depende de ninguna migración.
+    expect(pre.rows.find((r) => r.id === "pre.WEB.reservedSlugs")).toMatchObject({ group: "WEB", status: "PASS" });
+    // GA (WEB-0 ZF, M1): informativo. PASS o WARN según lo que haya en el Docker (corridas vecinas pueden dejar un
+    // Consultorio con salas a mitad de su test); nunca FAIL. El caso con datos es [GA-WEB-ZF-1].
+    expect(["PASS", "WARN"]).toContain(pre.rows.find((r) => r.id === "pre.WEB.dormantRooms")?.status);
+    expect(pre.rows.filter((r) => r.group === "WEB").map((r) => r.id)).toEqual(["pre.WEB.reservedSlugs", "pre.WEB.dormantRooms"]);
     expect(pre.rows.find((r) => r.id === "pre.migrations.failed")?.status).toBe("PASS");
     expect(pre.rows.find((r) => r.id === "pre.role.bypassrls")?.status).toBe("PASS");
     expect(pre.rows.find((r) => r.id === "pre.server.version")?.status).toBe("PASS");
@@ -673,6 +688,120 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
       if (T) await db.tenant.update({ where: { id: T.tenantId }, data: { slug: T.slug } });
       await db.tenantSlugAlias.deleteMany({ where: { slug: "sitemap", tenantId: T?.tenantId ?? "-" } });
       await T?.cleanup();
+    }
+  });
+
+  // GA (WEB-0 A, plan «GA» §5.2): los cinco slugs de las páginas públicas del sitio de la marca. Mismo patrón que
+  // [CF3-MIG6], con su propia lista (`WEB_NEW_RESERVED_SLUGS`) y su grupo `WEB`: la de M22 no cambia ni se entera.
+  it("[GA-WEB-0A-7] pre.WEB.reservedSlugs: FAIL si un consultorio o un alias usa un slug de las páginas públicas de GA", async () => {
+    expect([...WEB_NEW_RESERVED_SLUGS]).toEqual(["funcionalidades", "precios", "seguridad", "ayuda", "para"]);
+    let T: EphemeralTenant | undefined;
+    try {
+      T = await createEphemeralTenant(db);
+      // Un alias viejo (renombre de Plataforma) con uno de los slugs: el portal y la PWA ya lo descartan.
+      await db.tenantSlugAlias.create({ data: { slug: "ayuda", tenantId: T.tenantId } });
+      // Y el slug vigente de un consultorio (en mayúsculas: la comparación es case-insensitive).
+      await db.tenant.update({ where: { id: T.tenantId }, data: { slug: "Precios" } });
+      const r = await runProdPrecheck({ db, mode: "pre", migrationsDir: MIGRATIONS_DIR, pgDumpVersion: null });
+      const row = r.rows.find((x) => x.id === "pre.WEB.reservedSlugs");
+      expect(row).toMatchObject({ group: "WEB", status: "FAIL" });
+      expect(row?.detail).toMatch(/^2 en uso/);
+      expect(row?.detail).toContain(`Tenant «Precios» → ${T.tenantId}`);
+      expect(row?.detail).toContain(`TenantSlugAlias «ayuda» → ${T.tenantId}`);
+      // La lista de M22 es otra: con estos dos sigue en PASS.
+      expect(r.rows.find((x) => x.id === "pre.M22.reservedSlugs")?.status).toBe("PASS");
+      expect(r.failed).toBe(true);
+    } finally {
+      if (T) await db.tenant.update({ where: { id: T.tenantId }, data: { slug: T.slug } });
+      await db.tenantSlugAlias.deleteMany({ where: { slug: "ayuda", tenantId: T?.tenantId ?? "-" } });
+      await T?.cleanup();
+    }
+  });
+
+  // GA (WEB-0 ZF, hallazgo M1): con WEB-0E el módulo `salas` baja a Consultorio y las salas que dormían en un Consultorio
+  // (cargadas cuando fue Clínica/Libre) despiertan con el deploy. Informativo: WARN, nunca FAIL. Se afirma sobre las filas
+  // de `webDormantRooms` (el Docker puede tener otros Consultorio con salas de corridas vecinas) y sobre la fila del `--pre`.
+  it("[GA-WEB-ZF-1] pre.WEB.dormantRooms: un Consultorio con una sala y una franja con sala aparece listado; uno sin salas (o un Clínica) no", async () => {
+    const made: EphemeralTenant[] = [];
+    try {
+      const T1 = await createEphemeralTenant(db, { saasPlan: "CONSULTORIO" });
+      made.push(T1);
+      const T2 = await createEphemeralTenant(db, { saasPlan: "CONSULTORIO" });
+      made.push(T2);
+      const T3 = await createEphemeralTenant(db, { saasPlan: "CLINICA" });
+      made.push(T3);
+      // T1: lo que despierta (sala activa, franja vigente, turno futuro y bloqueo de sala que no terminó)…
+      const { roomId, locationId } = await addRoom(db, T1, { name: "Consultorio 1" });
+      await db.practitionerSchedule.create({
+        data: { tenantId: T1.tenantId, practitionerId: T1.practitionerId, locationId, roomId, dow: 1, startMin: 540, endMin: 780 },
+      });
+      const patientId = await addPatient(db, T1);
+      const booking = (when: string) =>
+        db.booking.create({
+          data: {
+            tenantId: T1.tenantId, patientId, practitionerId: T1.practitionerId, serviceId: T1.serviceId, scheduledFor: new Date(when),
+            durationMin: 45, status: "CONFIRMED", locationId, roomId, idempotencyKey: randomUUID(),
+          },
+        });
+      await booking("2027-11-01T12:00:00.000Z");
+      await db.timeBlock.create({
+        data: {
+          tenantId: T1.tenantId, roomId, locationId, createdById: T1.userId,
+          startsAt: new Date("2027-11-02T12:00:00.000Z"), endsAt: new Date("2027-11-02T16:00:00.000Z"),
+        },
+      });
+      // …y lo que NO cuenta: una sala archivada, una franja vencida, un turno pasado, uno futuro cancelado y un bloqueo quitado.
+      await addRoom(db, T1, { locationId, name: "Vieja", active: false });
+      await db.practitionerSchedule.create({
+        data: {
+          tenantId: T1.tenantId, practitionerId: T1.practitionerId, locationId, roomId, dow: 2, startMin: 540, endMin: 780,
+          validFrom: new Date("2025-01-01T00:00:00.000Z"), validUntil: new Date("2025-01-31T00:00:00.000Z"),
+        },
+      });
+      await booking("2025-01-06T12:00:00.000Z");
+      const cancelled = await booking("2027-11-03T12:00:00.000Z");
+      // El cierre por UPDATE (como la app): el trigger de M33 estampa el rastro.
+      await db.booking.update({ where: { id: cancelled.id }, data: { status: "CANCELLED" } });
+      await db.timeBlock.create({
+        data: {
+          tenantId: T1.tenantId, roomId, locationId, createdById: T1.userId, deletedAt: new Date(), deletedByUserId: T1.userId,
+          startsAt: new Date("2027-11-04T12:00:00.000Z"), endsAt: new Date("2027-11-04T16:00:00.000Z"),
+        },
+      });
+      // T2: Consultorio sin salas (con sede, como todos). T3: Clínica con sala (ya la veía: no cambia nada).
+      await db.location.create({ data: { tenantId: T2.tenantId, name: "Principal", isPrimary: true } });
+      await addRoom(db, T3, { name: "Box" });
+
+      const rows = await withReadOnlyTx(db, (tx) => webDormantRooms(tx));
+      expect(rows.find((x) => x.tenantId === T1.tenantId)).toEqual({
+        tenantId: T1.tenantId,
+        slug: T1.slug,
+        rooms: 1,
+        schedules: 1,
+        bookings: 1,
+        blocks: 1,
+        granted: false,
+        revoked: false,
+      });
+      expect(rows.some((x) => x.tenantId === T2.tenantId)).toBe(false);
+      expect(rows.some((x) => x.tenantId === T3.tenantId)).toBe(false);
+
+      // La fila del `--pre`: grupo WEB, WARN (T1 despierta) y nunca FAIL; nombra a T1 con sus números.
+      const r = await runProdPrecheck({ db, mode: "pre", migrationsDir: MIGRATIONS_DIR, pgDumpVersion: null });
+      const row = r.rows.find((x) => x.id === "pre.WEB.dormantRooms");
+      expect(row).toMatchObject({ group: "WEB", status: "WARN" });
+      expect(row?.detail).toContain(
+        `«${T1.slug}» → ${T1.tenantId} (salas activas 1, franjas con sala 1, turnos futuros con sala 1, bloqueos de sala 1)`
+      );
+      expect(row?.detail).not.toContain(T2.tenantId);
+      expect(row?.detail).not.toContain(T3.tenantId);
+
+      // Con `salas` revocado desde Plataforma sigue listado, pero no despierta (sigue dormido): sale de los WARN.
+      await db.tenant.update({ where: { id: T1.tenantId }, data: { moduleRevokes: ["salas"] } });
+      const after = await withReadOnlyTx(db, (tx) => webDormantRooms(tx));
+      expect(after.find((x) => x.tenantId === T1.tenantId)).toMatchObject({ granted: false, revoked: true });
+    } finally {
+      for (const t of made) await t.cleanup();
     }
   });
 

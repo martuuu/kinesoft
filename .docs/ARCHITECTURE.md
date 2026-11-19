@@ -181,6 +181,11 @@ profesionales usaran el mismo lugar a la misma hora. **Un consultorio sin salas 
 (markup de la agenda idéntico byte a byte, 0 statements nuevos en create/update/batch/agenda). Aplica a General y
 Kinesiología sin módulo nuevo ([VERTICALES.md](VERTICALES.md)).
 
+**Plan (GA WEB-0E, decisión de Martin del 19-nov-2026, D-GA-14):** el módulo `salas` rige **desde Consultorio** en las
+dos verticales (`CONSULTORIO_UP` de `lib/tenant-modules.ts`; con PL-2f había sido de Clínica/Libre). La sala de espera
+(`salaEspera`: `/sala`, Recepción, «Llamar», avisos de llegada, TV) sigue en Clínica/Libre: son módulos aparte y ningún
+gate de uno mira al otro. Sin `salas` (Individual, o revocado por Plataforma) las salas «duermen» (PL-D7). Sin migración.
+
 ### Modelo (M4 `20261009120000_rooms`)
 
 ```

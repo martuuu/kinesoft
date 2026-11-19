@@ -12,7 +12,10 @@
  *      23 aplicadas PRESENTES (`pre.state.*` + `pre.<key>.present`) y corre los `pre.M36.*` … `pre.M40.*`
  *      (`pre.M37.authors`, `pre.M38.planBookingDeposits`, `pre.M39.info` y `pre.M40.info` son informativos, solo conteos,
  *      nunca FAIL; `pre.M38.activity` y `pre.M40.activity` son WARN); con una ya aplicada saltea los suyos («ya aplicada»).
- *      `pre.LEG.portalTerms` corre siempre (no depende de una migración). Los gates de aplicación de M25..M33b se podaron
+ *      `pre.LEG.portalTerms` corre siempre (no depende de una migración), como `pre.WEB.reservedSlugs` (GA, WEB-0 A: ningún
+ *      consultorio ni alias con `funcionalidades`, `precios`, `seguridad`, `ayuda` o `para`; va ANTES del push que lleva
+ *      esa reserva, no del de las páginas) y `pre.WEB.dormantRooms` (GA, WEB-0E: informativo, WARN si un consultorio en
+ *      plan Consultorio tiene salas que despiertan con el deploy; nunca FAIL). Los gates de aplicación de M25..M33b se podaron
  *      (C-P0-2 de `wip-20/cf6-design-a.md`). Secciones «M36 en prod» … «M40 en prod» del RUNBOOK (M38: deploy FUERA del
  *      horario del turnero; M40: sin importaciones abiertas; con 55P03 / 40P01, `migrate resolve --rolled-back <la que cayó>`
  *      y reintentar sola).

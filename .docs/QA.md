@@ -88,10 +88,12 @@
 
 ### 1.1 Oráculo (de dónde sale cada fila)
 
-- Módulos (`modulesFor`, `lib/tenant-modules.ts:68-80` y `:104-117`): **núcleo** en todos (Agenda, Pacientes,
+- Módulos (`modulesFor` y `baseModules` de `lib/tenant-modules.ts`, con las listas `CORE`, `ALL_PLANS`, `KINE_ALL`,
+  `KINE_CONSULTORIO_UP`, `CONSULTORIO_UP` y `CLINICA_UP`): **núcleo** en todos (Agenda, Pacientes,
   Facturación, Obras sociales, Historia clínica) · **Kinesiología en todos los planes**: Reportes, Planes, Sesiones,
   Diagnóstico, Evaluaciones (módulo; la EVA salió de la UI en CF), Ejercicios · **Kine desde Consultorio**: plantillas, favoritos y el catálogo global
-  de ejercicios · **Clínica y Libre, en las dos verticales**: Salas y Sala de espera · el turnero es un switch.
+  de ejercicios · **desde Consultorio, en las dos verticales**: Salas (GA WEB-0E) · **Clínica y Libre, en las dos
+  verticales**: Sala de espera · el turnero es un switch.
 - Menú (`lib/nav.ts:64-118`), en este orden: Inicio · Agenda · Sala de espera (módulo + `agenda.reception`) ·
   Pacientes · Planes · Diagnóstico · Seguimiento · Ejercicios · Terapia Manual · Cobros (`billing.collect` + cobros
   online) · Configuración (`tenant.admin`). **Desde CF (decisión 7, `lib/nav.ts:87-123`)** Planes, Diagnóstico,
@@ -351,7 +353,9 @@
 - [ ] «Suspender» desde Plataforma: los miembros caen en `/suspendido`, el turnero dice «no disponible» y un pago de MP en curso **concilia igual** *(BO)*.
 - [ ] Con `enforce` y solo lectura: guardar en Servicios, Sedes, Horarios, Salas, Obras sociales, Equipo, General, Diagnóstico, ejercicios, plantillas y favoritos muestra el aviso de solo lectura, no «Ocurrió un error»; leer la HC funciona *(BO, EV1)*.
 - [ ] Bajar de Clínica a Consultorio con 7 usuarios → hay que elegir **exactamente** quiénes pierden el acceso; «Pasar a Consultorio» apagado hasta que la cuenta cierra *(PL-3a)*.
-- [ ] Bajar de Clínica: las salas «duermen» (sin «Por sala», Recepción ni «Llamar»; «Llegó» sigue) y al volver reaparecen con sus franjas *(PL-2f)*.
+- [ ] Bajar de Clínica a Consultorio: se pierden Recepción, «Llamar» y la TV, pero **las salas siguen** («Por sala», sala por franja); bajar a Individual: las salas «duermen» («Llegó» sigue) y al volver reaparecen con sus franjas *(PL-2f, GA WEB-0E)*.
+- [ ] Consultorio (General y Kine) sin salas cargadas: Configuración › Sedes muestra «Salas» con el estado vacío y «Nueva sala» (sin aviso de plan); la agenda no muestra «Por sala» ni filtro de sala hasta cargar una; `/sala` sigue con el muro «… en el plan Clínica»; /precios muestra «Salas» en Consultorio y «Sala de espera» en Clínica *(GA WEB-0E)*.
+- [ ] Consultorio CON salas de cuando fue Clínica (dormidas hasta WEB-0E): antes del push, `pre.WEB.dormantRooms` lo lista con sus salas, franjas, turnos futuros y bloqueos con sala (WARN, no frena); después del push «Por sala» y la sala por franja reaparecen y los turnos nuevos estampan la sala; con «Salas» en «Deshabilitado a mano» desde Plataforma siguen dormidas *(GA WEB-0 ZF)*.
 - [ ] Turnos online apagados → `/c/<slug>/booking` «Turnos online no disponibles» con el contacto y `noindex`; la página de estado de un turno ya reservado sigue andando *(EV0)*.
 
 ### Realtime y Recepción

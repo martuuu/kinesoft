@@ -14,7 +14,12 @@
  *
  * PL-1a (C-PL1, plan §20.5.2): la matriz pasa a vertical × plan SaaS (`SaasPlan`: Individual, Consultorio, Clínica,
  * Libre). Núcleo para todos; Kine suma lo clínico en todos los planes y plantillas/favoritos/catálogo global desde
- * Consultorio; salas y sala de espera son de Clínica/Libre en las dos verticales; el turnero es un switch.
+ * Consultorio; en las dos verticales, las salas van desde Consultorio y la sala de espera desde Clínica (ver abajo); el
+ * turnero es un switch.
+ *
+ * GA WEB-0E (decisión 8 de Martin, 19-nov-2026, plan GA §4 y D-GA-14): `salas` (consultorios físicos) baja a
+ * Consultorio en las dos verticales (`CONSULTORIO_UP`); `salaEspera` (llamado, Recepción, pantalla TV) sigue en Clínica.
+ * Hasta entonces las dos eran de Clínica/Libre (C-PL1 de PL-1a).
  *
  * BC1 C-REP6 (decisión 14 de Martin, 12-nov): `reportes` pasa a todas las verticales y planes (`ALL_PLANS`), pero
  * Plataforma lo puede seguir sacando a mano: por eso no entra en `CORE`, que no se revoca.
@@ -87,8 +92,21 @@ const KINE_ALL: readonly TenantModule[] = ["planes", "sesiones", "diagnostico", 
 /** Kine desde Consultorio: plantillas de plan, favoritos y el catálogo global de Plataforma. */
 const KINE_CONSULTORIO_UP: readonly TenantModule[] = ["plantillas", "favoritos", "ejerciciosGlobales"];
 
-/** Clínica / Libre, en las DOS verticales: salas (consultorios físicos) y sala de espera. */
-const CLINICA_UP: readonly TenantModule[] = ["salas", "salaEspera"];
+/**
+ * Desde Consultorio, en las DOS verticales: salas (consultorios físicos: CRUD en Configuración › Sedes, sala por
+ * franja, «Por sala», bloqueos de sala). GA WEB-0E (decisión 8 de Martin, 19-nov-2026; plan GA §4, D-GA-14): hasta
+ * entonces iba en `CLINICA_UP` junto con la sala de espera. Se separan porque son cosas distintas: un consultorio de
+ * 2-5 personas ya reparte boxes y necesita que nadie se pise, sin que eso implique recepción con llamado ni TV. Lista
+ * propia y no `KINE_CONSULTORIO_UP`, que es solo de Kinesiología. Ningún gate de `salas` depende de `salaEspera` ni al
+ * revés (relevado en WEB-0E: agenda, Configuración, turnero y TV los chequean por separado).
+ */
+const CONSULTORIO_UP: readonly TenantModule[] = ["salas"];
+
+/**
+ * Clínica / Libre, en las DOS verticales: la sala de espera (`/sala`, vista Recepción, «Llamar», avisos de llegada,
+ * pantalla TV). `salas` salió en GA WEB-0E (ver `CONSULTORIO_UP`).
+ */
+const CLINICA_UP: readonly TenantModule[] = ["salaEspera"];
 
 /**
  * Orden de los planes de menor a mayor (para `minimumPlanFor`, las invariantes de monotonía y el muro de módulo).
@@ -123,6 +141,7 @@ function baseModules(e: Pick<TenantEntitlements, "vertical" | "plan">): readonly
     out.push(...KINE_ALL);
     if (consultorioUp) out.push(...KINE_CONSULTORIO_UP);
   }
+  if (consultorioUp) out.push(...CONSULTORIO_UP);
   if (clinicaUp) out.push(...CLINICA_UP);
   return out;
 }
@@ -167,7 +186,10 @@ export function isPublicBookingOpen(e: Pick<TenantEntitlements, "publicBookingEn
   return e.publicBookingEnabled === true;
 }
 
-/** Salas (CRUD, sala por franja, «Por sala»): Clínica/Libre. Al bajar, las salas «duermen» (PL-D7). */
+/**
+ * Salas (CRUD, sala por franja, «Por sala»): desde Consultorio (GA WEB-0E; antes Clínica/Libre). Al bajar a Individual
+ * (o si Plataforma las saca), las salas «duermen» (PL-D7).
+ */
 export function roomsEnabled(e: TenantEntitlements): boolean {
   return modulesFor(e).has("salas");
 }
@@ -285,11 +307,20 @@ export function planChangeHint(seesPlan: boolean): string {
 
 /** Módulos cuyo copy de «falta el módulo» es un upsell con salida a «Plan y uso» (el resto no la nombra). */
 const PLAN_UPSELL_HEAD = {
-  // PL-Z B6: decir los dos planes que la traen y dónde se cambia (antes solo «en el plan Clínica», sin salida).
+  // PL-Z B6: decir los planes que la traen y dónde se cambia (antes solo «en el plan Clínica», sin salida).
   salaEspera: "La sala de espera viene con los planes Clínica y Libre.",
-  salas: "Las salas vienen con los planes Clínica y Libre.",
+  // GA WEB-0E: las salas bajaron a Consultorio (`CONSULTORIO_UP`). Lo fija `[GA-WEB-0E-4]` contra `minimumPlanFor`.
+  salas: "Las salas vienen con los planes Consultorio, Clínica y Libre.",
 } as const satisfies Partial<Record<TenantModule, string>>;
 export type PlanUpsellModule = keyof typeof PLAN_UPSELL_HEAD;
+
+/**
+ * Primera oración del upsell (qué planes lo traen), sin el cierre. GA WEB-0E: la usa el aviso del drawer de la semana
+ * (`week-drawer.tsx`), que tenía el texto copiado a mano y quedaba diciendo «Clínica y Libre» al mover las salas.
+ */
+export function planUpsellHead(m: PlanUpsellModule): string {
+  return PLAN_UPSELL_HEAD[m];
+}
 
 function isPlanUpsellModule(m: TenantModule): m is PlanUpsellModule {
   return Object.prototype.hasOwnProperty.call(PLAN_UPSELL_HEAD, m);

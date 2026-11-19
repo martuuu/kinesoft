@@ -278,8 +278,8 @@ async function lockAndCheckRoom(
 
 /**
  * Bloquear / desbloquear una sala: la regla del candado para "todos" (`agenda.manageBlocks`).
- * PL-2f (C-PL1): y el módulo `salas` (Clínica / Libre) ANTES que la capability: sin el módulo, «Bloquear sala» no
- * existe (403 con el copy de upsell), y los bloqueos de sala que quedaron de Clínica «duermen» (el loader los
+ * PL-2f (C-PL1): y el módulo `salas` (desde Consultorio, GA WEB-0E) ANTES que la capability: sin el módulo, «Bloquear
+ * sala» no existe (403 con el copy de upsell), y los bloqueos de sala que quedaron de antes «duermen» (el loader los
  * ignora; no se tocan).
  */
 function assertCanManageRoom(actor: Actor, caps: ReadonlySet<Capability>): void {

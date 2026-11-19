@@ -2,15 +2,18 @@
  * PL-2f · salas y Sala de Espera por plan (C-PL1, plan §20.5.2; PL-D6 / PL-D7) contra Postgres real, en los dos
  * roles (`test:integration` = kinesoft_app con RLS; `:owner` = BYPASSRLS como prod).
  *
- * Un consultorio en plan Consultorio (sin los módulos `salas` / `salaEspera`) que TIENE datos de salas cargados
- * cuando era Clínica (sala, franjas con sala, turnos con sala). Lo que se fija:
+ * Un consultorio en plan Individual (sin los módulos `salas` / `salaEspera`) que TIENE datos de salas cargados
+ * cuando tenía el módulo (sala, franjas con sala, turnos con sala). GA WEB-0E (19-nov-2026): hasta entonces el tenant
+ * era Consultorio; desde que `salas` bajó a Consultorio (D-GA-14), el plan sin ninguno de los dos es Individual. Lo
+ * que se fija:
  *   - CRUD de salas → 403 con el copy de upsell, sin escribir; las lecturas dan `[]`;
  *   - sala ELEGIDA en un alta, un lote, una edición, una franja, una excepción o un bloqueo → 403 sin escribir;
  *   - las salas «duermen»: la sala de la franja no se estampa, no hay «sala ocupada», y lo que ya tenía sala la
- *     conserva (editar notas, mover el horario, guardar la semana) — datos intactos para cuando vuelva a Clínica;
+ *     conserva (editar notas, mover el horario, guardar la semana) — datos intactos para cuando recupere el módulo;
  *   - «Llamar» → 403 (Sala de Espera); «Llegó» sigue andando (núcleo); token realtime: desde HF-1a (D-HF1) ya NO
  *     es 403 — la agenda en vivo es de todos los planes.
- * Clínica sin cambios: lo cubren las suites SR/SV (sus tenants nacen `saasPlan: "CLINICA"`).
+ * Clínica sin cambios: lo cubren las suites SR/SV (sus tenants nacen `saasPlan: "CLINICA"`). Consultorio CON salas
+ * (GA WEB-0E): [GA-WEB-ZF-2], al final, con las actions reales (crear la sala, la franja con sala y el turno con sala).
  *
  * Símbolos reales; se mockean la sesión (helper `asUser`) y `next/cache` (setup de integración). Fixtures por
  * owner. Fechas en nov 2027 (lun = 2027-11-01).
@@ -43,20 +46,21 @@ const SALAS = MODULE_DENIED_COPY.salas;
 /** Pared AR → instante. */
 const ar = (local: string) => new Date(`${local}:00-03:00`);
 
-describe.skipIf(!RUN)("PL-2f · salas y Sala de Espera sin el plan Clínica", () => {
+describe.skipIf(!RUN)("PL-2f · salas y Sala de Espera sin los módulos (plan Individual)", () => {
   let db: PrismaClient;
   let T: EphemeralTenant;
   let svc: string;
   let L1: string;
   let L2: string;
-  let R1: string; // sala dormida (cargada en Clínica), capacidad 1
+  let R1: string; // sala dormida (cargada cuando tenía el módulo), capacidad 1
   let R2: string; // otra sala dormida de la misma sede
   let B: { userId: string; practitionerId: string };
 
   beforeAll(async () => {
     db = ownerClient();
     await sweepOrphanTestTenants(db);
-    T = await createEphemeralTenant(db, { saasPlan: "CONSULTORIO" });
+    // GA WEB-0E: Individual (Consultorio ya trae `salas`). B entra directo por la base (`addPractitioner`), sin el cupo.
+    T = await createEphemeralTenant(db, { saasPlan: "INDIVIDUAL" });
     svc = (
       await db.service.create({
         data: { tenantId: T.tenantId, practitionerId: null, name: "Kine", durationMin: 45, priceCents: 0 },
@@ -241,7 +245,7 @@ describe.skipIf(!RUN)("PL-2f · salas y Sala de Espera sin el plan Clínica", ()
     expect(await markReceptionAction(b.id, "en-atencion", llego.data.updatedAt)).toMatchObject({ ok: true });
 
     // HF-1a (D-HF1, decisión de Martin 18-oct; H-RT3): ANTES «token realtime → 403 con el copy de salaEspera». La
-    // agenda en vivo pasó a todos los planes, así que el plan Consultorio ya no corta el token: lo que decide es la
+    // agenda en vivo pasó a todos los planes, así que un plan sin sala de espera ya no corta el token: lo que decide es la
     // config del deploy (este archivo corre con el env real de `.env.local`, sin Proxy). Se afirma el resultado
     // exacto según esa config, para que un `{ok:false}` por otro motivo no dé verde.
     const rt = await mintRealtimeToken();
@@ -359,5 +363,84 @@ describe.skipIf(!RUN)("PL-2f · salas y Sala de Espera sin el plan Clínica", ()
     expect(r).toMatchObject({ ok: true });
     expect(r).not.toHaveProperty("roomBusy");
     expect(await db.booking.findUniqueOrThrow({ where: { idempotencyKey: key } })).toMatchObject({ roomId: null });
+  });
+});
+
+/**
+ * [GA-WEB-ZF-2] El caso positivo de GA WEB-0E (D-GA-14): en plan Consultorio el módulo `salas` está y las salas andan de
+ * punta a punta con las actions reales (la sesión es lo único mockeado). Sin este caso, la suite de arriba solo probaba
+ * que Individual NO las tiene: un `CONSULTORIO_UP` mal enganchado en `baseModules` dejaba todo verde. La sala de espera
+ * («Llamar», `/sala`, TV) sigue en Clínica y no se toca acá.
+ */
+describe.skipIf(!RUN)("[GA-WEB-ZF-2] salas en el plan Consultorio (GA WEB-0E)", () => {
+  let db: PrismaClient;
+  let C: EphemeralTenant;
+  let L: string;
+
+  beforeAll(async () => {
+    db = ownerClient();
+    C = await createEphemeralTenant(db, { saasPlan: "CONSULTORIO" });
+    L = (await db.location.create({ data: { tenantId: C.tenantId, name: "Centro", isPrimary: true } })).id;
+  });
+
+  beforeEach(() => asUser(C.userId));
+
+  afterAll(async () => {
+    await C?.cleanup();
+    await db?.$disconnect();
+  });
+
+  it("[GA-WEB-ZF-2] crear una sala, ponerla en una franja y dar un turno con sala: el turno se guarda con su roomId", async () => {
+    // 1. Configuración › Sedes › «Nueva sala».
+    const created = await createRoom({ locationId: L, name: "Consultorio 1" });
+    if (!created.ok) throw new Error(created.error);
+    const roomId = created.data.id;
+    expect(await db.room.findUniqueOrThrow({ where: { id: roomId } })).toMatchObject({
+      tenantId: C.tenantId,
+      locationId: L,
+      name: "Consultorio 1",
+      active: true,
+    });
+    // La agenda y Configuración la ven (con el módulo, las lecturas no dan []).
+    expect((await listRooms()).map((r) => r.id)).toEqual([roomId]);
+    expect((await listRoomOptions()).map((r) => r.id)).toEqual([roomId]);
+
+    // 2. La sala en la franja del lunes (la valida: sala del consultorio, de esa sede, activa).
+    expect(await savePractitionerWeek(C.practitionerId, [{ dow: 1, startMin: 540, endMin: 780, locationId: L, roomId }])).toMatchObject({
+      ok: true,
+    });
+    expect(
+      await db.practitionerSchedule.findMany({
+        where: { tenantId: C.tenantId, practitionerId: C.practitionerId },
+        select: { dow: true, startMin: true, endMin: true, locationId: true, roomId: true },
+      })
+    ).toEqual([{ dow: 1, startMin: 540, endMin: 780, locationId: L, roomId }]);
+
+    // 3. Turno con la sala ELEGIDA: se guarda con su roomId (en Individual, esto es 403).
+    const key = randomUUID();
+    const r = await createBooking({
+      patientId: await addPatient(db, C),
+      serviceId: C.serviceId,
+      practitionerId: C.practitionerId,
+      scheduledFor: ar("2027-11-01T09:00").toISOString(),
+      durationMin: 45,
+      idempotencyKey: key,
+      roomId,
+    });
+    expect(r).toMatchObject({ ok: true });
+    expect(await db.booking.findUniqueOrThrow({ where: { idempotencyKey: key } })).toMatchObject({ roomId, locationId: L });
+
+    // 4. Sin elegir: el motor ve la sala de la franja y la estampa (en Individual queda null: la sala «duerme»).
+    const key2 = randomUUID();
+    const r2 = await createBooking({
+      patientId: await addPatient(db, C),
+      serviceId: C.serviceId,
+      practitionerId: C.practitionerId,
+      scheduledFor: ar("2027-11-01T10:00").toISOString(),
+      durationMin: 45,
+      idempotencyKey: key2,
+    });
+    expect(r2).toMatchObject({ ok: true });
+    expect(await db.booking.findUniqueOrThrow({ where: { idempotencyKey: key2 } })).toMatchObject({ roomId, locationId: L });
   });
 });

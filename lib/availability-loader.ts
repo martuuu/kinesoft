@@ -377,8 +377,8 @@ async function loadForRuns(
   if (!tenant) throw new Error("loadAvailabilityInputs: tenant inexistente");
 
   const tenantHours = tenantHoursOf(tenant);
-  // PL-2f (PL-D7): sin el módulo `salas` (Individual / Consultorio) las salas «duermen»: los datos quedan intactos
-  // (franjas, excepciones, bloqueos y turnos conservan su `roomId`, y reaparecen al volver a Clínica) pero el motor
+  // PL-2f (PL-D7): sin el módulo `salas` (Individual desde GA WEB-0E) las salas «duermen»: los datos quedan intactos
+  // (franjas, excepciones, bloqueos y turnos conservan su `roomId`, y reaparecen al recuperar el módulo) pero el motor
   // no los ve. Sin esto, un consultorio que bajó de plan seguía estampando la sala de la franja en cada turno nuevo
   // y recibiendo «sala ocupada» de una sala que ya no puede ver ni administrar. Se resuelve ACÁ, en la única
   // puerta del motor a la base, para que agenda, alta, edición, lote, Planes y turnero digan lo mismo.

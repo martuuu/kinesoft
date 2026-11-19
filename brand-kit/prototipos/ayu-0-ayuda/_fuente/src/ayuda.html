@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ayuda · Consultorio Online</title>
+<!--FONTS-->
+<style>
+/*BASE*/
+/* ── Portada ── */
+.hero{padding-top:28px;padding-bottom:8px}
+.hero h1{font-size:clamp(34px,3.6vw + 18px,60px);letter-spacing:-.035em;line-height:1.02;margin:14px 0 12px}
+.hero h1 em{font-style:normal;color:var(--sky-700);position:relative;white-space:nowrap}
+.hero h1 em::after{content:"";position:absolute;right:-.28em;bottom:.14em;width:.2em;height:.2em;border-radius:50%;background:var(--lime-400)}
+.hero .lead{font-size:18px;color:var(--navy-500);max-width:54ch;margin-bottom:22px}
+.try{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px;font-size:14px;color:var(--navy-500)}
+.try button{border:1px solid var(--line-2);background:rgba(255,255,255,.7);padding:6px 12px;border-radius:999px;font-size:14px;font-weight:500;cursor:pointer;color:var(--navy-700);min-height:36px}
+.try button:hover{border-color:var(--sky-500);color:var(--sky-700);background:#fff}
+.results .hide-sm{color:var(--navy-400)}
+@media (max-width:640px){.results .hide-sm{display:none}}
+
+/* Variante A · Manual */
+.va-hero{display:grid;gap:28px;align-items:end}
+@media (min-width:1000px){.va-hero{grid-template-columns:1fr 360px;gap:56px;align-items:center;padding-top:20px}}
+.soy{padding:18px}
+.soy h2{font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-500);margin:2px 4px 10px}
+.soy a{display:grid;grid-template-columns:32px 1fr auto;gap:0 12px;align-items:center;padding:10px;border-radius:12px;text-decoration:none;color:var(--navy-900)}
+.soy a:hover{background:var(--sky-50)}
+.soy a .av{grid-row:span 2;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-family:var(--mono);font-size:12px;font-weight:700;color:#fff;background:var(--c)}
+.soy a b{font-size:15.5px;font-weight:650}
+.soy a small{grid-column:2;font-size:13px;color:var(--navy-500);line-height:1.35}
+.soy a .ic{grid-row:span 2;grid-column:3;color:var(--navy-300)}
+.soy a:hover .ic{color:var(--sky-700)}
+
+.va-body{display:grid;gap:32px;margin-top:48px}
+@media (min-width:1080px){.va-body{grid-template-columns:1fr 320px;gap:40px}}
+.sec-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.sec-h h2{font-size:26px}
+.sec-h p{font-size:14px;color:var(--navy-500)}
+.chapters{display:grid;gap:14px}
+@media (min-width:760px){.chapters{grid-template-columns:1fr 1fr}}
+.chap{padding:20px 20px 14px;display:flex;flex-direction:column}
+.chap header{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;align-items:baseline;margin-bottom:10px}
+.chap .num{grid-row:span 2;font-family:var(--mono);font-size:30px;font-weight:500;color:var(--sky-300);line-height:1;letter-spacing:-.04em}
+.chap h3{font-size:19px}
+.chap header p{font-size:13.5px;color:var(--navy-500)}
+.toc{list-style:none;margin:0;padding:0}
+.toc li a{display:flex;align-items:center;gap:8px;padding:8px 2px;text-decoration:none;color:var(--navy-900);font-size:15px;border-top:1px solid var(--line)}
+.toc li a .tt{flex:0 1 auto;min-width:0}
+.toc li a .tt .flag{margin-left:8px;vertical-align:1px;font-size:11.5px;padding:1px 6px}
+.toc li a::after{content:"";order:2;flex:1 1 12px;min-width:12px;border-bottom:1.5px dotted var(--navy-100);transform:translateY(-4px)}
+.toc li a .dots{order:3}
+.toc li a:hover .tt{color:var(--sky-700);text-decoration:underline;text-underline-offset:3px}
+.toc li.more{display:none}
+.chap.open .toc li.more{display:block}
+.chap .all{margin-top:auto;padding-top:10px;border:0;background:none;color:var(--sky-700);font-weight:600;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;align-self:flex-start;min-height:36px}
+.chap.open .all .ic{transform:rotate(180deg)}
+
+
+.aside{display:grid;gap:14px;align-content:start}
+.top{padding:18px 18px 8px}
+.top h2,.side-h{font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-500);margin-bottom:6px}
+.top ol{list-style:none;margin:0;padding:0;counter-reset:t}
+.top li{counter-increment:t}
+.top li a{display:grid;grid-template-columns:28px 1fr;gap:8px;align-items:baseline;padding:9px 0;text-decoration:none;color:var(--navy-900);font-size:15px;font-weight:550;border-top:1px solid var(--line)}
+.top li:first-child a{border-top:0}
+.top li a::before{content:counter(t,decimal-leading-zero);font-family:var(--mono);font-size:12.5px;color:var(--sky-600);font-weight:500}
+.top li a small{grid-column:2;display:block;font-size:12.5px;color:var(--navy-500);font-weight:400}
+.top li a:hover{color:var(--sky-700)}
+.pac{padding:18px;background:linear-gradient(150deg,#0f1e33,#1b2d4a);color:#dfe8f5;border:0}
+.pac b{display:block;color:#fff;font-size:17px;margin-bottom:6px}
+.pac p{font-size:14.5px;line-height:1.5}
+.pac a{display:inline-flex;align-items:center;gap:6px;margin-top:12px;color:var(--lime-300);font-weight:600;text-decoration:none}
+
+/* Variante B · Guiada */
+.vb-hero{text-align:center;padding-top:36px;position:relative}
+.vb-hero .eyebrow{justify-content:center}
+.vb-hero h1{font-size:clamp(38px,4.4vw + 18px,72px)}
+.vb-hero .lead{margin:0 auto 26px}
+.vb-hero .search{max-width:720px;margin:0 auto;text-align:left}
+.vb-hero .search-box{min-height:70px;border-radius:22px}
+.vb-hero .search-box input{height:66px;font-size:19px}
+.vb-hero .try{justify-content:center}
+.who{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:34px auto 0}
+.who .lbl{width:100%;font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-500);margin-bottom:2px}
+.who button,.who a{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line-2);background:rgba(255,255,255,.75);border-radius:999px;padding:6px 14px 6px 6px;font-weight:600;font-size:15px;cursor:pointer;color:var(--navy-700);text-decoration:none;min-height:42px}
+.who .av{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-family:var(--mono);font-size:11px;font-weight:700;color:#fff;background:var(--c)}
+.who .all-av{background:var(--sky-100);color:var(--sky-700)}
+.who button[aria-pressed="true"]{background:var(--navy-900);color:#fff;border-color:var(--navy-900)}
+.who button[aria-pressed="true"] .all-av{background:var(--lime-300);color:var(--navy-900)}
+.who a .ic{width:15px;height:15px}
+.tasks-h{margin:48px 0 16px;display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.tasks-h h2{font-size:26px}
+.tasks-h p{font-size:14px;color:var(--navy-500)}
+.tasks{display:grid;gap:12px;grid-template-columns:1fr}
+@media (min-width:600px){.tasks{grid-template-columns:1fr 1fr}}
+@media (min-width:980px){.tasks{grid-template-columns:repeat(3,1fr)}}
+.task{position:relative;display:flex;flex-direction:column;gap:10px;padding:18px 18px 16px;text-decoration:none;color:var(--navy-900);transition:transform .25s var(--ease),box-shadow .25s var(--ease),border-color .2s;min-height:150px;overflow:hidden}
+.task:hover{transform:translateY(-2px);box-shadow:var(--shadow-lg);border-color:var(--sky-200)}
+.task .q{font-size:13px;font-weight:600;color:var(--navy-500)}
+.task .v{font-size:22px;font-weight:700;letter-spacing:-.025em;line-height:1.15;padding-right:44px}
+.task .bub{position:absolute;right:16px;top:16px;width:40px;height:40px;border-radius:12px;background:var(--sky-100);color:var(--sky-700);display:grid;place-items:center;transition:background .2s,color .2s}
+.task:hover .bub{background:var(--sky-700);color:#fff}
+.task .ft{margin-top:auto;display:flex;align-items:center;gap:10px;font-size:13px;color:var(--navy-500);flex-wrap:wrap}
+.task .ft .mono{font-size:12px}
+@media (max-width:599px){.task{min-height:0;gap:6px;padding:16px}.task .v{font-size:20px}}
+.task.hidden{display:none}
+.task.first{background:linear-gradient(160deg,#fff 55%,#f1f9dc);}
+.tasks-empty{display:none;padding:18px;font-size:15px;color:var(--navy-700)}
+.vb-two{display:grid;gap:28px;margin-top:48px}
+@media (min-width:980px){.vb-two{grid-template-columns:1.1fr 1fr;gap:40px}}
+.areas-mini{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.am{display:flex;align-items:center;gap:10px;padding:12px;text-decoration:none;color:var(--navy-900);font-weight:600;font-size:14.5px;line-height:1.25;min-height:64px}
+.am .ico{width:34px;height:34px;border-radius:10px;background:var(--sky-100);color:var(--sky-700);display:grid;place-items:center;flex:none}
+.am small{display:block;font-weight:400;font-size:12.5px;color:var(--navy-500);font-family:var(--mono)}
+.am:hover{border-color:var(--sky-300)}
+.top.flat{padding:4px 18px 8px}
+
+/* Contacto */
+.contact{margin-top:56px;scroll-margin-top:16px}
+.contact-grid{display:grid;gap:12px;grid-template-columns:1fr}
+@media (min-width:760px){.contact-grid{grid-template-columns:1.3fr 1fr 1fr}}
+.cc{padding:18px;display:flex;flex-direction:column;gap:6px}
+.cc .ico{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:var(--sky-100);color:var(--sky-700);margin-bottom:6px}
+.cc b{font-size:17px}
+.cc p{font-size:14.5px;color:var(--navy-500)}
+.cc .val{font-family:var(--mono);font-size:14px;color:var(--navy-900);margin-top:4px}
+.cc .btn{margin-top:10px;align-self:flex-start}
+.cc.main{background:var(--navy-900);border-color:var(--navy-900);color:#fff}
+.cc.main p{color:#c6d4e8}
+.cc.main .ico{background:rgba(200,245,100,.16);color:var(--lime-300)}
+.cc.main .btn{background:var(--lime-300);color:var(--navy-900)}
+.pstrip{margin-top:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:14px 16px;border-radius:14px;background:rgba(255,255,255,.6);border:1px dashed var(--sky-300);font-size:15px;color:var(--navy-700)}
+.pstrip .ic{color:var(--sky-700)}
+.pstrip a{font-weight:600}
+
+body[data-v="a"] [data-variant="b"],body[data-v="b"] [data-variant="a"]{display:none}
+@media (prefers-reduced-motion:no-preference){
+  .rise{animation:rise .6s var(--ease) both}
+  .rise.d1{animation-delay:.06s}.rise.d2{animation-delay:.12s}.rise.d3{animation-delay:.18s}
+  @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+}
+</style>
+</head>
+<body data-v="a">
+<!--ICONS-->
+<div class="proto" role="region" aria-label="Controles del prototipo">
+  <div class="wrap">
+    <span class="tagp">AYU-0</span><b>Portada de /ayuda</b>
+    <span class="seg" role="group" aria-label="Variante">
+      <button type="button" data-set-v="a" aria-pressed="true">A · Manual</button>
+      <button type="button" data-set-v="b" aria-pressed="false">B · Guiada</button>
+    </span>
+    <span class="grow"></span>
+    <a href="index.html">← Índice del prototipo</a>
+  </div>
+</div>
+
+<header class="site-head">
+  <div class="wrap">
+    <a class="logo" href="ayuda.html"><!--LOGO--><span class="sect">Ayuda</span></a>
+    <nav aria-label="Principal">
+      <a href="paciente.html">Soy paciente</a>
+      <a href="#contacto" class="hide-sm">Contacto</a>
+      <a href="#entrar" class="btn-in" onclick="event.preventDefault();toast('Lleva al ingreso del equipo (/login).')">Entrar</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<!-- ═════════════ VARIANTE A · MANUAL ═════════════ -->
+<div data-variant="a">
+  <section class="hero wrap">
+    <div class="va-hero">
+      <div>
+        <span class="eyebrow rise">Centro de ayuda</span>
+        <h1 class="rise d1">¿Qué necesitás <em>hacer?</em></h1>
+        <p class="lead rise d2">El manual de Consultorio Online, por tarea y por rol, con los mismos nombres que ves en la pantalla.</p>
+        <div class="search rise d3" id="sA">
+          <label class="search-box">
+            <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+            <span class="sr">Buscar en la ayuda</span>
+            <input type="search" placeholder="Ej.: dar un turno, cobrar una seña" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="rA" aria-autocomplete="list">
+            <kbd>/</kbd>
+          </label>
+          <div class="results" id="rA" role="listbox" aria-label="Resultados" hidden></div>
+        </div>
+        <div class="try" data-try="A"><span>Probá:</span><button type="button">dar un turno</button><button type="button">seña</button><button type="button">caja</button><button type="button">no me llega el código</button></div>
+      </div>
+      <nav class="card soy rise d2" aria-labelledby="soyA">
+        <h2 id="soyA">Soy…</h2>
+        <div id="soyList"></div>
+      </nav>
+    </div>
+  </section>
+
+  <div class="wrap va-body">
+    <section aria-labelledby="manualH">
+      <div class="sec-h"><h2 id="manualH">El manual</h2><p class="mono" id="manualCount"></p></div>
+      <div class="chapters" id="chapters"></div>
+    </section>
+    <aside class="aside">
+      <section class="card top" aria-labelledby="topA"><h2 id="topA">Lo más consultado</h2><ol id="topList"></ol></section>
+      <section class="card pac">
+        <b>¿Sos paciente?</b>
+        <p>Por un turno, un pago o un tema de salud, hablá con tu consultorio. Para problemas con tu cuenta o la app, estamos nosotros.</p>
+        <a href="paciente.html">Ayuda para pacientes <svg class="ic sm" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<!-- ═════════════ VARIANTE B · GUIADA ═════════════ -->
+<div data-variant="b">
+  <section class="hero wrap vb-hero">
+    <span class="eyebrow rise">Centro de ayuda</span>
+    <h1 class="rise d1">¿Qué necesitás <em>hacer?</em></h1>
+    <p class="lead rise d2">Contanos con tus palabras. Te llevamos al paso a paso.</p>
+    <div class="search rise d3" id="sB">
+      <label class="search-box">
+        <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+        <span class="sr">Buscar en la ayuda</span>
+        <input type="search" placeholder="Ej.: quiero mover un turno" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="rB" aria-autocomplete="list">
+        <kbd>/</kbd>
+      </label>
+      <div class="results" id="rB" role="listbox" aria-label="Resultados" hidden></div>
+    </div>
+    <div class="try" data-try="B"><span>Probá:</span><button type="button">sacar turno</button><button type="button">plata del día</button><button type="button">excel</button><button type="button">clave</button></div>
+    <div class="who" role="group" aria-label="Soy…" id="who"></div>
+  </section>
+
+  <div class="wrap">
+    <div class="tasks-h"><h2 id="tasksH">Quiero…</h2><p id="tasksSub">Las tareas de todos los días, con su paso a paso.</p></div>
+    <div class="tasks" id="tasks"></div>
+    <div class="vb-two">
+      <section aria-labelledby="topB"><div class="sec-h"><h2 id="topB">Lo más consultado</h2></div><div class="card top flat"><ol id="topListB"></ol></div></section>
+      <section aria-labelledby="areasB"><div class="sec-h"><h2 id="areasB">O recorré el manual</h2><p class="mono" id="manualCountB"></p></div><div class="areas-mini" id="areasMini"></div></section>
+    </div>
+  </div>
+</div>
+
+<!-- ═════════════ CONTACTO (las dos) ═════════════ -->
+<section class="wrap contact" id="contacto" aria-labelledby="contactH">
+  <div class="sec-h"><h2 id="contactH">¿No lo encontrás? Hablemos</h2><p>Soporte de Consultorio Online · lunes a viernes de 9 a 18</p></div>
+  <div class="contact-grid">
+    <div class="card cc main">
+      <span class="ico"><svg class="ic" aria-hidden="true"><use href="#i-mail"/></svg></span>
+      <b>Escribinos</b>
+      <p>Contanos qué pasó. Queda como un mensaje y te respondemos por email. Si ya estás adentro, también desde Configuración, en Soporte.</p>
+      <a class="btn" href="#contacto" onclick="event.preventDefault();toast('Lleva a /contacto (queda como ticket en Plataforma).')">Abrir el formulario <svg class="ic sm" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+    </div>
+    <div class="card cc">
+      <span class="ico"><svg class="ic" aria-hidden="true"><use href="#i-chat"/></svg></span>
+      <b>WhatsApp</b>
+      <p>Para algo rápido o urgente.</p>
+      <span class="val">+54 9 11 0000-0000</span>
+    </div>
+    <div class="card cc">
+      <span class="ico"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg></span>
+      <b>Teléfono</b>
+      <p>Si preferís que te expliquemos hablando.</p>
+      <span class="val">0800 000 0000</span>
+    </div>
+  </div>
+  <p class="pstrip"><svg class="ic" aria-hidden="true"><use href="#i-info"/></svg><span><b>¿Sos paciente?</b> Por turnos, pagos o tu tratamiento, hablá con tu consultorio: nosotros no vemos tus turnos. <a href="paciente.html">Ayuda para pacientes</a></span></p>
+</section>
+</main>
+
+<footer class="foot"><div class="wrap"><span>© 2026 Consultorio Online</span><a href="#">Términos</a><a href="#">Privacidad</a><a href="paciente.html">Ayuda para pacientes</a><span style="margin-left:auto" class="mono">Números de contacto de ejemplo</span></div></footer>
+
+<script>
+/*COMMON*/
+const staffArts = ARTS.filter((a) => !a.r.includes("pac"));
+/* Variante */
+const setV = (v) => {
+  document.body.dataset.v = v;
+  document.querySelectorAll("[data-set-v]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.setV === v));
+  try { localStorage.setItem("ayu0-v", v); } catch {}
+};
+document.querySelectorAll("[data-set-v]").forEach((b) => b.addEventListener("click", () => setV(b.dataset.setV)));
+const qv = new URLSearchParams(location.search).get("v");
+let saved = null; try { saved = localStorage.getItem("ayu0-v"); } catch {}
+setV(qv || saved || "a");
+
+const sA = mountSearch(document.getElementById("sA"));
+const sB = mountSearch(document.getElementById("sB"));
+document.querySelectorAll("[data-try]").forEach((g) => g.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => (g.dataset.try === "A" ? sA : sB).set(b.textContent))));
+
+/* A · Soy… */
+const roleHref = (k) => (k === "pac" ? "paciente.html" : `rol.html?r=${k}`);
+document.getElementById("soyList").innerHTML = Object.entries(ROLES).map(([k, r]) =>
+  `<a href="${roleHref(k)}" style="--c:var(--role-${k})"><span class="av">${r.i}</span><b>${r.long}</b>${ic("chev")}<small>${r.d}</small></a>`).join("");
+
+/* A · Capítulos */
+const SHOW = 5;
+document.getElementById("chapters").innerHTML = AREAS.map((ar, i) => {
+  const list = ARTS.filter((a) => a.a === ar.k);
+  return `<article class="card chap" id="area-${ar.k}"><header><span class="num">${String(i + 1).padStart(2, "0")}</span><h3>${ar.n}</h3><p>${ar.b}</p></header>
+  <ul class="toc">${list.map((a, j) => `<li class="${j >= SHOW ? "more" : ""}"><a href="${hrefOf(a)}"><span class="tt">${a.t}${flags(a)}</span>${dots(a.r)}</a></li>`).join("")}</ul>
+  ${list.length > SHOW ? `<button type="button" class="all" aria-expanded="false">Ver los ${list.length} artículos ${ic("down", "sm")}</button>` : ""}</article>`;
+}).join("");
+document.querySelectorAll(".chap .all").forEach((b) => b.addEventListener("click", () => {
+  const c = b.closest(".chap"); const open = c.classList.toggle("open");
+  b.setAttribute("aria-expanded", open);
+  b.firstChild.textContent = open ? "Ver menos " : `Ver los ${c.querySelectorAll(".toc li").length} artículos `;
+}));
+const countTxt = `${ARTS.length} artículos · ${AREAS.length} áreas`;
+document.getElementById("manualCount").textContent = countTxt;
+document.getElementById("manualCountB").textContent = countTxt;
+
+/* Lo más consultado */
+const topArts = ARTS.filter((a) => a.pop).sort((x, y) => x.pop - y.pop);
+const topHtml = topArts.map((a) => `<li><a href="${hrefOf(a)}">${a.t}<small>${AREA[a.a].n}</small></a></li>`).join("");
+document.getElementById("topList").innerHTML = topHtml;
+document.getElementById("topListB").innerHTML = topHtml;
+
+/* B · Quiero… */
+const TASKS = [
+  ["dar-turno", "Dar un turno", "cal"], ["cobrar-caja", "Cobrar en la caja", "wallet"], ["mover", "Mover un turno", "swap"],
+  ["cobrar-sena", "Cobrar una seña", "card"], ["bloquear", "Cerrar mi agenda un día", "lock"], ["alta-paciente", "Cargar un paciente nuevo", "user"],
+  ["llego", "Avisar que el paciente llegó", "clock"], ["hc", "Escribir la historia clínica", "heart"], ["ejercicios", "Mandarle ejercicios a un paciente", "dumbbell"],
+  ["caja-dia", "Ver lo cobrado hoy", "report"], ["invitar", "Sumar a alguien al equipo", "users"], ["turnero", "Que mis pacientes saquen turno solos", "globe"],
+  ["importar", "Traer mis pacientes de un Excel", "download"],
+];
+const byId = Object.fromEntries(ARTS.map((a) => [a.id, a]));
+document.getElementById("tasks").innerHTML = TASKS.map(([id, v, i], n) => {
+  const a = byId[id];
+  return `<a class="card task${n === 0 ? " first" : ""}" href="${hrefOf(a)}" data-roles="${a.r.join(" ")}"><span class="q">Quiero…</span><span class="v">${v}</span><span class="bub">${ic(i)}</span><span class="ft">${dots(a.r)}<span class="mono">${a.min} min</span>${flags(a)}</span></a>`;
+}).join("") + `<p class="tasks-empty" id="tasksEmpty"></p>`;
+document.getElementById("who").innerHTML = `<span class="lbl">Soy…</span><button type="button" aria-pressed="true" data-who=""><span class="av all-av">${ic("users", "sm")}</span>Todo el equipo</button>` +
+  STAFF.map((k) => `<button type="button" aria-pressed="false" data-who="${k}"><span class="av" style="--c:var(--role-${k})">${ROLES[k].i}</span>${ROLES[k].long}</button>`).join("") +
+  `<a href="paciente.html"><span class="av" style="--c:var(--role-pac)">Pa</span>Paciente ${ic("arrow")}</a>`;
+document.querySelectorAll("[data-who]").forEach((b) => b.addEventListener("click", () => {
+  const k = b.dataset.who;
+  document.querySelectorAll("[data-who]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  let shown = 0;
+  document.querySelectorAll(".task").forEach((t) => { const on = !k || t.dataset.roles.split(" ").includes(k); t.classList.toggle("hidden", !on); shown += on; });
+  document.getElementById("tasksH").textContent = k ? `Como ${ROLES[k].n}, quiero…` : "Quiero…";
+  document.getElementById("tasksSub").innerHTML = k ? `${shown} tareas para tu rol · <a href="rol.html?r=${k}">Ver tu recorrido completo</a>` : "Las tareas de todos los días, con su paso a paso.";
+}));
+document.getElementById("areasMini").innerHTML = AREAS.map((ar) => `<a class="card am" href="#area-${ar.k}" data-area="${ar.k}"><span class="ico">${ic(ar.ic)}</span><span>${ar.n}<small>${ARTS.filter((a) => a.a === ar.k).length} artículos</small></span></a>`).join("");
+document.querySelectorAll("[data-area]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); setV("a"); document.getElementById("area-" + a.dataset.area).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }));
+</script>
+</body>
+</html>

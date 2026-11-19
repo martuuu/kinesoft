@@ -64,7 +64,8 @@ function downgrade(): PlanChangePreview {
     candidates,
     invitesToRevoke: [],
     reactivatable: [],
-    modulesLost: ["salas", "salaEspera"],
+    // GA WEB-0E: Clínica → Consultorio pierde solo la sala de espera (las salas bajaron a Consultorio, `CONSULTORIO_UP`).
+    modulesLost: ["salaEspera"],
     modulesGained: [],
     priceCents: 2500000,
     tenantUpdatedAt: "2026-10-15T12:00:00.000Z",

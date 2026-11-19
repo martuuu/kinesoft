@@ -111,6 +111,10 @@ const C_F7_DIRS = [
   // CF3 (SD-R, §30 D-CF3-9/10): sede digital `/<slug>` (la crea SD-U en W4). Muestra la matrícula de los
   // profesionales (D-CF3-9): esa línea va con `// claim-ok: <evidencia>`, como el WhatsApp del consultorio.
   "app/(sede)/",
+  // GA (WEB-0 A, plan «GA» §5.2): el sitio de la marca y la ayuda (los crean WEB-0 B y el bloque AYU). «Sin cifras ni
+  // testimonios inventados»: lo que prometan va con su `// claim-ok: <evidencia>`.
+  "app/(marketing)/",
+  "app/(ayuda)/",
 ];
 
 /** ¿Es copy público este archivo de `app/`? (C-F7 + `opengraph-image`). Exportado para el test de sanidad de la sede. */
@@ -135,6 +139,10 @@ export function publicCopyFiles(): string[] {
     ...walk("components/contact"),
     // CF3 (SD-R): componentes de la sede digital (SD-U, W4).
     ...walk("components/sede"),
+    // GA (WEB-0 A): base de la landing, escenas de producto (llevan copy del producto con datos ficticios) y ayuda.
+    ...walk("components/marketing"),
+    ...walk("components/scenes"),
+    ...walk("components/ayuda"),
     ...["login", "signup", "forgot", "reset"].flatMap((n) => walk(`components/screens/${n}-screen.tsx`)),
     ...walk("lib/portal-copy.ts"),
     // [ZF3] A2: los bullets de las tarjetas de precio (landing y /precios) salen de acá, no de components/landing.
@@ -190,6 +198,21 @@ describe("[VX2-c1] claims prohibidos en superficies públicas (§3.4)", () => {
     for (const f of ["app/(sede)/[slug]/page.tsx", "app/(sede)/[slug]/opengraph-image.tsx"]) expect(isPublicAppCopy(f), f).toBe(true);
     expect(isPublicAppCopy("app/(app)/sala/page.tsx")).toBe(false);
     for (const d of ["app/(sede)", "components/sede"])
+      for (const f of walk(d).map(rel)) expect(files, f).toContain(f);
+  });
+
+  // [GA-WEB-0A-4] Plan «GA» §5.2: el sitio de la marca (`app/(marketing)/`), la ayuda (`app/(ayuda)/`) y sus componentes
+  // (`components/marketing`, `components/scenes`, `components/ayuda`) son copy público. Los crean WEB-0 B/D y las olas
+  // siguientes: `walk` tolera que no existan, pero el guard no puede pasar en vacío cuando existan.
+  it("[GA-WEB-0A-4] el sitio de la marca y la ayuda entran al alcance, existan o no todavía", () => {
+    for (const f of [
+      "app/(marketing)/precios/page.tsx",
+      "app/(marketing)/opengraph-image.tsx",
+      "app/(ayuda)/ayuda/[area]/[slug]/page.tsx",
+    ])
+      expect(isPublicAppCopy(f), f).toBe(true);
+    expect(isPublicAppCopy("app/(marketing-x)/a.tsx")).toBe(false);
+    for (const d of ["app/(marketing)", "app/(ayuda)", "components/marketing", "components/scenes", "components/ayuda"])
       for (const f of walk(d).map(rel)) expect(files, f).toContain(f);
   });
 

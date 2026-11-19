@@ -819,6 +819,11 @@ conexión tiene BYPASSRLS: el `where: { tenantId }` a mano y las FKs compuestas 
 
 Diseño en [ARCHITECTURE.md §Salas (SR)](ARCHITECTURE.md); orden de locks en ADR-004 (C2 (1b)).
 
+- **Módulo por plan:** todo lo de abajo además exige el módulo `salas` (`assertModule`; lecturas sin él → `[]`), que
+  desde GA WEB-0E (19-nov-2026, D-GA-14) viene **desde Consultorio** en las dos verticales (antes Clínica/Libre). La
+  sala de espera (`salaEspera`) sigue en Clínica/Libre con sus propios gates. Plataforma puede sacar o dar `salas` a
+  mano (`moduleRevokes` / `moduleGrants`).
+
 - **Quién lee las salas:** cualquier miembro del consultorio, **solo las activas** de sedes activas
   (`listRoomOptions`, `lib/rooms.ts:156`, bootstrap de la agenda; `listRooms` sin `includeArchived`, `:111`). Son
   nombres de lugares, no PHI. Con `includeArchived` (Configuración) pide `schedule.configure`.

@@ -43,7 +43,7 @@ describe.skipIf(!RUN)("[AS-1k2] módulos a medida (moduleGrants / moduleRevokes)
   let db: PrismaClient;
   /** Home del superadmin (actor de /plataforma). */
   let H: EphemeralTenant;
-  /** Kine Individual: le falta plantillas (Consultorio) y salas (Clínica). */
+  /** Kine Individual: le falta plantillas y salas (las dos desde Consultorio; salas desde GA WEB-0E). */
   let K: EphemeralTenant;
   /** General Clínica: tiene salas/salaEspera; Diagnóstico no existe en la vertical. */
   let G: EphemeralTenant;

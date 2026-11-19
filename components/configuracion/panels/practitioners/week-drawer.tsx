@@ -36,20 +36,23 @@ import {
 } from "@/lib/schedule-editor-state";
 import { ErrorBox } from "../../controls";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
+import { planUpsellHead } from "@/lib/tenant-modules";
 import { RangeRowsEditor, infoBox, linkBtn } from "@/components/schedule/range-rows-editor";
 
 // [PF1.1-config · C-PF4] Sin `router.refresh()` después de las actions de este archivo: todas revalidan `/configuracion`
 // y la respuesta de la action ya trae el árbol nuevo (un refresh era un segundo render entero, PF-0d).
 
 /**
- * PL-2f (C-PL1, PL-D7): sin el módulo `salas` (Individual / Consultorio) no hay selector de sala ni validación de
- * choques en el cliente. La sala que una franja YA tiene (cargada en Clínica) queda en el borrador sin mostrarse y
- * el server la conserva al guardar (`savePractitionerWeek`); cambiar la sede de la franja la suelta (la FK la ata a
- * su sede). Esconder es UX: la barrera es el server (403 a una sala nueva).
+ * PL-2f (C-PL1, PL-D7): sin el módulo `salas` (Individual desde GA WEB-0E; antes también Consultorio) no hay
+ * selector de sala ni validación de choques en el cliente. La sala que una franja YA tiene (cargada con el módulo)
+ * queda en el borrador sin mostrarse y el server la conserva al guardar (`savePractitionerWeek`); cambiar la sede de
+ * la franja la suelta (la FK la ata a su sede). Esconder es UX: la barrera es el server (403 a una sala nueva).
  */
 // CF5-R (E5, UX §4): sin «Configuración → Plan y uso»: el lugar es un link (`PathHintLink`; adentro de Configuración
 // cambia de pestaña con el dirty-guard, y si el lector no ve «Plan y uso» queda el texto sin link).
-const ROOMS_UPSELL = "Las salas vienen con los planes Clínica y Libre. El plan se cambia en";
+// GA WEB-0E: la primera oración sale de `lib/tenant-modules.ts` (la misma del 403 de las actions). Copiada a mano quedaba
+// diciendo «Clínica y Libre» cuando las salas bajaron a Consultorio.
+const ROOMS_UPSELL = `${planUpsellHead("salas")} El plan se cambia en`;
 
 const CONFLICT_CHECK_EVERY_MS = 5_000;
 

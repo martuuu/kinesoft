@@ -16,7 +16,9 @@
  * QF-MIG: `pre.M40.*` (con `pre.M40.activity` WARN y `pre.M40.info` informativo) y `post.M40.*`, más `post.M30.columns` y
  * `post.M30.checks` acumulados —PatientImportRow con `note` y su CHECK—):
  *  - el `--pre` exige las 23 PRESENTES (aplicadas con su checksum y con sus objetos: `pre.state.*` y `pre.<key>.present`)
- *    y corre lo que no depende de una migración (`pre.M22.reservedSlugs`, actividad, `pg_dump`, Storage). Los gates de
+ *    y corre lo que no depende de una migración (`pre.M22.reservedSlugs`, `pre.WEB.reservedSlugs` —los slugs de las
+ *    páginas públicas de GA, WEB-0 A—, `pre.WEB.dormantRooms` —informativo: las salas que despiertan en un Consultorio
+ *    con WEB-0E—, actividad, `pg_dump`, Storage). Los gates de
  *    aplicación de M25..M33b (`pre.M25.absent` … `pre.M33b.bookingTriggers`, los R1..R9 de M32, liveHolds, depositDrift,
  *    dniDuplicates, collisions, oldUniques, f2Deferred, closedRows) se PODARON, como los de M20..M24 en CF3/CF4: con la
  *    migración aplicada no queda nada que aplicar. `gate()` / `run()` / `lastMigrationGate()` los usan las pendientes;
@@ -746,6 +748,139 @@ export const M22_NEW_RESERVED_SLUGS = [
   // CF3b (BR-H): `public/sede/` (fotos del encabezado de la sede) crea el segmento `/sede`.
   "sede",
 ] as const;
+/**
+ * GA (WEB-0 A, plan «GA» §5.2): slugs que se reservan para las páginas públicas del sitio de la marca (`/funcionalidades`,
+ * `/precios`, `/seguridad`, `/para/<tipo>`, `/ayuda`). Mismo riesgo que M22, pero ANTES: el portal (`/portal/c/<slug>`),
+ * la PWA, el logo de la sede y los avisos push ya descartan un slug de `RESERVED_SLUGS`, así que un consultorio (o un
+ * alias viejo de TenantSlugAlias) con uno de estos se queda sin sede, portal y PWA desde el deploy del código de WEB-0 A,
+ * no desde el de las páginas. FAIL: hay que renombrarlo (Plataforma → consultorio → slug) antes de ese push. No depende de
+ * ninguna migración: corre siempre en el `--pre`. Literal, como la de M22 (tsx sin alias, y es la lista de ESTA salida);
+ * `tests/unit/ga-web0a-precheck.test.ts` exige que siga dentro de `RESERVED_SLUGS` y fuera de la de M22.
+ */
+export const WEB_NEW_RESERVED_SLUGS = ["funcionalidades", "precios", "seguridad", "ayuda", "para"] as const;
+
+/**
+ * Consultorios y alias cuyo slug está en `slugs` (comparación sin mayúsculas: el router normaliza a minúsculas). Lo
+ * comparten `pre.M22.reservedSlugs` y `pre.WEB.reservedSlugs`: misma consulta, cada uno con su lista literal.
+ */
+async function tenantSlugsInUse(tx: Tx, slugs: readonly string[]): Promise<{ src: string; slug: string; tenantId: string }[]> {
+  return rows<{ src: string; slug: string; tenantId: string }>(
+    tx,
+    `SELECT 'Tenant' AS src, slug, id AS "tenantId" FROM "Tenant" WHERE lower(slug) = ANY($1::text[])
+     UNION ALL
+     SELECT 'TenantSlugAlias' AS src, slug, "tenantId" FROM "TenantSlugAlias" WHERE lower(slug) = ANY($1::text[])
+     ORDER BY 1, 2`,
+    [...slugs]
+  );
+}
+
+/**
+ * Un consultorio en plan Consultorio con datos de salas (`pre.WEB.dormantRooms`, GA WEB-0 ZF, hallazgo M1). Solo ids,
+ * slug y números: sin PHI.
+ */
+export type WebDormantRoomsRow = {
+  tenantId: string;
+  slug: string;
+  /** Salas activas (`Room.active`; las archivadas no vuelven a usarse solas). */
+  rooms: number;
+  /** Franjas con sala que siguen vigentes (`validUntil` NULL o ≥ hoy AR). */
+  schedules: number;
+  /** Turnos futuros con sala que no están cancelados (los archivados son CANCELLED por CHECK de M34). */
+  bookings: number;
+  /** Bloqueos de sala vivos (`deletedAt` NULL) que todavía no terminaron. */
+  blocks: number;
+  /** `salas` en `Tenant.moduleGrants`: Plataforma ya se lo había dado, sus salas ya andaban antes del deploy. */
+  granted: boolean;
+  /** `salas` en `Tenant.moduleRevokes`: Plataforma se lo sacó, sus salas siguen dormidas después del deploy. */
+  revoked: boolean;
+};
+
+/**
+ * GA WEB-0E baja el módulo `salas` de Clínica a Consultorio (`CONSULTORIO_UP` de `lib/tenant-modules.ts`). Un consultorio
+ * que HOY está en Consultorio y tiene salas cargadas de cuando fue Clínica/Libre las tiene «dormidas» (PL-D7: el motor no
+ * las ve). Con el deploy se despiertan: el motor vuelve a estampar la sala de la franja en los turnos nuevos y a validar
+ * la capacidad y los bloqueos de sala, y las franjas que se guardaron mientras dormían NO se chequearon contra choques de
+ * sala (`savePractitionerWeek` conserva la sala dormida sin validarla). Lo que se cuenta es lo que hace ruido el día
+ * después: salas activas, franjas vigentes, turnos futuros y bloqueos que no terminaron. Las excepciones de un día llevan
+ * la sala adentro del JSON `ranges` y no se cuentan (si hay una, también hay franjas o salas, que sí se cuentan).
+ * Los timestamps de Prisma son UTC sin zona: se comparan contra `now()` en UTC; las fechas de franja, contra hoy AR.
+ */
+export async function webDormantRooms(tx: Tx): Promise<WebDormantRoomsRow[]> {
+  const r = await rows<Record<string, unknown>>(
+    tx,
+    `SELECT * FROM (
+       SELECT t.id AS "tenantId", t.slug,
+              'salas' = ANY(t."moduleGrants") AS granted,
+              'salas' = ANY(t."moduleRevokes") AS revoked,
+              (SELECT count(*) FROM "Room" r WHERE r."tenantId" = t.id AND r.active) AS rooms,
+              (SELECT count(*) FROM "PractitionerSchedule" s
+                WHERE s."tenantId" = t.id AND s."roomId" IS NOT NULL
+                  AND (s."validUntil" IS NULL OR s."validUntil" >= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)) AS schedules,
+              (SELECT count(*) FROM "Booking" b
+                WHERE b."tenantId" = t.id AND b."roomId" IS NOT NULL AND b.status <> 'CANCELLED'
+                  AND b."scheduledFor" > (now() AT TIME ZONE 'UTC')) AS bookings,
+              (SELECT count(*) FROM "TimeBlock" k
+                WHERE k."tenantId" = t.id AND k."roomId" IS NOT NULL AND k."deletedAt" IS NULL
+                  AND k."endsAt" > (now() AT TIME ZONE 'UTC')) AS blocks
+         FROM "Tenant" t
+        WHERE t."saasPlan" = 'CONSULTORIO'
+     ) x
+     WHERE rooms + schedules + bookings + blocks > 0
+     ORDER BY slug`
+  );
+  return r.map((x) => ({
+    tenantId: String(x.tenantId),
+    slug: String(x.slug),
+    rooms: num(x.rooms),
+    schedules: num(x.schedules),
+    bookings: num(x.bookings),
+    blocks: num(x.blocks),
+    granted: x.granted === true,
+    revoked: x.revoked === true,
+  }));
+}
+
+/**
+ * Veredicto de `pre.WEB.dormantRooms` (puro: lo fija `tests/unit/ga-web0a-precheck.test.ts`). Informativo, NUNCA FAIL: no
+ * frena el push, es para que Martin decida antes si le avisa al consultorio o le saca el módulo `salas` desde Plataforma
+ * (un revoke de `salas` las deja dormidas también después del deploy). WARN solo si alguno DESPIERTA (ni grant ni revoke
+ * de `salas`); los que ya tenían el grant (andaban) o el revoke (siguen dormidas) se listan aparte y dan PASS.
+ */
+export function webDormantRoomsVerdict(r: readonly WebDormantRoomsRow[]): Pick<CheckRow, "status" | "detail"> {
+  const counts = (x: WebDormantRoomsRow) =>
+    `salas activas ${x.rooms}, franjas con sala ${x.schedules}, turnos futuros con sala ${x.bookings}, bloqueos de sala ${x.blocks}`;
+  const wake = r.filter((x) => !x.granted && !x.revoked);
+  const rest = r.filter((x) => x.granted || x.revoked);
+  const restDetail = rest.length
+    ? `no cambian con el deploy: ${list(
+        rest.map((x) => `«${x.slug}» → ${x.tenantId} (${counts(x)}; \`salas\` en ${x.granted ? "moduleGrants: ya andaban" : "moduleRevokes: siguen dormidas"})`),
+        20
+      )}`
+    : "";
+  if (wake.length === 0) {
+    return pass(rest.length ? `ninguno despierta · ${restDetail}` : "ningún consultorio en plan Consultorio tiene salas activas ni franjas, turnos futuros o bloqueos con sala");
+  }
+  return warn(
+    `${wake.length} en plan Consultorio con salas dormidas que despiertan con el deploy (vuelven a estamparse en los turnos ` +
+      `nuevos y a chequear capacidad; las franjas guardadas mientras dormían no se chequearon contra choques de sala): ` +
+      `${list(wake.map((x) => `«${x.slug}» → ${x.tenantId} (${counts(x)})`), 20)} → avisale al consultorio o deshabilitale «Salas» a ` +
+      `mano desde Plataforma antes del push` +
+      (restDetail ? ` · ${restDetail}` : "")
+  );
+}
+
+/** `pre.WEB.dormantRooms` (informativo; si la consulta tira, WARN con el motivo: no frena el push). */
+export async function webDormantRoomsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  await tx.$executeRawUnsafe(`SAVEPOINT web_dormant_rooms`);
+  try {
+    const r = await webDormantRooms(tx);
+    await tx.$executeRawUnsafe(`RELEASE SAVEPOINT web_dormant_rooms`);
+    return webDormantRoomsVerdict(r);
+  } catch (e) {
+    await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT web_dormant_rooms`);
+    return warn(`no se pudo contar (informativo, no frena): ${errLine(e)}`);
+  }
+}
 
 // M23 (CF3b · co-titular y matrícula de la persona, 05-nov): RUNBOOK «M23 en prod». 5 columnas, 4 CHECK, 1 función con
 // su trigger; sin tablas, sin índices, sin tocar Booking (ADD COLUMN NULL o con DEFAULT constante: solo catálogo).
@@ -4010,20 +4145,36 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   // No depende de M22 (la lista la reserva el CÓDIGO de CF3) pero la consecuencia es de M22 (la sede en /<slug>): corre
   // siempre. Con CF3 en prod sigue valiendo: un consultorio con uno de estos slugs tiene la sede y el turnero rotos.
   await c.check("pre.M22.reservedSlugs", "M22", "CF3: consultorios o alias cuyo slug pasa a estar reservado (tiene que dar 0)", async () => {
-    const r = await rows<{ src: string; slug: string; tenantId: string }>(
-      tx,
-      `SELECT 'Tenant' AS src, slug, id AS "tenantId" FROM "Tenant" WHERE lower(slug) = ANY($1::text[])
-       UNION ALL
-       SELECT 'TenantSlugAlias' AS src, slug, "tenantId" FROM "TenantSlugAlias" WHERE lower(slug) = ANY($1::text[])
-       ORDER BY 1, 2`,
-      [...M22_NEW_RESERVED_SLUGS]
-    );
+    const r = await tenantSlugsInUse(tx, M22_NEW_RESERVED_SLUGS);
     return r.length === 0
       ? pass(`ninguno de los ${M22_NEW_RESERVED_SLUGS.length} slugs nuevos reservados está en uso`)
       : fail(
           `${r.length} en uso (dejarían de andar con el código de CF3): ${list(r.map((x) => `${x.src} «${x.slug}» → ${x.tenantId}`), 20)} → renombralos antes del deploy`
         );
   });
+  // GA (WEB-0 A): los slugs de las páginas públicas del sitio de la marca. Tampoco depende de una migración (los reserva
+  // el CÓDIGO) y corre siempre; va en su grupo `WEB` para que no se confunda con la lista de M22.
+  await c.check(
+    "pre.WEB.reservedSlugs",
+    "WEB",
+    `GA: consultorios o alias con un slug de las páginas públicas nuevas (${WEB_NEW_RESERVED_SLUGS.join(", ")}; tiene que dar 0)`,
+    async () => {
+      const r = await tenantSlugsInUse(tx, WEB_NEW_RESERVED_SLUGS);
+      return r.length === 0
+        ? pass(`ninguno de los ${WEB_NEW_RESERVED_SLUGS.length} slugs de GA está en uso`)
+        : fail(
+            `${r.length} en uso (se quedarían sin sede, portal ni PWA con el código de WEB-0): ${list(r.map((x) => `${x.src} «${x.slug}» → ${x.tenantId}`), 20)} → renombralos antes del deploy`
+          );
+    }
+  );
+  // GA (WEB-0 ZF, hallazgo M1): con WEB-0E las salas bajan a Consultorio y las que dormían en un Consultorio despiertan con
+  // el deploy del código. Informativo (WARN si alguno despierta, nunca FAIL): no depende de una migración y corre siempre.
+  await c.check(
+    "pre.WEB.dormantRooms",
+    "WEB",
+    "GA (informativo): consultorios en plan Consultorio con salas, franjas, turnos futuros o bloqueos con sala (despiertan con WEB-0E)",
+    () => webDormantRoomsCheck(tx)
+  );
 
   // Sesiones y locks: un deploy toma locks fuertes (ACCESS EXCLUSIVE / SHARE ROW EXCLUSIVE) con lock_timeout 5 s y una tx
   // larga sobre la tabla lo hace caer con P3009. Desde CF6a Paso 0 (M25..M33b ya aplicadas; su lista de tablas se podó con
@@ -5971,9 +6122,16 @@ export function formatPrecheckTable(r: PrecheckResult): string {
   const lines: string[] = [];
   // Agrupado por bloque (Base y después M12 → M27 en orden de aplicación), estable dentro de cada uno: los chequeos
   // se ejecutan en el orden que conviene a la tx, pero se leen por migración.
-  // «LEG» (P0C-6 de CF6c) no es una migración: va al final, después de las de CF6.
+  // «LEG» (P0C-6 de CF6c) no es una migración: va al final, después de las de CF6. «WEB» (GA, WEB-0 A) tampoco, y va
+  // después de LEG: sin su rango propio `findIndex` daba -1 → rango 0, y su fila partía el bloque de Base en dos.
   const rank = (g: string) =>
-    g === "base" || g === "roles" ? 0 : g === "LEG" ? 1 + TRACKED_MIGRATIONS.length : 1 + TRACKED_MIGRATIONS.findIndex((m) => m.key === g);
+    g === "base" || g === "roles"
+      ? 0
+      : g === "LEG"
+        ? 1 + TRACKED_MIGRATIONS.length
+        : g === "WEB"
+          ? 2 + TRACKED_MIGRATIONS.length
+          : 1 + TRACKED_MIGRATIONS.findIndex((m) => m.key === g);
   const sorted = r.rows.map((row, i) => ({ row, i })).sort((a, b) => rank(a.row.group) - rank(b.row.group) || a.i - b.i);
   const counts = { PASS: 0, WARN: 0, FAIL: 0, SKIP: 0 } as Record<CheckStatus, number>;
   let group = "";

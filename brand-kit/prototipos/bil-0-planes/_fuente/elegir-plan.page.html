@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<!--@HEAD-->
+<title>Elegir tu plan</title>
+<style>
+/*@BASE_CSS*/
+.period{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+.pseg{display:inline-flex;padding:4px;border-radius:999px;background:var(--glass-bg-strong);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
+.pseg button{border:0;background:transparent;min-height:40px;padding:0 18px;border-radius:999px;font-weight:700;font-size:14px;color:var(--navy-500);display:inline-flex;align-items:center;gap:8px}
+.pseg button[aria-pressed="true"]{background:var(--navy-900);color:#fff}
+.pseg .off{background:var(--lime-300);color:var(--navy-900);border-radius:999px;font-size:11px;padding:2px 7px}
+.period p{font-size:13.5px;color:var(--navy-500)}
+.period p b{color:var(--navy-900)}
+.launch{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:16px;align-items:center;background:var(--navy-900);color:#fff;border-radius:var(--r-lg);padding:16px 20px;margin-bottom:16px;position:relative;overflow:hidden}
+.launch .mark{width:52px;height:52px;border-radius:14px;background:var(--lime-300);color:var(--navy-900);display:grid;place-items:center;font-weight:800;font-size:18px;letter-spacing:-.04em}
+.launch h2{font-size:18px;letter-spacing:-.02em}
+.launch h2 b{color:var(--lime-300)}
+.launch p{font-size:13px;color:rgba(255,255,255,.8);margin-top:3px}
+.launch ul{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:rgba(255,255,255,.75)}
+.launch li{display:flex;gap:6px;align-items:center}
+.launch li .ic{width:14px;height:14px;color:var(--lime-300)}
+.launch .fill{background:rgba(255,255,255,.08);color:#fff;border-color:var(--lime-300)}
+@media (max-width:760px){.launch{grid-template-columns:1fr}.launch .mark{display:none}}
+
+.plans{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.plan{position:relative;display:flex;flex-direction:column;background:#fff;border-radius:var(--r-lg);box-shadow:var(--shadow-card);padding:18px;border:2px solid transparent;transition:border-color .15s,transform .15s var(--ease)}
+.plan[aria-current="true"]{border-color:var(--sky-700)}
+.plan .now{position:absolute;top:-10px;left:16px}
+.plan h3{font-size:20px;font-weight:800;letter-spacing:-.02em}
+.plan .who{font-size:12.5px;color:var(--navy-400);margin-top:2px}
+.plan .price{margin-top:14px;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.plan .price .amt{font-size:25px;font-weight:700;letter-spacing:-.03em}
+.plan .price small{font-size:13px;color:var(--navy-400)}
+.plan .eq{font-size:12.5px;color:var(--navy-500);margin-top:4px;min-height:36px}
+.plan .eq s{color:var(--navy-300)}
+.plan .save{color:var(--success-fg);font-weight:700}
+.plan ul{list-style:none;margin:12px 0 0;padding:12px 0 0;border-top:1px solid var(--line);display:grid;gap:7px;font-size:13px;flex:1;align-content:start}
+.plan li{display:flex;gap:7px;align-items:flex-start}
+.plan li .ic{width:16px;height:16px;color:var(--lime-700);margin-top:1px}
+.plan li.plus{font-weight:700}
+.plan .site{margin-top:12px;padding:8px 10px;border-radius:10px;background:var(--bg-panel);font-size:12.5px;display:flex;gap:8px;align-items:center}
+.plan .site .ic{width:16px;height:16px;color:var(--sky-700)}
+.plan .site.bonif{background:var(--lime-100)}
+.plan .pick{margin-top:12px}
+@media (max-width:1100px){.plans{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){.plans{grid-template-columns:1fr}}
+
+.below{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;margin-top:16px;align-items:start}
+@media (max-width:980px){.below{grid-template-columns:1fr}}
+.addon{display:flex;gap:14px;align-items:flex-start}
+.addon .ai{width:44px;height:44px;border-radius:12px;background:var(--sky-100);color:var(--sky-700);display:grid;place-items:center;flex:none}
+.addon .atext{flex:1 1 220px;min-width:0}
+.addon h3{font-size:15px}
+.addon p{font-size:13px;color:var(--navy-500);margin-top:3px}
+.addon .right{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
+@media (max-width:640px){.addon{flex-wrap:wrap}.addon .right{margin-left:58px}}
+.tiers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.tiers div{border:1px solid var(--line);border-radius:12px;padding:10px;font-size:12.5px;color:var(--navy-500)}
+.tiers div b{display:block;color:var(--navy-900);font-size:13px}
+.tiers div.on{border-color:var(--sky-700);background:var(--sky-50)}
+@media (max-width:640px){.tiers{grid-template-columns:1fr}}
+
+.down h3{font-size:16px}
+.ulist{display:grid;gap:8px;margin-top:12px}
+.urow{display:flex;gap:12px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.urow input{width:20px;height:20px;accent-color:var(--sky-700);flex:none}
+.urow .who{flex:1;min-width:0}
+.urow .who b{display:block;font-size:14px}
+.urow .who span{font-size:12.5px;color:var(--navy-400)}
+.urow.locked{background:var(--bg-panel)}
+.counter{font-weight:700}
+.counter.ok{color:var(--success-fg)}
+.counter.bad{color:var(--warn-fg)}
+
+.how{margin-top:16px}
+.how dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px;margin:10px 0 0}
+.how dt{font-weight:700;font-size:13.5px}
+.how dd{margin:2px 0 0;font-size:13px;color:var(--navy-500)}
+@media (max-width:640px){.how dl{grid-template-columns:1fr}}
+
+.sumbar{position:sticky;bottom:0;z-index:30;margin-top:20px;display:flex;align-items:center;gap:16px;padding:12px 16px;border-radius:var(--r-lg) var(--r-lg) 0 0;background:rgba(15,30,51,.95);color:#fff;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.sumbar .s{display:grid;line-height:1.2;min-width:0}
+.sumbar .s span{font-size:12px;color:rgba(255,255,255,.7)}
+.sumbar .s .amt{font-size:20px}
+.sumbar .s2{flex:1;min-width:0;font-size:12.5px;color:rgba(255,255,255,.75)}
+@media (max-width:640px){.sumbar{margin:20px -16px 0;border-radius:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom))}.sumbar .s2{display:none}.sumbar .btn{margin-left:auto}}
+.later{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+.later h4{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--navy-500);margin-bottom:4px}
+.rige{display:flex;gap:8px;align-items:flex-start;font-size:13px;background:var(--sky-50);color:var(--sky-800);padding:10px 12px;border-radius:12px;margin-top:12px}
+.tnote{font-size:12.5px;color:var(--navy-400);margin-top:10px}
+.empty-today{font-size:13.5px;color:var(--navy-500);padding:4px 0}
+</style>
+</head>
+<body>
+<div class="pbar">
+  <a class="pbar-title" href="index.html"><i>BIL-0</i> Elegir o cambiar de plan</a>
+  <div class="ctl">
+    <label>Hoy estás en
+      <select id="selCur">
+        <option value="prueba">Prueba de Consultorio (termina el 23/11)</option>
+        <option value="ind">Individual mensual</option>
+        <option value="cons">Consultorio mensual, 4 usuarios</option>
+        <option value="consanual">Consultorio anual, con Sitio</option>
+      </select>
+    </label>
+  </div>
+</div>
+
+<header class="topbar glass">
+  <div class="logo">CO</div>
+  <div class="tb-name"><b>Kinesio Sur</b><span>Consultorio Online</span></div>
+  <div class="tb-sp"></div>
+  <div class="avatar">LG</div>
+</header>
+
+<main class="page">
+  <div class="crumb"><a href="plan-y-uso.html" style="text-decoration:none">Configuración › Plan y uso</a> <span>›</span> <b>Cambiar de plan</b></div>
+  <div class="ph"><h1 id="h1">Elegí tu plan</h1></div>
+
+  <div class="period">
+    <div class="pseg" id="segPer" role="group" aria-label="Forma de pago">
+      <button data-v="mes" aria-pressed="true">Mensual</button><button data-v="anual" aria-pressed="false">Anual <span class="off">−10 %</span></button>
+    </div>
+    <p id="perHint"></p>
+  </div>
+
+  <section class="launch" aria-labelledby="lt">
+    <div class="mark">CO</div>
+    <div>
+      <h2 id="lt">Oferta lanzamiento: pagá el año en Consultorio o Clínica y el <b>Sitio va bonificado</b></h2>
+      <p>El Sitio cuesta <span class="mono">$ 149.000</span> por única vez. Vigente para pagos anuales hechos hasta el <span class="fill">[fecha de fin]</span>.</p>
+      <ul>
+        <li><span data-ic="check"></span>El Sitio queda tuyo aunque después pases a mensual</li>
+        <li><span data-ic="check"></span>Individual anual tiene el 10 %, el Sitio se paga aparte</li>
+        <li><span data-ic="check"></span>No se renueva sin avisarte 15 días antes</li>
+      </ul>
+    </div>
+    <span class="tag" style="background:#ffd27a;color:var(--navy-900);justify-self:start;align-self:start" title="Condiciones a revisar con el abogado">revisar</span>
+  </section>
+
+  <div class="plans" id="plans"></div>
+
+  <div class="below">
+    <div style="display:grid;gap:16px;min-width:0">
+      <section class="card down" id="downCard" hidden></section>
+      <section class="card" id="sitioCard"></section>
+      <section class="card how">
+        <div class="eyebrow">Cómo se cobra</div>
+        <dl>
+          <div><dt>Prueba gratis de 14 días</dt><dd>En todos los planes y sin tarjeta. Al terminar tenés 7 días para pagar; después, solo lectura hasta que pagues.</dd></div>
+          <div><dt>Cada día 4</dt><dd>Se genera el cargo del mes y vence el 9. Si se pasa, tenés 10 días más antes de quedar en solo lectura.</dd></div>
+          <div><dt>Subir de plan</dt><dd>Rige al instante. La diferencia por los días que quedan se suma a tu próximo cargo; con el anual, se paga en el momento.</dd></div>
+          <div><dt>Bajar de plan</dt><dd>Queda programado para el próximo día 4 (con el anual, al terminar el año). Hasta entonces seguís igual.</dd></div>
+          <div><dt>Dar de baja</dt><dd>Desde Plan y uso, cuando quieras. Seguís usando hasta el fin de lo que pagaste y no se cobra más.</dd></div>
+          <div><dt>Precios finales</dt><dd>En pesos, con impuestos incluidos. <span class="tag t-warn">revisar con el contador</span></dd></div>
+        </dl>
+      </section>
+    </div>
+    <aside id="summary" aria-live="polite"></aside>
+  </div>
+  <div class="sumbar" id="sumbar"></div>
+</main>
+
+<script>
+/*@BASE_JS*/
+const CUR = {
+  prueba: { plan: "CONSULTORIO", period: "prueba", sitio: false, users: [["Laura Gómez", "Titular · vos", true], ["Martín Ruiz", "Profesional"]] },
+  ind: { plan: "INDIVIDUAL", period: "mes", sitio: false, users: [["Laura Gómez", "Titular · vos", true]] },
+  cons: { plan: "CONSULTORIO", period: "mes", sitio: false, users: [["Laura Gómez", "Titular · vos", true], ["Martín Ruiz", "Profesional"], ["Sofía Paz", "Profesional"], ["Ana López", "Secretaria"]] },
+  consanual: { plan: "CONSULTORIO", period: "anual", sitio: true, users: [["Laura Gómez", "Titular · vos", true], ["Martín Ruiz", "Profesional"], ["Ana López", "Secretaria"]] },
+};
+const BUL = {
+  INDIVIDUAL: ["Agenda de turnos y turnero online", "Pacientes con historia clínica", "Cobros de copago y obra social", "Planes de tratamiento y ejercicios", "Reportes exportables a Excel"],
+  CONSULTORIO: ["+Todo lo de Individual", "Hasta 5 usuarios: profesionales o secretaría", "Salas: turnos por consultorio físico", "Agenda compartida del equipo", "En Kinesiología: plantillas y catálogo de ejercicios"],
+  CLINICA: ["+Todo lo de Consultorio", "Hasta 10 usuarios", "Sala de espera con llamado de pacientes", "Pantalla para la TV de la recepción"],
+  LIBRE: ["Usuarios y cupos a medida", "Para instituciones con varias sedes", "Lo armamos con vos"],
+};
+const WHO = { INDIVIDUAL: "Para vos solo · 1 usuario", CONSULTORIO: "Hasta 5 usuarios", CLINICA: "Hasta 10 usuarios", LIBRE: "A medida" };
+
+let cur = qp("desde") && CUR[qp("desde")] ? qp("desde") : "prueba";
+let tgt = { plan: qp("plan") || CUR[cur].plan, period: qp("periodo") || (CUR[cur].period === "anual" ? "anual" : "mes"), sitio: qp("sitio") === "1" };
+let picked = new Set(); // quiénes dejan de entrar al bajar
+
+const YEAR = { start: "2026-08-04", end: "2027-08-04" };
+function compute() {
+  const c = CUR[cur], t = tgt, r = { today: [], later: [], notes: [], rige: "", kind: "change", laterTitle: "Después" };
+  if (t.plan === "LIBRE") { r.kind = "contact"; return r; }
+  const pc = PLANES[c.plan].mes, pt = PLANES[t.plan].mes, L = PLANES[t.plan].label, Lc = PLANES[c.plan].label;
+  const dir = ORDEN.indexOf(t.plan) - ORDEN.indexOf(c.plan);
+  const bonif = t.period === "anual" && t.plan !== "INDIVIDUAL";
+  const sitioLines = c.sitio ? [] : bonif ? [["Sitio del consultorio (por única vez)", SITIO], ["Oferta lanzamiento: Sitio bonificado", -SITIO]] : t.sitio ? [["Sitio del consultorio (por única vez)", SITIO]] : [];
+  const sitioPaidToday = !c.sitio && !bonif && t.sitio;
+  r.down = dir < 0 ? { need: c.users.length - PLANES[t.plan].users, when: null } : null;
+  if (r.down && r.down.need <= 0) r.down = null;
+
+  if (c.period === "prueba") {
+    const end = "2026-12-04", st = prorate(pt, "2026-11-24", "2026-11-04", end);
+    r.rige = dir === 0 ? "Seguís en prueba hasta el 23/11." : `${L} rige hoy, dentro de la prueba: no tiene costo cambiar.`;
+    if (r.down) r.down.when = "hoy";
+    if (sitioPaidToday) r.today.push(...sitioLines);
+    if (t.period === "mes") {
+      r.laterTitle = "Cuando termine la prueba";
+      r.later.push([`24/11 · ${L}, 24/11 al 3/12 (${st.days} de ${st.periodDays} días)`, st.cents], [`4/12 y cada día 4 · ${L}`, pt]);
+    } else {
+      r.laterTitle = "Cuando termine la prueba";
+      r.later.push([`24/11 · ${L} anual, 24/11/2026 al 23/11/2027`, anual(pt)]);
+      if (bonif) r.later.push(...sitioLines);
+      r.notes.push("Si querés, lo pagás antes desde Facturación: el año igual arranca el 24/11 y no perdés días de prueba." + (bonif ? " El Sitio se habilita cuando se acredita el pago del año." : ""));
+    }
+    if (dir === 0 && t.period === "mes" && !sitioPaidToday) r.kind = "same-trial";
+    return r;
+  }
+
+  if (c.period === "mes") {
+    const per = { start: "2026-11-04", end: "2026-12-04" };
+    if (t.period === "mes") {
+      if (dir === 0) { r.kind = sitioPaidToday ? "change" : "same"; if (sitioPaidToday) { r.today.push(...sitioLines); r.rige = "El Sitio se empieza a armar cuando se acredita el pago."; } r.later.push([`4/12 · ${L}, como siempre`, pt]); return r; }
+      if (dir > 0) {
+        const pr = prorate(pt - pc, HOY, per.start, per.end);
+        r.rige = `${L} rige hoy. No te pedimos otro pago: la diferencia se suma a tu cargo del 4/12.`;
+        r.later.push([`Diferencia ${Lc} → ${L}, 19/11 al 3/12 (${pr.days} de ${pr.periodDays} días)`, pr.cents], [`${L}, 4/12 al 3/1`, pt]);
+        r.laterTotal = ["Tu cargo del 4/12", pr.cents + pt];
+      } else {
+        r.kind = "scheduled"; r.down && (r.down.when = "el 4/12");
+        r.rige = `Queda programado para el 4/12. Hasta entonces seguís con ${Lc} y todo lo que tenés.`;
+        r.later.push([`4/12 · ${L}, 4/12 al 3/1`, pt]);
+      }
+      if (sitioPaidToday) r.today.push(...sitioLines);
+      return r;
+    }
+    // mensual → anual
+    if (dir >= 0) {
+      if (dir > 0) { const pr = prorate(pt - pc, HOY, per.start, per.end); r.today.push([`Diferencia ${Lc} → ${L}, 19/11 al 3/12 (${pr.days} de ${pr.periodDays} días)`, pr.cents]); }
+      r.today.push([`${L} anual, 4/12/2026 al 3/12/2027`, anual(pt)], ...sitioLines);
+      r.rige = (dir > 0 ? `${L} rige hoy. ` : "") + "El año arranca el 4/12, cuando termina lo que ya pagaste de noviembre.";
+      r.later.push([`4/12/2027 · Renovación (te avisamos 15 días antes)`, anual(pt)]);
+    } else {
+      r.kind = "scheduled"; r.down && (r.down.when = "el 4/12");
+      r.rige = `Queda programado para el 4/12: ese día se genera el cargo del año y vence el 9/12.`;
+      r.later.push([`4/12 · ${L} anual, 4/12/2026 al 3/12/2027`, anual(pt)]);
+      if (sitioPaidToday) r.today.push(...sitioLines);
+    }
+    return r;
+  }
+
+  // anual en curso (4/8/2026 → 3/8/2027)
+  if (t.period === "anual") {
+    if (dir === 0) { r.kind = "same"; r.later.push(["4/8/2027 · Renovación", anual(pt)]); return r; }
+    if (dir > 0) {
+      const pr = prorate(anual(pt) - anual(pc), HOY, YEAR.start, YEAR.end);
+      r.today.push([`Diferencia ${Lc} → ${L} anual, 19/11/2026 al 3/8/2027 (${pr.days} de ${pr.periodDays} días)`, pr.cents]);
+      r.rige = `${L} rige hoy. Pagás solo la diferencia por lo que queda de tu año.`;
+      r.later.push([`4/8/2027 · Renovación ${L} anual`, anual(pt)]);
+    } else {
+      r.kind = "scheduled"; r.down && (r.down.when = "el 4/8/2027");
+      r.rige = `Con el año pagado, la bajada rige al terminar tu año: el 4/8/2027. Hasta entonces seguís con ${Lc}. No hay reintegro por bajar de plan.`;
+      r.later.push([`4/8/2027 · Renovación ${L} anual`, anual(pt)]);
+    }
+    return r;
+  }
+  r.kind = "scheduled"; r.down && (r.down.when = "el 4/8/2027");
+  r.rige = "Pasar a mensual rige al terminar tu año pagado: el 4/8/2027.";
+  if (dir > 0) r.notes.push(`¿Querés ${L} ya? Elegí Anual: pagás solo la diferencia hasta el 3/8/2027.`);
+  r.later.push([`4/8/2027 y cada día 4 · ${L} mensual`, pt]);
+  return r;
+}
+
+function planCard(k) {
+  const c = CUR[cur], P = PLANES[k], an = tgt.period === "anual";
+  const isCur = k === c.plan && (c.period === "prueba" || c.period === tgt.period);
+  const sel = tgt.plan === k;
+  let price, eq = "";
+  if (k === "LIBRE") { price = `<span class="amt" style="font-family:var(--font)">A medida</span>`; eq = "Te armamos una propuesta según tu institución."; }
+  else if (an) { price = `<span class="amt">${fmt(anual(P.mes))}</span><small>por año</small>`; eq = `<s class="mono">${fmt(P.mes * 12)}</s> · equivale a <span class="mono">${fmt(anual(P.mes) / 12)}</span> por mes<br><span class="save">Ahorrás ${fmt(ahorroAnual(P.mes))}</span>`; }
+  else { price = `<span class="amt">${fmt(P.mes)}</span><small>por mes</small>`; eq = `O <span class="mono">${fmt(anual(P.mes))}</span> por año (10 % menos)`; }
+  let site = "";
+  if (k !== "LIBRE") {
+    if (c.sitio) site = `<div class="site bonif">${ic("globe")}Ya tenés el Sitio</div>`;
+    else if (k === "INDIVIDUAL") site = `<div class="site">${ic("globe")}Sitio: ${fmt(SITIO)} aparte</div>`;
+    else if (an) site = `<div class="site bonif">${ic("spark")}<span><b>Sitio bonificado</b> · ahorrás ${fmt(SITIO)} más</span></div>`;
+    else site = `<div class="site">${ic("globe")}Sitio: ${fmt(SITIO)}, o bonificado con el anual</div>`;
+  }
+  const dir = ORDEN.indexOf(k) - ORDEN.indexOf(c.plan);
+  let btn;
+  if (k === "LIBRE") btn = `<button class="btn ${sel ? "btn-primary" : "btn-ghost"} btn-block" data-plan="LIBRE">Consultanos</button>`;
+  else if (isCur && c.period !== "prueba") btn = `<button class="btn btn-ghost btn-block" data-plan="${k}" ${sel ? 'aria-pressed="true"' : ""}>${sel ? "Tu plan actual" : "Volver a tu plan"}</button>`;
+  else btn = `<button class="btn ${sel ? "btn-primary" : "btn-ghost"} btn-block" data-plan="${k}">${sel ? ic("check") + "Elegido" : dir > 0 ? `Subir a ${P.label}` : dir < 0 ? `Bajar a ${P.label}` : c.period === "prueba" ? `Elegir ${P.label}` : `Pasar a ${tgt.period === "anual" ? "anual" : "mensual"}`}</button>`;
+  const now = isCur ? `<span class="tag t-dark now">${c.period === "prueba" ? "En prueba" : "Tu plan"}</span>` : "";
+  return `<article class="plan" aria-current="${sel}" aria-labelledby="p-${k}">${now}<h3 id="p-${k}">${P.label}</h3><div class="who">${WHO[k]}</div><div class="price">${price}</div><div class="eq">${eq}</div><ul>${BUL[k].map((b) => b[0] === "+" ? `<li class="plus">${ic("check")}${esc(b.slice(1))}</li>` : `<li>${ic("check")}${esc(b)}</li>`).join("")}</ul>${site}<div class="pick">${btn}</div></article>`;
+}
+
+function sitioCard() {
+  const c = CUR[cur], bonif = tgt.period === "anual" && tgt.plan !== "INDIVIDUAL" && tgt.plan !== "LIBRE";
+  let right;
+  if (c.sitio) right = `<span class="tag t-lime">Ya lo tenés</span>`;
+  else if (tgt.plan === "LIBRE") right = `<span class="tag t-soft">Se arma en la propuesta</span>`;
+  else if (bonif) right = `<span class="tag t-lime">${ic("spark")}Bonificado</span>`;
+  else right = `<span class="amt">${fmt(SITIO)}</span><button class="switch" role="switch" aria-checked="${tgt.sitio}" aria-label="Sumar el Sitio" id="swSitio"></button>`;
+  const lvl = c.sitio || bonif || tgt.sitio ? 1 : 0;
+  return `<div class="addon"><div class="ai">${ic("globe")}</div><div class="atext"><h3>Sitio del consultorio</h3><p>${c.sitio ? "Bonificado con tu pago anual: es tuyo y no se vuelve a cobrar." : bonif ? "Va incluido con el anual de " + PLANES[tgt.plan].label + " por la oferta lanzamiento." : "Opcional, por única vez. Pagando el año en Consultorio o Clínica va bonificado."}</p></div><div class="right">${right}</div></div>
+  <div class="tiers"><div class="${lvl === 0 ? "on" : ""}"><b>Base · incluido</b>Tu logo y el acceso al turnero y al portal.</div><div class="${lvl === 1 ? "on" : ""}"><b>Sitio · ${fmt(SITIO)}</b>Página completa: turnos, servicios, profesionales y contacto.</div><div><b>Sitio PRO · a presupuesto</b>Dominio propio y diseño a medida. <button class="btn-link" data-contact>Consultanos</button></div></div>`;
+}
+
+function downCard(r) {
+  const el = document.getElementById("downCard");
+  if (!r.down) { el.hidden = true; picked = new Set(); return; }
+  el.hidden = false;
+  const c = CUR[cur], need = r.down.need, L = PLANES[tgt.plan].label;
+  const ok = picked.size === need;
+  const lost = tgt.plan === "INDIVIDUAL" ? "Salas y la agenda compartida" : "la sala de espera con llamado y la pantalla TV";
+  el.innerHTML = `<div class="eyebrow">Bajar a ${L}</div><h3 style="margin-top:4px">${L} tiene ${PLANES[tgt.plan].users === 1 ? "1 usuario" : "hasta " + PLANES[tgt.plan].users + " usuarios"}: elegí quiénes dejan de entrar ${r.down.when}</h3>
+  <p class="small muted" style="margin-top:4px">Quedan deshabilitados, no borrados: sus turnos y lo que cargaron siguen en el consultorio, y los reactivás si volvés a subir. También dejás de usar ${lost}; la información no se borra.</p>
+  <div class="ulist">${c.users.map(([n, role, lock], i) => `<label class="urow ${lock ? "locked" : ""}"><input type="checkbox" data-u="${i}" ${lock ? "disabled" : ""} ${picked.has(i) ? "checked" : ""}><span class="who"><b>${esc(n)}</b><span>${esc(role)}${lock ? " · no se puede elegir" : ""}</span></span></label>`).join("")}</div>
+  <p style="margin-top:10px" class="counter ${ok ? "ok" : "bad"}">${ok ? `Listo: ${need} de ${need} elegidos.` : `Elegí ${need} ${need === 1 ? "persona" : "personas"} (llevás ${picked.size}).`}</p>`;
+}
+
+function lineHTML([l, c]) { return `<div class="tl ${c < 0 ? "minus" : ""}"><span class="lbl">${esc(l)}</span><span class="lead"></span><span class="amt">${c < 0 ? "− " + fmt(-c) : fmt(c)}</span></div>`; }
+function render() {
+  const c = CUR[cur];
+  document.getElementById("h1").textContent = c.period === "prueba" ? "Elegí tu plan" : "Cambiar de plan";
+  setSeg(document.getElementById("segPer"), tgt.period);
+  document.getElementById("perHint").innerHTML = tgt.period === "anual"
+    ? `Pagando el año ahorrás <b>${fmt(ahorroAnual(PLANES.CONSULTORIO.mes))}</b> en Consultorio y <b>${fmt(ahorroAnual(PLANES.CLINICA.mes))}</b> en Clínica, más el Sitio bonificado.`
+    : `Pagás cada mes, el día 4. Con el anual ahorrás 10 %: <b>${fmt(ahorroAnual(PLANES.CONSULTORIO.mes))}</b> por año en Consultorio.`;
+  document.getElementById("plans").innerHTML = ORDEN.map(planCard).join("");
+  document.getElementById("sitioCard").innerHTML = sitioCard();
+  const r = compute();
+  downCard(r);
+  const todayTotal = r.today.reduce((a, [, v]) => a + v, 0);
+  const S = document.getElementById("summary"), B = document.getElementById("sumbar");
+  if (r.kind === "contact") {
+    S.innerHTML = `<div class="ticket-wrap"><div class="ticket"><h3 style="font-size:13px;color:var(--navy-500)">Plan Libre</h3><p style="margin-top:6px">Lo armamos con vos: cupos, sedes y precio a medida. Te respondemos en el día hábil.</p><div style="margin-top:14px"><button class="btn btn-primary btn-block" data-contact>Escribinos</button></div><p class="tnote">Mientras tanto seguís con tu plan actual, sin cambios.</p></div></div>`;
+    B.innerHTML = `<div class="s"><span>Plan Libre</span><b>A medida</b></div><div class="s2">Te contactamos y armamos la propuesta.</div><button class="btn btn-lime" data-contact>Consultanos</button>`;
+    return;
+  }
+  const blocked = r.down && picked.size !== r.down.need;
+  let cta, ctaCls = "btn-primary", dis = "";
+  if (r.kind === "same") { cta = "Es tu plan actual"; dis = "disabled"; ctaCls = "btn-ghost"; }
+  else if (r.kind === "same-trial") { cta = "Seguir con la prueba"; dis = "disabled"; ctaCls = "btn-ghost"; }
+  else if (todayTotal > 0) cta = `Confirmar y pagar ${fmt(todayTotal)}`;
+  else if (r.kind === "scheduled") cta = "Programar el cambio";
+  else cta = "Confirmar el cambio";
+  if (blocked) dis = "disabled";
+  const href = todayTotal > 0 ? `pagar.html?monto=${todayTotal}` : "";
+  const ctaHTML = (cls) => href && !dis ? `<a class="btn ${ctaCls} ${cls}" href="${href}">${esc(cta)}</a>` : `<button class="btn ${ctaCls} ${cls}" ${dis} data-confirm>${esc(cta)}</button>`;
+  const laterSum = r.laterTotal ? `<div class="ttotal" style="margin-top:6px;padding-top:8px"><span style="font-weight:700;font-size:13.5px">${esc(r.laterTotal[0])}</span><span class="amt" style="font-size:17px">${fmt(r.laterTotal[1])}</span></div>` : "";
+  S.innerHTML = `<div class="ticket-wrap"><div class="ticket">
+    <h3 style="display:flex;justify-content:space-between;font-size:13px;color:var(--navy-500)"><span>Resumen · ${esc(PLANES[tgt.plan].label)} ${tgt.period === "anual" ? "anual" : "mensual"}</span>${ic("receipt")}</h3>
+    <div style="margin-top:8px">${r.today.length ? r.today.map(lineHTML).join("") : `<p class="empty-today">Hoy no se cobra nada.</p>`}</div>
+    <div class="ttotal"><span style="font-weight:700">Hoy pagás</span><span class="amt">${fmt(todayTotal)}</span></div>
+    ${r.rige ? `<div class="rige">${ic("cal")}<span>${esc(r.rige)}</span></div>` : ""}
+    ${r.later.length ? `<div class="later"><h4>${esc(r.laterTitle)}</h4>${r.later.map(lineHTML).join("")}${laterSum}</div>` : ""}
+    ${r.notes.map((n) => `<p class="tnote">${esc(n)}</p>`).join("")}
+    <div style="margin-top:14px">${ctaHTML("btn-block")}</div>
+    ${blocked ? `<p class="tnote" style="color:var(--warn-fg)">Elegí quiénes dejan de entrar para poder confirmar.</p>` : ""}
+    <p class="tnote">Te pedimos el código de verificación para confirmar. Podés darte de baja cuando quieras desde Plan y uso.</p>
+  </div></div>`;
+  const nextLine = r.later[0] ? `${r.later[0][0].split(" · ")[0]}: ${fmt(r.laterTotal ? r.laterTotal[1] : r.later[0][1])}` : "";
+  B.innerHTML = `<button class="s" data-detail style="background:none;border:0;color:inherit;text-align:left;padding:0"><span>Hoy pagás · <u>detalle</u></span><span class="amt">${fmt(todayTotal)}</span></button><div class="s2">${esc(r.rige || "")}${nextLine ? `<br>Próximo: ${esc(nextLine)}` : ""}</div>${ctaHTML("")}`;
+}
+
+initSeg(document.getElementById("segPer"), (v) => { tgt.period = v; render(); });
+const sel = document.getElementById("selCur"); sel.value = cur;
+sel.addEventListener("change", () => { cur = sel.value; tgt = { plan: CUR[cur].plan, period: CUR[cur].period === "anual" ? "anual" : "mes", sitio: false }; picked = new Set(); render(); });
+document.addEventListener("click", (e) => {
+  const p = e.target.closest("[data-plan]"); if (p) { tgt.plan = p.dataset.plan; picked = new Set(); render(); return; }
+  if (e.target.closest("[data-detail]")) { document.getElementById("summary").scrollIntoView({ block: "start" }); return; }
+  if (e.target.closest("#swSitio")) { tgt.sitio = !tgt.sitio; render(); return; }
+  if (e.target.closest("[data-contact]")) { toast("Abre Soporte con el mensaje prellenado."); return; }
+  const cf = e.target.closest("[data-confirm]"); if (cf && !cf.disabled) toast("Listo. En la app pide la verificación y vuelve a Plan y uso.");
+});
+document.addEventListener("change", (e) => {
+  const u = e.target.closest("[data-u]"); if (!u) return;
+  const i = Number(u.dataset.u); u.checked ? picked.add(i) : picked.delete(i); render();
+});
+hydrateIcons(); render();
+</script>
+</body>
+</html>

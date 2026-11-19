@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<!--@HEAD-->
+<title>Planes y pago</title>
+<style>
+/*@BASE_CSS*/
+.hero{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px;align-items:end;margin:18px 0 26px}
+.hero h1{font-size:44px;font-weight:800;letter-spacing:-.04em;line-height:1.02}
+.hero h1 em{font-style:normal;background:var(--lime-300);padding:0 8px;border-radius:10px}
+.hero p{font-size:15px;color:var(--navy-500);margin-top:12px;max-width:56ch}
+.prices{display:grid;gap:8px}
+.prices div{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:10px 14px;background:rgba(255,255,255,.7);border-radius:12px;border:1px solid var(--glass-border)}
+.prices b{font-size:14px}
+.prices span{font-size:12.5px;color:var(--navy-400)}
+@media (max-width:800px){.hero{grid-template-columns:1fr}.hero h1{font-size:34px}}
+.screens{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.scr{display:grid;gap:8px;text-decoration:none;color:inherit;background:#fff;border-radius:var(--r-lg);box-shadow:var(--shadow-card);padding:18px;transition:transform .15s var(--ease),box-shadow .15s}
+.scr:hover{transform:translateY(-2px);box-shadow:var(--shadow-lg)}
+.scr .n{font-family:var(--mono);font-size:12px;color:var(--sky-700);font-weight:700}
+.scr h2{font-size:19px;letter-spacing:-.02em;display:flex;align-items:center;gap:8px}
+.scr p{font-size:13.5px;color:var(--navy-500)}
+.scr .go{margin-top:auto;font-weight:700;color:var(--sky-700);font-size:13.5px;display:flex;align-items:center;gap:6px}
+.facts{margin-top:22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.facts div{font-size:13px;color:var(--navy-500);padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.55);border:1px solid var(--glass-border)}
+.facts b{display:block;color:var(--navy-900)}
+</style>
+</head>
+<body>
+<div class="pbar"><span class="pbar-title"><i>BIL-0</i> Prototipos de planes y pago</span><span class="small" style="color:rgba(255,255,255,.7)">Consultorio Online · 19/11/2026</span></div>
+<main class="page">
+  <section class="hero">
+    <div>
+      <div class="eyebrow">Plan «GA» · Etapa 3 · Cobros</div>
+      <h1>Darse de alta, probar y <em>pagar solo</em>.</h1>
+      <p>Cinco pantallas navegables de la suscripción para elegir antes de construir BIL y TRF. Todas cuentan desde el 19/11/2026 y calculan los montos en vivo con las reglas de cobro (centavos enteros, proporcional por días).</p>
+    </div>
+    <div class="prices">
+      <div><b>Individual</b><span>1 usuario</span><span class="amt">$ 29.900 / mes</span></div>
+      <div><b>Consultorio</b><span>hasta 5 · Salas</span><span class="amt">$ 79.900 / mes</span></div>
+      <div><b>Clínica</b><span>hasta 10 · sala de espera y TV</span><span class="amt">$ 139.900 / mes</span></div>
+      <div><b>Anual</b><span>10 % menos · Sitio bonificado en Consultorio y Clínica</span></div>
+    </div>
+  </section>
+  <div class="screens">
+    <a class="scr" href="plan-y-uso.html"><span class="n">01</span><h2>Plan y uso</h2><p>Lo que ve el Titular: plan, uso de cupos, lo próximo a pagar y una línea de tiempo del acceso. Dos variantes (Tablero y Ficha) y seis estados, de la prueba al solo lectura.</p><span class="go">Abrir <span data-ic="arrow"></span></span></a>
+    <a class="scr" href="elegir-plan.html"><span class="n">02</span><h2>Elegir o cambiar de plan</h2><p>Los cuatro planes, mensual o anual con el ahorro en pesos, la oferta lanzamiento, el Sitio y un resumen que recalcula lo que pagás hoy (con el proporcional) y qué pasa al bajar.</p><span class="go">Abrir <span data-ic="arrow"></span></span></a>
+    <a class="scr" href="pagar.html?metodo=trf"><span class="n">03</span><h2>Pagar</h2><p>Débito automático, pagar el cargo con Mercado Pago o transferir al alias propio del consultorio, con todos los casos: de menos, de más, desde otra cuenta, no llegó y éxito.</p><span class="go">Abrir <span data-ic="arrow"></span></span></a>
+    <a class="scr" href="facturacion.html"><span class="n">04</span><h2>Facturación</h2><p>Saldo, cargos (próximo, pagado, vencido con pago parcial), pagos con su forma y comprobante, saldo a favor y la forma de pago activa con «Cambiar».</p><span class="go">Abrir <span data-ic="arrow"></span></span></a>
+    <a class="scr" href="avisos.html"><span class="n">05</span><h2>Bandas y avisos</h2><p>Lo que ve el equipo según el estado, en compu y en celular: el Titular con el botón de pagar, la Secretaria sin plata y con «Avisarle». Más el calendario de mails.</p><span class="go">Abrir <span data-ic="arrow"></span></span></a>
+  </div>
+  <div class="facts">
+    <div><b>Prueba</b>14 días en todos los planes, sin tarjeta. Después, 7 días para pagar y solo lectura.</div>
+    <div><b>Cargo mensual</b>Se genera el 4 y vence el 9. Con un pago vencido: 10 días más y solo lectura.</div>
+    <div><b>Cambios</b>Subir rige al instante con proporcional; bajar queda programado para el próximo 4.</div>
+    <div><b>Transferencia</b>Alias y CVU fijos por consultorio: se imputa sola, sin comprobante.</div>
+  </div>
+  <p class="pnote" style="margin-top:22px"><b>Para Martin:</b> la recomendación, los casos borde y las dudas están en <code>NOTAS.md</code>, en esta misma carpeta.</p>
+</main>
+<script>
+/*@BASE_JS*/
+hydrateIcons();
+</script>
+</body>
+</html>

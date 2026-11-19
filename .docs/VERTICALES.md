@@ -14,8 +14,9 @@
 >
 > **⚠️ La matriz de módulos cambia en PL (§20.5.2 del plan, contrato C-PL1 en `lib/tenant-modules.ts`):** pasa a
 > depender de vertical × plan SaaS (Individual / Consultorio / Clínica / Libre). **`salas` y `salaEspera` salen del
-> núcleo** y quedan solo en Clínica y Libre (las dos verticales; «Llegó» y «En atención» siguen en el núcleo como
-> estados de agenda; al bajar de Clínica las salas «duermen», PL-D6/D7). **`evoluciones` (EV2) entra al núcleo** de todas
+> núcleo**: `salaEspera` queda en Clínica y Libre y `salas`, desde GA WEB-0E (19-nov-2026, D-GA-14), **desde
+> Consultorio** (las dos verticales; «Llegó» y «En atención» siguen en el núcleo como estados de agenda; sin el módulo
+> las salas «duermen», PL-D6/D7). **`evoluciones` (EV2) entra al núcleo** de todas
 > las verticales y planes. En Kinesiología, plantillas/favoritos/ejercicios globales pasan a Consultorio y Clínica.
 > Hasta que PL cierre, la matriz de §3 describe el código actual.
 

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AYU-0 · Prototipos</title>
+<!--FONTS-->
+<style>
+/*BASE*/
+.top{padding:40px 0 10px;max-width:860px}
+.top h1{font-size:clamp(34px,3vw + 20px,56px);letter-spacing:-.035em;margin:14px 0 12px;line-height:1.04}
+.top p{font-size:18px;color:var(--navy-700);max-width:62ch}
+.list{list-style:none;margin:34px 0 0;padding:0;display:grid;gap:12px;counter-reset:n}
+.list li{counter-increment:n}
+.list a{display:grid;grid-template-columns:56px 1fr auto;gap:4px 18px;align-items:center;padding:18px 20px;background:#fff;border:1px solid var(--line-2);border-radius:18px;text-decoration:none;color:var(--navy-900);transition:transform .25s var(--ease),box-shadow .25s,border-color .2s}
+.list a:hover{transform:translateY(-2px);box-shadow:var(--shadow-lg);border-color:var(--sky-300)}
+.list a::before{content:counter(n,decimal-leading-zero);grid-row:span 2;font-family:var(--mono);font-size:28px;color:var(--sky-300);letter-spacing:-.04em}
+.list b{font-size:19px;letter-spacing:-.02em}
+.list .f{font-family:var(--mono);font-size:12.5px;color:var(--navy-400);margin-left:8px;font-weight:400}
+.list small{grid-column:2;font-size:15px;color:var(--navy-500);line-height:1.45}
+.list .ic{grid-row:span 2;grid-column:3;color:var(--navy-300)}
+.list a:hover .ic{color:var(--sky-700)}
+@media (max-width:560px){.list a{grid-template-columns:40px 1fr}.list a::before{font-size:20px}.list .ic{display:none}.list .f{display:block;margin:2px 0 0}}
+.rec{margin-top:28px;display:grid;gap:14px;padding:20px 22px;border-radius:20px;background:var(--navy-900);color:#dfe8f5}
+@media (min-width:860px){.rec{grid-template-columns:200px 1fr}}
+.rec h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--lime-300);font-weight:600}
+.rec ul{margin:0;padding-left:18px;display:grid;gap:6px;font-size:15.5px;line-height:1.5}
+.rec b{color:#fff}
+.meta{margin-top:18px;font-size:14px;color:var(--navy-500)}
+.meta code{font-family:var(--mono);font-size:13px;color:var(--navy-700)}
+</style>
+</head>
+<body>
+<!--ICONS-->
+<header class="site-head"><div class="wrap"><span class="logo"><!--LOGO--><span class="sect">Ayuda · AYU-0</span></span></div></header>
+<main class="wrap">
+  <section class="top">
+    <span class="eyebrow">Plan GA · bloque AYU · prototipos para elegir</span>
+    <h1>Centro de ayuda, manual por rol y ayuda del paciente</h1>
+    <p>Cinco piezas navegables, con datos ficticios. No tocan la app. Cada una tiene arriba una barra oscura con sus variantes para comparar.</p>
+  </section>
+  <ol class="list">
+    <li><a href="ayuda.html"><b>Portada de /ayuda <span class="f">ayuda.html</span></b><small>Buscador en vivo sobre 42 artículos, «Soy…», áreas y contacto. Dos variantes: A · Manual (índice sobrio) y B · Guiada (por tarea, filtrable por rol).</small><svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></a></li>
+    <li><a href="articulo.html"><b>Un artículo completo <span class="f">articulo.html</span></b><small>«Dar un turno desde la agenda», con rótulos reales del código, 7 pasos con capturas en HTML, «Ver como» por rol y un paso que depende del plan del consultorio.</small><svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></a></li>
+    <li><a href="rol.html?r=sec"><b>Página por rol <span class="f">rol.html</span></b><small>Secretaría (y Titular, Profesional, Facturación): qué ve y qué no, «Tu primer día» con avance, tareas frecuentes y sus artículos.</small><svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></a></li>
+    <li><a href="paciente.html"><b>Ayuda del paciente <span class="f">paciente.html</span></b><small>La página pública y la entrada «Ayuda» del portal en el celular. Primero el consultorio, después soporte por la web, WhatsApp o teléfono.</small><svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></a></li>
+    <li><a href="en-la-app.html"><b>La ayuda dentro de la app <span class="f">en-la-app.html</span></b><small>«¿Cómo funciona?» sobre la agenda reconstruida: A abre una pestaña nueva, B un panel lateral. Comparación y dónde va cada enlace.</small><svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></a></li>
+  </ol>
+  <section class="rec">
+    <h2>Recomendación</h2>
+    <ul>
+      <li><b>Portada: A · Manual</b>, sumándole de B la fila de tareas «Quiero…» debajo del buscador.</li>
+      <li><b>Dentro de la app: A</b>, enlace a pestaña nueva. No suma JavaScript a la agenda (179 de 180 kB).</li>
+      <li><b>Artículo:</b> capturas reales del arnés (AYU-1), con el aro lima y el número del paso encima.</li>
+    </ul>
+  </section>
+  <p class="meta">Estructura del manual (79 títulos) y dudas: <code>NOTAS.md</code>, en esta misma carpeta.</p>
+</main>
+<footer class="foot"><div class="wrap"><span>Prototipo AYU-0 · 19-nov-2026 · datos y números ficticios</span></div></footer>
+</body>
+</html>

@@ -33,3 +33,9 @@ test-results/
 /*.xlsx
 /.docs/*.csv
 /.docs/*.xlsx
+
+# GA (WEB-0 C, plan «GA» §5.4): `brand-kit/` es un paquete aparte (prototipos, guías, plantillas y video de redes). Lo que
+# renderiza (PNG, MP4, GIF) va a `out/` y se regenera; sus dependencias, a su propio `node_modules/`. Las reglas `out` y
+# `node_modules` de arriba ya los cubren sin anclar: estas lo dejan dicho por si alguien las ancla a la raíz.
+brand-kit/out/
+brand-kit/**/node_modules/

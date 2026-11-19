@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<title>Pagar el cargo</title>
+<style>
+/* BIL-0 · base común de los prototipos de planes y pago. Tokens copiados de app/globals.css (sky, lima, navy,
+   radios 10/16/22, vidrio, estados) para que la familia visual sea la de la app. Se inyecta en cada HTML con
+   _fuente/build.mjs: cada página queda autocontenida. */
+:root{
+  --sky-50:#f3f8fe;--sky-100:#e6effa;--sky-200:#d2e2f4;--sky-300:#b5cfec;--sky-400:#8fb5dd;--sky-500:#5e92cc;--sky-600:#3d74b5;--sky-700:#1f4fbe;--sky-800:#0f3781;
+  --lime-100:#ebfac1;--lime-300:#c8f564;--lime-400:#b4e94a;--lime-500:#8ecc30;--lime-700:#3d7010;
+  --navy-900:#0f1e33;--navy-700:#1b2d4a;--navy-500:#3a4d6c;--navy-400:#5a6b87;--navy-300:#6a7b96;--navy-200:#9ba9bf;--navy-100:#c6cfdd;
+  --bg-app:linear-gradient(165deg,#c7dbef 0%,#e5eef8 35%,#f2f6fc 100%);--bg-panel:#f6f9fd;
+  --card-bg:#fff;--glass-bg:rgba(255,255,255,.55);--glass-bg-strong:rgba(255,255,255,.72);--glass-border:rgba(255,255,255,.7);
+  --glass-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 8px 28px rgba(31,79,190,.12);
+  --shadow-card:0 1px 2px rgba(15,30,51,.04),0 8px 24px rgba(15,30,51,.06);
+  --shadow-lg:0 2px 4px rgba(15,30,51,.05),0 18px 48px rgba(15,30,51,.12);
+  --r-sm:10px;--r-md:16px;--r-lg:22px;
+  --danger-fg:#9f1f1f;--danger-solid:#c62828;--danger-bg:rgba(228,70,70,.1);--danger-border:rgba(176,32,32,.32);
+  --warn-fg:#7a4a00;--warn-bg:rgba(255,176,32,.14);--warn-bg-strong:rgba(255,176,32,.24);--warn-border:rgba(154,91,0,.32);
+  --success-fg:#1b704b;--success-bg:rgba(54,179,126,.12);--success-border:rgba(27,112,75,.28);
+  --line:rgba(15,30,51,.08);
+  --focus-ring:0 0 0 2px #fff,0 0 0 4px var(--sky-700);
+  --font:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;background:#e5eef8;color:var(--navy-900);font-family:var(--font);font-size:14px;line-height:1.45;overflow-x:hidden}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:var(--bg-app)}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--sky-700)}
+:focus-visible{outline:2px solid transparent;box-shadow:var(--focus-ring)}
+h1,h2,h3,h4,p{margin:0}
+svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.mono,.amt{font-family:var(--mono);letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.amt{font-weight:600;white-space:nowrap}
+.eyebrow{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-500)}
+.muted{color:var(--navy-400)}
+.small{font-size:12.5px}
+.fill{display:inline-block;border:1px dashed var(--sky-500);background:var(--sky-50);color:var(--sky-800);border-radius:6px;padding:0 6px;font-weight:600;font-size:.92em;white-space:nowrap}
+
+/* ── Barra del prototipo (no es parte de la app) ── */
+.pbar{position:sticky;top:0;z-index:60;background:var(--navy-900);color:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 16px}
+.pbar-title{font-weight:800;font-size:13px;letter-spacing:.02em;margin-right:auto;display:flex;align-items:center;gap:8px;white-space:nowrap;color:#fff;text-decoration:none}
+.pbar-title i{font-style:normal;background:var(--lime-300);color:var(--navy-900);border-radius:6px;padding:2px 7px;font-size:11px}
+.pbar .ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0;max-width:100%}
+.seg{display:inline-flex;background:rgba(255,255,255,.12);border-radius:999px;padding:3px;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.seg button{border:0;background:transparent;color:rgba(255,255,255,.78);min-height:30px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.seg button[aria-pressed="true"]{background:var(--lime-300);color:var(--navy-900)}
+.pbar label{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:rgba(255,255,255,.75);min-width:0;max-width:100%}
+.pbar select{height:34px;border-radius:999px;background:var(--navy-700);color:#fff;border:1px solid rgba(255,255,255,.25);padding:0 10px;font-size:12.5px;font-weight:600;max-width:100%;min-width:0}
+
+/* ── App simulada ── */
+.topbar{display:flex;align-items:center;gap:12px;margin:12px 16px 0;padding:8px 10px 8px 8px;border-radius:var(--r-lg)}
+.glass{background:var(--glass-bg);-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
+.logo{width:36px;height:36px;border-radius:11px;background:var(--navy-900);color:var(--lime-300);display:grid;place-items:center;font-weight:800;font-size:13px;letter-spacing:-.02em;flex:none}
+.tb-name{display:grid;line-height:1.15;min-width:0}
+.tb-name b{font-size:14px}
+.tb-name span{font-size:11.5px;color:var(--navy-400)}
+.tb-sp{flex:1}
+.avatar{width:34px;height:34px;border-radius:50%;background:var(--sky-200);color:var(--sky-800);display:grid;place-items:center;font-weight:700;font-size:12px;flex:none}
+.page{max-width:1180px;margin:0 auto;padding:20px 16px 80px}
+.crumb{font-size:12.5px;color:var(--navy-400);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.crumb b{color:var(--navy-700);font-weight:600}
+.ph{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:4px 0 16px}
+.ph h1{font-size:28px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+@media (max-width:640px){.ph h1{font-size:23px}.topbar{margin:10px 10px 0}.page{padding:16px 16px 96px}}
+
+/* ── Primitivas ── */
+.card{background:var(--card-bg);border-radius:var(--r-lg);box-shadow:var(--shadow-card);padding:20px;min-width:0}
+.card.pad-lg{padding:24px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;border:0;font-size:14px;font-weight:700;text-decoration:none;white-space:nowrap;transition:transform .15s var(--ease),box-shadow .15s var(--ease),background .15s}
+.btn:hover{transform:translateY(-1px)}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.5;cursor:not-allowed;transform:none}
+.btn[aria-busy="true"]{opacity:.75;cursor:progress;transform:none}
+.btn-primary{background:var(--sky-700);color:#fff;box-shadow:0 4px 14px rgba(31,79,190,.3)}
+.btn-lime{background:var(--lime-300);color:var(--navy-900);box-shadow:0 4px 14px rgba(160,210,60,.35)}
+.btn-dark{background:var(--navy-900);color:#fff}
+.btn-ghost{background:rgba(255,255,255,.75);color:var(--navy-900);border:1px solid rgba(15,30,51,.1)}
+.btn-link{background:none;border:0;padding:0;min-height:0;color:var(--sky-700);font-weight:700;font-size:inherit}
+.btn-link:hover{transform:none;text-decoration:underline}
+.btn-sm{min-height:36px;padding:0 14px;font-size:13px}
+.btn-block{width:100%}
+@media (max-width:767px){.btn-sm{min-height:44px}}
+.tag{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap;line-height:1.3}
+.t-sky{background:var(--sky-100);color:var(--sky-700)}
+.t-lime{background:var(--lime-300);color:var(--navy-900)}
+.t-soft{background:rgba(15,30,51,.05);color:var(--navy-700)}
+.t-ok{background:var(--success-bg);color:var(--success-fg)}
+.t-warn{background:var(--warn-bg-strong);color:var(--warn-fg)}
+.t-danger{background:var(--danger-bg);color:var(--danger-fg)}
+.t-dark{background:var(--navy-900);color:#fff}
+.dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+
+/* Bandas de aviso */
+.band{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:var(--r-md);border:1px solid transparent;font-size:13.5px;line-height:1.45}
+.band .ic{margin-top:1px}
+.band .b-body{flex:1;min-width:0}
+.band .b-body b{display:block;font-size:14px;margin-bottom:1px}
+.band .b-act{display:flex;gap:8px;flex-wrap:wrap;align-items:center;flex:none}
+.b-info{background:var(--sky-50);border-color:var(--sky-200);color:var(--sky-800)}
+.b-warn{background:#fff6e5;border-color:var(--warn-border);color:var(--warn-fg)}
+.b-danger{background:#fdf0f0;border-color:var(--danger-border);color:var(--danger-fg)}
+.b-ok{background:#effaf4;border-color:var(--success-border);color:var(--success-fg)}
+.b-lime{background:var(--lime-100);border-color:rgba(61,112,16,.25);color:var(--navy-900)}
+@media (max-width:640px){.band{flex-wrap:wrap}.band .b-act{width:100%}.band .b-act .btn{flex:1}}
+
+/* Filas de datos */
+.rows{display:grid}
+.rows>div{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line);align-items:baseline}
+.rows>div:first-child{border-top:0}
+.rows dt{color:var(--navy-500);margin:0}
+.rows dd{margin:0;text-align:right;font-weight:600}
+
+/* Medidor */
+.meter{height:8px;border-radius:999px;background:rgba(15,30,51,.07);overflow:hidden}
+.meter i{display:block;height:100%;border-radius:inherit;background:var(--sky-700)}
+
+/* Recibo: borde de abajo troquelado (máscara) y sombra con drop-shadow para que siga el troquel. */
+.ticket-wrap{filter:drop-shadow(0 1px 1px rgba(15,30,51,.05)) drop-shadow(0 12px 24px rgba(15,30,51,.10))}
+.ticket{background:#fff;border-radius:var(--r-lg) var(--r-lg) 0 0;padding:20px 20px 28px;
+  -webkit-mask:radial-gradient(circle 7px at 50% 100%,#0000 96%,#000) 0 0/18px 100% repeat-x;
+  mask:radial-gradient(circle 7px at 50% 100%,#0000 96%,#000) 0 0/18px 100% repeat-x}
+.tl{display:flex;align-items:baseline;gap:8px;font-size:13.5px;padding:5px 0}
+.tl .lbl{flex:0 1 auto;min-width:0}
+.tl .lead{flex:1;border-bottom:1.5px dotted rgba(15,30,51,.22);transform:translateY(-4px);min-width:12px}
+.tl .amt{flex:none}
+.tl.minus .amt{color:var(--success-fg)}
+.tl.sub{font-size:12px;color:var(--navy-400);padding-top:0}
+.ttotal{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-top:1.5px dashed rgba(15,30,51,.18);margin-top:10px;padding-top:12px}
+.ttotal .amt{font-size:26px;font-weight:700;letter-spacing:-.03em}
+
+/* Opción seleccionable (radio con tarjeta) */
+.opt{display:flex;gap:12px;align-items:flex-start;text-align:left;width:100%;padding:14px;border-radius:var(--r-md);border:1px solid rgba(15,30,51,.12);background:#fff;transition:border-color .15s,box-shadow .15s}
+.opt[aria-checked="true"]{border-color:var(--sky-700);box-shadow:0 0 0 1px var(--sky-700)}
+.opt .radio{width:20px;height:20px;border-radius:50%;border:2px solid var(--navy-200);flex:none;margin-top:1px;display:grid;place-items:center}
+.opt[aria-checked="true"] .radio{border-color:var(--sky-700)}
+.opt[aria-checked="true"] .radio::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--sky-700)}
+
+/* Interruptor */
+.switch{position:relative;width:44px;height:26px;border-radius:999px;background:var(--navy-200);border:0;flex:none;transition:background .15s}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .2s var(--ease)}
+.switch[aria-checked="true"]{background:var(--sky-700)}
+.switch[aria-checked="true"]::after{transform:translateX(18px)}
+
+/* Toast */
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;background:var(--navy-900);color:#fff;padding:12px 18px;border-radius:999px;font-weight:600;font-size:13.5px;box-shadow:var(--shadow-lg);z-index:90;transition:opacity .2s,transform .2s var(--ease);pointer-events:none;max-width:calc(100% - 32px)}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* Nota del prototipo (no es parte de la app) */
+.pnote{border:1px dashed rgba(15,30,51,.25);border-radius:var(--r-md);padding:10px 12px;font-size:12.5px;color:var(--navy-500);background:rgba(255,255,255,.45)}
+.pnote b{color:var(--navy-700)}
+
+.fade-in{animation:fadeIn .35s var(--ease) both}
+@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+.pay{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;align-items:start}
+.pay aside{position:sticky;top:64px}
+@media (max-width:980px){.pay{grid-template-columns:1fr}.pay aside{position:static;order:-1}}
+.methods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media (max-width:760px){.methods{grid-template-columns:1fr}}
+.opt .mi{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;flex:none;background:var(--sky-100);color:var(--sky-700)}
+.opt b{display:block;font-size:14px}
+.opt span.h{display:block;font-size:12.5px;color:var(--navy-500);margin-top:2px;line-height:1.4}
+.opt .new{margin-top:6px}
+.panel{margin-top:16px}
+.panel h2{font-size:18px;letter-spacing:-.01em}
+.panel .lead2{font-size:13.5px;color:var(--navy-500);margin-top:4px}
+
+/* Tarjeta del alias */
+.acct{position:relative;overflow:hidden;margin-top:16px;border-radius:var(--r-lg);background:linear-gradient(135deg,#0f1e33 0%,#1b2d4a 60%,#1f4fbe 140%);color:#fff;padding:20px;box-shadow:var(--shadow-lg)}
+.acct::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 92% 8%,rgba(200,245,100,.22),transparent 40%);pointer-events:none}
+.acct .co{position:absolute;right:16px;top:14px;font-weight:800;font-size:15px;color:var(--lime-300);letter-spacing:-.03em}
+.acct .lbl{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.6)}
+.acct .alias{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:4px}
+.acct .alias .mono{font-size:26px;font-weight:700;letter-spacing:.01em;word-break:break-all}
+.acct .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px;margin-top:18px;position:relative}
+.acct .grid .v{display:flex;align-items:center;gap:8px;margin-top:3px;min-width:0;flex-wrap:wrap}
+.acct .grid .v .mono{font-size:14.5px;word-break:break-all}
+.acct .fill{background:rgba(255,255,255,.08);color:#fff;border-color:rgba(200,245,100,.7)}
+.cbtn{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border-radius:999px;border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.1);color:#fff;font-size:12.5px;font-weight:700;flex:none}
+.cbtn .ic{width:15px;height:15px}
+.cbtn.light{border-color:rgba(15,30,51,.14);background:#fff;color:var(--navy-900)}
+@media (max-width:640px){.acct .grid{grid-template-columns:1fr}.acct .alias .mono{font-size:21px}.cbtn{min-height:40px}}
+.exact{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:14px;padding:14px 16px;border-radius:var(--r-md);background:#fff;box-shadow:var(--shadow-card)}
+.exact .amt{font-size:24px}
+.wait{display:flex;gap:12px;align-items:center;margin-top:14px;padding:14px 16px;border-radius:var(--r-md);background:var(--sky-50);border:1px solid var(--sky-200);color:var(--sky-800)}
+.pulse{width:12px;height:12px;border-radius:50%;background:var(--sky-700);flex:none;box-shadow:0 0 0 0 rgba(31,79,190,.5);animation:pulse 1.6s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 10px rgba(31,79,190,0)}100%{box-shadow:0 0 0 0 rgba(31,79,190,0)}}
+.spin{width:18px;height:18px;border-radius:50%;border:2.5px solid var(--sky-200);border-top-color:var(--sky-700);animation:spin 1s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+@media (max-width:640px){.acts .btn{flex:1 1 100%}}
+.rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.rules div{font-size:12.5px;color:var(--navy-500);padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.6);border:1px solid var(--line)}
+.rules b{display:block;color:var(--navy-900);font-size:13px}
+@media (max-width:640px){.rules{grid-template-columns:1fr}}
+.recv{margin-top:14px;background:var(--bg-panel);box-shadow:none;padding:6px 16px}
+.recv .rows dd{font-family:var(--mono);font-weight:600}
+.ok-hero{text-align:center;padding:28px 20px}
+.ok-hero .big{width:72px;height:72px;border-radius:50%;background:var(--lime-300);color:var(--navy-900);display:grid;place-items:center;margin:0 auto 14px;animation:pop .5s var(--ease) both}
+.ok-hero .big .ic{width:36px;height:36px;stroke-width:2.4}
+@keyframes pop{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
+.ok-hero h2{font-size:26px;letter-spacing:-.02em}
+.ok-hero .amt{font-size:34px;display:block;margin-top:6px}
+.field{display:grid;gap:6px;margin-top:14px;max-width:420px}
+.field label{font-weight:600;font-size:14px;color:var(--navy-700)}
+.field input{height:44px;border-radius:12px;border:1px solid rgba(15,30,51,.16);padding:0 14px;font-size:15px;background:#fff}
+.field small{color:var(--navy-400);font-size:12.5px}
+.secure{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--navy-400);margin-top:12px}
+.secure .ic{width:16px;height:16px}
+</style>
+</head>
+<body>
+<div class="pbar">
+  <a class="pbar-title" href="index.html"><i>BIL-0</i> Pagar</a>
+  <div class="ctl">
+    <label>Paso
+      <select id="selStep">
+        <option value="elegir">Elegir la forma</option>
+        <optgroup label="Transferencia">
+          <option value="trf:esperando">Esperando tu transferencia</option>
+          <option value="trf:buscando">Ya transferí · buscando</option>
+          <option value="trf:nollego">Todavía no llegó (30 min)</option>
+          <option value="trf:acreditado">Acreditado</option>
+          <option value="trf:menos">Llegó de menos</option>
+          <option value="trf:mas">Llegó de más</option>
+          <option value="trf:otra">Llegó desde otra cuenta</option>
+          <option value="trf:exito">Pantalla de éxito</option>
+        </optgroup>
+        <optgroup label="Mercado Pago">
+          <option value="mp:inicio">Pagar este cargo</option>
+          <option value="mp:pendiente">Vuelta: pendiente (efectivo)</option>
+          <option value="mp:rechazado">Vuelta: rechazado</option>
+          <option value="mp:exito">Vuelta: aprobado</option>
+        </optgroup>
+        <optgroup label="Débito automático">
+          <option value="debito:inicio">Activar el débito</option>
+          <option value="debito:pendiente">Falta autorizar en Mercado Pago</option>
+        </optgroup>
+      </select>
+    </label>
+    <label>Cargo
+      <select id="selCargo">
+        <option value="nov">Noviembre, vencido ($ 79.900)</option>
+        <option value="gracia">Después de la prueba ($ 47.940)</option>
+        <option value="lectura">Solo lectura, 2 cargos ($ 159.800)</option>
+        <option value="vencido">Falta de una transferencia ($ 29.900)</option>
+      </select>
+    </label>
+  </div>
+</div>
+
+<header class="topbar glass">
+  <div class="logo">CO</div>
+  <div class="tb-name"><b>Kinesio Sur</b><span>Consultorio Online</span></div>
+  <div class="tb-sp"></div>
+  <div class="avatar">LG</div>
+</header>
+
+<main class="page">
+  <div class="crumb"><a href="facturacion.html" style="text-decoration:none">Configuración › Facturación</a> <span>›</span> <b>Pagar</b></div>
+  <div class="ph"><h1 id="h1">Pagar</h1></div>
+  <div class="pay">
+    <div id="flow" style="min-width:0"></div>
+    <aside id="what"></aside>
+  </div>
+  <p class="pnote" style="margin-top:24px"><b>Prototipo.</b> Alias y CVU de ejemplo. El titular, el CUIT y la entidad de la cuenta son <span class="fill">datos a completar</span> cuando se elija el proveedor (TRF-0). Hoy es el 19/11/2026.</p>
+</main>
+
+<script>
+/* BIL-0 · helpers comunes. Las cuentas imitan lib/saas-billing-logic.ts: centavos enteros, proporcional
+   half-up `floor((2·c·d + p) / (2·p))`, días civiles con el fin del período EXCLUSIVO (el 4 siguiente). */
+"use strict";
+const HOY = "2026-11-19"; // fecha fija del prototipo: todas las pantallas cuentan desde acá
+const PLANES = {
+  INDIVIDUAL: { label: "Individual", mes: 2990000, users: 1 },
+  CONSULTORIO: { label: "Consultorio", mes: 7990000, users: 5 },
+  CLINICA: { label: "Clínica", mes: 13990000, users: 10 },
+  LIBRE: { label: "Libre", mes: null, users: null },
+};
+const ORDEN = ["INDIVIDUAL", "CONSULTORIO", "CLINICA", "LIBRE"];
+const SITIO = 14900000;
+const anual = (mesC) => (mesC * 12 * 9) / 10; // 10 % off: entero porque mes·108 es múltiplo de 10
+const ahorroAnual = (mesC) => mesC * 12 - anual(mesC);
+
+const _ARS = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
+const _ARSC = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Igual que formatARS: sin decimales si el monto es entero. */
+function fmt(c) { if (c == null) return ""; return (c % 100 !== 0 ? _ARSC : _ARS).format(c / 100); }
+
+function parseKey(k) { const [y, m, d] = k.split("-").map(Number); return { y, m, d }; }
+function key(y, m, d) { const t = new Date(Date.UTC(y, m - 1, d)); return t.toISOString().slice(0, 10); }
+function addDays(k, n) { const { y, m, d } = parseKey(k); return key(y, m, d + n); }
+function addMonths(k, n) { const { y, m, d } = parseKey(k); return key(y, m + n, d); }
+function diffDays(a, b) { const A = parseKey(a), B = parseKey(b); return Math.round((Date.UTC(B.y, B.m - 1, B.d) - Date.UTC(A.y, A.m - 1, A.d)) / 864e5); }
+function dm(k) { const { m, d } = parseKey(k); return `${d}/${m}`; }
+function dmy(k) { const { y, m, d } = parseKey(k); return `${d}/${m}/${y}`; }
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+function largo(k) { const { y, m, d } = parseKey(k); return `${d} de ${MESES[m - 1]}${y !== 2026 ? " de " + y : ""}`; }
+function halfUp(c, d, p) { return Math.floor((2 * c * d + p) / (2 * p)); }
+/** Próximo día 4 estrictamente después de `k` (o el mismo si cae 4 y `incl`). */
+function next4(k, incl) { const { y, m, d } = parseKey(k); if (d < 4 || (incl && d === 4)) return key(y, m, 4); return key(y, m + 1, 4); }
+/** Período mensual que contiene `k`: [inicio, fin) anclado al 4. */
+function periodOf(k) { const end = next4(k, false); return { start: addMonths(end, -1), end }; }
+/** Proporcional desde `from` (incluido) hasta `end` (excluido) sobre el período [start, end). */
+function prorate(diffC, from, start, end) { const p = diffDays(start, end); const d = Math.min(p, diffDays(from, end)); return { cents: d > 0 && diffC > 0 ? halfUp(diffC, d, p) : 0, days: d, periodDays: p }; }
+
+const ICON = {
+  check: '<path d="M5 12.5l4.2 4.2L19 7"/>',
+  alert: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17.2v.3"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.8v.3"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 018 0v2.5"/>',
+  card: '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/>',
+  bank: '<path d="M3 10l9-5 9 5M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/>',
+  wallet: '<path d="M4 7.5A2.5 2.5 0 016.5 5H18v4"/><rect x="4" y="7.5" width="16.5" height="11.5" rx="2.5"/><path d="M16 13.2h1.5"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0013.5 4h-7A2.5 2.5 0 004 6.5v7A2.5 2.5 0 006.5 16H8"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  users: '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0"/><path d="M16 5.2a3.5 3.5 0 010 6.6M18 14.2a6.5 6.5 0 013.5 5.8"/>',
+  receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/>',
+  cal: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.8 2.6 15.2 0 18M12 3c-2.6 2.8-2.6 15.2 0 18"/>',
+  down: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  bell: '<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 004 0"/>',
+  refresh: '<path d="M20 11a8 8 0 10-2.3 5.7"/><path d="M20 5v6h-6"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 014.8.9c0 1.7-2.4 2.1-2.4 3.6M12 17v.3"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  monitor: '<rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M8 20h8M12 16.5V20"/>',
+};
+function ic(name, cls) { return `<svg class="ic ${cls || ""}" viewBox="0 0 24 24" aria-hidden="true">${ICON[name] || ""}</svg>`; }
+function hydrateIcons(root) { (root || document).querySelectorAll("[data-ic]").forEach((el) => { el.outerHTML = ic(el.dataset.ic, el.className); }); }
+
+/** Grupo segmentado: botones con data-v; devuelve el valor al cambiar. */
+function initSeg(el, onChange) {
+  el.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-v]");
+    if (!b) return;
+    el.querySelectorAll("button[data-v]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    onChange(b.dataset.v);
+  });
+}
+function setSeg(el, v) { el.querySelectorAll("button[data-v]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.v === v))); }
+
+let _toastT;
+function toast(msg) {
+  let t = document.getElementById("toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+  t.textContent = msg; t.classList.add("on");
+  clearTimeout(_toastT); _toastT = setTimeout(() => t.classList.remove("on"), 2200);
+}
+async function copyText(text, label) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+    const ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select();
+    try { ok = document.execCommand("copy"); } catch (e2) { ok = false; } ta.remove();
+  }
+  toast(ok ? `Copiado: ${label}` : "No pudimos copiar. Seleccioná el texto y copialo a mano.");
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+/** Lee ?x=… de la URL (para abrir una pantalla en un estado desde otra). */
+function qp(name) { try { return new URLSearchParams(location.search).get(name); } catch (e) { return null; } }
+
+const ALIAS = "KINESUR.CO.PAGOS";
+const CVU = "0000156001234567890123";
+const cvuFmt = CVU.replace(/(\d{4})(?=\d)/g, "$1 ");
+const CARGOS = {
+  nov: { lines: [["Cargo de noviembre · Consultorio, 4/11 al 3/12", 7990000]], due: "Venció el 9/11. Tenés hasta el 20/11 para no pasar a solo lectura.", after: "Próximo cargo: 4/12, $ 79.900." },
+  gracia: { lines: [["Consultorio · 16/11 al 3/12 (18 de 30 días)", 4794000]], due: "Vence el 22/11. Después, solo lectura hasta que pagues.", after: "Próximo cargo: 4/12, $ 79.900 (el primer mes completo)." },
+  lectura: { lines: [["Cargo de octubre (4/10) · vencido", 7990000], ["Cargo de noviembre (4/11) · vencido", 7990000]], due: "Al acreditarse, el consultorio se reactiva en minutos.", after: "Próximo cargo: 4/12, $ 79.900.", reactiva: true },
+  vencido: { lines: [["Cargo de noviembre (4/11)", 7990000], ["Transferencia recibida el 10/11", -5000000]], due: "Lo que falta, hasta el 20/11.", after: "Próximo cargo: 4/12, $ 79.900." },
+};
+let cargo = qp("cargo") && CARGOS[qp("cargo")] ? qp("cargo") : "nov";
+const montoQ = Number(qp("monto"));
+if (montoQ > 0) { CARGOS.plan = { lines: [["Cambio de plan (detalle en el resumen)", montoQ]], due: "Se paga ahora. El cambio queda confirmado al acreditarse.", after: "El detalle de lo que sigue quedó en el resumen del cambio." }; cargo = "plan"; }
+const total = () => CARGOS[cargo].lines.reduce((a, [, v]) => a + v, 0);
+const m0 = qp("metodo"), s0 = qp(m0 === "trf" ? "trf" : m0 === "mp" ? "mp" : "x");
+let method = m0 === "trf" || m0 === "mp" || m0 === "debito" ? m0 : null;
+let step = method ? (s0 || (method === "trf" ? "esperando" : "inicio")) : null;
+
+const RECV = { acreditado: 1, otra: 1, mas: 1 };
+function paidNow() {
+  const T = total();
+  if (method !== "trf") return 0;
+  if (RECV[step]) return T;
+  if (step === "menos") return Math.floor((T * 0.6) / 1000000) * 1000000 || Math.floor(T / 2);
+  return 0;
+}
+function whatHTML() {
+  const c = CARGOS[cargo];
+  const paid = paidNow();
+  const ls = paid ? [...c.lines, ["Transferencia recibida hoy", -paid]] : c.lines;
+  const lines = ls.map(([l, v]) => `<div class="tl ${v < 0 ? "minus" : ""}"><span class="lbl">${esc(l)}</span><span class="lead"></span><span class="amt">${v < 0 ? "− " + fmt(-v) : fmt(v)}</span></div>`).join("");
+  return `<div class="ticket-wrap"><div class="ticket"><h3 style="display:flex;justify-content:space-between;font-size:13px;color:var(--navy-500);margin-bottom:8px"><span>Qué estás pagando</span>${ic("receipt")}</h3>${lines}<div class="ttotal"><span style="font-weight:700">${paid ? "Queda por pagar" : "A pagar"}</span><span class="amt">${fmt(total() - paid)}</span></div><p class="tnote small muted" style="margin-top:10px">${esc(c.due)}</p><p class="small muted" style="margin-top:6px">${esc(c.after)}</p></div></div>
+  <div class="secure">${ic("lock")}<span>No guardamos datos de tarjetas: eso queda en Mercado Pago. Precio final en pesos. Te damos un comprobante de cada pago.</span></div>`;
+}
+
+function methodsHTML() {
+  const opt = (k, icn, t, h, extra) => `<button class="opt" role="radio" aria-checked="${method === k}" data-m="${k}"><span class="mi">${ic(icn)}</span><span style="min-width:0"><b>${t}</b><span class="h">${h}</span>${extra || ""}</span></button>`;
+  return `<div class="card"><h2 style="font-size:16px">¿Cómo querés pagar?</h2><p class="lead2 small muted" style="margin:4px 0 12px">Podés cambiarla cuando quieras desde Facturación.</p>
+  <div class="methods" role="radiogroup" aria-label="Forma de pago">
+    ${opt("trf", "bank", "Transferencia", "A tu alias propio, desde cualquier banco o billetera. Se acredita sola en minutos.", `<span class="tag t-lime new">Nuevo</span>`)}
+    ${opt("mp", "wallet", "Pagar este cargo con Mercado Pago", "Tarjeta, dinero en cuenta o efectivo. Vas a Mercado Pago y volvés acá.")}
+    ${opt("debito", "card", "Débito automático con Mercado Pago", "Se debita solo el 4 de cada mes. Lo cancelás cuando quieras.")}
+  </div></div>`;
+}
+
+function recvRows(rows) { return `<div class="card recv"><dl class="rows">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl></div>`; }
+function successHTML(via, amount, extra) {
+  const c = CARGOS[cargo];
+  return `<div class="card ok-hero fade-in" role="status"><div class="big">${ic("check")}</div><h2>${c.reactiva ? "Pagaste y tu consultorio ya está activo" : "Pago acreditado"}</h2><span class="amt">${fmt(amount)}</span><p class="muted" style="margin-top:8px">${esc(via)} · 19/11/2026 10:42</p>
+  ${extra || ""}
+  <div class="rows" style="text-align:left;max-width:440px;margin:18px auto 0"><div><dt>Imputado a</dt><dd>${esc(c.lines[0][0].split(" · ")[0])}${c.lines.length > 1 && c.lines[1][1] > 0 ? " y " + esc(c.lines[1][0].split(" · ")[0]) : ""}</dd></div><div><dt>Estado</dt><dd><span class="tag t-ok">Pagado</span></dd></div><div><dt>Próximo cargo</dt><dd>4/12 · ${fmt(7990000)}</dd></div></div>
+  <div class="acts" style="justify-content:center"><a class="btn btn-ghost" href="facturacion.html?comp=1">${ic("down")}Ver comprobante</a><a class="btn btn-primary" href="plan-y-uso.html?estado=mensual">Volver a Plan y uso</a></div>
+  <p class="small muted" style="margin-top:14px">También te lo mandamos por mail a laura@kinesiosur.com.ar. El comprobante no es una factura. <span class="tag t-warn">revisar con el contador</span></p></div>`;
+}
+
+function trfHTML() {
+  const T = total();
+  const menos = Math.floor((T * 0.6) / 1000000) * 1000000 || Math.floor(T / 2);
+  const mas = Math.ceil((T * 1.2) / 1000000) * 1000000;
+  const acct = `<div class="acct"><span class="co">CO</span>
+    <div class="lbl">Tu alias para pagar</div>
+    <div class="alias"><span class="mono">${ALIAS}</span><button class="cbtn" data-copy="${ALIAS}" data-what="alias">${ic("copy")}Copiar alias</button></div>
+    <div class="grid">
+      <div><div class="lbl">CVU</div><div class="v"><span class="mono">${cvuFmt}</span><button class="cbtn" data-copy="${CVU}" data-what="CVU">${ic("copy")}Copiar</button></div></div>
+      <div><div class="lbl">Titular</div><div class="v"><span class="fill">[razón social de la plataforma]</span></div></div>
+      <div><div class="lbl">CUIT</div><div class="v"><span class="fill">[30-XXXXXXXX-X]</span></div></div>
+      <div><div class="lbl">Entidad</div><div class="v"><span class="fill">[proveedor del CVU]</span></div></div>
+    </div></div>`;
+  const exact = (amt, lbl) => `<div class="exact"><div><div class="eyebrow">${lbl || "Monto exacto"}</div><span class="amt">${fmt(amt)}</span></div><button class="cbtn light" data-copy="${(amt / 100).toFixed(amt % 100 ? 2 : 0).replace(".", ",")}" data-what="monto">${ic("copy")}Copiar monto</button></div>`;
+  const head = `<div class="card panel fade-in"><h2>Transferencia a tu alias</h2><p class="lead2">Este alias es solo de Kinesio Sur y no cambia: agendalo en tu banco y usalo todos los meses. Cuando transferís, el pago se imputa solo, sin mandar comprobante.</p>`;
+  const S = {
+    esperando: () => `${head}${acct}${exact(T)}
+      <div class="wait">${'<span class="pulse" aria-hidden="true"></span>'}<div><b>Esperando tu transferencia</b><div class="small">Te avisamos acá y por mail apenas llegue. Podés cerrar esta pantalla.</div></div></div>
+      <div class="acts"><button class="btn btn-primary" data-step="buscando">Ya transferí</button><button class="btn btn-ghost" data-m="mp">Prefiero Mercado Pago</button></div>
+      <div class="rules"><div><b>Si transferís de menos</b>El cargo queda abierto con lo que falta.</div><div><b>Si transferís de más</b>Lo que sobra queda a favor para el próximo cargo.</div><div><b>Desde otra cuenta</b>Se acepta igual. Te mostramos de quién vino.</div><div><b>Con anticipación</b>Si no hay cargo abierto, queda a favor y se usa el día 4.</div></div></div>`,
+    buscando: () => `${head}<div class="wait"><span class="spin" aria-hidden="true"></span><div><b>Buscando tu transferencia de ${fmt(T)}…</b><div class="small">Suelen llegar en menos de 5 minutos. Si ya la ves en tu banco, no la repitas.</div></div></div>${acct}<div class="acts"><button class="btn btn-ghost" data-step="esperando">Volver a los datos</button></div></div>`,
+    nollego: () => `${head}<div class="band b-warn" style="margin-top:14px">${ic("clock")}<div class="b-body"><b>Todavía no la vemos</b>Pasaron 30 minutos desde que nos avisaste. Si la hiciste, <b style="display:inline">no la repitas</b>: algunas tardan más. Revisá que el alias sea ${ALIAS} y que figure como enviada.</div></div>
+      <div class="acts"><button class="btn btn-primary" data-step="buscando">Seguir esperando</button><button class="btn btn-ghost" data-toast="Abre «Informar pago» para subir el comprobante.">Mandar el comprobante</button></div>
+      <p class="small muted" style="margin-top:10px">Con el comprobante la buscamos a mano y la imputamos. El plazo para pagar no corre mientras la revisamos. <span class="tag t-warn">decide Martin</span></p></div>`,
+    acreditado: () => `${head}<div class="band b-ok" style="margin-top:14px">${ic("check")}<div class="b-body"><b>Recibimos tu transferencia</b>El cargo quedó pagado.</div></div>${recvRows([["Recibido", fmt(T)], ["De", "Laura Gómez · CUIT 27-28456789-3"], ["Fecha", "19/11/2026 10:42"], ["Imputado a", esc(CARGOS[cargo].lines[0][0].split(" · ")[0])], ["Queda por pagar", fmt(0)]])}<div class="acts"><button class="btn btn-primary" data-step="exito">Listo</button></div></div>`,
+    menos: () => `${head}<div class="band b-warn" style="margin-top:14px">${ic("alert")}<div class="b-body"><b>Llegó de menos: faltan ${fmt(T - menos)}</b>Recibimos ${fmt(menos)} y los imputamos al cargo. Transferí lo que falta al mismo alias, antes del 20/11.</div></div>${recvRows([["Recibido", fmt(menos)], ["De", "Laura Gómez · CUIT 27-28456789-3"], ["Imputado a", "este cargo (pago parcial)"], ["Falta", fmt(T - menos)]])}${exact(T - menos, "Falta transferir")}<div class="wait"><span class="pulse" aria-hidden="true"></span><div><b>Esperando el resto</b><div class="small">Mientras falte algo, el cargo sigue abierto y el plazo corre igual.</div></div></div><div class="acts"><button class="btn btn-ghost" data-m="mp">Pagar lo que falta con Mercado Pago</button></div></div>`,
+    mas: () => `${head}<div class="band b-ok" style="margin-top:14px">${ic("check")}<div class="b-body"><b>Llegó de más: te quedan ${fmt(mas - T)} a favor</b>Recibimos ${fmt(mas)}. Pagamos el cargo y el resto se descuenta solo del próximo.</div></div>${recvRows([["Recibido", fmt(mas)], ["Imputado a este cargo", fmt(T)], ["Saldo a favor", fmt(mas - T)], ["Tu cargo del 4/12", `${fmt(7990000)} − ${fmt(mas - T)} = ${fmt(Math.max(0, 7990000 - (mas - T)))}`]])}<div class="acts"><button class="btn btn-primary" data-step="exito">Listo</button><button class="btn btn-ghost" data-toast="Abre Soporte con el pedido de reintegro del saldo a favor.">Pedir el reintegro del saldo</button></div></div>`,
+    otra: () => `${head}<div class="band b-info" style="margin-top:14px">${ic("info")}<div class="b-body"><b>Llegó desde otra cuenta</b>El CUIT de quien transfirió no es el del consultorio. Lo aceptamos igual y el cargo quedó pagado.</div></div>${recvRows([["Recibido", fmt(T)], ["De", "Martín Ruiz · CUIT 20-31987654-1"], ["Cuenta", "Banco Galicia · CBU terminado en 4417"], ["Imputado a", esc(CARGOS[cargo].lines[0][0].split(" · ")[0])]])}<p class="small muted" style="margin-top:10px">¿No reconocés esta transferencia? <button class="btn-link" data-toast="Abre Soporte con los datos de la transferencia.">Avisanos</button> y la revisamos. Si hay que devolverla, el reintegro vuelve a la cuenta de origen.</p><div class="acts"><button class="btn btn-primary" data-step="exito">Listo</button></div></div>`,
+    exito: () => successHTML(`Transferencia a ${ALIAS}`, T),
+  };
+  return (S[step] || S.esperando)();
+}
+
+function mpHTML() {
+  const T = total();
+  if (step === "exito") return successHTML("Mercado Pago · tarjeta Visa", T);
+  const top = `<div class="card panel fade-in"><h2>Pagar este cargo con Mercado Pago</h2><p class="lead2">Te llevamos a Mercado Pago para pagar ${fmt(T)} con tarjeta, dinero en cuenta o efectivo. Al terminar volvés acá.</p>`;
+  if (step === "pendiente") return `${top}<div class="band b-info" style="margin-top:14px">${ic("clock")}<div class="b-body"><b>Tu pago quedó pendiente</b>Elegiste pagar en efectivo. Cuando pagues en el local, Mercado Pago nos avisa y se acredita solo (puede tardar hasta 2 días hábiles). Si se pasa el plazo del 20/11 antes de que se acredite, igual no perdés lo pagado.</div></div><div class="acts"><a class="btn btn-ghost" href="#" data-toast="Abre el cupón de pago en Mercado Pago.">Ver el cupón</a><button class="btn btn-ghost" data-m="trf">Mejor transfiero (se acredita en minutos)</button></div></div>`;
+  if (step === "rechazado") return `${top}<div class="band b-danger" style="margin-top:14px">${ic("x")}<div class="b-body"><b>Mercado Pago no aprobó el pago</b>No se te cobró nada. Probá con otra tarjeta o pagá por transferencia.</div></div><div class="acts"><button class="btn btn-primary" data-toast="Abre Mercado Pago de nuevo.">Probar de nuevo</button><button class="btn btn-ghost" data-m="trf">Pagar por transferencia</button></div></div>`;
+  return `${top}<div class="acts"><button class="btn btn-primary" data-toast="Abre Mercado Pago. Al volver, se ve el resultado acá.">${ic("wallet")}Pagar ${fmt(T)} en Mercado Pago</button></div><p class="small muted" style="margin-top:10px">Mercado Pago puede sumar el costo de pagar en cuotas si las elegís. El monto de este cargo es ${fmt(T)}.</p></div>`;
+}
+
+function debitoHTML() {
+  const T = total();
+  const note = `<div class="band b-info" style="margin-top:14px">${ic("info")}<div class="b-body"><b>El débito arranca con el próximo cargo (4/12)</b>Este cargo de ${fmt(T)} pagalo ahora con Mercado Pago o por transferencia.</div><div class="b-act"><button class="btn btn-ghost btn-sm" data-m="trf">Transferir</button><button class="btn btn-ghost btn-sm" data-m="mp">Mercado Pago</button></div></div>`;
+  if (step === "pendiente") return `<div class="card panel fade-in"><h2>Débito automático con Mercado Pago</h2><div class="band b-warn" style="margin-top:14px">${ic("clock")}<div class="b-body"><b>Falta autorizar el débito en Mercado Pago</b>Empezaste el 19/11 a las 10:31. Hasta que lo autorices, no se debita nada.</div></div><div class="acts"><button class="btn btn-primary" data-toast="Abre Mercado Pago para terminar la autorización.">Continuar en Mercado Pago</button><button class="btn btn-ghost" data-toast="Cancela la autorización pendiente en Mercado Pago.">Cancelar</button></div>${note}</div>`;
+  return `<div class="card panel fade-in"><h2>Débito automático con Mercado Pago</h2><p class="lead2">Se debita el 4 de cada mes el monto de tu cargo. Te avisamos por mail unos días antes con el monto. Lo cancelás cuando quieras, desde acá o desde Mercado Pago. La tarjeta la cargás en Mercado Pago, no acá.</p>
+  <div class="field"><label for="em">Email de tu cuenta de Mercado Pago</label><input id="em" type="email" autocomplete="email" placeholder="laura@kinesiosur.com.ar"><small>Es el email con el que entrás a Mercado Pago. Ahí autorizás el débito.</small></div>
+  <div class="acts"><button class="btn btn-primary" data-toast="Abre Mercado Pago para autorizar el débito.">Continuar en Mercado Pago</button></div>${note}</div>`;
+}
+
+function render() {
+  document.getElementById("what").innerHTML = whatHTML();
+  let flow = "";
+  const done = step === "exito";
+  document.querySelector(".pay").style.gridTemplateColumns = done ? "minmax(0,720px)" : "";
+  document.querySelector(".pay").style.justifyContent = done ? "center" : "";
+  document.getElementById("what").hidden = done;
+  if (!done && !(method === "trf" && (RECV[step] || step === "menos" || step === "buscando"))) flow += methodsHTML();
+  if (method === "trf") flow += trfHTML();
+  else if (method === "mp") flow += mpHTML();
+  else if (method === "debito") flow += debitoHTML();
+  else flow += `<p class="small muted" style="margin-top:12px;padding:0 4px">Elegí una forma para ver los pasos.</p>`;
+  document.getElementById("flow").innerHTML = flow;
+  document.getElementById("h1").textContent = done ? "Listo" : "Pagar";
+  document.getElementById("selStep").value = method ? `${method}:${step}` : "elegir";
+  document.getElementById("selCargo").value = CARGOS[cargo] && cargo !== "plan" ? cargo : "nov";
+}
+document.getElementById("selStep").addEventListener("change", (e) => {
+  const v = e.target.value; if (v === "elegir") { method = null; step = null; } else { [method, step] = v.split(":"); }
+  render();
+});
+document.getElementById("selCargo").addEventListener("change", (e) => { cargo = e.target.value; render(); });
+document.addEventListener("click", (e) => {
+  const m = e.target.closest("[data-m]"); if (m) { if (method === "trf" && step === "menos") { const c = CARGOS[cargo], got = paidNow(); CARGOS.resto = { lines: [...c.lines, ["Transferencia recibida hoy", -got]], due: c.due, after: c.after, reactiva: c.reactiva }; cargo = "resto"; } method = m.dataset.m; step = method === "trf" ? "esperando" : "inicio"; render(); window.scrollTo({ top: 0 }); return; }
+  const s = e.target.closest("[data-step]"); if (s) { step = s.dataset.step; render(); return; }
+  const c = e.target.closest("[data-copy]"); if (c) { copyText(c.dataset.copy, c.dataset.what); return; }
+  const t = e.target.closest("[data-toast]"); if (t) { e.preventDefault(); toast(t.dataset.toast); }
+});
+hydrateIcons(); render();
+</script>
+</body>
+</html>

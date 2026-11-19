@@ -49,7 +49,8 @@ describe("[PL-1a] getPublicPlanCatalog (C-PL2)", () => {
 
   it("[ZF3] A2: la clave lleva los textos de los bullets (sacar uno no deja el viejo 1 h en el Data Cache)", async () => {
     const c = cache.calls.find((x) => x.tags?.includes(SAAS_PLANS_TAG));
-    expect(c?.keyParts).toHaveLength(3);
+    // GA WEB-0E: una cuarta parte, la matriz (`MATRIX_KEY`, la fija `[GA-WEB-0E-9]`); los bullets siguen en la tercera.
+    expect(c?.keyParts).toHaveLength(4);
     db.findMany.mockResolvedValue(M8_ROWS);
     const bullets = new Set((await getPublicPlanCatalog()).flatMap((p) => p.features.flatMap((f) => f.bullets)));
     const key = c!.keyParts![2].split("|");
@@ -90,7 +91,7 @@ describe("[PL-1a] getPublicPlanCatalog (C-PL2)", () => {
     expect(report.reportError).toHaveBeenCalledWith("saas_plans.public_catalog_failed", expect.any(Error));
   });
 
-  it("features: las dos verticales, ≤ 8 bullets, sin módulos Kine en General ni salas antes de Clínica", async () => {
+  it("features: las dos verticales, ≤ 8 bullets, sin módulos Kine en General; salas desde Consultorio y sala de espera desde Clínica (GA WEB-0E)", async () => {
     db.findMany.mockResolvedValue(M8_ROWS);
     const c = await getPublicPlanCatalog();
     for (const p of c) {
@@ -105,8 +106,10 @@ describe("[PL-1a] getPublicPlanCatalog (C-PL2)", () => {
     }
     const all = (plan: string) => c.find((p) => p.plan === plan)!.features.flatMap((f) => f.bullets).join(" | ");
     expect(all("INDIVIDUAL")).not.toMatch(/Sala/);
-    expect(all("CONSULTORIO")).not.toMatch(/Sala/);
+    expect(all("CONSULTORIO")).toMatch(/Salas: /);
+    expect(all("CONSULTORIO")).not.toMatch(/Sala de espera/);
     expect(all("CLINICA")).toMatch(/Sala de espera/);
+    expect(all("CLINICA")).not.toMatch(/Salas: /); // la hereda con «Todo lo del plan Consultorio»
     expect(c[1].features[1].bullets[0]).toBe("Todo lo del plan Individual");
     expect(c[1].features[1].bullets.join(" | ")).toContain("Catálogo de ejercicios incluido");
   });

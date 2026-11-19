@@ -85,6 +85,11 @@ const DIR_PREFIXES = [
   // CF3 (SD-R, §30 D-CF3-10): sede digital `/<slug>` (grupo de bundle `public`, ≤120). La crea SD-U en W4; mientras no
   // exista no aporta entradas (ver el test de sanidad de abajo).
   "app/(sede)/",
+  // GA (WEB-0 A, plan «GA» §5.2): el sitio de la marca (`/funcionalidades`, `/precios`, `/seguridad`, `/para/<tipo>`) y
+  // la ayuda (`/ayuda`), grupo de bundle `public` (≤120), `force-static`. Los crean WEB-0 B y el bloque AYU: mientras no
+  // existan no aportan entradas ([GA-WEB-0A-3]).
+  "app/(marketing)/",
+  "app/(ayuda)/",
 ];
 /**
  * CF3 (SD-R): los componentes de la sede también son entradas, no solo lo que alcanza el grafo desde `app/(sede)/`. Así
@@ -101,6 +106,12 @@ const COMPONENT_ENTRY_DIRS = [
   "components/exercise-gallery",
   // [EJ-UL] Vista del link público `/e/<code>` (F1 C-EJ10): server + isla «Imprimir»; sin framer ni overlays.
   "components/exercise-link",
+  // GA (WEB-0 A, plan «GA» §5.2): la base de movimiento de la landing (`components/marketing/reveal.tsx`), las escenas de
+  // producto (`components/scenes/`, server components animados por CSS) y los componentes de la ayuda. Entradas propias,
+  // como la sede: si una escena importara Modal o framer, rompe acá aunque todavía ninguna página la monte.
+  "components/marketing",
+  "components/scenes",
+  "components/ayuda",
 ];
 const SINGLE = ["app/page.tsx", "app/not-found.tsx", "app/global-error.tsx", "app/error.tsx"];
 
@@ -180,6 +191,30 @@ describe("[VX F-d] superficies públicas sin framer-motion ni providers de UI (C
     expect(files.length).toBeGreaterThanOrEqual(7);
     const entries = publicEntries();
     for (const f of files) expect(entries, f).toContain(f);
+  });
+
+  // [GA-WEB-0A-3] Plan «GA» §5.2: el sitio de la marca (`app/(marketing)/`), la ayuda (`app/(ayuda)/`) y sus componentes
+  // (`components/marketing`, `components/scenes`, `components/ayuda`) los crean WEB-0 B/D y las olas siguientes. El guard
+  // tolera que no existan, pero no puede pasar en vacío cuando existan: el predicado los toma (rutas sintéticas) y, si la
+  // carpeta está, todos sus archivos son entradas.
+  it("[GA-WEB-0A-3] el sitio de la marca y la ayuda son superficie pública, existan o no todavía", () => {
+    for (const f of [
+      "app/(marketing)/layout.tsx",
+      "app/(marketing)/not-found.tsx",
+      "app/(marketing)/precios/page.tsx",
+      "app/(marketing)/funcionalidades/[modulo]/page.tsx",
+      "app/(ayuda)/ayuda/page.tsx",
+      "app/(ayuda)/ayuda/[area]/[slug]/page.tsx",
+      "components/marketing/reveal.tsx",
+      "components/scenes/agenda-scene.tsx",
+      "components/ayuda/search.tsx",
+    ])
+      expect(isPublicEntry(f), f).toBe(true);
+    for (const f of ["app/(marketing-x)/a.tsx", "components/marketingx/a.tsx", "components/scene/a.tsx", "components/ayuda-x.tsx"])
+      expect(isPublicEntry(f), f).toBe(false);
+    const entries = publicEntries();
+    for (const d of ["app/(marketing)", "app/(ayuda)", "components/marketing", "components/scenes", "components/ayuda"])
+      for (const f of walk(join(ROOT, d)).map(rel)) expect(entries, f).toContain(f);
   });
 
   it("[EJ-GAL4] components/exercise-gallery/* son entradas del guard", () => {
