@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sitio A · Cálida</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Tokens copiados de app/globals.css: :root (sky) y los bloques [data-palette] «mint» y «tmp». El sitio usa los
+   mismos nombres (--sky-*, --lime-*, --navy-*) para que el pase a components/sede/ sea directo. */
+:root{
+  --sky-50:#f3f8fe;--sky-100:#e6effa;--sky-200:#d2e2f4;--sky-300:#b5cfec;--sky-400:#8fb5dd;--sky-500:#5e92cc;--sky-600:#3d74b5;--sky-700:#1f4fbe;--sky-800:#0f3781;
+  --lime-100:#ebfac1;--lime-300:#c8f564;--lime-400:#b4e94a;--lime-700:#3d7010;
+  --navy-900:#0f1e33;--navy-700:#1b2d4a;--navy-500:#3a4d6c;--navy-400:#5a6b87;--navy-300:#6a7b96;--navy-200:#9ba9bf;--navy-100:#c6cfdd;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+[data-palette="mint"]{
+  --sky-50:#eefbf6;--sky-100:#dbf4ea;--sky-200:#b7e7d2;--sky-300:#8ad5b5;--sky-400:#56bd92;--sky-500:#2ea570;--sky-600:#1f8a5b;--sky-700:#166e48;--sky-800:#0e4a30;
+  --lime-300:#dbfd8c;--lime-400:#c5f76a;
+}
+[data-palette="tmp"]{
+  --sky-50:#f1f8f9;--sky-100:#e2f0f2;--sky-200:#c6e3e7;--sky-300:#9fcfd5;--sky-400:#76b8c0;--sky-500:#53a0aa;--sky-600:#2a7480;--sky-700:#1f5a80;--sky-800:#1a436c;
+  --lime-300:#a6eedd;--lime-400:#7fe0c9;
+}
+/* ── Barra del prototipo (no es parte del sitio; con ?bare=1 no se muestra) ── */
+.pbar{background:#0f1e33;color:#fff;font:600 13px/1.2 "Onest",system-ui,sans-serif;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 16px;position:relative;z-index:60}
+.pbar a{color:#fff;text-decoration:none;display:inline-flex;align-items:center;min-height:44px;opacity:.82}
+.pbar a:hover{opacity:1}
+.pbar-t{margin-right:auto;display:flex;gap:8px;align-items:center;white-space:nowrap;font-weight:800}
+.pbar-t i{font-style:normal;background:#c8f564;color:#0f1e33;border-radius:6px;padding:2px 7px;font-size:11px}
+.pseg{display:inline-flex;background:rgba(255,255,255,.12);border-radius:999px;padding:3px;max-width:100%}
+.pseg button{border:0;background:transparent;color:rgba(255,255,255,.85);min-height:38px;padding:0 14px;border-radius:999px;font:600 12.5px/1 "Onest",system-ui,sans-serif;white-space:nowrap;cursor:pointer}
+.pseg button[aria-pressed="true"]{background:#c8f564;color:#0f1e33}
+.pseg button:focus-visible,.pbar a:focus-visible{outline:2px solid #c8f564;outline-offset:2px}
+@media(max-width:620px){.pseg{width:100%}.pseg button{flex:1;padding:0 6px;min-height:44px}}
+html[data-bare] .pbar{display:none}
+.ptoast{position:fixed;left:50%;top:14px;transform:translate(-50%,-160%);background:#0f1e33;color:#fff;font:600 13px/1.4 "Onest",system-ui,sans-serif;padding:10px 16px;border-radius:12px;z-index:99;width:max-content;max-width:calc(100vw - 32px);box-shadow:0 12px 32px rgba(15,30,51,.3);transition:transform .3s cubic-bezier(.2,.8,.2,1);pointer-events:none}
+.ptoast.on{transform:translate(-50%,0)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ═════════ SITIO A · «Cálida» ═════════
+   Papel tibio, formas redondas y la foto de portada en un arco. Bricolage Grotesque para los títulos, Onest para leer.
+   El color es SIEMPRE el del consultorio (--sky-* de su paleta); el papel y la tinta son neutros. */
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;scroll-padding-top:84px}
+body{margin:0;background:#fbf7f0;color:var(--navy-900);font-family:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:17px;line-height:1.6;-webkit-font-smoothing:antialiased}
+#site{--paper:#fbf7f0;--line:rgba(15,30,51,.1);--brand:var(--sky-700);--deep:var(--sky-800);--display:"Bricolage Grotesque","Onest",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p,ul,ol,table{margin:0}
+ul,ol{padding:0;list-style:none}
+a{color:inherit}
+svg.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+:focus-visible{outline:3px solid var(--brand);outline-offset:3px;border-radius:10px}
+.wrap{width:min(1160px,100% - 32px);margin-inline:auto}
+@media(min-width:900px){.wrap{width:min(1160px,100% - 96px)}}
+.skip{position:absolute;left:16px;top:-80px;background:var(--navy-900);color:#fff;padding:12px 16px;border-radius:12px;z-index:70;text-decoration:none}
+.skip:focus{top:12px}
+
+/* Botones */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:0 26px;border-radius:999px;font:600 16px/1.1 "Onest",system-ui,sans-serif;text-decoration:none;border:0;cursor:pointer;text-align:center;transition:transform .25s var(--ease),background-color .2s,box-shadow .25s var(--ease)}
+.btn-p{background:var(--brand);color:#fff;box-shadow:0 14px 28px -14px var(--brand)}
+.btn-p:hover{background:var(--deep);transform:translateY(-2px);box-shadow:0 18px 30px -14px var(--deep)}
+.btn-g{background:#fff;color:var(--navy-900);box-shadow:inset 0 0 0 1.5px rgba(15,30,51,.14)}
+.btn-g:hover{box-shadow:inset 0 0 0 1.5px var(--brand);transform:translateY(-2px)}
+.btn-l{background:var(--lime-300);color:var(--navy-900)}
+.btn-l:hover{background:var(--lime-400);transform:translateY(-2px)}
+.btn-d{background:rgba(255,255,255,.12);color:#fff;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35)}
+.btn-d:hover{background:rgba(255,255,255,.2);transform:translateY(-2px)}
+.btn-sm{min-height:44px;padding:0 20px;font-size:15px}
+.btn-block{width:100%}
+.btn:active{transform:translateY(0) scale(.98)}
+.tlink{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-weight:600;color:var(--brand);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:4px}
+.tlink:hover{color:var(--deep)}
+.tlink svg{width:16px;height:16px;transition:transform .25s var(--ease)}
+.tlink:hover svg{transform:translate(2px,-2px)}
+
+/* Encabezado */
+.top{position:sticky;top:0;z-index:40;background:rgba(251,247,240,.88);-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%);border-bottom:1px solid var(--line)}
+.top-in{display:flex;align-items:center;gap:12px;min-height:68px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-family:var(--display);font-weight:700;font-size:18px;letter-spacing:-.01em;min-height:44px;min-width:0}
+.brand span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.logo{width:40px;height:40px;border-radius:14px;background:var(--brand);color:#fff;display:grid;place-items:center;flex:none}
+.logo svg{width:26px;height:26px}
+.nav{display:none;margin-left:auto;gap:2px}
+.nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:999px;font-size:15px;font-weight:500;color:var(--navy-700);text-decoration:none;transition:background-color .2s,color .2s}
+.nav a:hover{background:var(--sky-100);color:var(--deep)}
+.top-act{margin-left:auto;display:flex;align-items:center;gap:6px;flex:none}
+.login{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;border-radius:999px;font-weight:600;font-size:15px;text-decoration:none;color:var(--navy-700)}
+.login:hover{background:var(--sky-100);color:var(--deep)}
+.top .btn{display:none}
+@media(max-width:899px){.brand{font-size:16.5px}.login svg{display:none}.login{padding:0 4px}}
+@media(min-width:900px){.nav{display:flex}.top-act{margin-left:8px}.top .btn{display:inline-flex}}
+
+/* Hero */
+.hero{padding:28px 0 40px;position:relative}
+.hero::before{content:"";position:absolute;right:-18%;top:-12%;width:62%;aspect-ratio:1;border-radius:50%;background:radial-gradient(closest-side,var(--sky-100),transparent 72%);pointer-events:none}
+.hero-grid{display:grid;gap:36px;position:relative}
+.place{display:inline-flex;gap:8px;align-items:center;background:var(--sky-100);color:var(--deep);font-weight:600;font-size:14px;padding:8px 14px 8px 10px;border-radius:999px}
+.place svg{width:18px;height:18px}
+h1{font-family:var(--display);font-weight:700;font-size:clamp(42px,6.3vw,84px);line-height:1;letter-spacing:-.022em;margin-top:18px;text-wrap:balance}
+.under{position:relative;display:inline-block}
+.under svg{position:absolute;left:-2%;bottom:-.16em;width:104%;height:.26em;overflow:visible}
+.under path{fill:none;stroke:var(--lime-400);stroke-width:7;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:0}
+.under b{position:relative;font-weight:inherit}
+.tag{font-family:var(--display);font-weight:500;font-size:clamp(20px,2.1vw,26px);line-height:1.3;color:var(--deep);margin-top:20px;text-wrap:balance}
+.lead{margin-top:12px;color:var(--navy-700);max-width:52ch}
+.ctas{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+.art{width:100%;max-width:500px;margin-inline:auto}.art-in{position:relative}
+.arch{aspect-ratio:1/1.08;border-radius:999px 999px 36px 36px;overflow:hidden;background:var(--sky-100);box-shadow:0 40px 70px -40px rgba(15,30,51,.45)}
+.scene{display:block;width:100%;height:100%}
+.scene .beam{animation:beam 7s ease-in-out infinite alternate}
+.scene .leaf{transform-box:fill-box;transform-origin:50% 100%;animation:sway 6s ease-in-out infinite alternate}
+.scene g:nth-child(even)>.leaf{animation-duration:7.5s;animation-direction:alternate-reverse}
+@keyframes beam{from{opacity:.16}to{opacity:.34}}
+@keyframes sway{from{rotate:-2.2deg}to{rotate:2.2deg}}
+.float{position:absolute;left:0;bottom:22px;background:#fff;border-radius:22px;padding:12px 16px 12px 12px;box-shadow:0 22px 44px -20px rgba(15,30,51,.45);display:flex;gap:12px;align-items:center;max-width:min(330px,92%);font-size:14.5px;font-weight:600;line-height:1.35;text-wrap:balance}
+.stack{display:flex;flex:none}
+.stack span{width:36px;height:36px;border-radius:50%;overflow:hidden;box-shadow:0 0 0 2.5px #fff}
+.stack span+span{margin-left:-12px}
+.stack svg{display:block;width:100%;height:100%}
+.seal{position:absolute;right:6%;top:4%;width:76px;height:76px;border-radius:50%;background:var(--lime-300);color:var(--navy-900);display:grid;place-items:center;box-shadow:0 14px 28px -14px rgba(15,30,51,.5);rotate:8deg}
+.seal svg{width:40px;height:40px}
+.cap{font-size:12.5px;color:var(--navy-400);margin-top:10px;text-align:center}
+@media(min-width:900px){
+  .hero{padding:44px 0 64px}
+  .hero-grid{grid-template-columns:minmax(0,1.06fr) minmax(0,.94fr);align-items:center;gap:72px}
+  .arch{aspect-ratio:4/4.9}.float{left:-36px;bottom:44px}.seal{width:96px;height:96px}.seal svg{width:52px;height:52px}
+}
+
+/* Datos rápidos */
+.facts{display:grid;background:#fff;border-radius:28px;box-shadow:0 1px 0 var(--line),0 30px 50px -40px rgba(15,30,51,.35);overflow:hidden}
+.facts li{display:flex;gap:14px;padding:18px 20px;align-items:flex-start}
+.facts li+li{border-top:1px solid var(--line)}
+.f-ico{width:44px;height:44px;border-radius:50%;background:var(--sky-100);color:var(--deep);display:grid;place-items:center;flex:none}
+.f-l{font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--navy-400)}
+.f-v{font-weight:600;line-height:1.4;margin-top:2px}
+.facts .tlink{font-size:15px;margin-bottom:-10px}
+@media(min-width:900px){.facts{grid-template-columns:repeat(3,1fr)}.facts li{padding:24px 26px}.facts li+li{border-top:0;border-left:1px solid var(--line)}}
+
+/* Secciones */
+.sec{padding:64px 0}
+.panel{background:var(--sky-50);border-radius:32px;margin-inline:8px}
+.kicker{display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--brand)}
+.kicker::before{content:"";width:22px;height:2px;border-radius:2px;background:currentColor}
+h2{font-family:var(--display);font-weight:700;font-size:clamp(32px,4.1vw,54px);line-height:1.05;letter-spacing:-.02em;margin-top:12px;text-wrap:balance}
+.sec-lead{color:var(--navy-700);max-width:56ch;margin-top:14px}
+h3{font-family:var(--display);font-weight:600;letter-spacing:-.015em;line-height:1.2}
+@media(min-width:900px){.sec{padding:104px 0}.panel{border-radius:48px;margin-inline:20px}}
+
+/* Profesionales */
+.pros{display:grid;gap:14px;margin-top:36px}
+.pro{background:#fff;border-radius:28px;padding:18px;display:flex;flex-direction:column;gap:14px;box-shadow:0 1px 0 var(--line),0 26px 44px -36px rgba(15,30,51,.4);transition:transform .35s var(--ease),box-shadow .35s var(--ease)}
+.pro:hover{transform:translateY(-5px);box-shadow:0 1px 0 var(--line),0 34px 50px -34px rgba(15,30,51,.5)}
+.pro-head{display:flex;gap:14px;align-items:center}
+.portrait{width:76px;height:76px;border-radius:50%;overflow:hidden;flex:none;display:block}
+.portrait svg{display:block;width:100%;height:100%;transition:scale .6s var(--ease)}
+.pro:hover .portrait svg{scale:1.06}
+.pro h3{font-size:21px}
+.pro-spec{font-weight:600;color:var(--brand);font-size:15px;line-height:1.35;margin-top:2px}
+.pro-lic{font-size:13.5px;color:var(--navy-400);margin-top:2px}
+.pro-bio{font-size:15.5px;color:var(--navy-700);line-height:1.55}
+.pro-days{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:600;color:var(--navy-500);margin-top:auto}
+.pro-days svg{width:18px;height:18px}
+@media(min-width:720px){.pros{grid-template-columns:repeat(2,1fr);gap:18px}}
+@media(min-width:1080px){
+  .pros[data-n="3"]{grid-template-columns:repeat(3,1fr)}.pros[data-n="4"]{grid-template-columns:repeat(4,1fr)}
+  .pros:not([data-n="1"]):not([data-n="2"]) .pro-head{flex-direction:column;align-items:flex-start}
+  .pros:not([data-n="1"]):not([data-n="2"]) .portrait{width:100%;height:auto;aspect-ratio:1/.86;border-radius:20px}
+}
+/* Un solo profesional: una ficha ancha en vez de una tarjeta perdida en la grilla */
+.solo{display:grid;gap:24px;margin-top:36px;background:#fff;border-radius:32px;padding:20px;box-shadow:0 1px 0 var(--line),0 30px 50px -40px rgba(15,30,51,.4)}
+.solo .portrait{width:100%;height:auto;aspect-ratio:1/.9;border-radius:999px 999px 24px 24px;max-width:340px;margin-inline:auto}
+.solo h3{font-size:clamp(26px,3vw,36px)}
+.solo-body{display:flex;flex-direction:column;gap:14px;align-items:flex-start}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{background:var(--sky-100);color:var(--deep);font-weight:600;font-size:14px;padding:7px 14px;border-radius:999px;line-height:1.3}
+@media(min-width:800px){.solo{grid-template-columns:320px minmax(0,1fr);padding:32px;gap:48px;align-items:center}.solo .pro-bio{font-size:18px;line-height:1.6}}
+
+/* Servicios */
+.svcs{display:grid;gap:12px;margin-top:36px}
+.svc{background:#fff;border-radius:24px;padding:20px 16px 14px 20px;display:flex;flex-direction:column;gap:6px;text-decoration:none;transition:transform .3s var(--ease),box-shadow .3s var(--ease)}
+.svc:hover{transform:translateY(-4px);box-shadow:0 26px 40px -30px rgba(15,30,51,.45)}
+.svc h3{font-size:21px}
+.svc p{color:var(--navy-500);font-size:15.5px;line-height:1.5}
+.svc-meta{display:flex;gap:10px;align-items:center;margin-top:auto;padding-top:12px}
+.pill{background:var(--sky-100);color:var(--deep);font-weight:600;font-size:14px;padding:6px 12px;border-radius:999px;white-space:nowrap}
+.price{font-weight:700;font-size:15.5px;white-space:nowrap}
+.go{margin-left:auto;width:44px;height:44px;border-radius:50%;background:var(--sky-50);color:var(--brand);display:grid;place-items:center;flex:none;transition:background-color .25s,color .25s,transform .3s var(--ease)}
+.svc:hover .go{background:var(--brand);color:#fff;transform:translateX(3px)}
+.note{font-size:14.5px;color:var(--navy-500);margin-top:18px}
+@media(min-width:720px){.svcs{grid-template-columns:repeat(2,1fr);gap:16px}}
+@media(min-width:1080px){.svcs{grid-template-columns:repeat(3,1fr)}}
+
+/* Turnos: pasos */
+.steps{display:grid;gap:14px;margin-top:36px;counter-reset:s}
+.step{display:grid;grid-template-columns:48px minmax(0,1fr);column-gap:16px;padding:18px;border-radius:28px;background:#fff;box-shadow:0 1px 0 var(--line)}
+.step::before{counter-increment:s;content:counter(s);display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:var(--lime-300);font-family:var(--display);font-weight:700;font-size:22px;grid-row:span 2}
+.step h3{font-size:21px}
+.step p{color:var(--navy-700);font-size:16px;margin-top:6px}
+.turn-cta{margin-top:28px;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}
+@media(min-width:800px){.steps{grid-template-columns:repeat(3,1fr);gap:18px}.step{display:block;padding:24px 24px 26px}.step::before{margin-bottom:16px}}
+
+/* Galería */
+.gal{display:flex;gap:12px;margin:36px -16px 0;padding-inline:16px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}.gal::-webkit-scrollbar{display:none}.gal figure{flex:0 0 84%;scroll-snap-align:center}
+.gal figure{margin:0;border-radius:28px;overflow:hidden;position:relative;background:var(--sky-100)}
+.gal svg{display:block;width:100%;height:100%;aspect-ratio:4/3;transition:scale .8s var(--ease)}
+.gal figure:hover svg{scale:1.04}
+.gal figcaption{position:absolute;left:12px;bottom:12px;background:rgba(255,255,255,.94);border-radius:999px;padding:7px 14px;font-size:14px;font-weight:600}
+@media(min-width:800px){.gal{display:grid;margin-inline:0;padding-inline:0;overflow:visible;grid-template-columns:1.5fr 1fr;grid-template-rows:1fr 1fr;gap:18px}.gal figure:first-child{grid-row:span 2}.gal figure:first-child svg{aspect-ratio:auto;position:absolute;inset:0}.gal figure:first-child{min-height:420px}}
+
+/* Cómo llegar y horarios */
+.visit{display:grid;gap:16px;margin-top:36px}
+.locs{display:grid;gap:16px;align-content:start}
+.loc{background:#fff;border-radius:28px;overflow:hidden;display:flex;flex-direction:column}
+.map{display:block;width:100%;aspect-ratio:16/7.2}
+.map .pulse{transform-box:fill-box;transform-origin:center;animation:pulse 2.6s var(--ease) infinite}
+@keyframes pulse{from{scale:1;opacity:.4}to{scale:2.6;opacity:0}}
+.loc-b{padding:18px 20px 12px}
+.loc h3{font-size:21px}
+.loc-a{font-weight:600;margin-top:4px;line-height:1.45}
+.loc-n{font-size:15px;color:var(--navy-500);margin-top:4px}
+.hoursc{background:#fff;border-radius:28px;padding:22px 20px;align-self:start}
+.hoursc h3{font-size:21px}
+.live{display:flex;gap:10px;align-items:center;background:var(--lime-100);border-radius:16px;padding:10px 14px;font-weight:600;font-size:15px;margin-top:14px;line-height:1.35}
+.live i{width:9px;height:9px;border-radius:50%;background:var(--lime-700);flex:none;box-shadow:0 0 0 4px rgba(61,112,16,.18)}
+.hours{width:100%;border-collapse:collapse;margin-top:10px;font-size:16px}
+.hours th,.hours td{padding:11px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+.hours tr:last-child th,.hours tr:last-child td{border-bottom:0}
+.hours th{font-weight:600;width:42%;white-space:nowrap}
+.hours .who{text-align:right;white-space:nowrap}
+.ini{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--sky-100);color:var(--deep);font-size:11px;font-weight:700;margin-left:-6px;box-shadow:0 0 0 2px #fff}
+.hours tr.closed{color:var(--navy-400)}
+.hours tr.today th{color:var(--brand)}
+.hours tr.today th::after{content:"Hoy";margin-left:6px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;background:var(--brand);color:#fff;border-radius:999px;padding:2px 8px;vertical-align:2px}
+@media(min-width:900px){.visit{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:20px}.locs[data-n="2"]{grid-template-columns:1fr 1fr}.hoursc{padding:28px}}
+
+/* Obras sociales */
+.cov{margin-top:28px;display:flex;flex-wrap:wrap;gap:10px}
+.cov li{background:#fff;border-radius:999px;padding:10px 18px;font-weight:600;font-size:15.5px;box-shadow:inset 0 0 0 1.5px var(--line);transition:box-shadow .2s,transform .25s var(--ease)}
+.cov li:hover{box-shadow:inset 0 0 0 1.5px var(--brand);transform:translateY(-2px)}
+
+/* Contacto */
+.band{position:relative;overflow:hidden;background:var(--deep);color:#fff;border-radius:36px;padding:36px 22px;display:grid;gap:24px}
+.band h2{margin-top:0;color:#fff}
+.band p{color:rgba(255,255,255,.86);max-width:44ch;margin-top:12px}
+.band-ctas{display:flex;flex-direction:column;gap:10px;position:relative}
+.band-mark{position:absolute;right:-40px;bottom:-70px;width:300px;height:300px;color:#fff;opacity:.07;pointer-events:none}
+.band-mark svg{width:100%;height:100%}
+@media(min-width:800px){.band{grid-template-columns:1.1fr auto;align-items:center;padding:64px;border-radius:48px;gap:48px}.band-ctas{min-width:300px}}
+
+/* Pie */
+.foot{padding:48px 0 120px;font-size:15.5px}
+.foot-grid{display:grid;gap:28px}
+.foot h3{font-family:"Onest",sans-serif;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--navy-400);margin-bottom:6px}
+.foot li a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none;font-weight:500}
+.foot li a:hover{color:var(--brand);text-decoration:underline;text-underline-offset:4px}
+.foot-tag{color:var(--navy-500);margin-top:12px;max-width:34ch}
+.made{display:flex;flex-wrap:wrap;gap:6px 20px;justify-content:space-between;border-top:1px solid var(--line);margin-top:28px;padding-top:20px;font-size:14px;color:var(--navy-500)}
+.made a{color:inherit;display:inline-flex;align-items:center;min-height:44px;margin-block:-12px}
+@media(min-width:800px){.foot{padding-bottom:48px}.foot-grid{grid-template-columns:1.6fr 1fr 1fr}}
+
+/* «Sacar turno» siempre a mano en el celular */
+.dock{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:45;display:flex;gap:8px;padding:8px;background:rgba(255,255,255,.94);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-radius:999px;box-shadow:0 18px 40px -14px rgba(15,30,51,.5),0 0 0 1px var(--line);transition:transform .4s var(--ease),opacity .3s,visibility 0s}
+.dock .btn{flex:1}
+.dock .round{flex:none;width:52px;height:52px;border-radius:50%;background:var(--lime-300);color:var(--navy-900);display:grid;place-items:center}
+html.js .dock:not(.on){transform:translateY(140%);opacity:0;visibility:hidden;transition:transform .4s var(--ease),opacity .3s,visibility 0s .4s}
+@media(min-width:900px){.dock{display:none}}
+
+/* Movimiento: el estado oculto solo existe con JS y sin «reducir movimiento» */
+@media(prefers-reduced-motion:no-preference){
+  html.js [data-rv]{opacity:0;transform:translateY(22px);transition:opacity .7s var(--ease),transform .7s var(--ease);transition-delay:calc(var(--i,0)*80ms)}
+  html.js [data-rv].in{opacity:1;transform:none}
+  .hero .in-1,.hero .in-2,.hero .in-3,.hero .in-4{animation:rise .8s var(--ease) both}
+  .hero .in-2{animation-delay:.08s}.hero .in-3{animation-delay:.16s}.hero .in-4{animation-delay:.24s}
+  .hero .arch{animation:arch 1.1s var(--ease) both .1s}
+  .hero .float{animation:rise .8s var(--ease) both .55s}
+  .hero .seal{animation:pop .7s var(--ease) both .7s}
+  .under path{animation:draw .9s var(--ease) both .6s}
+  @keyframes rise{from{opacity:0;transform:translateY(20px)}}
+  @keyframes arch{from{opacity:0;clip-path:inset(18% 8% 0 8% round 999px 999px 36px 36px);transform:translateY(24px)}to{clip-path:inset(0 round 999px 999px 36px 36px)}}
+  @keyframes pop{from{opacity:0;scale:.5;rotate:-20deg}}
+  @keyframes draw{from{stroke-dashoffset:1}}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="pbar" role="region" aria-label="Controles del prototipo (no son parte del sitio)">
+<a href="index.html">← SIT-0</a><span class="pbar-t">Sitio A <i>Cálida</i></span>
+<div class="pseg" role="group" aria-label="Consultorio de ejemplo"><button type="button" data-clinic="alameda" aria-pressed="true">Alameda · 4 profesionales</button><button type="button" data-clinic="salvatierra" aria-pressed="false">Salvatierra · 1 profesional</button></div></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+  <filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="4"/><feColorMatrix values="0 0 0 0 .06  0 0 0 0 .12  0 0 0 0 .2  0 0 0 .1 0"/></filter>
+</defs></svg>
+<div id="site" data-palette="mint" data-clinic="alameda"></div>
+<script>
+/* ───────── Datos de ejemplo (FICTICIOS). La forma sigue a ClinicSite (lib/clinic-site-types.ts): servicios una vez por
+   consultorio y, por profesional, tuplas [servicio, duración, precio|null] y franjas [dow, inicio, fin] en minutos.
+   Marcados con «NUEVO» los campos que hoy no existen; con «EXISTE, no se publica» los que están en la base pero no
+   en el DTO público. ───────── */
+const CLINICS = {
+  alameda: {
+    slug: "alameda-kinesiologia", palette: "mint", name: "Alameda Kinesiología",
+    tagline: "Kinesiología y rehabilitación en Rosario",
+    description: "Somos un equipo de kinesiólogos que trabaja en conjunto. Acompañamos lesiones deportivas, postoperatorios, dolores de columna y rehabilitación respiratoria, en sesiones individuales y con un plan conversado con vos.",
+    phone: "0341 555-0142", whatsapp: "341 555-0188",
+    instagram: "alameda.kinesiologia", /* NUEVO */
+    openingSummary: "Lunes a viernes de 8 a 20 h · Sábados de 9 a 13 h",
+    visitNote: "Traé tu orden médica y los estudios que tengas. Vení con ropa cómoda.", /* NUEVO («Antes de venir») */
+    locations: [
+      { name: "Sede Echesortu", address: "Mendoza 3840, PB", city: "Rosario", province: "Santa Fe", note: "A dos cuadras de Av. Francia. Entrada con rampa." /* NUEVO */ },
+      { name: "Sede Fisherton", address: "Brassey 8215", city: "Rosario", province: "Santa Fe", note: "Se puede estacionar sobre la calle." }
+    ],
+    coverages: ["OSDE", "Swiss Medical", "Galeno", "Sancor Salud", "IAPOS", "PAMI", "Medifé", "OSECAC", "Federada Salud", "Avalian"],
+    services: [ /* desc: EXISTE (Service.description), no se publica */
+      { name: "Kinesiología", desc: "Sesión individual de tratamiento y ejercicio guiado." },
+      { name: "RPG", desc: "Reeducación postural global, uno a uno." },
+      { name: "Rehabilitación deportiva", desc: "Trabajo progresivo para volver a la actividad." },
+      { name: "Kinesiología respiratoria", desc: "Para adultos y niños, en consultorio." },
+      { name: "Drenaje linfático manual", desc: "Técnica manual suave, con indicación médica." },
+      { name: "Evaluación inicial", desc: "Primera entrevista y evaluación para armar el plan." }
+    ],
+    pros: [ /* bio: EXISTE (Practitioner.bio), no se publica */
+      { name: "Lic. Julieta Arroyo", specialty: "Kinesiología deportiva", license: "4.812",
+        bio: "Acompaña a quienes corren, juegan al hockey o al fútbol en la vuelta a la actividad.",
+        hours: [[1,480,840],[3,480,840],[5,480,840]], s: [[5,30,1500000],[0,45,1800000],[2,50,2200000]] },
+      { name: "Lic. Matías Ferreyra", specialty: "Rehabilitación traumatológica", license: "5.127",
+        bio: "Se dedica a la rehabilitación después de cirugías y fracturas, en contacto con tu traumatólogo.",
+        hours: [[1,840,1200],[2,840,1200],[3,840,1200],[4,840,1200],[5,840,1200]], s: [[5,30,1500000],[0,45,1800000],[4,50,2000000]] },
+      { name: "Lic. Carolina Benítez", specialty: "RPG y postura", license: "3.964",
+        bio: "Formada en RPG. Trabaja la postura y los dolores de columna en sesiones de una hora.",
+        hours: [[2,540,1080],[4,540,1080]], s: [[1,60,2400000],[0,45,1900000]] },
+      { name: "Lic. Tomás Quiroga", specialty: "Kinesiología respiratoria", license: "6.035",
+        bio: "Atiende kinesiología respiratoria de adultos y niños, y también sesiones generales.",
+        hours: [[2,840,1200],[4,840,1200],[6,540,780]], s: [[3,40,null],[0,45,1800000]] }
+    ],
+    gallery: [{ cap: "Sala de rehabilitación", k: "gym" }, { cap: "Gabinetes individuales", k: "room" }, { cap: "Recepción", k: "desk" }] /* NUEVO */
+  },
+  salvatierra: {
+    slug: "salvatierra-osteopatia", palette: "tmp", name: "Salvatierra Osteopatía",
+    tagline: "Osteopatía y kinesiología en Nueva Córdoba",
+    description: "Un consultorio chico, de atención uno a uno. Empezamos por escuchar y evaluar qué te pasa, y después armamos juntos cómo seguir.",
+    phone: null, whatsapp: "351 555-0177", instagram: "salvatierra.osteopatia",
+    openingSummary: "Lunes a jueves de 9 a 13 y de 15 a 19:30 h · Viernes de 9 a 13 h",
+    visitNote: "Si tenés estudios o una derivación, traelos. La primera consulta dura una hora.",
+    locations: [{ name: "Consultorio", address: "Obispo Trejo 1180, 3.º A", city: "Córdoba", province: "Córdoba", note: "Tocá el timbre 3 A. Hay ascensor." }],
+    coverages: [],
+    services: [
+      { name: "Osteopatía · primera consulta", desc: "Entrevista, evaluación y primer tratamiento." },
+      { name: "Osteopatía · seguimiento", desc: "Sesiones de control y tratamiento." },
+      { name: "Kinesiología", desc: "Sesión individual, con ejercicios para hacer en casa." }
+    ],
+    pros: [
+      { name: "Lic. Federico Salvatierra", specialty: "Osteópata y kinesiólogo", license: "7.341",
+        bio: "Kinesiólogo y osteópata. Atiende personalmente cada sesión, con tiempo para escuchar y evaluar antes de tratar. Trabaja con adultos, deportistas y embarazadas.",
+        hours: [[1,540,780],[1,900,1170],[2,540,780],[2,900,1170],[3,540,780],[3,900,1170],[4,540,780],[4,900,1170],[5,540,780]],
+        s: [[0,60,null],[1,45,null],[2,45,null]] }
+    ],
+    gallery: []
+  }
+};
+
+/* ───────── Armado puro (equivale a lib/clinic-site-logic.ts) ───────── */
+const DAYS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+const DSHORT = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+const WEEK = [1, 2, 3, 4, 5, 6, 0];
+const TITLES = /^(lic|dr|dra|klgo|klga|prof)\.?$/i;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const hm = m => { const h = Math.floor(m / 60), r = m % 60; return r ? h + ":" + String(r).padStart(2, "0") : String(h); };
+const rangeLabel = rs => rs.length ? rs.map(r => hm(r[0]) + " a " + hm(r[1])).join(" y ") + " h" : "Cerrado";
+const rangeShort = rs => rs.map(r => hm(r[0]) + "–" + hm(r[1])).join(" · ");
+const ars = c => "$ " + Math.round(c / 100).toLocaleString("es-AR");
+const words = n => n.trim().split(/\s+/).filter(w => !TITLES.test(w));
+const firstName = n => words(n)[0] || n;
+const initials = n => words(n).slice(0, 2).map(w => w[0]).join("").toUpperCase();
+const proDay = (p, d) => p.hours.filter(h => h[0] === d).map(h => [h[1], h[2]]);
+function weekTable(c) {
+  return WEEK.map(d => {
+    const rs = []; c.pros.forEach(p => proDay(p, d).forEach(r => rs.push(r.slice()))); rs.sort((a, b) => a[0] - b[0]);
+    const m = []; rs.forEach(r => { const l = m[m.length - 1]; if (l && r[0] <= l[1]) l[1] = Math.max(l[1], r[1]); else m.push(r); });
+    return { d, ranges: m, who: c.pros.filter(p => proDay(p, d).length) };
+  });
+}
+function serviceList(c) {
+  return c.services.map((s, i) => {
+    const by = [], prices = []; let dur = null;
+    c.pros.forEach(p => p.s.forEach(t => { if (t[0] === i) { by.push(p); dur = dur == null ? t[1] : Math.min(dur, t[1]); if (t[2] != null) prices.push(t[2]); } }));
+    const min = prices.length ? Math.min(...prices) : null;
+    return { name: s.name, desc: s.desc, by, dur, price: min, from: new Set(prices).size > 1 };
+  }).filter(s => s.by.length);
+}
+const priceLabel = s => s.price == null ? "" : (s.from ? "desde " : "") + ars(s.price);
+const placeText = l => [l.address, l.city && l.province && l.province !== l.city ? l.city + ", " + l.province : l.city].filter(Boolean).join(" · ");
+const todayDow = () => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(new Intl.DateTimeFormat("en-US", { timeZone: "America/Argentina/Buenos_Aires", weekday: "short" }).format(new Date()));
+const daysOf = p => WEEK.filter(d => proDay(p, d).length).map(d => DSHORT[d]);
+
+/* Logos de ejemplo (el consultorio sube el suyo en General). */
+const LOGOS = {
+  alameda: '<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="9" y="21" width="8" height="19" rx="4" fill="currentColor"/><rect x="20" y="8" width="8" height="32" rx="4" fill="currentColor"/><rect x="31" y="15" width="8" height="25" rx="4" fill="currentColor"/></svg>',
+  salvatierra: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M33 12c-9-4.5-18.5.5-17 8 1.5 7 14.5 5 16 12.5C33.5 40 24 44.5 15 40" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round"/><circle cx="35.5" cy="24" r="3" fill="currentColor"/></svg>'
+};
+const IC = {
+  cal: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>',
+  pin: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
+  clock: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+  chat: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5a8.5 8.5 0 0 1-12.6 7.4L3.5 20.5l1.6-4.3A8.5 8.5 0 1 1 20.5 11.5z"/></svg>',
+  phone: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h3.5l1.5 4.5-2 1.5a12 12 0 0 0 6 6l1.5-2 4.5 1.5V19a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>',
+  arrow: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  out: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9 8h7v7"/></svg>',
+  ig: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17" cy="7" r=".6" fill="currentColor"/></svg>',
+  card: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M3 10h18M7 15h4"/></svg>',
+  user: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.6-4 3.4-6 7-6s6.4 2 7 6"/></svg>'
+};
+
+/* ───────── Infra del prototipo: conmutador, aviso y entradas al hacer scroll ───────── */
+const Q = new URLSearchParams(location.search);
+if (Q.get("bare")) document.documentElement.setAttribute("data-bare", "1");
+document.documentElement.classList.add("js");
+let CUR = CLINICS[Q.get("c")] ? Q.get("c") : "alameda";
+const io = "IntersectionObserver" in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -6% 0px", threshold: 0.06 }) : null;
+function observeReveals() { document.querySelectorAll("[data-rv]:not(.in)").forEach(el => io ? io.observe(el) : el.classList.add("in")); }
+function markToday(c) {
+  const d = todayDow();
+  document.querySelectorAll("[data-d]").forEach(el => el.classList.toggle("today", +el.dataset.d === d));
+  const row = weekTable(c).find(r => r.d === d);
+  document.querySelectorAll("[data-today]").forEach(el => { el.textContent = row && row.ranges.length ? "Hoy, " + DAYS[d].toLowerCase() + ": " + rangeLabel(row.ranges) : "Hoy no hay turnos. Mirá los otros días."; });
+}
+let toastT;
+function ptoast(msg) {
+  let t = document.querySelector(".ptoast"); if (!t) { t = document.createElement("div"); t.className = "ptoast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+  t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 2600);
+}
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-proto]"); if (a) { e.preventDefault(); ptoast("Prototipo · " + a.dataset.proto); return; }
+  const b = e.target.closest(".pseg [data-clinic]"); if (b) setClinic(b.dataset.clinic);
+});
+function setClinic(key) {
+  CUR = key; const c = CLINICS[key], site = document.getElementById("site");
+  site.dataset.palette = c.palette; site.dataset.clinic = key;
+  document.querySelectorAll(".pseg [data-clinic]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.clinic === key)));
+  site.innerHTML = render(c, key);
+  observeReveals(); markToday(c);
+  if (typeof afterRender === "function") afterRender(c, key);
+}
+
+
+/* ───────── Ilustraciones (ocupan el lugar de las fotos que sube el consultorio) ───────── */
+const PT = [["var(--sky-200)", "var(--sky-700)", 70, 24], ["var(--lime-300)", "var(--navy-900)", 28, 30], ["var(--sky-300)", "var(--sky-800)", 74, 70], ["var(--sky-100)", "var(--sky-600)", 24, 66]];
+const portrait = i => { const [bg, fg, hx, hy] = PT[i % 4]; return `<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="100" height="100" style="fill:${bg}"/><circle cx="${hx}" cy="${hy}" r="30" fill="#fff" opacity=".4"/><circle cx="50" cy="41" r="17" style="fill:${fg}"/><path d="M13 101c0-23 16-36 37-36s37 13 37 36z" style="fill:${fg}"/></svg>`; };
+const camilla = (x, y, k) => `<g transform="translate(${x} ${y}) scale(${k})"><rect x="60" y="24" width="64" height="16" rx="6" style="fill:var(--lime-300)"/><rect x="232" y="20" width="84" height="26" rx="13" transform="rotate(-16 244 40)" style="fill:var(--sky-700)"/><rect x="8" y="38" width="254" height="28" rx="14" style="fill:var(--sky-700)"/><rect x="28" y="66" width="232" height="8" style="fill:var(--navy-700)"/><path d="M48 74v62M242 74v62M48 112h194" style="stroke:var(--navy-700)" stroke-width="7" stroke-linecap="round" fill="none"/></g>`;
+const plant = (x, y, k) => `<g transform="translate(${x} ${y}) scale(${k})"><g><ellipse class="leaf" cx="50" cy="66" rx="12" ry="44" style="fill:var(--sky-500)"/><g transform="rotate(-28 30 114)"><ellipse class="leaf" cx="30" cy="78" rx="10" ry="36" style="fill:var(--sky-600)"/></g><g transform="rotate(28 70 114)"><ellipse class="leaf" cx="70" cy="78" rx="10" ry="36" style="fill:var(--sky-600)"/></g><g transform="rotate(-56 18 120)"><ellipse class="leaf" cx="18" cy="96" rx="8" ry="24" style="fill:var(--sky-500)"/></g><g transform="rotate(56 82 120)"><ellipse class="leaf" cx="82" cy="96" rx="8" ry="24" style="fill:var(--sky-500)"/></g></g><path d="M28 112h44l-6 44H34z" style="fill:var(--sky-800)"/></g>`;
+const bars = (x, y, k) => `<g transform="translate(${x} ${y}) scale(${k})" style="fill:var(--sky-400)"><rect width="9" height="232" rx="4.5"/><rect x="87" width="9" height="232" rx="4.5"/>${[0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => `<rect x="6" y="${14 + i * 25}" width="84" height="7" rx="3.5"/>`).join("")}</g>`;
+const ball = (x, y, r, col) => `<circle cx="${x}" cy="${y}" r="${r}" style="fill:${col}"/><path d="M${x - r * .55} ${y - r * .45}a${r * .7} ${r * .7} 0 0 1 ${r * .5}-${r * .35}" stroke="#fff" stroke-width="${r * .12}" stroke-linecap="round" fill="none" opacity=".6"/>`;
+const grain = (w, h) => `<rect width="${w}" height="${h}" filter="url(#grain)"/>`;
+const cover = key => `<svg class="scene" viewBox="0 0 480 560" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Ilustración de ejemplo en el lugar de la foto de portada del consultorio">
+<rect width="480" height="560" style="fill:var(--sky-100)"/><rect y="330" width="480" height="100" style="fill:var(--sky-200)"/><rect y="424" width="480" height="136" style="fill:var(--sky-300)"/><rect y="420" width="480" height="8" fill="#fff" opacity=".75"/>
+<g transform="translate(312 86)"><path d="M0 60a60 60 0 0 1 120 0v170H0z" fill="#fff"/><path d="M60 0v230M0 118h120" style="stroke:var(--sky-200)" stroke-width="5"/></g>
+<path class="beam" d="M312 316h120l-96 190H120z" fill="#fff" opacity=".28"/>
+${key === "alameda" ? bars(48, 128, 1) : `<g transform="translate(60 120)"><rect width="104" height="176" rx="10" fill="#fff"/>${[0, 1, 2, 3, 4, 5, 6, 7].map(i => `<circle cx="${52 + Math.sin(i * .8) * 13}" cy="${24 + i * 18.5}" r="${7.4 - Math.abs(i - 3.5) * .5}" style="fill:var(--sky-500)"/>`).join("")}</g>`}
+<g transform="translate(184 148)"><rect width="92" height="70" rx="8" fill="#fff"/><circle cx="30" cy="35" r="14" style="fill:var(--lime-300)"/><path d="M52 50l14-22 14 22z" style="fill:var(--sky-400)"/></g>
+<ellipse cx="250" cy="506" rx="200" ry="26" style="fill:var(--sky-400)" opacity=".35"/>
+${camilla(104, 350, 1)}${plant(8, 344, 1.12)}
+${key === "alameda" ? ball(418, 472, 40, "var(--lime-300)") : `<g transform="translate(378 418)"><ellipse cx="34" cy="8" rx="34" ry="9" style="fill:var(--navy-700)"/><path d="M34 14v54M12 78l22-12 22 12" style="stroke:var(--navy-700)" stroke-width="6" stroke-linecap="round" fill="none"/></g>`}
+${grain(480, 560)}</svg>`;
+const galArt = k => `<svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${k === "gym"
+  ? `<rect width="400" height="300" style="fill:var(--sky-100)"/><rect y="214" width="400" height="86" style="fill:var(--sky-300)"/>${bars(40, 40, .78)}${bars(126, 40, .78)}<rect x="236" y="232" width="140" height="14" rx="7" style="fill:var(--sky-600)"/>${ball(290, 196, 36, "var(--lime-300)")}${ball(352, 208, 24, "var(--sky-500)")}`
+  : k === "room"
+  ? `<rect width="400" height="300" style="fill:var(--sky-200)"/><rect y="220" width="400" height="80" style="fill:var(--sky-400)" opacity=".7"/><g transform="translate(270 36)"><path d="M0 44a44 44 0 0 1 88 0v96H0z" fill="#fff"/></g>${camilla(40, 142, .95)}`
+  : `<rect width="400" height="300" style="fill:var(--sky-100)"/><rect y="226" width="400" height="74" style="fill:var(--sky-300)"/><path d="M290 0v70" style="stroke:var(--navy-700)" stroke-width="3"/><path d="M262 96a28 28 0 0 1 56 0z" style="fill:var(--lime-300)"/><rect x="120" y="150" width="250" height="100" rx="12" style="fill:var(--sky-700)"/><rect x="108" y="140" width="274" height="18" rx="9" style="fill:var(--sky-800)"/>${plant(20, 118, .9)}`}${grain(400, 300)}</svg>`;
+const mapArt = i => `<svg class="map" viewBox="0 0 320 144" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="320" height="144" style="fill:var(--sky-100)"/><g transform="rotate(${i ? 11 : -8} 160 72)"><rect x="38" y="-24" width="74" height="66" rx="6" style="fill:var(--sky-200)"/><rect x="204" y="102" width="90" height="70" rx="6" style="fill:var(--lime-300)" opacity=".8"/><path d="M-40 50h400M-40 98h400M120-40v230M196-40v230M276-40v230M30-40v230" stroke="#fff" stroke-width="9" fill="none"/></g><circle class="pulse" cx="160" cy="74" r="10" style="fill:var(--sky-700)"/><circle cx="160" cy="74" r="10" style="fill:var(--sky-700)"/><circle cx="160" cy="74" r="3.6" fill="#fff"/></svg>`;
+
+/* ───────── Página ───────── */
+function render(c, key) {
+  const logo = LOGOS[key], n = c.pros.length, solo = n === 1, svcs = serviceList(c), week = weekTable(c);
+  const book = (label, cls, extra) => `<a class="btn ${cls}" href="#" data-proto="abre el turnero del consultorio (/c/${c.slug}/booking)" ${extra || ""}>${label}</a>`;
+  const loc0 = c.locations[0], nameW = c.name.split(" "), last = nameW.pop();
+  const anyPrice = svcs.some(s => s.price != null);
+  return `
+<a class="skip" href="#main">Saltar al contenido</a>
+<header class="top"><div class="wrap top-in">
+  <a class="brand" href="#main" aria-label="${esc(c.name)}, inicio"><span class="logo">${logo}</span><span>${esc(c.name)}</span></a>
+  <nav class="nav" aria-label="Secciones"><a href="#profesionales">${solo ? "Quién atiende" : "Profesionales"}</a><a href="#servicios">Servicios</a><a href="#visita">Cómo llegar</a><a href="#contacto">Contacto</a></nav>
+  <div class="top-act"><a class="login" href="#" data-proto="abre el ingreso del portal del paciente">${IC.user}Ingresar</a>${book("Sacar turno", "btn-p btn-sm")}</div>
+</div></header>
+
+<main id="main" tabindex="-1">
+<section class="hero" aria-labelledby="h1"><div class="wrap hero-grid">
+  <div>
+    <p class="place in-1">${IC.pin}${esc(loc0.city)}${c.locations.length > 1 ? " · " + c.locations.length + " sedes" : ""}</p>
+    <h1 id="h1" class="in-2">${esc(nameW.join(" "))} <span class="under"><svg viewBox="0 0 200 14" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M3 9C40 2 78 12 112 7s58-5 85 1"/></svg><b>${esc(last)}</b></span></h1>
+    ${c.tagline ? `<p class="tag in-3">${esc(c.tagline)}</p>` : ""}
+    ${c.description ? `<p class="lead in-3">${esc(c.description)}</p>` : ""}
+    <div class="ctas in-4" id="hero-ctas">${book(IC.cal + "Sacar turno", "btn-p")}<a class="btn btn-g" href="#profesionales">${solo ? "Conocé a " + esc(firstName(c.pros[0].name)) : "Ver profesionales"}</a></div>
+  </div>
+  <div class="art"><div class="art-in">
+    <div class="arch">${cover(key)}</div>
+    <span class="seal" aria-hidden="true">${logo}</span>
+    <p class="float"><span class="stack" aria-hidden="true">${c.pros.slice(0, 3).map((p, i) => `<span>${portrait(i)}</span>`).join("")}</span><span data-today>${esc(c.openingSummary)}</span></p></div>
+    <p class="cap">Acá va la foto de portada del consultorio. La ilustración es de ejemplo.</p>
+  </div>
+</div></section>
+
+<div class="wrap"><ul class="facts" role="list" data-rv>
+  <li><span class="f-ico">${IC.pin}</span><div><p class="f-l">Dónde</p><p class="f-v">${esc(placeText(loc0))}</p>${c.locations.length > 1 ? `<a class="tlink" href="#visita">Ver las ${c.locations.length} sedes</a>` : `<a class="tlink" href="#" data-proto="abre Google Maps en otra pestaña">Ver en el mapa${IC.out}</a>`}</div></li>
+  <li><span class="f-ico">${IC.clock}</span><div><p class="f-l">Cuándo</p><p class="f-v">${esc(c.openingSummary)}</p></div></li>
+  <li><span class="f-ico">${IC.card}</span><div><p class="f-l">Obras sociales</p>${c.coverages.length ? `<p class="f-v">Trabajamos con ${c.coverages.length} obras sociales y prepagas</p><a class="tlink" href="#coberturas">Ver cuáles</a>` : `<p class="f-v">Atendemos de forma particular. Consultá por tu cobertura.</p>`}</div></li>
+</ul></div>
+
+<section class="sec" id="profesionales" aria-labelledby="t-pros"><div class="wrap">
+  <div data-rv><span class="kicker">${solo ? "Quién atiende" : "Profesionales"}</span><h2 id="t-pros">${solo ? "Quién te va a atender" : "Elegí con quién atenderte"}</h2>
+  ${solo ? "" : `<p class="sec-lead">Cada profesional tiene su agenda. Sacás el turno directo con quien elijas.</p>`}</div>
+  ${solo ? (p => `<article class="solo" data-rv aria-labelledby="pro-0">
+    <span class="portrait">${portrait(0)}</span>
+    <div class="solo-body"><div><h3 id="pro-0">${esc(p.name)}</h3>${p.specialty ? `<p class="pro-spec">${esc(p.specialty)}</p>` : ""}${p.license ? `<p class="pro-lic">Matrícula ${esc(p.license)}</p>` : ""}</div>
+    ${p.bio ? `<p class="pro-bio">${esc(p.bio)}</p>` : ""}
+    <ul class="chips" role="list" aria-label="Servicios de ${esc(p.name)}">${svcs.map(s => `<li class="chip">${esc(s.name)}</li>`).join("")}</ul>
+    <a class="btn btn-p" href="#" data-proto="abre el turnero con ${esc(firstName(p.name))} elegido" aria-label="Sacar turno con ${esc(p.name)}">${IC.cal}Sacar turno con ${esc(firstName(p.name))}</a></div>
+  </article>`)(c.pros[0]) : `<div class="pros" data-n="${Math.min(n, 4)}">${c.pros.map((p, i) => `
+    <article class="pro" data-rv style="--i:${i}" aria-labelledby="pro-${i}">
+      <div class="pro-head"><span class="portrait">${portrait(i)}</span><div><h3 id="pro-${i}">${esc(p.name)}</h3>${p.specialty ? `<p class="pro-spec">${esc(p.specialty)}</p>` : ""}${p.license ? `<p class="pro-lic">Matrícula ${esc(p.license)}</p>` : ""}</div></div>
+      ${p.bio ? `<p class="pro-bio">${esc(p.bio)}</p>` : ""}
+      <p class="pro-days">${IC.clock}<span><span class="sr">Atiende los días: </span>${daysOf(p).join(" · ")}</span></p>
+      <a class="btn btn-p btn-sm btn-block" href="#" data-proto="abre el turnero con ${esc(firstName(p.name))} elegido (/c/${c.slug}/booking?pro=…)" aria-label="Sacar turno con ${esc(p.name)}">Sacar turno con ${esc(firstName(p.name))}</a>
+    </article>`).join("")}</div>`}
+</div></section>
+
+<section class="sec panel" id="servicios" aria-labelledby="t-svc"><div class="wrap">
+  <div data-rv><span class="kicker">Servicios</span><h2 id="t-svc">Qué hacemos en el consultorio</h2><p class="sec-lead">Cada servicio tiene su duración. Lo elegís al sacar el turno.</p></div>
+  <div class="svcs">${svcs.map((s, i) => `
+    <a class="svc" href="#" data-rv style="--i:${i % 3}" data-proto="abre el turnero con «${esc(s.name)}» elegido" aria-label="Sacar turno: ${esc(s.name)}, ${s.dur} minutos${s.price != null ? ", " + priceLabel(s) : ""}">
+      <h3>${esc(s.name)}</h3>${s.desc ? `<p>${esc(s.desc)}</p>` : ""}
+      <span class="svc-meta"><span class="pill">${s.dur} min</span>${s.price != null ? `<span class="price">${priceLabel(s)}</span>` : ""}<span class="go">${IC.arrow}</span></span>
+    </a>`).join("")}</div>
+  <p class="note" data-rv>${anyPrice ? "Los valores son para atención particular. Con obra social, consultá con el consultorio." : "El valor de cada sesión lo ves al sacar el turno, antes de confirmar."}</p>
+</div></section>
+
+<section class="sec" id="turnos" aria-labelledby="t-turn"><div class="wrap">
+  <div data-rv><span class="kicker">Turnos</span><h2 id="t-turn">Sacá tu turno online, a la hora que quieras</h2></div>
+  <ol class="steps">
+    <li class="step" data-rv style="--i:0"><h3>Elegí ${solo ? "día y horario" : "con quién y cuándo"}</h3><p>Ves los horarios libres ${solo ? "de la semana" : "de cada profesional"} y te quedás con el que te sirva.</p></li>
+    <li class="step" data-rv style="--i:1"><h3>Completá tus datos</h3><p>Confirmás el turno y te llega el aviso con el día, la hora y la dirección.</p></li>
+    <li class="step" data-rv style="--i:2"><h3>Vení al consultorio</h3><p>${esc(c.visitNote)}</p></li>
+  </ol>
+  <div class="turn-cta" data-rv>${book(IC.cal + "Sacar turno", "btn-p")}<span class="note" style="margin:0">¿Necesitás cambiarlo? Lo hacés desde el mismo aviso.</span></div>
+</div></section>
+
+${c.gallery.length ? `<section class="sec" style="padding-top:0" aria-labelledby="t-gal"><div class="wrap">
+  <div data-rv><span class="kicker">El lugar</span><h2 id="t-gal">El consultorio por dentro</h2></div>
+  <div class="gal">${c.gallery.map((g, i) => `<figure data-rv style="--i:${i}">${galArt(g.k)}<figcaption>${esc(g.cap)}</figcaption></figure>`).join("")}</div>
+  <p class="cap" style="text-align:left">Galería de fotos del consultorio. Las ilustraciones son de ejemplo.</p>
+</div></section>` : ""}
+
+<section class="sec panel" id="visita" aria-labelledby="t-vis"><div class="wrap">
+  <div data-rv><span class="kicker">Cómo llegar y horarios</span><h2 id="t-vis">Cuándo y dónde atendemos</h2></div>
+  <div class="visit">
+    <div class="locs" data-n="${c.locations.length}">${c.locations.map((l, i) => `<article class="loc" data-rv style="--i:${i}">${mapArt(i)}<div class="loc-b"><h3>${esc(c.locations.length > 1 ? l.name : "Dirección")}</h3><p class="loc-a">${esc(placeText(l))}</p>${l.note ? `<p class="loc-n">${esc(l.note)}</p>` : ""}<a class="tlink" href="#" data-proto="abre Google Maps en otra pestaña">Ver en el mapa<span class="sr">${c.locations.length > 1 ? " de " + esc(l.name) : ""} (se abre en otra pestaña)</span>${IC.out}</a></div></article>`).join("")}</div>
+    <div class="hoursc" data-rv style="--i:1"><h3>Horarios</h3>
+      <p class="live"><i></i><span data-today>${esc(c.openingSummary)}</span></p>
+      <table class="hours"><caption class="sr">Horario de atención por día${solo ? "" : " y quién atiende"}</caption><tbody>${week.map(r => `<tr data-d="${r.d}" class="${r.ranges.length ? "" : "closed"}"><th scope="row">${DAYS[r.d]}</th><td>${rangeLabel(r.ranges)}</td>${solo ? "" : `<td class="who">${r.who.map(p => `<span class="ini" title="${esc(p.name)}"><span aria-hidden="true">${initials(p.name)}</span><span class="sr">${esc(p.name)}</span></span>`).join("")}</td>`}</tr>`).join("")}</tbody></table>
+      <p class="note">Los feriados y las vacaciones se ven al sacar turno.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="sec" id="coberturas" aria-labelledby="t-cov"><div class="wrap">
+  <div data-rv><span class="kicker">Obras sociales</span><h2 id="t-cov">${c.coverages.length ? "Atendemos con tu cobertura" : "Atención particular"}</h2></div>
+  ${c.coverages.length ? `<ul class="cov" role="list" data-rv>${c.coverages.map(x => `<li>${esc(x)}</li>`).join("")}</ul><p class="note" data-rv>Consultá tu cobertura con el consultorio antes del turno.</p>` : `<p class="sec-lead" data-rv>Atendemos de forma particular. Consultá por tu cobertura.</p>`}
+</div></section>
+
+<section class="sec" id="contacto" style="padding-top:0" aria-labelledby="t-con"><div class="wrap">
+  <div class="band" data-rv>
+    <span class="band-mark" aria-hidden="true">${logo}</span>
+    <div><h2 id="t-con">¿Tenés una consulta?</h2><p>Escribinos${c.phone ? " o llamanos" : ""} al consultorio. Para turnos, lo más rápido es sacarlo online.</p></div>
+    <div class="band-ctas">
+      <a class="btn btn-l" href="#" data-proto="abre el chat de WhatsApp del consultorio">${IC.chat}WhatsApp ${esc(c.whatsapp)}</a>
+      ${c.phone ? `<a class="btn btn-d" href="#" data-proto="llama al teléfono del consultorio">${IC.phone}${esc(c.phone)}</a>` : ""}
+      ${c.instagram ? `<a class="btn btn-d" href="#" data-proto="abre el Instagram del consultorio">${IC.ig}@${esc(c.instagram)}</a>` : ""}
+    </div>
+  </div>
+</div></section>
+</main>
+
+<footer class="foot"><div class="wrap">
+  <div class="foot-grid">
+    <div><a class="brand" href="#main"><span class="logo">${logo}</span><span>${esc(c.name)}</span></a>${c.tagline ? `<p class="foot-tag">${esc(c.tagline)}</p>` : ""}</div>
+    <nav aria-label="Secciones del pie"><h3>El consultorio</h3><ul role="list"><li><a href="#profesionales">${solo ? "Quién atiende" : "Profesionales"}</a></li><li><a href="#servicios">Servicios</a></li><li><a href="#visita">Cómo llegar y horarios</a></li><li><a href="#coberturas">Obras sociales</a></li></ul></nav>
+    <nav aria-label="Pacientes"><h3>Pacientes</h3><ul role="list"><li><a href="#" data-proto="abre el turnero del consultorio">Sacar turno</a></li><li><a href="#" data-proto="abre el ingreso del portal del paciente">Ingresar a mis turnos</a></li><li><a href="#contacto">Contacto</a></li></ul></nav>
+  </div>
+  <div class="made"><span>© ${esc(c.name)}</span><span>Hecho con <a href="#" data-proto="lleva a consultorio-online.com">Consultorio Online</a></span></div>
+</div></footer>
+
+<div class="dock" id="dock">${book(IC.cal + "Sacar turno", "btn-p")}<a class="round" href="#" data-proto="abre el chat de WhatsApp del consultorio" aria-label="Escribir por WhatsApp">${IC.chat}</a></div>`;
+}
+
+/* «Sacar turno» fijo abajo en el celular: aparece cuando los botones del hero salen de la pantalla. Sin JS queda siempre visible. */
+let dockIO;
+function afterRender() {
+  const dock = document.getElementById("dock"), ctas = document.getElementById("hero-ctas");
+  if (dockIO) dockIO.disconnect();
+  if (!("IntersectionObserver" in window)) { dock.classList.add("on"); return; }
+  dockIO = new IntersectionObserver(es => es.forEach(e => dock.classList.toggle("on", !e.isIntersecting && e.boundingClientRect.top < 0)));
+  dockIO.observe(ctas);
+}
+setClinic(CUR);
+</script>
+</body>
+</html>

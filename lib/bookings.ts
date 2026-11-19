@@ -499,7 +499,7 @@ export async function listAgendaBookings(raw: AgendaBookingsQueryInput): Promise
         // SR: filtro de sala en el MISMO where (sin queries nuevas, techo +10 %):
         // "none" = solo sin sala; un id = esa sala (una ajena no matchea: el
         // tenantId de arriba va a mano); null/ausente = todas.
-        // PL-2f: sin el módulo `salas` el filtro no existe (una pref guardada en Clínica no esconde turnos cuya
+        // PL-2f: sin el módulo `salas` el filtro no existe (una pref guardada con el módulo no esconde turnos cuya
         // sala ahora «duerme»).
         ...(!roomsOn ? {} : q.roomId === "none" ? { roomId: null } : q.roomId ? { roomId: q.roomId } : {}),
         // CF4 (E2, decisión 16 de Martin; TPX): «si el pago online no se concretó, no hay ningún tipo de reserva». La
@@ -863,7 +863,7 @@ export async function createBooking(
     };
   }
   const data = parsed.data;
-  // PL-2f (PL-D7): elegir sala exige el módulo `salas` (Clínica / Libre). Antes de cualquier lectura: no se escribe
+  // PL-2f (PL-D7): elegir sala exige el módulo `salas` (desde Consultorio, GA WEB-0E). Antes de cualquier lectura: no se escribe
   // nada. «Sin sala» (null) y la por defecto (ausente) siguen andando: sin el módulo el loader no ve las salas de
   // las franjas, así que la por defecto da null.
   assertRoomModule(actor, data.roomId);

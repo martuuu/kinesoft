@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIT-0 · Sitio del consultorio</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--navy-900:#0f1e33;--navy-700:#1b2d4a;--navy-500:#3a4d6c;--navy-400:#5a6b87;--navy-100:#c6cfdd;--sky-700:#1f4fbe;--sky-100:#e6effa;--sky-50:#f3f8fe;--lime-300:#c8f564;--lime-100:#ebfac1;--line:rgba(15,30,51,.12);--ease:cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;background:#f4f6fa;color:var(--navy-900);font-family:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p,ul{margin:0}ul{padding:0;list-style:none}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--sky-700);outline-offset:3px;border-radius:8px}
+.wrap{width:min(1240px,100% - 32px);margin-inline:auto}
+@media(min-width:900px){.wrap{width:min(1240px,100% - 80px)}}
+.eye{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--navy-500)}
+header{background:var(--navy-900);color:#fff;padding:40px 0 48px}
+header .eye{color:var(--lime-300)}
+h1{font-size:clamp(34px,5vw,60px);font-weight:800;letter-spacing:-.035em;line-height:1.02;margin-top:12px;max-width:18ch;text-wrap:balance}
+header p{color:rgba(255,255,255,.84);max-width:64ch;margin-top:16px;font-size:17px}
+.levels{display:grid;gap:10px;margin-top:28px}
+.levels li{border:1px solid rgba(255,255,255,.2);border-radius:16px;padding:14px 16px;font-size:15px;color:rgba(255,255,255,.86)}
+.levels b{display:block;color:#fff;font-size:17px}
+.levels i{font-style:normal;color:var(--lime-300);font-weight:700}
+@media(min-width:800px){.levels{grid-template-columns:repeat(3,1fr)}}
+section{padding:48px 0 0}
+h2{font-size:clamp(26px,3vw,36px);font-weight:800;letter-spacing:-.03em;line-height:1.1;margin-top:6px}
+.sub{color:var(--navy-500);max-width:70ch;margin-top:8px}
+.grid{display:grid;gap:16px;margin-top:24px}
+@media(min-width:1000px){.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g2{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.card{background:#fff;border-radius:24px;box-shadow:0 1px 2px rgba(15,30,51,.04),0 10px 30px rgba(15,30,51,.06);padding:18px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.card h3{font-size:22px;font-weight:800;letter-spacing:-.02em;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.tag{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;background:var(--lime-300);border-radius:999px;padding:3px 10px}
+.tag.s{background:var(--sky-100);color:var(--sky-700)}
+.intent{display:grid;gap:8px;font-size:15px;color:var(--navy-700)}
+.intent li{padding-left:16px;position:relative}
+.intent li::before{content:"";position:absolute;left:0;top:.62em;width:7px;height:7px;border-radius:50%;background:var(--sky-700)}
+.open{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;font-weight:600;font-size:15px;text-decoration:none;background:var(--navy-900);color:#fff;transition:transform .2s var(--ease),background-color .2s}
+.btn:hover{transform:translateY(-2px);background:var(--sky-700)}
+.btn.g{background:#fff;color:var(--navy-900);box-shadow:inset 0 0 0 1.5px var(--line)}
+.btn.g:hover{background:var(--sky-50)}
+/* Miniaturas vivas: el propio prototipo en un iframe a 390 px, escalado */
+.thumbs{display:flex;gap:12px;justify-content:center;background:linear-gradient(160deg,#e9eef6,#f6f8fb);border-radius:16px;padding:16px 12px;overflow:hidden}
+.ph{width:176px;height:340px;border-radius:22px;overflow:hidden;background:#fff;box-shadow:0 0 0 5px var(--navy-900),0 18px 30px -16px rgba(15,30,51,.5);flex:none;position:relative}
+.ph iframe{width:390px;height:754px;border:0;transform:scale(.4513);transform-origin:0 0;pointer-events:none}
+.ph span{position:absolute;left:8px;bottom:8px;background:rgba(15,30,51,.86);color:#fff;font-size:10.5px;font-weight:600;border-radius:999px;padding:3px 9px}
+.ph.wide{width:100%;max-width:520px;aspect-ratio:1366/820;height:auto;border-radius:12px}
+.ph.wide iframe{width:1366px;height:820px;transform:scale(var(--k,.36))}
+@media(max-width:420px){.ph{width:150px;height:290px}.ph iframe{transform:scale(.3846)}}
+/* Tablas */
+.tw{overflow-x:auto;margin-top:24px;border-radius:20px;background:#fff;box-shadow:0 1px 2px rgba(15,30,51,.04),0 10px 30px rgba(15,30,51,.06)}
+table{border-collapse:collapse;width:100%;min-width:760px;font-size:14.5px}
+caption{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+th,td{padding:11px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+thead th{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--navy-500);background:var(--sky-50);position:sticky;top:0}
+tbody th{font-weight:600}
+tbody tr:last-child>*{border-bottom:0}
+td.c{text-align:center;white-space:nowrap}
+.y{color:#1b704b;font-weight:700}.n{color:var(--navy-100)}.o{color:var(--navy-500)}
+.k{font-size:11px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;border-radius:6px;padding:2px 7px;white-space:nowrap}
+.k.ok{background:rgba(54,179,126,.14);color:#1b704b}.k.np{background:#fff7ed;color:#8a3d05;border:1px dashed #b4530a}.k.ex{background:var(--sky-100);color:var(--sky-700)}
+tr.sep th{background:var(--navy-900);color:#fff;font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+small{color:var(--navy-500);font-size:13px;display:block;font-weight:400}
+footer{padding:40px 0 64px;color:var(--navy-500);font-size:14.5px}
+code{font-family:ui-monospace,Menlo,monospace;font-size:.9em;background:rgba(15,30,51,.06);padding:1px 5px;border-radius:5px}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <span class="eye">Plan GA · SIT-0 · prototipos</span>
+  <h1>El sitio del consultorio, en tres niveles</h1>
+  <p>Cada consultorio tiene su página en <code style="background:rgba(255,255,255,.12)">consultorio-online.com/&lt;slug&gt;</code>. Acá están los prototipos para elegir: el nivel Base, tres propuestas del Sitio y cómo se ofrece y se edita desde Configuración. Todos los nombres, direcciones y teléfonos son ficticios, y las «fotos» son ilustraciones de ejemplo.</p>
+  <ul class="levels">
+    <li><b>Base</b><i>Incluido en todos los planes.</i> Una pantalla: logo, nombre, frase, «Sacar turno» e «Ingresar».</li>
+    <li><b>Sitio</b><i>$ 149.000 por única vez, o bonificado con el año en Consultorio o Clínica.</i> La página completa: turnos, servicios, profesionales, contacto.</li>
+    <li><b>Sitio PRO</b><i>A presupuesto.</i> Dominio propio, marca en el portal y desarrollo a medida. No se prototipa: aparece como «Consultanos».</li>
+  </ul>
+</div></header>
+
+<main>
+<section><div class="wrap">
+  <span class="eye">Nivel Base</span><h2>Una pantalla, bien resuelta</h2>
+  <p class="sub">Dos variantes con conmutador, más un botón para ver cómo queda si Base también muestra la dirección y el WhatsApp (duda para Martin).</p>
+  <div class="grid g2">
+    <article class="card"><div class="thumbs"><div class="ph"><iframe src="base.html?bare=1&v=1" title="" loading="lazy" tabindex="-1" aria-hidden="true"></iframe><span>Alameda</span></div><div class="ph"><iframe src="base.html?bare=1&v=1&c=salvatierra&info=1" title="" loading="lazy" tabindex="-1" aria-hidden="true"></iframe><span>Con dirección</span></div></div>
+      <h3>Variante 1 · Centrada</h3>
+      <ul class="intent"><li>El logo en el centro, con anillos suaves del color del consultorio alrededor.</li><li>Lee como una tarjeta de presentación: nombre, frase y dos botones.</li><li>La más neutra: funciona igual con logo cuadrado u horizontal.</li></ul>
+      <div class="open"><a class="btn" href="base.html?v=1">Abrir la variante 1</a></div></article>
+    <article class="card"><div class="thumbs"><div class="ph"><iframe src="base.html?bare=1&v=2" title="" loading="lazy" tabindex="-1" aria-hidden="true"></iframe><span>Alameda</span></div><div class="ph"><iframe src="base.html?bare=1&v=2&c=salvatierra&info=1" title="" loading="lazy" tabindex="-1" aria-hidden="true"></iframe><span>Con dirección</span></div></div>
+      <h3>Variante 2 · Partida</h3>
+      <ul class="intent"><li>Un bloque del color profundo del consultorio con el nombre grande, y los botones aparte.</li><li>Tiene más presencia de marca: el logo aparece también como marca de agua.</li><li>En el celular, los botones quedan en una hoja blanca a la altura del pulgar.</li></ul>
+      <div class="open"><a class="btn" href="base.html?v=2">Abrir la variante 2</a></div></article>
+  </div>
+</div></section>
+
+<section id="propuestas"><div class="wrap">
+  <span class="eye">Nivel Sitio</span><h2>Tres propuestas, el mismo contenido</h2>
+  <p class="sub">Las tres muestran lo mismo (hero con «Sacar turno», profesionales, servicios, cómo llegar y horarios, obras sociales, contacto y pie) y las tres dejan «Sacar turno» fijo abajo en el celular. Cada una trae un conmutador con dos consultorios de ejemplo: uno de cuatro profesionales con la paleta Verde y uno de un solo profesional con la paleta de marca TMP.</p>
+  <div class="grid g3">
+    <article class="card"><div class="thumbs"><div class="ph"><iframe src="sitio-a.html?bare=1" title="" loading="lazy" tabindex="-1" aria-hidden="true"></iframe><span>Alameda</span></div><div class="ph"><iframe src="sitio-a.html?bare=1&c=salvatierra" title="" loading="lazy" tabindex="-1" aria-hidden="true"></iframe><span>Salvatierra</span></div></div>
+      <h3>A · Cálida <span class="tag">Recomendada</span></h3>
+      <ul class="intent"><li>Cercana y luminosa: papel tibio, formas redondas y la foto de portada dentro de un arco.</li><li>Tarjetas blandas para cada profesional y cada servicio; se lee como un lugar que te recibe bien.</li><li>Es la que más gana con una buena foto del consultorio y la más cómoda para quien llega desde Instagram.</li></ul>
+      <div class="open"><a class="btn" href="sitio-a.html">Alameda</a><a class="btn g" href="sitio-a.html?c=salvatierra">Salvatierra</a></div></article>
+    <article class="card"><div class="thumbs"><div class="ph"><iframe src="sitio-b.html?bare=1" title="" loading="lazy" tabindex="-1" aria-hidden="true"></iframe><span>Alameda</span></div><div class="ph"><iframe src="sitio-b.html?bare=1&c=salvatierra" title="" loading="lazy" tabindex="-1" aria-hidden="true"></iframe><span>Salvatierra</span></div></div>
+      <h3>B · Precisa <span class="tag s">No necesita fotos</span></h3>
+      <ul class="intent"><li>Clínica y tipográfica: blanco, filetes, el nombre gigante y los datos en monoespaciada.</li><li>Convierte lo que ya está cargado en información clara: la grilla «quién atiende cada día» con barras de horario.</li><li>No pide ni una foto: se ve terminada el mismo día que se habilita.</li></ul>
+      <div class="open"><a class="btn" href="sitio-b.html">Alameda</a><a class="btn g" href="sitio-b.html?c=salvatierra">Salvatierra</a></div></article>
+    <article class="card"><div class="thumbs"><div class="ph"><iframe src="sitio-c.html?bare=1" title="" loading="lazy" tabindex="-1" aria-hidden="true"></iframe><span>Alameda</span></div><div class="ph"><iframe src="sitio-c.html?bare=1&c=salvatierra" title="" loading="lazy" tabindex="-1" aria-hidden="true"></iframe><span>Salvatierra</span></div></div>
+      <h3>C · Editorial</h3>
+      <ul class="intent"><li>Con mucho aire: abre en el color profundo del consultorio y la frase pasa a ser el titular, en serif con itálicas.</li><li>Láminas de bordes rectos, servicios como una carta y las obras sociales escritas en una oración.</li><li>La de más carácter. Sin encabezado fijo: «Sacar turno» viaja en una píldora flotante.</li></ul>
+      <div class="open"><a class="btn" href="sitio-c.html">Alameda</a><a class="btn g" href="sitio-c.html?c=salvatierra">Salvatierra</a></div></article>
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <span class="eye">En la app</span><h2>Cómo se ofrece y cómo se edita</h2>
+  <p class="sub">Configuración › «Sitio web» con la estética de la app. Tres estados: Base con la comparación y la oferta lanzamiento, pedido enviado, y «ya lo tenés» con el editor y la vista previa.</p>
+  <div class="grid"><article class="card" style="flex-direction:row;flex-wrap:wrap;align-items:center;gap:24px">
+    <div class="thumbs" style="flex:1 1 320px;padding:14px" id="cfg-t"><div class="ph wide"><iframe src="configuracion.html" title="" loading="lazy" tabindex="-1" aria-hidden="true"></iframe></div></div>
+    <div style="flex:1 1 320px;display:grid;gap:16px"><h3>Configuración › Sitio web</h3>
+      <ul class="intent"><li>Base / Sitio / Sitio PRO lado a lado, con el precio, «por única vez» y la oferta atada al plan del consultorio.</li><li>«Pedir el Sitio» abre un panel lateral: pago único o pasar a anual y tenerlo bonificado. No cobra nada ahí.</li><li>El editor marca cada campo nuevo y aclara de qué pestaña sale lo que se arma solo.</li></ul>
+      <div class="open"><a class="btn" href="configuracion.html">Estado Base</a><a class="btn g" href="configuracion.html?s=pedido">Pedido enviado</a><a class="btn g" href="configuracion.html?s=sitio">Ya lo tenés</a></div></div>
+  </article></div>
+</div></section>
+
+<section><div class="wrap">
+  <span class="eye">Datos</span><h2>Qué usa cada una y qué habría que sumar</h2>
+  <p class="sub"><span class="k ok">Existe</span> ya está en el dato público del sitio (<code>ClinicSite</code>). <span class="k ex">Existe, no se publica</span> está en la base pero no sale hoy: sumarlo pide revisión de privacidad. <span class="k np">Campo nuevo</span> no existe.</p>
+  <div class="tw"><table><caption>Datos que usa cada propuesta</caption>
+    <thead><tr><th scope="col">Dato</th><th scope="col">Estado</th><th scope="col" class="c">Base</th><th scope="col" class="c">A · Cálida</th><th scope="col" class="c">B · Precisa</th><th scope="col" class="c">C · Editorial</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Nombre, logo y colores</th><td><span class="k ok">Existe</span></td><td class="c y">Sí</td><td class="c y">Sí</td><td class="c y">Sí</td><td class="c y">Sí</td></tr>
+      <tr><th scope="row">Frase</th><td><span class="k ok">Existe</span></td><td class="c y">Sí</td><td class="c y">Sí</td><td class="c y">Sí</td><td class="c y">Es el titular</td></tr>
+      <tr><th scope="row">«Sacar turno» e «Ingresar»</th><td><span class="k ok">Existe</span></td><td class="c y">Sí</td><td class="c y">Sí</td><td class="c y">Sí</td><td class="c y">Sí</td></tr>
+      <tr><th scope="row">Descripción</th><td><span class="k ok">Existe</span></td><td class="c n">—</td><td class="c y">Sí</td><td class="c y">Sí</td><td class="c y">Sí</td></tr>
+      <tr><th scope="row">Profesionales<small>nombre, especialidad, matrícula, «Sacar turno con…»</small></th><td><span class="k ok">Existe</span></td><td class="c n">—</td><td class="c y">Tarjetas</td><td class="c y">Renglones</td><td class="c y">Láminas</td></tr>
+      <tr><th scope="row">Foto del profesional<small>solo si eligió mostrarla</small></th><td><span class="k ok">Existe</span></td><td class="c n">—</td><td class="c y">Sí</td><td class="c o">No, iniciales</td><td class="c y">Sí, grande</td></tr>
+      <tr><th scope="row">Presentación del profesional<small><code>Practitioner.bio</code></small></th><td><span class="k ex">Existe, no se publica</span></td><td class="c n">—</td><td class="c y">Sí</td><td class="c y">Sí</td><td class="c y">Sí</td></tr>
+      <tr><th scope="row">Servicios<small>nombre y duración</small></th><td><span class="k ok">Existe</span></td><td class="c n">—</td><td class="c y">Tarjetas</td><td class="c y">Tabla</td><td class="c y">Carta</td></tr>
+      <tr><th scope="row">Valor del servicio<small>el dato existe; hoy el sitio no lo muestra (decisión del 05-nov)</small></th><td><span class="k ok">Existe</span></td><td class="c n">—</td><td class="c o">Opcional</td><td class="c o">Opcional</td><td class="c o">Opcional</td></tr>
+      <tr><th scope="row">Descripción del servicio<small><code>Service.description</code></small></th><td><span class="k ex">Existe, no se publica</span></td><td class="c n">—</td><td class="c y">Sí</td><td class="c y">Sí</td><td class="c y">Sí</td></tr>
+      <tr><th scope="row">Horarios<small>franjas de cada profesional</small></th><td><span class="k ok">Existe</span></td><td class="c n">—</td><td class="c y">Por día, con quién atiende</td><td class="c y">Grilla día × profesional</td><td class="c y">Por día</td></tr>
+      <tr><th scope="row">Sedes<small>dirección y link al mapa</small></th><td><span class="k ok">Existe</span></td><td class="c o">A decidir</td><td class="c y">Sí</td><td class="c y">Sí</td><td class="c y">Sí</td></tr>
+      <tr><th scope="row">Obras sociales</th><td><span class="k ok">Existe</span></td><td class="c n">—</td><td class="c y">Sí</td><td class="c y">Sí</td><td class="c y">Sí</td></tr>
+      <tr><th scope="row">Teléfono y WhatsApp del consultorio</th><td><span class="k ok">Existe</span></td><td class="c o">A decidir</td><td class="c y">Sí</td><td class="c y">Sí</td><td class="c y">Sí</td></tr>
+      <tr class="sep"><th colspan="6" scope="colgroup">Campos nuevos</th></tr>
+      <tr><th scope="row">Nivel del sitio y estilo elegido</th><td><span class="k np">Campo nuevo</span></td><td class="c y">Sí</td><td class="c y">Sí</td><td class="c y">Sí</td><td class="c y">Sí</td></tr>
+      <tr><th scope="row">Foto de portada<small>sin foto: lámina con los colores del consultorio</small></th><td><span class="k np">Campo nuevo</span></td><td class="c n">—</td><td class="c y">Protagonista</td><td class="c o">No la usa</td><td class="c y">Sí</td></tr>
+      <tr><th scope="row">Galería<small>hasta 6 fotos con epígrafe; si no hay, la sección no aparece</small></th><td><span class="k np">Campo nuevo</span></td><td class="c n">—</td><td class="c y">Sí</td><td class="c o">No la usa</td><td class="c y">Sí</td></tr>
+      <tr><th scope="row">Instagram del consultorio</th><td><span class="k np">Campo nuevo</span></td><td class="c n">—</td><td class="c y">Sí</td><td class="c y">Sí</td><td class="c y">Sí</td></tr>
+      <tr><th scope="row">Indicaciones para llegar<small>por sede: timbre, rampa, estacionamiento</small></th><td><span class="k np">Campo nuevo</span></td><td class="c n">—</td><td class="c y">Sí</td><td class="c y">Sí</td><td class="c y">Sí</td></tr>
+      <tr><th scope="row">«Antes de venir»<small>un texto corto: qué traer</small></th><td><span class="k np">Campo nuevo</span></td><td class="c n">—</td><td class="c y">Sí</td><td class="c o">No lo usa</td><td class="c o">No lo usa</td></tr>
+      <tr><th scope="row">Mostrar valores, a nivel consultorio</th><td><span class="k np">Campo nuevo</span></td><td class="c n">—</td><td class="c y">Sí</td><td class="c y">Sí</td><td class="c y">Sí</td></tr>
+    </tbody></table></div>
+</div></section>
+
+<section><div class="wrap">
+  <span class="eye">Movimiento</span><h2>Qué se mueve y qué pide JavaScript</h2>
+  <p class="sub">Hoy la página del consultorio es un componente de servidor sin JS. Casi todo lo de abajo sale con CSS; lo que no, entra en una isla chica como la que el plan ya prevé para la landing (<code>reveal</code>, menos de 1 kB). Con «reducir movimiento» o sin JS, todo se ve en su estado final.</p>
+  <div class="tw"><table><caption>Movimiento por propuesta</caption>
+    <thead><tr><th scope="col">Efecto</th><th scope="col">Dónde</th><th scope="col">Cómo</th><th scope="col">¿JS?</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Entrada del hero al cargar</th><td>Base, A, B, C</td><td>Keyframes CSS escalonados. En B las palabras del nombre suben desde una máscara; en C la lámina se descubre.</td><td class="y">No</td></tr>
+      <tr><th scope="row">Subrayado que se dibuja</th><td>A</td><td>SVG con <code>stroke-dashoffset</code>, bajo la última palabra del nombre.</td><td class="y">No</td></tr>
+      <tr><th scope="row">Escena viva de la portada</th><td>A (ilustración de ejemplo), Base 1</td><td>Luz que respira y hojas que se mecen; anillos que laten en Base. Con foto real no aplica.</td><td class="y">No</td></tr>
+      <tr><th scope="row">Regla de avance bajo el encabezado</th><td>B</td><td><code>animation-timeline: scroll()</code> dentro de <code>@supports</code>. Donde no hay soporte, la regla queda quieta.</td><td class="y">No</td></tr>
+      <tr><th scope="row">Lámina que se desplaza al salir</th><td>C</td><td><code>animation-timeline: view()</code> dentro de <code>@supports</code>.</td><td class="y">No</td></tr>
+      <tr><th scope="row">Carrusel de profesionales y galería en el celular</th><td>C (profesionales), A (galería)</td><td><code>scroll-snap</code> nativo, sin flechas ni puntos.</td><td class="y">No</td></tr>
+      <tr><th scope="row">Hover y foco</th><td>A, B, C</td><td>Tarjetas que suben (A), renglones que se invierten y flechas que avanzan (B), subrayados que se retiran y títulos que pasan a itálica (C). Foco visible con anillo en todos.</td><td class="y">No</td></tr>
+      <tr><th scope="row">Entradas al hacer scroll</th><td>A, B, C</td><td><code>IntersectionObserver</code> que marca cada bloque una vez. En B también hace crecer las barras de horario; en C descubre las láminas.</td><td class="o">Sí · isla «reveal» (≈ 0,4 kB)</td></tr>
+      <tr><th scope="row">«Sacar turno» fijo que aparece al pasar el hero</th><td>A, B, C</td><td>Un observador sobre los botones del hero. Sin JS, la barra queda siempre visible (sirve igual).</td><td class="o">Opcional (≈ 0,2 kB)</td></tr>
+      <tr><th scope="row">«Hoy» en los horarios</th><td>A, B, C</td><td>Marca el día de hoy (hora de Argentina) y escribe «Hoy, jueves: 9 a 20 h». La página se sirve cacheada, por eso no puede venir del servidor.</td><td class="o">Sí (≈ 0,3 kB) o se saca</td></tr>
+      <tr><th scope="row">Conmutadores, avisos «Prototipo ·» y armado desde datos</th><td>Todos</td><td>Solo del prototipo. En producción lo arma el servidor.</td><td class="n">No va</td></tr>
+    </tbody></table></div>
+</div></section>
+</main>
+
+<footer><div class="wrap">La recomendación, lo que justifica el precio y las dudas para Martin están en <code>NOTAS.md</code>, en esta misma carpeta. Prototipos del 19-nov-2026 · no son código de producción.</div></footer>
+<script>
+// Ajusta la escala de la miniatura ancha de Configuración a su caja.
+const w = document.querySelector(".wide"); if (w) { const fit = () => w.style.setProperty("--k", w.clientWidth / 1366); fit(); addEventListener("resize", fit); }
+</script>
+</body>
+</html>

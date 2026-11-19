@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configuración · Sitio web</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* Tokens copiados de app/globals.css: :root (sky) y los bloques [data-palette] «mint» y «tmp». El sitio usa los
+   mismos nombres (--sky-*, --lime-*, --navy-*) para que el pase a components/sede/ sea directo. */
+:root{
+  --sky-50:#f3f8fe;--sky-100:#e6effa;--sky-200:#d2e2f4;--sky-300:#b5cfec;--sky-400:#8fb5dd;--sky-500:#5e92cc;--sky-600:#3d74b5;--sky-700:#1f4fbe;--sky-800:#0f3781;
+  --lime-100:#ebfac1;--lime-300:#c8f564;--lime-400:#b4e94a;--lime-700:#3d7010;
+  --navy-900:#0f1e33;--navy-700:#1b2d4a;--navy-500:#3a4d6c;--navy-400:#5a6b87;--navy-300:#6a7b96;--navy-200:#9ba9bf;--navy-100:#c6cfdd;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+[data-palette="mint"]{
+  --sky-50:#eefbf6;--sky-100:#dbf4ea;--sky-200:#b7e7d2;--sky-300:#8ad5b5;--sky-400:#56bd92;--sky-500:#2ea570;--sky-600:#1f8a5b;--sky-700:#166e48;--sky-800:#0e4a30;
+  --lime-300:#dbfd8c;--lime-400:#c5f76a;
+}
+[data-palette="tmp"]{
+  --sky-50:#f1f8f9;--sky-100:#e2f0f2;--sky-200:#c6e3e7;--sky-300:#9fcfd5;--sky-400:#76b8c0;--sky-500:#53a0aa;--sky-600:#2a7480;--sky-700:#1f5a80;--sky-800:#1a436c;
+  --lime-300:#a6eedd;--lime-400:#7fe0c9;
+}
+/* ── Barra del prototipo (no es parte del sitio; con ?bare=1 no se muestra) ── */
+.pbar{background:#0f1e33;color:#fff;font:600 13px/1.2 "Onest",system-ui,sans-serif;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 16px;position:relative;z-index:60}
+.pbar a{color:#fff;text-decoration:none;display:inline-flex;align-items:center;min-height:44px;opacity:.82}
+.pbar a:hover{opacity:1}
+.pbar-t{margin-right:auto;display:flex;gap:8px;align-items:center;white-space:nowrap;font-weight:800}
+.pbar-t i{font-style:normal;background:#c8f564;color:#0f1e33;border-radius:6px;padding:2px 7px;font-size:11px}
+.pseg{display:inline-flex;background:rgba(255,255,255,.12);border-radius:999px;padding:3px;max-width:100%}
+.pseg button{border:0;background:transparent;color:rgba(255,255,255,.85);min-height:38px;padding:0 14px;border-radius:999px;font:600 12.5px/1 "Onest",system-ui,sans-serif;white-space:nowrap;cursor:pointer}
+.pseg button[aria-pressed="true"]{background:#c8f564;color:#0f1e33}
+.pseg button:focus-visible,.pbar a:focus-visible{outline:2px solid #c8f564;outline-offset:2px}
+@media(max-width:620px){.pseg{width:100%}.pseg button{flex:1;padding:0 6px;min-height:44px}}
+html[data-bare] .pbar{display:none}
+.ptoast{position:fixed;left:50%;top:14px;transform:translate(-50%,-160%);background:#0f1e33;color:#fff;font:600 13px/1.4 "Onest",system-ui,sans-serif;padding:10px 16px;border-radius:12px;z-index:99;width:max-content;max-width:calc(100vw - 32px);box-shadow:0 12px 32px rgba(15,30,51,.3);transition:transform .3s cubic-bezier(.2,.8,.2,1);pointer-events:none}
+.ptoast.on{transform:translate(-50%,0)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ═════════ Configuración › «Sitio web» con los tres niveles ═════════
+   Estética de la app: tokens de app/globals.css, Onest y las primitivas de components/ui (Card, Tag, Button, Switch,
+   FormField, Drawer). Lo único que no es de la app es la barra oscura de arriba y las marcas «campo nuevo». */
+:root{
+  --bg-app:linear-gradient(165deg,#c7dbef 0%,#e5eef8 35%,#f2f6fc 100%);--bg-panel:#f6f9fd;--card-bg:#fff;
+  --glass-bg:rgba(255,255,255,.55);--glass-bg-strong:rgba(255,255,255,.72);--glass-border:rgba(255,255,255,.7);
+  --glass-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 8px 28px rgba(31,79,190,.12);
+  --shadow-card:0 1px 2px rgba(15,30,51,.04),0 8px 24px rgba(15,30,51,.06);
+  --r-sm:10px;--r-md:16px;--r-lg:22px;--r-xl:28px;
+  --warn-fg:#7a4a00;--warn-bg:rgba(255,176,32,.14);--warn-border:rgba(154,91,0,.32);
+  --success-fg:#1b704b;--success-bg:rgba(54,179,126,.12);--success-border:rgba(27,112,75,.28);
+  --line:rgba(15,30,51,.08);--focus-ring:0 0 0 2px #fff,0 0 0 4px var(--sky-700);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;background:#e5eef8;color:var(--navy-900);font-family:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:var(--bg-app)}
+h1,h2,h3,p,ul{margin:0}ul{padding:0;list-style:none}
+button,input,textarea{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:2px solid transparent;box-shadow:var(--focus-ring)}
+svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+/* Primitivas de la app */
+.k-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 20px;border-radius:999px;font-size:15px;font-weight:600;border:none;text-decoration:none;transition:transform .12s,box-shadow .12s}
+.k-btn:hover{transform:translateY(-1px)}
+.k-btn-primary{background:var(--sky-700);color:#fff;box-shadow:0 4px 14px rgba(31,79,190,.3)}
+.k-btn-lime{background:var(--lime-300);color:var(--navy-900);box-shadow:0 4px 14px rgba(200,245,100,.4)}
+.k-btn-ghost{background:rgba(255,255,255,.7);color:var(--navy-900);border:1px solid rgba(15,30,51,.08)}
+.k-btn-dark{background:var(--navy-900);color:#fff}
+.k-btn-block{width:100%}
+.k-btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+.k-tag{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;white-space:nowrap}
+.k-tag-lime{background:var(--lime-300);color:var(--navy-900)}
+.k-tag-sky{background:var(--sky-100);color:var(--sky-700)}
+.k-tag-out{border:1px solid var(--navy-200);color:var(--navy-700)}
+.k-tag-ok{background:var(--success-bg);color:var(--success-fg)}
+.card{background:var(--card-bg);border-radius:var(--r-lg);box-shadow:var(--shadow-card);padding:18px;display:grid;gap:14px;min-width:0}
+.eyebrow{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-500)}
+.lead{font-size:13.5px;color:var(--navy-500);line-height:1.5}
+.k-field{display:grid;gap:6px;min-width:0}
+.k-label{font-size:14px;font-weight:600;color:var(--navy-700);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.k-hint{font-size:13px;color:var(--navy-400)}
+.k-input{width:100%;height:44px;padding:0 14px;border-radius:12px;border:1px solid rgba(15,30,51,.16);background:#fff;font-size:16px}
+textarea.k-input{height:auto;min-height:104px;padding:12px 14px;resize:vertical;line-height:1.5}
+.k-input:focus{outline:none;border-color:var(--sky-700);box-shadow:0 0 0 3px rgba(31,79,190,.18)}
+/* El botón mide 44 de alto (objetivo táctil); la pista de 44×26 se dibuja adentro */
+.sw{position:relative;width:44px;height:44px;border:0;background:none;flex:none;padding:0;border-radius:999px}
+.sw::before{content:"";position:absolute;left:0;top:9px;width:44px;height:26px;border-radius:999px;background:var(--navy-100);transition:background-color .2s}
+.sw::after{content:"";position:absolute;left:3px;top:12px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(15,30,51,.3);transition:translate .2s var(--ease)}
+.sw[aria-checked="true"]::before{background:var(--sky-700)}.sw[aria-checked="true"]::after{translate:18px 0}
+.note{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:var(--r-sm);font-size:13px;line-height:1.45}
+.note-ok{background:var(--success-bg);border:1px solid var(--success-border);color:var(--success-fg)}
+.note-info{background:var(--sky-50);border:1px solid var(--sky-200);color:var(--navy-700)}
+/* Marca del prototipo: campo que hoy no existe */
+.np{font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;border:1px dashed #b4530a;color:#8a3d05;background:#fff7ed;border-radius:6px;padding:1px 6px;white-space:nowrap}
+.np.e{border-color:var(--navy-300);color:var(--navy-500);background:#fff}
+
+/* App simulada */
+.app{display:grid;grid-template-columns:84px minmax(0,1fr)}
+.rail{position:sticky;top:12px;align-self:start;margin:12px 0 12px 12px;border-radius:var(--r-lg);padding:10px 6px;display:grid;gap:2px;background:var(--glass-bg);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
+.rail b{width:40px;height:40px;border-radius:12px;background:var(--navy-900);color:var(--lime-300);font-weight:800;display:grid;place-items:center;margin:0 auto 8px}
+.rail span{display:grid;justify-items:center;gap:2px;padding:7px 2px;border-radius:12px;font-size:10px;font-weight:600;color:var(--navy-500)}
+.rail span.on{background:var(--navy-900);color:#fff}
+.page{padding:20px 28px 80px;min-width:0;max-width:1280px}
+.ph h1{font-size:28px;font-weight:800;letter-spacing:-.02em;margin-top:2px}
+.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;margin:14px 0 18px;border-bottom:1.5px solid rgba(15,30,51,.1)}
+.tabs::-webkit-scrollbar{display:none}
+.tabs span{padding:10px 12px;font-size:13.5px;font-weight:600;color:var(--navy-500);white-space:nowrap;border-bottom:2.5px solid transparent;margin-bottom:-1.5px}
+.tabs span.on{color:var(--sky-700);border-bottom-color:var(--sky-700)}
+.cols{display:grid;gap:16px;align-items:start}
+.stack{display:grid;gap:14px;min-width:0}
+.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.row-b{justify-content:space-between}
+.sw-l{font-size:14px;font-weight:700}
+.url{flex:1 1 220px;min-width:0;font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:11px 12px;border-radius:var(--r-sm);background:rgba(15,30,51,.04);overflow-wrap:anywhere}
+h2{font-size:20px;font-weight:800;letter-spacing:-.02em}
+h3{font-size:16px;font-weight:700;letter-spacing:-.01em}
+@media(max-width:820px){.app{grid-template-columns:minmax(0,1fr)}.rail{display:none}.page{padding:14px 16px 80px}.ph h1{font-size:24px}}
+
+/* Los tres niveles */
+.tiers{display:grid;gap:12px}
+.tier{position:relative;border-radius:var(--r-lg);border:1.5px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:12px;background:#fff;min-width:0}
+.tier.hi{border-color:var(--sky-700);box-shadow:0 14px 34px -18px rgba(31,79,190,.5)}
+.tier-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.mini{height:92px;border-radius:12px;background:var(--bg-panel);border:1px solid var(--line);position:relative;overflow:hidden;display:grid;place-items:center}
+.price{font-size:26px;font-weight:800;letter-spacing:-.03em;line-height:1.1}
+.price small{display:block;font-size:13px;font-weight:500;color:var(--navy-500);letter-spacing:0;margin-top:3px}
+.feat{display:grid;gap:7px;font-size:13.5px}
+.feat li{display:grid;grid-template-columns:18px 1fr;gap:8px;align-items:start}
+.feat svg{width:16px;height:16px;margin-top:2px;color:var(--sky-700);stroke-width:2.4}
+.feat .sub{color:var(--navy-500);font-weight:600;display:block;grid-template-columns:none}
+.offer{border-radius:14px;background:var(--lime-100);padding:12px 14px;font-size:13.5px;line-height:1.45;display:grid;gap:4px}
+.offer b{font-size:14px}
+.tier .k-btn{margin-top:auto}
+.lnk{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;color:var(--sky-700);font-weight:600;text-decoration:underline;text-underline-offset:4px;background:none;border:0;padding:0 4px;font-size:14px}
+@media(min-width:920px){.tiers{grid-template-columns:1fr 1.18fr 1fr;align-items:stretch}}
+/* miniaturas */
+.m-base i{display:block;width:26px;height:26px;border-radius:9px;background:var(--sky-700);margin:0 auto 7px}
+.m-base u,.m-site u,.m-pro u{display:block;height:5px;border-radius:3px;background:var(--navy-100);margin:4px auto;text-decoration:none}
+.m-base s{display:inline-block;width:38px;height:11px;border-radius:6px;background:var(--sky-700);margin:5px 2px 0;text-decoration:none}
+.m-base s+s{background:#fff;box-shadow:inset 0 0 0 1px var(--navy-200)}
+.m-site{width:100%;height:100%;padding:9px 12px;display:grid;grid-template-columns:1.2fr 1fr;gap:8px;place-items:stretch}
+.m-site .ph1{border-radius:28px 28px 6px 6px;background:linear-gradient(160deg,var(--sky-300),var(--sky-600))}
+.m-site div u{margin:5px 0}
+.m-site .cards{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.m-site .cards b{height:18px;border-radius:5px;background:#fff;box-shadow:inset 0 0 0 1px var(--line)}
+.m-pro{width:100%;height:100%;display:grid;grid-template-rows:20px 1fr}
+.m-pro .bar{background:var(--navy-900);color:#fff;font:600 9.5px/20px ui-monospace,Menlo,monospace;padding-left:10px;letter-spacing:.02em}
+.m-pro .bd{background:linear-gradient(135deg,#1a436c,#53a0aa);display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px;letter-spacing:.02em}
+
+/* Editor */
+.sec-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.tpls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.tpl{border:1.5px solid var(--line);background:#fff;border-radius:16px;padding:8px 8px 10px;display:grid;gap:8px;text-align:left;font-weight:600;font-size:13.5px;min-height:44px}
+.tpl[aria-pressed="true"]{border-color:var(--sky-700);box-shadow:0 0 0 3px rgba(31,79,190,.14)}
+.tpl small{display:block;font-weight:500;color:var(--navy-500);font-size:12px;line-height:1.35}
+.th{height:74px;border-radius:10px;overflow:hidden;position:relative;border:1px solid var(--line)}
+.th-a{background:#fbf7f0}.th-a::before{content:"";position:absolute;right:10%;top:14%;width:34%;height:86%;border-radius:999px 999px 4px 4px;background:var(--sky-300)}.th-a::after{content:"";position:absolute;left:10%;top:30%;width:34%;height:9px;border-radius:5px;background:var(--navy-900);box-shadow:0 16px 0 -2px var(--navy-200),0 30px 0 -1px var(--sky-700)}
+.th-b{background:#fff}.th-b::before{content:"";position:absolute;left:8%;top:18%;width:62%;height:13px;background:var(--navy-900);box-shadow:0 18px 0 var(--sky-700)}.th-b::after{content:"";position:absolute;left:8%;right:8%;bottom:14px;height:1px;background:var(--navy-900);box-shadow:0 7px 0 var(--navy-200)}
+.th-c{background:linear-gradient(var(--sky-800) 62%,#fcfcfa 62%)}.th-c::before{content:"Aa";position:absolute;left:10%;top:8%;font:italic 400 28px/1 Georgia,serif;color:var(--lime-300)}.th-c::after{content:"";position:absolute;right:9%;top:28%;width:26%;height:60%;background:var(--sky-400)}
+.pal{display:flex;flex-wrap:wrap;gap:8px}
+.pal button{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px 0 8px;border-radius:999px;border:1.5px solid var(--line);background:#fff;font-weight:600;font-size:13.5px}
+.pal button[aria-pressed="true"]{border-color:var(--sky-700);box-shadow:0 0 0 3px rgba(31,79,190,.14)}
+.pal i{display:flex;width:36px;height:22px;border-radius:999px;overflow:hidden}.pal i span{flex:1}
+.drop{border:1.5px dashed var(--navy-200);border-radius:14px;padding:14px;display:flex;gap:14px;align-items:center;background:var(--bg-panel);flex-wrap:wrap}
+.drop .pv{width:112px;height:72px;border-radius:10px;background:linear-gradient(150deg,var(--sky-300),var(--sky-600));flex:none;position:relative;overflow:hidden}
+.drop .pv::after{content:"";position:absolute;right:-10px;top:-14px;width:54px;height:54px;border-radius:50%;background:var(--lime-300)}
+.two{display:grid;gap:14px}
+@media(min-width:640px){.two{grid-template-columns:1fr 1fr}}
+.sects li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;padding:13px 0;border-top:1px solid var(--line);align-items:center}
+.sects li:first-child{border-top:0;padding-top:2px}
+.sects b{font-size:14.5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sects p{grid-column:1;font-size:13px;color:var(--navy-500)}
+.sects .sw{grid-column:2;grid-row:1/span 2}
+.sects .optl{grid-column:1/-1;display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:500;padding:6px 0 0 14px;border-left:2px solid var(--sky-200);margin-top:6px;min-height:36px}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}
+.gal span{aspect-ratio:4/3;border-radius:10px;background:linear-gradient(150deg,var(--sky-200),var(--sky-500))}
+.gal span:nth-child(2){background:linear-gradient(200deg,var(--sky-100),var(--sky-400))}.gal span:nth-child(3){background:linear-gradient(120deg,var(--lime-100),var(--sky-300))}
+.gal button{aspect-ratio:4/3;border-radius:10px;border:1.5px dashed var(--navy-200);background:var(--bg-panel);font-size:22px;color:var(--navy-400);min-height:44px}
+.savebar{position:sticky;bottom:12px;z-index:5;background:var(--glass-bg-strong);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow);border-radius:var(--r-lg);padding:10px 12px 10px 18px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.dirty{font-size:13px;color:var(--warn-fg);font-weight:600}
+/* Vista previa en vivo (solo escritorio) */
+.prev{display:none}
+@media(min-width:1100px){
+  .cols.has-prev{grid-template-columns:minmax(0,1fr) 300px}
+  .prev{display:grid;gap:10px;position:sticky;top:16px;justify-items:center}
+  .phone{width:262px;height:540px;border-radius:34px;background:var(--navy-900);padding:9px;box-shadow:0 30px 60px -30px rgba(15,30,51,.6)}
+  .phone div{width:244px;height:522px;border-radius:26px;overflow:hidden;background:#fff}
+  .phone iframe{width:390px;height:835px;border:0;transform:scale(.6256);transform-origin:0 0}
+}
+
+/* Drawer */
+.bk{position:fixed;inset:0;background:rgba(15,30,51,.38);z-index:45;opacity:0;visibility:hidden;transition:opacity .22s,visibility 0s .22s}
+.dr{position:fixed;top:0;right:0;bottom:0;width:min(480px,100%);background:var(--bg-panel);z-index:46;display:grid;grid-template-rows:auto 1fr auto;translate:100% 0;visibility:hidden;transition:translate .3s var(--ease),visibility 0s .3s;box-shadow:-20px 0 60px rgba(15,30,51,.2)}
+.open .bk{opacity:1;visibility:visible;transition:opacity .22s}
+.open .dr{translate:0;visibility:visible;transition:translate .3s var(--ease)}
+.dr-h{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 18px;border-bottom:1px solid var(--line)}
+.dr-b{padding:18px;overflow:auto;display:grid;gap:16px;align-content:start}
+.dr-f{padding:12px 18px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px;background:#fff}
+.x{width:44px;height:44px;border-radius:50%;border:0;background:rgba(15,30,51,.05);font-size:20px;line-height:1}
+.opt{display:grid;grid-template-columns:22px 1fr;gap:12px;padding:14px;border-radius:14px;border:1.5px solid var(--line);background:#fff;align-items:start;cursor:pointer}
+.opt:has(input:checked){border-color:var(--sky-700);box-shadow:0 0 0 3px rgba(31,79,190,.14)}
+.opt input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--sky-700)}
+.opt b{display:block;font-size:15px}.opt span{font-size:13px;color:var(--navy-500)}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="pbar" role="region" aria-label="Controles del prototipo (no son parte de la app)">
+<a href="index.html">← SIT-0</a><span class="pbar-t">Configuración <i>Sitio web</i></span>
+<div class="pseg" role="group" aria-label="Estado"><button type="button" data-state="base" aria-pressed="true">Base</button><button type="button" data-state="pedido" aria-pressed="false">Pedido enviado</button><button type="button" data-state="sitio" aria-pressed="false">Ya lo tenés</button></div>
+</div>
+
+<div class="app">
+  <aside class="rail" aria-hidden="true"><b>CO</b><span>Agenda</span><span>Sala</span><span>Pacientes</span><span>Caja</span><span class="on">Config.</span></aside>
+  <main class="page">
+    <header class="ph"><span class="eyebrow">Alameda Kinesiología</span><h1>Configuración</h1></header>
+    <div class="tabs" aria-hidden="true"><span>General</span><span>Equipo</span><span>Servicios</span><span>Sedes</span><span>Turnos online</span><span class="on">Sitio web</span><span>Plan y uso</span></div>
+
+    <div class="cols" id="cols">
+      <div class="stack">
+
+        <!-- Publicación: igual en los tres estados -->
+        <section class="card" aria-labelledby="c-pub">
+          <div class="row row-b"><span class="eyebrow" id="c-pub">Sitio web</span><span class="k-tag k-tag-sky" id="tier-tag">Nivel Base · incluido en tu plan</span></div>
+          <p class="lead" id="pub-lead"></p>
+          <div class="row"><button class="sw" role="switch" aria-checked="true" aria-label="Publicar el sitio del consultorio"></button><span class="sw-l">Publicar el sitio del consultorio</span></div>
+          <p class="lead" id="pub-state">El sitio está publicado: cualquiera lo ve con el link y aparece en Google.</p>
+          <div class="row"><span class="url">consultorio-online.com/alameda-kinesiologia</span><a class="k-btn k-btn-ghost" id="see" href="base.html?bare=1" target="_blank" rel="noopener">Ver mi sitio</a><button class="k-btn k-btn-ghost" type="button" data-toast="Dirección copiada">Copiar</button></div>
+          <div class="note note-ok" id="n-pedido" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span><b>Recibimos tu pedido del Sitio.</b> Te escribimos al mail del consultorio para coordinar el pago y la puesta a punto. Mientras tanto, tu página sigue como está.</span></div>
+        </section>
+
+        <!-- ESTADOS «Base» y «Pedido enviado»: lo poco que se edita + la comparación -->
+        <section class="card" data-show="base pedido" aria-labelledby="c-base">
+          <h2 id="c-base">Lo que muestra tu página</h2>
+          <div class="k-field"><label class="k-label" for="f-tag0">Frase</label><input class="k-input" id="f-tag0" value="Kinesiología y rehabilitación en Rosario"><span class="k-hint">Va debajo del nombre. Una línea. El logo se cambia en General.</span></div>
+          <div class="k-field"><span class="k-label">Colores del sitio y del turnero</span><div class="pal" data-pal></div></div>
+        </section>
+
+        <section class="card" data-show="base pedido" aria-labelledby="c-up">
+          <div><h2 id="c-up">Mejorá tu sitio</h2><p class="lead" style="margin-top:4px">Tu página hoy tiene lo básico. Con el Sitio pasa a ser la presentación completa del consultorio, armada con lo que ya cargaste en la app.</p></div>
+          <div class="tiers">
+            <article class="tier" aria-labelledby="t1">
+              <div class="tier-top"><h3 id="t1">Base</h3><span class="k-tag k-tag-out">Lo tenés hoy</span></div>
+              <div class="mini" aria-hidden="true"><div class="m-base"><i></i><u style="width:64px"></u><u style="width:44px"></u><s></s><s></s></div></div>
+              <p class="price">Incluido<small>en todos los planes</small></p>
+              <ul class="feat"><li><svg class="ic" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Logo, nombre y frase</li><li><svg class="ic" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Botón «Sacar turno»</li><li><svg class="ic" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>«Ingresar» para tus pacientes</li><li><svg class="ic" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Los colores del consultorio</li></ul>
+            </article>
+            <article class="tier hi" aria-labelledby="t2">
+              <div class="tier-top"><h3 id="t2">Sitio</h3><span class="k-tag k-tag-lime">Oferta lanzamiento</span></div>
+              <div class="mini" aria-hidden="true"><div class="m-site"><div><u style="width:80%;height:8px;background:var(--navy-900)"></u><u style="width:60%"></u><u style="width:40%;height:9px;background:var(--sky-700);border-radius:6px"></u></div><span class="ph1"></span><span class="cards"><b></b><b></b><b></b><b></b></span></div></div>
+              <p class="price">$ 149.000<small>por única vez · no es un abono</small></p>
+              <ul class="feat"><li class="sub">Todo lo de Base, y además:</li><li><svg class="ic" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Diseño profesional, con tres estilos para elegir</li><li><svg class="ic" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Profesionales con foto, especialidad y «Sacar turno con…»</li><li><svg class="ic" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Servicios con duración y, si querés, el valor</li><li><svg class="ic" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Horarios, sedes con cómo llegar y obras sociales</li><li><svg class="ic" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Contacto con WhatsApp e Instagram</li><li><svg class="ic" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Foto de portada y galería del consultorio</li><li><svg class="ic" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Lo dejamos listo nosotros: la puesta a punto inicial va incluida</li></ul>
+              <div class="offer"><b>Bonificado si pagás el año</b><span>En los planes Consultorio o Clínica, pagando el año entero el Sitio no se cobra. Tu plan hoy: <b style="font-size:inherit">Consultorio, mensual</b>.</span></div>
+              <button class="k-btn k-btn-primary k-btn-block" type="button" id="ask">Pedir el Sitio</button>
+              <a class="lnk" href="index.html#propuestas">Ver ejemplos de cómo queda</a>
+            </article>
+            <article class="tier" aria-labelledby="t3">
+              <div class="tier-top"><h3 id="t3">Sitio PRO</h3><span class="k-tag k-tag-out">A medida</span></div>
+              <div class="mini" aria-hidden="true"><div class="m-pro"><span class="bar">tuconsultorio.com.ar</span><span class="bd">TU MARCA</span></div></div>
+              <p class="price">A presupuesto<small>lo vemos con vos</small></p>
+              <ul class="feat"><li class="sub">Todo lo del Sitio, y además:</li><li><svg class="ic" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Tu dominio propio</li><li><svg class="ic" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Tu marca también en el portal del paciente</li><li><svg class="ic" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Desarrollo a medida</li></ul>
+              <button class="k-btn k-btn-ghost k-btn-block" type="button" data-toast="Abre Contacto con el motivo «Sitio PRO» (/contacto?motivo=sitio-pro)">Consultanos</button>
+            </article>
+          </div>
+        </section>
+
+        <!-- ESTADO «Ya lo tenés»: el editor -->
+        <div class="note note-info" data-show="sitio"><span>Prototipo: <span class="np">Campo nuevo</span> marca lo que hoy no existe en la base. <span class="np e">Ya existe</span> marca un dato que está cargado en otra pestaña y hoy no se publica.</span></div>
+
+        <section class="card" data-show="sitio" aria-labelledby="e-dis">
+          <div class="sec-h"><h2 id="e-dis">Diseño</h2></div>
+          <div class="k-field"><span class="k-label">Estilo del sitio <span class="np">Campo nuevo</span></span>
+            <div class="tpls" role="group" aria-label="Estilo del sitio">
+              <button class="tpl" type="button" data-tpl="a" aria-pressed="true"><span class="th th-a"></span><span>Cálida<small>Foto protagonista, formas suaves</small></span></button>
+              <button class="tpl" type="button" data-tpl="b" aria-pressed="false"><span class="th th-b"></span><span>Precisa<small>Tipográfica, sin fotos</small></span></button>
+              <button class="tpl" type="button" data-tpl="c" aria-pressed="false"><span class="th th-c"></span><span>Editorial<small>Mucho aire, títulos grandes</small></span></button>
+            </div>
+            <span class="k-hint">Podés cambiarlo cuando quieras: el contenido es el mismo.</span></div>
+          <div class="k-field"><span class="k-label">Colores del sitio y del turnero</span><div class="pal" data-pal></div><span class="k-hint">No cambian cómo ve la app cada uno (eso es Apariencia).</span></div>
+        </section>
+
+        <section class="card" data-show="sitio" aria-labelledby="e-por">
+          <h2 id="e-por">Portada</h2>
+          <div class="k-field"><span class="k-label">Foto de portada <span class="np">Campo nuevo</span></span>
+            <div class="drop"><span class="pv" aria-hidden="true"></span><div style="flex:1;min-width:180px"><b>Todavía no subiste una foto</b><p class="k-hint">Mientras tanto se ve una lámina con tus colores. Una foto horizontal del consultorio, sin pacientes.</p></div><button class="k-btn k-btn-ghost" type="button" data-toast="Abre el selector de archivos">Subir foto</button></div></div>
+          <div class="k-field"><label class="k-label" for="f-tag">Frase</label><input class="k-input" id="f-tag" value="Kinesiología y rehabilitación en Rosario"><span class="k-hint">Una línea. En el estilo Editorial es el título principal.</span></div>
+          <div class="k-field"><label class="k-label" for="f-desc">Descripción</label><textarea class="k-input" id="f-desc" rows="4">Somos un equipo de kinesiólogos que trabaja en conjunto. Acompañamos lesiones deportivas, postoperatorios, dolores de columna y rehabilitación respiratoria, en sesiones individuales y con un plan conversado con vos.</textarea><span class="k-hint">Es la misma descripción que usa el directorio.</span></div>
+        </section>
+
+        <section class="card" data-show="sitio" aria-labelledby="e-sec">
+          <div><h2 id="e-sec">Secciones</h2><p class="lead" style="margin-top:4px">Casi todo se arma solo con lo que ya está en la app. Acá elegís qué se muestra.</p></div>
+          <ul class="sects">
+            <li><b>Profesionales</b><p>Sale de Equipo: nombre, especialidad, matrícula y la foto de quien eligió mostrarla.</p><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar Profesionales"></button>
+              <span class="optl"><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar la presentación de cada profesional"></button>Mostrar la presentación de cada profesional <span class="np e">Ya existe</span></span></li>
+            <li><b>Servicios</b><p>Sale de Servicios: nombre y duración. El valor se muestra solo si el profesional lo permite.</p><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar Servicios"></button>
+              <span class="optl"><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar la descripción de cada servicio"></button>Mostrar la descripción de cada servicio <span class="np e">Ya existe</span></span>
+              <span class="optl"><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar los valores"></button>Mostrar los valores <span class="np">Campo nuevo</span></span></li>
+            <li><b>Horarios</b><p>Sale de las agendas de cada profesional. Se actualiza solo.</p><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar Horarios"></button></li>
+            <li><b>Cómo llegar</b><p>Sale de Sedes: dirección y link al mapa.</p><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar Cómo llegar"></button>
+              <span class="optl" style="display:grid;gap:6px;align-items:stretch"><label class="k-label" for="f-ind" style="font-size:13.5px">Indicaciones de la Sede Echesortu <span class="np">Campo nuevo</span></label><input class="k-input" id="f-ind" value="A dos cuadras de Av. Francia. Entrada con rampa."></span></li>
+            <li><b>Obras sociales</b><p>Sale de las obras sociales activas del consultorio. Sin montos.</p><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar Obras sociales"></button></li>
+            <li><b>Antes de venir <span class="np">Campo nuevo</span></b><p>Un texto corto: qué traer, cómo venir vestido.</p><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar Antes de venir"></button>
+              <span class="optl" style="display:grid;align-items:stretch"><label class="sr" for="f-antes">Texto de Antes de venir</label><input class="k-input" id="f-antes" value="Traé tu orden médica y los estudios que tengas. Vení con ropa cómoda."></span></li>
+            <li><b>Galería <span class="np">Campo nuevo</span></b><p>Hasta 6 fotos del lugar, con un epígrafe. Sin pacientes.</p><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar Galería"></button>
+              <span class="optl" style="display:block"><span class="gal"><span></span><span></span><span></span><button type="button" aria-label="Agregar foto" data-toast="Abre el selector de archivos">+</button></span></span></li>
+          </ul>
+        </section>
+
+        <section class="card" data-show="sitio" aria-labelledby="e-con">
+          <h2 id="e-con">Contacto</h2>
+          <div class="two">
+            <div class="k-field"><label class="k-label" for="f-tel">Teléfono</label><input class="k-input" id="f-tel" type="tel" value="0341 555-0142"></div>
+            <div class="k-field"><label class="k-label" for="f-wa">WhatsApp</label><input class="k-input" id="f-wa" type="tel" value="341 555-0188"><span class="k-hint">Un celular. El sitio arma el botón con él.</span></div>
+            <div class="k-field"><label class="k-label" for="f-ig">Instagram <span class="np">Campo nuevo</span></label><input class="k-input" id="f-ig" value="@alameda.kinesiologia"></div>
+            <div class="k-field"><label class="k-label" for="f-mail">Email del consultorio</label><input class="k-input" id="f-mail" type="email" value="hola@alameda.example"><span class="k-hint">El email no se publica en el sitio.</span></div>
+          </div>
+        </section>
+
+        <section class="card" data-show="sitio" aria-labelledby="e-pro" style="grid-template-columns:minmax(0,1fr) auto;align-items:center">
+          <div><h3 id="e-pro">¿Querés tu dominio y tu marca en el portal del paciente?</h3><p class="lead">Eso es Sitio PRO: a medida y a presupuesto.</p></div>
+          <button class="k-btn k-btn-ghost" type="button" data-toast="Abre Contacto con el motivo «Sitio PRO»">Consultanos</button>
+        </section>
+
+        <div class="savebar" data-show="sitio"><span class="dirty" role="status">Tenés cambios sin guardar</span><span class="row"><button class="k-btn k-btn-ghost" type="button" data-toast="Pide confirmación y vuelve a lo guardado">Descartar</button><button class="k-btn k-btn-primary" type="button" data-toast="Sitio web guardado">Guardar</button></span></div>
+      </div>
+
+      <aside class="prev" data-show="sitio" aria-label="Vista previa del sitio en el celular"><span class="eyebrow">Vista previa</span><div class="phone"><div><iframe id="pv" title="Vista previa del sitio" src="about:blank" loading="lazy" tabindex="-1"></iframe></div></div><a class="lnk" id="pv-open" href="sitio-a.html" target="_blank" rel="noopener">Abrir en una pestaña</a></aside>
+    </div>
+  </main>
+</div>
+
+<!-- Drawer «Pedir el Sitio» -->
+<div id="ov">
+  <div class="bk" data-close></div>
+  <div class="dr" role="dialog" aria-modal="true" aria-labelledby="d-t">
+    <div class="dr-h"><h2 id="d-t">Pedir el Sitio</h2><button class="x" type="button" data-close aria-label="Cerrar">×</button></div>
+    <div class="dr-b">
+      <p class="lead" style="font-size:14px">No se cobra nada ahora. Te escribimos al mail del consultorio para coordinar el pago y la puesta a punto.</p>
+      <label class="opt"><input type="radio" name="pay" checked><span><b>Pagar $ 149.000 por única vez</b><span>Seguís con tu plan mensual como hasta ahora.</span></span></label>
+      <label class="opt"><input type="radio" name="pay"><span><b>Pasar a pago anual y tenerlo bonificado</b><span>Plan Consultorio pagando el año entero: el Sitio no se cobra. Te mandamos el detalle antes de cambiar nada.</span></span></label>
+      <div class="k-field"><span class="k-label">¿Con qué estilo te gustaría empezar?</span>
+        <div class="tpls" role="group" aria-label="Estilo para empezar"><button class="tpl" type="button" data-tpl2 aria-pressed="true"><span class="th th-a"></span><span>Cálida</span></button><button class="tpl" type="button" data-tpl2 aria-pressed="false"><span class="th th-b"></span><span>Precisa</span></button><button class="tpl" type="button" data-tpl2 aria-pressed="false"><span class="th th-c"></span><span>Editorial</span></button></div>
+        <span class="k-hint">Después lo cambiás cuando quieras.</span></div>
+      <div class="k-field"><label class="k-label" for="f-msg">¿Algo que quieras contarnos? <span class="k-hint" style="font-weight:400">Opcional</span></label><textarea class="k-input" id="f-msg" rows="3" placeholder="Por ejemplo: tengo fotos del consultorio para subir."></textarea></div>
+    </div>
+    <div class="dr-f"><button class="k-btn k-btn-ghost" type="button" data-close>Cancelar</button><button class="k-btn k-btn-primary" type="button" id="send">Enviar pedido</button></div>
+  </div>
+</div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const PALS = [["Celeste", "#1F4FBE", "#C8F564", "#E6EFFA"], ["Verde", "#1F8A5B", "#DBFD8C", "#DBF4EA"], ["Coral", "#C9622E", "#FFD66A", "#FAE5D6"], ["Violeta", "#5F40C7", "#B6F3D8", "#E5E0FB"]];
+$$("[data-pal]").forEach(el => { el.setAttribute("role", "group"); el.setAttribute("aria-label", "Colores"); el.innerHTML = PALS.map((p, i) => `<button type="button" aria-pressed="${i === 1}"><i aria-hidden="true">${p.slice(1).map(c => `<span style="background:${c}"></span>`).join("")}</i>${p[0]}</button>`).join(""); });
+const LEAD = { base: "Tu consultorio ya tiene su página: el logo, el nombre, la frase y los accesos para sacar turno e ingresar. Nunca muestra datos de pacientes.", sitio: "La página completa del consultorio: profesionales, servicios, horarios, cómo llegar, obras sociales y contacto, con «Sacar turno» siempre a mano. Nunca muestra datos de pacientes, el WhatsApp de un profesional ni emails." };
+let TPL = "a";
+function setState(s) {
+  $$("[data-state]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.state === s)));
+  $$("[data-show]").forEach(el => { el.hidden = !el.dataset.show.split(" ").includes(s); });
+  $("#cols").classList.toggle("has-prev", s === "sitio");
+  const tag = $("#tier-tag");
+  tag.className = "k-tag " + (s === "sitio" ? "k-tag-lime" : "k-tag-sky");
+  tag.textContent = s === "sitio" ? "Sitio · activo" : "Nivel Base · incluido en tu plan";
+  $("#pub-lead").textContent = LEAD[s === "sitio" ? "sitio" : "base"];
+  $("#n-pedido").hidden = s !== "pedido";
+  const ask = $("#ask"); ask.disabled = s === "pedido"; ask.textContent = s === "pedido" ? "Pedido enviado" : "Pedir el Sitio";
+  $("#see").href = s === "sitio" ? `sitio-${TPL}.html?bare=1` : "base.html?bare=1";
+  if (s === "sitio") setTpl(TPL);
+}
+function setTpl(t) { TPL = t; $$("[data-tpl]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tpl === t))); const src = `sitio-${t}.html?bare=1`; if ($("#pv").getAttribute("src") !== src) $("#pv").src = src; $("#pv-open").href = `sitio-${t}.html`; $("#see").href = src; }
+let lastFocus;
+function drawer(open) { $("#ov").classList.toggle("open", open); if (open) { lastFocus = document.activeElement; setTimeout(() => $(".dr input").focus(), 60); } else if (lastFocus) lastFocus.focus(); }
+let tt; function toast(m) { let t = $(".ptoast"); if (!t) { t = document.createElement("div"); t.className = "ptoast"; t.setAttribute("role", "status"); document.body.appendChild(t); } t.textContent = "Prototipo · " + m; t.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), 2600); }
+document.addEventListener("click", e => {
+  const t = e.target, st = t.closest("[data-state]"), sw = t.closest(".sw"), tp = t.closest("[data-tpl]"), tp2 = t.closest("[data-tpl2]"), pal = t.closest("[data-pal] button"), to = t.closest("[data-toast]");
+  if (st) setState(st.dataset.state);
+  else if (sw) sw.setAttribute("aria-checked", String(sw.getAttribute("aria-checked") !== "true"));
+  else if (tp) setTpl(tp.dataset.tpl);
+  else if (tp2) $$("[data-tpl2]").forEach(b => b.setAttribute("aria-pressed", String(b === tp2)));
+  else if (pal) $$("button", pal.parentElement).forEach(b => b.setAttribute("aria-pressed", String(b === pal)));
+  else if (to) toast(to.dataset.toast);
+  else if (t.closest("#ask")) drawer(true);
+  else if (t.closest("[data-close]")) drawer(false);
+  else if (t.closest("#send")) { drawer(false); setState("pedido"); window.scrollTo({ top: 0 }); }
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") drawer(false); });
+const q = new URLSearchParams(location.search).get("s");
+setState(["base", "pedido", "sitio"].includes(q) ? q : "base");
+</script>
+</body>
+</html>

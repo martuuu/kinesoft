@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sitio Base</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* Tokens copiados de app/globals.css: :root (sky) y los bloques [data-palette] «mint» y «tmp». El sitio usa los
+   mismos nombres (--sky-*, --lime-*, --navy-*) para que el pase a components/sede/ sea directo. */
+:root{
+  --sky-50:#f3f8fe;--sky-100:#e6effa;--sky-200:#d2e2f4;--sky-300:#b5cfec;--sky-400:#8fb5dd;--sky-500:#5e92cc;--sky-600:#3d74b5;--sky-700:#1f4fbe;--sky-800:#0f3781;
+  --lime-100:#ebfac1;--lime-300:#c8f564;--lime-400:#b4e94a;--lime-700:#3d7010;
+  --navy-900:#0f1e33;--navy-700:#1b2d4a;--navy-500:#3a4d6c;--navy-400:#5a6b87;--navy-300:#6a7b96;--navy-200:#9ba9bf;--navy-100:#c6cfdd;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+[data-palette="mint"]{
+  --sky-50:#eefbf6;--sky-100:#dbf4ea;--sky-200:#b7e7d2;--sky-300:#8ad5b5;--sky-400:#56bd92;--sky-500:#2ea570;--sky-600:#1f8a5b;--sky-700:#166e48;--sky-800:#0e4a30;
+  --lime-300:#dbfd8c;--lime-400:#c5f76a;
+}
+[data-palette="tmp"]{
+  --sky-50:#f1f8f9;--sky-100:#e2f0f2;--sky-200:#c6e3e7;--sky-300:#9fcfd5;--sky-400:#76b8c0;--sky-500:#53a0aa;--sky-600:#2a7480;--sky-700:#1f5a80;--sky-800:#1a436c;
+  --lime-300:#a6eedd;--lime-400:#7fe0c9;
+}
+/* ── Barra del prototipo (no es parte del sitio; con ?bare=1 no se muestra) ── */
+.pbar{background:#0f1e33;color:#fff;font:600 13px/1.2 "Onest",system-ui,sans-serif;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 16px;position:relative;z-index:60}
+.pbar a{color:#fff;text-decoration:none;display:inline-flex;align-items:center;min-height:44px;opacity:.82}
+.pbar a:hover{opacity:1}
+.pbar-t{margin-right:auto;display:flex;gap:8px;align-items:center;white-space:nowrap;font-weight:800}
+.pbar-t i{font-style:normal;background:#c8f564;color:#0f1e33;border-radius:6px;padding:2px 7px;font-size:11px}
+.pseg{display:inline-flex;background:rgba(255,255,255,.12);border-radius:999px;padding:3px;max-width:100%}
+.pseg button{border:0;background:transparent;color:rgba(255,255,255,.85);min-height:38px;padding:0 14px;border-radius:999px;font:600 12.5px/1 "Onest",system-ui,sans-serif;white-space:nowrap;cursor:pointer}
+.pseg button[aria-pressed="true"]{background:#c8f564;color:#0f1e33}
+.pseg button:focus-visible,.pbar a:focus-visible{outline:2px solid #c8f564;outline-offset:2px}
+@media(max-width:620px){.pseg{width:100%}.pseg button{flex:1;padding:0 6px;min-height:44px}}
+html[data-bare] .pbar{display:none}
+.ptoast{position:fixed;left:50%;top:14px;transform:translate(-50%,-160%);background:#0f1e33;color:#fff;font:600 13px/1.4 "Onest",system-ui,sans-serif;padding:10px 16px;border-radius:12px;z-index:99;width:max-content;max-width:calc(100vw - 32px);box-shadow:0 12px 32px rgba(15,30,51,.3);transition:transform .3s cubic-bezier(.2,.8,.2,1);pointer-events:none}
+.ptoast.on{transform:translate(-50%,0)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ═════════ NIVEL BASE ═════════
+   Una sola pantalla: logo, nombre, frase, «Sacar turno» e «Ingresar». Sin scroll, sin secciones, sin tipografía
+   propia (solo Onest). Tiene que verse cuidado y completo, no «versión gratis»: no lleva carteles de mejora ni marca
+   de la plataforma más allá del crédito del pie. Dos variantes para elegir. */
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:#fff;color:var(--navy-900);font-family:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:17px;line-height:1.5;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;min-height:100svh}
+#site{flex:1;display:flex;flex-direction:column;min-height:0;--brand:var(--sky-700);--deep:var(--sky-800)}
+h1,p{margin:0}
+a{color:inherit}
+svg.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+:focus-visible{outline:3px solid var(--brand);outline-offset:3px;border-radius:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:56px;padding:0 28px;border-radius:999px;font:600 17px/1.1 "Onest",system-ui,sans-serif;text-decoration:none;transition:transform .25s var(--ease),background-color .2s,box-shadow .25s var(--ease)}
+.btn-p{background:var(--brand);color:#fff;box-shadow:0 16px 30px -16px var(--brand)}
+.btn-p:hover{background:var(--deep);transform:translateY(-2px)}
+.btn-g{background:#fff;color:var(--navy-900);box-shadow:inset 0 0 0 1.5px rgba(15,30,51,.16)}
+.btn-g:hover{box-shadow:inset 0 0 0 1.5px var(--brand);transform:translateY(-2px)}
+.btn:active{transform:scale(.98)}
+.help{font-size:14.5px;color:var(--navy-500)}
+.info{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:15px;font-weight:500;color:var(--navy-700)}
+.info span{display:inline-flex;gap:7px;align-items:center}
+.info svg{width:17px;height:17px;color:var(--brand)}
+.made{font-size:13.5px;color:var(--navy-500)}
+.made a{display:inline-flex;align-items:center;min-height:44px;text-underline-offset:3px}
+
+/* ── Variante 1 · Centrada ── */
+.b1{flex:1;position:relative;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px 16px 8px;background:radial-gradient(110% 70% at 50% 0%,var(--sky-100),#fff 72%)}
+.arcs{position:absolute;left:50%;top:50%;width:min(1500px,230vw);aspect-ratio:1;translate:-50% -58%;pointer-events:none}
+.arcs circle{fill:none;stroke:var(--sky-300);stroke-width:1;vector-effect:non-scaling-stroke;opacity:.7}
+.b1-in{position:relative;display:flex;flex-direction:column;align-items:center;margin-block:auto;width:100%;max-width:640px}
+.logo{width:104px;height:104px;border-radius:32px;background:var(--brand);color:#fff;display:grid;place-items:center;box-shadow:0 26px 44px -22px var(--brand),0 0 0 10px rgba(255,255,255,.7)}
+.logo svg{width:64px;height:64px}
+.b1 h1{font-weight:800;font-size:clamp(36px,5.6vw,64px);line-height:1.02;letter-spacing:-.035em;margin-top:30px;text-wrap:balance}
+.b1 .tag{font-size:clamp(18px,2vw,22px);color:var(--navy-700);margin-top:12px;font-weight:500;text-wrap:balance}
+.b1 .ctas{display:flex;flex-direction:column;gap:12px;margin-top:32px;width:100%;max-width:340px}
+.b1 .help{margin-top:14px}
+.b1 .info{justify-content:center;margin-top:26px;padding-top:20px;border-top:1px solid rgba(15,30,51,.1)}
+.b1 .made{position:relative;margin-top:16px}
+@media(min-width:640px){.b1 .ctas{flex-direction:row;max-width:none;justify-content:center}.b1 .ctas .btn{min-width:210px}}
+
+/* ── Variante 2 · Partida ── */
+.b2{flex:1;display:grid;grid-template-rows:minmax(240px,42%) 1fr;min-height:0}
+.b2-a{position:relative;overflow:hidden;background:var(--deep);color:#fff;display:flex;flex-direction:column;justify-content:flex-end;padding:24px 16px 44px}
+.b2-a::before{content:"";position:absolute;inset:0;background:radial-gradient(80% 70% at 100% 0%,rgba(255,255,255,.14),transparent 60%)}
+.mark{position:absolute;right:-12%;top:-18%;width:min(78%,560px);aspect-ratio:1;color:#fff;opacity:.08}
+.mark svg{width:100%;height:100%}
+.b2 .logo{position:relative;width:72px;height:72px;border-radius:22px;background:var(--lime-300);color:var(--navy-900);box-shadow:none}
+.b2 .logo svg{width:44px;height:44px}
+.b2 h1{position:relative;font-weight:800;font-size:clamp(38px,5.4vw,80px);line-height:.98;letter-spacing:-.04em;margin-top:22px;text-wrap:balance}
+.b2-b{background:#fff;border-radius:28px 28px 0 0;margin-top:-24px;position:relative;padding:28px 16px 8px;display:flex;flex-direction:column}
+.b2 .tag{font-size:clamp(21px,2.3vw,30px);font-weight:600;letter-spacing:-.02em;line-height:1.2;text-wrap:balance}
+.b2 .ctas{display:flex;flex-direction:column;gap:12px;margin-top:24px}
+.b2 .help{margin-top:14px}
+.b2 .info{margin-top:22px;padding-top:18px;border-top:1px solid rgba(15,30,51,.1);flex-direction:column}
+.b2 .made{margin-top:auto;padding-top:12px}
+@media(min-width:900px){
+  .b2{grid-template-rows:none;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr)}
+  .b2-a{padding:64px 72px}
+  .b2 .logo{width:92px;height:92px;border-radius:28px}.b2 .logo svg{width:56px;height:56px}
+  .b2-b{border-radius:0;margin:0;padding:64px 72px 20px;justify-content:center}
+  .b2-in{max-width:420px;margin-block:auto}
+  .b2 .ctas{margin-top:32px}
+  .b2 .made{margin-top:0}
+}
+
+@media(prefers-reduced-motion:no-preference){
+  .logo{animation:pop .8s var(--ease) both}
+  h1,.tag,.ctas,.help,.info,.made{animation:rise .8s var(--ease) both .12s}
+  .tag{animation-delay:.2s}.ctas{animation-delay:.28s}.help,.info,.made{animation-delay:.38s}
+  .arcs circle{animation:breath 9s ease-in-out infinite alternate;transform-origin:center}
+  .arcs circle:nth-child(even){animation-direction:alternate-reverse}
+  .mark{animation:turn 60s linear infinite alternate}
+  @keyframes pop{from{opacity:0;scale:.7}}
+  @keyframes rise{from{opacity:0;transform:translateY(16px)}}
+  @keyframes breath{from{scale:.97}to{scale:1.03}}
+  @keyframes turn{to{rotate:8deg}}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* Controles del prototipo: dos conmutadores en una fila en el celular */
+.ptog{border:0;background:rgba(255,255,255,.12);color:rgba(255,255,255,.85);min-height:38px;padding:0 14px;border-radius:999px;font:600 12.5px/1 "Onest",system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+.ptog[aria-pressed="true"]{background:#c8f564;color:#0f1e33}
+.ptog:focus-visible{outline:2px solid #c8f564;outline-offset:2px}
+@media(max-width:620px){.pbar .pseg{width:auto;flex:1 1 40%;min-width:0}.pbar .pseg button{padding:0 4px;font-size:12px}.ptog{min-height:44px}}
+</style>
+</head>
+<body>
+<div class="pbar" role="region" aria-label="Controles del prototipo (no son parte del sitio)">
+<a href="index.html">← SIT-0</a><span class="pbar-t">Base <i>Incluido</i></span>
+<button type="button" class="ptog" id="tog-info" aria-pressed="false">Con dirección</button>
+<div class="pseg" role="group" aria-label="Variante"><button type="button" data-variant="1" aria-pressed="true">1 · Centrada</button><button type="button" data-variant="2" aria-pressed="false">2 · Partida</button></div>
+<div class="pseg" role="group" aria-label="Consultorio de ejemplo"><button type="button" data-clinic="alameda" aria-pressed="true">Alameda</button><button type="button" data-clinic="salvatierra" aria-pressed="false">Salvatierra</button></div>
+</div>
+<div id="site" data-palette="mint" data-clinic="alameda"></div>
+<script>
+/* ───────── Datos de ejemplo (FICTICIOS). La forma sigue a ClinicSite (lib/clinic-site-types.ts): servicios una vez por
+   consultorio y, por profesional, tuplas [servicio, duración, precio|null] y franjas [dow, inicio, fin] en minutos.
+   Marcados con «NUEVO» los campos que hoy no existen; con «EXISTE, no se publica» los que están en la base pero no
+   en el DTO público. ───────── */
+const CLINICS = {
+  alameda: {
+    slug: "alameda-kinesiologia", palette: "mint", name: "Alameda Kinesiología",
+    tagline: "Kinesiología y rehabilitación en Rosario",
+    description: "Somos un equipo de kinesiólogos que trabaja en conjunto. Acompañamos lesiones deportivas, postoperatorios, dolores de columna y rehabilitación respiratoria, en sesiones individuales y con un plan conversado con vos.",
+    phone: "0341 555-0142", whatsapp: "341 555-0188",
+    instagram: "alameda.kinesiologia", /* NUEVO */
+    openingSummary: "Lunes a viernes de 8 a 20 h · Sábados de 9 a 13 h",
+    visitNote: "Traé tu orden médica y los estudios que tengas. Vení con ropa cómoda.", /* NUEVO («Antes de venir») */
+    locations: [
+      { name: "Sede Echesortu", address: "Mendoza 3840, PB", city: "Rosario", province: "Santa Fe", note: "A dos cuadras de Av. Francia. Entrada con rampa." /* NUEVO */ },
+      { name: "Sede Fisherton", address: "Brassey 8215", city: "Rosario", province: "Santa Fe", note: "Se puede estacionar sobre la calle." }
+    ],
+    coverages: ["OSDE", "Swiss Medical", "Galeno", "Sancor Salud", "IAPOS", "PAMI", "Medifé", "OSECAC", "Federada Salud", "Avalian"],
+    services: [ /* desc: EXISTE (Service.description), no se publica */
+      { name: "Kinesiología", desc: "Sesión individual de tratamiento y ejercicio guiado." },
+      { name: "RPG", desc: "Reeducación postural global, uno a uno." },
+      { name: "Rehabilitación deportiva", desc: "Trabajo progresivo para volver a la actividad." },
+      { name: "Kinesiología respiratoria", desc: "Para adultos y niños, en consultorio." },
+      { name: "Drenaje linfático manual", desc: "Técnica manual suave, con indicación médica." },
+      { name: "Evaluación inicial", desc: "Primera entrevista y evaluación para armar el plan." }
+    ],
+    pros: [ /* bio: EXISTE (Practitioner.bio), no se publica */
+      { name: "Lic. Julieta Arroyo", specialty: "Kinesiología deportiva", license: "4.812",
+        bio: "Acompaña a quienes corren, juegan al hockey o al fútbol en la vuelta a la actividad.",
+        hours: [[1,480,840],[3,480,840],[5,480,840]], s: [[5,30,1500000],[0,45,1800000],[2,50,2200000]] },
+      { name: "Lic. Matías Ferreyra", specialty: "Rehabilitación traumatológica", license: "5.127",
+        bio: "Se dedica a la rehabilitación después de cirugías y fracturas, en contacto con tu traumatólogo.",
+        hours: [[1,840,1200],[2,840,1200],[3,840,1200],[4,840,1200],[5,840,1200]], s: [[5,30,1500000],[0,45,1800000],[4,50,2000000]] },
+      { name: "Lic. Carolina Benítez", specialty: "RPG y postura", license: "3.964",
+        bio: "Formada en RPG. Trabaja la postura y los dolores de columna en sesiones de una hora.",
+        hours: [[2,540,1080],[4,540,1080]], s: [[1,60,2400000],[0,45,1900000]] },
+      { name: "Lic. Tomás Quiroga", specialty: "Kinesiología respiratoria", license: "6.035",
+        bio: "Atiende kinesiología respiratoria de adultos y niños, y también sesiones generales.",
+        hours: [[2,840,1200],[4,840,1200],[6,540,780]], s: [[3,40,null],[0,45,1800000]] }
+    ],
+    gallery: [{ cap: "Sala de rehabilitación", k: "gym" }, { cap: "Gabinetes individuales", k: "room" }, { cap: "Recepción", k: "desk" }] /* NUEVO */
+  },
+  salvatierra: {
+    slug: "salvatierra-osteopatia", palette: "tmp", name: "Salvatierra Osteopatía",
+    tagline: "Osteopatía y kinesiología en Nueva Córdoba",
+    description: "Un consultorio chico, de atención uno a uno. Empezamos por escuchar y evaluar qué te pasa, y después armamos juntos cómo seguir.",
+    phone: null, whatsapp: "351 555-0177", instagram: "salvatierra.osteopatia",
+    openingSummary: "Lunes a jueves de 9 a 13 y de 15 a 19:30 h · Viernes de 9 a 13 h",
+    visitNote: "Si tenés estudios o una derivación, traelos. La primera consulta dura una hora.",
+    locations: [{ name: "Consultorio", address: "Obispo Trejo 1180, 3.º A", city: "Córdoba", province: "Córdoba", note: "Tocá el timbre 3 A. Hay ascensor." }],
+    coverages: [],
+    services: [
+      { name: "Osteopatía · primera consulta", desc: "Entrevista, evaluación y primer tratamiento." },
+      { name: "Osteopatía · seguimiento", desc: "Sesiones de control y tratamiento." },
+      { name: "Kinesiología", desc: "Sesión individual, con ejercicios para hacer en casa." }
+    ],
+    pros: [
+      { name: "Lic. Federico Salvatierra", specialty: "Osteópata y kinesiólogo", license: "7.341",
+        bio: "Kinesiólogo y osteópata. Atiende personalmente cada sesión, con tiempo para escuchar y evaluar antes de tratar. Trabaja con adultos, deportistas y embarazadas.",
+        hours: [[1,540,780],[1,900,1170],[2,540,780],[2,900,1170],[3,540,780],[3,900,1170],[4,540,780],[4,900,1170],[5,540,780]],
+        s: [[0,60,null],[1,45,null],[2,45,null]] }
+    ],
+    gallery: []
+  }
+};
+
+/* ───────── Armado puro (equivale a lib/clinic-site-logic.ts) ───────── */
+const DAYS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+const DSHORT = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+const WEEK = [1, 2, 3, 4, 5, 6, 0];
+const TITLES = /^(lic|dr|dra|klgo|klga|prof)\.?$/i;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const hm = m => { const h = Math.floor(m / 60), r = m % 60; return r ? h + ":" + String(r).padStart(2, "0") : String(h); };
+const rangeLabel = rs => rs.length ? rs.map(r => hm(r[0]) + " a " + hm(r[1])).join(" y ") + " h" : "Cerrado";
+const rangeShort = rs => rs.map(r => hm(r[0]) + "–" + hm(r[1])).join(" · ");
+const ars = c => "$ " + Math.round(c / 100).toLocaleString("es-AR");
+const words = n => n.trim().split(/\s+/).filter(w => !TITLES.test(w));
+const firstName = n => words(n)[0] || n;
+const initials = n => words(n).slice(0, 2).map(w => w[0]).join("").toUpperCase();
+const proDay = (p, d) => p.hours.filter(h => h[0] === d).map(h => [h[1], h[2]]);
+function weekTable(c) {
+  return WEEK.map(d => {
+    const rs = []; c.pros.forEach(p => proDay(p, d).forEach(r => rs.push(r.slice()))); rs.sort((a, b) => a[0] - b[0]);
+    const m = []; rs.forEach(r => { const l = m[m.length - 1]; if (l && r[0] <= l[1]) l[1] = Math.max(l[1], r[1]); else m.push(r); });
+    return { d, ranges: m, who: c.pros.filter(p => proDay(p, d).length) };
+  });
+}
+function serviceList(c) {
+  return c.services.map((s, i) => {
+    const by = [], prices = []; let dur = null;
+    c.pros.forEach(p => p.s.forEach(t => { if (t[0] === i) { by.push(p); dur = dur == null ? t[1] : Math.min(dur, t[1]); if (t[2] != null) prices.push(t[2]); } }));
+    const min = prices.length ? Math.min(...prices) : null;
+    return { name: s.name, desc: s.desc, by, dur, price: min, from: new Set(prices).size > 1 };
+  }).filter(s => s.by.length);
+}
+const priceLabel = s => s.price == null ? "" : (s.from ? "desde " : "") + ars(s.price);
+const placeText = l => [l.address, l.city && l.province && l.province !== l.city ? l.city + ", " + l.province : l.city].filter(Boolean).join(" · ");
+const todayDow = () => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(new Intl.DateTimeFormat("en-US", { timeZone: "America/Argentina/Buenos_Aires", weekday: "short" }).format(new Date()));
+const daysOf = p => WEEK.filter(d => proDay(p, d).length).map(d => DSHORT[d]);
+
+/* Logos de ejemplo (el consultorio sube el suyo en General). */
+const LOGOS = {
+  alameda: '<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="9" y="21" width="8" height="19" rx="4" fill="currentColor"/><rect x="20" y="8" width="8" height="32" rx="4" fill="currentColor"/><rect x="31" y="15" width="8" height="25" rx="4" fill="currentColor"/></svg>',
+  salvatierra: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M33 12c-9-4.5-18.5.5-17 8 1.5 7 14.5 5 16 12.5C33.5 40 24 44.5 15 40" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round"/><circle cx="35.5" cy="24" r="3" fill="currentColor"/></svg>'
+};
+const IC = {
+  cal: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>',
+  pin: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
+  clock: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+  chat: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5a8.5 8.5 0 0 1-12.6 7.4L3.5 20.5l1.6-4.3A8.5 8.5 0 1 1 20.5 11.5z"/></svg>',
+  phone: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h3.5l1.5 4.5-2 1.5a12 12 0 0 0 6 6l1.5-2 4.5 1.5V19a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>',
+  arrow: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  out: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9 8h7v7"/></svg>',
+  ig: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17" cy="7" r=".6" fill="currentColor"/></svg>',
+  card: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M3 10h18M7 15h4"/></svg>',
+  user: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.6-4 3.4-6 7-6s6.4 2 7 6"/></svg>'
+};
+
+/* ───────── Infra del prototipo: conmutador, aviso y entradas al hacer scroll ───────── */
+const Q = new URLSearchParams(location.search);
+if (Q.get("bare")) document.documentElement.setAttribute("data-bare", "1");
+document.documentElement.classList.add("js");
+let CUR = CLINICS[Q.get("c")] ? Q.get("c") : "alameda";
+const io = "IntersectionObserver" in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -6% 0px", threshold: 0.06 }) : null;
+function observeReveals() { document.querySelectorAll("[data-rv]:not(.in)").forEach(el => io ? io.observe(el) : el.classList.add("in")); }
+function markToday(c) {
+  const d = todayDow();
+  document.querySelectorAll("[data-d]").forEach(el => el.classList.toggle("today", +el.dataset.d === d));
+  const row = weekTable(c).find(r => r.d === d);
+  document.querySelectorAll("[data-today]").forEach(el => { el.textContent = row && row.ranges.length ? "Hoy, " + DAYS[d].toLowerCase() + ": " + rangeLabel(row.ranges) : "Hoy no hay turnos. Mirá los otros días."; });
+}
+let toastT;
+function ptoast(msg) {
+  let t = document.querySelector(".ptoast"); if (!t) { t = document.createElement("div"); t.className = "ptoast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+  t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 2600);
+}
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-proto]"); if (a) { e.preventDefault(); ptoast("Prototipo · " + a.dataset.proto); return; }
+  const b = e.target.closest(".pseg [data-clinic]"); if (b) setClinic(b.dataset.clinic);
+});
+function setClinic(key) {
+  CUR = key; const c = CLINICS[key], site = document.getElementById("site");
+  site.dataset.palette = c.palette; site.dataset.clinic = key;
+  document.querySelectorAll(".pseg [data-clinic]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.clinic === key)));
+  site.innerHTML = render(c, key);
+  observeReveals(); markToday(c);
+  if (typeof afterRender === "function") afterRender(c, key);
+}
+
+
+let V = Q.get("v") === "2" ? 2 : 1, INFO = Q.get("info") === "1";
+function render(c, key) {
+  const logo = LOGOS[key], l = c.locations[0];
+  const ctas = `<div class="ctas"><a class="btn btn-p" href="#" data-proto="abre el turnero del consultorio (/c/${c.slug}/booking)">${IC.cal}Sacar turno</a><a class="btn btn-g" href="#" data-proto="abre el ingreso del portal del paciente">${IC.user}Ingresar</a></div><p class="help">¿Ya tenés un turno? Ingresá para verlo o cambiarlo.</p>`;
+  const info = INFO ? `<p class="info"><span>${IC.pin}${esc(placeText(l))}</span><span>${IC.chat}${esc(c.whatsapp)}</span></p>` : "";
+  const made = `<p class="made">Hecho con <a href="#" data-proto="lleva a consultorio-online.com">Consultorio Online</a></p>`;
+  return V === 1 ? `
+<main class="b1">
+  <svg class="arcs" viewBox="0 0 1000 1000" aria-hidden="true">${[150, 260, 370, 480].map(r => `<circle cx="500" cy="500" r="${r}"/>`).join("")}</svg>
+  <div class="b1-in"><span class="logo">${logo}</span><h1>${esc(c.name)}</h1>${c.tagline ? `<p class="tag">${esc(c.tagline)}</p>` : ""}${ctas}${info}</div>
+  ${made}
+</main>` : `
+<main class="b2">
+  <div class="b2-a"><span class="mark" aria-hidden="true">${logo}</span><span class="logo">${logo}</span><h1>${esc(c.name)}</h1></div>
+  <div class="b2-b"><div class="b2-in">${c.tagline ? `<p class="tag">${esc(c.tagline)}</p>` : ""}${ctas}${info}</div>${made}</div>
+</main>`;
+}
+document.addEventListener("click", e => {
+  const v = e.target.closest("[data-variant]");
+  if (v) { V = +v.dataset.variant; document.querySelectorAll("[data-variant]").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.variant === V))); setClinic(CUR); }
+  const t = e.target.closest("#tog-info");
+  if (t) { INFO = !INFO; t.setAttribute("aria-pressed", String(INFO)); setClinic(CUR); }
+});
+document.querySelectorAll("[data-variant]").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.variant === V)));
+document.getElementById("tog-info").setAttribute("aria-pressed", String(INFO));
+setClinic(CUR);
+</script>
+</body>
+</html>

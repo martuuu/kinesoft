@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sitio C · Editorial</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Tokens copiados de app/globals.css: :root (sky) y los bloques [data-palette] «mint» y «tmp». El sitio usa los
+   mismos nombres (--sky-*, --lime-*, --navy-*) para que el pase a components/sede/ sea directo. */
+:root{
+  --sky-50:#f3f8fe;--sky-100:#e6effa;--sky-200:#d2e2f4;--sky-300:#b5cfec;--sky-400:#8fb5dd;--sky-500:#5e92cc;--sky-600:#3d74b5;--sky-700:#1f4fbe;--sky-800:#0f3781;
+  --lime-100:#ebfac1;--lime-300:#c8f564;--lime-400:#b4e94a;--lime-700:#3d7010;
+  --navy-900:#0f1e33;--navy-700:#1b2d4a;--navy-500:#3a4d6c;--navy-400:#5a6b87;--navy-300:#6a7b96;--navy-200:#9ba9bf;--navy-100:#c6cfdd;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+[data-palette="mint"]{
+  --sky-50:#eefbf6;--sky-100:#dbf4ea;--sky-200:#b7e7d2;--sky-300:#8ad5b5;--sky-400:#56bd92;--sky-500:#2ea570;--sky-600:#1f8a5b;--sky-700:#166e48;--sky-800:#0e4a30;
+  --lime-300:#dbfd8c;--lime-400:#c5f76a;
+}
+[data-palette="tmp"]{
+  --sky-50:#f1f8f9;--sky-100:#e2f0f2;--sky-200:#c6e3e7;--sky-300:#9fcfd5;--sky-400:#76b8c0;--sky-500:#53a0aa;--sky-600:#2a7480;--sky-700:#1f5a80;--sky-800:#1a436c;
+  --lime-300:#a6eedd;--lime-400:#7fe0c9;
+}
+/* ── Barra del prototipo (no es parte del sitio; con ?bare=1 no se muestra) ── */
+.pbar{background:#0f1e33;color:#fff;font:600 13px/1.2 "Onest",system-ui,sans-serif;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 16px;position:relative;z-index:60}
+.pbar a{color:#fff;text-decoration:none;display:inline-flex;align-items:center;min-height:44px;opacity:.82}
+.pbar a:hover{opacity:1}
+.pbar-t{margin-right:auto;display:flex;gap:8px;align-items:center;white-space:nowrap;font-weight:800}
+.pbar-t i{font-style:normal;background:#c8f564;color:#0f1e33;border-radius:6px;padding:2px 7px;font-size:11px}
+.pseg{display:inline-flex;background:rgba(255,255,255,.12);border-radius:999px;padding:3px;max-width:100%}
+.pseg button{border:0;background:transparent;color:rgba(255,255,255,.85);min-height:38px;padding:0 14px;border-radius:999px;font:600 12.5px/1 "Onest",system-ui,sans-serif;white-space:nowrap;cursor:pointer}
+.pseg button[aria-pressed="true"]{background:#c8f564;color:#0f1e33}
+.pseg button:focus-visible,.pbar a:focus-visible{outline:2px solid #c8f564;outline-offset:2px}
+@media(max-width:620px){.pseg{width:100%}.pseg button{flex:1;padding:0 6px;min-height:44px}}
+html[data-bare] .pbar{display:none}
+.ptoast{position:fixed;left:50%;top:14px;transform:translate(-50%,-160%);background:#0f1e33;color:#fff;font:600 13px/1.4 "Onest",system-ui,sans-serif;padding:10px 16px;border-radius:12px;z-index:99;width:max-content;max-width:calc(100vw - 32px);box-shadow:0 12px 32px rgba(15,30,51,.3);transition:transform .3s cubic-bezier(.2,.8,.2,1);pointer-events:none}
+.ptoast.on{transform:translate(-50%,0)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ═════════ SITIO C · «Editorial» ═════════
+   Mucho aire, serif grande con itálicas y láminas de bordes rectos. Abre en el color profundo del consultorio y sigue
+   en blanco. Instrument Serif para los títulos, Onest para leer. No tiene encabezado fijo: «Sacar turno» viaja en una
+   píldora flotante. */
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;scroll-padding-top:24px}
+body{margin:0;background:#fcfcfa;color:var(--navy-900);font-family:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:17px;line-height:1.6;-webkit-font-smoothing:antialiased}
+#site{--paper:#fcfcfa;--cream:#f7f3e9;--rule:rgba(15,30,51,.16);--brand:var(--sky-700);--deep:var(--sky-800);--serif:"Instrument Serif","Iowan Old Style",Georgia,serif;overflow-x:clip}
+h1,h2,h3,p,ul,ol,dl,dd,figure{margin:0}
+ul,ol{padding:0;list-style:none}
+a{color:inherit}
+em{font-style:italic}
+svg.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+:focus-visible{outline:2px solid currentColor;outline-offset:4px;border-radius:4px}
+.wrap{width:min(1240px,100% - 32px);margin-inline:auto}
+@media(min-width:900px){.wrap{width:min(1240px,100% - 112px)}}
+.skip{position:absolute;left:16px;top:-80px;background:#fff;color:var(--navy-900);padding:12px 16px;z-index:70;text-decoration:none}
+.skip:focus{top:12px}
+.eye{font-size:12.5px;font-weight:600;letter-spacing:.16em;text-transform:uppercase}
+
+/* Botones y links */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:54px;padding:0 28px;border-radius:999px;font:600 16px/1.1 "Onest",system-ui,sans-serif;text-decoration:none;border:0;cursor:pointer;transition:transform .3s var(--ease),background-color .2s,color .2s,box-shadow .2s}
+.btn-l{background:var(--lime-300);color:var(--navy-900)}
+.btn-l:hover{background:#fff;transform:translateY(-2px)}
+.btn-w{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.5);color:#fff}
+.btn-w:hover{background:#fff;color:var(--deep);transform:translateY(-2px)}
+.btn-k{background:var(--navy-900);color:#fff}
+.btn-k:hover{background:var(--brand);transform:translateY(-2px)}
+.btn-sm{min-height:44px;padding:0 20px;font-size:15px}
+.ul{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-weight:600;text-decoration:none;background:linear-gradient(currentColor,currentColor) 0 calc(100% - 9px)/100% 1.5px no-repeat;transition:background-size .4s var(--ease),color .2s}
+.ul:hover{background-size:0 1.5px;background-position:100% calc(100% - 9px)}
+.ul svg{width:17px;height:17px;transition:transform .3s var(--ease)}
+.ul:hover svg{transform:translateX(4px)}
+
+/* Hero oscuro */
+.hero{background:var(--deep);color:var(--cream);position:relative;isolation:isolate}
+.hero::before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(70% 60% at 100% 0%,rgba(255,255,255,.1),transparent 60%),radial-gradient(60% 50% at 0% 100%,rgba(0,0,0,.22),transparent 70%)}
+.hero::after{content:"";position:absolute;inset:0;z-index:-1;filter:url(#grain);opacity:.5;pointer-events:none}
+.top{display:flex;align-items:center;gap:20px;min-height:76px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-family:var(--serif);font-size:23px;line-height:1;min-height:44px;min-width:0}
+.brand span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-block:4px}
+.logo{width:34px;height:34px;display:grid;place-items:center;flex:none;color:var(--lime-300)}
+.logo svg{width:30px;height:30px}
+.nav{display:none;margin-left:auto;gap:6px}
+.nav a{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;font-size:13px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;opacity:.86;transition:opacity .2s}
+.nav a:hover{opacity:1;text-decoration:underline;text-underline-offset:6px}
+.top-act{margin-left:auto;display:flex;gap:8px;align-items:center;flex:none}
+.login{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;font-weight:600;font-size:15px;text-decoration:none}
+.login:hover{text-decoration:underline;text-underline-offset:5px}
+.top .btn{display:none}
+@media(min-width:1000px){.nav{display:flex}.top-act{margin-left:12px}.top .btn{display:inline-flex}}
+.hero-in{display:grid;gap:36px;padding:28px 0 0}
+.h1-k{display:flex;gap:12px;align-items:center;color:var(--sky-300)}
+.h1-k::before{content:"";width:36px;height:1px;background:currentColor}
+h1{font:400 clamp(48px,7.9vw,124px)/.95 var(--serif);letter-spacing:-.018em;margin-top:22px;text-wrap:balance}
+h1 .ln{display:block}
+h1 em{color:var(--lime-300)}
+.hero-sub{display:grid;gap:26px}
+.lead{max-width:46ch;color:rgba(247,243,233,.88);font-size:18px}
+.ctas{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.plate{position:relative;margin-bottom:-72px}
+.plate-img{aspect-ratio:4/3.4;overflow:hidden;background:var(--sky-600)}
+.plate svg{display:block;width:100%;height:100%}
+.plate figcaption{font-size:12.5px;color:var(--navy-400);margin-top:10px}
+@media(min-width:1000px){
+  .hero-in{grid-template-columns:minmax(0,7.6fr) minmax(0,4.4fr);gap:64px;padding-top:56px;align-items:end}
+  .hero-copy{padding-bottom:88px}
+  .hero-sub{grid-template-columns:minmax(0,1fr);margin-top:40px}
+  .plate{margin-bottom:-150px}.plate-img{aspect-ratio:3/4}
+}
+@media(max-width:999px){.hero-sub{margin-top:26px}}
+
+/* Colofón: tres datos bajo el hero */
+.colo{padding:112px 0 0;display:grid;gap:0}
+.colo div{padding:18px 0;border-top:1px solid var(--rule)}
+.colo dt{color:var(--brand)}
+.colo dd{font:400 26px/1.2 var(--serif);margin-top:8px}
+.colo dd small{display:block;font:400 15px/1.5 "Onest",sans-serif;color:var(--navy-500);margin-top:6px}
+.colo .ul{font-size:15px}
+@media(min-width:1000px){.colo{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px;padding-top:72px;max-width:62%}.colo div:last-child{grid-column:1/-1}}
+
+/* Secciones */
+.sec{padding:88px 0}
+.sec-h{display:grid;gap:14px}
+.sec-h .eye{color:var(--brand)}
+h2{font:400 clamp(44px,6vw,92px)/.98 var(--serif);letter-spacing:-.015em;text-wrap:balance}
+h2 em{color:var(--brand)}
+.sec-lead{max-width:52ch;color:var(--navy-700);font-size:18px}
+h3{font:400 30px/1.08 var(--serif);letter-spacing:-.005em}
+.note{font-size:14.5px;color:var(--navy-500)}
+@media(min-width:1000px){.sec{padding:152px 0}}
+
+/* Profesionales: láminas */
+.car{display:flex;gap:16px;margin:44px -16px 0;padding:0 16px 8px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.car::-webkit-scrollbar{display:none}
+.pl{flex:0 0 74%;scroll-snap-align:center;display:flex;flex-direction:column;gap:6px}
+.pl-img{aspect-ratio:4/5;overflow:hidden;margin-bottom:12px}
+.pl-img svg{display:block;width:100%;height:100%;transition:scale 1s var(--ease)}
+.pl:hover .pl-img.in svg,html:not(.js) .pl:hover .pl-img svg{scale:1.045}
+.pl-spec{font-weight:600;color:var(--brand);font-size:15px;line-height:1.35}
+.pl-lic{font-size:13.5px;color:var(--navy-400)}
+.pl-bio{font-size:15.5px;color:var(--navy-700);margin-top:6px;line-height:1.55}
+.pl .ul{margin-top:auto;align-self:flex-start}
+.swipe{margin-top:8px;display:flex;gap:8px;align-items:center;font-size:13.5px;color:var(--navy-400)}
+@media(min-width:1000px){
+  .car{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:32px;margin:72px 0 0;padding:0;overflow:visible}
+  .pl:nth-child(even){margin-top:72px}
+  .swipe{display:none}
+}
+.solo{display:grid;gap:28px;margin-top:44px}
+.solo .pl-img{max-width:440px;margin:0}
+.solo h3{font-size:clamp(40px,5vw,68px);line-height:1}
+.solo-bio{font:400 clamp(24px,2.6vw,34px)/1.25 var(--serif);margin-top:20px;text-wrap:pretty}
+.inl{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px;font-weight:600;font-size:15px}
+.inl li{border:1px solid rgba(15,30,51,.28);border-radius:999px;padding:6px 14px;line-height:1.35}
+.solo .btn{margin-top:28px}
+@media(min-width:1000px){.solo{grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:88px;align-items:center;margin-top:72px}}
+
+/* Servicios: la carta */
+.tint{background:var(--sky-100)}
+.menu-grid{display:grid;gap:40px}
+.menu a{display:block;padding:20px 0;border-top:1px solid rgba(15,30,51,.2);text-decoration:none;transition:padding .4s var(--ease)}
+.menu li:last-child a{border-bottom:1px solid rgba(15,30,51,.2)}
+.row1{display:flex;align-items:baseline;gap:12px}
+.row1 h3{transition:color .25s}
+.dots{flex:1;min-width:20px;border-bottom:1.5px dotted rgba(15,30,51,.38);translate:0 -6px}
+.dur{font-weight:600;white-space:nowrap}
+.row2{display:flex;justify-content:space-between;gap:16px;margin-top:6px;color:var(--navy-700);font-size:15.5px}
+.row2 b{white-space:nowrap;color:var(--navy-900)}
+.menu a:hover{padding-left:14px}
+.menu a:hover h3{color:var(--brand);font-style:italic}
+@media(min-width:1000px){.menu-grid{grid-template-columns:minmax(0,4.4fr) minmax(0,7.6fr);gap:96px}.menu-grid .sec-h{position:sticky;top:48px;align-self:start}.menu h3{font-size:36px}}
+
+/* El lugar: mosaico */
+.mos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:44px}
+.mos figure:first-child{grid-column:1/-1}
+.mos .im{overflow:hidden;aspect-ratio:1/1}
+.mos figure:first-child .im{aspect-ratio:16/10}
+.mos svg{display:block;width:100%;height:100%}
+.mos figcaption{font:italic 400 19px/1.3 var(--serif);margin-top:8px}
+@media(min-width:1000px){.mos{grid-template-columns:7fr 3fr 4fr;gap:32px;align-items:end;margin-top:72px}.mos figure:first-child{grid-column:auto}.mos figure:nth-child(2){align-self:start;margin-top:64px}.mos figure:nth-child(3) .im{aspect-ratio:4/5}}
+
+/* Visita */
+.visit{display:grid;gap:56px;margin-top:44px}
+.loc+.loc{margin-top:36px}
+.loc .eye{color:var(--brand)}
+.addr{font:400 clamp(30px,3.4vw,46px)/1.05 var(--serif);margin-top:8px}
+.loc p{color:var(--navy-700);margin-top:8px;max-width:40ch}
+.hrs li{display:flex;align-items:baseline;gap:12px;padding:13px 0;border-top:1px solid var(--rule)}
+.hrs li:last-child{border-bottom:1px solid var(--rule)}
+.hrs .d{font:400 24px/1.1 var(--serif)}
+.hrs .r{font-weight:600;white-space:nowrap}
+.hrs .closed{color:var(--navy-400)}
+.hrs .closed .r{font-weight:400}
+.hrs .today .d{font-style:italic;color:var(--brand)}
+.hrs .today .d::after{content:"hoy";font:600 11px/1 "Onest",sans-serif;letter-spacing:.1em;text-transform:uppercase;font-style:normal;background:var(--lime-300);color:var(--navy-900);padding:4px 8px;border-radius:999px;margin-left:10px;vertical-align:4px}
+@media(min-width:1000px){.visit{grid-template-columns:minmax(0,6.4fr) minmax(0,5.6fr);gap:112px;margin-top:72px}}
+
+/* Obras sociales: una oración */
+.cov{font:400 clamp(28px,3.9vw,56px)/1.14 var(--serif);max-width:22em;margin-top:28px;text-wrap:pretty}
+.cov em{color:var(--brand)}
+
+/* Contacto y pie, en oscuro */
+.dark{background:var(--deep);color:var(--cream);position:relative;isolation:isolate}
+.dark::after{content:"";position:absolute;inset:0;z-index:-1;filter:url(#grain);opacity:.5;pointer-events:none}
+.dark h2 em{color:var(--lime-300)}
+.dark .sec-lead{color:rgba(247,243,233,.86)}
+.con{display:grid;gap:36px;padding:96px 0 72px}
+.con-ctas{display:flex;flex-direction:column;gap:10px;align-items:stretch}
+@media(min-width:1000px){.con{grid-template-columns:minmax(0,7.4fr) minmax(0,4.6fr);gap:88px;align-items:end;padding:160px 0 120px}}
+.foot{border-top:1px solid rgba(255,255,255,.22);padding:22px 0 112px;display:flex;flex-wrap:wrap;gap:6px 28px;align-items:center;font-size:15px}
+.foot a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none;font-weight:600}
+.foot a:hover{text-decoration:underline;text-underline-offset:5px}
+.foot .made{margin-left:auto;font-size:14px;color:rgba(247,243,233,.8)}
+.foot .made a{font-weight:500;text-decoration:underline;text-underline-offset:3px}
+@media(min-width:1000px){.foot{padding-bottom:28px}}
+
+/* «Sacar turno» flotante: en el celular, de lado a lado; en escritorio, una píldora abajo a la derecha */
+.dock{position:fixed;left:16px;right:16px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:45;display:flex;gap:6px;padding:6px;border-radius:999px;background:var(--navy-900);box-shadow:0 20px 44px -16px rgba(15,30,51,.6),0 0 0 1px rgba(255,255,255,.14);transition:transform .45s var(--ease),opacity .3s,visibility 0s}
+.dock .btn{flex:1;min-height:50px}
+.dock .wa{flex:none;width:50px;height:50px;border-radius:50%;display:grid;place-items:center;color:#fff;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.3)}
+.dock .wa:hover{background:rgba(255,255,255,.14)}
+html.js .dock:not(.on){transform:translateY(150%);opacity:0;visibility:hidden;transition:transform .45s var(--ease),opacity .3s,visibility 0s .45s}
+@media(min-width:1000px){.dock{left:auto;right:32px;bottom:32px}.dock .btn{padding-inline:30px}}
+
+/* Movimiento */
+@media(prefers-reduced-motion:no-preference){
+  html.js [data-rv]{opacity:0;transform:translateY(26px);transition:opacity .9s var(--ease),transform .9s var(--ease);transition-delay:calc(var(--i,0)*90ms)}
+  html.js [data-rv].in{opacity:1;transform:none}
+  /* El recorte va en el hijo: un elemento recortado entero por su propio clip-path no cuenta como visible para IntersectionObserver */
+  html.js [data-rv="clip"]{opacity:1;transform:none;transition:none}
+  html.js [data-rv="clip"]>svg{clip-path:inset(0 0 100% 0);scale:1.14;transition:clip-path 1.2s var(--ease),scale 1.6s var(--ease);transition-delay:calc(var(--i,0)*110ms)}
+  html.js [data-rv="clip"].in>svg{clip-path:inset(0);scale:1}
+  h1 .ln{animation:rise 1s var(--ease) both}
+  h1 .ln:nth-child(2){animation-delay:.1s}
+  .h1-k,.hero-sub,.top{animation:fade 1s var(--ease) both .35s}
+  .top{animation-delay:0s}
+  .plate-img{animation:unveil 1.4s var(--ease) both .25s}
+  @keyframes rise{from{opacity:0;transform:translateY(.4em)}}
+  @keyframes fade{from{opacity:0}}
+  @keyframes unveil{from{clip-path:inset(100% 0 0 0)}to{clip-path:inset(0)}}
+  @supports (animation-timeline:view()){.plate svg{animation:drift linear both;animation-timeline:view();animation-range:exit 0% exit 100%}@keyframes drift{to{translate:0 9%}}}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="pbar" role="region" aria-label="Controles del prototipo (no son parte del sitio)">
+<a href="index.html">← SIT-0</a><span class="pbar-t">Sitio C <i>Editorial</i></span>
+<div class="pseg" role="group" aria-label="Consultorio de ejemplo"><button type="button" data-clinic="alameda" aria-pressed="true">Alameda · 4 profesionales</button><button type="button" data-clinic="salvatierra" aria-pressed="false">Salvatierra · 1 profesional</button></div></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+  <filter id="grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="7"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .16 0"/></filter>
+</defs></svg>
+<div id="site" data-palette="mint" data-clinic="alameda"></div>
+<script>
+/* ───────── Datos de ejemplo (FICTICIOS). La forma sigue a ClinicSite (lib/clinic-site-types.ts): servicios una vez por
+   consultorio y, por profesional, tuplas [servicio, duración, precio|null] y franjas [dow, inicio, fin] en minutos.
+   Marcados con «NUEVO» los campos que hoy no existen; con «EXISTE, no se publica» los que están en la base pero no
+   en el DTO público. ───────── */
+const CLINICS = {
+  alameda: {
+    slug: "alameda-kinesiologia", palette: "mint", name: "Alameda Kinesiología",
+    tagline: "Kinesiología y rehabilitación en Rosario",
+    description: "Somos un equipo de kinesiólogos que trabaja en conjunto. Acompañamos lesiones deportivas, postoperatorios, dolores de columna y rehabilitación respiratoria, en sesiones individuales y con un plan conversado con vos.",
+    phone: "0341 555-0142", whatsapp: "341 555-0188",
+    instagram: "alameda.kinesiologia", /* NUEVO */
+    openingSummary: "Lunes a viernes de 8 a 20 h · Sábados de 9 a 13 h",
+    visitNote: "Traé tu orden médica y los estudios que tengas. Vení con ropa cómoda.", /* NUEVO («Antes de venir») */
+    locations: [
+      { name: "Sede Echesortu", address: "Mendoza 3840, PB", city: "Rosario", province: "Santa Fe", note: "A dos cuadras de Av. Francia. Entrada con rampa." /* NUEVO */ },
+      { name: "Sede Fisherton", address: "Brassey 8215", city: "Rosario", province: "Santa Fe", note: "Se puede estacionar sobre la calle." }
+    ],
+    coverages: ["OSDE", "Swiss Medical", "Galeno", "Sancor Salud", "IAPOS", "PAMI", "Medifé", "OSECAC", "Federada Salud", "Avalian"],
+    services: [ /* desc: EXISTE (Service.description), no se publica */
+      { name: "Kinesiología", desc: "Sesión individual de tratamiento y ejercicio guiado." },
+      { name: "RPG", desc: "Reeducación postural global, uno a uno." },
+      { name: "Rehabilitación deportiva", desc: "Trabajo progresivo para volver a la actividad." },
+      { name: "Kinesiología respiratoria", desc: "Para adultos y niños, en consultorio." },
+      { name: "Drenaje linfático manual", desc: "Técnica manual suave, con indicación médica." },
+      { name: "Evaluación inicial", desc: "Primera entrevista y evaluación para armar el plan." }
+    ],
+    pros: [ /* bio: EXISTE (Practitioner.bio), no se publica */
+      { name: "Lic. Julieta Arroyo", specialty: "Kinesiología deportiva", license: "4.812",
+        bio: "Acompaña a quienes corren, juegan al hockey o al fútbol en la vuelta a la actividad.",
+        hours: [[1,480,840],[3,480,840],[5,480,840]], s: [[5,30,1500000],[0,45,1800000],[2,50,2200000]] },
+      { name: "Lic. Matías Ferreyra", specialty: "Rehabilitación traumatológica", license: "5.127",
+        bio: "Se dedica a la rehabilitación después de cirugías y fracturas, en contacto con tu traumatólogo.",
+        hours: [[1,840,1200],[2,840,1200],[3,840,1200],[4,840,1200],[5,840,1200]], s: [[5,30,1500000],[0,45,1800000],[4,50,2000000]] },
+      { name: "Lic. Carolina Benítez", specialty: "RPG y postura", license: "3.964",
+        bio: "Formada en RPG. Trabaja la postura y los dolores de columna en sesiones de una hora.",
+        hours: [[2,540,1080],[4,540,1080]], s: [[1,60,2400000],[0,45,1900000]] },
+      { name: "Lic. Tomás Quiroga", specialty: "Kinesiología respiratoria", license: "6.035",
+        bio: "Atiende kinesiología respiratoria de adultos y niños, y también sesiones generales.",
+        hours: [[2,840,1200],[4,840,1200],[6,540,780]], s: [[3,40,null],[0,45,1800000]] }
+    ],
+    gallery: [{ cap: "Sala de rehabilitación", k: "gym" }, { cap: "Gabinetes individuales", k: "room" }, { cap: "Recepción", k: "desk" }] /* NUEVO */
+  },
+  salvatierra: {
+    slug: "salvatierra-osteopatia", palette: "tmp", name: "Salvatierra Osteopatía",
+    tagline: "Osteopatía y kinesiología en Nueva Córdoba",
+    description: "Un consultorio chico, de atención uno a uno. Empezamos por escuchar y evaluar qué te pasa, y después armamos juntos cómo seguir.",
+    phone: null, whatsapp: "351 555-0177", instagram: "salvatierra.osteopatia",
+    openingSummary: "Lunes a jueves de 9 a 13 y de 15 a 19:30 h · Viernes de 9 a 13 h",
+    visitNote: "Si tenés estudios o una derivación, traelos. La primera consulta dura una hora.",
+    locations: [{ name: "Consultorio", address: "Obispo Trejo 1180, 3.º A", city: "Córdoba", province: "Córdoba", note: "Tocá el timbre 3 A. Hay ascensor." }],
+    coverages: [],
+    services: [
+      { name: "Osteopatía · primera consulta", desc: "Entrevista, evaluación y primer tratamiento." },
+      { name: "Osteopatía · seguimiento", desc: "Sesiones de control y tratamiento." },
+      { name: "Kinesiología", desc: "Sesión individual, con ejercicios para hacer en casa." }
+    ],
+    pros: [
+      { name: "Lic. Federico Salvatierra", specialty: "Osteópata y kinesiólogo", license: "7.341",
+        bio: "Kinesiólogo y osteópata. Atiende personalmente cada sesión, con tiempo para escuchar y evaluar antes de tratar. Trabaja con adultos, deportistas y embarazadas.",
+        hours: [[1,540,780],[1,900,1170],[2,540,780],[2,900,1170],[3,540,780],[3,900,1170],[4,540,780],[4,900,1170],[5,540,780]],
+        s: [[0,60,null],[1,45,null],[2,45,null]] }
+    ],
+    gallery: []
+  }
+};
+
+/* ───────── Armado puro (equivale a lib/clinic-site-logic.ts) ───────── */
+const DAYS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+const DSHORT = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+const WEEK = [1, 2, 3, 4, 5, 6, 0];
+const TITLES = /^(lic|dr|dra|klgo|klga|prof)\.?$/i;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const hm = m => { const h = Math.floor(m / 60), r = m % 60; return r ? h + ":" + String(r).padStart(2, "0") : String(h); };
+const rangeLabel = rs => rs.length ? rs.map(r => hm(r[0]) + " a " + hm(r[1])).join(" y ") + " h" : "Cerrado";
+const rangeShort = rs => rs.map(r => hm(r[0]) + "–" + hm(r[1])).join(" · ");
+const ars = c => "$ " + Math.round(c / 100).toLocaleString("es-AR");
+const words = n => n.trim().split(/\s+/).filter(w => !TITLES.test(w));
+const firstName = n => words(n)[0] || n;
+const initials = n => words(n).slice(0, 2).map(w => w[0]).join("").toUpperCase();
+const proDay = (p, d) => p.hours.filter(h => h[0] === d).map(h => [h[1], h[2]]);
+function weekTable(c) {
+  return WEEK.map(d => {
+    const rs = []; c.pros.forEach(p => proDay(p, d).forEach(r => rs.push(r.slice()))); rs.sort((a, b) => a[0] - b[0]);
+    const m = []; rs.forEach(r => { const l = m[m.length - 1]; if (l && r[0] <= l[1]) l[1] = Math.max(l[1], r[1]); else m.push(r); });
+    return { d, ranges: m, who: c.pros.filter(p => proDay(p, d).length) };
+  });
+}
+function serviceList(c) {
+  return c.services.map((s, i) => {
+    const by = [], prices = []; let dur = null;
+    c.pros.forEach(p => p.s.forEach(t => { if (t[0] === i) { by.push(p); dur = dur == null ? t[1] : Math.min(dur, t[1]); if (t[2] != null) prices.push(t[2]); } }));
+    const min = prices.length ? Math.min(...prices) : null;
+    return { name: s.name, desc: s.desc, by, dur, price: min, from: new Set(prices).size > 1 };
+  }).filter(s => s.by.length);
+}
+const priceLabel = s => s.price == null ? "" : (s.from ? "desde " : "") + ars(s.price);
+const placeText = l => [l.address, l.city && l.province && l.province !== l.city ? l.city + ", " + l.province : l.city].filter(Boolean).join(" · ");
+const todayDow = () => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(new Intl.DateTimeFormat("en-US", { timeZone: "America/Argentina/Buenos_Aires", weekday: "short" }).format(new Date()));
+const daysOf = p => WEEK.filter(d => proDay(p, d).length).map(d => DSHORT[d]);
+
+/* Logos de ejemplo (el consultorio sube el suyo en General). */
+const LOGOS = {
+  alameda: '<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="9" y="21" width="8" height="19" rx="4" fill="currentColor"/><rect x="20" y="8" width="8" height="32" rx="4" fill="currentColor"/><rect x="31" y="15" width="8" height="25" rx="4" fill="currentColor"/></svg>',
+  salvatierra: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M33 12c-9-4.5-18.5.5-17 8 1.5 7 14.5 5 16 12.5C33.5 40 24 44.5 15 40" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round"/><circle cx="35.5" cy="24" r="3" fill="currentColor"/></svg>'
+};
+const IC = {
+  cal: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>',
+  pin: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
+  clock: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
+  chat: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5a8.5 8.5 0 0 1-12.6 7.4L3.5 20.5l1.6-4.3A8.5 8.5 0 1 1 20.5 11.5z"/></svg>',
+  phone: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h3.5l1.5 4.5-2 1.5a12 12 0 0 0 6 6l1.5-2 4.5 1.5V19a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>',
+  arrow: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  out: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M9 8h7v7"/></svg>',
+  ig: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17" cy="7" r=".6" fill="currentColor"/></svg>',
+  card: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M3 10h18M7 15h4"/></svg>',
+  user: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.6-4 3.4-6 7-6s6.4 2 7 6"/></svg>'
+};
+
+/* ───────── Infra del prototipo: conmutador, aviso y entradas al hacer scroll ───────── */
+const Q = new URLSearchParams(location.search);
+if (Q.get("bare")) document.documentElement.setAttribute("data-bare", "1");
+document.documentElement.classList.add("js");
+let CUR = CLINICS[Q.get("c")] ? Q.get("c") : "alameda";
+const io = "IntersectionObserver" in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -6% 0px", threshold: 0.06 }) : null;
+function observeReveals() { document.querySelectorAll("[data-rv]:not(.in)").forEach(el => io ? io.observe(el) : el.classList.add("in")); }
+function markToday(c) {
+  const d = todayDow();
+  document.querySelectorAll("[data-d]").forEach(el => el.classList.toggle("today", +el.dataset.d === d));
+  const row = weekTable(c).find(r => r.d === d);
+  document.querySelectorAll("[data-today]").forEach(el => { el.textContent = row && row.ranges.length ? "Hoy, " + DAYS[d].toLowerCase() + ": " + rangeLabel(row.ranges) : "Hoy no hay turnos. Mirá los otros días."; });
+}
+let toastT;
+function ptoast(msg) {
+  let t = document.querySelector(".ptoast"); if (!t) { t = document.createElement("div"); t.className = "ptoast"; t.setAttribute("role", "status"); document.body.appendChild(t); }
+  t.textContent = msg; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 2600);
+}
+document.addEventListener("click", e => {
+  const a = e.target.closest("[data-proto]"); if (a) { e.preventDefault(); ptoast("Prototipo · " + a.dataset.proto); return; }
+  const b = e.target.closest(".pseg [data-clinic]"); if (b) setClinic(b.dataset.clinic);
+});
+function setClinic(key) {
+  CUR = key; const c = CLINICS[key], site = document.getElementById("site");
+  site.dataset.palette = c.palette; site.dataset.clinic = key;
+  document.querySelectorAll(".pseg [data-clinic]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.clinic === key)));
+  site.innerHTML = render(c, key);
+  observeReveals(); markToday(c);
+  if (typeof afterRender === "function") afterRender(c, key);
+}
+
+
+/* ───────── Láminas (ocupan el lugar de las fotos): degradé del color del consultorio, formas y grano ───────── */
+let uid = 0;
+const SHAPES = [
+  (w, h) => `<circle cx="${w * .74}" cy="${h * .3}" r="${w * .3}" style="fill:var(--lime-300)"/><g fill="none" stroke="#fff" stroke-width="1.5" opacity=".7">${[.34, .5, .66, .82].map(r => `<circle cx="0" cy="${h}" r="${w * r}"/>`).join("")}</g><rect y="${h * .84}" width="${w}" height="${h * .16}" style="fill:var(--sky-800)" opacity=".85"/>`,
+  (w, h) => `<path d="M${w * .5} ${h}a${w * .42} ${w * .42} 0 0 1 ${w * .5}-${w * .42}V${h}z" style="fill:var(--lime-300)"/>${[0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => `<circle cx="${w * (.4 + Math.sin(i * .78) * .1)}" cy="${h * (.13 + i * .092)}" r="${w * (.062 - Math.abs(i - 4) * .005)}" fill="#fff" opacity="${.92 - i * .04}"/>`).join("")}`,
+  (w, h) => `<rect x="${w * .12}" y="${h * .2}" width="${w * .5}" height="${h * .8}" style="fill:var(--sky-800)" opacity=".5"/><circle cx="${w * .62}" cy="${h * .46}" r="${w * .22}" style="fill:var(--lime-300)"/><path d="M0 ${h * .82}h${w}" stroke="#fff" stroke-width="1.5" opacity=".7"/>`,
+  (w, h) => `<g fill="none" stroke="#fff" stroke-width="1.5" opacity=".75">${[.2, .36, .52].map(r => `<circle cx="${w * .5}" cy="${h * .52}" r="${w * r}"/>`).join("")}</g><circle cx="${w * .5}" cy="${h * .52}" r="${w * .09}" style="fill:var(--lime-300)"/>`,
+  (w, h) => `<path d="M0 ${h}V${h * .5}a${w * .5} ${w * .5} 0 0 1 ${w} 0V${h}z" style="fill:var(--sky-100)" opacity=".8"/><circle cx="${w * .5}" cy="${h * .5}" r="${w * .16}" style="fill:var(--sky-800)" opacity=".8"/>`
+];
+const art = (v, w, h, label) => { const id = "lg" + (uid++); return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid slice" ${label ? `role="img" aria-label="${label}"` : `aria-hidden="true"`}><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--sky-300)"/><stop offset="1" style="stop-color:var(--sky-600)"/></linearGradient></defs><rect width="${w}" height="${h}" fill="url(#${id})"/>${SHAPES[v % SHAPES.length](w, h)}<rect width="${w}" height="${h}" filter="url(#grain)"/></svg>`; };
+const PT = [["var(--sky-200)", "var(--sky-700)", .72, .2], ["var(--lime-300)", "var(--navy-900)", .26, .26], ["var(--sky-300)", "var(--sky-800)", .76, .62], ["var(--sky-100)", "var(--sky-600)", .22, .58]];
+const portrait = i => { const [bg, fg, hx, hy] = PT[i % 4]; return `<svg viewBox="0 0 400 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="400" height="500" style="fill:${bg}"/><circle cx="${400 * hx}" cy="${500 * hy}" r="150" fill="#fff" opacity=".38"/><circle cx="200" cy="205" r="74" style="fill:${fg}"/><path d="M40 510c0-108 70-170 160-170s160 62 160 170z" style="fill:${fg}"/><rect width="400" height="500" filter="url(#grain)"/></svg>`; };
+
+/* La frase como titular: lo que viene después del último « en » va en itálica (el lugar). Sin « en », va todo recto. */
+function headline(t) { const k = t.lastIndexOf(" en "); return k < 0 ? `<span class="ln">${esc(t)}</span>` : `<span class="ln">${esc(t.slice(0, k))}</span> <span class="ln"><em>${esc(t.slice(k + 1))}</em></span>`; }
+const sentence = a => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " y " + a[a.length - 1];
+
+function render(c, key) {
+  const logo = LOGOS[key], n = c.pros.length, solo = n === 1, svcs = serviceList(c), week = weekTable(c), loc0 = c.locations[0];
+  const book = (label, cls) => `<a class="btn ${cls}" href="#" data-proto="abre el turnero del consultorio (/c/${c.slug}/booking)">${label}</a>`;
+  const anyPrice = svcs.some(s => s.price != null);
+  return `
+<a class="skip" href="#main">Saltar al contenido</a>
+<div class="hero">
+  <header class="wrap top">
+    <a class="brand" href="#main" aria-label="${esc(c.name)}, inicio"><span class="logo">${logo}</span><span>${esc(c.name)}</span></a>
+    <nav class="nav" aria-label="Secciones"><a href="#profesionales">${solo ? "Quién atiende" : "Profesionales"}</a><a href="#servicios">Servicios</a><a href="#visita">Cómo llegar</a><a href="#contacto">Contacto</a></nav>
+    <div class="top-act"><a class="login" href="#" data-proto="abre el ingreso del portal del paciente">Ingresar</a>${book("Sacar turno", "btn-w btn-sm")}</div>
+  </header>
+  <main id="main" tabindex="-1"><section class="wrap hero-in" aria-labelledby="h1">
+    <div class="hero-copy">
+      <p class="h1-k eye">${esc(loc0.city)}${c.locations.length > 1 ? " · " + c.locations.length + " sedes" : ""}</p>
+      <h1 id="h1"><span class="sr">${esc(c.name)}: </span>${c.tagline ? headline(c.tagline) : `<span class="ln">${esc(c.name)}</span>`}</h1>
+      <div class="hero-sub">
+        ${c.description ? `<p class="lead">${esc(c.description)}</p>` : ""}
+        <div class="ctas" id="hero-ctas">${book(IC.cal + "Sacar turno", "btn-l")}<a class="ul" href="#profesionales">${solo ? "Conocé a " + esc(firstName(c.pros[0].name)) : "Conocé al equipo"}${IC.arrow}</a></div>
+      </div>
+    </div>
+    <figure class="plate"><div class="plate-img">${art(key === "alameda" ? 0 : 1, 600, 800, "Lámina de ejemplo en el lugar de la foto de portada del consultorio")}</div><figcaption>Acá va la foto de portada. La lámina es de ejemplo.</figcaption></figure>
+  </section></main>
+</div>
+
+<div class="wrap"><dl class="colo">
+  <div data-rv><dt class="eye">Dónde</dt><dd>${esc(loc0.address)}<small>${esc([loc0.city, loc0.province].filter((v, k, a) => a.indexOf(v) === k).join(", "))}${c.locations.length > 1 ? ` · <a class="ul" href="#visita">y ${c.locations.length - 1} sede más</a>` : ""}</small></dd></div>
+  <div data-rv style="--i:1"><dt class="eye">Hoy</dt><dd data-today>${esc(c.openingSummary)}</dd></div>
+  <div data-rv style="--i:2"><dt class="eye">Horarios</dt><dd>${esc(c.openingSummary).replace(" · ", "<br>")}</dd></div>
+</dl></div>
+
+<section class="sec" id="profesionales" aria-labelledby="t-pros"><div class="wrap">
+  <div class="sec-h" data-rv><span class="eye">${solo ? "Quién atiende" : "Profesionales"}</span><h2 id="t-pros">${solo ? "Quién te va a <em>atender</em>" : "Elegí con quién <em>atenderte</em>"}</h2></div>
+  ${solo ? (p => `<article class="solo" aria-labelledby="pro-0">
+    <div class="pl-img" data-rv="clip">${portrait(0)}</div>
+    <div data-rv style="--i:1"><h3 id="pro-0">${esc(p.name)}</h3>${p.specialty ? `<p class="pl-spec" style="margin-top:12px;font-size:17px">${esc(p.specialty)}</p>` : ""}${p.license ? `<p class="pl-lic">Matrícula ${esc(p.license)}</p>` : ""}
+      ${p.bio ? `<p class="solo-bio">${esc(p.bio)}</p>` : ""}
+      <ul class="inl" role="list" aria-label="Servicios de ${esc(p.name)}">${svcs.map(s => `<li>${esc(s.name)}</li>`).join("")}</ul>
+      <a class="btn btn-k" href="#" data-proto="abre el turnero con ${esc(firstName(p.name))} elegido" aria-label="Sacar turno con ${esc(p.name)}">${IC.cal}Sacar turno con ${esc(firstName(p.name))}</a></div>
+  </article>`)(c.pros[0]) : `<div class="car" style="--n:${Math.min(n, 4)}" tabindex="0" role="group" aria-label="Profesionales, deslizá para ver más">${c.pros.map((p, i) => `
+    <article class="pl" aria-labelledby="pro-${i}">
+      <div class="pl-img" data-rv="clip" style="--i:${i}">${portrait(i)}</div>
+      <h3 id="pro-${i}">${esc(p.name)}</h3>${p.specialty ? `<p class="pl-spec">${esc(p.specialty)}</p>` : ""}${p.license ? `<p class="pl-lic">Matrícula ${esc(p.license)} · ${daysOf(p).join(", ")}</p>` : ""}
+      ${p.bio ? `<p class="pl-bio">${esc(p.bio)}</p>` : ""}
+      <a class="ul" href="#" data-proto="abre el turnero con ${esc(firstName(p.name))} elegido (/c/${c.slug}/booking?pro=…)" aria-label="Sacar turno con ${esc(p.name)}">Sacar turno con ${esc(firstName(p.name))}${IC.arrow}</a>
+    </article>`).join("")}</div><p class="swipe" aria-hidden="true">${IC.arrow}Deslizá para ver a los ${n}</p>`}
+</div></section>
+
+<section class="sec tint" id="servicios" aria-labelledby="t-svc"><div class="wrap menu-grid">
+  <div class="sec-h" data-rv><span class="eye">Servicios</span><h2 id="t-svc">Qué <em>hacemos</em></h2><p class="sec-lead">Cada servicio tiene su duración. Lo elegís al sacar el turno.</p><p class="note">${anyPrice ? "Valores para atención particular. Con obra social, consultá con el consultorio." : "El valor de cada sesión lo ves al sacar el turno, antes de confirmar."}</p></div>
+  <ul class="menu" role="list">${svcs.map((s, i) => `<li data-rv style="--i:${i % 4}"><a href="#" data-proto="abre el turnero con «${esc(s.name)}» elegido" aria-label="Sacar turno: ${esc(s.name)}, ${s.dur} minutos${s.price != null ? ", " + priceLabel(s) : ""}">
+    <div class="row1"><h3>${esc(s.name)}</h3><span class="dots" aria-hidden="true"></span><span class="dur">${s.dur} min</span></div>
+    <div class="row2"><span>${esc(s.desc || "")}</span>${s.price != null ? `<b>${priceLabel(s)}</b>` : ""}</div></a></li>`).join("")}</ul>
+</div></section>
+
+${c.gallery.length ? `<section class="sec" aria-labelledby="t-gal"><div class="wrap">
+  <div class="sec-h" data-rv><span class="eye">El lugar</span><h2 id="t-gal">El consultorio <em>por dentro</em></h2></div>
+  <div class="mos">${c.gallery.map((g, i) => `<figure><div class="im" data-rv="clip" style="--i:${i}">${art(i + 2, 400, 400)}</div><figcaption>${esc(g.cap)}</figcaption></figure>`).join("")}</div>
+  <p class="note" style="margin-top:20px">Galería de fotos del consultorio. Las láminas son de ejemplo.</p>
+</div></section>` : ""}
+
+<section class="sec" id="visita" ${c.gallery.length ? `style="padding-top:0"` : ""} aria-labelledby="t-vis"><div class="wrap">
+  <div class="sec-h" data-rv><span class="eye">Cómo llegar y horarios</span><h2 id="t-vis">Cuándo y dónde <em>atendemos</em></h2></div>
+  <div class="visit">
+    <div>${c.locations.map((l, i) => `<article class="loc" data-rv style="--i:${i}"><span class="eye">${esc(c.locations.length > 1 ? l.name : "Dirección")}</span><h3 class="addr">${esc(l.address)}</h3><p>${esc([l.city, l.province].filter((v, k, a) => a.indexOf(v) === k).join(", "))}${l.note ? ". " + esc(l.note) : ""}</p><a class="ul" href="#" data-proto="abre Google Maps en otra pestaña">Ver en el mapa<span class="sr">${c.locations.length > 1 ? " de " + esc(l.name) : ""} (se abre en otra pestaña)</span>${IC.out}</a></article>`).join("")}</div>
+    <div data-rv style="--i:1"><ul class="hrs" role="list" aria-label="Horario de atención por día">${week.map(r => `<li data-d="${r.d}" class="${r.ranges.length ? "" : "closed"}"><span class="d">${DAYS[r.d]}</span><span class="dots" aria-hidden="true"></span><span class="r">${rangeLabel(r.ranges)}</span></li>`).join("")}</ul><p class="note" style="margin-top:16px">Los feriados y las vacaciones se ven al sacar turno.</p></div>
+  </div>
+</div></section>
+
+<section class="sec" id="coberturas" style="padding-top:0" aria-labelledby="t-cov"><div class="wrap">
+  <div data-rv><h2 class="eye" id="t-cov" style="font:600 12.5px/1.6 'Onest',sans-serif;letter-spacing:.16em;color:var(--brand)">Obras sociales</h2>
+  ${c.coverages.length ? `<p class="cov">Trabajamos con ${esc(sentence(c.coverages.slice(0, -1))).replace(/ y ([^,]+)$/, ", $1")} y <em>${esc(c.coverages[c.coverages.length - 1])}</em>.</p><p class="note" style="margin-top:20px">Consultá tu cobertura con el consultorio antes del turno.</p>` : `<p class="cov">Atendemos de forma <em>particular</em>. Consultá por tu cobertura.</p>`}</div>
+</div></section>
+
+<div class="dark">
+  <section class="wrap con" id="contacto" aria-labelledby="t-con">
+    <div data-rv><h2 id="t-con">¿Tenés una consulta? <em>Escribinos.</em></h2><p class="sec-lead" style="margin-top:20px">${c.phone ? "Escribinos o llamanos al consultorio. " : ""}Para turnos, lo más rápido es sacarlo online.</p></div>
+    <div class="con-ctas" data-rv style="--i:1">
+      <a class="btn btn-l" href="#" data-proto="abre el chat de WhatsApp del consultorio">${IC.chat}WhatsApp ${esc(c.whatsapp)}</a>
+      ${c.phone ? `<a class="btn btn-w" href="#" data-proto="llama al teléfono del consultorio">${IC.phone}${esc(c.phone)}</a>` : ""}
+      ${c.instagram ? `<a class="btn btn-w" href="#" data-proto="abre el Instagram del consultorio">${IC.ig}@${esc(c.instagram)}</a>` : ""}
+    </div>
+  </section>
+  <footer class="wrap foot">
+    <span>© ${esc(c.name)}</span>
+    <a href="#" data-proto="abre el turnero del consultorio">Sacar turno</a><a href="#" data-proto="abre el ingreso del portal del paciente">Ingresar</a>
+    <span class="made">Hecho con <a href="#" data-proto="lleva a consultorio-online.com">Consultorio Online</a></span>
+  </footer>
+</div>
+
+<div class="dock" id="dock">${book(IC.cal + "Sacar turno", "btn-l")}<a class="wa" href="#" data-proto="abre el chat de WhatsApp del consultorio" aria-label="Escribir por WhatsApp">${IC.chat}</a></div>`;
+}
+
+let dockIO;
+function afterRender() {
+  const dock = document.getElementById("dock"), ctas = document.getElementById("hero-ctas");
+  if (dockIO) dockIO.disconnect();
+  if (!("IntersectionObserver" in window)) { dock.classList.add("on"); return; }
+  dockIO = new IntersectionObserver(es => es.forEach(e => dock.classList.toggle("on", !e.isIntersecting && e.boundingClientRect.top < 0)));
+  dockIO.observe(ctas);
+}
+setClinic(CUR);
+</script>
+</body>
+</html>
