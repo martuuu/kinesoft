@@ -57,16 +57,23 @@
  */
 import { dayKeyOf } from "@/lib/availability/day";
 import { isPublicReservation } from "@/lib/booking-capacity";
+import {
+  MIN_MS,
+  present,
+  receptionState,
+  toDate,
+  waitingMinutes,
+  type ReceptionBooking,
+  type ReceptionOptions,
+  type ReceptionState,
+} from "@/lib/reception-state-core";
 
-export type ReceptionState =
-  | "por-llegar"
-  | "demorado"
-  | "en-sala"
-  | "llamado"
-  | "en-atencion"
-  | "atendido"
-  | "ausente"
-  | "cancelado";
+// [GA-LOAD-BX] El estado derivado (`receptionState`, `waitingMinutes`) y sus tipos viven en `lib/reception-state-core`:
+// la card de la agenda solo necesita eso, y webpack no separa un módulo por export (el tree-shaking es global al
+// build), así que importarlo de acá metía al first load de /agenda las transiciones y el copy
+// (~1,5 kB gz). Se re-exportan: los imports de siempre no cambian.
+export { LATE_AFTER_MIN, receptionState, waitingMinutes } from "@/lib/reception-state-core";
+export type { ReceptionBooking, ReceptionOptions, ReceptionState } from "@/lib/reception-state-core";
 
 export type ReceptionAction = "llego" | "llamar" | "en-atencion" | "atendido" | "ausente" | "deshacer";
 
@@ -90,31 +97,6 @@ export const RECEPTION_STATE_LABEL: Record<ReceptionState, string> = {
   cancelado: "Cancelado",
 };
 
-/** Minutos de tolerancia antes de marcar "demorado" (ver cabecera). */
-export const LATE_AFTER_MIN = 10;
-
-/** Lo que la recepción lee de un turno (Date del server o ISO del DTO). */
-export type ReceptionBooking = {
-  id: string;
-  scheduledFor: Date | string;
-  durationMin: number;
-  status: string;
-  arrivedAt?: Date | string | null;
-  attendingAt?: Date | string | null;
-  /** SV (M5): la recepción lo llamó. Opcional: sin el campo = no llamado. */
-  calledAt?: Date | string | null;
-  /** Para el status de origen de "deshacer" (`undoStatus`). `null` = guest;
-   *  sin el campo (undefined) se asume paciente. */
-  patientId?: string | null;
-  paymentStatus?: string;
-  /** Server: la key decide `isPublicReservation`. */
-  idempotencyKey?: string;
-  /** Cliente (BookingDTO, la key no viaja): el flag ya calculado por el server. */
-  publicReservation?: boolean;
-};
-
-export type ReceptionOptions = { lateAfterMin?: number };
-
 /** Cambio a aplicar en la fila (B4.1 lo escribe con `expectedUpdatedAt`). */
 export type ReceptionPatch = {
   arrivedAt?: Date | null;
@@ -126,21 +108,6 @@ export type ReceptionPatch = {
 export type ReceptionTransition =
   | { ok: true; from: ReceptionState; to: ReceptionState; patch: ReceptionPatch }
   | { ok: false; from: ReceptionState; error: string };
-
-const MIN_MS = 60_000;
-const toDate = (d: Date | string): Date => (d instanceof Date ? d : new Date(d));
-const present = (d: Date | string | null | undefined): d is Date | string => d != null && d !== "";
-
-export function receptionState(b: ReceptionBooking, now: Date, opts: ReceptionOptions = {}): ReceptionState {
-  if (b.status === "CANCELLED") return "cancelado";
-  if (b.status === "NO_SHOW") return "ausente";
-  if (b.status === "COMPLETED") return "atendido";
-  if (present(b.attendingAt)) return "en-atencion";
-  if (present(b.calledAt)) return "llamado";
-  if (present(b.arrivedAt)) return "en-sala";
-  const late = opts.lateAfterMin ?? LATE_AFTER_MIN;
-  return now.getTime() - toDate(b.scheduledFor).getTime() > late * MIN_MS ? "demorado" : "por-llegar";
-}
 
 const TRANSITIONS: Record<ReceptionState, ReadonlyArray<ReceptionAction>> = {
   "por-llegar": ["llego", "ausente"],
@@ -269,12 +236,6 @@ export function undoTarget(b: ReceptionBooking, now: Date, opts: ReceptionOption
 export function calledMinutes(b: ReceptionBooking, now: Date, opts: ReceptionOptions = {}): number | null {
   if (receptionState(b, now, opts) !== "llamado" || !present(b.calledAt)) return null;
   return Math.max(0, Math.floor((now.getTime() - toDate(b.calledAt).getTime()) / MIN_MS));
-}
-
-/** Minutos en sala de espera (desde `arrivedAt`); null si no está en sala. */
-export function waitingMinutes(b: ReceptionBooking, now: Date, opts: ReceptionOptions = {}): number | null {
-  if (receptionState(b, now, opts) !== "en-sala" || !present(b.arrivedAt)) return null;
-  return Math.max(0, Math.floor((now.getTime() - toDate(b.arrivedAt).getTime()) / MIN_MS));
 }
 
 /** Minutos pasados de la hora del turno; null si no está demorado. */

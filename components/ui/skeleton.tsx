@@ -10,10 +10,15 @@
  * - **La forma de la página real** (header + filas / cards), para que al llegar
  *   los datos no salte el layout. Antes los esqueletos eran un «Cargando…»
  *   centrado de 360 px de alto.
- * - Accesibilidad: el contenedor es `role="status"` + `aria-busy="true"` con un
- *   texto solo para lectores de pantalla; los bloques grises van `aria-hidden`.
+ * - Accesibilidad: el contenedor es `role="status"` + `aria-busy="true"`; los
+ *   bloques grises van `aria-hidden`.
+ * - [GA LOAD-K] El rótulo se VE (antes era solo para lector de pantalla): la A4
+ *   «Órbita» de 20 px + «Cargando la agenda…» en una etiqueta flotante
+ *   (`.k-skel-label`, `position: absolute`) sobre los bloques, así no empuja la
+ *   forma de la página. Entra a los 400 ms: en una carga rápida no parpadea.
  */
 import type { CSSProperties, ReactNode } from "react";
+import { OrbitMark } from "@/components/ui/orbit-mark";
 
 type Len = number | string;
 
@@ -22,7 +27,7 @@ export function Skel({ w = "100%", h = 14, r = 8, style }: { w?: Len; h?: Len; r
   return <span className="k-skel" aria-hidden="true" style={{ width: w, height: h, borderRadius: r, ...style }} />;
 }
 
-/** Contenedor de toda página en carga. `label` = lo que oye el lector de pantalla. */
+/** Contenedor de toda página en carga. `label` = lo que se ve y oye el lector de pantalla (sin «…»: lo agrega acá). */
 export function PageSkeleton({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div
@@ -31,10 +36,13 @@ export function PageSkeleton({ label, children }: { label: string; children: Rea
       aria-live="polite"
       aria-label={label}
       data-skeleton=""
-      style={{ display: "flex", flexDirection: "column", gap: 14, minHeight: 0 }}
+      style={{ position: "relative", display: "flex", flexDirection: "column", gap: 14, minHeight: 0 }}
     >
       {children}
-      <span className="k-skel-sr">{label}…</span>
+      <p className="k-skel-label">
+        <OrbitMark size={20} />
+        <span>{label}…</span>
+      </p>
     </div>
   );
 }

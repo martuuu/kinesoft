@@ -220,6 +220,8 @@
   --z-palette: 75;
   --z-confirm: 80;
   --z-toast: 90;
+  /* [GA LOAD-K] Barra de navegación (`.k-navprog`): arriba de todo, también de un toast o un Drawer abierto. */
+  --z-navprog: 95;
   /* [MB-0d · C-MB2] Barra inferior del workspace (< 768): debajo del backdrop del Drawer (45), que la tapa como al
      resto de la página. */
   --z-bottom-nav: 30;
@@ -914,7 +916,9 @@ body {
    `aria-busy` (prop `busy` de Button), que va después para ganarle a `:disabled` con la misma especificidad.
    El ratchet de tests/unit/ui-ratchets.test.ts prohíbe volver a poner `cursor: progress` en un `:disabled`. */
 .k-btn[aria-disabled="true"], .k-btn:disabled { cursor: not-allowed; transform: none; opacity: 0.5; }
-.k-btn[aria-busy="true"] { cursor: progress; transform: none; opacity: 0.7; }
+/* [GA LOAD-K] Cargando: 0,85 (antes 0,7). La señal ahora es la A4 del `::before` (abajo, «Estado de carga»), no el
+   desvanecido; sistema.html pide «cargando no es deshabilitado» y 0,85 lo separa del 0,5 sin apagarlo del todo. */
+.k-btn[aria-busy="true"] { cursor: progress; transform: none; opacity: 0.85; }
 /* Táctil: 44 px mínimos por debajo de 768 (WCAG 2.5.5 / criterio §5). */
 @media (max-width: 767px) { .k-btn-sm { min-height: 44px; } }
 
@@ -1024,6 +1028,207 @@ input[type="search"]::-webkit-search-cancel-button { margin-inline-end: 4px; cur
   .k-btn-social, .k-input, .k-skip-link { transition: none; }
 }
 /* .k-page-in ya existe (PF-0c, más arriba): no se redefine. */
+
+/* ─────────────────────────────────────────────────────────────────
+   [GA LOAD-K] Estado de carga (relevamiento `.docs/plannings-claude/ga-load0-relevamiento.md` §4.1-§4.6, con la
+   enmienda de Martin del 19-nov: en la navegación, solo la barra que se va llenando). Todo CSS: 0 kB de JS en los
+   chunks (`/agenda` está en 179,9/180). La versión quieta de cada pieza está en el bloque reduce motion de abajo, y en
+   todas el estado base es el final (convención del prototipo LAB-1): sin animación se ve el logo entero y quieto.
+   ───────────────────────────────────────────────────────────────── */
+
+/* A4 «Órbita» (`components/ui/orbit-mark.tsx`), geometría y tiempos del prototipo (lab-1-logo:316-321): el punto guía
+   (se adelanta 22°) y la C lo sigue (la cola se acorta de 52,36 a 35 y se recupera), 1,5 s en loop. `transform` y no
+   la propiedad `rotate` del prototipo: Safari < 14.1 no la tiene. */
+@keyframes k-orbit-spin { to { transform: rotate(360deg); } }
+@keyframes k-orbit-tail { 0%, 100% { stroke-dasharray: 52.36 200; } 46% { stroke-dasharray: 35 200; } }
+@keyframes k-orbit-lead { 0%, 100% { transform: rotate(0deg); } 46% { transform: rotate(22deg); } }
+.k-orbit { display: inline-block; flex: none; vertical-align: middle; overflow: visible; }
+.k-orbit-spin, .k-orbit-pen { transform-origin: 0 0; }
+.k-orbit-spin { animation: k-orbit-spin 1.5s cubic-bezier(0.5, 0.12, 0.42, 0.9) infinite; }
+.k-orbit-c {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 6.5;
+  stroke-linecap: round;
+  stroke-dasharray: 52.36 200;
+  animation: k-orbit-tail 1.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.k-orbit-pen { animation: k-orbit-lead 1.5s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+/* lime-500 y no 300 sobre claro: el 300 (#c8f564) casi no se ve sobre blanco (sistema.html usa 500 «on light»). */
+.k-orbit-dot { fill: var(--k-orbit-dot, var(--lime-500)); }
+.k-orbit-onfill { --k-orbit-dot: var(--navy-900); }
+.k-loading { display: inline-flex; align-items: center; gap: 0.5em; }
+
+/* A4 en todo botón que carga, solo con CSS (relevamiento §4.2): `.k-btn` ya es inline-flex con gap, así que el
+   `::before` entra como un ícono antes del texto y prende solo en los 252 `busy`, en SaveButton y en lo que marque el
+   script de navegación. `.k-busy` es el opt-in para los botones con CSS module (portal, turnero).
+   La C es un `conic-gradient` recortado a un anillo por la máscara; el punto, un radial con su propia capa de máscara
+   (las dos se suman). Medidas del SVG (caja de 34 u = 1,2em): radio 12 ± 3,25 de trazo, punto de 4,4 a 12 del centro.
+   `--k-orbit-arc` estira la cola. Todo uso lleva `var(--k-orbit-arc, 250deg)`: sin `@property` (Safari < 16.4, Firefox
+   < 128) la variable no tiene valor inicial, y sin el respaldo el `background` entero es inválido y la A4 desaparece;
+   lo mismo con movimiento reducido (`animation: none` deja la variable sin valor). Con el respaldo, sin `@property` la
+   C se dibuja con su largo de reposo y gira (la cola no se estira suave: a lo sumo salta entre los dos largos), y con
+   movimiento reducido queda quieta y entera. El punto no se adelanta (en 1,2em no se nota). */
+@property --k-orbit-arc { syntax: "<angle>"; inherits: false; initial-value: 250deg; }
+@keyframes k-orbit-arc { 0%, 100% { --k-orbit-arc: 250deg; } 46% { --k-orbit-arc: 167deg; } }
+.k-btn[aria-busy="true"]::before,
+.k-busy[aria-busy="true"]::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 1.2em;
+  height: 1.2em;
+  vertical-align: -0.25em;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 85.3% 50%, var(--k-orbit-dot, var(--lime-500)) 0 0.155em, transparent calc(0.155em + 0.5px)),
+    conic-gradient(from calc(35deg - var(--k-orbit-arc, 250deg)), var(--k-orbit-ink, currentColor) 0 var(--k-orbit-arc, 250deg), transparent 0);
+  -webkit-mask:
+    radial-gradient(circle, transparent 0 0.309em, #000 calc(0.309em + 0.5px) 0.538em, transparent calc(0.538em + 0.5px)),
+    radial-gradient(circle at 85.3% 50%, #000 0 0.155em, transparent calc(0.155em + 0.5px));
+  mask:
+    radial-gradient(circle, transparent 0 0.309em, #000 calc(0.309em + 0.5px) 0.538em, transparent calc(0.538em + 0.5px)),
+    radial-gradient(circle at 85.3% 50%, #000 0 0.155em, transparent calc(0.155em + 0.5px));
+  animation:
+    k-orbit-spin 1.5s cubic-bezier(0.5, 0.12, 0.42, 0.9) infinite,
+    k-orbit-arc 1.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+/* Si el botón con `.k-busy` no tiene gap propio, el ícono no se pega al texto. */
+.k-busy[aria-busy="true"]::before { margin-inline-end: 0.45em; }
+/* Color del punto según el relleno: lima claro sobre sky o navy, navy sobre lima (el lima desaparecería). En el ghost
+   la C va sky 700, como el secundario de sistema.html. */
+.k-btn-primary, .k-btn-dark { --k-orbit-dot: var(--lime-300); }
+.k-btn-lime { --k-orbit-dot: var(--navy-900); }
+.k-btn-ghost { --k-orbit-ink: var(--sky-700); }
+/* Un link que el script marcó mientras llega su página (ítem del sidebar, fila, ButtonLink). */
+a[aria-busy="true"] { cursor: progress; }
+
+/* Barra de navegación (`components/layout/nav-progress.tsx`): 3 px arriba, sky 700 con el punto lima en la punta
+   (sistema.html §08). Solo existe con `html[data-nav="loading"]`, que pone el script en línea. Entra a los 100 ms: un
+   dirty-guard que cancela en el mismo tick no llega a mostrarla. Avanza rápido hasta ~86 % y se arrastra hasta el
+   tope de 20 s del script; termina cuando el script saca el atributo (la URL cambió). `transform` y no `width`: no
+   hace layout en cada cuadro. El estado base (sin animación) es la barra llena. */
+.k-navprog {
+  position: fixed;
+  top: var(--safe-top);
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: var(--z-navprog);
+  pointer-events: none;
+  display: none;
+}
+html[data-nav="loading"] .k-navprog { display: block; }
+.k-navprog-bar {
+  position: absolute;
+  inset: 0;
+  background: var(--sky-700);
+  border-radius: 0 2px 2px 0;
+  animation: k-navprog-fill 20s cubic-bezier(0.1, 0.75, 0.25, 1) 100ms both;
+}
+.k-navprog-bar::after {
+  content: "";
+  position: absolute;
+  right: -4px;
+  top: -2.5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lime-500);
+  box-shadow: 0 0 0 3px rgba(142, 204, 48, 0.25);
+}
+@keyframes k-navprog-fill {
+  0% { transform: translateX(-100%); opacity: 0; }
+  1% { opacity: 1; }
+  6% { transform: translateX(-30%); }
+  30% { transform: translateX(-14%); }
+  100% { transform: translateX(-6%); opacity: 1; }
+}
+/* Región viva de la navegación: la crea el script (vacía, al primer inicio) y dice «Cargando…» si la espera pasa de
+   1 s. Con movimiento es solo para lector de pantalla; con reduce motion se ve (abajo). */
+.k-navprog-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Rótulo del esqueleto (`PageSkeleton`): A4 de 20 px + «Cargando la agenda…», flotando sobre los bloques para no
+   empujar la forma de la página. Entra a los 400 ms (`k-fade`): en una carga rápida no parpadea. */
+.k-skel-label {
+  position: absolute;
+  top: clamp(72px, 22vh, 180px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  margin: 0;
+  max-width: calc(100% - 32px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px 8px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--navy-700);
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(15, 30, 51, 0.08);
+  box-shadow: 0 6px 18px rgba(15, 30, 51, 0.08);
+  pointer-events: none;
+  animation: k-fade var(--dur-base) var(--ease-out) 400ms both;
+}
+.k-skel-label .k-orbit { color: var(--sky-700); }
+
+/* Reduce motion (relevamiento §4.6): sin giro ni estela. El botón muestra el logo quieto + su texto; la barra queda
+   llena y quieta (y entra igual a los 100 ms), y como una barra quieta no dice que espera, la región viva se ve con «Cargando…» arriba a la
+   derecha; el rótulo del esqueleto aparece en el acto. Mismos selectores que las reglas que animan: el test K7 lo
+   cruza regla por regla. */
+@media (prefers-reduced-motion: reduce) {
+  .k-orbit-spin,
+  .k-orbit-c,
+  .k-orbit-pen,
+  .k-btn[aria-busy="true"]::before,
+  .k-busy[aria-busy="true"]::before,
+  .k-skel-label {
+    animation: none;
+  }
+  .k-navprog-bar {
+    animation: none;
+    transform: none;
+  }
+  /* Sin la animación se perdía su `animation-delay` de 100 ms y la barra parpadeaba en cada navegación instantánea
+     (revisor de la corrida 3, B4). El retardo se conserva sin movimiento: con reduce motion la barra está siempre en
+     el layout pero oculta, y `visibility` cambia a los 100 ms (transición de 0 s, solo retardo). Al apagar, la regla
+     base no tiene retardo: se oculta en el acto. No se puede hacer con `display` (una transición no arranca desde
+     `display: none`), por eso solo acá: con movimiento, el `display: none → block` es lo que reinicia el llenado. */
+  .k-navprog {
+    display: block;
+    visibility: hidden;
+  }
+  html[data-nav="loading"] .k-navprog {
+    visibility: visible;
+    transition: visibility 0s linear 100ms;
+  }
+  html[data-nav="loading"] .k-navprog-status:not(:empty) {
+    position: fixed;
+    top: calc(var(--safe-top) + 10px);
+    right: 12px;
+    z-index: var(--z-navprog);
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip: auto;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--navy-700);
+    background: #fff;
+    border: 1px solid rgba(15, 30, 51, 0.12);
+  }
+}
 
 /* ─────────────────────────────────────────────────────────────────
    [PF1.0-b · C-PF6] Clases de las primitivas.

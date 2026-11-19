@@ -128,6 +128,39 @@ describe("[CF3-SDR] RESERVED_SLUGS cubre las rutas de primer nivel de app/ y pub
     expect(slugify("Para")).toBe("para-kine");
   });
 
+  // [GA-SEO-01] Plan «GA» §5.7 (SEO-0): los slugs de primer nivel que va a usar el SEO (comparativas, contenido, casos,
+  // landings por disciplina y por intención) se reservan YA, igual que [GA-WEB-0A-1]: sus carpetas no existen y un alta
+  // en el medio tomaría el slug. Varios son nombres plausibles de consultorio («Kinesiología», «Turnos», «Osteopatía»):
+  // el alta no se rompe, `slugify` les agrega `-kine` y `pickFreeSlug` numera después (`kinesiologia-kine-2`). En prod los
+  // chequea `pre.WEB.reservedSlugs` ([GA-WEB-0A-5]).
+  const SEO_SLUGS = [
+    "alternativas", "comparar", "blog", "guias", "recursos", "novedades", "demo",
+    "clientes", "casos", "kinesiologia", "osteopatia", "turnos", "turnero", "soporte",
+  ];
+  it("[GA-SEO-01] los catorce slugs del SEO están reservados aunque sus rutas todavía no existan", () => {
+    for (const s of SEO_SLUGS) {
+      expect(SLUG_RE.test(s), s).toBe(true);
+      expect(RESERVED_SLUGS.has(s), s).toBe(true);
+      expect(isValidSlug(s), s).toBe(false);
+      expect(isValidSlug(slugify(s)), `slugify(${s})`).toBe(true);
+    }
+  });
+
+  it("[GA-SEO-01] un consultorio que se llama como uno de ellos recibe un slug válido con `-kine`, y la reserva es exacta", () => {
+    expect(slugify("Kinesiología")).toBe("kinesiologia-kine");
+    expect(slugify("KINESIOLOGIA")).toBe("kinesiologia-kine");
+    expect(slugify("Osteopatía")).toBe("osteopatia-kine");
+    expect(slugify("Turnos")).toBe("turnos-kine");
+    expect(slugify("Turnero")).toBe("turnero-kine");
+    expect(slugify("Demo")).toBe("demo-kine");
+    // Con más palabras no choca: la reserva no es por prefijo.
+    expect(slugify("Kinesiología Integral")).toBe("kinesiologia-integral");
+    expect(slugify("Osteopatía del Sur")).toBe("osteopatia-del-sur");
+    expect(slugify("Turnos Kine Palermo")).toBe("turnos-kine-palermo");
+    for (const s of ["kinesiologia-integral", "osteopatia-sur", "blogkine", "demos", "casos-clinicos", "soporte-vital"])
+      expect(isValidSlug(s), s).toBe(true);
+  });
+
   it("slugs de sede que se parecen a una ruta siguen siendo válidos (la reserva es exacta, no por prefijo)", () => {
     for (const s of ["tvsalud", "salamanca-kine", "cajal-kine", "planeta-salud", "contactokine", "iconica"]) {
       expect(SLUG_RE.test(s), s).toBe(true);

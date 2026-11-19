@@ -36,6 +36,11 @@ export function buttonClassName(o?: ButtonLookProps & { className?: string }): s
  * `busyText` (CF5-A, §32): el texto mientras `busy` («Guardando…», «Eliminando…»). Reemplaza `children` SOLO con
  * `busy` y si se pasó: sin `busyText` el botón se ve exactamente como antes (los usos existentes ponen el texto ellos).
  * Así el botón cambia de texto en el mismo render en que `useSaveAction` marca su `key`, sin ternarios en cada pantalla.
+ *
+ * [GA LOAD-K] La A4 «Órbita» (el indicador de carga) la dibuja el CSS en `.k-btn[aria-busy="true"]::before`, no este
+ * JSX: así la ganan sin cambios los 252 `busy` existentes, el `SaveButton` y los `<a class="k-btn">` que marca el script
+ * de navegación, y el HTML queda igual (hay tests que afirman el markup exacto). Por eso `busy` sin `busyText` alcanza:
+ * el texto se conserva y la A4 dice que está trabajando (antes esos 12 casos solo bajaban la opacidad).
  */
 export function Button({
   variant = "primary",

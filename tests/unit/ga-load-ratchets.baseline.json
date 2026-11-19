@@ -1,0 +1,10 @@
+{
+  "measuredAt": "2026-11-19, LOAD-RT (ola W0 de LOAD, GA §38) sobre 2292b8c; re-medido por LOAD-ZF3 (actionWithoutBusy 101 → 121: el escáner ahora también ve el botón SIN disabled con handler nombrado local que escribe; los otros seis sin cambios). Lo regraba el integrador de cada ola de adopción (W2); al llegar a 0 se fija como en CF5b.",
+  "actionWithoutBusy": 121,
+  "rawRouterNav": 41,
+  "navAfterSave": 16,
+  "serverFormWithoutPending": 4,
+  "nativeGetForm": 11,
+  "downloadWithoutBusy": 6,
+  "pageWithoutLoading": 22
+}

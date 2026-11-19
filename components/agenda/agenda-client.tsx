@@ -49,12 +49,10 @@ import { BookingFlashContext } from "./grid/booking-card";
 import { MoneyViewerContext } from "./grid/money-viewer-context";
 import { canCollectCopago } from "@/lib/capabilities";
 import { updateAgendaViewPrefs } from "@/lib/preferences";
-import {
-  DEFAULT_AGENDA_VIEW_PREFS,
-  toggleFavoritePractitioner,
-  type AgendaMode,
-  type AgendaViewPrefs,
-} from "@/lib/preferences-constants";
+// [GA-LOAD-BX1] Los VALORES de las prefs de la agenda salen de `lib/agenda-view-prefs` (liviano); de
+// `preferences-constants` solo tipos: un import de valor de ahí mete el catálogo y `DEFAULT_PREFERENCES` al first load.
+import { DEFAULT_AGENDA_VIEW_PREFS, toggleFavoritePractitioner } from "@/lib/agenda-view-prefs";
+import type { AgendaMode, AgendaViewPrefs } from "@/lib/preferences-constants";
 import {
   agendaHref,
   aggregateDayLock,

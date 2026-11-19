@@ -80,7 +80,9 @@ export function CalendarActions({
       </a>
     ),
     apple: (
-      <a key="apple" href={ics} className={styles.tapLink} style={btn} data-calendar="apple">
+      // `data-nav-ignore` (NAV_IGNORE_ATTR): la route responde `attachment` y la URL no cambia; sin él, la barra de
+      // navegación quedaría prendida hasta su tope de 20 s (LOAD-ZF3 M1, `ga-load-zf3-attachment-links`).
+      <a key="apple" href={ics} className={styles.tapLink} style={btn} data-nav-ignore="" data-calendar="apple">
         Apple / otro calendario
       </a>
     ),

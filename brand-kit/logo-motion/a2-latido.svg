@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 72 72" width="1080" height="1080" role="img" aria-label="Consultorio Online" data-dur="2.9">
+<title>Consultorio Online · A2 · latido: dos pulsos y un aro que se va (2,9 s, en loop)</title>
+<style><![CDATA[
+@property --a{syntax:"<number>";inherits:true;initial-value:305}
+.lg-tile{transform-origin:30px 30px}
+.lg-c{fill:none;stroke:#fff;stroke-linecap:round;stroke-width:6.5;stroke-dasharray:52.36 200;stroke-dashoffset:max(0px,calc(54.36px - var(--a)*.20944px))}
+.lg-dot{fill:#c8f564}
+.lg-halo{fill:none;stroke:#c8f564;stroke-width:1.3;opacity:0}
+.lg-pen,.lg-spin{transform-origin:0 0}
+.lg-pen{transform:rotate(calc((305 - var(--a))*1deg))}
+.lg-tip{transform-origin:12px 0;transform:scale(clamp(.74,calc(.74 + (var(--a) - 262)*.00605),1))}
+.lg-dot,.lg-halo{transform-origin:12px 0}
+@keyframes latido{0%,34%,100%{scale:1}7%{scale:1.2}14%{scale:.98}21%{scale:1.11}}
+@keyframes latido-halo{0%,6%{opacity:0;scale:1}9%{opacity:.6;scale:1.1}48%,100%{opacity:0;scale:2.7}}
+@media (prefers-reduced-motion:no-preference){
+.lg-dot{animation:latido 2.9s cubic-bezier(.4,0,.2,1) infinite}
+.lg-halo{animation:latido-halo 2.9s cubic-bezier(.16,1,.3,1) infinite}
+}
+]]></style>
+<defs><linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f4fbe"/><stop offset="1" stop-color="#5e92cc"/></linearGradient></defs>
+<g class="lg"><rect class="lg-tile" width="60" height="60" rx="17.5" fill="url(#sky)"/><g transform="translate(29.4 30)"><g class="lg-spin"><path class="lg-c" d="M6.88 -9.83A12 12 0 1 0 6.88 9.83"/><g class="lg-pen"><g class="lg-tip"><circle class="lg-halo" cx="12" cy="0" r="4.4"/><circle class="lg-dot" cx="12" cy="0" r="4.4"/></g></g></g></g></g>
+</svg>

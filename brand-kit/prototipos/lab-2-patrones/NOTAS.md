@@ -21,6 +21,21 @@ ofrece solo Sky, Navy y App claro, y la combinación lima existe únicamente den
 `claro` ahora se llama **App claro** en la galería y en el `<title>` de los SVG. Los números (01..10) se conservan
 como identificador de cada patrón.
 
+## La Bruma sin el punto lima sólido (MKT-1, 19-nov)
+
+> «A la sección con el difuminado sacale el punto en color lima sólido, que quede solo el difuminado de color lima,
+> porque el punto queda re tosco.»
+
+- Se fue el círculo lima de 12 px que iba en el centro de la luz. Queda **solo el difuminado**.
+- El difuminado cambió su caída: antes era un degradé de dos pasos (0,6 → 0) que, sin el punto, se leía como un disco;
+  ahora tiene cuatro (0,6 · 0,4 · 0,14 · 0) y es un poco más ancho (radio 0,19 del lado corto, era 0,15). Al moverse
+  crece hasta 1,18 (era 1,25).
+- El eclipse del color del fondo que va debajo de la luz (para que el lima no se ensucie con el aro) se conserva.
+- Regenerados con `LAB2.svg` los 15 SVG de la Bruma (3 cuadrados, 9 formatos y 3 loops). Los anteriores, con el punto,
+  quedaron en `assets/_archivo/bruma-punto-lima/`.
+- La misma receta está en `lab-4-sistema/_fuente/patterns.mjs` (home, páginas y sistema, rearmados) y en los PNG de
+  `brand-kit/backgrounds/`.
+
 ## Qué cambió en el grano de la Bruma
 
 **Antes («Anterior», queda en el conmutador):** `feTurbulence` fractalNoise a 0,72 ciclos por píxel con 2 octavas, y
@@ -69,6 +84,7 @@ Archivados en `assets/_archivo/` (no se borró nada; misma estructura de carpeta
 - La combinación `lima` de los siete que quedan.
 - `assets/_archivo/bruma-grano-anterior/`: la Bruma en sky, navy y claro con el grano viejo (cuadrado, formatos y
   loop), para comparar fuera de la galería.
+- `assets/_archivo/bruma-punto-lima/`: la Bruma con el grano nuevo pero todavía con el punto lima sólido (hasta MKT-1).
 
 ## Cómo conviven con el logo
 

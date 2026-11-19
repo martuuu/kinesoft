@@ -46,6 +46,8 @@ const ORPHAN_MODULES: Record<string, string> = {
   "components/diagnostico/body-map-panel.tsx": DIAG,
   "components/diagnostico/refinement-panel.tsx": DIAG,
   "components/diagnostico/right-stack.tsx": DIAG,
+  "components/layout/nav-progress.tsx":
+    "GA LOAD-K (W0): la barra de navegación existe y la monta LOAD-MNT (W1) en los layouts de grupo; al montarla, esta entrada queda vieja y se borra",
   "components/layout/read-only-write-guard.tsx":
     "muerto, ver QF-GRD-H3: CF5a (458c87c) montó WriteRejectionNet en el layout en su lugar; lo leen 3 tests (boz-ui, cf5-save-core, cf5-save-ratchets)",
   "components/portal/portal-tabs.tsx":

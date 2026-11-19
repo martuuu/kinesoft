@@ -1,0 +1,4 @@
+# MKT-1: los 36 PNG de esta carpeta pesan ~47 MB (la Bruma, por el grano, 2,4 a 3,8 MB cada una) y se regeneran con
+# `node brand-kit/backgrounds/build.mjs`. Es el mismo criterio que `brand-kit/out/`: lo renderizado no va a git.
+# Se versionan el script, el README y `muestra.jpg`. Si se prefiere versionarlos, se borra este archivo.
+*.png

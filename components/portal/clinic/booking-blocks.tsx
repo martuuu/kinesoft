@@ -164,7 +164,8 @@ export function BookingCalendar({ googleUrl, icsUrl, userAgent }: { googleUrl: s
     </a>
   );
   const ics = (
-    <a key="apple" className={`${s.btn} ${s.block}`} data-variant="outline" href={icsUrl} data-cal="apple">
+    // `data-nav-ignore`: la route `/booking/<id>/ics` responde `attachment` (la URL no cambia, la barra quedaría 20 s).
+    <a key="apple" className={`${s.btn} ${s.block}`} data-variant="outline" href={icsUrl} data-cal="apple" data-nav-ignore="">
       <IconCalendarPlus />
       <span style={{ display: "grid", textAlign: "left", lineHeight: 1.2 }}>
         Apple, Outlook y otros

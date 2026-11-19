@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="es-AR" data-trx="1">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Transiciones de la landing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Onest:wght@300..900&display=swap" rel="stylesheet">
+<style>
+/* ════════════════════════════════════════════════════════════════════════════
+   TRX-0 · Transiciones entre páginas · landing y páginas públicas
+   Lenguaje de LAB-4 (landing-home.html). El JavaScript solo cambia de página:
+   lo que se mueve es CSS, y está junto en el bloque «TRANSICIONES».
+   ════════════════════════════════════════════════════════════════════════════ */
+:root{
+  --sky-100:#e6effa;--sky-200:#d2e2f4;--sky-300:#b5cfec;--sky-400:#8fb5dd;--sky-500:#5e92cc;--sky-600:#3d74b5;--sky-700:#1f4fbe;--sky-800:#0f3781;
+  --lime-300:#c8f564;--lime-500:#8ecc30;--lime-700:#3d7010;
+  --navy-900:#0f1e33;--navy-700:#1b2d4a;--navy-500:#3a4d6c;--navy-300:#6a7b96;--navy-200:#9ba9bf;--navy-100:#c6cfdd;
+  --line:rgba(15,30,51,.08);
+  --bg-claro:#f7fafe;--bg-sky:linear-gradient(135deg,#1f4fbe 0%,#0f3781 100%);--bg-navy:#0f1e33;
+  --font:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace;
+  --e-salida:cubic-bezier(.16,1,.3,1);--e-calma:cubic-bezier(.4,0,.2,1);
+  --gut:clamp(16px,4.2vw,64px);
+  --dock-h:74px;
+}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%;overflow-x:hidden}
+body{overflow-x:clip;background:var(--navy-900);color:#fff;font-family:var(--font);font-size:18px;line-height:1.5;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+a{color:inherit;text-decoration:none;cursor:pointer}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+ul{list-style:none;padding:0}
+svg{display:block;flex:none}
+:focus-visible{outline:3px solid var(--lime-300);outline-offset:3px;border-radius:6px}
+
+/* ╔══════════════════════════════════════════════════════════════════════════╗
+   ║ TRANSICIONES · esto es lo que iría a producción (`PageEnter`)            ║
+   ╚══════════════════════════════════════════════════════════════════════════╝
+   `.k-page-enter` la pone el template de (marketing) SOLO en una navegación
+   interna: quien llega de Google ve la página quieta y el LCP no cambia.
+   El encabezado es del layout: no se anima. */
+html{--slow:1}                                  /* solo del prototipo: cámara lenta */
+@keyframes k-page-enter{from{opacity:0;transform:translateY(8px)}}
+
+/* 1 · Entrada: opacidad + 8 px, 240 ms. Entra el CONTENIDO de cada sección; el fondo de la sección
+       cambia en el acto (si se fundiera el wrapper entero, entre dos páginas se vería el fondo del body). */
+html[data-trx="1"] .k-page-enter>*>*{
+  animation:k-page-enter calc(240ms*var(--slow)) var(--e-salida) backwards;
+}
+/* 2 · Escalonada: título → bajada → contenido. Cada pieza 320 ms, 80 ms entre una y otra. */
+html[data-trx="2"] .k-page-enter [data-enter]{
+  animation:k-page-enter calc(320ms*var(--slow)) var(--e-salida) calc(var(--e)*80ms*var(--slow)) backwards;
+}
+[data-enter="1"]{--e:0}[data-enter="2"]{--e:1}[data-enter="3"]{--e:2}[data-enter="4"]{--e:3}
+/* Solo para la prueba de NOTAS (?wrap=1): el wrapper entero, como sería sin cuidar el fondo. */
+html[data-wrap] .k-page-enter{animation:k-page-enter calc(240ms*var(--slow)) var(--e-salida) backwards}
+html[data-wrap] .k-page-enter>*>*{animation:none}
+
+@media (prefers-reduced-motion:reduce){
+  .k-page-enter,.k-page-enter>*>*,.k-page-enter [data-enter]{animation:none!important}
+}
+/* ═══════════════════════ fin del bloque de transiciones ═══════════════════ */
+
+/* ── Mando del prototipo ──────────────────────────────────────────────────── */
+.dock{position:fixed;top:0;left:0;right:0;z-index:80;height:var(--dock-h);background:#0a1524;color:#fff;display:grid;grid-template-rows:1fr auto;padding:0 16px;font-size:14px;line-height:1.45;border-bottom:1px solid rgba(255,255,255,.1)}
+.dock-row{display:flex;align-items:center;gap:8px 18px;min-width:0}
+.dock-back{display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:13px;letter-spacing:-.01em;white-space:nowrap;padding:6px 0}
+.dock-back span{font-family:var(--mono);font-size:10.5px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--sky-300)}
+.dock-g{display:flex;align-items:center;gap:8px;min-width:0}
+.dock-l{font-family:var(--mono);font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--navy-200)}
+.seg{display:inline-flex;background:rgba(255,255,255,.09);border-radius:999px;padding:3px}
+.seg button{height:28px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:600;color:#d9e6f6;white-space:nowrap;transition:background .16s,color .16s}
+.seg button:hover{color:#fff}
+.seg button[aria-pressed="true"]{background:var(--lime-300);color:var(--navy-900)}
+.dock-sp{flex:1}
+.dock-t{height:28px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:600;color:#d9e6f6;border:1px solid rgba(255,255,255,.22);white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.dock-t[aria-pressed="true"]{background:#fff;color:var(--navy-900);border-color:#fff}
+.dock-log{display:flex;align-items:center;gap:14px;height:24px;border-top:1px solid rgba(255,255,255,.1);font-family:var(--mono);font-size:10.5px;color:var(--navy-200);white-space:nowrap;overflow:hidden;min-width:0}
+.dock-log .what{color:var(--lime-300);overflow:hidden;text-overflow:ellipsis}
+.dock-log .path{margin-left:auto;color:#fff}
+
+/* ── Sistema (subconjunto del kit de LAB-4) ───────────────────────────────── */
+.t-sky{background:var(--bg-sky);color:#fff;--ink2:#d9e6f6;--ink3:#b5cfec;--rule:rgba(255,255,255,.24);--fin:var(--lime-300)}
+.t-navy{background:var(--bg-navy);color:#fff;--ink2:#c6cfdd;--ink3:#8fa0bb;--rule:rgba(255,255,255,.18);--fin:var(--lime-300)}
+.t-claro{background:var(--bg-claro);color:var(--navy-900);--ink2:#3a4d6c;--ink3:#6a7b96;--rule:rgba(15,30,51,.16);--fin:var(--sky-700)}
+.mono{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+.kick{color:var(--ink3);display:flex;align-items:center;gap:10px}
+.kick::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--fin);flex:none}
+.d1{font-size:clamp(40px,6.7vw,104px);font-weight:800;letter-spacing:-.055em;line-height:.93;text-wrap:balance}
+.d1.sm{font-size:clamp(38px,5.2vw,80px)}
+.d3{font-size:clamp(30px,4vw,60px);font-weight:800;letter-spacing:-.05em;line-height:.98;text-wrap:balance}
+.lead{font-size:clamp(18px,1.55vw,22px);line-height:1.42;letter-spacing:-.015em;font-weight:450;color:var(--ink2);text-wrap:pretty;max-width:30em}
+.small{font-size:14.5px;line-height:1.45;color:var(--ink3)}
+.fin{display:inline-block;width:.19em;height:.19em;border-radius:50%;background:var(--fin);margin-left:.05em}
+.logo{display:inline-flex;align-items:center;gap:10px;font-size:18px;letter-spacing:-.025em;white-space:nowrap;line-height:1}
+.logo svg{width:30px;height:30px}
+.logo b{font-weight:700}.logo em{font-style:normal;font-weight:500;color:var(--logo-2,var(--sky-300))}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:12px;height:58px;padding:0 9px 0 26px;border-radius:999px;background:var(--lime-300);color:var(--navy-900);font-size:17px;font-weight:700;letter-spacing:-.015em;white-space:nowrap;transition:background .32s var(--e-salida),transform .16s var(--e-calma)}
+.btn>i{width:40px;height:40px;border-radius:50%;background:var(--navy-900);color:var(--lime-300);display:grid;place-items:center;flex:none;transition:transform .5s var(--e-salida)}
+.btn>i svg{width:16px;height:16px}
+.btn:hover{background:#fff}.btn:hover>i{transform:rotate(-45deg)}
+.btn:active{transform:scale(.98)}
+.btn.sm{height:44px;padding:0 20px;font-size:14.5px}
+.btn.ink{background:var(--navy-900);color:#fff}.btn.ink>i{background:var(--lime-300);color:var(--navy-900)}.btn.ink:hover{background:var(--sky-700)}
+.btn-g{display:inline-flex;align-items:center;justify-content:center;height:58px;padding:0 26px;border-radius:999px;border:2px solid currentColor;font-size:17px;font-weight:700;letter-spacing:-.015em;white-space:nowrap;transition:background .32s var(--e-salida),color .32s var(--e-salida),border-color .32s}
+.btn-g:hover{background:#fff;color:var(--sky-700);border-color:#fff}
+.t-claro .btn-g:hover{background:var(--navy-900);color:#fff;border-color:var(--navy-900)}
+.ctas{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.tlink{font-weight:700;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;text-decoration-color:var(--fin)}
+
+/* Encabezado (layout: persiste entre páginas). */
+.hd{position:fixed;top:var(--dock-h);left:0;right:0;z-index:60;padding:14px var(--gut) 0;pointer-events:none}
+.hd-in{pointer-events:auto;display:flex;align-items:center;gap:26px;height:56px;color:#fff}
+.hd.on-claro .hd-in{color:var(--navy-900);--logo-2:var(--sky-700)}
+.hd-nav{display:flex;gap:24px;margin-left:auto;font-size:15px;font-weight:600;align-items:center}
+.hd-nav a{opacity:.84;transition:opacity .3s;position:relative}.hd-nav a:hover,.hd-nav a[aria-current]{opacity:1}
+.hd-nav a[aria-current]::after{content:"";position:absolute;left:50%;bottom:-9px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--fin,var(--lime-300))}
+.hd.on-claro{--fin:var(--sky-700)}
+.hd-nav .sep{width:1px;height:20px;background:currentColor;opacity:.25}
+
+/* Secciones. */
+.sec{position:relative;padding:clamp(72px,9vw,130px) var(--gut)}
+.hero{padding:calc(var(--dock-h) + 118px) var(--gut) clamp(56px,7vw,96px)}
+.hero-row{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:48px;margin-top:44px;align-items:start}
+.hero-copy{display:grid;gap:26px;align-content:start;justify-items:start}
+.hero .d1{margin:20px 0 0 -.04em;max-width:11em}
+.t-sky .lead{color:#fff}
+.card{background:#fff;color:var(--navy-900);border-radius:22px;box-shadow:0 30px 80px rgba(8,16,32,.35);overflow:hidden;font-size:13px}
+.card-t{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.card-t b{font-size:14px;font-weight:700;letter-spacing:-.01em}
+.card-t span{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--navy-500)}
+.bd{display:grid;grid-template-columns:44px repeat(var(--cols),minmax(0,1fr));--row:46px}
+.bd-h{height:36px;display:flex;align-items:center;gap:6px;padding:0 8px;border-left:1px solid var(--line);border-bottom:1px solid var(--line);font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden}
+.bd-h:first-child{border-left:0}
+.bd-hr{display:grid;grid-auto-rows:var(--row);font-family:var(--mono);font-size:10px;color:var(--navy-300);text-align:right;padding-right:6px}
+.bd-hr span{padding-top:3px}
+.bd-c{position:relative;border-left:1px solid var(--line);height:calc(5*var(--row));background:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--row) - 1px),var(--line) calc(var(--row) - 1px),var(--line) var(--row))}
+.ap{position:absolute;left:3px;right:3px;top:calc(var(--s)*var(--row)/2 + 2px);height:calc(var(--d)*var(--row)/2 - 3px);border-radius:8px;border:1px solid rgba(31,79,190,.12);padding:2px 6px 2px 10px;overflow:hidden;display:flex;flex-direction:column;justify-content:center;line-height:1.2;background:#e9f0fb}
+.ap::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--svc,#1f4fbe)}
+.ap b{font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ap small{font-size:9.5px;color:var(--navy-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ap.done{background:#e6f5ee}.ap.sala{background:#ebfac1}.ap.pend{background:#fff}
+.av{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--c);color:#fff;font-size:8.5px;font-weight:700;flex:none}
+.w{max-width:1500px;margin-inline:auto}
+.sec-hd{display:grid;gap:22px;max-width:1100px}
+.rows{margin-top:48px;border-top:2px solid currentColor}
+.rw{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,5fr) 56px;gap:32px;align-items:center;padding:26px 0;border-bottom:1px solid var(--rule)}
+.rw h3{font-size:clamp(30px,4.2vw,60px);font-weight:800;letter-spacing:-.055em;line-height:.98}
+.rw p{font-size:17px;line-height:1.45;color:var(--ink2);max-width:26em}
+.rw .go{width:56px;height:56px;border-radius:50%;border:2px solid currentColor;display:grid;place-items:center;transition:background .3s,color .3s,transform .5s var(--e-salida)}
+.rw .go svg{width:18px;height:18px}
+a.rw:hover .go{background:var(--navy-900);color:#fff;transform:rotate(-45deg)}
+.rw .soon{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3);text-align:right}
+.pr{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,3.6fr) minmax(0,4.4fr);gap:32px;align-items:center;padding:28px 0 30px;border-bottom:1px solid var(--rule)}
+.pr h3{font-size:clamp(38px,5vw,72px);font-weight:800;letter-spacing:-.06em;line-height:.95}
+.pr-who{font-size:16.5px;line-height:1.4;color:var(--ink2);font-weight:500;display:grid;gap:10px;justify-items:start}
+.pr-who b{font-family:var(--mono);font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding:6px 11px;border-radius:999px;background:var(--navy-900);color:#fff;font-weight:500}
+.pr-price{display:grid;justify-items:end;text-align:right;gap:3px}
+.pr-n{font-family:var(--mono);font-weight:500;font-size:clamp(40px,5.6vw,82px);letter-spacing:-.075em;line-height:1;white-space:nowrap}
+.pr-per{font-size:15px;font-weight:700}
+.pr-sub{font-family:var(--mono);font-size:13px;color:var(--ink2);letter-spacing:-.01em}
+.pr-gift{display:inline-flex;align-items:center;margin-top:8px;height:34px;font-size:14px;font-weight:700;padding:0 14px;border-radius:999px;background:var(--lime-300);color:var(--navy-900);white-space:nowrap}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px;margin-top:8px}
+.ft3 h3{font-size:24px;font-weight:700;letter-spacing:-.035em;line-height:1.1;margin-bottom:10px}
+.ft3 p{font-size:16.5px;line-height:1.5;color:var(--ink2)}
+.ft3 .n{font-family:var(--mono);font-size:12px;color:var(--ink3);display:block;margin-bottom:18px;padding-top:14px;border-top:2px solid currentColor}
+.end{display:grid;gap:26px;justify-items:start}
+.ft{background:var(--navy-900);color:#8fa0bb;padding:28px var(--gut);display:flex;justify-content:space-between;gap:12px 28px;flex-wrap:wrap;font-size:13px;border-top:1px solid rgba(255,255,255,.12)}
+
+@media (max-width:900px){
+  .lg-only{display:none!important}
+  :root{--dock-h:82px}
+  .dock{padding:0 10px}
+  .dock-back{display:none}
+  .dock-g{width:100%;justify-content:space-between}
+  .dock-sp,.dock-log .path{display:none}
+  .hd-in{gap:14px}
+  .hd-nav{gap:18px;font-size:14px}
+  .hd-nav .x{display:none}
+  .logo span{display:none}
+  .hero{padding-top:calc(var(--dock-h) + 96px)}
+  .hero-row{display:block;margin-top:26px}
+  .hero-copy{gap:20px;margin-bottom:36px}
+  .rw{grid-template-columns:minmax(0,1fr) 48px;gap:10px 16px}
+  .rw p{grid-column:1;grid-row:2}
+  .rw .go,.rw .soon{grid-row:1/3;grid-column:2;width:48px;height:48px}
+  .rw .soon{height:auto;width:auto}
+  .pr{grid-template-columns:minmax(0,1fr);gap:12px}
+  .pr-price{justify-items:start;text-align:left}
+  .g3{grid-template-columns:minmax(0,1fr);gap:28px}
+  .btn,.btn-g{height:52px;font-size:16px}
+  .bd .x{display:none}
+  .bd{grid-template-columns:44px repeat(2,minmax(0,1fr))}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="co-sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f4fbe"/><stop offset="1" stop-color="#5e92cc"/></linearGradient>
+<symbol id="logo" viewBox="0 0 60 60"><rect width="60" height="60" rx="17.5" fill="#fff"/><g transform="translate(29.4 30)"><path d="M6.88 -9.83A12 12 0 1 0 6.88 9.83" fill="none" stroke="#1f4fbe" stroke-width="6.5" stroke-linecap="round"/><circle cx="12" cy="0" r="4.4" fill="#8ecc30"/></g></symbol>
+<symbol id="logo-c" viewBox="0 0 60 60"><rect width="60" height="60" rx="17.5" fill="url(#co-sky)"/><g transform="translate(29.4 30)"><path d="M6.88 -9.83A12 12 0 1 0 6.88 9.83" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round"/><circle cx="12" cy="0" r="4.4" fill="#c8f564"/></g></symbol>
+<symbol id="arr" viewBox="0 0 16 16"><path d="M2 8h11M9 3.5 13.5 8 9 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</defs></svg>
+
+<!-- Mando del prototipo: no es parte del sitio. -->
+<div class="dock" role="region" aria-label="Controles del prototipo">
+  <div class="dock-row">
+    <a class="dock-back" href="index.html">← <span>TRX-0</span> Landing</a>
+    <div class="dock-g"><span class="dock-l">Intensidad</span>
+      <div class="seg" id="seg-trx">
+        <button type="button" data-v="hoy">Hoy</button>
+        <button type="button" data-v="1">1 · Entrada</button>
+        <button type="button" data-v="2">2 · Escalonada</button>
+      </div>
+    </div>
+    <span class="dock-sp"></span>
+    <button class="dock-t lg-only" type="button" id="t-slow" aria-pressed="false">Cámara lenta ×4</button>
+    <button class="dock-t lg-only" type="button" id="t-redo">Repetir</button>
+  </div>
+  <div class="dock-log"><span class="what" id="log-what"></span><span class="path" id="log-path"></span></div>
+</div>
+
+<!-- Layout de (marketing): el encabezado persiste. -->
+<header class="hd" id="hd">
+  <div class="hd-in">
+    <a class="logo" data-go="home" aria-label="Consultorio Online, inicio"><svg><use id="logo-use" href="#logo"/></svg><span><b>Consultorio</b> <em>Online</em></span></a>
+    <nav class="hd-nav" aria-label="Principal">
+      <a data-go="agenda">Funcionalidades</a><a data-go="precios">Precios</a>
+      <span class="sep x" aria-hidden="true"></span><a class="x">Ingresar</a>
+      <a class="btn sm x" style="opacity:1">Probá 14 días gratis</a>
+    </nav>
+  </div>
+</header>
+
+<!-- `(marketing)/template.tsx`: el wrapper que se remonta en cada navegación. -->
+<main id="page"></main>
+
+<script>
+/* Solo cambia de página (las públicas son estáticas y están precargadas: el cambio es inmediato). No anima nada. */
+(() => {
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const html = document.documentElement, qs = new URLSearchParams(location.search);
+  const S = { trx: qs.get("trx") || "1", slow: 1, page: qs.get("page") || "home" };
+  if (qs.get("wrap")) html.dataset.wrap = "";
+  const ARR = '<svg aria-hidden="true"><use href="#arr"/></svg>', fin = '<i class="fin"></i>';
+  const av = (i, c) => `<span class="av" style="--c:${c}">${i}</span>`;
+  const ap = (s, d, n, t, cls = "", svc = "#1f4fbe") => `<div class="ap ${cls}" style="--s:${s};--d:${d};--svc:${svc}"><b>${n}</b>${d > 1 ? `<small>${t}</small>` : ""}</div>`;
+  const board = (cols) => `<div class="card" aria-hidden="true">
+    <div class="card-t"><b>Agenda</b><span>Jue 19 nov</span></div>
+    <div class="bd" style="--cols:${cols}"><div class="bd-h"></div>
+      <div class="bd-h">${av("JP", "#1f4fbe")}Lic. Julia Paredes</div><div class="bd-h">${av("MS", "#3d7010")}Lic. Martín Sosa</div>${cols > 2 ? `<div class="bd-h x">${av("CB", "#0f3781")}Lic. Carla Bustos</div>` : ""}
+      <div class="bd-hr"><span>09:00</span><span>10:00</span><span>11:00</span><span>12:00</span><span>13:00</span></div>
+      <div class="bd-c">${ap(0, 2, "Benítez, Camila", "09:00 · Kinesiología", "done")}${ap(2, 2, "Rojas, Valentina", "10:00 · Kinesiología", "sala")}${ap(5, 2, "Luna, Federico", "11:30 · Primera consulta", "", "#0e7c86")}${ap(8, 1, "Acosta, Hernán", "", "pend")}</div>
+      <div class="bd-c">${ap(1, 2, "Aguirre, Tomás", "09:30 · Osteopatía", "done", "#3d7010")}${ap(4, 3, "Ferreyra, Lucía", "11:00 · Osteopatía", "", "#3d7010")}${ap(8, 2, "Molina, Agustina", "13:00 · Osteopatía", "pend", "#3d7010")}</div>
+      ${cols > 2 ? `<div class="bd-c x">${ap(0, 1, "Castro, Ramiro", "", "done")}${ap(2, 2, "Ibáñez, Sofía", "10:00 · RPG", "", "#0f3781")}${ap(6, 2, "Peralta, Nicolás", "12:00 · RPG", "pend", "#0f3781")}</div>` : ""}
+    </div></div>`;
+
+  /* Cada página es una lista de secciones. `data-enter` marca el orden de la variante 2. */
+  const PAGES = {
+    home: { path: "/", tone: "", html: () => `
+      <section class="hero t-sky"><div class="w">
+        <p class="mono kick" data-enter="1">Software para consultorios de salud</p>
+        <h1 class="d1" data-enter="1">Toda la gestión de tu consultorio, en un solo lugar${fin}</h1>
+        <div class="hero-row">
+          <div class="hero-copy">
+            <p class="lead" data-enter="2">Agenda, turnos online, historia clínica, cobros y caja. Todo sobre los mismos datos, para quien atiende y para quien recibe.</p>
+            <div class="ctas" data-enter="3"><a class="btn">Probá 14 días gratis <i>${ARR}</i></a><a class="btn-g" data-go="precios">Ver precios</a></div>
+          </div>
+          <div data-enter="3">${board(3)}</div>
+        </div></div></section>
+      <section class="sec t-claro"><div class="w" data-enter="4">
+        <div class="sec-hd"><p class="mono kick">Funcionalidades</p><h2 class="d3">Ocho módulos, un solo sistema${fin}</h2></div>
+        <div class="rows">
+          <a class="rw" data-go="agenda"><h3>Agenda</h3><p>Todos los profesionales lado a lado, con el estado de cada turno a la vista.</p><span class="go">${ARR}</span></a>
+          <div class="rw"><h3>Historia clínica</h3><p>Fichas por profesional, con permisos por rol.</p><span class="soon">No está en este prototipo</span></div>
+          <a class="rw" data-go="precios"><h3>Precios</h3><p>Tres planes según el tamaño del consultorio.</p><span class="go">${ARR}</span></a>
+        </div></div></section>` },
+    precios: { path: "/precios", tone: "claro", html: () => `
+      <section class="hero t-claro" style="padding-bottom:clamp(72px,9vw,130px)"><div class="w">
+        <p class="mono kick" data-enter="1">Planes y precios</p>
+        <h1 class="d1" data-enter="1">Precios${fin}</h1>
+        <p class="lead" data-enter="2" style="margin-top:26px">Tres planes según el tamaño del consultorio. El precio es por mes pagando el año; con Consultorio y Clínica, el sitio web va bonificado.</p>
+        <div class="rows" data-enter="3">
+          ${[["Individual", "1 persona", "Para quien atiende solo y maneja su propia agenda.", "$ 26.910", "$ 322.920 por año", ""], ["Consultorio", "Hasta 5 personas", "Varios profesionales y una secretaría que coordina.", "$ 71.910", "$ 862.920 por año", "+ Sitio web bonificado"], ["Clínica", "Hasta 10 personas", "Equipos grandes, con sala de espera y pantalla de TV.", "$ 125.910", "$ 1.510.920 por año", "+ Sitio web bonificado"]].map(([n, who, p, price, sub, gift]) => `
+          <div class="pr"><h3>${n}</h3><div class="pr-who"><b>${who}</b>${p}</div><div class="pr-price"><span class="pr-n">${price}</span><span class="pr-per">por mes, pagando el año</span><span class="pr-sub">${sub}</span>${gift ? `<span class="pr-gift">${gift}</span>` : ""}</div></div>`).join("")}
+        </div>
+        <div class="ctas" data-enter="4" style="margin-top:44px"><a class="btn ink">Probá 14 días gratis <i>${ARR}</i></a><a class="tlink" data-go="agenda">Ver qué hace la agenda</a></div>
+      </div></section>` },
+    agenda: { path: "/funcionalidades/agenda", tone: "", html: () => `
+      <section class="hero t-navy"><div class="w">
+        <p class="mono kick" data-enter="1">Funcionalidades · Agenda</p>
+        <h1 class="d1 sm" data-enter="1" style="max-width:13em">La agenda de todo el consultorio, en una sola pantalla${fin}</h1>
+        <div class="hero-row">
+          <div class="hero-copy">
+            <p class="lead" data-enter="2">Todos los profesionales lado a lado, con el estado de cada turno a la vista. Pensada para una secretaría que maneja varias agendas a la vez.</p>
+            <div class="ctas" data-enter="3"><a class="btn">Probá 14 días gratis <i>${ARR}</i></a><a class="btn-g" data-go="precios">Ver precios</a></div>
+          </div>
+          <div data-enter="3">${board(3)}</div>
+        </div></div></section>
+      <section class="sec t-claro"><div class="w" data-enter="4">
+        <div class="g3">
+          <div class="ft3"><span class="n">01</span><h3>Un color para cada cosa</h3><p>La barra es el servicio y el fondo es el estado del turno. Se lee de un vistazo, sin abrir nada.</p></div>
+          <div class="ft3"><span class="n">02</span><h3>Día, semana, mes y lista</h3><p>La misma agenda en cuatro vistas, por profesional o de todo el consultorio.</p></div>
+          <div class="ft3"><span class="n">03</span><h3>Del turno al cobro</h3><p>El turno que entra por el turnero es el mismo que después cobrás y aparece en la caja.</p></div>
+        </div>
+        <div class="end" style="margin-top:64px"><a class="tlink" data-go="home">Volver al inicio</a></div>
+      </div></section>` },
+  };
+  const FOOT = `<footer class="ft"><span>Consultorio Online · prototipo TRX-0</span><span>Datos y precios de ejemplo</span></footer>`;
+
+  let last = null;
+  function chrome(p) {
+    const pg = PAGES[p];
+    $("#hd").className = "hd" + (pg.tone ? " on-" + pg.tone : "");
+    $("#logo-use").setAttribute("href", pg.tone === "claro" ? "#logo-c" : "#logo");
+    $$(".hd-nav a[data-go]").forEach((a) => a.getAttribute("data-go") === p ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+    $("#log-path").textContent = pg.path;
+  }
+  /** `enter` = navegación interna: el template se remonta y PageEnter pone la clase. En la primera carga, no. */
+  function render(p, enter) {
+    S.page = p;
+    const fresh = document.createElement("main"); fresh.id = "page";
+    if (enter) fresh.className = "k-page-enter";
+    fresh.innerHTML = PAGES[p].html() + FOOT;
+    $("#page").replaceWith(fresh); chrome(p); window.scrollTo(0, 0);
+  }
+  function go(p) { if (p === S.page || !PAGES[p]) return; last = { from: S.page, to: p }; render(p, true); }
+
+  const WHAT = {
+    hoy: "Hoy · la página nueva aparece de golpe",
+    1: "1 · Entrada · el contenido sube 8 px y se funde en 240 ms; el fondo cambia en el acto",
+    2: "2 · Escalonada · título → bajada → contenido, 320 ms cada pieza con 80 ms entre una y otra",
+  };
+  function sync() {
+    html.dataset.trx = S.trx; html.style.setProperty("--slow", S.slow);
+    $$("#seg-trx button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === S.trx));
+    $("#t-slow").setAttribute("aria-pressed", S.slow > 1); $("#log-what").textContent = WHAT[S.trx];
+  }
+  $("#seg-trx").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { S.trx = b.dataset.v; sync(); } });
+  $("#t-slow").addEventListener("click", () => { S.slow = S.slow > 1 ? 1 : 4; sync(); });
+  $("#t-redo").addEventListener("click", () => { if (!last) return; const { from, to } = last; render(from, false); requestAnimationFrame(() => requestAnimationFrame(() => go(to))); });
+  document.addEventListener("click", (e) => { const g = e.target.closest("[data-go]"); if (g) { e.preventDefault(); go(g.getAttribute("data-go")); } });
+
+  if (!PAGES[S.page]) S.page = "home";
+  if (!WHAT[S.trx]) S.trx = "1";
+  sync(); render(S.page, false);
+})();
+</script>
+</body>
+</html>

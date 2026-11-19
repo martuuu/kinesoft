@@ -75,7 +75,8 @@ export function ResultCalendar({ googleUrl, icsUrl }: { googleUrl: string | null
     </a>
   );
   const ics = icsUrl && (
-    <a key="apple" href={icsUrl} className={s.calLink} data-cal="apple">
+    // `data-nav-ignore`: la route `/booking/<id>/ics` responde `attachment` (la URL no cambia, la barra quedaría 20 s).
+    <a key="apple" href={icsUrl} className={s.calLink} data-cal="apple" data-nav-ignore="">
       <IconCal size={16} />
       <span>
         {RESULT_EXTRAS_COPY.ics}

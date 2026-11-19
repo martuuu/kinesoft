@@ -749,15 +749,22 @@ export const M22_NEW_RESERVED_SLUGS = [
   "sede",
 ] as const;
 /**
- * GA (WEB-0 A, plan «GA» §5.2): slugs que se reservan para las páginas públicas del sitio de la marca (`/funcionalidades`,
- * `/precios`, `/seguridad`, `/para/<tipo>`, `/ayuda`). Mismo riesgo que M22, pero ANTES: el portal (`/portal/c/<slug>`),
+ * GA (WEB-0 A, plan «GA» §5.2; SEO-0, §5.7): slugs que se reservan para las páginas públicas del sitio de la marca
+ * (`/funcionalidades`, `/precios`, `/seguridad`, `/para/<tipo>`, `/ayuda`) y para las del SEO (`/blog`, `/comparar`,
+ * `/kinesiologia`, `/turnos`…). Mismo riesgo que M22, pero ANTES: el portal (`/portal/c/<slug>`),
  * la PWA, el logo de la sede y los avisos push ya descartan un slug de `RESERVED_SLUGS`, así que un consultorio (o un
  * alias viejo de TenantSlugAlias) con uno de estos se queda sin sede, portal y PWA desde el deploy del código de WEB-0 A,
  * no desde el de las páginas. FAIL: hay que renombrarlo (Plataforma → consultorio → slug) antes de ese push. No depende de
  * ninguna migración: corre siempre en el `--pre`. Literal, como la de M22 (tsx sin alias, y es la lista de ESTA salida);
  * `tests/unit/ga-web0a-precheck.test.ts` exige que siga dentro de `RESERVED_SLUGS` y fuera de la de M22.
  */
-export const WEB_NEW_RESERVED_SLUGS = ["funcionalidades", "precios", "seguridad", "ayuda", "para"] as const;
+export const WEB_NEW_RESERVED_SLUGS = [
+  "funcionalidades", "precios", "seguridad", "ayuda", "para",
+  // SEO-0 (plan «GA» §5.7): los slugs de primer nivel del SEO, reservados antes de que existan sus páginas. Mismo riesgo
+  // y mismo FAIL: «kinesiologia», «turnos» u «osteopatia» son nombres plausibles de un consultorio dado de alta antes.
+  "alternativas", "comparar", "blog", "guias", "recursos", "novedades", "demo",
+  "clientes", "casos", "kinesiologia", "osteopatia", "turnos", "turnero", "soporte",
+] as const;
 
 /**
  * Consultorios y alias cuyo slug está en `slugs` (comparación sin mayúsculas: el router normaliza a minúsculas). Lo
@@ -4157,7 +4164,7 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   await c.check(
     "pre.WEB.reservedSlugs",
     "WEB",
-    `GA: consultorios o alias con un slug de las páginas públicas nuevas (${WEB_NEW_RESERVED_SLUGS.join(", ")}; tiene que dar 0)`,
+    `GA: consultorios o alias con un slug de las páginas públicas nuevas o del SEO (${WEB_NEW_RESERVED_SLUGS.join(", ")}; tiene que dar 0)`,
     async () => {
       const r = await tenantSlugsInUse(tx, WEB_NEW_RESERVED_SLUGS);
       return r.length === 0

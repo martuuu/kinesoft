@@ -1,0 +1,52 @@
+/* Consultorio Online · tokens de marca. Generado por brand-kit/tokens/build.mjs desde app/globals.css: no editar a mano. */
+:root {
+  --sky-50: #f3f8fe;
+  --sky-100: #e6effa;
+  --sky-200: #d2e2f4;
+  --sky-300: #b5cfec;
+  --sky-400: #8fb5dd;
+  --sky-500: #5e92cc;
+  --sky-600: #3d74b5;
+  --sky-700: #1f4fbe;
+  --sky-800: #0f3781;
+
+  --lime-100: #ebfac1;
+  --lime-300: #c8f564;
+  --lime-400: #b4e94a;
+  --lime-500: #8ecc30;
+  --lime-700: #3d7010;
+
+  --navy-100: #c6cfdd;
+  --navy-200: #9ba9bf;
+  --navy-300: #6a7b96;
+  --navy-400: #5a6b87;
+  --navy-500: #3a4d6c;
+  --navy-700: #1b2d4a;
+  --navy-900: #0f1e33;
+
+  --bg-claro: #f7fafe;
+  --bg-app: linear-gradient(165deg, #c7dbef 0%, #e5eef8 35%, #f2f6fc 100%);
+  --bg-sky: linear-gradient(135deg, #1f4fbe 0%, #0f3781 100%);
+  --bg-navy: #0f1e33;
+  --bg-baldosa: linear-gradient(135deg, #1f4fbe 0%, #5e92cc 100%);
+
+  --r-sm: 10px;
+  --r-md: 16px;
+  --r-lg: 22px;
+  --r-xl: 28px;
+  --r-2xl: 36px;
+
+  --font-sans: "Onest", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --t-micro: 0.16s;
+  --t-interfaz: 0.32s;
+  --t-entrada: 0.7s;
+  --t-marca: 2.1s;
+  --t-escena: 2.6s;
+  --e-salida: cubic-bezier(.16,1,.3,1);
+  --e-io: cubic-bezier(.76,0,.24,1);
+  --e-calma: cubic-bezier(.4,0,.2,1);
+  --e-trazo: cubic-bezier(.62,.03,.18,1);
+  --e-resorte: cubic-bezier(.3,1.45,.45,1);
+}

@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>TRX-0 · Transiciones</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Onest:wght@300..900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --sky-300:#b5cfec;--sky-500:#5e92cc;--sky-700:#1f4fbe;--sky-800:#0f3781;--lime-300:#c8f564;--lime-500:#8ecc30;
+  --navy-900:#0f1e33;--navy-700:#1b2d4a;--navy-500:#3a4d6c;--navy-300:#6a7b96;--navy-200:#9ba9bf;--navy-100:#c6cfdd;
+  --font:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace;
+  --gut:clamp(16px,4.2vw,64px);--rule:rgba(255,255,255,.16);
+}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--navy-900);color:#fff;font-family:var(--font);font-size:17px;line-height:1.5;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:3px solid var(--lime-300);outline-offset:3px;border-radius:8px}
+.w{max-width:1320px;margin-inline:auto;padding:0 var(--gut)}
+.mono{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-200)}
+.kick{display:flex;align-items:center;gap:10px}
+.kick::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--lime-300)}
+header{padding:clamp(48px,7vw,96px) 0 clamp(36px,5vw,64px)}
+h1{font-size:clamp(40px,6.4vw,96px);font-weight:800;letter-spacing:-.055em;line-height:.94;margin:20px 0 26px;text-wrap:balance;max-width:12em}
+h1 i{display:inline-block;width:.19em;height:.19em;border-radius:50%;background:var(--lime-300);margin-left:.05em}
+.lead{font-size:clamp(18px,1.5vw,21px);line-height:1.45;color:#c6cfdd;max-width:38em;text-wrap:pretty}
+.lead b{color:#fff;font-weight:600}
+h2{font-size:clamp(28px,3.4vw,48px);font-weight:800;letter-spacing:-.05em;line-height:1;margin-bottom:10px}
+section{padding:clamp(40px,5vw,72px) 0;border-top:1px solid var(--rule)}
+.sub{color:#c6cfdd;max-width:44em;margin-bottom:30px}
+
+/* Las tres superficies. */
+.sf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.sf a{display:flex;flex-direction:column;gap:14px;padding:26px;border-radius:26px;background:#16273f;border:1px solid rgba(255,255,255,.08);min-height:270px;transition:background .3s,transform .3s cubic-bezier(.16,1,.3,1)}
+.sf a:hover{background:#1b2f4c;transform:translateY(-3px)}
+.sf a.hi{background:linear-gradient(135deg,#1f4fbe,#0f3781);border-color:transparent}
+.sf h3{font-size:34px;font-weight:800;letter-spacing:-.05em;line-height:1}
+.sf p{font-size:15.5px;color:#d9e6f6;line-height:1.45}
+.sf .go{margin-top:auto;display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:15px}
+.sf .go span{width:44px;height:44px;border-radius:50%;background:var(--lime-300);color:var(--navy-900);display:grid;place-items:center;transition:transform .5s cubic-bezier(.16,1,.3,1)}
+.sf a:hover .go span{transform:rotate(-45deg)}
+.sf svg{width:16px;height:16px}
+
+/* Intensidades. */
+.it{display:grid;gap:0}
+.it-r{display:grid;grid-template-columns:132px minmax(0,1fr) auto;gap:12px 28px;align-items:baseline;padding:20px 0;border-top:1px solid var(--rule)}
+.it-r:first-child{border-top:2px solid #fff}
+.it-r b{font-size:22px;font-weight:800;letter-spacing:-.04em}
+.it-r p{color:#c6cfdd;font-size:16.5px;max-width:46em}
+.it-r p strong{color:#fff;font-weight:600}
+.it-r a{font-family:var(--mono);font-size:12px;letter-spacing:.04em;color:var(--lime-300);white-space:nowrap}
+.it-r a:hover{text-decoration:underline;text-underline-offset:4px}
+.it-h{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--sky-300);margin:34px 0 12px}
+.rec{display:inline-block;margin-left:10px;font-family:var(--mono);font-size:10.5px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;padding:3px 9px;border-radius:999px;background:var(--lime-300);color:var(--navy-900);vertical-align:3px}
+
+/* Línea de tiempo: una navegación con red normal (400 ms). 1 ms = 0,09 %. */
+.tl{--k:.0909%;border-radius:22px;background:#16273f;padding:24px 26px 20px;overflow:hidden}
+.tl-r{display:grid;grid-template-columns:96px minmax(0,1fr);gap:16px;align-items:center;min-height:54px;border-top:1px solid rgba(255,255,255,.07)}
+.tl-r:first-of-type{border-top:0}
+.tl-r>b{font-size:15px;font-weight:700;letter-spacing:-.02em}
+.tk{position:relative;height:38px}
+.tk i{position:absolute;left:calc(var(--a)*var(--k));width:calc((var(--b) - var(--a))*var(--k));top:calc(4px + var(--y,0)*8px);height:calc(30px - var(--y,0)*8px - var(--h,0)*8px);border-radius:5px;font-style:normal}
+.tk .sk{background:repeating-linear-gradient(-45deg,rgba(198,207,221,.5) 0 5px,rgba(198,207,221,.28) 5px 10px)}
+.tk .skf{background:linear-gradient(90deg,rgba(198,207,221,0),rgba(198,207,221,.5))}
+.tk .in{background:linear-gradient(90deg,rgba(94,146,204,.25),#5e92cc);height:7px;top:calc(4px + var(--y,0)*8px)}
+.tk .one{background:linear-gradient(90deg,rgba(94,146,204,.25),#5e92cc)}
+.tk .pop{width:3px;background:#fff;border-radius:2px}
+.tk .ok{background:#5e92cc;opacity:.28}
+.tl-x{display:grid;grid-template-columns:96px minmax(0,1fr);gap:16px;margin-top:8px}
+.ax{position:relative;height:22px;border-top:1px solid rgba(255,255,255,.2);font-family:var(--mono);font-size:10.5px;color:var(--navy-200)}
+.ax span{position:absolute;left:calc(var(--a)*var(--k));top:5px;transform:translateX(-50%)}
+.ax span:first-child{transform:none}
+.ax span::before{content:"";position:absolute;left:50%;top:-6px;height:5px;width:1px;background:rgba(255,255,255,.35)}
+.ax span:first-child::before{left:0}
+.lg{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:16px;font-size:13.5px;color:#c6cfdd}
+.lg span{display:inline-flex;align-items:center;gap:8px}
+.lg i{width:22px;height:10px;border-radius:3px;display:inline-block}
+
+/* Tabla. */
+.tbw{overflow-x:auto;border-radius:22px;background:#16273f}
+table{border-collapse:collapse;width:100%;min-width:860px;font-size:14.5px}
+th,td{text-align:left;padding:13px 16px;border-bottom:1px solid rgba(255,255,255,.08);vertical-align:top}
+th{font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--sky-300);white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td:first-child{font-weight:700;white-space:nowrap}
+td code,p code{font-family:var(--mono);font-size:.86em;background:rgba(255,255,255,.08);padding:1px 6px;border-radius:6px;white-space:nowrap}
+td.n{font-family:var(--mono);font-size:13px;white-space:nowrap}
+tr.g td{background:rgba(255,255,255,.04);font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-200);padding:9px 16px}
+.rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 40px;margin-top:8px;color:#c6cfdd;font-size:16px}
+.rules b{color:#fff;font-weight:600}
+footer{padding:28px 0 44px;border-top:1px solid var(--rule);color:var(--navy-200);font-size:13.5px;display:flex;justify-content:space-between;gap:10px 24px;flex-wrap:wrap}
+@media (max-width:860px){
+  .sf{grid-template-columns:minmax(0,1fr)}.sf a{min-height:0}
+  .it-r{grid-template-columns:minmax(0,1fr);gap:6px}
+  .rules{grid-template-columns:minmax(0,1fr)}
+  .tl{padding:18px 14px 16px}
+  .tl-r,.tl-x{grid-template-columns:52px minmax(0,1fr);gap:10px}
+  .ax span:nth-child(even){display:none}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="arr" viewBox="0 0 16 16"><path d="M2 8h11M9 3.5 13.5 8 9 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol></defs></svg>
+
+<header><div class="w">
+  <p class="mono kick">Plan GA · §5.6 · TRX-0 · prototipo</p>
+  <h1>Transiciones entre páginas<i></i></h1>
+  <p class="lead">Hoy la página nueva <b>aparece de golpe</b>: el único fundido que hay se gasta en el esqueleto, y el contenido real lo reemplaza sin animación. Acá están las opciones para elegir cuánto se nota el cambio en cada superficie. Todo es CSS: se construye tal cual lo veas.</p>
+</div></header>
+
+<section><div class="w">
+  <h2>Tres superficies</h2>
+  <p class="sub">Cada prototipo tiene arriba un mando para cambiar la intensidad y comparar con «Hoy».</p>
+  <div class="sf">
+    <a class="hi" href="app.html"><p class="mono" style="color:#d9e6f6">app.html</p><h3>La app</h3><p>Agenda, pacientes, un paciente y caja, con el menú de siempre. Elegís la intensidad y la velocidad de la red para ver la barra, el esqueleto y el contenido.</p><div class="go">Abrir <span><svg><use href="#arr"/></svg></span></div></a>
+    <a href="landing.html"><p class="mono">landing.html</p><h3>La landing</h3><p>Inicio, precios y una funcionalidad, navegables entre sí. Dos maneras de entrar y la de hoy.</p><div class="go">Abrir <span><svg><use href="#arr"/></svg></span></div></a>
+    <a href="turnero.html"><p class="mono">turnero.html</p><h3>El turnero</h3><p>El paso a paso en el celular: profesional, servicio, fecha y datos, con la ida y la vuelta.</p><div class="go">Abrir <span><svg><use href="#arr"/></svg></span></div></a>
+  </div>
+</div></section>
+
+<section><div class="w">
+  <h2>Qué busca cada intensidad</h2>
+  <p class="sub">Una línea por opción. La etiqueta marca la que recomiendo; el porqué está en <code>NOTAS.md</code>.</p>
+
+  <p class="it-h">En la app (solo opacidad)</p>
+  <div class="it">
+    <div class="it-r"><b>Hoy</b><p>El esqueleto se funde en 120 ms y el contenido lo reemplaza de golpe. Cambiar de semana no avisa nada.</p><a href="app.html?trx=hoy">app.html?trx=hoy</a></div>
+    <div class="it-r"><b>A · Sutil<span class="rec">Recomendada</span></b><p><strong>Que no se note que hay una animación, solo que dejó de saltar.</strong> El contenido entra entero en 160 ms.</p><a href="app.html?trx=a">app.html?trx=a</a></div>
+    <div class="it-r"><b>B · Media</b><p><strong>Que la página se arme de arriba hacia abajo.</strong> Asoma entera y tenue, y el título, los filtros y la lista terminan de aparecer con 40 ms entre uno y otro (200 ms cada uno).</p><a href="app.html?trx=b">app.html?trx=b</a></div>
+    <div class="it-r"><b>C · Marcada</b><p><strong>Que el cambio de pantalla se vea.</strong> Secciones cada 70 ms (280 ms cada una) y, adentro, las filas y las tarjetas en cascada. Una lista termina de verse unos 0,6 s después de que llegan los datos.</p><a href="app.html?trx=c">app.html?trx=c</a></div>
+  </div>
+
+  <p class="it-h">En la landing (opacidad y 8 px)</p>
+  <div class="it">
+    <div class="it-r"><b>Hoy</b><p>La página nueva reemplaza a la anterior sin transición.</p><a href="landing.html?trx=hoy">landing.html?trx=hoy</a></div>
+    <div class="it-r"><b>1 · Entrada<span class="rec">Recomendada</span></b><p><strong>Un solo gesto, corto.</strong> Todo el contenido sube 8 px y se funde en 240 ms. El fondo de la sección cambia en el acto.</p><a href="landing.html?trx=1">landing.html?trx=1</a></div>
+    <div class="it-r"><b>2 · Escalonada</b><p><strong>Que se lea en orden.</strong> Primero el título, después la bajada y después el contenido, con 80 ms entre uno y otro (320 ms cada pieza).</p><a href="landing.html?trx=2">landing.html?trx=2</a></div>
+  </div>
+
+  <p class="it-h">En el turnero (opacidad y 12 px)</p>
+  <div class="it">
+    <div class="it-r"><b>Hoy</b><p>El paso nuevo reemplaza al anterior sin transición.</p><a href="turnero.html?trx=hoy">turnero.html?trx=hoy</a></div>
+    <div class="it-r"><b>Con entrada<span class="rec">Recomendada</span></b><p><strong>Que se entienda hacia dónde vas.</strong> El paso entra en 180 ms desde la derecha al avanzar y desde la izquierda al volver.</p><a href="turnero.html?trx=on">turnero.html?trx=on</a></div>
+  </div>
+</div></section>
+
+<section><div class="w">
+  <h2>Qué pasa en el tiempo</h2>
+  <p class="sub">Una navegación de la app con red normal: el contenido llega a los 400 ms. Con red rápida (80 ms) el esqueleto no llega a verse en A, B ni C.</p>
+  <div class="tl" role="img" aria-label="Línea de tiempo de las cuatro opciones de la app con red normal">
+    <div class="tl-r"><b>Hoy</b><div class="tk"><i class="skf" style="--a:0;--b:120"></i><i class="sk" style="--a:120;--b:400"></i><i class="pop" style="--a:400;--b:400"></i><i class="ok" style="--a:403;--b:1100"></i></div></div>
+    <div class="tl-r"><b>A</b><div class="tk"><i class="skf" style="--a:80;--b:200"></i><i class="sk" style="--a:200;--b:400"></i><i class="one" style="--a:400;--b:560"></i><i class="ok" style="--a:560;--b:1100"></i></div></div>
+    <div class="tl-r"><b>B</b><div class="tk"><i class="skf" style="--a:80;--b:200"></i><i class="sk" style="--a:200;--b:400"></i><i class="in" style="--a:400;--b:600;--y:0"></i><i class="in" style="--a:440;--b:640;--y:1.4"></i><i class="in" style="--a:480;--b:680;--y:2.8"></i><i class="ok" style="--a:680;--b:1100"></i></div></div>
+    <div class="tl-r"><b>C</b><div class="tk"><i class="skf" style="--a:80;--b:200"></i><i class="sk" style="--a:200;--b:400"></i><i class="in" style="--a:400;--b:680;--y:0"></i><i class="in" style="--a:470;--b:750;--y:1.4"></i><i class="in" style="--a:540;--b:1030;--y:2.8"></i><i class="ok" style="--a:1030;--b:1100"></i></div></div>
+    <div class="tl-x"><span></span><div class="ax"><span style="--a:0">clic</span><span style="--a:80">80</span><span style="--a:200">200</span><span style="--a:400">400 ms</span><span style="--a:560">560</span><span style="--a:680">680</span><span style="--a:1030">1030</span></div></div>
+    <div class="lg"><span><i style="background:repeating-linear-gradient(-45deg,rgba(198,207,221,.5) 0 5px,rgba(198,207,221,.28) 5px 10px)"></i>Esqueleto</span><span><i style="background:linear-gradient(90deg,rgba(94,146,204,.25),#5e92cc)"></i>El contenido entrando</span><span><i style="background:#5e92cc;opacity:.28"></i>Página lista</span><span><i style="background:#fff;width:3px"></i>Aparece de golpe</span></div>
+  </div>
+</div></section>
+
+<section><div class="w">
+  <h2>Duraciones y propiedades</h2>
+  <p class="sub">Lo que se anima en cada caso. En la app no hay ningún desplazamiento: solo opacidad.</p>
+  <div class="tbw"><table>
+    <thead><tr><th>Opción</th><th>Qué entra</th><th>Propiedad</th><th>Duración</th><th>Espera o escalón</th><th>Curva</th></tr></thead>
+    <tbody>
+      <tr class="g"><td colspan="6">App y Plataforma</td></tr>
+      <tr><td>Hoy</td><td>El contenedor de la página (se lo lleva el esqueleto)</td><td>opacidad</td><td class="n">120 ms</td><td class="n">—</td><td class="n">ease-out</td></tr>
+      <tr><td>Esqueleto</td><td>El esqueleto, igual en A, B y C</td><td>opacidad</td><td class="n">120 ms</td><td class="n">80 ms de espera</td><td class="n">ease-out</td></tr>
+      <tr><td>Esqueleto suave</td><td>Variante: se revela más lento (ver NOTAS)</td><td>opacidad</td><td class="n">260 ms</td><td class="n">80 ms de espera</td><td class="n">ease-in</td></tr>
+      <tr><td>A · Sutil</td><td>La página entera</td><td>opacidad 0 → 1</td><td class="n">160 ms</td><td class="n">—</td><td class="n">.2, .8, .2, 1</td></tr>
+      <tr><td>B · Media</td><td>La página asoma (120 ms) y cada bloque termina de aparecer</td><td>opacidad .3 → 1</td><td class="n">200 ms</td><td class="n">40 ms por bloque (hasta 4)</td><td class="n">.2, .8, .2, 1</td></tr>
+      <tr><td>C · Marcada</td><td>Secciones y, adentro, filas y tarjetas</td><td>opacidad .3 → 1</td><td class="n">280 ms</td><td class="n">70 ms por sección, 30 ms por fila (hasta 8)</td><td class="n">.2, .8, .2, 1</td></tr>
+      <tr><td>Cambio de semana</td><td>La grilla se atenúa mientras carga; la nueva sube desde .5 con la duración de la opción</td><td>opacidad 1 → .5 → 1</td><td class="n">160 ms</td><td class="n">100 ms de espera</td><td class="n">ease-out</td></tr>
+      <tr><td>Barra de navegación</td><td>La línea de 3 px (es del marco, no de la página)</td><td>desplazamiento</td><td class="n">hasta que llega</td><td class="n">100 ms de espera</td><td class="n">rápido y afloja</td></tr>
+      <tr class="g"><td colspan="6">Landing y páginas públicas</td></tr>
+      <tr><td>1 · Entrada</td><td>El contenido de cada sección (el fondo cambia en el acto)</td><td>opacidad + 8 px</td><td class="n">240 ms</td><td class="n">—</td><td class="n">.16, 1, .3, 1</td></tr>
+      <tr><td>2 · Escalonada</td><td>Título, bajada, contenido y el resto</td><td>opacidad + 8 px</td><td class="n">320 ms</td><td class="n">80 ms entre piezas</td><td class="n">.16, 1, .3, 1</td></tr>
+      <tr class="g"><td colspan="6">Turnero</td></tr>
+      <tr><td>Con entrada</td><td>El cuerpo del paso (la tarjeta y los botones quedan quietos)</td><td>opacidad + 12 px de costado</td><td class="n">180 ms</td><td class="n">—</td><td class="n">.2, .8, .2, 1</td></tr>
+    </tbody>
+  </table></div>
+  <div class="rules" style="margin-top:30px">
+    <p><b>Sin JavaScript.</b> Cada animación corre sola cuando el contenido entra a la página. No suma peso a ninguna navegación.</p>
+    <p><b>Con «reducir movimiento»</b> todo aparece entero y quieto. El esqueleto conserva su espera, para no parpadear.</p>
+    <p><b>Nada queda pisado.</b> Al terminar, cada elemento vuelve a su estado normal: los menús, cajones y avisos fijos no se mueven de lugar.</p>
+    <p><b>Lo que no entra ahora:</b> que una fila «viaje» de la lista al detalle. Se retoma con la subida de versión de Next.</p>
+  </div>
+</div></section>
+
+<div class="w"><footer><span>TRX-0 · noviembre de 2026 · prototipo para elegir, no es código de la app</span><span>Datos y precios de ejemplo</span></footer></div>
+</body>
+</html>

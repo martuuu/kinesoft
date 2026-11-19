@@ -52,6 +52,13 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   // desde el deploy de ESTE código, no desde el de las páginas (el portal, la PWA, el logo y los avisos ya miran
   // `RESERVED_SLUGS`), así que el `pre.WEB.reservedSlugs` del precheck va antes de ese push.
   "funcionalidades", "precios", "seguridad", "ayuda", "para",
+  // GA (SEO-0, plan «GA» §5.7): los segmentos de primer nivel que va a usar el SEO (comparativas, contenido, casos de
+  // clientes, landings por disciplina y por intención de búsqueda, soporte). Mismo motivo que los de WEB-0 A: se reservan
+  // antes de que existan sus carpetas, porque un alta en el medio tomaría el slug. Varios son nombres plausibles de
+  // consultorio («Kinesiología», «Turnos», «Osteopatía»): `slugify` les agrega `-kine` y el alta sigue (`[GA-SEO-01]`).
+  // Los cubre `pre.WEB.reservedSlugs` (lista literal `WEB_NEW_RESERVED_SLUGS`), que corre antes del push.
+  "alternativas", "comparar", "blog", "guias", "recursos", "novedades", "demo",
+  "clientes", "casos", "kinesiologia", "osteopatia", "turnos", "turnero", "soporte",
 ]);
 
 export function isValidSlug(slug: string): boolean {

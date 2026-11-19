@@ -440,17 +440,20 @@ PATS.agenda={n:'06',name:'Grilla de agenda',def:'navy',tile:true,
     return{body:b}}};
 
 PATS.bruma={n:'07',name:'Bruma con grano',def:'sky',
-  intent:'Las mismas ondas, fuera de foco: degradés sky en aros suaves, grano fino y un solo punto nítido. Es el fondo más callado del sistema, para cuando manda el texto.',
+  intent:'Las mismas ondas, fuera de foco: degradés sky en aros suaves, grano fino y una luz lima difuminada, sin punto. Es el fondo más callado del sistema, para cuando manda el texto.',
   uses:['Fondo de hero con mucho texto','Login y pantallas de la app','Historia con texto largo','Fondo de escena de producto'],
   tech:'SVG: degradés radiales y un filtro de ruido para el grano',moves:'Los aros y las luces se desplazan y se agrandan apenas',cost:'Medio',cm:1,
   gen(c){const{W,H,u,P,m,uid}=c,fx=W*(c.land?.64:.56),fy=H*(c.land?.45:.37),g=P.glow,o=P.glowO,r1=m*.44,lx=fx+r1*.74;
     const rg=(id,col,op)=>'<radialGradient id="'+id+uid+'"><stop offset="0" stop-color="'+col+'" stop-opacity="'+op+'"/><stop offset="1" stop-color="'+col+'" stop-opacity="0"/></radialGradient>';
-    const defs=rg('ba',g[0],o[0])+rg('bb',g[2],o[2])+rg('bl',P.acc,.6)+rg('be',bgAt(P,lx/W,fy/H),1)
+    // MKT-1 (19-nov, pedido de Martin, §2c del plan): la luz lima va SIN el punto sólido del medio («queda re tosco»). Queda solo el
+    // difuminado, con caída en cuatro pasos (parecida a un desenfoque real: sin borde de disco) y un poco más ancha.
+    const lime='<radialGradient id="bl'+uid+'">'+[[0,.6],[.3,.4],[.62,.14],[1,0]].map(k=>'<stop offset="'+k[0]+'" stop-color="'+P.acc+'" stop-opacity="'+k[1]+'"/>').join('')+'</radialGradient>';
+    const defs=rg('ba',g[0],o[0])+rg('bb',g[2],o[2])+lime+rg('be',bgAt(P,lx/W,fy/H),1)
       +'<radialGradient id="bh'+uid+'"><stop offset=".48" stop-color="'+g[1]+'" stop-opacity="0"/><stop offset=".74" stop-color="'+g[1]+'" stop-opacity="'+o[1]+'"/><stop offset=".98" stop-color="'+g[1]+'" stop-opacity="0"/></radialGradient>';
     const ci=(x,y,r,id,op,tx,ty,s,t)=>'<circle class="br" style="--tx:'+n(tx*u)+'px;--ty:'+n(ty*u)+'px;--s:'+s+';animation-duration:'+t+'s" cx="'+n(x)+'" cy="'+n(y)+'" r="'+n(r)+'" fill="url(#'+id+uid+')"'+(op<1?' opacity="'+op+'"':'')+'/>';
     let b=ci(W*.1,H*.08,m*.95,'ba',1,60,40,1.06,23)+ci(W*1.02,H*1.0,m*.9,'bb',1,-50,-36,1.08,27);
     b+=ci(fx,fy,m*1.5,'bh',.5,-14,10,1.04,31)+ci(fx,fy,m*.98,'bh',.75,12,-8,1.05,26)+ci(fx,fy,r1,'bh',1,-8,6,1.07,19);
-    b+=ci(lx,fy,m*.2,'be',1,-8,6,1.07,19)+ci(lx,fy,m*.15,'bl',1,0,0,1.25,7)+dot(P,lx,fy,12*u);
+    b+=ci(lx,fy,m*.2,'be',1,-8,6,1.07,19)+ci(lx,fy,m*.19,'bl',1,0,0,1.18,7);
     return{defs,body:b,over:grain(c,c.grainMode)}}};
 
 /* ---- Grano (MKT-1a, 19-nov) ----

@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="es-AR" data-trx="on">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Transiciones del turnero</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Onest:wght@300..900&display=swap" rel="stylesheet">
+<style>
+/* ════════════════════════════════════════════════════════════════════════════
+   TRX-0 · Transiciones entre páginas · turnero público, paso a paso
+   El JavaScript solo guarda en qué paso estás y qué elegiste (en producción es
+   el estado de React del asistente). Lo que se mueve es CSS: bloque «TRANSICIONES».
+   ════════════════════════════════════════════════════════════════════════════ */
+:root{
+  --sky-50:#f3f8fe;--sky-100:#e6effa;--sky-200:#d2e2f4;--sky-300:#b5cfec;--sky-500:#5e92cc;--sky-600:#3d74b5;--sky-700:#1f4fbe;--sky-800:#0f3781;
+  --lime-300:#c8f564;--lime-500:#8ecc30;--lime-700:#3d7010;
+  --navy-900:#0f1e33;--navy-700:#1b2d4a;--navy-500:#3a4d6c;--navy-400:#5a6b87;--navy-300:#6a7b96;--navy-200:#9ba9bf;--navy-100:#c6cfdd;
+  --bg-app:linear-gradient(165deg,#c7dbef 0%,#e5eef8 35%,#f2f6fc 100%);
+  --glass-bg:rgba(255,255,255,.62);--glass-border:rgba(255,255,255,.7);
+  --glass-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 8px 28px rgba(31,79,190,.12);
+  --r-md:16px;--r-lg:22px;--r-xl:28px;
+  --ease-out:cubic-bezier(.2,.8,.2,1);
+  --font:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace;
+  --dock-h:74px;
+}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%}
+body{min-height:100vh;min-height:100dvh;background:#0f1e33;color:var(--navy-900);font-family:var(--font);font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0;text-align:inherit}
+a{color:inherit;text-decoration:none}
+svg{display:block;flex:none}
+ol,ul{list-style:none;padding:0}
+:focus-visible{outline:2px solid var(--sky-700);outline-offset:2px;border-radius:10px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ╔══════════════════════════════════════════════════════════════════════════╗
+   ║ TRANSICIONES · esto es lo que iría a `public-booking.module.css`         ║
+   ╚══════════════════════════════════════════════════════════════════════════╝
+   El cuerpo del paso lleva `key={step}`: React lo remonta y la animación corre
+   sola. `data-dir` lo pone el asistente (ya sabe si va o vuelve). 180 ms.
+   Se mueve solo el cuerpo del paso: la tarjeta, el título «Reservá tu turno»
+   y los botones quedan quietos, y la tarjeta no anima su alto. */
+html{--slow:1}                                  /* solo del prototipo: cámara lenta */
+@keyframes k-step-in{from{opacity:0;transform:translateX(12px)}}
+@keyframes k-step-back{from{opacity:0;transform:translateX(-12px)}}
+html[data-trx="on"] .k-step{animation:k-step-in calc(180ms*var(--slow)) var(--ease-out) backwards}
+html[data-trx="on"] [data-dir="back"] .k-step{animation-name:k-step-back}
+/* El punto del paso cambia de color con la misma duración. */
+html[data-trx="on"] .dot{transition:background-color calc(180ms*var(--slow)) var(--ease-out),color calc(180ms*var(--slow)) var(--ease-out)}
+@media (prefers-reduced-motion:reduce){
+  .k-step{animation:none!important}
+  .dot{transition:none!important}
+}
+/* ═══════════════════════ fin del bloque de transiciones ═══════════════════ */
+
+/* ── Mando del prototipo ──────────────────────────────────────────────────── */
+.dock{position:sticky;top:0;z-index:50;height:var(--dock-h);background:#0a1524;color:#fff;display:grid;grid-template-rows:1fr auto;padding:0 16px;font-size:14px;border-bottom:1px solid rgba(255,255,255,.1)}
+.dock-row{display:flex;align-items:center;gap:8px 18px;min-width:0}
+.dock-back{display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:13px;letter-spacing:-.01em;white-space:nowrap;padding:6px 0}
+.dock-back span{font-family:var(--mono);font-size:10.5px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--sky-300)}
+.dock-g{display:flex;align-items:center;gap:8px;min-width:0}
+.dock-l{font-family:var(--mono);font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--navy-200)}
+.seg{display:inline-flex;background:rgba(255,255,255,.09);border-radius:999px;padding:3px}
+.seg button{height:28px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:600;color:#d9e6f6;white-space:nowrap;transition:background .16s,color .16s}
+.seg button:hover{color:#fff}
+.seg button[aria-pressed="true"]{background:var(--lime-300);color:var(--navy-900)}
+.dock :focus-visible{outline-color:var(--lime-300)}
+.dock-sp{flex:1}
+.dock-t{height:28px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:600;color:#d9e6f6;border:1px solid rgba(255,255,255,.22);white-space:nowrap}
+.dock-t[aria-pressed="true"]{background:#fff;color:var(--navy-900);border-color:#fff}
+.dock-log{display:flex;align-items:center;gap:14px;height:24px;border-top:1px solid rgba(255,255,255,.1);font-family:var(--mono);font-size:10.5px;color:var(--navy-200);white-space:nowrap;overflow:hidden;min-width:0}
+.dock-log .what{color:var(--lime-300);overflow:hidden;text-overflow:ellipsis}
+.dock-log .path{margin-left:auto;color:#fff}
+
+/* ── Marco del celular (solo en pantallas anchas) ─────────────────────────── */
+.stage{display:grid;place-items:start center;padding:28px 16px 40px;min-height:calc(100vh - var(--dock-h))}
+.phone{width:390px;max-width:100%;height:min(800px,calc(100vh - var(--dock-h) - 68px));border-radius:44px;border:10px solid #050b14;box-shadow:0 0 0 1px rgba(255,255,255,.14),0 40px 90px rgba(0,0,0,.5);overflow:hidden;background:#e5eef8}
+.screen{height:100%;overflow-y:auto;overflow-x:hidden;background:var(--bg-app);scrollbar-width:none}
+.screen::-webkit-scrollbar{display:none}
+
+/* ── Turnero (como `public-booking.module.css`) ───────────────────────────── */
+.k-glass{background:var(--glass-bg);-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
+.nav{display:flex;align-items:center;gap:10px;margin:10px 10px 0;padding:8px 14px 8px 8px;border-radius:999px;position:sticky;top:10px;z-index:5}
+.mono-mark{width:32px;height:32px;border-radius:10px;background:var(--navy-900);color:#fff;display:grid;place-items:center;font-size:12px;font-weight:800;letter-spacing:.02em}
+.nav p{font-size:14px;font-weight:700;letter-spacing:-.015em;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav a{font-size:13px;font-weight:600;color:var(--sky-700)}
+.head{padding:22px 16px 14px}
+.head h1{font-size:24px;font-weight:600;letter-spacing:-.025em;line-height:1.2;margin-bottom:14px}
+.steps-bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.steps-now{font-size:13px;font-weight:600;color:var(--navy-700)}
+.steps{display:flex;gap:6px}
+.dot{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;color:var(--navy-900);background:rgba(255,255,255,.7);border:1px solid rgba(15,30,51,.1)}
+.dot.done{background:var(--lime-300);border-color:transparent}
+.dot.on{background:var(--sky-700);color:#fff;border-color:transparent}
+.dot svg{width:12px;height:12px}
+.body{padding:0 10px 22px}
+.card{padding:16px;border-radius:var(--r-lg);display:flex;flex-direction:column;gap:16px;min-width:0;overflow:hidden}
+.st-t{font-size:19px;font-weight:700;letter-spacing:-.015em;line-height:1.2}
+.st-s{font-size:14px;color:var(--navy-500);margin-top:4px}
+.opts{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.opt{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:10px 12px;border-radius:var(--r-md);background:rgba(255,255,255,.8);border:1.5px solid rgba(15,30,51,.08);transition:border-color .15s,background-color .15s}
+.opt[aria-pressed="true"]{border-color:var(--sky-700);background:#fff;box-shadow:0 0 0 3px rgba(31,79,190,.12)}
+.opt-m{flex:1;min-width:0}
+.opt-m b{display:block;font-size:15px;font-weight:600;letter-spacing:-.01em}
+.opt-m small{display:block;font-size:13px;color:var(--navy-500)}
+.opt-p{font-family:var(--mono);font-size:13.5px;font-weight:500;letter-spacing:-.04em;white-space:nowrap}
+.av{display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--c,#1f4fbe);color:#fff;font-size:14px;font-weight:700;flex:none}
+.radio{width:20px;height:20px;border-radius:50%;border:2px solid var(--navy-100);flex:none;display:grid;place-items:center}
+.opt[aria-pressed="true"] .radio{border-color:var(--sky-700)}
+.opt[aria-pressed="true"] .radio::after{content:"";width:10px;height:10px;border-radius:50%;background:var(--sky-700)}
+.days{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:14px}
+.day{display:flex;flex-direction:column;align-items:center;gap:1px;padding:8px 0;border-radius:14px;background:rgba(255,255,255,.8);border:1.5px solid rgba(15,30,51,.08);font-size:11.5px;font-weight:600;color:var(--navy-500)}
+.day b{font-family:var(--mono);font-size:17px;font-weight:500;color:var(--navy-900);letter-spacing:-.04em}
+.day[aria-pressed="true"]{background:var(--navy-900);border-color:var(--navy-900);color:var(--sky-300)}.day[aria-pressed="true"] b{color:#fff}
+.lbl{display:block;font-size:13px;font-weight:600;color:var(--navy-700);margin:16px 0 8px}
+.slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.slot{height:44px;border-radius:12px;background:rgba(255,255,255,.8);border:1.5px solid rgba(15,30,51,.08);font-family:var(--mono);font-size:13.5px;font-weight:500;text-align:center;letter-spacing:-.03em}
+.slot[aria-pressed="true"]{background:var(--sky-700);border-color:var(--sky-700);color:#fff}
+.slot:disabled{opacity:.38;text-decoration:line-through;cursor:default}
+.sum{border-radius:var(--r-md);background:rgba(31,79,190,.07);padding:12px 14px;font-size:13.5px;display:grid;gap:4px;margin-top:14px}
+.sum div{display:flex;justify-content:space-between;gap:12px}
+.sum span{color:var(--navy-500)}.sum b{font-weight:600;text-align:right}
+.fields{display:grid;gap:12px;margin-top:14px}
+.fld label{display:block;font-size:13px;font-weight:600;color:var(--navy-700);margin-bottom:5px}
+.fld input{width:100%;height:46px;border-radius:12px;border:1.5px solid rgba(15,30,51,.12);background:#fff;padding:0 14px;font:inherit;font-size:16px;color:var(--navy-900)}
+.fld input:focus{outline:none;border-color:var(--sky-700);box-shadow:0 0 0 3px rgba(31,79,190,.14)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.actions{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 22px;border-radius:999px;font-size:15px;font-weight:600;white-space:nowrap}
+.btn-p{background:var(--sky-700);color:#fff;box-shadow:0 4px 14px rgba(31,79,190,.3)}
+.btn-g{background:rgba(255,255,255,.7);border:1px solid rgba(15,30,51,.1);color:var(--navy-900)}
+.btn svg{width:16px;height:16px}
+.ok{text-align:center;padding:14px 4px 4px;display:grid;gap:10px;justify-items:center}
+.ok i{width:60px;height:60px;border-radius:50%;background:var(--lime-300);display:grid;place-items:center}
+.ok i svg{width:26px;height:26px}
+.ok h2{font-size:22px;font-weight:700;letter-spacing:-.02em}
+.ok p{font-size:14.5px;color:var(--navy-500);max-width:22em}
+.credit{text-align:center;font-size:12px;color:var(--navy-300);padding:0 16px 22px}
+
+@media (max-width:600px){
+  .lg-only{display:none!important}
+  :root{--dock-h:82px}
+  body{background:#e5eef8}
+  .dock{padding:0 10px}
+  .dock-back,.dock-sp,.dock-log .path{display:none}
+  .dock-g{width:100%;justify-content:space-between}
+  .stage{display:block;padding:0;min-height:0}
+  .phone{width:100%;height:auto;border:0;border-radius:0;box-shadow:none;overflow:visible}
+  .screen{height:auto;min-height:calc(100dvh - var(--dock-h));overflow:visible}
+  .nav{top:calc(var(--dock-h) + 10px)}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="chk" viewBox="0 0 16 16"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="arr" viewBox="0 0 16 16"><path d="M2 8h11M9 3.5 13.5 8 9 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="arl" viewBox="0 0 16 16"><path d="M14 8H3M7 3.5 2.5 8 7 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</defs></svg>
+
+<!-- Mando del prototipo: no es parte del turnero. -->
+<div class="dock" role="region" aria-label="Controles del prototipo">
+  <div class="dock-row">
+    <a class="dock-back" href="index.html">← <span>TRX-0</span> Turnero</a>
+    <div class="dock-g"><span class="dock-l">Entrada del paso</span>
+      <div class="seg" id="seg-trx">
+        <button type="button" data-v="hoy">Hoy</button>
+        <button type="button" data-v="on">Con entrada · 180 ms</button>
+      </div>
+    </div>
+    <span class="dock-sp"></span>
+    <button class="dock-t lg-only" type="button" id="t-slow" aria-pressed="false">Cámara lenta ×4</button>
+  </div>
+  <div class="dock-log"><span class="what" id="log-what"></span><span class="path" id="log-path"></span></div>
+</div>
+
+<div class="stage"><div class="phone"><div class="screen" id="screen">
+  <header class="nav k-glass"><span class="mono-mark">KS</span><p>Kinesio Sur</p><a>Iniciar sesión</a></header>
+  <div class="head">
+    <h1>Reservá tu turno</h1>
+    <div class="steps-bar"><p class="steps-now" id="now" aria-hidden="true"></p><ol class="steps" id="steps" aria-label="Pasos de la reserva"></ol></div>
+  </div>
+  <div class="body">
+    <!-- La tarjeta persiste; `data-dir` dice si el asistente va o vuelve. -->
+    <section class="card k-glass" id="card" data-dir="fwd">
+      <div id="step"></div>
+      <div class="actions" id="actions"></div>
+    </section>
+  </div>
+  <p class="credit">Turnos con Consultorio Online</p>
+</div></div></div>
+
+<script>
+/* Solo el estado del asistente (qué paso, qué se eligió). No anima nada. */
+(() => {
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const html = document.documentElement, qs = new URLSearchParams(location.search);
+  const S = { trx: qs.get("trx") === "hoy" ? "hoy" : "on", slow: 1, step: Math.min(3, Math.max(0, +(qs.get("step") || 0))), pro: 0, svc: 0, day: 1, slot: "10:30" };
+  const STEPS = ["Profesional", "Servicio", "Fecha y hora", "Tus datos"];
+  const PROS = [["JP", "Lic. Julia Paredes", "Kinesiología", "#1f4fbe"], ["MS", "Lic. Martín Sosa", "Osteopatía", "#3d7010"], ["CB", "Lic. Carla Bustos", "Kinesiología y RPG", "#0f3781"]];
+  const SVCS = [["Primera consulta", "45 min", "$ 22.000"], ["Sesión de kinesiología", "30 min", "$ 18.000"], ["RPG", "60 min", "$ 24.000"]];
+  const DAYS = [["Jue", 19], ["Vie", 20], ["Lun", 23], ["Mar", 24], ["Mié", 25]];
+  const SLOTS = ["09:00", "09:30", "10:30", "11:00", "11:30", "12:00", "15:00", "15:30", "16:30", "17:00", "17:30", "18:00"], TAKEN = ["09:30", "11:30", "15:00", "17:00"];
+  const ic = (id) => `<svg aria-hidden="true"><use href="#${id}"/></svg>`;
+
+  const BODY = [
+    () => `<h2 class="st-t" tabindex="-1">¿Con quién querés atenderte?</h2><p class="st-s">Elegí un profesional para ver sus horarios.</p>
+      <div class="opts">${PROS.map(([i, n, s, c], k) => `<button class="opt" type="button" data-set="pro" data-v="${k}" aria-pressed="${S.pro === k}"><span class="av" style="--c:${c}">${i}</span><span class="opt-m"><b>${n}</b><small>${s}</small></span><span class="radio"></span></button>`).join("")}</div>`,
+    () => `<h2 class="st-t" tabindex="-1">¿Qué necesitás?</h2><p class="st-s">Servicios de ${PROS[S.pro][1]}.</p>
+      <div class="opts">${SVCS.map(([n, d, p], k) => `<button class="opt" type="button" data-set="svc" data-v="${k}" aria-pressed="${S.svc === k}"><span class="opt-m"><b>${n}</b><small>${d}</small></span><span class="opt-p">${p}</span><span class="radio"></span></button>`).join("")}</div>`,
+    () => `<h2 class="st-t" tabindex="-1">Elegí día y horario</h2><p class="st-s">${SVCS[S.svc][0]} con ${PROS[S.pro][1]}.</p>
+      <div class="days">${DAYS.map(([n, d], k) => `<button class="day" type="button" data-set="day" data-v="${k}" aria-pressed="${S.day === k}">${n}<b>${d}</b></button>`).join("")}</div>
+      <span class="lbl">Horarios del ${DAYS[S.day][0].toLowerCase()} ${DAYS[S.day][1]} de noviembre</span>
+      <div class="slots">${SLOTS.map((t) => `<button class="slot" type="button" data-set="slot" data-v="${t}" aria-pressed="${S.slot === t}"${TAKEN.includes(t) ? " disabled" : ""}>${t}</button>`).join("")}</div>`,
+    () => `<h2 class="st-t" tabindex="-1">Tus datos</h2><p class="st-s">Para confirmarte el turno y avisarte si hay un cambio.</p>
+      <div class="sum"><div><span>Turno</span><b>${DAYS[S.day][0]} ${DAYS[S.day][1]} nov · ${S.slot}</b></div><div><span>Servicio</span><b>${SVCS[S.svc][0]}</b></div><div><span>Profesional</span><b>${PROS[S.pro][1]}</b></div></div>
+      <div class="fields"><div class="two"><div class="fld"><label for="f1">Nombre</label><input id="f1" value="Camila" autocomplete="off"></div><div class="fld"><label for="f2">Apellido</label><input id="f2" value="Benítez" autocomplete="off"></div></div>
+        <div class="fld"><label for="f3">DNI</label><input id="f3" value="32.418.905" inputmode="numeric" autocomplete="off"></div>
+        <div class="fld"><label for="f4">Email</label><input id="f4" value="camila@ejemplo.com" autocomplete="off"></div></div>`,
+    () => `<div class="ok"><i>${ic("chk")}</i><h2 tabindex="-1">Tu turno quedó reservado</h2><p>${DAYS[S.day][0]} ${DAYS[S.day][1]} de noviembre a las ${S.slot}, con ${PROS[S.pro][1]}.</p></div>`,
+  ];
+
+  function chrome() {
+    const done = S.step > 3;
+    $("#now").textContent = done ? "Listo" : `Paso ${S.step + 1} de 4 · ${STEPS[S.step]}`;
+    // Los puntos son los mismos nodos (para que su color pueda transicionar): solo cambia la clase.
+    if (!$("#steps").children.length) $("#steps").innerHTML = STEPS.map((l, i) => `<li class="dot" data-i="${i}"><span class="sr">${l}</span><b aria-hidden="true">${i + 1}</b></li>`).join("");
+    $$("#steps .dot").forEach((d, i) => { d.className = "dot" + (S.step > i ? " done" : S.step === i ? " on" : ""); $("b", d).innerHTML = S.step > i ? ic("chk") : i + 1; });
+    $("#actions").innerHTML = done ? `<span></span><button class="btn btn-g" type="button" data-restart>Reservar otro turno</button>`
+      : `${S.step > 0 ? `<button class="btn btn-g" type="button" data-back>${ic("arl")}Atrás</button>` : "<span></span>"}<button class="btn btn-p" type="button" data-next>${S.step === 3 ? "Confirmar turno" : "Continuar"}${S.step === 3 ? "" : ic("arr")}</button>`;
+    $("#log-path").textContent = done ? "reserva confirmada" : `paso ${S.step + 1} de 4`;
+  }
+  /** `key={step}`: el cuerpo es un nodo nuevo en cada paso. `keep` = re-render del mismo paso (elegir una opción): no se remonta. */
+  function render(dir, keep) {
+    $("#card").dataset.dir = dir;
+    if (keep) $("#step").innerHTML = BODY[S.step]();
+    else { const n = document.createElement("div"); n.id = "step"; n.className = dir === "none" ? "" : "k-step"; n.innerHTML = BODY[S.step](); $("#step").replaceWith(n); }
+    chrome();
+  }
+  function move(to) { if (to === S.step || to < 0 || to > 4) return; const dir = to > S.step ? "fwd" : "back"; S.step = to; render(dir); }
+
+  const WHAT = { hoy: "Hoy · el paso nuevo aparece de golpe", on: "Con entrada · el paso entra en 180 ms: desde la derecha al avanzar, desde la izquierda al volver" };
+  function sync() {
+    html.dataset.trx = S.trx; html.style.setProperty("--slow", S.slow);
+    $$("#seg-trx button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === S.trx));
+    $("#t-slow").setAttribute("aria-pressed", S.slow > 1); $("#log-what").textContent = WHAT[S.trx];
+  }
+  $("#seg-trx").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { S.trx = b.dataset.v; sync(); } });
+  $("#t-slow").addEventListener("click", () => { S.slow = S.slow > 1 ? 1 : 4; sync(); });
+  $("#screen").addEventListener("click", (e) => {
+    const set = e.target.closest("[data-set]");
+    if (set && !set.disabled) { const k = set.dataset.set, v = set.dataset.v; S[k] = k === "slot" ? v : +v; render($("#card").dataset.dir, true); return; }
+    if (e.target.closest("[data-next]")) move(S.step + 1);
+    else if (e.target.closest("[data-back]")) move(S.step - 1);
+    else if (e.target.closest("[data-restart]")) move(0);
+  });
+  sync(); render("none");
+})();
+</script>
+</body>
+</html>

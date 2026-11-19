@@ -49,16 +49,19 @@ const PATS = {
     b += `<path class="k-accs tr-s" style="--w:${w}px;animation-delay:${n2(S * .2 + .2)}s" d="${lime.join('')}" stroke-width="${w}" stroke-linecap="round"/>` + ping(dX, cy, dR * .9, u, S * .2 + .4);
     return b;
   },
-  // 07 · Bruma con grano — las ondas fuera de foco. El grano va aparte (`.grain`).
+  // 07 · Bruma con grano — las ondas fuera de foco y una luz lima difuminada (sin punto). El grano va aparte (`.grain`).
   bruma({ W, H, u, m, uid }, o) {
     const fx = W * (o.fx ?? .64), fy = H * (o.fy ?? .45), r1 = m * .44, lx = fx + r1 * .74;
     const rg = (id, c, op) => `<radialGradient id="${id}${uid}"><stop offset="0" style="stop-color:${c};stop-opacity:${op}"/><stop offset="1" style="stop-color:${c};stop-opacity:0"/></radialGradient>`;
-    const defs = rg('ba', 'var(--g0)', 'var(--g0o)') + rg('bb', 'var(--g2)', 'var(--g2o)') + rg('bl', 'var(--p-acc)', '.6') + rg('be', 'var(--p-bgat)', '1')
+    // MKT-1 (19-nov, pedido de Martin, §2c del plan): la luz lima va SIN el punto sólido del medio. Queda solo el difuminado, con
+    // caída en cuatro pasos (sin borde de disco) y un poco más ancha. Misma receta que `lab-2-patrones/index.html`.
+    const lime = `<radialGradient id="bl${uid}">` + [[0, .6], [.3, .4], [.62, .14], [1, 0]].map(([of, op]) => `<stop offset="${of}" style="stop-color:var(--p-acc);stop-opacity:${op}"/>`).join('') + '</radialGradient>';
+    const defs = rg('ba', 'var(--g0)', 'var(--g0o)') + rg('bb', 'var(--g2)', 'var(--g2o)') + lime + rg('be', 'var(--p-bgat)', '1')
       + `<radialGradient id="bh${uid}"><stop offset=".48" style="stop-color:var(--g1);stop-opacity:0"/><stop offset=".74" style="stop-color:var(--g1);stop-opacity:var(--g1o)"/><stop offset=".98" style="stop-color:var(--g1);stop-opacity:0"/></radialGradient>`;
     const ci = (x, y, r, id, op, tx, ty, s, t) => `<circle class="br" style="--tx:${n(tx * u)}px;--ty:${n(ty * u)}px;--s:${s};animation-duration:${t}s" cx="${n(x)}" cy="${n(y)}" r="${n(r)}" fill="url(#${id}${uid})"${op < 1 ? ` opacity="${op}"` : ''}/>`;
     let b = ci(W * .1, H * .08, m * .95, 'ba', 1, 60, 40, 1.06, 23) + ci(W * 1.02, H * 1.0, m * .9, 'bb', 1, -50, -36, 1.08, 27);
     b += ci(fx, fy, m * 1.5, 'bh', .5, -14, 10, 1.04, 31) + ci(fx, fy, m * .98, 'bh', .75, 12, -8, 1.05, 26) + ci(fx, fy, r1, 'bh', 1, -8, 6, 1.07, 19);
-    b += ci(lx, fy, m * .2, 'be', 1, -8, 6, 1.07, 19) + ci(lx, fy, m * .15, 'bl', 1, 0, 0, 1.25, 7) + dot(lx, fy, 12 * u);
+    b += ci(lx, fy, m * .2, 'be', 1, -8, 6, 1.07, 19) + ci(lx, fy, m * .19, 'bl', 1, 0, 0, 1.18, 7);
     return `<defs>${defs}</defs>` + b;
   },
   // 08 · Cadena de trazos — las C enganchadas en un trazo continuo, con sus ecos.

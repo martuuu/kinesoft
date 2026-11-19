@@ -1227,18 +1227,18 @@ profesional en Reportes y Reportes en los planes (§36, `wip-20/cf6-design-a.md`
 
 **Ronda 57 · GA (19-nov-2026):** arranque del plan §38 («GA»: cara pública, marca, ayuda, cobros y nivel enterprise;
 `~/.claude/plans/necesito-que-asumas-el-nifty-flask.md`) en la rama `refactor-landing-social-manual`.
-- **Sin migración** (M41-M44 reservadas, ninguna escrita). Commits locales `4c88899` (tanda 1) · `1ff0d31` (WEB-0) ·
-  `0f567ec` (SIT-0), **sin push**.
+- **Sin migración** (M41-M45 reservadas, renumeradas el 20-nov, ninguna escrita). Commits locales `4c88899` (tanda 1) ·
+  `1ff0d31` (WEB-0) · `0f567ec` (SIT-0) · `2292b8c` (ronda 2: LAB-4, landing v2, planes v2, SIT-D y LOAD-0), **sin push**.
 - Prototipos e informes para elegir (LAB-1/2/3, SET-0, AYU-0, BIL-0, SIT-0, MKT-0, TRF-0), la auditoría enterprise ENT-0 y
   el único código: WEB-0 (slugs reservados con su precheck, `brand-kit/` fuera del build, Salas desde Consultorio).
-- Decisiones del 19-nov, hallazgos de WEB-0, resumen de ENT-0 y lo que elige Martin en [«Ronda GA»](#ronda-ga).
+- Decisiones del 19-nov y del 20-nov, hallazgos de WEB-0, resumen de ENT-0 y lo que falta decidir en [«Ronda GA»](#ronda-ga).
 
 > **Estado en prod (18-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24), y CF4 → CZ desde el 16-nov (push único M25 → M35 + M33b; 63 migraciones en prod,
 > `origin/main` = `f843f84`). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
 > **CF6 + CF6d** (§36 y §37 del plan maestro): CF6a, CF6b, CF6c y CF6d ✅ en `develop` (M36 → M40 solo en local, 68);
 > falta el push único, guiado por chat, y después los pushes A y B de legales con el abogado. **GA** (§38, 19-nov) corre en
-> la rama `refactor-landing-social-manual`, sin push ni migración; sus migraciones (M41-M44) van después de M36 → M40.
+> la rama `refactor-landing-social-manual`, sin push ni migración; sus migraciones (M41-M45) van después de M36 → M40.
 
 ## Cómo leer la severidad
 
@@ -5778,21 +5778,25 @@ próxima tanda) · **QF-GRD** Diagnóstico y código muerto (rec. conservar Diag
   W1-REV-3 (frase del v2, push A), SUP-TOK-H4, W2-REV-3, W2-REV-4, SUP-PLAT-H1, LEG-UI-H1 (residual), LEG-UI-H2; info:
   P0C-H20, W1-REV-7, W2-REV-8, LEG-E2E-H1. Las preguntas del abogado (LEG-TXT-H2/H7/H8 = A9/A10/A18) son de él.
 
-### <a id="ronda-ga"></a>Ronda GA (19-nov): arranque del plan §38 — prototipos, auditoría enterprise y WEB-0 (sin migración)
+### <a id="ronda-ga"></a>Ronda GA (19/20-nov): arranque del plan §38 — prototipos, auditoría enterprise, WEB-0 y las elecciones de Martin (sin migración)
 
 Primera corrida del plan «GA» (`~/.claude/plans/necesito-que-asumas-el-nifty-flask.md`, que sigue la numeración de
 `…-prancy-rossum.md`) en la rama `refactor-landing-social-manual`, creada por Martin desde `5f8f5db`. Los bloques LAB, WEB,
-SIT, MKT, SET, AYU, ENT, BIL y TRF, los «M1/M2» y «B1..B8» del revisor de WEB-0 y las brechas «S-n / D-n / O-n / P-n / L-n /
-B-n / X-n» de ENT-0 son **de GA**: no son los de ninguna ronda anterior (CLAUDE.md, bullet «§38»).
+LOAD, TRX, SEO, GA4, OFE, SIT, MKT, SET, AYU, ENT, BIL y TRF, los «M1/M2» y «B1..B8» del revisor de WEB-0 y las brechas
+«S-n / D-n / O-n / P-n / L-n / B-n / X-n» de ENT-0 son **de GA**: no son los de ninguna ronda anterior (CLAUDE.md, bullet
+«§38»).
 
 Commits locales, **sin push** y **sin migración**:
 - `4c88899` (tanda 1): LAB-1, LAB-2 y LAB-3 (prototipos), SET-0 (inventario y prototipo), ENT-0 (auditoría) y MKT-0
   (investigación de redes).
 - `1ff0d31`: WEB-0 A, C y E con su revisor y su fixer (ZF), los prototipos AYU-0 y BIL-0 y el spike TRF-0.
 - `0f567ec`: SIT-0 (prototipos del sitio) y el handoff de comentarios de `lib/bookings.ts` que dejó WEB-0 ZF.
+- `2292b8c` (ronda 2): LAB-4 (sistema visual) y landing v2, patrones ajustados, planes v2 (BIL-0), el diseño técnico
+  SIT-D y el relevamiento LOAD-0 ([informes](#ga-informes)).
 
-Faltan WEB-0 B y D, que esperan LAB-4, que espera la elección de Martin (abajo). El push único de CF6 (M36 → M40) sigue
-pendiente en `develop` y va antes de cualquier migración de GA (M41-M44, reservadas, ninguna escrita).
+Martin eligió el 20-nov ([abajo](#ga-20nov)). Lo que sigue va por corridas (plan §38.9b): la 3 es LOAD W0-W1, SEO-0,
+TRX-0 y el ajuste de la Bruma; WEB-0 B y D pasan a la 4. El push único de CF6 (M36 → M40) sigue pendiente en `develop` y
+va antes de cualquier migración de GA (M41-M45, reservadas, ninguna escrita).
 
 **Lo único con código es WEB-0:**
 - **0-A:** cinco slugs reservados (`funcionalidades`, `precios`, `seguridad`, `ayuda`, `para`) en `RESERVED_SLUGS`
@@ -5812,7 +5816,7 @@ del área (`inf-prod-precheck`, `pl2f-rooms-plan`) con `kinesoft_app` y con owne
 (`/agenda` 179,9/180). **Antes de pushear la rama** (lo corre Martin): `db:prod:precheck -- --pre` y mirar el bloque
 `WEB`: `pre.WEB.reservedSlugs` tiene que dar PASS y `pre.WEB.dormantRooms` puede avisar (WARN).
 
-<a id="ga-19nov"></a>**Decisiones de Martin del 19-nov** (plan §38.2; los defaults «D-GA-1..15» están en §38.11 y se
+<a id="ga-19nov"></a>**Decisiones de Martin del 19-nov** (plan §38.2; los defaults «D-GA-1..18» están en §38.11 y se
 confirman al aprobar el brief de cada tanda).
 
 | # | Decisión |
@@ -5826,6 +5830,38 @@ confirman al aprobar el brief de cada tanda).
 | 7 | Orden: lo visual y las redes → Configuración y ayuda → los cobros |
 | 8 | **Salas desde Consultorio** (antes, Clínica); la sala de espera con llamado y la TV siguen en Clínica (D-GA-14). Hecho en WEB-0 E |
 | 9 | Todo diseño pasa primero por **prototipos**, con libertad para experimentar (animaciones, logo o sigla **CO**, patrones con movimiento); los assets de más sirven para las redes |
+
+<a id="ga-20nov"></a>**Decisiones del 20-nov** (plan §38.2 filas 10-11, §38.2b y §38.2c; el detalle manda en
+el plan, `~/.claude/plans/necesito-que-asumas-el-nifty-flask.md`). Resumen:
+- **Logo (LAB-1):** se mantiene el **«Sello C»** (D-GA-15 cerrada). Fondos de marca Claro, App, Sky y Navy. Animaciones
+  oficiales: A1 (entrada), A2 (latido), **A4 (carga)**, A5 y A6 (video) y los wordmarks, C1 preferido.
+- **Patrones (LAB-2):** Sky profundo y Navy principales, App claro de apoyo, sin lima pleno. Aprobados Ondas de la C,
+  Trama de puntos, Bruma con grano (afinar el grano; **sin el punto lima sólido**, solo el difuminado) y Cadena de trazos;
+  de reserva Grilla de agenda, CO a escala y Retícula de sellos.
+- **Landing (LAB-3):** base **B «Audaz»** con el lima de acento; copy más claro y profesional. Titular: «Toda la gestión
+  de tu consultorio, en un solo lugar.»; hero azul. Además de la home: funcionalidades (una por módulo), precios,
+  seguridad, por tipo de consultorio, ayuda y **`/consultorios`** (clientes, con **permiso propio**, no el del
+  directorio; D-GA-17). A y C quedan como bases del Sitio PRO.
+- **Sitio (SIT-0):** Base con las dos variantes a elección («Centrada» con la dirección; «Partida» con imagen propia a la
+  izquierda); Sitio con los tres estilos A, B y C a elección, también como **demo con links privados**, y el editor del
+  prototipo aprobado. En solo lectura por falta de pago, quien tiene el Sitio lo sigue mostrando; la bonificación cae con
+  la baja, la falta de pago o al bajar a Individual, no al pasar a mensual.
+- **Ayuda (AYU-0):** portada «Manual» en la app y «Guiada» en la pública; la ayuda por rol se muestra según quién está
+  logueado y el manual completo al final; soporte de lunes a viernes de 8 a 17 (el teléfono, después).
+- **Planes y precios (BIL-0):** «Plan y uso», bandas, avisos y facturación aprobados. En todos lados, en grande el
+  **precio equivalente** (mensual pagando el año) y el regular más chico, **sin tachar**; interruptor «Pagar mensual» con
+  la leyenda del sitio bonificado. Quien ya paga mensual abre «Cambiar de plan» con el interruptor prendido. El Sitio
+  (bonificado o comprado) se mantiene mientras haya suscripción paga. El % anual, las fechas de la oferta, el precio del
+  Sitio y los días de prueba **se configuran en Plataforma** (bloque OFE, M41). Precios finales sin IVA discriminado
+  mientras Martin sea monotributista (D-GA-1).
+- **Carga (LOAD-0):** aprobada la propuesta; el indicador de navegación es **solo la barra que se va llenando** (sin el
+  sello que orbita). Núcleo, agenda, pacientes y barra superior van antes de SET; Configuración entra con SET.
+- **Bloques nuevos:** LOAD, TRX (transiciones), SEO a fondo, GA4 (sitio público y alta, con consentimiento; nada de Google
+  en la app ni en el portal; apagado en prod hasta la versión 2 de los legales; D-GA-6 cerrada) y OFE. D-GA-16..18 nuevas.
+- **Migraciones renumeradas** (plan §38.9): **M41** `ga_planes_oferta` (OFE) → **M42** `ga_sitio_niveles` (SIT, con el
+  permiso de `/consultorios`) → **M43** `ga_billing_anual_sitio` (BIL, con la columna del identificador de cliente de
+  GA4) → **M44** `ga_transfer_saas` → **M45** `ga_transfer_pacientes`. Mandan sobre los informes de las corridas 1-2.
+- **Operación:** backups vacíos borrados; antes de pushear, `pre.WEB.*`.
 
 <a id="ga-cierres"></a>**Cierres de filas de rondas anteriores.** AUS-CFG-H6 (BC3) e ítem 7 de §35.8: el inventario de
 configuraciones que CF6 dejaba aparte quedó en [SET-0](plannings-claude/ga-set0-configuracion.md) §2-§3; la
@@ -5866,47 +5902,71 @@ bloqueantes ni altos). 🟢 cerrado · 🔵 decide Martin.
   ≈ 185-190 con PITR (§5) y 26 preguntas de sí o no que se contestan mirando las consolas (§6).
 - La «Ronda ENT» que nombra el plan (§38.8) queda para el cierre de ENT-1: acá va solo este resumen.
 
-<a id="ga-decisiones"></a>**Decisiones pendientes de Martin (GA).** Una línea por tema; el detalle y las dudas, en el
+<a id="ga-informes"></a>**Informes de la corrida (`plannings-claude/`).** Son de solo lectura y no se reescriben: si
+chocan con el plan, **manda el plan** (§38).
+
+| Informe | Sesión | Qué deja | Nota |
+|---|---|---|---|
+| [`ga-ent0-auditoria.md`](plannings-claude/ga-ent0-auditoria.md) | ENT-0 (19-nov) | Brechas enterprise, consolas en orden (§4), costos (§5), preguntas (§6) | Resumen arriba |
+| [`ga-set0-configuracion.md`](plannings-claude/ga-set0-configuracion.md) | SET-0 (19-nov) | Inventario de Configuración y 18 decisiones (§8) | Abierto (abajo) |
+| [`ga-trf0-spike.md`](plannings-claude/ga-trf0-spike.md) | TRF-0 (19-nov) | Talo para (S) y (P), con condiciones; enmienda §38.7.3 | Su «M44» (`mpAccountId` nullable, TRF-P) hoy es **M45** |
+| [`ga-load0-relevamiento.md`](plannings-claude/ga-load0-relevamiento.md) | LOAD-0 (19/20-nov) | Huecos de carga por tipo, arquitectura (A4 por CSS, barra en el layout, `useNavigate`, `NavForm`, `DownloadButton`), ratchet `ga-load-ratchets`, olas W0..W3 y 10 decisiones (§7) | Aprobado; su decisión 1 (barra «estela A4» + pastilla) quedó en **solo la barra**, sin sello ni pastilla |
+| [`ga-sit-design.md`](plannings-claude/ga-sit-design.md) | SIT-D (20-nov) | Diseño técnico del sitio en niveles: tablas `TenantSite` / `TenantSiteGrant` / `TenantSiteImage`, ciclo de vida, render y cache, demo con links privados, editor, olas SIT-W0..W4, «C-SIT1..12» y «D-SIT-1..27» | Usa la numeración vieja (**M41 = sitio**): manda la del plan, **M42** `ga_sitio_niveles`. No trae el permiso de `/consultorios` (D-GA-17, va en M42) y su D-SIT-15 / D-SIT-23 chocan con §38.2c y OFE (abajo) |
+
+<a id="ga-decisiones"></a>**Decisiones de Martin (GA): resueltas y abiertas.** Una línea por tema; el detalle, en el
 `NOTAS.md` o el informe enlazado. Nada se construye sin la elección asentada en el brief (decisión 9).
 
-- **Marca y landing (LAB).**
-  - **Logo, D-GA-15** ([LAB-1](../brand-kit/prototipos/lab-1-logo/NOTAS.md)): rec. **mantener el «Sello C» y sumarle
-    movimiento** (A1 entrada, A2 reposo, A4 carga, A5 + A6 video, C1/C2 wordmarks); «CO» vive en el movimiento y en los
-    patrones. Si evoluciona: B1 → B3 → B2. Falta probarlo en Safari y Firefox.
-  - **Patrones** ([LAB-2](../brand-kit/prototipos/lab-2-patrones/NOTAS.md)): rec. **Ondas de la C** de protagonista,
-    Retícula de sellos y Bruma con grano de apoyo; los otros siete, repertorio para redes.
-  - **Landing** ([LAB-3](../brand-kit/prototipos/lab-3-landing/NOTAS.md), «Para decidir» 1-7): rec. **B «Audaz» de base**
-    con Módulos y Seguridad de A y el cierre de C, y la tira de B con JS propio en una isla diferida (sin GSAP ni
-    enmendar C-F7). Abiertas: hero oscuro o claro, titular, precios abiertos en mensual o anual, el relato «la C es el
-    día, el punto lo online» y lo que la landing promete y depende de BIL.
-- **Sitio del consultorio (SIT)** ([SIT-0](../brand-kit/prototipos/sit-0-sitio/NOTAS.md)): rec. un modelo de contenido
-  con estilo a elección; al lanzar **A «Cálida»** (por defecto) y **B «Precisa»**, C «Editorial» después; Base en la
-  variante 2 «Partida». Diez dudas: dirección y WhatsApp en Base (rec. sí), a dónde lleva «Ingresar», valores, estilos,
-  paletas, presentación del profesional, fotos en M41 o después, «Pedir el Sitio» antes de BIL, claims y estilo de los
-  sitios ya publicados (rec. B). Ojo: Base es menos de lo que hoy da `/<slug>` gratis a un consultorio nuevo.
-- **Configuración (SET)** ([SET-0](plannings-claude/ga-set0-configuracion.md) §8, 18 decisiones): rec. **barra A**
-  (lateral agrupada; en el celular, lista con «entrar y volver»), 7 secciones + Ayuda con «Mi cuenta» primera, disolver
-  «Mis fichas» y Seguridad como pestaña. El prototipo (`brand-kit/prototipos/set-0-configuracion/`) no tiene `NOTAS.md`
-  ni se publicó como página privada.
-- **Ayuda (AYU)** ([AYU-0](../brand-kit/prototipos/ayu-0-ayuda/NOTAS.md), 11 dudas): rec. **portada A «Manual» con la
-  fila «Quiero…» de B** y, en la app, un enlace a pestaña nueva (cero JS en `/agenda`). Lo que falta de Martin: teléfono,
-  WhatsApp y horario de soporte reales, y «Secretaría» o «Secretario/a» (rec. «Secretaría» y cambiar el rótulo de la
-  app). AYU-2 va después de SET-1 y SET-3.
-- **Planes y pago (BIL)** ([BIL-0](../brand-kit/prototipos/bil-0-planes/NOTAS.md)): rec. **«Plan y uso» A «Tablero»**;
-  15 defaults y 10 dudas (proporcional, anual desde la prueba, oferta para quien ya paga, cargos en solo lectura,
-  centavos, orden de las formas de pago, reintegro del saldo a favor). Con el contador y el abogado: **cómo se factura la
-  suscripción** (bloquea pasar a `mp`; D-GA-1), IVA, condiciones de la oferta (D-GA-4), arrepentimiento y renovación.
-- **Transferencias (TRF)** ([TRF-0](plannings-claude/ga-trf0-spike.md)): Talo sirve para (S) con la **cuenta de comercio**
-  de la plataforma (la de partner no recibe pagos) y para (P) con condiciones (homologación, vencimiento por cuenta,
-  token sin vida documentada, reintegros con doble factor y topes, avisos sin firma); en el turnero con cobro
-  obligatorio, no en la primera versión. Enmienda las tablas de §38.7.3. Martin abre el sandbox y escribe a Talo (§7).
-- **Redes (MKT)** ([MKT-0](../brand-kit/guidelines/investigacion-redes.md) §0.1): antes de publicar planes u oferta,
-  precios cargados, BIL, fechas de la oferta, página de condiciones, IVA, **botón de arrepentimiento y de baja** (Disp.
-  954/2025, A13 del abogado), logo y usuario de Instagram. Rec.: la grilla y las funcionalidades se pueden publicar antes.
-- **Enterprise (ENT)** ([ENT-0](plannings-claude/ga-ent0-auditoria.md)): aprobar la tanda **«NX»** antes de
-  `SIGNUP_MODE=open` (el plan la dejaba en un planning aparte), arrancar las consolas de §4 en orden y contestar §6.
-- **WEB-0 · alias con slug reservado** (desvío de M2): si `pre.WEB.reservedSlugs` da FAIL por un `TenantSlugAlias`,
-  aceptar el FAIL (solo se pierde la redirección de los links viejos) o un arreglo puntual. Solo si aparece.
+- **Resueltas el 20-nov** ([arriba](#ga-20nov)):
+  - ✅ **Logo, D-GA-15** ([LAB-1](../brand-kit/prototipos/lab-1-logo/NOTAS.md)): Sello C con movimiento; el monograma
+    queda descartado.
+  - ✅ **Patrones** ([LAB-2](../brand-kit/prototipos/lab-2-patrones/NOTAS.md)): Ondas, Trama, Bruma (sin punto lima) y
+    Cadena; el ajuste de la Bruma va en la corrida 3.
+  - ✅ **Landing** ([LAB-3](../brand-kit/prototipos/lab-3-landing/NOTAS.md)): B «Audaz», hero azul, titular nuevo,
+    precios abiertos en anual (equivalente) con «Pagar mensual», `/consultorios`.
+  - ✅ **Sitio** ([SIT-0](../brand-kit/prototipos/sit-0-sitio/NOTAS.md)): las dos variantes de Base y los tres estilos a
+    elección, demo con links privados, editor aprobado, fotos en la migración del sitio (M42), Sitio vigente en solo
+    lectura y qué hace caer la bonificación (cierran D-SIT-14 y, en contra del default del diseño, **D-SIT-15**: no pasa
+    a Base).
+  - ✅ **Ayuda** ([AYU-0](../brand-kit/prototipos/ayu-0-ayuda/NOTAS.md)): portadas, ayuda por rol según quién está
+    logueado, horario de soporte.
+  - ✅ **Planes y precios** ([BIL-0](../brand-kit/prototipos/bil-0-planes/NOTAS.md)): «Plan y uso», bandas, avisos y
+    facturación; presentación de precios; oferta configurable en Plataforma (OFE; deja sin efecto **D-SIT-23**, el precio
+    del Sitio como constante hasta BIL).
+  - ✅ **Carga** ([LOAD-0](plannings-claude/ga-load0-relevamiento.md) §7): propuesta aprobada, solo la barra, núcleo +
+    agenda + pacientes + barra superior antes de SET; geometría de A4 sobre el Sello C; IDs en CLAUDE.md.
+  - ✅ **Analítica, D-GA-6:** GA4 con consentimiento en el sitio público y el alta, apagado en prod hasta la versión 2.
+- **Abiertas:**
+  - **Sitio (SIT-D §9)** ([diseño](plannings-claude/ga-sit-design.md)): D-SIT-4 (WhatsApp en «Centrada»), D-SIT-5 (a
+    dónde lleva «Ingresar»), D-SIT-6 (valores), D-SIT-7 (paletas), D-SIT-8 / -9 / -26 (presentación del profesional y
+    descripción del servicio), D-SIT-13 («Pedir el Sitio» antes de BIL), D-SIT-21 (claims), D-SIT-2 (estilo de los
+    sitios ya publicados) y las nuevas D-SIT-1, -3, -10..12, -16..20, -22, -24, -25 y -27. Todas con default; se
+    confirman al aprobar el brief de SIT.
+  - **Carga (LOAD-0 §7):** con default y sin respuesta punto por punto: filtros GET a navegación SPA con `NavForm` (4),
+    descargas con «Preparando…» (5) y no esperar a NX (7). `/agenda` en 179,9/180: LOAD-BX libera ≥ 0,5 kB.
+  - **Transiciones, D-GA-18:** Martin elige la intensidad sobre el prototipo TRX-0 (corrida 3); antes de TRX-A.
+  - **SEO, D-GA-16:** una o dos páginas para kinesiología y osteopatía, según el contenido. Tareas de Martin: Search
+    Console por DNS, Bing y dominio canónico `www`. GA4: crear la propiedad (14 meses) y pasar el id.
+  - **Configuración (SET)** ([SET-0](plannings-claude/ga-set0-configuracion.md) §8, 18 decisiones): rec. **barra A**
+    (lateral agrupada; en el celular, lista con «entrar y volver»), 7 secciones + Ayuda con «Mi cuenta» primera, disolver
+    «Mis fichas» y Seguridad como pestaña. Va en la corrida 7.
+  - **Ayuda:** teléfono y WhatsApp de soporte (después) y «Secretaría» o «Secretario/a» (rec. «Secretaría»).
+  - **Planes y pago (BIL):** los defaults y dudas de BIL-0 que no tocó el 20-nov (proporcional, anual desde la prueba,
+    cargos en solo lectura, centavos, orden de las formas de pago, reintegro del saldo a favor).
+  - **Con el contador y el abogado:** cómo se factura la suscripción y el tope del monotributo (D-GA-1, bloquea pasar a
+    `mp`), condiciones y fechas de la oferta (D-GA-4), arrepentimiento y renovación, y el texto de analítica para la
+    versión 2 de los legales (GA4-LEG).
+  - **Transferencias (TRF)** ([TRF-0](plannings-claude/ga-trf0-spike.md)): Talo sirve para (S) con la **cuenta de
+    comercio** de la plataforma (la de partner no recibe pagos) y para (P) con condiciones (homologación, vencimiento por
+    cuenta, token sin vida documentada, reintegros con doble factor y topes, avisos sin firma); en el turnero con cobro
+    obligatorio, no en la primera versión. Martin abre el sandbox y escribe a Talo (§7).
+  - **Redes (MKT)** ([MKT-0](../brand-kit/guidelines/investigacion-redes.md) §0.1): antes de publicar planes u oferta,
+    precios cargados, BIL, fechas de la oferta, página de condiciones, IVA, **botón de arrepentimiento y de baja** (Disp.
+    954/2025, A13 del abogado) y usuario de Instagram. Rec.: la grilla y las funcionalidades se pueden publicar antes.
+  - **Enterprise (ENT)** ([ENT-0](plannings-claude/ga-ent0-auditoria.md)): aprobar la tanda **«NX»** antes de
+    `SIGNUP_MODE=open`, arrancar las consolas de §4 en orden y contestar §6.
+  - **WEB-0 · alias con slug reservado** (desvío de M2): si `pre.WEB.reservedSlugs` da FAIL por un `TenantSlugAlias`,
+    aceptar el FAIL (solo se pierde la redirección de los links viejos) o un arreglo puntual. Solo si aparece; vale
+    también para los slugs nuevos de SEO-0.
 
 ### Resumen del checklist (al 2026-09-29)
 

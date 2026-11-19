@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" role="img" aria-label="Consultorio Online" data-dur="3.8">
+<title>Consultorio Online · A5 · apertura de video 16:9 (3,7 s, una vez; el video va debajo)</title>
+<style><![CDATA[
+@property --a{syntax:"<number>";inherits:true;initial-value:305}
+.lg-tile{transform-origin:30px 30px}
+.lg-c{fill:none;stroke:#fff;stroke-linecap:round;stroke-width:6.5;stroke-dasharray:52.36 200;stroke-dashoffset:max(0px,calc(54.36px - var(--a)*.20944px))}
+.lg-dot{fill:#c8f564}
+.lg-halo{fill:none;stroke:#c8f564;stroke-width:1.3;opacity:0}
+.lg-pen,.lg-spin{transform-origin:0 0}
+.lg-pen{transform:rotate(calc((305 - var(--a))*1deg))}
+.lg-tip{transform-origin:12px 0;transform:scale(clamp(.74,calc(.74 + (var(--a) - 262)*.00605),1))}
+.lg-dot,.lg-halo{transform-origin:12px 0}
+@keyframes tile-in{0%{opacity:0;scale:.78}45%{opacity:1}100%{opacity:1;scale:1}}
+@keyframes tile-tap{0%{scale:1}36%{scale:1.04}100%{scale:1}}
+@keyframes pen-a{0%{--a:0;animation-timing-function:cubic-bezier(.4,0,.2,1)}9%{--a:-7;animation-timing-function:cubic-bezier(.62,.03,.18,1)}87%{--a:310;animation-timing-function:cubic-bezier(.4,0,.2,1)}100%{--a:305}}
+@keyframes dot-in{0%{scale:0}100%{scale:1}}
+@keyframes dot-pop{0%{scale:1}28%{scale:1.24}60%{scale:.95}100%{scale:1}}
+@keyframes halo-out{0%{opacity:.65;scale:1}100%{opacity:0;scale:2.7}}
+.r1,.r2{transform-origin:1027.72px 540px}
+.field{transform-origin:30px 30px}
+.lock{transform:translate(781.8px,361.8px) scale(5.94)}
+.r1,.r2{scale:1}
+@keyframes field-in{0%{scale:13;animation-timing-function:cubic-bezier(.7,0,.2,1)}74%{scale:.93;animation-timing-function:cubic-bezier(.4,0,.2,1)}100%{scale:1}}
+@keyframes iris{0%{scale:0}100%{scale:1}}
+@keyframes toma-aire{0%{scale:1}100%{scale:.8}}
+@media (prefers-reduced-motion:no-preference){
+.field{animation:field-in .85s linear 1.5s both}
+.lg{animation:pen-a 1.2s .34s both}
+.lg-dot{animation:dot-in .3s cubic-bezier(.3,1.45,.45,1) .12s both,dot-pop .55s cubic-bezier(.4,0,.2,1) 1.46s,toma-aire .32s cubic-bezier(.4,0,.2,1) 2.36s forwards}
+.lg-halo{animation:halo-out .9s cubic-bezier(.16,1,.3,1) 1.5s}
+.r1{animation:iris .85s cubic-bezier(.72,0,.22,1) 2.66s both}
+.r2{animation:iris .85s cubic-bezier(.72,0,.22,1) 2.84s both}
+}
+]]></style>
+<defs><linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f4fbe"/><stop offset="1" stop-color="#5e92cc"/></linearGradient><linearGradient id="app" gradientUnits="userSpaceOnUse" x1="760.72" y1="-203.78" x2="1159.28" y2="1283.78"><stop offset="0" stop-color="#c7dbef"/><stop offset=".35" stop-color="#e5eef8"/><stop offset="1" stop-color="#f2f6fc"/></linearGradient><mask id="fuera" maskUnits="userSpaceOnUse" x="0" y="0" width="1920" height="1080"><rect width="1920" height="1080" fill="#fff"/><circle class="r1" cx="1027.72" cy="540" r="1267.2" fill="#000"/></mask><mask id="aro" maskUnits="userSpaceOnUse" x="0" y="0" width="1920" height="1080"><rect width="1920" height="1080" fill="#fff"/><circle class="r2" cx="1027.72" cy="540" r="1267.2" fill="#000"/></mask></defs>
+<g mask="url(#aro)"><circle class="r1" cx="1027.72" cy="540" r="1267.2" fill="#c8f564"/></g>
+<g mask="url(#fuera)"><rect width="1920" height="1080" fill="url(#app)"/><g class="lock"><rect class="field" width="60" height="60" rx="17.5" fill="url(#sky)"/><g class="lg"><g transform="translate(29.4 30)"><g class="lg-spin"><path class="lg-c" d="M6.88 -9.83A12 12 0 1 0 6.88 9.83"/><g class="lg-pen"><g class="lg-tip"><circle class="lg-halo" cx="12" cy="0" r="4.4"/><circle class="lg-dot" cx="12" cy="0" r="4.4"/></g></g></g></g></g></g></g>
+</svg>

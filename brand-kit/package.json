@@ -3,5 +3,13 @@
   "version": "0.0.0",
   "private": true,
   "description": "Kit de marca y redes de Consultorio Online. Fuera de la app y del deploy (ver README.md).",
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "scripts": {
+    "logo": "node logo/build.mjs",
+    "motion": "node logo-motion/build.mjs",
+    "motion:render": "node logo-motion/render.mjs",
+    "tokens": "node tokens/build.mjs",
+    "fondos": "node backgrounds/build.mjs",
+    "redes": "node prototipos/mkt-1-redes/_fuente/build.mjs"
+  }
 }

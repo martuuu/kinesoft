@@ -41,7 +41,7 @@
  *  - (B-4) `depositDriftCheck` (la fórmula de M28, la del `--post`) da FAIL con un drift forzado (ROLLBACK).
  *  - [ARC-PRE4] `m35CollisionsCheck` (`post.M35.collisions`) da FAIL con un choque forzado (ROLLBACK).
  *  - [CF3-MIG6] `pre.M22.reservedSlugs` da FAIL si un consultorio o un alias usa un slug que CF3 reserva.
- *  - [GA-WEB-0A-7] `pre.WEB.reservedSlugs` (GA, WEB-0 A) da FAIL si un consultorio o un alias usa uno de los cinco slugs
+ *  - [GA-WEB-0A-7] `pre.WEB.reservedSlugs` (GA, WEB-0 A y SEO-0) da FAIL si un consultorio o un alias usa uno de los slugs
  *    de las páginas públicas nuevas; corre siempre en el `--pre`, en su grupo `WEB` (la lista y la tabla las fija
  *    `tests/unit/ga-web0a-precheck.test.ts`).
  *  - [GA-WEB-ZF-1] `pre.WEB.dormantRooms` (GA, WEB-0 ZF): lista los consultorios en plan Consultorio con salas activas,
@@ -691,10 +691,14 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     }
   });
 
-  // GA (WEB-0 A, plan «GA» §5.2): los cinco slugs de las páginas públicas del sitio de la marca. Mismo patrón que
+  // GA (WEB-0 A, plan «GA» §5.2, y SEO-0, §5.7): los slugs de las páginas públicas y del SEO. Mismo patrón que
   // [CF3-MIG6], con su propia lista (`WEB_NEW_RESERVED_SLUGS`) y su grupo `WEB`: la de M22 no cambia ni se entera.
   it("[GA-WEB-0A-7] pre.WEB.reservedSlugs: FAIL si un consultorio o un alias usa un slug de las páginas públicas de GA", async () => {
-    expect([...WEB_NEW_RESERVED_SLUGS]).toEqual(["funcionalidades", "precios", "seguridad", "ayuda", "para"]);
+    expect([...WEB_NEW_RESERVED_SLUGS]).toEqual([
+      "funcionalidades", "precios", "seguridad", "ayuda", "para",
+      "alternativas", "comparar", "blog", "guias", "recursos", "novedades", "demo",
+      "clientes", "casos", "kinesiologia", "osteopatia", "turnos", "turnero", "soporte",
+    ]);
     let T: EphemeralTenant | undefined;
     try {
       T = await createEphemeralTenant(db);

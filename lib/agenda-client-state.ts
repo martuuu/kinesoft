@@ -19,7 +19,9 @@ import { addDays, dayKeyDiff, dayKeyOf, dayWindow, dowOfDayKey, isDayKey } from 
 import type { DayKey, DayLockState } from "@/lib/availability/types";
 import { canManageBlocksFor, CAPABILITIES, type Capability } from "@/lib/capabilities";
 import type { AgendaMode } from "@/lib/preferences-constants";
-import { receptionState, waitingMinutes, type ReceptionBooking } from "@/lib/reception-state";
+// [GA-LOAD-BX1] Del núcleo, no de `lib/reception-state`: este módulo está en el first load de /agenda y el completo
+// arrastraba las transiciones y el copy (~1,5 kB gz).
+import { receptionState, waitingMinutes, type ReceptionBooking } from "@/lib/reception-state-core";
 import type { RoomOption } from "@/lib/rooms-types";
 import type { RealtimeAgendaMessage } from "@/lib/realtime-events";
 

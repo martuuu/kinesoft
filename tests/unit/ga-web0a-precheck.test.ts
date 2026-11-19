@@ -41,8 +41,13 @@ const PRE_CF3_BASE = [
 ] as const;
 
 describe("[GA-WEB-0A] pre.WEB.reservedSlugs", () => {
-  it("[GA-WEB-0A-5] la lista literal son los cinco slugs de GA, todos reservados en el código, con forma de slug y fuera de la de M22", () => {
-    expect([...WEB_NEW_RESERVED_SLUGS]).toEqual(["funcionalidades", "precios", "seguridad", "ayuda", "para"]);
+  it("[GA-WEB-0A-5] la lista literal son los slugs de GA (WEB-0 A y SEO-0), todos reservados en el código, con forma de slug y fuera de la de M22", () => {
+    expect([...WEB_NEW_RESERVED_SLUGS]).toEqual([
+      "funcionalidades", "precios", "seguridad", "ayuda", "para",
+      // SEO-0 (plan «GA» §5.7): los del SEO.
+      "alternativas", "comparar", "blog", "guias", "recursos", "novedades", "demo",
+      "clientes", "casos", "kinesiologia", "osteopatia", "turnos", "turnero", "soporte",
+    ]);
     for (const s of WEB_NEW_RESERVED_SLUGS) {
       expect(RESERVED_SLUGS.has(s), s).toBe(true);
       // Con forma de slug: un consultorio pudo tomarlo antes de la reserva (por eso existe el chequeo).

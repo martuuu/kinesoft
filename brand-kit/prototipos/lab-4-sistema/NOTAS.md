@@ -38,6 +38,10 @@ Cada una cambia también la bajada, para que no se repitan. Recomiendo la 1 para
   quedaba un velo. Ahora vive en píxeles de pantalla (mosaico de 200 px que no escala), con motas claras y oscuras y
   mezcla `overlay`. En `sistema.html` está el antes y el después. Otra sesión trabaja en `lab-2-patrones/`: hay que
   unificar la receta (la mía está en `.grain`, en `_fuente/kit.css`).
+- **Bruma sin el punto lima sólido (MKT-1, 19-nov, pedido de Martin, §2c del plan).** En `_fuente/patterns.mjs` se fue el punto del
+  centro de la luz y el difuminado tiene una caída más suave; los tres HTML se rearmaron con `build.mjs`. Afecta el
+  cierre de la home y de las páginas, y los marcos de Bruma de `sistema.html`. La receta es la misma que en
+  `lab-2-patrones/` (detalle en sus NOTAS).
 - **«Sky» como fondo de sección es el profundo** (`#1f4fbe → #0f3781`). El degradé de la baldosa (`→ #5e92cc`) queda
   para el logo. Sobre Sky el logo va en negativo; sobre Navy, el de siempre.
 - **El punto final:** lima sobre Sky y Navy; sky 700 sobre Claro, App y Lima (el lima 300 no se ve sobre claro).

@@ -10,6 +10,8 @@
 // BR-P (CF3b): las generales + las de marca (`lib/brand-palettes.ts`, hoy «tmp»). Una de marca solo se ofrece y se
 // guarda para los miembros del consultorio que la tiene asignada (`Tenant.palette`); el resto la ve como sky.
 import type { AppPalette } from "@/lib/brand-palettes";
+import { DEFAULT_AGENDA_VIEW_PREFS } from "@/lib/agenda-view-prefs";
+export { AGENDA_MAX_FAVORITES, DEFAULT_AGENDA_VIEW_PREFS, toggleFavoritePractitioner } from "@/lib/agenda-view-prefs";
 export type Palette = AppPalette;
 
 export type KpiKey =
@@ -241,8 +243,6 @@ export const SALA_GROUP_BYS: ReadonlyArray<SalaGroupBy> = ["practitioner", "room
 /** RX: cara de /sala. "board" = columnas (SV10a), "list" = A · Lista y panel, "flow" = B · Flujo. */
 export type ReceptionLayout = "board" | "list" | "flow";
 export const RECEPTION_LAYOUTS: ReadonlyArray<ReceptionLayout> = ["board", "list", "flow"];
-/** Tope de favoritos guardados (un consultorio grande ronda los 10-15). */
-export const AGENDA_MAX_FAVORITES = 50;
 export const AGENDA_PREF_ID_MAX = 64;
 
 export type AgendaViewPrefs = {
@@ -290,28 +290,13 @@ export type AgendaViewPrefs = {
 export type AgendaMonthModePref = "turnos" | "carga";
 export const AGENDA_MONTH_MODE_PREFS: ReadonlyArray<AgendaMonthModePref> = ["turnos", "carga"];
 
-export const DEFAULT_AGENDA_VIEW_PREFS: AgendaViewPrefs = {
-  mode: "day",
-  zoom: 30,
-  density: "comfortable",
-  favoritePractitionerIds: [],
-  locationId: null,
-  arrivalAlert: "visual",
-  callAlert: "visual",
-  salaGroupBy: "practitioner",
-  receptionLayout: "board",
-};
+// [GA-LOAD-BX] `DEFAULT_AGENDA_VIEW_PREFS`, `toggleFavoritePractitioner` y `AGENDA_MAX_FAVORITES` viven en
+// `lib/agenda-view-prefs.ts` (sin imports de valor) para que la agenda no arrastre este módulo entero (catálogo,
+// `DEFAULT_PREFERENCES`) a su first load. Se re-exportan acá: los demás imports no cambian.
 
 // PF1-Z (D-PF5): la lectura total (`sanitizeAgendaViewPrefs`), el patch estricto (`AgendaViewPrefsPatchSchema`) y
 // el merge (`mergeAgendaViewPrefs`) viven en `lib/preferences-schemas.ts` (server-only): usan zod y este archivo lo
 // importan el shell, la sala y la agenda por sus tipos y constantes. Los consume solo `lib/preferences.ts`.
-
-/** Marca/desmarca un profesional como favorito (puro; el nuevo va al final). */
-export function toggleFavoritePractitioner(ids: ReadonlyArray<string>, practitionerId: string): string[] {
-  return ids.includes(practitionerId)
-    ? ids.filter((id) => id !== practitionerId)
-    : [...ids, practitionerId].slice(0, AGENDA_MAX_FAVORITES);
-}
 
 export const DEFAULT_PREFERENCES: Preferences = {
   palette: "sky",

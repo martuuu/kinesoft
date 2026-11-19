@@ -52,8 +52,10 @@ export default async function PortalDocumentPage({
       {/*
         `<a>` y no `<Link>`: un Link de Next prefetchea su destino, y el destino es la ruta que baja el PDF y deja
         `patientDocument.download` en el audit. Una descarga que el paciente no pidió sería un rastro falso.
+        `data-nav-ignore`: la ruta responde `attachment` y la URL no cambia; sin él la barra de navegación quedaría
+        prendida hasta su tope de 20 s (si falla, el 303 a `?e=` es un documento nuevo y la barra no existe).
       */}
-      <a href={clinicDocumentPdf(ref.tenant.slug, doc.id)} className={`${clinic.btn} ${clinic.block}`} data-variant="primary">
+      <a href={clinicDocumentPdf(ref.tenant.slug, doc.id)} className={`${clinic.btn} ${clinic.block}`} data-variant="primary" data-nav-ignore="">
         <IconDownload />
         {DOCS.download}
       </a>

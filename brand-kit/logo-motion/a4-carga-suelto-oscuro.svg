@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="10.4 11 38 38" width="1080" height="1080" role="img" aria-label="Consultorio Online" data-dur="1.5">
+<title>Consultorio Online · A4 · carga, sin baldosa, para fondos Sky y Navy (1,5 s, en loop)</title>
+<style><![CDATA[
+@property --a{syntax:"<number>";inherits:true;initial-value:305}
+.lg-tile{transform-origin:30px 30px}
+.lg-c{fill:none;stroke:#fff;stroke-linecap:round;stroke-width:6.5;stroke-dasharray:52.36 200;stroke-dashoffset:max(0px,calc(54.36px - var(--a)*.20944px))}
+.lg-dot{fill:#c8f564}
+.lg-halo{fill:none;stroke:#c8f564;stroke-width:1.3;opacity:0}
+.lg-pen,.lg-spin{transform-origin:0 0}
+.lg-pen{transform:rotate(calc((305 - var(--a))*1deg))}
+.lg-tip{transform-origin:12px 0;transform:scale(clamp(.74,calc(.74 + (var(--a) - 262)*.00605),1))}
+.lg-dot,.lg-halo{transform-origin:12px 0}
+.lg-c{stroke:#ffffff}.lg-dot{fill:#c8f564}
+@keyframes orbita{0%{rotate:0deg}100%{rotate:360deg}}
+@keyframes orbita-cola{0%,100%{stroke-dasharray:52.36 200}46%{stroke-dasharray:35 200}}
+@keyframes orbita-punto{0%,100%{rotate:0deg}46%{rotate:22deg}}
+@media (prefers-reduced-motion:no-preference){
+.lg-c{animation:orbita-cola 1.5s cubic-bezier(.45,0,.55,1) infinite}
+.lg-spin{animation:orbita 1.5s cubic-bezier(.5,.12,.42,.9) infinite}
+.lg-pen{animation:orbita-punto 1.5s cubic-bezier(.45,0,.55,1) infinite}
+}
+]]></style>
+<g class="lg"><g transform="translate(29.4 30)"><g class="lg-spin"><path class="lg-c" d="M6.88 -9.83A12 12 0 1 0 6.88 9.83"/><g class="lg-pen"><g class="lg-tip"><circle class="lg-halo" cx="12" cy="0" r="4.4"/><circle class="lg-dot" cx="12" cy="0" r="4.4"/></g></g></g></g></g>
+</svg>

@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="es-AR" data-trx="a">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Transiciones de la app</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Onest:wght@300..900&display=swap" rel="stylesheet">
+<style>
+/* ════════════════════════════════════════════════════════════════════════════
+   TRX-0 · Transiciones entre páginas · maqueta del workspace
+   El JavaScript de este archivo solo simula el router y la red (qué nodo entra
+   al DOM y cuándo). Todo lo que se ve moverse es CSS, y es el CSS que se
+   propone para producción: está junto, en el bloque «TRANSICIONES».
+   ════════════════════════════════════════════════════════════════════════════ */
+:root{
+  --sky-50:#f3f8fe;--sky-100:#e6effa;--sky-200:#d2e2f4;--sky-300:#b5cfec;--sky-400:#8fb5dd;--sky-500:#5e92cc;--sky-600:#3d74b5;--sky-700:#1f4fbe;--sky-800:#0f3781;
+  --lime-100:#ebfac1;--lime-300:#c8f564;--lime-400:#b4e94a;--lime-500:#8ecc30;--lime-700:#3d7010;
+  --navy-900:#0f1e33;--navy-700:#1b2d4a;--navy-500:#3a4d6c;--navy-400:#5a6b87;--navy-300:#6a7b96;--navy-200:#9ba9bf;--navy-100:#c6cfdd;
+  --bg-app:linear-gradient(165deg,#c7dbef 0%,#e5eef8 35%,#f2f6fc 100%);
+  --glass-bg:rgba(255,255,255,.55);--glass-border:rgba(255,255,255,.7);
+  --glass-shadow:0 1px 0 rgba(255,255,255,.6) inset,0 8px 28px rgba(31,79,190,.12);
+  --r-sm:10px;--r-md:16px;--r-lg:22px;--r-xl:28px;
+  --line:rgba(15,30,51,.07);
+  --ease-out:cubic-bezier(.2,.8,.2,1);
+  --now-line:#c2410c;
+  --font:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace;
+  --dock-h:74px;
+}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%}
+body{min-height:100vh;min-height:100dvh;background:#e5eef8 var(--bg-app) fixed;color:var(--navy-900);font-family:var(--font);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0;text-align:inherit}
+a{color:inherit;text-decoration:none}
+svg{display:block;flex:none}
+use[href^="#i-"]{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+ul,ol{list-style:none;padding:0}
+:focus-visible{outline:2px solid var(--sky-700);outline-offset:2px;border-radius:8px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.mono{font-family:var(--mono)}
+
+/* ╔══════════════════════════════════════════════════════════════════════════╗
+   ║ TRANSICIONES · esto es lo que iría a `app/globals.css`                   ║
+   ╚══════════════════════════════════════════════════════════════════════════╝
+   Reglas que respeta: solo opacidad (un transform en el wrapper convierte al
+   template en containing block de los `position: fixed`), fill-mode backwards
+   (al terminar no queda ninguna propiedad pisada), cero JS (corre porque el
+   nodo entra al DOM) y apagado con prefers-reduced-motion.
+
+   Las tres intensidades son tres juegos de valores sobre las mismas reglas.
+   En el prototipo se eligen con html[data-trx]; en producción queda una sola. */
+html:not([data-trx="hoy"]){--sk-d:120ms;--sk-w:80ms;--sk-e:ease-out}  /* el esqueleto es el mismo en las tres */
+/* Variante «suave» del esqueleto: mismo retardo, pero se revela lento (260 ms, ease-in). Una respuesta de
+   150 a 250 ms lo encuentra casi transparente y no parpadea; ver NOTAS. */
+html[data-sk="suave"]:not([data-trx="hoy"]){--sk-d:260ms;--sk-e:ease-in}
+html[data-trx="a"]{--in-d:160ms;--step:0ms;--step2:0ms}
+html[data-trx="b"]{--in-d:200ms;--step:40ms;--step2:0ms}
+html[data-trx="c"]{--in-d:280ms;--step:70ms;--step2:30ms}
+html{--slow:1}                       /* solo del prototipo: cámara lenta */
+
+@keyframes k-route-in{from{opacity:0}}
+@keyframes k-route-rise{from{opacity:.3}}
+
+/* 1 · El esqueleto entra con retardo: si la respuesta llega antes, no llega a verse. */
+html:not([data-trx="hoy"]) .k-route>[data-skeleton]{
+  animation:k-route-in calc(var(--sk-d)*var(--slow)) var(--sk-e) calc(var(--sk-w)*var(--slow)) backwards;
+}
+/* 2 · El contenido real entra con su propio fundido (hoy reemplaza al esqueleto de golpe). */
+/* A · una sola pieza. */
+html[data-trx="a"] .k-route>:not([data-skeleton]){
+  animation:k-route-in calc(var(--in-d)*var(--slow)) var(--ease-out) backwards;
+}
+/* B y C · la página asoma entera y tenue (120 ms) y los bloques terminan de aparecer en orden.
+   Parten de .3 y no de 0: si esperaran en 0 su turno, entre el esqueleto y el contenido quedaría
+   la pantalla vacía (se vio en las capturas). `--i` sale del orden en el DOM. */
+html:is([data-trx="b"],[data-trx="c"]) .k-route>:not([data-skeleton]){
+  animation:k-route-in calc(120ms*var(--slow)) ease-out backwards;
+}
+html:is([data-trx="b"],[data-trx="c"]) .k-route>:not([data-skeleton])>*{
+  animation:k-route-rise calc(var(--in-d)*var(--slow)) var(--ease-out) calc(var(--i,0)*var(--step)*var(--slow)) backwards;
+}
+.k-route>*>:nth-child(1){--i:0}
+.k-route>*>:nth-child(2){--i:1}
+.k-route>*>:nth-child(3){--i:2}
+.k-route>*>:nth-child(n+4){--i:3}
+/* C · además, cascada dentro de la sección (filas, tarjetas): la sección no se anima, sus hijos sí.
+   Tope en 8: lo que sigue entra junto. */
+html[data-trx="c"] .k-route>:not([data-skeleton])>.k-cascade{animation:none}
+html[data-trx="c"] .k-cascade>*{
+  animation:k-route-rise calc(var(--in-d)*var(--slow)) var(--ease-out) calc((var(--i,0)*var(--step) + var(--j,0)*var(--step2))*var(--slow)) backwards;
+}
+.k-cascade>:nth-child(1){--j:0}.k-cascade>:nth-child(2){--j:1}.k-cascade>:nth-child(3){--j:2}.k-cascade>:nth-child(4){--j:3}
+.k-cascade>:nth-child(5){--j:4}.k-cascade>:nth-child(6){--j:5}.k-cascade>:nth-child(7){--j:6}.k-cascade>:nth-child(n+8){--j:7}
+
+/* 3 · Cambio de solo consulta (la semana de la agenda): Next no remonta nada.
+       Mientras carga, la grilla se atenúa a .5; la que llega (key = semana) sube desde .5: si venía
+       atenuada no hay salto, y si la respuesta fue rápida queda un parpadeo corto que confirma el cambio. */
+@keyframes k-swap-in{from{opacity:.5}}
+html:not([data-trx="hoy"]) .k-swap{animation:k-swap-in calc(var(--in-d)*var(--slow)) var(--ease-out) backwards;transition:opacity calc(120ms*var(--slow)) ease-out}
+html[data-nav="loading"]:not([data-trx="hoy"]) .k-swap{opacity:.5;transition:opacity calc(160ms*var(--slow)) ease-out calc(100ms*var(--slow))}
+
+/* Hoy · lo que hace `.k-page-in` (PF-0c): 120 ms sobre el template; el fundido se lo lleva el esqueleto. */
+html[data-trx="hoy"] .k-route{animation:k-page-in 120ms ease-out both}
+@keyframes k-page-in{from{opacity:0}to{opacity:1}}
+
+/* Barra de navegación que se va llenando (LOAD). Es del shell, no del template:
+   acá sí se puede usar transform. Entra a los 100 ms, avanza rápido y afloja;
+   al llegar la página salta al final y se va. Se mantiene mientras haya un
+   esqueleto montado, sin JS, con :has(). */
+.k-navprog{position:absolute;left:0;right:0;bottom:-3px;height:3px;pointer-events:none;z-index:2}
+.k-navprog i{position:absolute;inset:0;background:var(--sky-700);border-radius:0 2px 2px 0;transform:translateX(0);opacity:0;transition:opacity calc(200ms*var(--slow)) ease-out}
+.k-navprog i::after{content:"";position:absolute;right:0;top:-2.5px;width:8px;height:8px;border-radius:50%;background:var(--lime-500);box-shadow:0 0 0 3px rgba(142,204,48,.28)}
+html[data-nav="loading"] .k-navprog i,
+html:has(.k-route>[data-skeleton]) .k-navprog i{
+  opacity:1;transition:opacity 0s linear calc(100ms*var(--slow));
+  animation:k-navprog calc(10s*var(--slow)) linear calc(100ms*var(--slow)) both;
+}
+@keyframes k-navprog{
+  0%{transform:translateX(-100%);animation-timing-function:cubic-bezier(.15,.7,.2,1)}
+  9%{transform:translateX(-44%);animation-timing-function:cubic-bezier(.2,.6,.3,1)}
+  30%{transform:translateX(-24%);animation-timing-function:linear}
+  100%{transform:translateX(-13%)}
+}
+html[data-trx="hoy"] .k-navprog{display:none}   /* hoy no existe */
+
+/* Esqueleto (igual a `.k-skel` de la app). */
+.k-skel{display:block;border-radius:8px;background-color:rgba(198,207,221,.45);
+  background-image:linear-gradient(90deg,rgba(255,255,255,0) 0%,rgba(255,255,255,.55) 50%,rgba(255,255,255,0) 100%);
+  background-size:200% 100%;background-repeat:no-repeat;background-position:150% 0;animation:k-skel-shimmer 1.4s ease-in-out infinite}
+@keyframes k-skel-shimmer{from{background-position:150% 0}to{background-position:-50% 0}}
+
+@media (prefers-reduced-motion:reduce){
+  /* El contenido aparece entero. El esqueleto conserva el retardo (no es movimiento: evita el parpadeo) y entra sin fundido. */
+  .k-route,.k-route>:not([data-skeleton]),.k-route>:not([data-skeleton])>*,.k-cascade>*,.k-swap{animation:none!important}
+  html:not([data-trx="hoy"]) .k-route>[data-skeleton]{animation-duration:1ms}
+  .k-swap{transition:none!important}
+  .k-skel{animation:none;background-image:none}
+  /* La barra queda llena y quieta mientras dura la carga. */
+  html[data-nav="loading"] .k-navprog i,html:has(.k-route>[data-skeleton]) .k-navprog i{animation:none;transform:translateX(0)}
+  .k-navprog i{transition:none}
+  .pill{transition:none!important}
+}
+/* ═══════════════════════ fin del bloque de transiciones ═══════════════════ */
+
+/* ── Mando del prototipo ──────────────────────────────────────────────────── */
+.dock{position:sticky;top:0;z-index:50;height:var(--dock-h);background:var(--navy-900);color:#fff;display:grid;grid-template-rows:1fr auto;padding:0 16px}
+.dock-row{display:flex;align-items:center;gap:8px 14px;min-width:0}
+.dock-g{flex:none}
+@media (max-width:1560px){.xl-only{display:none}}
+@media (max-width:1300px){.dock-back,.dock-l{display:none!important}}
+@media (max-width:1080px){#t-slow,#t-redo{display:none}}
+.dock-back{display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:13px;letter-spacing:-.01em;white-space:nowrap;padding:6px 0}
+.dock-back span{font-family:var(--mono);font-size:10.5px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--sky-300)}
+.dock-g{display:flex;align-items:center;gap:8px;min-width:0}
+.dock-l{font-family:var(--mono);font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--navy-200)}
+.seg{display:inline-flex;background:rgba(255,255,255,.09);border-radius:999px;padding:3px}
+.seg button{height:28px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:600;color:#d9e6f6;white-space:nowrap;transition:background .16s,color .16s}
+.seg button:hover{color:#fff}
+.seg button[aria-pressed="true"]{background:var(--lime-300);color:var(--navy-900)}
+.seg button:focus-visible,.dock button:focus-visible,.dock a:focus-visible{outline-color:var(--lime-300)}
+.dock-sp{flex:1}
+.dock-t{height:28px;padding:0 12px;border-radius:999px;font-size:12.5px;font-weight:600;color:#d9e6f6;border:1px solid rgba(255,255,255,.22);white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.dock-t[aria-pressed="true"]{background:#fff;color:var(--navy-900);border-color:#fff}
+.dock-t:hover{border-color:#fff;color:#fff}.dock-t[aria-pressed="true"]:hover{color:var(--navy-900)}
+.dock-log{display:flex;align-items:center;gap:14px;height:24px;border-top:1px solid rgba(255,255,255,.1);font-family:var(--mono);font-size:10.5px;color:var(--navy-200);white-space:nowrap;overflow:hidden;min-width:0}
+.dock-log b{font-weight:500;color:#fff}
+.dock-log .what{color:var(--lime-300);overflow:hidden;text-overflow:ellipsis}
+.dock-log .tl{margin-left:auto;display:flex;gap:6px;align-items:center;overflow:hidden}
+.dock-log .tl i{font-style:normal}
+.dock-log .tl i+i::before{content:"→";margin-right:6px;color:var(--navy-400)}
+.sm-only{display:none}
+.lg-only-flex{display:flex}
+
+/* ── Shell (persiste: no se anima) ────────────────────────────────────────── */
+.k-glass{background:var(--glass-bg);-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
+.shell{display:flex;min-height:calc(100vh - var(--dock-h));min-height:calc(100dvh - var(--dock-h))}
+.sidebar{position:sticky;top:calc(var(--dock-h) + 14px);height:calc(100vh - var(--dock-h) - 28px);height:calc(100dvh - var(--dock-h) - 28px);width:232px;flex-shrink:0;margin:14px 0 14px 14px;padding:18px;border-radius:var(--r-xl);display:flex;flex-direction:column;gap:4px}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 4px 16px}
+.brand svg{width:34px;height:34px}
+.brand b{display:block;font-size:14px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
+.brand small{display:block;font-size:11.5px;color:var(--navy-300);font-weight:500}
+.nav{position:relative;display:flex;flex-direction:column;gap:2px;flex:1;min-height:0}
+.pill{position:absolute;left:0;right:0;top:0;height:42px;border-radius:12px;background:linear-gradient(180deg,var(--sky-700),var(--sky-600));box-shadow:0 6px 16px rgba(31,79,190,.28);transform:translateY(calc(var(--at,0)*44px));transition:transform 220ms var(--ease-out)}
+.nav-i{position:relative;display:flex;align-items:center;gap:12px;height:42px;padding:0 14px;border-radius:12px;font-size:13.5px;font-weight:500;color:var(--navy-500);width:100%;transition:color .15s,background-color .15s}
+.nav-i:hover{background:rgba(15,30,51,.04)}
+.nav-i[aria-current="page"]{color:#fff;font-weight:600;background:transparent}
+.nav-i[disabled]{color:var(--navy-200);cursor:default}.nav-i[disabled]:hover{background:transparent}
+.nav-f{border-top:1px solid rgba(15,30,51,.06);padding-top:12px;display:flex;flex-direction:column;gap:2px}
+.column{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{display:flex;align-items:center;gap:10px;padding:14px 14px 0}
+.search{display:flex;align-items:center;gap:10px;height:40px;width:min(360px,100%);padding:0 14px;border-radius:999px;color:var(--navy-300);font-size:13px}
+.search kbd{margin-left:auto;font-family:var(--mono);font-size:10.5px;padding:2px 6px;border-radius:6px;background:rgba(15,30,51,.06);color:var(--navy-500)}
+.tb-sp{flex:1}
+.ic-btn{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--navy-500)}
+.me{display:flex;align-items:center;gap:10px;height:40px;padding:0 14px 0 5px;border-radius:999px;font-size:13px;font-weight:600}
+.me small{display:block;font-size:11px;font-weight:500;color:var(--navy-300);line-height:1.1}
+.av{display:inline-grid;place-items:center;width:var(--s,36px);height:var(--s,36px);border-radius:50%;background:var(--c,#1f4fbe);color:#fff;font-size:calc(var(--s,36px)*.36);font-weight:700;letter-spacing:.01em;flex:none}
+.main{flex:1;min-width:0;padding:14px}
+.k-route{height:100%}
+.mobilebar,.bottomnav{display:none}
+
+/* ── Páginas ──────────────────────────────────────────────────────────────── */
+.page{display:flex;flex-direction:column;gap:14px;min-height:0}
+.ph{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:4px 4px 0}
+.ph h1{font-size:26px;font-weight:600;letter-spacing:-.025em;line-height:1.1}
+.ph p{font-size:13px;color:var(--navy-500);margin-top:4px}
+.ph-a{display:flex;gap:8px;flex-wrap:wrap}
+.k-btn{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 16px;border-radius:999px;font-size:13px;font-weight:600;white-space:nowrap;transition:transform .12s}
+.k-btn:hover{transform:translateY(-1px)}
+.k-btn-primary{background:var(--sky-700);color:#fff;box-shadow:0 4px 14px rgba(31,79,190,.3)}
+.k-btn-ghost{background:rgba(255,255,255,.7);color:var(--navy-900);border:1px solid rgba(15,30,51,.08)}
+.k-btn-ic{width:36px;padding:0;justify-content:center}
+.card{border-radius:var(--r-lg);padding:14px}
+.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bar .when{font-size:15px;font-weight:600;letter-spacing:-.015em;margin:0 6px;min-width:150px}
+.tabs{display:inline-flex;background:rgba(15,30,51,.05);border-radius:999px;padding:3px}
+.tabs span{font-size:12.5px;font-weight:600;color:var(--navy-500);padding:6px 14px;border-radius:999px}
+.tabs .on{background:#fff;color:var(--navy-900);box-shadow:0 1px 2px rgba(15,30,51,.12)}
+.chip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 13px;border-radius:999px;font-size:12.5px;font-weight:600;background:rgba(255,255,255,.7);border:1px solid rgba(15,30,51,.08);color:var(--navy-700)}
+.chip.on{background:var(--navy-900);color:#fff;border-color:var(--navy-900)}
+.sp{flex:1}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;line-height:1.25;padding:3px 9px;border-radius:999px;white-space:nowrap;border:1px solid transparent}
+.tag.pending{background:rgba(15,30,51,.06);color:#1b2d4a}
+.tag.confirmed{background:rgba(31,79,190,.12);color:#1f4fbe}
+.tag.done{background:rgba(54,179,126,.14);color:#1b704b}
+.tag.noshow{background:rgba(255,176,32,.18);color:#9a5b00}
+.tag.insala{background:rgba(200,245,100,.45);color:#0f1e33}
+.tag.plan{background:#fff;color:var(--sky-700);border-color:rgba(31,79,190,.25)}
+.tag.due{background:transparent;color:#1b2d4a;border:1px dashed rgba(15,30,51,.4)}
+
+/* Agenda · semana. Barra = servicio, fondo = estado. */
+.ag{padding:0;overflow:hidden;--row:50px;--rows:9}
+.ag-grid{display:grid;grid-template-columns:52px repeat(6,minmax(0,1fr));background:rgba(255,255,255,.5)}
+.ag-corner,.ag-head{height:40px;border-bottom:1px solid var(--line)}
+.ag-head{display:flex;align-items:center;gap:6px;padding:0 10px;border-left:1px solid var(--line);font-size:12px;font-weight:600;color:var(--navy-500)}
+.ag-head b{font-family:var(--mono);font-weight:500;font-size:13px;color:var(--navy-900)}
+.ag-head.today b{background:var(--sky-700);color:#fff;border-radius:999px;padding:1px 8px}
+.ag-hours{display:grid;grid-auto-rows:var(--row);font-family:var(--mono);font-size:10.5px;color:var(--navy-300);text-align:right;padding-right:8px}
+.ag-hours span{padding-top:4px}
+.ag-col{position:relative;border-left:1px solid var(--line);height:calc(var(--rows)*var(--row));background:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--row) - 1px),var(--line) calc(var(--row) - 1px),var(--line) var(--row))}
+.ag-col.off{background-color:rgba(15,30,51,.025)}
+.ap{position:absolute;left:3px;right:3px;top:calc(var(--s)*var(--row)/2 + 2px);height:calc(var(--d)*var(--row)/2 - 3px);border-radius:8px;background:#fff;border:1px solid rgba(31,79,190,.12);padding:2px 6px 2px 11px;overflow:hidden;display:flex;flex-direction:column;justify-content:center;line-height:1.2}
+.ap::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--svc,#1f4fbe)}
+.ap b{font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ap small{font-size:10px;color:var(--navy-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ap.confirmed{background:#e9f0fb}.ap.done{background:#e6f5ee}.ap.noshow{background:#fdf1d8}.ap.insala{background:#ebfac1;border-color:rgba(142,204,48,.6)}.ap.pending{background:#fff}
+.now{position:absolute;left:0;right:0;top:calc(var(--t)*var(--row));height:2px;background:var(--now-line);z-index:1}
+.now::before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--now-line)}
+
+/* Pacientes · lista. */
+.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.field{display:flex;align-items:center;gap:10px;height:38px;width:min(340px,100%);padding:0 14px;border-radius:999px;background:rgba(255,255,255,.75);border:1px solid rgba(15,30,51,.08);color:var(--navy-300);font-size:13px}
+.list{padding:6px}
+.row{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 10px;border-radius:14px;transition:background-color .15s}
+.row:hover{background:rgba(255,255,255,.7)}
+.row+.row{box-shadow:0 -1px 0 var(--line)}
+.row-m{flex:1;min-width:0}
+.row-m b{display:block;font-size:14px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row-m small{display:block;font-size:12px;color:var(--navy-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row-n{width:190px;font-size:12.5px;color:var(--navy-500)}
+.row-n b{display:block;font-weight:600;color:var(--navy-900)}
+.row-t{width:112px;display:flex;justify-content:flex-end}
+.row .chev{color:var(--navy-200)}
+
+/* Paciente · detalle. */
+.back{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--navy-500);padding:4px 0}
+.back:hover{color:var(--sky-700)}
+.pt{display:flex;flex-direction:column;gap:10px;padding:0 4px}
+.pt-h{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.pt-h h1{font-size:26px;font-weight:600;letter-spacing:-.025em;line-height:1.1}
+.pt-h p{font-size:13px;color:var(--navy-500);margin-top:3px}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.c{border-radius:var(--r-lg);padding:18px;display:flex;flex-direction:column;gap:12px}
+.c h2{font-size:14px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.c h2 a{font-size:12px;font-weight:600;color:var(--sky-700)}
+.li{display:flex;align-items:center;gap:10px;font-size:13px;min-height:34px}
+.li+.li{border-top:1px solid var(--line);padding-top:8px}
+.li time{font-family:var(--mono);font-size:12px;color:var(--navy-700);width:104px;flex:none}
+.li span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.li span.tag{flex:none}
+.meter{height:8px;border-radius:999px;background:rgba(15,30,51,.07);overflow:hidden}
+.meter i{display:block;height:100%;width:calc(var(--v)*1%);border-radius:999px;background:var(--sky-700)}
+.kv{display:flex;justify-content:space-between;gap:12px;font-size:13px;color:var(--navy-500)}
+.kv b{color:var(--navy-900);font-weight:600}
+.note{font-size:13.5px;line-height:1.5;color:var(--navy-700)}
+.note-by{font-size:11.5px;color:var(--navy-300)}
+
+/* Caja. */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.kpi{border-radius:var(--r-lg);padding:16px 18px;display:flex;flex-direction:column;gap:6px}
+.kpi small{font-size:12px;font-weight:600;color:var(--navy-500)}
+.kpi b{font-family:var(--mono);font-size:24px;font-weight:500;letter-spacing:-.06em;line-height:1.1}
+.kpi em{font-style:normal;font-size:11.5px;color:var(--navy-300)}
+.kpi.hi{background:var(--navy-900);border-color:rgba(255,255,255,.1);color:#fff}.kpi.hi small{color:var(--sky-300)}.kpi.hi em{color:var(--navy-200)}
+.two{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:14px;align-items:start}
+.mv{display:grid;grid-template-columns:54px minmax(0,1.4fr) minmax(0,1.2fr) 108px 92px;gap:10px;align-items:center;min-height:38px;font-size:13px}
+.mv+.mv{border-top:1px solid var(--line)}
+.mv time{font-family:var(--mono);font-size:12px;color:var(--navy-500)}
+.mv span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mv .svc{color:var(--navy-500)}
+.mv .amt{font-family:var(--mono);font-size:13px;letter-spacing:-.04em;text-align:right;font-weight:500}
+.mv.h{min-height:26px;font-size:11px;font-weight:600;color:var(--navy-300);text-transform:uppercase;letter-spacing:.05em}
+.mv.h .amt{font-family:var(--font);letter-spacing:.05em;font-weight:600}
+.due{display:flex;align-items:center;gap:10px;min-height:44px;font-size:13px}
+.due+.due{border-top:1px solid var(--line)}
+.due div{flex:1;min-width:0}
+.due b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.due small{font-family:var(--mono);font-size:12px;color:var(--navy-500);letter-spacing:-.03em}
+.k-btn-sm{height:30px;padding:0 12px;font-size:12px}
+
+/* Esqueletos: la forma de la página real. */
+[data-skeleton]{display:flex;flex-direction:column;gap:14px;min-height:0}
+.sk-card{border-radius:var(--r-lg);padding:14px;display:flex;flex-direction:column;gap:12px}
+.sk-h{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:4px 4px 0}
+.sk-h>div{display:flex;gap:8px}
+.sk-h>div:first-child{flex-direction:column}
+.sk-row{display:flex;align-items:center;gap:12px;min-height:44px}
+.sk-row>div{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
+.sk-grid{display:grid;gap:14px}
+.sk-ag{display:grid;grid-template-columns:48px repeat(6,minmax(0,1fr));gap:8px}
+
+/* ── Celular ──────────────────────────────────────────────────────────────── */
+@media (max-width:900px){
+  .lg-only,.lg-only-flex{display:none}.sm-only{display:inline}
+  :root{--dock-h:108px}
+  .dock{padding:0 10px;grid-template-rows:auto auto auto;align-content:center}
+  .dock-row{flex-wrap:wrap;gap:6px 10px;padding:6px 0 4px}
+  .dock-back{display:none}
+  .dock-g{width:100%;justify-content:space-between}
+  .dock-sp{display:none}
+  .seg button{padding:0 11px}
+  .dock-log .tl{display:none}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .two,.cards{grid-template-columns:minmax(0,1fr)}
+  .row-n{display:none}
+}
+@media (max-width:767px){
+  .sidebar,.topbar{display:none}
+  .mobilebar{display:flex;align-items:center;gap:8px;margin:8px 8px 0;padding:6px 8px;border-radius:var(--r-xl);position:sticky;top:calc(var(--dock-h) + 8px);z-index:20}
+  .mobilebar svg.lg{width:32px;height:32px}
+  .mobilebar b{font-size:14px;font-weight:700;letter-spacing:-.02em;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .main{padding:8px 8px 84px}
+  .bottomnav{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:8px;right:8px;bottom:8px;z-index:30;height:62px;border-radius:var(--r-lg);padding:4px;background:rgba(255,255,255,.82)}
+  .bn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10.5px;font-weight:600;color:var(--navy-500);border-radius:16px}
+  .bn[aria-current="page"]{color:var(--sky-700);background:rgba(31,79,190,.1)}
+  .bn[disabled]{color:var(--navy-200)}
+  .ph h1,.pt-h h1{font-size:22px}
+  .ph-a .k-btn span{display:none}.ph-a .k-btn{width:36px;padding:0;justify-content:center}
+  .bar .when{min-width:0;font-size:14px}
+  .bar .tabs{display:none}
+  .ag-grid{grid-template-columns:40px repeat(3,minmax(0,1fr))}
+  .ag-grid>:is(:nth-child(2),:nth-child(3),:nth-child(7),:nth-child(9),:nth-child(10),:nth-child(14)){display:none}
+  .sk-ag{grid-template-columns:36px repeat(3,minmax(0,1fr))}
+  .sk-ag>.x{display:none}
+  .row-t{width:auto}
+  .mv{grid-template-columns:44px minmax(0,1fr) 84px}
+  .mv .svc,.mv .how{display:none}
+  .kpi b{font-size:20px}
+  .tabs.scroll{max-width:100%;overflow-x:auto;scrollbar-width:none}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="co-sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f4fbe"/><stop offset="1" stop-color="#5e92cc"/></linearGradient>
+<symbol id="logo" viewBox="0 0 60 60"><rect width="60" height="60" rx="17.5" fill="url(#co-sky)"/><g transform="translate(29.4 30)"><path d="M6.88 -9.83A12 12 0 1 0 6.88 9.83" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round"/><circle cx="12" cy="0" r="4.4" fill="#c8f564"/></g></symbol>
+<symbol id="i-home" viewBox="0 0 20 20"><path d="M3 9.2 10 3.5l7 5.7V16a1 1 0 0 1-1 1h-3.5v-4.5h-5V17H4a1 1 0 0 1-1-1Z"/></symbol>
+<symbol id="i-cal" viewBox="0 0 20 20"><rect x="3" y="4.5" width="14" height="12.5" rx="2.5"/><path d="M3 8.5h14M7 3v3M13 3v3"/></symbol>
+<symbol id="i-users" viewBox="0 0 20 20"><circle cx="7.5" cy="7" r="3"/><path d="M2.5 16.5c.4-2.8 2.4-4.3 5-4.3s4.6 1.5 5 4.3M13 4.3a3 3 0 0 1 0 5.4M15 12.6c1.4.6 2.3 1.9 2.6 3.9"/></symbol>
+<symbol id="i-clock" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M10 6v4.2l2.6 1.6"/></symbol>
+<symbol id="i-plans" viewBox="0 0 20 20"><rect x="4" y="3" width="12" height="14" rx="2.5"/><path d="M7.5 7.5h5M7.5 10.5h5M7.5 13.5h3"/></symbol>
+<symbol id="i-wallet" viewBox="0 0 20 20"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H15v3M3 6.5V14A2.5 2.5 0 0 0 5.5 16.5H17V7H5.5A2.5 2.5 0 0 1 3 6.5Z"/><path d="M13.6 11.8h.1"/></symbol>
+<symbol id="i-chart" viewBox="0 0 20 20"><path d="M4 16V9M8.2 16V4M12.4 16v-5M16.5 16V7"/></symbol>
+<symbol id="i-cog" viewBox="0 0 20 20"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.8v2M10 15.2v2M2.8 10h2M15.2 10h2M4.9 4.9l1.4 1.4M13.7 13.7l1.4 1.4M4.9 15.1l1.4-1.4M13.7 6.3l1.4-1.4"/></symbol>
+<symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.5"/><path d="m13.2 13.2 3.6 3.6"/></symbol>
+<symbol id="i-bell" viewBox="0 0 20 20"><path d="M5 13.5V9a5 5 0 0 1 10 0v4.5l1.3 1.5H3.7ZM8.3 17a1.8 1.8 0 0 0 3.4 0"/></symbol>
+<symbol id="i-l" viewBox="0 0 20 20"><path d="m12 5-5 5 5 5"/></symbol>
+<symbol id="i-r" viewBox="0 0 20 20"><path d="m8 5 5 5-5 5"/></symbol>
+<symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11"/></symbol>
+<symbol id="i-more" viewBox="0 0 20 20"><path d="M4 6h12M4 10h12M4 14h12"/></symbol>
+<symbol id="i-redo" viewBox="0 0 20 20"><path d="M15.5 10a5.5 5.5 0 1 1-1.8-4.1M15.8 3.6v3h-3"/></symbol>
+</defs></svg>
+
+<!-- Mando del prototipo: no es parte de la app. -->
+<div class="dock" role="region" aria-label="Controles del prototipo">
+  <div class="dock-row">
+    <a class="dock-back" href="index.html">← <span>TRX-0</span> App</a>
+    <div class="dock-g"><span class="dock-l">Intensidad</span>
+      <div class="seg" id="seg-trx">
+        <button type="button" data-v="hoy">Hoy</button>
+        <button type="button" data-v="a">A<span class="lg-only"> · Sutil</span></button>
+        <button type="button" data-v="b">B<span class="lg-only"> · Media</span></button>
+        <button type="button" data-v="c">C<span class="lg-only"> · Marcada</span></button>
+      </div>
+    </div>
+    <div class="dock-g"><span class="dock-l">Red</span>
+      <div class="seg" id="seg-net">
+        <button type="button" data-v="80" title="Rápida"><span class="xl-only">Rápida · </span>80 ms</button>
+        <button type="button" data-v="150" title="Justa: el caso incómodo para el esqueleto"><span class="xl-only">Justa · </span>150<span class="lg-only"> ms</span></button>
+        <button type="button" data-v="400" title="Normal"><span class="xl-only">Normal · </span>400<span class="lg-only"> ms</span></button>
+        <button type="button" data-v="1500" title="Lenta"><span class="xl-only">Lenta · </span>1,5 s</button>
+      </div>
+    </div>
+    <div class="dock-g lg-only-flex"><span class="dock-l">Esqueleto</span>
+      <div class="seg" id="seg-sk">
+        <button type="button" data-v="contrato" title="Como dice el plan: 120 ms tras 80 ms de espera">80 + 120 ms</button>
+        <button type="button" data-v="suave" title="Mismo retardo, se revela lento: 260 ms">Suave</button>
+      </div>
+    </div>
+    <span class="dock-sp"></span>
+    <button class="dock-t lg-only" type="button" id="t-slow" aria-pressed="false" title="Todo cuatro veces más lento, para mirar el detalle">Lento ×4</button>
+    <button class="dock-t lg-only" type="button" id="t-redo" title="Repetir la última navegación"><svg width="14" height="14"><use href="#i-redo"/></svg>Repetir</button>
+  </div>
+  <div class="dock-log" aria-live="off">
+    <span class="what" id="log-what"></span>
+    <span class="tl" id="log-tl"></span>
+  </div>
+  <div class="k-navprog" aria-hidden="true"><i></i></div>
+</div>
+
+<div class="shell">
+  <aside class="sidebar k-glass" aria-label="Menú">
+    <div class="brand"><svg class="lg"><use href="#logo"/></svg><div><b>Kinesio Sur</b><small>Consultorio de ejemplo</small></div></div>
+    <nav class="nav" id="nav">
+      <span class="pill" aria-hidden="true" style="--at:1"></span>
+      <button class="nav-i" type="button" disabled title="No está en este prototipo"><svg width="20" height="20"><use href="#i-home"/></svg>Inicio</button>
+      <button class="nav-i" type="button" data-go="agenda"><svg width="20" height="20"><use href="#i-cal"/></svg>Agenda</button>
+      <button class="nav-i" type="button" data-go="pacientes"><svg width="20" height="20"><use href="#i-users"/></svg>Pacientes</button>
+      <button class="nav-i" type="button" data-go="caja"><svg width="20" height="20"><use href="#i-wallet"/></svg>Caja</button>
+      <button class="nav-i" type="button" disabled title="No está en este prototipo"><svg width="20" height="20"><use href="#i-clock"/></svg>Sala de espera</button>
+      <button class="nav-i" type="button" disabled title="No está en este prototipo"><svg width="20" height="20"><use href="#i-plans"/></svg>Planes</button>
+      <button class="nav-i" type="button" disabled title="No está en este prototipo"><svg width="20" height="20"><use href="#i-chart"/></svg>Reportes</button>
+    </nav>
+    <div class="nav-f"><button class="nav-i" type="button" disabled title="No está en este prototipo"><svg width="20" height="20"><use href="#i-cog"/></svg>Configuración</button></div>
+  </aside>
+
+  <div class="column">
+    <header class="mobilebar k-glass"><svg class="lg"><use href="#logo"/></svg><b>Kinesio Sur</b><span class="ic-btn"><svg width="20" height="20"><use href="#i-search"/></svg></span><span class="av" style="--s:34px;--c:#0f3781">JP</span></header>
+    <div class="topbar">
+      <div class="search k-glass"><svg width="18" height="18"><use href="#i-search"/></svg>Buscar pacientes, turnos…<kbd>⌘K</kbd></div>
+      <span class="tb-sp"></span>
+      <span class="ic-btn k-glass"><svg width="20" height="20"><use href="#i-bell"/></svg></span>
+      <div class="me k-glass"><span class="av" style="--s:30px;--c:#0f3781">JP</span><div>Lic. Julia Paredes<small>Titular</small></div></div>
+    </div>
+    <main class="main">
+      <!-- `app/(app)/template.tsx`: el wrapper que Next remonta al cambiar de sección. -->
+      <div class="k-route" id="route"></div>
+    </main>
+  </div>
+</div>
+
+<nav class="bottomnav k-glass" aria-label="Menú">
+  <button class="bn" type="button" data-go="agenda"><svg width="22" height="22"><use href="#i-cal"/></svg>Agenda</button>
+  <button class="bn" type="button" data-go="pacientes"><svg width="22" height="22"><use href="#i-users"/></svg>Pacientes</button>
+  <button class="bn" type="button" data-go="caja"><svg width="22" height="22"><use href="#i-wallet"/></svg>Caja</button>
+  <button class="bn" type="button" disabled><svg width="22" height="22"><use href="#i-more"/></svg>Más</button>
+</nav>
+
+<script>
+/* Solo simula el router de Next y la red: decide qué nodo entra al DOM y cuándo. No anima nada. */
+(() => {
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const html = document.documentElement, qs = new URLSearchParams(location.search);
+  const S = { trx: qs.get("trx") || "a", sk: qs.get("sk") === "suave" ? "suave" : "contrato", net: +(qs.get("net") || 400), slow: 1, route: qs.get("route") || "agenda", week: 0, patient: 0 };
+  const ic = (id, s = 18) => `<svg width="${s}" height="${s}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
+  const ars = (n) => "$ " + n.toLocaleString("es-AR");
+
+  /* ── Datos ficticios ─────────────────────────────────────────────────── */
+  const PEOPLE = [
+    ["Benítez", "Camila", "32.418.905", "OSDE", 4, 10], ["Aguirre", "Tomás", "28.774.120", "Swiss Medical", 0, 0],
+    ["Ferreyra", "Lucía", "35.902.661", "Particular", 2, 6], ["Méndez", "Joaquín", "30.115.874", "Galeno", 0, 0],
+    ["Rojas", "Valentina", "38.240.519", "IOMA", 7, 10], ["Castro", "Ramiro", "24.680.332", "PAMI", 0, 0],
+    ["Ibáñez", "Sofía", "33.557.208", "OSDE", 1, 8], ["Peralta", "Nicolás", "29.336.417", "Particular", 0, 0],
+    ["Molina", "Agustina", "36.781.954", "Galeno", 5, 6], ["Luna", "Federico", "27.449.063", "Particular", 0, 0],
+    ["Giménez", "Martina", "40.128.776", "IOMA", 0, 0], ["Acosta", "Hernán", "26.903.185", "Swiss Medical", 3, 10],
+  ].map(([last, first, dni, os, done, total], i) => ({ i, last, first, dni, os, done, total, ini: first[0] + last[0], c: ["#1f4fbe", "#3d7010", "#0f3781", "#3d74b5", "#0e7c86", "#5a6b87"][i % 6] }));
+  const SVC = [["Sesión de kinesiología", "#1f4fbe", 1800000], ["Osteopatía", "#3d7010", 2600000], ["Primera consulta", "#0e7c86", 2200000], ["RPG", "#0f3781", 2400000]];
+  const ST = { pending: "Pendiente", confirmed: "Confirmado", done: "✓ Hecho", noshow: "Ausente", insala: "En sala" };
+  const MON = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"], DOW = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+  const rng = (a) => () => { a |= 0; a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const BASE = Date.UTC(2026, 10, 16);                     // lunes 16-nov-2026; «hoy» es jueves 19, 10:40
+  const day = (w, d) => new Date(BASE + (w * 7 + d) * 864e5);
+  const hhmm = (half) => `${String(8 + (half >> 1)).padStart(2, "0")}:${half & 1 ? "30" : "00"}`;
+  const av = (p, s = 36) => `<span class="av" style="--s:${s}px;--c:${p.c}">${p.ini}</span>`;
+
+  function week(w) {
+    return DOW.map((_, d) => {
+      const r = rng(1000 + w * 97 + d * 13), out = [], end = d === 5 ? 10 : 18, dens = w > 0 ? .34 : .2;
+      for (let t = d % 2; t < end;) {
+        if (r() < dens) { t += 1 + (r() < .4); continue; }
+        const dur = [1, 2, 2, 2, 3][Math.floor(r() * 5)], p = PEOPLE[Math.floor(r() * PEOPLE.length)], s = SVC[Math.floor(r() * SVC.length)];
+        if (t + dur > end) break;
+        const pos = w * 1000 + d * 100 + t, now = 3 * 100 + 5.3;   // jueves, 10:40
+        let st = pos + dur <= now ? (r() < .1 ? "noshow" : "done") : pos <= now ? "insala" : r() < .62 ? "confirmed" : "pending";
+        out.push({ t, dur, p, s, st }); t += dur;
+      }
+      return out;
+    });
+  }
+
+  /* ── Páginas ─────────────────────────────────────────────────────────── */
+  const weekLabel = (w) => { const a = day(w, 0), b = day(w, 5); return a.getUTCMonth() === b.getUTCMonth() ? `${a.getUTCDate()} – ${b.getUTCDate()} ${MON[b.getUTCMonth()]} ${b.getUTCFullYear()}` : `${a.getUTCDate()} ${MON[a.getUTCMonth()]} – ${b.getUTCDate()} ${MON[b.getUTCMonth()]}`; };
+  function grid(w) {
+    const data = week(w);
+    return `<div class="ag-grid k-swap" data-week="${w}">
+      <div class="ag-corner"></div>
+      ${DOW.map((n, d) => `<div class="ag-head${w === 0 && d === 3 ? " today" : ""}">${n} <b>${day(w, d).getUTCDate()}</b></div>`).join("")}
+      <div class="ag-hours">${Array.from({ length: 9 }, (_, h) => `<span>${String(8 + h).padStart(2, "0")}:00</span>`).join("")}</div>
+      ${data.map((col, d) => `<div class="ag-col${d === 5 ? " off" : ""}">${w === 0 && d === 3 ? '<i class="now" style="--t:2.67"></i>' : ""}${col.map((a) =>
+        `<div class="ap ${a.st}" style="--s:${a.t};--d:${a.dur};--svc:${a.s[1]}"><b>${a.p.last}, ${a.p.first}</b>${a.dur > 1 ? `<small>${hhmm(a.t)} · ${a.s[0]}</small>` : ""}</div>`).join("")}</div>`).join("")}
+    </div>`;
+  }
+  const PAGES = {
+    agenda: () => `<div class="page">
+      <div class="ph"><div><h1>Agenda</h1><p>Todos los profesionales · 3 agendas</p></div>
+        <div class="ph-a"><span class="k-btn k-btn-ghost"><span>Bloquear horario</span>${ic("clock", 16)}</span><span class="k-btn k-btn-primary">${ic("plus", 16)}<span>Nuevo turno</span></span></div></div>
+      <div class="bar">
+        <button class="k-btn k-btn-ghost k-btn-ic" type="button" data-week="-1" aria-label="Semana anterior">${ic("l")}</button>
+        <button class="k-btn k-btn-ghost" type="button" data-week="0">Hoy</button>
+        <button class="k-btn k-btn-ghost k-btn-ic" type="button" data-week="1" aria-label="Semana siguiente">${ic("r")}</button>
+        <span class="when" id="when">${weekLabel(S.week)}</span><span class="sp"></span>
+        <span class="tabs"><span>Día</span><span class="on">Semana</span><span>Mes</span><span>Lista</span></span>
+      </div>
+      <div class="card ag k-glass" id="ag">${grid(S.week)}</div>
+    </div>`,
+    pacientes: () => `<div class="page">
+      <div class="ph"><div><h1>Pacientes</h1><p>128 pacientes · 6 con turno hoy</p></div>
+        <div class="ph-a"><span class="k-btn k-btn-ghost"><span>Importar</span>${ic("plans", 16)}</span><span class="k-btn k-btn-primary">${ic("plus", 16)}<span>Nuevo paciente</span></span></div></div>
+      <div class="tools"><span class="field">${ic("search", 16)}Buscar por nombre o DNI</span><span class="chip on">Todos</span><span class="chip">Con plan activo</span><span class="chip">Falta DNI</span></div>
+      <div class="card list k-glass k-cascade">${PEOPLE.slice(0, 10).map((p, n) => `
+        <button class="row" type="button" data-patient="${p.i}">${av(p)}
+          <span class="row-m"><b>${p.last}, ${p.first}</b><small>DNI ${p.dni} · ${p.os}</small></span>
+          <span class="row-n"><b>${["Hoy · 11:30", "Vie 20 · 09:00", "Lun 23 · 16:30", "Sin turnos próximos", "Hoy · 15:00", "Mar 24 · 10:00", "Vie 20 · 12:30", "Sin turnos próximos", "Hoy · 17:00", "Mié 25 · 08:30"][n]}</b>Próximo turno</span>
+          <span class="row-t">${p.total ? `<span class="tag plan">Plan ${p.done}/${p.total}</span>` : ""}</span>
+          <span class="chev">${ic("r", 16)}</span>
+        </button>`).join("")}</div>
+    </div>`,
+    paciente: () => { const p = PEOPLE[S.patient], t = p.total || 10, d = p.done || 4; return `<div class="page">
+      <div class="pt"><button class="back" type="button" data-go="pacientes">${ic("l", 16)}Pacientes</button>
+        <div class="pt-h">${av(p, 56)}<div style="flex:1;min-width:0"><h1>${p.first} ${p.last}</h1><p>DNI ${p.dni} · ${p.os} · 11 5555-01${String(40 + p.i)}</p></div>
+          <div class="ph-a"><span class="k-btn k-btn-ghost"><span>Editar datos</span>${ic("cog", 16)}</span><span class="k-btn k-btn-primary">${ic("plus", 16)}<span>Nuevo turno</span></span></div></div></div>
+      <div class="tabs scroll" style="align-self:flex-start"><span class="on">Resumen</span><span>Historia clínica</span><span>Turnos</span><span>Plan</span><span>Archivos</span></div>
+      <div class="cards k-cascade">
+        <section class="c k-glass"><h2>Próximos turnos <a>Ver todos</a></h2>
+          <div class="li"><time>Jue 19 · 11:30</time><span>Sesión de kinesiología</span><span class="tag confirmed">Confirmado</span></div>
+          <div class="li"><time>Mar 24 · 11:30</time><span>Sesión de kinesiología</span><span class="tag pending">Pendiente</span></div>
+          <div class="li"><time>Jue 26 · 11:30</time><span>Sesión de kinesiología</span><span class="tag pending">Pendiente</span></div></section>
+        <section class="c k-glass"><h2>Plan de tratamiento <span class="tag plan">Kine · ${d}/${t}</span></h2>
+          <div class="meter" style="--v:${Math.round(d / t * 100)}"><i></i></div>
+          <div class="kv"><span>Sesiones hechas</span><b>${d} de ${t}</b></div>
+          <div class="kv"><span>Falta pagar</span><b class="mono">${ars((t - d) * 18000)}</b></div>
+          <div class="kv"><span>Profesional</span><b>Lic. Julia Paredes</b></div></section>
+        <section class="c k-glass"><h2>Nota del consultorio</h2>
+          <p class="note">Prefiere turnos a la mañana. Avisar por WhatsApp si hay un cambio de horario: no revisa el mail.</p>
+          <p class="note-by">Actualizada el 12 nov por Carla (Secretaría)</p></section>
+        <section class="c k-glass"><h2>Últimos turnos <a>Historial</a></h2>
+          <div class="li"><time>Mar 17 · 11:30</time><span>Sesión de kinesiología</span><span class="tag done">✓ Hecho</span></div>
+          <div class="li"><time>Jue 12 · 11:30</time><span>Sesión de kinesiología</span><span class="tag done">✓ Hecho</span></div>
+          <div class="li"><time>Mar 10 · 11:30</time><span>Primera consulta</span><span class="tag noshow">Ausente</span></div></section>
+      </div>
+    </div>`; },
+    caja: () => { const mv = [["09:10", 0, 0, "Efectivo"], ["09:45", 4, 1, "Transferencia"], ["10:20", 2, 0, "Mercado Pago"], ["10:35", 8, 2, "Efectivo"], ["11:05", 11, 0, "Transferencia"], ["11:40", 6, 3, "Mercado Pago"], ["12:15", 1, 1, "Transferencia"], ["12:50", 9, 0, "Efectivo"]];
+      const sum = (how) => mv.filter((m) => !how || m[3] === how).reduce((a, m) => a + SVC[m[2]][2] / 100, 0);
+      return `<div class="page">
+      <div class="ph"><div><h1>Caja</h1><p>Jueves 19 de noviembre · abierta a las 08:02</p></div>
+        <div class="ph-a"><span class="k-btn k-btn-ghost"><span>Registrar gasto</span>${ic("plus", 16)}</span><span class="k-btn k-btn-primary">${ic("wallet", 16)}<span>Cerrar caja</span></span></div></div>
+      <div class="kpis k-cascade">
+        <div class="kpi hi k-glass"><small>Cobrado hoy</small><b>${ars(sum())}</b><em>${mv.length} cobros</em></div>
+        <div class="kpi k-glass"><small>Efectivo</small><b>${ars(sum("Efectivo"))}</b><em>En la caja</em></div>
+        <div class="kpi k-glass"><small>Transferencia</small><b>${ars(sum("Transferencia"))}</b><em>Al alias del consultorio</em></div>
+        <div class="kpi k-glass"><small>Mercado Pago</small><b>${ars(sum("Mercado Pago"))}</b><em>Cobros online</em></div>
+      </div>
+      <div class="two k-cascade">
+        <section class="c k-glass"><h2>Movimientos de hoy <a>Exportar</a></h2><div>
+          <div class="mv h"><span>Hora</span><span>Paciente</span><span class="svc">Servicio</span><span class="how">Medio</span><span class="amt">Monto</span></div>
+          ${mv.map(([h, pi, si, how]) => `<div class="mv"><time>${h}</time><span>${PEOPLE[pi].last}, ${PEOPLE[pi].first}</span><span class="svc">${SVC[si][0]}</span><span class="how">${how}</span><span class="amt">${ars(SVC[si][2] / 100)}</span></div>`).join("")}</div></section>
+        <section class="c k-glass"><h2>Por cobrar <span class="tag due">3 turnos</span></h2><div>
+          ${[[3, 1], [7, 0], [5, 2]].map(([pi, si]) => `<div class="due">${av(PEOPLE[pi], 32)}<div><b>${PEOPLE[pi].last}, ${PEOPLE[pi].first}</b><small>${ars(SVC[si][2] / 100)}</small></div><span class="k-btn k-btn-ghost k-btn-sm">Cobrar</span></div>`).join("")}</div></section>
+      </div>
+    </div>`; },
+  };
+
+  /* ── Esqueletos (como `components/ui/skeleton.tsx` y los `loading.tsx`) ── */
+  const sk = (w, h = 14, r = 8, x = "") => `<span class="k-skel${x ? " " + x : ""}" aria-hidden="true" style="width:${typeof w === "number" ? w + "px" : w};height:${h}px;border-radius:${r}px;max-width:100%"></span>`;
+  const skH = (actions, tw) => `<div class="sk-h"><div>${sk(tw, 26)}${sk(Math.round(tw * 1.4), 12)}</div><div>${Array.from({ length: actions }, (_, i) => sk(i === actions - 1 ? 132 : 96, 36, 999)).join("")}</div></div>`;
+  const skRows = (n) => Array.from({ length: n }, (_, i) => `<div class="sk-row">${sk(36, 36, 999)}<div>${sk(55 - (i % 3) * 10 + "%", 13)}${sk(35 - (i % 2) * 8 + "%", 10)}</div>${sk(72, 22, 999)}</div>`).join("");
+  const wrap = (label, inner) => `<div role="status" aria-busy="true" aria-label="${label}" data-skeleton>${inner}<span class="sr">${label}…</span></div>`;
+  const SKEL = {
+    agenda: () => wrap("Cargando la agenda", skH(2, 160) + `<div style="display:flex;gap:8px">${sk(36, 36, 999)}${sk(64, 36, 999)}${sk(36, 36, 999)}${sk(150, 36, 999)}</div>
+      <div class="sk-card k-glass" style="min-height:500px"><div class="sk-ag"><span></span>${[0, 1, 2, 3, 4, 5].map((d) => sk("100%", 30, 10, d > 2 ? "x" : "")).join("")}
+      ${[0, 1, 2, 3, 4, 5, 6, 7].map((row) => `<span style="margin-top:6px">${sk(30, 10)}</span>` + [0, 1, 2, 3, 4, 5].map((d) => `<span class="${d > 2 ? "x" : ""}" style="opacity:${(row + d) % 3 === 0 ? 1 : .45}">${sk("100%", 44, 10)}</span>`).join("")).join("")}</div></div>`),
+    pacientes: () => wrap("Cargando los pacientes", skH(2, 180) + `<div style="display:flex;gap:8px">${sk(300, 38, 999)}${sk(80, 32, 999)}</div><div class="sk-card k-glass">${skRows(9)}</div>`),
+    paciente: () => wrap("Cargando el paciente", `<div style="padding:0 4px;display:flex;flex-direction:column;gap:14px">${sk(90, 14)}<div style="display:flex;gap:14px;align-items:center">${sk(56, 56, 999)}<div style="display:flex;flex-direction:column;gap:8px;flex:1">${sk(240, 26)}${sk(300, 12)}</div></div></div>
+      <div style="display:flex;gap:8px">${[108, 124, 80, 64, 88].map((w) => sk(w, 32, 999)).join("")}</div>
+      <div class="sk-grid cards">${[0, 1, 2, 3].map(() => `<div class="sk-card k-glass" style="padding:18px;min-height:168px">${sk(160, 16)}${sk("100%", 12)}${sk("82%", 12)}${sk("64%", 12)}</div>`).join("")}</div>`),
+    caja: () => wrap("Cargando la caja", skH(2, 120) + `<div class="sk-grid kpis">${[0, 1, 2, 3].map(() => `<div class="sk-card k-glass" style="padding:16px 18px;min-height:98px">${sk("50%", 12)}${sk("70%", 24)}${sk("40%", 10)}</div>`).join("")}</div>
+      <div class="sk-grid two"><div class="sk-card k-glass" style="padding:18px">${sk(170, 16)}${Array.from({ length: 8 }, (_, i) => sk(90 - (i % 3) * 8 + "%", 14)).join("")}</div><div class="sk-card k-glass" style="padding:18px">${sk(120, 16)}${skRows(3)}</div></div>`),
+  };
+
+  /* ── Router simulado ─────────────────────────────────────────────────── */
+  const seg = (r) => (r === "paciente" ? "pacientes" : r);
+  const node = (h) => { const t = document.createElement("template"); t.innerHTML = h.trim(); return t.content.firstElementChild; };
+  let navId = 0, timer = 0, last = null;
+  const route = () => $("#route");
+
+  function markNav(r) {
+    const s = seg(r);
+    $$("[data-go]").forEach((b) => b.matches(".nav-i,.bn") && (b.getAttribute("data-go") === s ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
+    const items = $$("#nav .nav-i"), at = items.findIndex((b) => b.getAttribute("data-go") === s);
+    $("#nav .pill").style.setProperty("--at", at);
+  }
+  /** Sin transición: el estado de arranque y el «Repetir». */
+  function paint(to) {
+    Object.assign(S, to); clearTimeout(timer); navId++; delete html.dataset.nav;
+    const fresh = route().cloneNode(false); fresh.style.animation = "none"; fresh.append(node(PAGES[S.route]()));
+    fresh.firstElementChild.style.animation = "none"; $$("*", fresh).forEach((e) => (e.style.animation = "none"));
+    route().replaceWith(fresh); markNav(S.route);
+  }
+  function go(to) {
+    const from = { route: S.route, week: S.week, patient: S.patient };
+    to = { ...from, ...to };
+    if (to.route === from.route && to.week === from.week && to.patient === from.patient) return;
+    const kind = seg(to.route) !== seg(from.route) ? "segment" : to.route !== from.route ? "nested" : "query";
+    const id = ++navId; clearTimeout(timer); last = { from, to };
+    const wait = S.net * S.slow;
+    markNav(to.route);                           // el ítem que se tocó responde primero
+    html.dataset.nav = "loading";                // lo marca el script en línea de LOAD
+    log(kind, to);
+    if (kind !== "query") {
+      // Con `loading.tsx` precargado, Next commitea el esqueleto enseguida (y ahí cambia la URL: LOAD apaga data-nav).
+      requestAnimationFrame(() => {
+        if (id !== navId) return;
+        Object.assign(S, to);
+        const sk = node(SKEL[to.route]());
+        if (kind === "segment") { const fresh = route().cloneNode(false); fresh.removeAttribute("style"); fresh.append(sk); route().replaceWith(fresh); }   // el template se remonta
+        else route().replaceChildren(sk);                                                                                  // /pacientes ↔ /pacientes/[id]: no se remonta
+        delete html.dataset.nav; window.scrollTo(0, 0);
+      });
+      timer = setTimeout(() => { if (id !== navId) return; route().replaceChildren(node(PAGES[to.route]())); }, wait);
+    } else {
+      // Solo cambia la consulta: la página vieja queda a la vista hasta que llega la nueva.
+      timer = setTimeout(() => {
+        if (id !== navId) return;
+        Object.assign(S, to); delete html.dataset.nav;
+        $("#ag .ag-grid").replaceWith(node(grid(S.week))); $("#when").textContent = weekLabel(S.week);   // key = semana
+      }, wait);
+    }
+  }
+
+  /* ── Lectura de lo que pasó (tiempos nominales) ──────────────────────── */
+  const SPEC = { hoy: { sk: 120, w: 0, d: 0, st: 0, st2: 0 }, a: { sk: 120, w: 80, d: 160, st: 0, st2: 0 }, b: { sk: 120, w: 80, d: 200, st: 40, st2: 0 }, c: { sk: 120, w: 80, d: 280, st: 70, st2: 30 } };
+  const WHAT = {
+    hoy: "Hoy · el fundido de 120 ms se gasta en el esqueleto; el contenido aparece de golpe",
+    a: "A · Sutil · contenido 160 ms, de una pieza",
+    b: "B · Media · contenido 200 ms, bloques con 40 ms de escalón",
+    c: "C · Marcada · contenido 280 ms por secciones (70 ms) y filas (30 ms)",
+  };
+  function log(kind, to) {
+    const sp = SPEC[S.trx], n = S.net, tl = ["<i><b>0 ms</b> clic</i>"];
+    if (kind === "query") {
+      if (S.trx !== "hoy" && n > 100) tl.push("<i><b>100 ms</b> barra y grilla atenuada</i>");
+      tl.push(`<i><b>${n} ms</b> llega la semana</i>`);
+      tl.push(S.trx === "hoy" ? "<i>aparece de golpe</i>" : `<i><b>${n + sp.d} ms</b> lista</i>`);
+    } else {
+      if (S.trx === "hoy") tl.push("<i><b>0–120 ms</b> esqueleto</i>");
+      else tl.push(n > sp.w ? `<i><b>${sp.w} ms</b> empieza el esqueleto${n > 100 ? " · <b>100 ms</b> barra" : ""}</i>` : "<i>el esqueleto no llega a verse</i>");
+      tl.push(`<i><b>${n} ms</b> llega el contenido</i>`);
+      const tail = sp.d + sp.st * 2 + sp.st2 * (to.route === "agenda" ? 0 : to.route === "pacientes" ? 7 : 3);
+      tl.push(S.trx === "hoy" ? "<i>aparece de golpe</i>" : `<i><b>${n + tail} ms</b> listo</i>`);
+    }
+    $("#log-tl").innerHTML = tl.join("");
+  }
+
+  /* ── Mando ───────────────────────────────────────────────────────────── */
+  function sync() {
+    html.dataset.trx = S.trx; html.style.setProperty("--slow", S.slow);
+    $$("#seg-trx button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === S.trx));
+    $$("#seg-net button").forEach((b) => b.setAttribute("aria-pressed", +b.dataset.v === S.net));
+    $("#t-slow").setAttribute("aria-pressed", S.slow > 1); $("#log-what").textContent = WHAT[S.trx] + (S.trx === "hoy" ? "" : S.sk === "suave" ? " · esqueleto suave: 260 ms tras 80 ms" : " · esqueleto 120 ms tras 80 ms");
+    html.dataset.sk = S.sk; $$("#seg-sk button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.v === S.sk));
+  }
+  $("#seg-trx").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { S.trx = b.dataset.v; sync(); } });
+  $("#seg-sk").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { S.sk = b.dataset.v; sync(); } });
+  $("#seg-net").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { S.net = +b.dataset.v; sync(); } });
+  $("#t-slow").addEventListener("click", () => { S.slow = S.slow > 1 ? 1 : 4; sync(); });
+  $("#t-redo").addEventListener("click", () => { if (!last) return; const { from, to } = last; paint(from); requestAnimationFrame(() => requestAnimationFrame(() => go(to))); });
+  document.addEventListener("click", (e) => {
+    const g = e.target.closest("[data-go]"), p = e.target.closest("[data-patient]"), w = e.target.closest("button[data-week]");
+    if (g && !g.disabled) go({ route: g.getAttribute("data-go") });
+    else if (p) go({ route: "paciente", patient: +p.dataset.patient });
+    else if (w) go({ week: +w.dataset.week === 0 ? 0 : S.week + +w.dataset.week });
+  });
+
+  if (!PAGES[S.route]) S.route = "agenda";
+  if (!SPEC[S.trx]) S.trx = "a";
+  sync(); paint({});
+  $("#log-tl").innerHTML = "<i>Navegá por el menú, con las flechas de la semana o entrando a un paciente</i>";
+})();
+</script>
+</body>
+</html>
