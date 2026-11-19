@@ -80,6 +80,17 @@
 .bl div.t{font-weight:700;border-top:1px dashed rgba(15,30,51,.18);padding-top:6px;margin-top:4px;font-size:14px}
 @media (max-width:640px){.brow{grid-template-columns:1fr}.brow .a{justify-content:flex-start}.brow .a .btn{flex:1}}
 
+.vb .sciclo{grid-template-columns:1fr}
+.ciclo h3{font-size:16px;margin:4px 0 12px}
+/* Confirmación de la baja */
+.scrim{position:fixed;inset:0;background:rgba(15,30,51,.45);z-index:80;display:grid;place-items:center;padding:16px}
+.scrim[hidden]{display:none}
+.dlg{width:100%;max-width:720px;max-height:calc(100vh - 32px);overflow:auto;background:#f6f9fd;border-radius:var(--r-lg);box-shadow:var(--shadow-lg);padding:22px;animation:fadeIn .25s var(--ease) both}
+.dlg h2{font-size:20px;letter-spacing:-.02em}
+.dlg .lead{font-size:14px;color:var(--navy-700);margin:6px 0 14px}
+.dlg .acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:16px}
+@media (max-width:640px){.dlg .acts .btn{flex:1}}
+
 /* Barra de pago fija en el celular */
 .paybar{display:none}
 @media (max-width:640px){
@@ -104,6 +115,8 @@
         <option value="mensual">Al día · mensual</option>
         <option value="anual">Al día · anual</option>
         <option value="vencido">Con un cargo vencido</option>
+        <option value="cancelada">Suscripción cancelada · anual con Sitio</option>
+        <option value="impaga">Renovación anual impaga · con Sitio</option>
       </select>
     </label>
   </div>
@@ -130,6 +143,7 @@
   <p class="pnote" style="margin-top:24px"><b>Prototipo.</b> Fecha fija: hoy es el 19/11/2026. Consultorio de ejemplo «Kinesio Sur», plan Consultorio. Los <span class="fill">recuadros punteados</span> son datos a completar. Los montos se calculan en vivo con las reglas de BIL (centavos enteros, proporcional por días con redondeo half-up).</p>
 </main>
 <div class="paybar" id="paybar"></div>
+<div class="scrim" id="scrim" hidden><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT" id="dlg"></div></div>
 
 <script>
 /*@BASE_JS*/
@@ -204,8 +218,8 @@ function states() {
         when: "Precio de hoy, congelado hasta el 3/8/2027. 15 días antes te avisamos el precio del año siguiente; si no querés renovar, no se cobra nada.", cta: [["Ver facturación", "btn-ghost", "facturacion.html"]] },
       method: { big: "Pago anual", tag: ["Pagado", "t-ok"], p: `Pagaste ${fmt(anual(P.mes))} el 4/8 con Mercado Pago. Para renovar elegís el medio en el aviso.`, acts: [["Ver comprobante", "btn-ghost", "facturacion.html"]] },
       sitio: "sitio-bonif", seats: 3, owed: 0,
-      leave: "Podés darte de baja cuando quieras: seguís usando todo hasta el 3/8/2027 y no se renueva. El año pagado no se reintegra salvo en los primeros 10 días (arrepentimiento).",
-      legal: true,
+      leave: "Podés darte de baja cuando quieras: seguís usando todo, Sitio incluido, hasta el 3/8/2027 y no se renueva. Después tu página vuelve al Base y su contenido queda guardado. El año pagado no se reintegra salvo en los primeros 10 días (arrepentimiento).",
+      legal: true, anual: true, confirmLeave: "2027-08-03",
     },
     vencido: {
       pill: ["Pago vencido", "t-warn"], period: "Pago mensual · transferencia",
@@ -219,6 +233,35 @@ function states() {
       method: { big: "Transferencia", tag: ["Alias fijo", "t-sky"], p: "KINESUR.CO.PAGOS · se imputa solo, sin mandar comprobante.", acts: [["Copiar alias", "btn-ghost", "copy:KINESUR.CO.PAGOS"], ["Cambiar", "btn-ghost", "pagar.html"]] },
       sitio: "base-oferta", seats: 3, owed: P.mes - 5000000,
       leave: "Podés darte de baja cuando quieras. Lo que falta pagar de noviembre se informa antes de confirmar.",
+    },
+    /* Sitio bonificado: se tiene mientras la suscripción esté paga. Estos dos estados muestran cuándo se cae y qué queda. */
+    cancelada: {
+      pill: ["Cancelada", "t-warn"], period: "Pago anual · termina el 3/8/2027",
+      band: { k: "b-info", ic: "info", t: "Cancelaste la suscripción: seguís con todo hasta el 3/8/2027", d: "Tu Sitio también sigue publicado hasta ese día y no se cobra nada más. Desde el 4/8/2027 el consultorio queda en solo lectura y tu página vuelve al Base. No se borra nada.", a: [["Seguir con la suscripción", "btn-primary", "undo:"]] },
+      tl: { start: "2026-08-04", end: "2027-08-25", segs: [
+        { from: "2026-08-04", to: "2027-08-03", kind: "k-ok", label: "Año pagado, con el Sitio", note: "4/8/2026 al 3/8/2027", now: true },
+        { from: "2027-08-04", to: "2027-08-24", kind: "k-danger", fut: true, label: "Solo lectura · Sitio en Base", note: "desde el 4/8/2027, con todo guardado" } ],
+        ticks: [{ at: "2026-11-12", label: "Cancelaste", note: "12/11, no se renueva" }] },
+      next: { title: "Lo próximo", lines: [["Renovación del 4/8/2027 · cancelada", 0]], total: 0, totalLbl: "No se cobra nada más",
+        when: "Si cambiás de idea antes del 3/8/2027, seguís con la suscripción: se renueva el 4/8/2027, con aviso 15 días antes, y el Sitio sigue sin cortes.", cta: [["Seguir con la suscripción", "btn-primary", "undo:"], ["Ver facturación", "btn-ghost", "facturacion.html?estado=cancelada"]] },
+      method: { big: "Pago anual", tag: ["Pagado", "t-ok"], p: `Pagaste ${fmt(anual(P.mes))} el 4/8 con Mercado Pago. No se renueva.`, acts: [["Ver comprobante", "btn-ghost", "facturacion.html?estado=cancelada"]] },
+      sitio: "sitio-hasta", sitioHasta: "2027-08-03", sitioMotivo: "baja", seats: 3, owed: 0, anual: true, cancelled: true,
+      leave: "Cancelaste el 12/11. Seguís usando todo, Sitio incluido, hasta el 3/8/2027; después el consultorio queda en solo lectura con tus datos guardados.",
+    },
+    impaga: {
+      pill: ["Renovación vencida", "t-warn"], period: "Pago anual · el año terminó el 3/11",
+      band: { k: "b-warn", ic: "alert", t: "Tu renovación anual está vencida. Tenés hasta el 20/11", d: `Si no se paga, el 21/11 el consultorio pasa a solo lectura y tu Sitio vuelve al Base. El contenido del Sitio queda guardado y vuelve cuando pagás.`, a: [[`Pagar ${fmt(anual(P.mes))}`, "btn-primary", `pagar.html?monto=${anual(P.mes)}`]] },
+      tl: { start: "2026-10-27", end: "2026-11-27", segs: [
+        { from: "2026-10-27", to: "2026-11-03", kind: "k-done", label: "Año pagado, con el Sitio", note: "terminó el 3/11" },
+        { from: "2026-11-04", to: "2026-11-09", kind: "k-done", label: "Cargo de la renovación", note: "4/11, vencía el 9/11" },
+        { from: "2026-11-10", to: "2026-11-20", kind: "k-warn", label: "10 días para pagar", note: "10/11 al 20/11, Sitio publicado", now: true },
+        { from: "2026-11-21", to: "2026-11-26", kind: "k-danger", fut: true, label: "Solo lectura · Sitio en Base", note: "desde el 21/11, si no pagaste" } ] },
+      next: { title: "A pagar ahora", lines: [["Renovación Consultorio anual · 4/11/2026 al 3/11/2027", anual(P.mes)]], total: anual(P.mes), totalLbl: "Vence el 20/11",
+        when: `Equivale a ${fmt(eqMes(P.mes))} por mes. Pagás y seguís con todo, Sitio incluido, hasta el 3/11/2027.`, cta: [[`Pagar ${fmt(anual(P.mes))}`, "btn-primary", `pagar.html?monto=${anual(P.mes)}`], ["No puedo pagar todo: escribinos", "btn-ghost", "#"]] },
+      method: { big: "Pago anual", tag: ["Vencido", "t-warn"], p: "La renovación se paga con Mercado Pago o con una transferencia a tu alias. Te avisamos el 20/10, 15 días antes.", acts: [["Elegir cómo pagar", "btn-ghost", `pagar.html?monto=${anual(P.mes)}`]] },
+      sitio: "sitio-riesgo", sitioHasta: "2026-11-20", sitioMotivo: "impaga", seats: 3, owed: anual(P.mes), anual: true,
+      leave: "Si no querés renovar, podés darte de baja: la renovación no se cobra y no queda deuda. El consultorio pasa a solo lectura y tu página vuelve al Base, con todo guardado.",
+      legal: true,
     },
   };
 }
@@ -237,14 +280,17 @@ function tlHTML(t) {
   return `<div class="tlx" role="img" aria-label="Línea de tiempo del acceso"><div class="tlx-bar">${segs}${ticks}<div class="tlx-today ${edge}" style="left:${tp}%"><span>Hoy 19/11</span></div></div><div class="tlx-leg">${leg}</div></div>`;
 }
 function btns(list, cls) {
-  return (list || []).map(([t, c, href]) => href.startsWith("copy:") ? `<button class="btn ${c} ${cls || ""}" data-copy="${href.slice(5)}">${ic("copy")}${esc(t)}</button>` : `<a class="btn ${c} ${cls || ""}" href="${href}">${esc(t)}</a>`).join("");
+  return (list || []).map(([t, c, href]) => href === "undo:" ? `<button class="btn ${c} ${cls || ""}" data-undo>${esc(t)}</button>` : href.startsWith("copy:") ? `<button class="btn ${c} ${cls || ""}" data-copy="${href.slice(5)}">${ic("copy")}${esc(t)}</button>` : `<a class="btn ${c} ${cls || ""}" href="${href}">${esc(t)}</a>`).join("");
 }
 function bandHTML(b) {
   if (!b) return "";
   return `<div class="band ${b.k} fade-in" role="${b.k === "b-danger" ? "alert" : "status"}">${ic(b.ic)}<div class="b-body"><b>${esc(b.t)}</b>${esc(b.d)}</div><div class="b-act">${btns(b.a, "btn-sm")}</div></div>`;
 }
-function sitioHTML(kind, compact) {
-  if (kind === "sitio-bonif") return { big: "Sitio", tag: ["Bonificado", "t-lime"], p: "Bonificado por la oferta lanzamiento con tu pago anual. Es tuyo: no se vuelve a cobrar.", acts: [["Ver mi sitio", "btn-ghost", "#"], ["Sitio PRO: consultanos", "btn-ghost", "#"]] };
+function sitioHTML(s) {
+  const kind = s.sitio;
+  if (kind === "sitio-bonif") return { big: "Sitio", tag: ["Bonificado", "t-lime"], p: "Bonificado por la oferta lanzamiento con tu pago anual: no se cobra. Lo tenés mientras tu suscripción esté paga; si se cancela o queda impaga, vuelve al Base y el contenido queda guardado.", acts: [["Ver mi sitio", "btn-ghost", "#"], ["Sitio PRO: consultanos", "btn-ghost", "#"]] };
+  if (kind === "sitio-hasta") return { big: "Sitio", tag: [`Hasta el ${dmy(s.sitioHasta)}`, "t-warn"], p: "Bonificado con tu pago anual. Sigue publicado hasta el fin de lo pagado; después tu página vuelve al Base y el contenido queda guardado.", acts: [["Ver mi sitio", "btn-ghost", "#"], ["Qué pasa con el Sitio", "btn-ghost", "#sciclo"]] };
+  if (kind === "sitio-riesgo") return { big: "Sitio", tag: [`Publicado hasta el ${dm(s.sitioHasta)}`, "t-warn"], p: `Bonificado con tu pago anual. Si la renovación no se paga antes del ${dm(addDays(s.sitioHasta, 1))}, tu página vuelve al Base. El contenido queda guardado y vuelve cuando pagás.`, acts: [["Ver mi sitio", "btn-ghost", "#"], ["Qué pasa con el Sitio", "btn-ghost", "#sciclo"]] };
   if (kind === "base-pausa") return { big: "Base", tag: ["Turnero pausado", "t-danger"], p: "Tu página sigue visible, pero mientras estés en solo lectura los pacientes no pueden sacar turnos.", acts: [] };
   return { big: "Base", tag: ["Incluido", "t-soft"], p: `Logo y acceso al turnero. El Sitio completo cuesta ${fmt(SITIO)} por única vez, o va bonificado pagando el año en Consultorio o Clínica.`, acts: [["Ver opciones", "btn-ghost", "elegir-plan.html?periodo=anual"]] };
 }
@@ -254,13 +300,13 @@ function ticketHTML(n) {
 }
 
 function viewA(s) {
-  const si = sitioHTML(s.sitio);
+  const si = sitioHTML(s);
   const slots = Array.from({ length: P.users }, (_, i) => `<i class="${i < s.seats ? "on" : ""}"></i>`).join("");
-  const offer = s.sitio === "base-oferta" ? `<div class="offer"><span class="tag">Oferta lanzamiento</span><h3 style="font-size:19px;margin-top:10px;letter-spacing:-.02em">Pagá el año y el <b>Sitio va bonificado</b></h3><p>Consultorio anual: ${fmt(anual(P.mes))} (en vez de ${fmt(P.mes * 12)}). Ahorrás ${fmt(ahorroAnual(P.mes))} más el Sitio de ${fmt(SITIO)}. Vigente hasta el <span class="fill" style="background:rgba(255,255,255,.1);color:#fff;border-color:var(--lime-300)">[fecha]</span>.</p><div class="acts"><a class="btn btn-lime btn-sm" href="elegir-plan.html?periodo=anual${s.pill[0] === "En prueba" || s.pill[0] === "Prueba terminada" ? "&desde=prueba" : ""}">Ver el anual</a></div></div>` : "";
+  const offer = s.sitio === "base-oferta" ? `<div class="offer"><span class="tag">Oferta lanzamiento</span><h3 style="font-size:19px;margin-top:10px;letter-spacing:-.02em">Pagá el año y el <b>Sitio va bonificado</b></h3><p>Consultorio pagando el año: <b class="mono" style="color:#fff">${fmt(eqMes(P.mes))}</b> por mes en vez de ${fmt(P.mes)} (se cobra ${fmt(anual(P.mes))} por año). Ahorrás ${fmt(ahorroAnual(P.mes))} más el Sitio de ${fmt(SITIO)}, que tenés mientras la suscripción esté paga. Vigente hasta el <span class="fill" style="background:rgba(255,255,255,.1);color:#fff;border-color:var(--lime-300)">[fecha]</span>.</p><div class="acts"><a class="btn btn-lime btn-sm" href="elegir-plan.html?periodo=anual${s.pill[0] === "En prueba" || s.pill[0] === "Prueba terminada" ? "&desde=prueba" : ""}">Ver el anual</a></div></div>` : "";
   return `<div class="va-grid fade-in">
     <section class="card pad-lg" aria-labelledby="hp">
       <div class="hero-top"><div><div class="eyebrow">Tu plan</div><div class="hero-plan" id="hp">${P.label}</div>
-      <div class="hero-price">${s.sitio === "sitio-bonif" ? `<span class="amt">${fmt(anual(P.mes))}</span> por año` : `<span class="amt">${fmt(P.mes)}</span> por mes`} · hasta ${P.users} usuarios · con Salas</div></div>
+      <div class="hero-price">${s.anual ? `<span class="amt">${fmt(eqMes(P.mes))}</span> por mes · se cobra ${fmt(anual(P.mes))} por año` : `<span class="amt">${fmt(P.mes)}</span> por mes`}<br>Hasta ${P.users} usuarios · con Salas</div></div>
       <div style="text-align:right"><span class="tag ${s.pill[1]}"><span class="dot"></span>${esc(s.pill[0])}</span><div class="small muted" style="margin-top:6px">${esc(s.period)}</div></div></div>
       ${tlHTML(s.tl)}
     </section>
@@ -271,6 +317,7 @@ function viewA(s) {
     <section class="card tile"><h3>${ic("wallet")}Forma de pago</h3><div class="big">${esc(s.method.big)} ${s.method.tag ? `<span class="tag ${s.method.tag[1]}" style="vertical-align:middle">${esc(s.method.tag[0])}</span>` : ""}</div><p>${esc(s.method.p)}</p><div class="acts">${btns(s.method.acts, "btn-sm")}</div></section>
     <section class="card tile"><h3>${ic("globe")}Sitio del consultorio</h3><div class="big">${esc(si.big)} <span class="tag ${si.tag[1]}" style="vertical-align:middle">${esc(si.tag[0])}</span></div><p>${esc(si.p)}</p><div class="acts">${btns(si.acts, "btn-sm")}</div></section>
   </div>
+  ${cicloHTML(s)}
   <div class="foot">
     <section class="card"><div class="eyebrow">Incluye</div><div class="mods">${MODS.map((m) => `<span class="tag ${m === "Salas" ? "t-lime" : "t-soft"}">${m}</span>`).join("")}</div><p class="small muted" style="margin-top:10px">Clínica suma la sala de espera con llamado y la pantalla para la TV.</p></section>
     ${offer || `<section class="card leaving"><div class="eyebrow" style="margin-bottom:6px">Baja</div>${leaveHTML(s)}</section>`}
@@ -278,20 +325,35 @@ function viewA(s) {
   ${offer ? `<section class="card leaving" style="margin-top:16px"><div class="eyebrow" style="margin-bottom:6px">Baja</div>${leaveHTML(s)}</section>` : ""}`;
 }
 function leaveHTML(s) {
-  return `<p>${esc(s.leave)}${s.legal ? ` <span class="tag t-warn" title="Texto a revisar con el abogado">revisar</span>` : ""}</p><p style="margin-top:8px"><button class="btn-link" data-leave>Dar de baja la suscripción</button></p>`;
+  const act = s.cancelled ? `<button class="btn-link" data-undo>Seguir con la suscripción</button>` : `<button class="btn-link" data-leave>Dar de baja la suscripción</button>`;
+  return `<p>${esc(s.leave)}${s.legal ? ` <span class="tag t-warn" title="Texto a revisar con el abogado">revisar</span>` : ""}</p><p style="margin-top:8px">${act}</p>`;
+}
+function cicloHTML(s) {
+  if (!s.sitioHasta) return "";
+  const t = s.sitioMotivo === "impaga" ? `Tu Sitio sigue publicado hasta el ${dm(s.sitioHasta)} si no pagás la renovación` : `Tu Sitio sigue publicado hasta el ${dmy(s.sitioHasta)}`;
+  return `<section class="card ciclo" id="sciclo" style="margin-top:16px"><div class="eyebrow">Qué pasa con tu Sitio</div><h3>${esc(t)}</h3>${sitioCicloHTML(s.sitioHasta, s.sitioMotivo)}</section>`;
+}
+/* Confirmación de la baja con el Sitio bonificado: hasta cuándo sigue y qué se conserva, antes de confirmar. */
+function openLeave(s) {
+  const d = document.getElementById("dlg");
+  d.innerHTML = `<h2 id="dlgT">¿Dar de baja la suscripción?</h2><p class="lead">Seguís usando todo hasta el <b>${dmy(s.confirmLeave)}</b> y no se renueva. Después el consultorio queda en solo lectura, con tus datos guardados.</p>
+    ${sitioCicloHTML(s.confirmLeave, "baja")}
+    <div class="acts"><button class="btn btn-ghost" data-close>Volver</button><button class="btn btn-dark" data-doleave>Dar de baja</button></div>`;
+  document.getElementById("scrim").hidden = false; d.querySelector("[data-close]").focus();
 }
 
 function viewB(s) {
-  const si = sitioHTML(s.sitio);
+  const si = sitioHTML(s);
   const steps = s.tl.segs.map((x) => `<span class="${x.now ? "now" : x.kind === "k-danger" ? "bad" : x.kind === "k-warn" ? "warn" : x.kind === "k-ok" ? "ok" : ""}">${esc(x.label)} · ${esc(x.note.split(",")[0])}</span>`).join("")
     + (s.tl.ticks || []).map((k) => `<span>${esc(k.label)} · ${esc(k.note.split(",")[0])}</span>`).join("");
   const bl = s.next.lines.map(([l, c]) => `<div><span>${esc(l)}</span><span class="amt">${c < 0 ? "− " + fmt(-c) : fmt(c)}</span></div>`).join("") + `<div class="t"><span>${esc(s.next.totalLbl)}</span><span class="amt">${fmt(s.next.total)}</span></div>`;
   return `<div class="vb fade-in"><div class="card">
-    <div class="brow"><div class="k">Plan</div><div class="v"><div class="main">${P.label} <span class="tag ${s.pill[1]}" style="margin-left:4px"><span class="dot"></span>${esc(s.pill[0])}</span></div><div class="sub">${s.sitio === "sitio-bonif" ? fmt(anual(P.mes)) + " por año" : fmt(P.mes) + " por mes"} · hasta ${P.users} usuarios · ${esc(s.period)}</div><div class="steps">${steps}</div></div><div class="a"><a class="btn btn-ghost btn-sm" href="elegir-plan.html">Cambiar de plan</a></div></div>
+    <div class="brow"><div class="k">Plan</div><div class="v"><div class="main">${P.label} <span class="tag ${s.pill[1]}" style="margin-left:4px"><span class="dot"></span>${esc(s.pill[0])}</span></div><div class="sub">${s.anual ? fmt(eqMes(P.mes)) + " por mes, se cobra " + fmt(anual(P.mes)) + " por año" : fmt(P.mes) + " por mes"} · hasta ${P.users} usuarios · ${esc(s.period)}</div><div class="steps">${steps}</div></div><div class="a"><a class="btn btn-ghost btn-sm" href="elegir-plan.html">Cambiar de plan</a></div></div>
     <div class="brow"><div class="k">${esc(s.next.title)}</div><div class="v"><div class="bl">${bl}</div><div class="sub">${esc(s.next.when)}</div></div><div class="a">${btns(s.next.cta.slice(0, 1), "btn-sm")}</div></div>
     <div class="brow"><div class="k">Forma de pago</div><div class="v"><div class="main">${esc(s.method.big)} ${s.method.tag ? `<span class="tag ${s.method.tag[1]}">${esc(s.method.tag[0])}</span>` : ""}</div><div class="sub">${esc(s.method.p)}</div></div><div class="a">${btns(s.method.acts, "btn-sm")}</div></div>
     <div class="brow"><div class="k">Usuarios</div><div class="v"><div class="main">${s.seats} de ${P.users}</div><div class="meter" style="margin-top:8px;max-width:280px"><i style="width:${(s.seats / P.users) * 100}%"></i></div><div class="sub">2 profesionales${s.seats > 2 ? " · 1 secretaria" : ""}</div></div><div class="a"><a class="btn btn-ghost btn-sm" href="#">Ver equipo</a></div></div>
     <div class="brow"><div class="k">Sitio</div><div class="v"><div class="main">${esc(si.big)} <span class="tag ${si.tag[1]}">${esc(si.tag[0])}</span></div><div class="sub">${esc(si.p)}</div></div><div class="a">${btns(si.acts.slice(0, 1), "btn-sm")}</div></div>
+    ${s.sitioHasta ? `<div class="brow" id="sciclo"><div class="k">Qué pasa con tu Sitio</div><div class="v">${sitioCicloHTML(s.sitioHasta, s.sitioMotivo)}</div><div class="a"></div></div>` : ""}
     <div class="brow"><div class="k">Incluye</div><div class="v"><div class="mods" style="margin-top:0">${MODS.map((m) => `<span class="tag t-soft">${m}</span>`).join("")}</div></div><div class="a"></div></div>
     <div class="brow"><div class="k">Baja</div><div class="v leaving">${leaveHTML(s)}</div><div class="a"></div></div>
   </div></div>`;
@@ -305,7 +367,7 @@ function render() {
   document.getElementById("view").innerHTML = VAR === "A" ? viewA(s) : viewB(s);
   const pb = document.getElementById("paybar");
   pb.classList.toggle("on", s.owed > 0);
-  pb.innerHTML = s.owed > 0 ? `<div class="pb-t">${ST === "lectura" ? "Para reactivar" : "A pagar"}<span class="amt">${fmt(s.owed)}</span></div><a class="btn btn-primary" href="pagar.html?cargo=${ST}">Pagar</a>` : "";
+  pb.innerHTML = s.owed > 0 ? `<div class="pb-t">${ST === "lectura" ? "Para reactivar" : "A pagar"}<span class="amt">${fmt(s.owed)}</span></div><a class="btn btn-primary" href="${ST === "impaga" ? `pagar.html?monto=${s.owed}` : `pagar.html?cargo=${ST}`}">Pagar</a>` : "";
   document.body.dataset.state = ST;
 }
 initSeg(document.getElementById("segVar"), (v) => { VAR = v; render(); });
@@ -314,10 +376,15 @@ const sel = document.getElementById("selState"); sel.value = ST;
 sel.addEventListener("change", () => { ST = sel.value; render(); });
 document.addEventListener("click", (e) => {
   const c = e.target.closest("[data-copy]"); if (c) { copyText(c.dataset.copy, c.dataset.copy); return; }
-  if (e.target.closest("[data-leave]")) toast("En la app abre la confirmación con la fecha exacta de fin de acceso.");
+  if (e.target.closest("[data-leave]")) { const s = states()[ST]; if (s.confirmLeave) openLeave(s); else toast("En la app abre la confirmación con la fecha exacta de fin de acceso."); return; }
+  if (e.target.closest("[data-doleave]")) { document.getElementById("scrim").hidden = true; ST = "cancelada"; sel.value = ST; render(); window.scrollTo({ top: 0 }); toast("Listo: cancelaste la suscripción. Te mandamos un mail con la fecha de fin y qué se conserva."); return; }
+  if (e.target.closest("[data-close]") || e.target.id === "scrim") { document.getElementById("scrim").hidden = true; return; }
+  if (e.target.closest("[data-undo]")) { ST = "anual"; sel.value = ST; render(); toast("Listo: la suscripción sigue. Se renueva el 4/8/2027, con aviso 15 días antes."); return; }
   const a = e.target.closest('a[href="#"]'); if (a) { e.preventDefault(); toast("Fuera del alcance de este prototipo."); }
 });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.getElementById("scrim").hidden = true; });
 hydrateIcons(); render();
+if (qp("baja") === "1") { const s0 = states()[ST]; if (s0.confirmLeave) openLeave(s0); }
 </script>
 </body>
 </html>

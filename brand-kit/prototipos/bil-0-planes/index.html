@@ -153,6 +153,14 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .switch[aria-checked="true"]{background:var(--sky-700)}
 .switch[aria-checked="true"]::after{transform:translateX(18px)}
 
+/* Ciclo del Sitio bonificado (hasta cuándo · qué se conserva · cómo recuperarlo) */
+.sciclo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.sciclo>div{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff;min-width:0}
+.sciclo .sc-k{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--navy-500)}
+.sciclo .sc-k .ic{width:15px;height:15px;color:var(--sky-700)}
+.sciclo p{font-size:13px;color:var(--navy-700);margin-top:4px}
+@media (max-width:760px){.sciclo{grid-template-columns:1fr}}
+
 /* Toast */
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;background:var(--navy-900);color:#fff;padding:12px 18px;border-radius:999px;font-weight:600;font-size:13.5px;box-shadow:var(--shadow-lg);z-index:90;transition:opacity .2s,transform .2s var(--ease);pointer-events:none;max-width:calc(100% - 32px)}
 .toast.on{opacity:1;transform:translate(-50%,0)}
@@ -196,15 +204,15 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
       <p>Cinco pantallas navegables de la suscripción para elegir antes de construir BIL y TRF. Todas cuentan desde el 19/11/2026 y calculan los montos en vivo con las reglas de cobro (centavos enteros, proporcional por días).</p>
     </div>
     <div class="prices">
-      <div><b>Individual</b><span>1 usuario</span><span class="amt">$ 29.900 / mes</span></div>
-      <div><b>Consultorio</b><span>hasta 5 · Salas</span><span class="amt">$ 79.900 / mes</span></div>
-      <div><b>Clínica</b><span>hasta 10 · sala de espera y TV</span><span class="amt">$ 139.900 / mes</span></div>
-      <div><b>Anual</b><span>10 % menos · Sitio bonificado en Consultorio y Clínica</span></div>
+      <div><b>Individual</b><span>1 usuario · regular <s>$ 29.900</s></span><span class="amt">$ 26.910 / mes</span></div>
+      <div><b>Consultorio</b><span>hasta 5 · Salas · regular <s>$ 79.900</s></span><span class="amt">$ 71.910 / mes</span></div>
+      <div><b>Clínica</b><span>hasta 10 · sala de espera y TV · regular <s>$ 139.900</s></span><span class="amt">$ 125.910 / mes</span></div>
+      <div><b>Pagando el año</b><span>Se cobra el año (10 % menos). Sitio bonificado en Consultorio y Clínica mientras la suscripción esté paga. «Pagar mensual» = precios regulares.</span></div>
     </div>
   </section>
   <div class="screens">
     <a class="scr" href="plan-y-uso.html"><span class="n">01</span><h2>Plan y uso</h2><p>Lo que ve el Titular: plan, uso de cupos, lo próximo a pagar y una línea de tiempo del acceso. Dos variantes (Tablero y Ficha) y seis estados, de la prueba al solo lectura.</p><span class="go">Abrir <span data-ic="arrow"></span></span></a>
-    <a class="scr" href="elegir-plan.html"><span class="n">02</span><h2>Elegir o cambiar de plan</h2><p>Los cuatro planes, mensual o anual con el ahorro en pesos, la oferta lanzamiento, el Sitio y un resumen que recalcula lo que pagás hoy (con el proporcional) y qué pasa al bajar.</p><span class="go">Abrir <span data-ic="arrow"></span></span></a>
+    <a class="scr" href="elegir-plan.html"><span class="n">02</span><h2>Elegir o cambiar de plan</h2><p>Los cuatro planes con el precio por mes pagando el año y el interruptor «Pagar mensual», la oferta lanzamiento, el Sitio y un resumen que recalcula lo que pagás hoy (con el proporcional) y qué pasa al bajar.</p><span class="go">Abrir <span data-ic="arrow"></span></span></a>
     <a class="scr" href="pagar.html?metodo=trf"><span class="n">03</span><h2>Pagar</h2><p>Débito automático, pagar el cargo con Mercado Pago o transferir al alias propio del consultorio, con todos los casos: de menos, de más, desde otra cuenta, no llegó y éxito.</p><span class="go">Abrir <span data-ic="arrow"></span></span></a>
     <a class="scr" href="facturacion.html"><span class="n">04</span><h2>Facturación</h2><p>Saldo, cargos (próximo, pagado, vencido con pago parcial), pagos con su forma y comprobante, saldo a favor y la forma de pago activa con «Cambiar».</p><span class="go">Abrir <span data-ic="arrow"></span></span></a>
     <a class="scr" href="avisos.html"><span class="n">05</span><h2>Bandas y avisos</h2><p>Lo que ve el equipo según el estado, en compu y en celular: el Titular con el botón de pagar, la Secretaria sin plata y con «Avisarle». Más el calendario de mails.</p><span class="go">Abrir <span data-ic="arrow"></span></span></a>
@@ -230,7 +238,11 @@ const PLANES = {
 };
 const ORDEN = ["INDIVIDUAL", "CONSULTORIO", "CLINICA", "LIBRE"];
 const SITIO = 14900000;
-const anual = (mesC) => (mesC * 12 * 9) / 10; // 10 % off: entero porque mes·108 es múltiplo de 10
+/* Regla de precios (contrato, ver NOTAS.md «Cómo se muestran los precios»): el año es lista·12 con 10 % menos y el
+   «equivale a … por mes» es el año / 12; los dos en centavos enteros con redondeo half-up. Lo que se COBRA es siempre
+   el año entero: el equivalente solo se muestra. */
+const anual = (mesC) => halfUp(mesC * 12, 9, 10);
+const eqMes = (mesC) => halfUp(anual(mesC), 1, 12);
 const ahorroAnual = (mesC) => mesC * 12 - anual(mesC);
 
 const _ARS = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
@@ -311,6 +323,17 @@ async function copyText(text, label) {
     try { ok = document.execCommand("copy"); } catch (e2) { ok = false; } ta.remove();
   }
   toast(ok ? `Copiado: ${label}` : "No pudimos copiar. Seleccioná el texto y copialo a mano.");
+}
+/* Ciclo del Sitio bonificado: se tiene mientras la suscripción esté paga. `hasta` = último día con el Sitio (fecha
+   civil); `motivo` = "baja" | "impaga". Se usa igual en Plan y uso, Facturación y Avisos. */
+function sitioCicloHTML(hasta, motivo) {
+  const desde = addDays(hasta, 1);
+  const why = motivo === "impaga" ? "si la renovación sigue sin pagar" : "porque cancelaste la suscripción";
+  return `<div class="sciclo">
+    <div><span class="sc-k">${ic("cal")}Hasta cuándo</span><p>Tu Sitio sigue publicado <b>hasta el ${dmy(hasta)}</b>. Desde el ${dmy(desde)}, ${why}, tu página vuelve al Base: logo y acceso al turnero.</p></div>
+    <div><span class="sc-k">${ic("check")}Qué se conserva</span><p>Todo queda guardado, no se borra nada: textos, fotos, servicios, profesionales, el estilo elegido y la configuración. La dirección de tu página sigue siendo la misma.</p></div>
+    <div><span class="sc-k">${ic("refresh")}Cómo recuperarlo</span><p>Si volvés a pagar el año en Consultorio o Clínica, vuelve tal como estaba. Si no, lo podés comprar aparte por ${fmt(SITIO)} y lo tenés también pagando mensual.</p></div>
+  </div>`;
 }
 function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
 /** Lee ?x=… de la URL (para abrir una pantalla en un estado desde otra). */

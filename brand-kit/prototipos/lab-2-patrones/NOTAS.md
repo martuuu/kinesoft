@@ -1,118 +1,121 @@
 # LAB-2 · Patrones y fondos — notas
 
-Prototipo para elegir, no código de producción. Abrí `index.html` (doble clic): ahí están los diez patrones en
-movimiento, en las cuatro combinaciones de color y con texto encima en 9:16, 4:5, 1:1 y 16:9.
+Prototipo para elegir, no código de producción. Abrí `index.html` (doble clic): ahí están los patrones en movimiento,
+en sus combinaciones de color y con texto encima en 9:16, 4:5, 1:1 y 16:9.
 
-## Qué hay
+## Elección de Martin (19-nov, aplicada en MKT-1a)
 
-| # | Patrón | En una línea |
+> «Los colores que van son claramente Sky profundo y Navy, quedan tremendos, y el App claro no está mal tampoco. Los
+> aprobados sin dudar son: Ondas de la C, Trama de puntos, Bruma con grano (con ajustes al grano, no me gusta que esté
+> solid), Cadena de trazos me gusta. Los que no descarto porque podrían ser útiles en secciones o en redes sociales:
+> Grilla de agenda (me gusta el concepto, pero capaz va más para una sección), CO a escala y Retícula de sellos.»
+
+| Grupo | Patrones | Colores en la galería |
 |---|---|---|
-| 01 | Retícula de sellos | El isotipo repetido como trama fina; los puntos lima se prenden de a uno |
-| 02 | Ondas de la C | La C se expande en arcos desde el punto lima, como una señal |
-| 03 | Trama de puntos | El isotipo en semitono: una grilla de puntos que engordan donde pasa la C |
-| 04 | Recorte del isotipo | Un pedazo enorme del isotipo que se sale del cuadro, con sus líneas de construcción |
-| 05 | CO en contorno | La sigla en línea fina, en renglones que corren para lados opuestos; cada tanto una se llena |
-| 06 | Grilla de agenda | Franjas horarias, turnos como bloques y la línea de «ahora» con el punto |
-| 07 | Bruma con grano | Las ondas fuera de foco: degradés sky, grano fino y un solo punto nítido |
-| 08 | Cadena de trazos | Las C enganchadas en un trazo continuo, con ecos en línea fina y un punto que lo recorre |
-| 09 | Constelación | Estrellas sobre una grilla que dibujan la C; el punto lima late |
-| 10 | CO a escala | La sigla a tamaño cartel, hecha de carriles finos; la O lleva un carril lima |
+| **Aprobados** | 02 Ondas de la C · 03 Trama de puntos · 07 Bruma con grano · 08 Cadena de trazos | Sky profundo, Navy, App claro |
+| **De reserva** | 06 Grilla de agenda (sobre todo para la sección de agenda) · 10 CO a escala · 01 Retícula de sellos | Sky profundo, Navy, App claro |
+| **Descartados** | 04 Recorte del isotipo · 05 CO en contorno · 09 Constelación | Los cuatro, lima incluido; plegados al final |
 
-Carpetas de `assets/` (216 SVG, todos salen de las mismas funciones que la galería):
+La galería sigue ese orden. Cada patrón abre en Sky profundo o en Navy (nunca en lima), el selector «Color en todos»
+ofrece solo Sky, Navy y App claro, y la combinación lima existe únicamente dentro de «Descartados». La paleta
+`claro` ahora se llama **App claro** en la galería y en el `<title>` de los SVG. Los números (01..10) se conservan
+como identificador de cada patrón.
 
-- `assets/patron-<nombre>--<color>.svg`: cuadrado 1080×1080, uno por patrón y por color (40).
-- `assets/formatos/…--4x5.svg`, `…--9x16.svg`, `…--16x9.svg`: la misma composición recalculada para cada formato (120).
-  No es un recorte: cada formato reubica las formas para dejar libre la zona del logo y del titular.
-- `assets/mosaicos/mosaico-<nombre>--<color>.svg`: baldosas que repiten sin costura, sobre color plano (16:
-  retícula, CO, agenda y cadena).
-- `assets/animados/loop-<nombre>--<color>--16x9.svg`: el loop dentro del propio SVG (CSS embebido). Sirve como
-  fondo en la web o para grabarlo; Instagram no acepta SVG, eso se exporta a video en MKT.
+## Qué cambió en el grano de la Bruma
 
-Colores: `claro` (fondo de la app), `sky` (#1f4fbe → #0f3781), `navy` (#0f1e33) y `lima` (fondo lima, con el azul
-como acento: es la inversión del logo).
+**Antes («Anterior», queda en el conmutador):** `feTurbulence` fractalNoise a 0,72 ciclos por píxel con 2 octavas, y
+un `feColorMatrix` con alfa = R − 0,4, sobre un rectángulo con opacidad 0,30 a 0,50. Como el ruido ronda R ≈ 0,5, casi
+todo el cuadro quedaba tapado de un 4 % a un 20 %: era un velo lechoso que apagaba el color (el «sólido») y el ruido
+salía en gusanitos de 2 o 3 px.
 
-## Recomendación de sistema
+**Ahora («Fino», bitono y sin velo):**
 
-**Protagonista: 02 · Ondas de la C.** Es el que más dice con menos: sale directo del isotipo, explica la idea de
-la marca (el consultorio que emite hacia afuera, «en línea») y tiene un movimiento natural, el pulso que viaja.
-Funciona en los cuatro colores, aguanta texto largo porque los arcos se apagan hacia el borde, y se puede usar
-con el foco adentro del cuadro (posteo, carga) o casi afuera (hero de la landing, donde solo quedan los arcos).
+- Mismo ruido, pero a **1,25 ciclos por píxel con 2 octavas** (`seed` 7, `stitchTiles`): motas de un píxel.
+- **Dos capas del mismo ruido:** motas claras donde R > 0,53 y motas oscuras donde R < 0,47. En el medio no hay nada,
+  así que no hay velo, y como las claras y las oscuras se compensan, el color del fondo no se corre.
+- **Alfa en rampa** desde el umbral (alfa = opacidad × 5 × distancia al umbral): cada mota tiene su intensidad, como el
+  grano de película, y ninguna llega a pleno. No hay opacidad extra sobre el rectángulo.
+- Opacidad por color (clara / oscura): **Sky** 0,11 blanco / 0,13 azul noche `#091a40` · **Navy** 0,08 blanco / 0,18
+  `#000612` · **App claro** 0,30 blanco / 0,095 `#0f3781` · Lima 0,30 blanco / 0,16 `#3d7010` (solo en descartados).
+- La escala sigue la del dibujo: en la galería se calcula por píxel de pantalla (marcos y ahora también las
+  miniaturas, que antes aplastaban el ruido); en los SVG sueltos, por píxel del archivo (1080 o 1920).
 
-**Apoyo 1: 01 · Retícula de sellos.** Es la textura del sistema: escala chica, densidad pareja, sin foco. Va donde
-Ondas sería demasiado (fondos de sección, mails, piezas con mucho contenido) y existe como mosaico, así que cubre
-cualquier tamaño.
+**Probados y descartados:** solo motas de un color a 0,9 ciclos y 1 octava (se ve la retícula del ruido de Perlin como
+una trama regular de puntos); bitono a 0,9 y 1 octava (granuloso al 200 %); bitono a 1,9 ciclos (pasa el límite del
+píxel y al 200 % casi desaparece).
 
-**Apoyo 2: 07 · Bruma con grano.** Es el fondo callado: las mismas ondas fuera de foco. Para cuando manda el texto o
-una captura del producto (login, hero con mucho copy, historias largas).
+En la sección de la Bruma hay un interruptor **«Grano anterior»** para compararlo en vivo (miniaturas, marcos y
+ampliación). En consola: `LAB2.grainMode = 'v1'` o `'fino'`, o `{ grainMode: 'v1' }` como opción de `LAB2.svg`.
 
-Por qué estos tres: son la misma forma a tres distancias (nítida y grande, repetida y chica, desenfocada), así que
-se reconocen como familia sin repetirse, y entre los tres cubren hero, textura y fondo neutro.
+## Assets
 
-Los otros siete quedan como repertorio para redes, cada uno con su lugar:
+Todos salen de las mismas funciones que la galería (`LAB2.svg` y `LAB2.tile`), con el grano «Fino».
 
-- 03 Trama y 04 Recorte: portadas, destacadas e imagen para compartir (son los más «afiche»).
-- 05 CO en contorno y 10 CO a escala: reels, cierres y piezas donde la sigla es el mensaje.
-- 06 Agenda: todo lo que hable de turnos y agenda (es el único que sale del producto y no del logo).
-- 08 Cadena y 09 Constelación: separadores, pie de página, novedades.
+Vigentes en `assets/` (114 SVG: siete patrones × Sky, Navy y App claro):
+
+- `assets/patron-<nombre>--<color>.svg`: cuadrado 1080×1080 (21).
+- `assets/formatos/patron-<nombre>--<color>--4x5.svg`, `--9x16.svg`, `--16x9.svg` (63). No es un recorte: cada
+  formato reubica las formas para dejar libre la zona del logo y del titular.
+- `assets/mosaicos/mosaico-<nombre>--<color>.svg`: baldosas sin costura sobre color plano, de cadena, agenda y
+  retícula (9).
+- `assets/animados/loop-<nombre>--<color>--16x9.svg`: el loop dentro del propio SVG (CSS embebido) (21).
+
+`<nombre>`: `ondas`, `trama`, `bruma`, `cadena` (aprobados) y `agenda`, `gigante` (= CO a escala), `reticula`
+(reserva). `<color>`: `sky`, `navy`, `claro`.
+
+Archivados en `assets/_archivo/` (no se borró nada; misma estructura de carpetas):
+
+- Los tres descartados (`recorte`, `co`, `constelacion`) en los cuatro colores, más el mosaico de `co`.
+- La combinación `lima` de los siete que quedan.
+- `assets/_archivo/bruma-grano-anterior/`: la Bruma en sky, navy y claro con el grano viejo (cuadrado, formatos y
+  loop), para comparar fuera de la galería.
 
 ## Cómo conviven con el logo
 
-1. **La C blanca es del logo.** En los patrones la C va siempre en un tono del fondo (nunca blanca sobre azul ni
-   azul pleno sobre claro). El único elemento a pleno contraste, además del logo, es el punto lima.
-2. **Un solo foco lima por pieza.** El punto del patrón y el del logo son el mismo gesto: si el patrón ya tiene un
-   punto grande (Recorte, Trama, Ondas), el logo va chico y en la esquina opuesta. Si el logo es protagonista, van
-   Retícula o Bruma.
+1. **La C blanca es del logo.** En los patrones la C va siempre en un tono del fondo. El único elemento a pleno
+   contraste, además del logo, es el punto lima.
+2. **Un solo foco lima por pieza.** Si el patrón ya tiene un punto grande (Ondas, Trama), el logo va chico y en la
+   esquina opuesta. Si el logo es protagonista, van Bruma o Retícula.
 3. **Diagonal.** Logo arriba a la izquierda, titular abajo a la izquierda, foco del patrón arriba a la derecha.
-   Todas las composiciones ya están armadas así, y ningún acento cae en las zonas del logo y del titular.
 4. **Área de respeto.** Alrededor del logo, un alto de baldosa libre de formas fuertes. En Trama y CO a escala hubo
    que correr la composición en el formato cuadrado para cumplirlo: quedó justo, conviene mirarlo.
-5. **El lima con medida.** Las piezas en color `lima` son para acentuar (una oferta, una portada de destacada), no
-   para el fondo de todos los días. Como criterio: una pieza lima cada varias azules en la grilla.
-6. **Velo bajo el texto.** Los marcos de la galería llevan un velo suave del color del fondo detrás del titular.
-   Hay que conservarlo en las plantillas: es lo que mantiene la lectura cuando una forma pasa por debajo.
+5. **Velo bajo el texto.** Los marcos de la galería llevan un velo suave del color del fondo detrás del titular. Hay
+   que conservarlo en las plantillas.
 
-## Legibilidad (medido)
-
-Contraste del texto de ejemplo contra el fondo de cada color:
+## Legibilidad (medido en LAB-2)
 
 | Color | Titular | Rótulo chico | Titular sobre el tono más fuerte del patrón |
 |---|---|---|---|
-| Claro | 11,8:1 | 5,1 a 6,1:1 | 7,8:1 |
+| App claro | 11,8:1 | 5,1 a 6,1:1 | 7,8:1 |
 | Sky | 7,2:1 | 4,5:1 | 3,3:1 a tono pleno · 4,8:1 con el tono medio |
 | Navy | 16,7:1 | 7,1:1 | 4,8:1 |
-| Lima | 13,3:1 | 8,9:1 | 8,6:1 |
 
-Todos pasan AA contra el fondo. El punto flojo es **sky**: si una forma a tono pleno (#5e92cc) queda justo debajo
-de un titular blanco, da 3,3:1, que alcanza para texto grande pero no para texto chico. En las composiciones las
-formas llegan atenuadas a la zona del texto y además está el velo; la regla para las plantillas es no poner texto
-chico sobre el patrón en sky sin velo.
+El punto flojo es **Sky**: una forma a tono pleno (#5e92cc) justo debajo de un titular blanco da 3,3:1, que alcanza
+para texto grande pero no para chico. Regla para las plantillas: nada de texto chico sobre el patrón en Sky sin velo.
+El grano nuevo no cambia estas medidas (no corre el color medio del fondo).
 
 ## Movimiento
 
 - Todo es CSS sobre el SVG (opacidad, escala, traslación, grosor y `stroke-dashoffset`). Sin canvas, sin librerías.
-- El estado quieto es siempre el dibujo completo: cada loop sale de ahí y vuelve ahí, así que el PNG y el primer
-  cuadro del video coinciden.
+- El estado quieto es siempre el dibujo completo: cada loop sale de ahí y vuelve ahí.
+- El grano es quieto: va en una capa aparte encima de lo que se mueve.
 - Con «reducir movimiento» activado en el sistema no se anima nada.
-- Más pesados de pintar: 05 CO en contorno (se mueve todo el cuadro) y 07 Bruma (degradés grandes). Para la web,
-  uno solo por pantalla.
+- La Bruma es la más pesada de pintar (degradés grandes y el filtro del grano): en la web, una sola por pantalla.
 
 ## Para tener en cuenta
 
-- **La sigla CO es provisoria.** En 05 y 10 está armada con la geometría del isotipo (la C más un aro del mismo
-  grosor, la O en lima). Si LAB-1 define otro monograma, se cambia esa pieza y el patrón no se toca.
-- **Bruma usa un filtro SVG para el grano** (`feTurbulence`). En el navegador se ve bien; no probé cómo lo importa
-  Canva. Para Canva conviene usar el PNG que se exporte en MKT-1.
-- **El logo sobre sky.** La baldosa del logo tiene el mismo azul que el fondo sky y se despega poco; en los marcos
-  le puse un filo claro. Para piezas reales en sky hace falta la versión en negativo del logo.
-- **Dos tonos fuera de la paleta**, los dos derivados: en `lima` el verde medio #659e20 (mezcla de lime-500 y
-  lime-700) y en `sky` el color plano de los mosaicos #17439f (punto medio del degradé).
-- Los titulares de los marcos son texto de relleno para probar la lectura, no copy aprobado.
-- Las guías de «Zona segura» son orientativas: el recorte 3:4 de la grilla del perfil en el 4:5 y las franjas que
-  tapa la interfaz en la historia.
+- **El grano es un filtro SVG** (`feTurbulence`). En el navegador se ve como en las capturas; Canva y otras
+  herramientas pueden no importarlo bien. Para redes y Canva conviene exportar a PNG o video (MKT).
+- **La sigla CO de «CO a escala» es provisoria**: está armada con la geometría del isotipo. Si LAB-1 define otro
+  monograma, se cambia esa pieza y el patrón no se toca.
+- **El logo sobre Sky.** La baldosa del logo tiene el mismo azul que el fondo y se despega poco; en los marcos lleva
+  un filo claro. Para piezas reales en Sky hace falta la versión en negativo del logo.
+- **Tono fuera de la paleta:** en `sky`, el color plano de los mosaicos #17439f (punto medio del degradé).
+- Los titulares de los marcos son texto de relleno, no copy aprobado.
 
 ## Cómo se regeneran los SVG
 
-Los generadores viven en `index.html` (bloque `<script id="lab2-gen">`, objeto `LAB2`). En la consola del
-navegador: `LAB2.svg('ondas', 'navy', '4x5', { standalone: true })` devuelve el SVG; `LAB2.tile('reticula', 'sky')`
-el mosaico; con `{ standalone: true, anim: true }` sale el loop. Cualquier tamaño: pasar `{ w, h }` en lugar del
-formato.
+Los generadores viven en `index.html` (bloque `<script id="lab2-gen">`, objeto `LAB2`). En la consola del navegador:
+`LAB2.svg('ondas', 'navy', '4x5', { standalone: true })` devuelve el SVG (el cuadrado es el formato `'1x1'`);
+`LAB2.tile('reticula', 'sky')` el mosaico; con `{ standalone: true, anim: true }` sale el loop. Cualquier tamaño: pasar
+`{ w, h }` en lugar del formato. `LAB2.GROUPS` tiene la elección y `LAB2.KEEP_PALS` los tres colores vigentes.

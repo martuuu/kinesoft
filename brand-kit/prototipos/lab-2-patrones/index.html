@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Patrones y fondos CO</title>
-<meta name="description" content="LAB-2 · Patrones y fondos de Consultorio Online: diez patrones derivados del isotipo, en cuatro combinaciones de color, estáticos y con movimiento sutil.">
+<meta name="description" content="LAB-2 / MKT-1a · Patrones y fondos de Consultorio Online: los cuatro aprobados y los tres de reserva en Sky profundo, Navy y App claro, con los descartados plegados al final.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -63,7 +63,28 @@ button{font:inherit;color:inherit;cursor:pointer}
 /* ---------- Índice ---------- */
 .idx{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px;margin:26px 0 6px;padding:0;list-style:none;border-top:1px solid var(--line)}
 .idx a{display:flex;gap:10px;align-items:baseline;padding:11px 0;border-bottom:1px solid var(--line);text-decoration:none;font-weight:600;font-size:15px;letter-spacing:-.01em}
-.idx a span{font-family:var(--mono);font-size:11px;color:var(--navy-300);font-weight:400}
+.idx a{flex-direction:column;gap:1px}
+.idx a span{font-family:var(--mono);font-size:10.5px;color:var(--navy-300);font-weight:400;letter-spacing:.02em}
+
+/* ---------- Grupos (MKT-1a) ---------- */
+.grp-h{display:grid;gap:4px 40px;padding:72px 0 0}
+.grp-h h2{font-size:clamp(34px,5vw,64px);line-height:.95;letter-spacing:-.045em;font-weight:800;margin:4px 0 0}
+.grp-p{display:block;margin:0;max-width:60ch;color:var(--navy-500);font-size:16px}
+.st{font-style:normal;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:99px;background:var(--sky-100);color:var(--sky-700);margin-left:6px;white-space:nowrap;vertical-align:middle}
+.pat-n .st{margin-left:0}
+.st-aprobados{background:#e4f7c2;color:var(--lime-700)}
+.st-descartados{background:var(--navy-100);color:var(--navy-500)}
+.grp-x{margin-top:72px;border-top:2px solid var(--navy-900)}
+.grp-x>summary{list-style:none;cursor:pointer;display:grid;gap:10px;padding:22px 0 20px;border-bottom:1px solid var(--line)}
+.grp-x>summary::-webkit-details-marker{display:none}
+.grp-x .grp-h{padding:0}
+.grp-x .grp-h h2{color:var(--navy-500)}
+.grp-o{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;color:var(--navy-300)}
+.grp-o b{margin-left:auto;font-family:var(--sans);font-size:14px;letter-spacing:0;text-transform:none;color:var(--sky-700);font-weight:600}
+.grp-o .hd,.grp-x[open] .grp-o .sh{display:none}
+.grp-x[open] .grp-o .hd{display:inline}
+.gcmp{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;margin:0 0 4px;padding:12px 14px;border-radius:12px;background:#fff;box-shadow:0 0 0 1px var(--line);font-size:14px;color:var(--navy-500)}
+.gcmp b{color:var(--navy-900)}
 .idx a:hover{color:var(--sky-700)}
 
 /* ---------- Sección de patrón ---------- */
@@ -182,19 +203,24 @@ dialog .cap{display:flex;justify-content:space-between;gap:12px;color:#c6cfdd;ma
   .tbl td{display:block;border:0;padding:2px 0}
   .tbl td[data-l]::before{content:attr(data-l);display:block;font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-300);margin-top:8px}
   .gpal .mono{display:none}
+  .pals[data-np="3"]{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .pals[data-np="3"] .pal-l{font-size:12px}
+  .pals[data-np="3"] .dl{font-size:9.5px;gap:2px 5px}
 }
 @media (min-width:720px){
   :root{--gut:32px}
   .hero{min-height:480px;margin-top:24px}
   .hero-in{padding:36px 44px 44px}
-  .idx{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .idx{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .pals[data-np="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .grp-h{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);align-items:end}
   .pat{padding-top:78px}
   .pat-h{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);align-items:end}
   .uses{justify-content:flex-start}
   .pals{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
   .frames{display:flex;gap:16px}
   .fig{flex:var(--ar) 1 0}
-  .tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+  .tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;max-width:980px}
   .notes{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.sw i,.sw i::after{transition:none}}
@@ -211,8 +237,8 @@ dialog .cap{display:flex;justify-content:space-between;gap:12px;color:#c6cfdd;ma
         <span class="mono">LAB-2 · Patrones y fondos</span>
       </div>
       <div>
-        <h1>Diez fondos que salen de una <em>C</em> y un punto.</h1>
-        <p>Todos nacen de las formas del isotipo: el arco de la C, su apertura y el punto lima. Cada patrón viene en cuatro combinaciones de color, quieto y con un movimiento lento en loop, y probado con texto encima en los formatos de redes. Es material para elegir: nada de esto es código de producción.</p>
+        <h1>Siete fondos que salen de una <em>C</em> y un punto.</h1>
+        <p>La elección del 19-nov: cuatro aprobados y tres de reserva, en Sky profundo, Navy y App claro. Todos nacen de las formas del isotipo (el arco de la C, su apertura y el punto lima), quietos y con un movimiento lento en loop, probados con texto encima en los formatos de redes. Los tres descartados quedan plegados al final. Nada de esto es código de producción.</p>
       </div>
     </div>
   </header>
@@ -224,10 +250,9 @@ dialog .cap{display:flex;justify-content:space-between;gap:12px;color:#c6cfdd;ma
     <button class="sw" id="tg-safe" aria-pressed="false" type="button"><i></i><span>Zona<em> segura</em></span></button>
     <div class="gpal" role="group" aria-label="Color para todos los patrones">
       <span class="mono">Color en todos</span>
-      <button type="button" class="sw-claro" data-gpal="claro" aria-pressed="false" aria-label="Claro" title="Claro"></button>
       <button type="button" class="sw-sky" data-gpal="sky" aria-pressed="false" aria-label="Sky profundo" title="Sky profundo"></button>
       <button type="button" class="sw-navy" data-gpal="navy" aria-pressed="false" aria-label="Navy" title="Navy"></button>
-      <button type="button" class="sw-lima" data-gpal="lima" aria-pressed="false" aria-label="Lima" title="Lima"></button>
+      <button type="button" class="sw-claro" data-gpal="claro" aria-pressed="false" aria-label="App claro" title="App claro"></button>
     </div>
   </div>
 </div>
@@ -239,14 +264,14 @@ dialog .cap{display:flex;justify-content:space-between;gap:12px;color:#c6cfdd;ma
   <section class="block" id="mosaicos">
     <span class="pat-n">Extra</span>
     <h2>Mosaicos continuos</h2>
-    <p>Cuatro de los patrones también existen como baldosa que se repite sin costura, sobre color plano: sirven para cubrir cualquier tamaño (un fondo de sección, un mail, una pieza impresa). Siguen el color elegido arriba.</p>
+    <p>Tres de los patrones que quedan también existen como baldosa que se repite sin costura, sobre color plano: sirven para cubrir cualquier tamaño (un fondo de sección, un mail, una pieza impresa). Siguen el color elegido arriba. El de CO en contorno quedó archivado.</p>
     <div class="tiles" id="tiles"></div>
   </section>
 
   <section class="block" id="construccion">
     <span class="pat-n">Ficha técnica</span>
     <h2>Cómo se construye</h2>
-    <p>Los diez son SVG; el movimiento es CSS puro sobre el mismo SVG. Ninguno usa canvas, y ninguno necesita JavaScript para animarse: el script de esta página solo arma el dibujo una vez.</p>
+    <p>Los diez (también los descartados) son SVG; el movimiento es CSS puro sobre el mismo SVG. Ninguno usa canvas, y ninguno necesita JavaScript para animarse: el script de esta página solo arma el dibujo una vez.</p>
     <div class="tbl"><table>
       <thead><tr><th>Patrón</th><th>Técnica</th><th>Qué se mueve</th><th>Costo del loop</th><th>Mosaico</th></tr></thead>
       <tbody id="tbody"></tbody>
@@ -254,13 +279,13 @@ dialog .cap{display:flex;justify-content:space-between;gap:12px;color:#c6cfdd;ma
     <ul class="notes">
       <li><b>Barato</b> quiere decir que el navegador solo cambia opacidades o mueve pocas piezas chicas. <b>Medio</b>, que en cada cuadro vuelve a pintar una parte grande del dibujo: para la web conviene usarlo en una sola pieza por pantalla.</li>
       <li>En esta galería solo se anima lo que está a la vista: cada marco se pausa al salir de la pantalla y los patrones lejanos se desmontan. Con «reducir movimiento» activado en el sistema queda la versión quieta.</li>
-      <li>Las siglas CO de los patrones 05 y 10 están armadas con la geometría del isotipo (la C y un aro del mismo grosor). Si LAB-1 define otro monograma, se reemplaza esa pieza y el patrón queda igual.</li>
+      <li>La sigla CO de «CO a escala» (10) está armada con la geometría del isotipo (la C y un aro del mismo grosor). Si LAB-1 define otro monograma, se reemplaza esa pieza y el patrón queda igual. El grano de la Bruma es un filtro quieto encima de lo que se mueve.</li>
     </ul>
   </section>
 
   <footer>
     <span>Consultorio Online · LAB-2 · Patrones y fondos</span>
-    <span>Los SVG sueltos están en <code>assets/</code> (cuadrado), <code>assets/formatos/</code>, <code>assets/mosaicos/</code> y <code>assets/animados/</code>.</span>
+    <span>Los SVG sueltos están en <code>assets/</code> (cuadrado), <code>assets/formatos/</code>, <code>assets/mosaicos/</code> y <code>assets/animados/</code>; los descartados y los de lima, en <code>assets/_archivo/</code>.</span>
   </footer>
 </main>
 
@@ -277,18 +302,18 @@ const sstep=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-
 function rng(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 
 const PAL={
-  claro:{name:'Claro',sub:'Sobre el fondo de la app',bg:{a:165,s:[['#c7dbef',0],['#e5eef8',35],['#f2f6fc',100]]},flat:'#e5eef8',
+  claro:{name:'App claro',sub:'El fondo de la app',bg:{a:165,s:[['#c7dbef',0],['#e5eef8',35],['#f2f6fc',100]]},flat:'#e5eef8',
     hi:'#1f4fbe',mid:'#5e92cc',low:'#8fb5dd',faint:'#b5cfec',shape:'#ffffff',shapeO:.7,blockO:.6,ab:[.5,'#8ecc30'],acc:'#b4e94a',accEdge:'#8ecc30',accLine:'#8ecc30',
-    glow:['#ffffff','#8fb5dd','#b5cfec'],glowO:[.95,.5,.8],grain:[15,55,129],grainO:.3},
+    glow:['#ffffff','#8fb5dd','#b5cfec'],glowO:[.95,.5,.8],grain:[15,55,129],grainO:.3,gr:{l:[255,255,255,.3],d:[15,55,129,.095]}},
   sky:{name:'Sky profundo',sub:'#1f4fbe → #0f3781',bg:{a:135,s:[['#1f4fbe',0],['#0f3781',100]]},flat:'#17439f',
     hi:'#ffffff',mid:'#8fb5dd',low:'#5e92cc',faint:'#3d74b5',shape:'#ffffff',shapeO:.13,blockO:.15,ab:[.24,'#c8f564'],acc:'#c8f564',accLine:'#c8f564',
-    glow:['#5e92cc','#8fb5dd','#0f1e33'],glowO:[.6,.34,.55],grain:[255,255,255],grainO:.42},
+    glow:['#5e92cc','#8fb5dd','#0f1e33'],glowO:[.6,.34,.55],grain:[255,255,255],grainO:.42,gr:{l:[255,255,255,.11],d:[9,26,64,.13]}},
   navy:{name:'Navy',sub:'#0f1e33',bg:{a:160,s:[['#14263f',0],['#0f1e33',50],['#0f1e33',100]]},flat:'#0f1e33',
     hi:'#ffffff',mid:'#5e92cc',low:'#3d74b5',faint:'#3a4d6c',shape:'#1b2d4a',shapeO:1,blockO:1,ab:[.24,'#c8f564'],acc:'#c8f564',accLine:'#c8f564',
-    glow:['#1f4fbe','#3d74b5','#0f3781'],glowO:[.5,.42,.6],grain:[255,255,255],grainO:.34},
+    glow:['#1f4fbe','#3d74b5','#0f3781'],glowO:[.5,.42,.6],grain:[255,255,255],grainO:.34,gr:{l:[255,255,255,.08],d:[0,6,18,.18]}},
   lima:{name:'Lima',sub:'El acento, protagonista',bg:{a:150,s:[['#e2fba6',0],['#d3f77c',50],['#c8f564',100]]},flat:'#d0f674',
     co:'#0f3781',hi:'#0f1e33',mid:'#659e20',low:'#8ecc30',faint:'#b4e94a',shape:'#ffffff',shapeO:.5,blockO:.42,ab:[.9,'#0f3781'],acc:'#1f4fbe',accLine:'#1f4fbe',
-    glow:['#ffffff','#8ecc30','#b4e94a'],glowO:[.8,.5,.8],grain:[61,112,16],grainO:.5}
+    glow:['#ffffff','#8ecc30','#b4e94a'],glowO:[.8,.5,.8],grain:[61,112,16],grainO:.5,gr:{l:[255,255,255,.3],d:[61,112,16,.16]}}
 };
 /* zones: rectángulos [x0,y0,x1,y1] (fracción del cuadro) donde van el logo y el titular; ahí no cae ningún acento. */
 const FMT={
@@ -313,7 +338,7 @@ function ping(c,x,y,r,delay){return c.anim?'<circle class="ping" style="animatio
 /* ---- Patrones ---- */
 const PATS={};
 
-PATS.reticula={n:'01',name:'Retícula de sellos',def:'claro',tile:true,
+PATS.reticula={n:'01',name:'Retícula de sellos',def:'navy',tile:true,
   intent:'El isotipo repetido como trama fina: de cerca se reconoce la marca, de lejos es una textura pareja. Los puntos lima se prenden de a uno, como consultorios que entran en línea.',
   uses:['Fondo de sección','Post de frase','Cabecera de mail'],
   tech:'SVG: seis trazos y unos pocos círculos',moves:'La opacidad de los puntos lima, cada uno a su tiempo',cost:'Muy barato',cm:0,
@@ -378,7 +403,7 @@ PATS.recorte={n:'04',name:'Recorte del isotipo',def:'sky',
     b+=ping(c,dX,cy,dR)+dot(P,dX,cy,dR,'breath-s');
     return{defs,body:b}}};
 
-PATS.co={n:'05',name:'CO en contorno',def:'lima',tile:true,
+PATS.co={n:'05',name:'CO en contorno',def:'navy',tile:true,
   intent:'La sigla en línea fina, corriendo en renglones que van para lados opuestos. Cada tanto una se llena: la C del consultorio y, en el color del punto, la O del online.',
   uses:['Fondo de sección o de llamada a la acción','Reel','Historia','Papelería'],
   tech:'SVG: un trazo por renglón',moves:'Los renglones se deslizan despacio, uno hacia cada lado',cost:'Medio',cm:1,
@@ -393,7 +418,7 @@ PATS.co={n:'05',name:'CO en contorno',def:'lima',tile:true,
       b+='<g class="'+(j%2?'co-r':'co-l')+'" style="--p:'+n(-sup)+'px"><path d="'+d+'" fill="none" stroke="'+P.low+'" stroke-width="'+n(2.4*u)+'" stroke-linejoin="round"/>'+fill+'</g>'}
     return{body:b}}};
 
-PATS.agenda={n:'06',name:'Grilla de agenda',def:'claro',tile:true,
+PATS.agenda={n:'06',name:'Grilla de agenda',def:'navy',tile:true,
   intent:'La agenda vuelta patrón: franjas horarias, turnos como bloques con su barra de servicio y la línea de «ahora» con el punto lima. Habla del producto sin mostrar una pantalla.',
   uses:['Sección de agenda y turnero','Post de funcionalidad','Fondo de sección'],
   tech:'SVG: líneas y rectángulos redondeados',moves:'La línea de «ahora» baja y vuelve; algunos turnos respiran y uno se reserva',cost:'Barato',cm:0,
@@ -426,9 +451,29 @@ PATS.bruma={n:'07',name:'Bruma con grano',def:'sky',
     let b=ci(W*.1,H*.08,m*.95,'ba',1,60,40,1.06,23)+ci(W*1.02,H*1.0,m*.9,'bb',1,-50,-36,1.08,27);
     b+=ci(fx,fy,m*1.5,'bh',.5,-14,10,1.04,31)+ci(fx,fy,m*.98,'bh',.75,12,-8,1.05,26)+ci(fx,fy,r1,'bh',1,-8,6,1.07,19);
     b+=ci(lx,fy,m*.2,'be',1,-8,6,1.07,19)+ci(lx,fy,m*.15,'bl',1,0,0,1.25,7)+dot(P,lx,fy,12*u);
-    const fq=n3(.72/c.grain),k=P.grain.map(v=>n3(v/255));
-    const over='<defs><filter id="gf'+uid+'" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="'+fq+'" numOctaves="2" seed="4"/><feColorMatrix values="0 0 0 0 '+k[0]+' 0 0 0 0 '+k[1]+' 0 0 0 0 '+k[2]+' 1 0 0 0 -0.4"/></filter></defs><rect width="'+W+'" height="'+H+'" filter="url(#gf'+uid+')" opacity="'+P.grainO+'"/>';
-    return{defs,body:b,over}}};
+    return{defs,body:b,over:grain(c,c.grainMode)}}};
+
+/* ---- Grano (MKT-1a, 19-nov) ----
+   El anterior («v1», queda para comparar) sumaba un velo: alfa = R − 0,4 sobre ruido de 2 octavas a ,72 ciclos por
+   píxel con opacidad ,3 a ,5, así que todo el cuadro quedaba tapado de un 4 % a un 20 % y el ruido salía en gusanitos.
+   Se veía como una capa lechosa que apagaba el color («sólido», dijo Martin).
+   El nuevo es bitono y sin velo: del mismo ruido salen motas claras donde R pasa de ,5 + th y motas oscuras donde baja
+   de ,5 − th; en el medio no hay nada. Las dos se compensan, así que el color de fondo no se corre. El alfa sube en
+   rampa desde el umbral (a = opacidad · sl), así que cada mota tiene su intensidad, como el grano de película, y nunca
+   llega a pleno.
+   Probados y descartados: solo motas de un color a ,9 ciclos/px y 1 octava (se ve la retícula del ruido de Perlin
+   como una trama regular de puntos); bitono a ,9 y 1 octava (granuloso al 200 %); bitono a 1,9 (pasa el límite del
+   píxel y al 200 % casi desaparece). Quedó 1,25 ciclos/px con 2 octavas: motas de un píxel, parejas, sin manchas. */
+const GRAIN={fino:{name:'Fino',fq:1.25,oct:2,sl:5,th:.03},v1:{name:'Anterior'}};
+function grain(c,mode){const{W,H,P,uid}=c,G=GRAIN[mode||api.grainMode]||GRAIN.fino;
+  if(!G.fq){const fq=n3(.72/c.grain),k=P.grain.map(v=>n3(v/255));
+    return '<defs><filter id="gf'+uid+'" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="'+fq+'" numOctaves="2" seed="4"/><feColorMatrix values="0 0 0 0 '+k[0]+' 0 0 0 0 '+k[1]+' 0 0 0 0 '+k[2]+' 1 0 0 0 -0.4"/></filter></defs><rect width="'+W+'" height="'+H+'" filter="url(#gf'+uid+')" opacity="'+P.grainO+'"/>'}
+  // capa: color fijo y alfa = a·R + b, con a = opacidad·sl y el umbral en ,5 ± th (dir 1 = claras, −1 = oscuras)
+  const lay=(col,dir,res)=>{const a=col[3]*G.sl,t=dir>0?.5+G.th:.5-G.th,v=col.slice(0,3).map(x=>n3(x/255));
+    return '<feColorMatrix in="n" result="'+res+'" values="0 0 0 0 '+v[0]+' 0 0 0 0 '+v[1]+' 0 0 0 0 '+v[2]+' '+n3(dir*a)+' 0 0 0 '+n3(-dir*a*t)+'"/>'};
+  const f='<feTurbulence type="fractalNoise" baseFrequency="'+n3(G.fq/c.grain)+'" numOctaves="'+G.oct+'" seed="7" stitchTiles="stitch" result="n"/>'
+    +lay(P.gr.d,-1,'d')+lay(P.gr.l,1,'l')+'<feMerge><feMergeNode in="d"/><feMergeNode in="l"/></feMerge>';
+  return '<defs><filter id="gf'+uid+'" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">'+f+'</filter></defs><rect width="'+W+'" height="'+H+'" filter="url(#gf'+uid+')"/>'}
 
 // Cadena: arcos de 250° (la C) tangentes entre sí, uno hacia arriba y otro hacia abajo.
 function chain(r,ym,xa,xb){const th=35*D,dx=2*r*Math.cos(th),dy=r*Math.sin(th),C=k=>[xa+k*dx,ym+(Math.abs(k)%2?dy:-dy)],T=k=>{const a=C(k),b=C(k+1);return[(a[0]+b[0])/2,(a[1]+b[1])/2]};
@@ -514,7 +559,7 @@ function bgDef(P,uid){const a=P.bg.a*D,sx=Math.sin(a)/2,cy=Math.cos(a)/2;
 /* svg(id, paleta, formato|{w,h}, opciones) → string. opciones: anim, uid, standalone, split, grain, fx */
 function svg(id,pal,fmt,o){o=o||{};const F=typeof fmt==='string'?FMT[fmt]:fmt,P=PAL[pal],W=F.w,H=F.h,uid=o.uid||'';
   const zones=(F.zones||[]).map(z=>[z[0]*W,z[1]*H,z[2]*W,z[3]*H]);
-  const c={W,H,P,uid,u:Math.min(W,H)/1080,m:Math.min(W,H),land:W>H*1.15,k:W>H*1.15?'land':W<H*.65?'tall':W<H*.92?'port':'sq',anim:!!o.anim,rnd:rng(o.seed||11),grain:o.grain||1,fx:o.fx,fy:o.fy,
+  const c={W,H,P,uid,u:Math.min(W,H)/1080,m:Math.min(W,H),land:W>H*1.15,k:W>H*1.15?'land':W<H*.65?'tall':W<H*.92?'port':'sq',anim:!!o.anim,rnd:rng(o.seed||11),grain:o.grain||1,grainMode:o.grainMode,fx:o.fx,fy:o.fy,
     avoid:(x,y,p)=>zones.some(z=>x>z[0]-(p||0)&&x<z[2]+(p||0)&&y>z[1]-(p||0)&&y<z[3]+(p||0))};
   const g=PATS[id].gen(c),inner='<defs>'+bgDef(P,uid)+(g.defs||'')+'</defs><rect width="'+W+'" height="'+H+'" fill="url(#bg'+uid+')"/>'+g.body,over=g.over||'';
   if(o.standalone)return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'"'+(o.anim?' class="anim"':'')+'>\n<title>Consultorio Online · '+PATS[id].name+' · '+P.name+(F.ratio?' · '+F.ratio:'')+(o.anim?' · loop':'')+'</title>\n'+(o.anim?'<style>'+ANIM_CSS+'</style>\n'+inner:inner.replace(/ (class|style)="[^"]*"/g,''))+over+'\n</svg>\n';
@@ -547,7 +592,13 @@ const TILES={
 function tile(id,pal){const P=PAL[pal],t=TILES[id](P);
   return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+t.w+' '+t.h+'" width="'+n(t.w*2)+'" height="'+n(t.h*2)+'">\n<title>Consultorio Online · mosaico «'+PATS[id].name+'» · '+P.name+'</title>\n<rect width="'+t.w+'" height="'+t.h+'" fill="'+P.flat+'"/>'+t.body+'\n</svg>\n'}
 
-return{PAL,FMT,PATS,ORDER:['reticula','ondas','trama','recorte','co','agenda','bruma','cadena','constelacion','gigante'],TILE_IDS:['reticula','co','agenda','cadena'],PAL_IDS:['claro','sky','navy','lima'],FMT_IDS:['9x16','4x5','1x1','16x9'],ANIM_CSS,svg,tile};
+const api={PAL,FMT,PATS,GRAIN,grainMode:'fino',/* Elección de Martin (MKT-1a, 19-nov): cuatro aprobados, tres de reserva y tres descartados. Colores: Sky profundo y
+   Navy primero, App claro después; lima solo queda entre los descartados (y en assets/_archivo/). */
+GROUPS:[{id:'aprobados',name:'Aprobados',ids:['ondas','trama','bruma','cadena'],pals:['sky','navy','claro']},
+  {id:'reserva',name:'De reserva',ids:['agenda','gigante','reticula'],pals:['sky','navy','claro']},
+  {id:'descartados',name:'Descartados',ids:['recorte','co','constelacion'],pals:['sky','navy','claro','lima'],archived:true}],
+ORDER:['ondas','trama','bruma','cadena','agenda','gigante','reticula','recorte','co','constelacion'],TILE_IDS:['cadena','agenda','reticula'],PAL_IDS:['sky','navy','claro','lima'],KEEP_PALS:['sky','navy','claro'],FMT_IDS:['9x16','4x5','1x1','16x9'],ANIM_CSS,svg,tile};
+return api;
 })();
 </script>
 
@@ -566,23 +617,39 @@ const GUIDE={'4x5':'<u style="left:0"></u><u style="right:0"></u><i></i><em styl
 
 /* ---------- Armado de la página ---------- */
 const pats=$('#pats'),idx=$('#idx'),tbody=$('#tbody');
-L.ORDER.forEach(id=>{const p=L.PATS[id];
-  idx.insertAdjacentHTML('beforeend','<li><a href="#p-'+id+'"><span>'+p.n+'</span>'+p.name+'</a></li>');
-  const pals=L.PAL_IDS.map(k=>{const P=L.PAL[k];return '<div><button type="button" class="pal" data-pal="'+k+'" aria-pressed="'+(k===p.def)+'" aria-label="Ver «'+p.name+'» en '+P.name+'"><span class="th"></span><span class="pal-l">'+P.name+'<small>'+P.sub+'</small></span></button>'
-    +'<div class="dl"><span>SVG</span><a href="assets/patron-'+id+'--'+k+'.svg">1:1</a><a href="assets/formatos/patron-'+id+'--'+k+'--4x5.svg">4:5</a><a href="assets/formatos/patron-'+id+'--'+k+'--9x16.svg">9:16</a><a href="assets/formatos/patron-'+id+'--'+k+'--16x9.svg">16:9</a><a href="assets/animados/loop-'+id+'--'+k+'--16x9.svg">loop</a></div></div>'}).join('');
+const ST={aprobados:'Aprobado',reserva:'De reserva',descartados:'Descartado'};
+const GTXT={
+  aprobados:'Los que van sin dudar. Son la base del sistema para la landing, la app y las redes. La Bruma ya lleva el grano nuevo, más fino.',
+  reserva:'No se descartan: pueden servir en una sección puntual o en redes. La Grilla de agenda, sobre todo para la sección de agenda y turnero.',
+  descartados:'Quedan para consulta. Sus SVG, igual que los de la combinación lima, están en <code>assets/_archivo/</code>.'};
+const GRAIN_CMP='<div class="gcmp"><span><b>Grano nuevo:</b> fino y bitono, sin velo. Prendé el interruptor para ver el anterior.</span><button class="sw" id="tg-grain" type="button" aria-pressed="false"><i></i><span>Grano anterior</span></button></div>';
+function section(id,G){const p=L.PATS[id],def=G.pals.includes(p.def)?p.def:G.pals[0];
+  const pals=G.pals.map(k=>{const P=L.PAL[k],base='assets/'+(G.archived||k==='lima'?'_archivo/':'');
+    return '<div><button type="button" class="pal" data-pal="'+k+'" aria-pressed="'+(k===def)+'" aria-label="Ver «'+p.name+'» en '+P.name+'"><span class="th"></span><span class="pal-l">'+P.name+'<small>'+P.sub+'</small></span></button>'
+    +'<div class="dl"><span>SVG</span><a href="'+base+'patron-'+id+'--'+k+'.svg">1:1</a><a href="'+base+'formatos/patron-'+id+'--'+k+'--4x5.svg">4:5</a><a href="'+base+'formatos/patron-'+id+'--'+k+'--9x16.svg">9:16</a><a href="'+base+'formatos/patron-'+id+'--'+k+'--16x9.svg">16:9</a><a href="'+base+'animados/loop-'+id+'--'+k+'--16x9.svg">loop</a></div></div>'}).join('');
   const frames=L.FMT_IDS.map(f=>{const F=L.FMT[f];return '<figure class="fig" data-fmt="'+f+'" style="--ar:'+(F.w/F.h).toFixed(4)+'"><button type="button" class="frame" data-fmt="'+f+'" style="--ar:'+(F.w/F.h).toFixed(4)+'" aria-label="Ampliar «'+p.name+'» en formato '+F.ratio+'"><span class="art"></span>'+overlay(f)+'</button><figcaption><b>'+F.label+' · '+F.ratio+'</b><span>'+F.w+'×'+F.h+'</span></figcaption></figure>'}).join('');
-  pats.insertAdjacentHTML('beforeend','<section class="pat" id="p-'+id+'" data-id="'+id+'" data-pal="'+p.def+'"><div class="pat-h"><div><span class="pat-n">'+p.n+' / 10</span><h2>'+p.name+'</h2><p>'+p.intent+'</p></div><ul class="uses"><li class="uses-t mono" style="background:none;border:0;padding:0">Dónde lo usaría</li>'+p.uses.map(u=>'<li>'+u+'</li>').join('')+'</ul></div>'
-    +'<div class="row-t mono"><span><b>Quieto</b> · cuatro combinaciones de color</span><span>Tocá una para probarla abajo</span></div><div class="pals">'+pals+'</div>'
-    +'<div class="row-t mono"><span><b>En movimiento</b> · con texto y logo encima</span><span>Tocá un marco para ampliarlo</span></div><div class="frames">'+frames+'</div></section>');
-  tbody.insertAdjacentHTML('beforeend','<tr><td><span>'+p.n+'</span>'+p.name+'</td><td data-l="Técnica">'+p.tech+' + CSS</td><td data-l="Qué se mueve">'+p.moves+'</td><td data-l="Costo del loop"><span class="cost'+(p.cm?' m':'')+'">'+p.cost+'</span></td><td data-l="Mosaico">'+(p.tile?'Sí, en <code>assets/mosaicos/</code>':'No: es una composición')+'</td></tr>');
+  tbody.insertAdjacentHTML('beforeend','<tr><td><span>'+p.n+'</span>'+p.name+'<em class="st st-'+G.id+'">'+ST[G.id]+'</em></td><td data-l="Técnica">'+p.tech+' + CSS</td><td data-l="Qué se mueve">'+p.moves+'</td><td data-l="Costo del loop"><span class="cost'+(p.cm?' m':'')+'">'+p.cost+'</span></td><td data-l="Mosaico">'+(p.tile&&L.TILE_IDS.includes(id)?'Sí, en <code>assets/mosaicos/</code>':p.tile?'Sí, archivado':'No: es una composición')+'</td></tr>');
+  return '<section class="pat" id="p-'+id+'" data-id="'+id+'" data-pal="'+def+'" data-pals="'+G.pals.join(',')+'"><div class="pat-h"><div><span class="pat-n">'+p.n+' · <em class="st st-'+G.id+'">'+ST[G.id]+'</em></span><h2>'+p.name+'</h2><p>'+p.intent+'</p></div><ul class="uses"><li class="uses-t mono" style="background:none;border:0;padding:0">Dónde lo usaría</li>'+p.uses.map(u=>'<li>'+u+'</li>').join('')+'</ul></div>'
+    +(id==='bruma'?GRAIN_CMP:'')
+    +'<div class="row-t mono"><span><b>Quieto</b> · '+(G.pals.length===3?'tres':'cuatro')+' combinaciones de color</span><span>Tocá una para probarla abajo</span></div><div class="pals" data-np="'+G.pals.length+'">'+pals+'</div>'
+    +'<div class="row-t mono"><span><b>En movimiento</b> · con texto y logo encima</span><span>Tocá un marco para ampliarlo</span></div><div class="frames">'+frames+'</div></section>'}
+L.GROUPS.forEach(G=>{
+  const head='<span><span class="pat-n">'+G.ids.length+' patrones</span><h2>'+G.name+'</h2></span><span class="grp-p">'+GTXT[G.id]+'</span>',body=G.ids.map(id=>section(id,G)).join('');
+  if(G.archived){
+    pats.insertAdjacentHTML('beforeend','<details class="grp grp-x" id="g-'+G.id+'"><summary><span class="grp-h">'+head+'</span><span class="grp-o mono">'+G.ids.map(i=>L.PATS[i].name).join(' · ')+'<b><span class="sh">Ver los tres</span><span class="hd">Plegar</span></b></span></summary>'+body+'</details>');
+    idx.insertAdjacentHTML('beforeend','<li><a href="#g-'+G.id+'" data-open="g-'+G.id+'"><span>'+G.ids.length+' · plegados</span>'+G.name+'</a></li>')}
+  else{
+    pats.insertAdjacentHTML('beforeend','<div class="grp" id="g-'+G.id+'"><div class="grp-h">'+head+'</div>'+body+'</div>');
+    G.ids.forEach(id=>idx.insertAdjacentHTML('beforeend','<li><a href="#p-'+id+'"><span>'+L.PATS[id].n+' · '+ST[G.id].toLowerCase()+'</span>'+L.PATS[id].name+'</a></li>'))}
 });
 function overlay(f){return '<span class="ov"><span class="lg">'+TILE+'<span>Consultorio <b>Online</b></span></span><span class="tx"><span class="kick">'+COPY[f][0]+'</span><span class="hl" style="display:block">'+COPY[f][1]+'</span></span></span><span class="gd">'+GUIDE[f]+'</span>'}
 
 function fillFrame(fr,id,pal){const f=fr.dataset.fmt,w=fr.clientWidth||320,dpr=Math.min(2,window.devicePixelRatio||1);
   const r=L.svg(id,pal,f,{anim:true,split:true,uid:'f'+(++UID),grain:L.FMT[f].w/(w*dpr)});
   $('.art',fr).innerHTML=r.main+r.over;fr.dataset.pal=pal}
-function build(sec){const id=sec.dataset.id,pal=sec.dataset.pal;
-  $$('.pal',sec).forEach(b=>{const th=$('.th',b);if(!th.firstChild)th.innerHTML=L.svg(id,b.dataset.pal,'16x9',{uid:'t'+(++UID)})});
+// La miniatura también recibe la escala del grano: sin ella, la Bruma de 1920 se achica a ~300 px y el ruido se aplasta.
+function build(sec){const id=sec.dataset.id,pal=sec.dataset.pal,dpr=Math.min(2,window.devicePixelRatio||1);
+  $$('.pal',sec).forEach(b=>{const th=$('.th',b);if(!th.firstChild)th.innerHTML=L.svg(id,b.dataset.pal,'16x9',{uid:'t'+(++UID),grain:1920/((th.clientWidth||300)*dpr)})});
   $$('.frame',sec).forEach(fr=>fillFrame(fr,id,pal));sec.dataset.built='1'}
 function clear(sec){$$('.th,.art',sec).forEach(e=>{e.innerHTML=''});delete sec.dataset.built}
 function setPal(sec,pal){sec.dataset.pal=pal;$$('.pal',sec).forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.pal===pal)));
@@ -603,7 +670,9 @@ syncReduce();reduce.addEventListener('change',()=>{syncReduce();if(!reduce.match
 tgS.addEventListener('click',()=>{const on=tgS.getAttribute('aria-pressed')!=='true';tgS.setAttribute('aria-pressed',String(on));document.documentElement.classList.toggle('safe',on)});
 document.addEventListener('click',e=>{
   const g=e.target.closest('[data-gpal]');
-  if(g){$$('[data-gpal]').forEach(b=>b.setAttribute('aria-pressed',String(b===g)));$$('.pat').forEach(s=>setPal(s,g.dataset.gpal));tiles(g.dataset.gpal);return}
+  if(g){$$('[data-gpal]').forEach(b=>b.setAttribute('aria-pressed',String(b===g)));$$('.pat').forEach(s=>{if(s.dataset.pals.split(',').includes(g.dataset.gpal))setPal(s,g.dataset.gpal)});tiles(g.dataset.gpal);return}
+  const tg=e.target.closest('#tg-grain');if(tg){const on=tg.getAttribute('aria-pressed')!=='true';tg.setAttribute('aria-pressed',String(on));L.grainMode=on?'v1':'fino';const sec=$('#p-bruma');if(sec.dataset.built){clear(sec);build(sec)}return}
+  const op=e.target.closest('[data-open]');if(op){const d=document.getElementById(op.dataset.open);if(d)d.open=true}
   const p=e.target.closest('.pal');if(p){setPal(p.closest('.pat'),p.dataset.pal);return}
   const fr=e.target.closest('.pat .frame');if(fr)zoom(fr);
 });

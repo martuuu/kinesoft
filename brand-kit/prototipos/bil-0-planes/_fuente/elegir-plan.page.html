@@ -6,10 +6,8 @@
 <style>
 /*@BASE_CSS*/
 .period{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px}
-.pseg{display:inline-flex;padding:4px;border-radius:999px;background:var(--glass-bg-strong);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
-.pseg button{border:0;background:transparent;min-height:40px;padding:0 18px;border-radius:999px;font-weight:700;font-size:14px;color:var(--navy-500);display:inline-flex;align-items:center;gap:8px}
-.pseg button[aria-pressed="true"]{background:var(--navy-900);color:#fff}
-.pseg .off{background:var(--lime-300);color:var(--navy-900);border-radius:999px;font-size:11px;padding:2px 7px}
+.pswitch{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:4px 16px 4px 8px;border-radius:999px;background:var(--glass-bg-strong);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow)}
+.pswitch label{font-weight:700;font-size:14px;cursor:pointer}
 .period p{font-size:13.5px;color:var(--navy-500)}
 .period p b{color:var(--navy-900)}
 .launch{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:16px;align-items:center;background:var(--navy-900);color:#fff;border-radius:var(--r-lg);padding:16px 20px;margin-bottom:16px;position:relative;overflow:hidden}
@@ -21,6 +19,9 @@
 .launch li{display:flex;gap:6px;align-items:center}
 .launch li .ic{width:14px;height:14px;color:var(--lime-300)}
 .launch .fill{background:rgba(255,255,255,.08);color:#fff;border-color:var(--lime-300)}
+.launch.soft{background:#fff;color:var(--navy-900);box-shadow:var(--shadow-card)}
+.launch.soft p{color:var(--navy-500)}
+.launch.soft .mark{background:var(--sky-100);color:var(--sky-700)}
 @media (max-width:760px){.launch{grid-template-columns:1fr}.launch .mark{display:none}}
 
 .plans{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
@@ -32,7 +33,8 @@
 .plan .price{margin-top:14px;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
 .plan .price .amt{font-size:25px;font-weight:700;letter-spacing:-.03em}
 .plan .price small{font-size:13px;color:var(--navy-400)}
-.plan .eq{font-size:12.5px;color:var(--navy-500);margin-top:4px;min-height:36px}
+.plan .eq{font-size:12.5px;color:var(--navy-500);margin-top:4px;min-height:54px;line-height:1.5}
+.plan .eq b{color:var(--navy-900)}
 .plan .eq s{color:var(--navy-300)}
 .plan .save{color:var(--success-fg);font-weight:700}
 .plan ul{list-style:none;margin:12px 0 0;padding:12px 0 0;border-top:1px solid var(--line);display:grid;gap:7px;font-size:13px;flex:1;align-content:start}
@@ -90,6 +92,8 @@
 .rige{display:flex;gap:8px;align-items:flex-start;font-size:13px;background:var(--sky-50);color:var(--sky-800);padding:10px 12px;border-radius:12px;margin-top:12px}
 .tnote{font-size:12.5px;color:var(--navy-400);margin-top:10px}
 .empty-today{font-size:13.5px;color:var(--navy-500);padding:4px 0}
+.eqline{font-size:12.5px;color:var(--navy-500);margin-top:2px}
+.eqline s{color:var(--navy-300)}
 </style>
 </head>
 <body>
@@ -119,25 +123,14 @@
   <div class="ph"><h1 id="h1">Elegí tu plan</h1></div>
 
   <div class="period">
-    <div class="pseg" id="segPer" role="group" aria-label="Forma de pago">
-      <button data-v="mes" aria-pressed="true">Mensual</button><button data-v="anual" aria-pressed="false">Anual <span class="off">−10 %</span></button>
+    <div class="pswitch">
+      <button class="switch" role="switch" aria-checked="false" id="swMes" aria-labelledby="swMesL" aria-describedby="perHint"></button>
+      <label id="swMesL" for="swMes">Pagar mensual</label>
     </div>
     <p id="perHint"></p>
   </div>
 
-  <section class="launch" aria-labelledby="lt">
-    <div class="mark">CO</div>
-    <div>
-      <h2 id="lt">Oferta lanzamiento: pagá el año en Consultorio o Clínica y el <b>Sitio va bonificado</b></h2>
-      <p>El Sitio cuesta <span class="mono">$ 149.000</span> por única vez. Vigente para pagos anuales hechos hasta el <span class="fill">[fecha de fin]</span>.</p>
-      <ul>
-        <li><span data-ic="check"></span>El Sitio queda tuyo aunque después pases a mensual</li>
-        <li><span data-ic="check"></span>Individual anual tiene el 10 %, el Sitio se paga aparte</li>
-        <li><span data-ic="check"></span>No se renueva sin avisarte 15 días antes</li>
-      </ul>
-    </div>
-    <span class="tag" style="background:#ffd27a;color:var(--navy-900);justify-self:start;align-self:start" title="Condiciones a revisar con el abogado">revisar</span>
-  </section>
+  <section class="launch" id="launch" aria-labelledby="lt"></section>
 
   <div class="plans" id="plans"></div>
 
@@ -179,7 +172,10 @@ const BUL = {
 const WHO = { INDIVIDUAL: "Para vos solo · 1 usuario", CONSULTORIO: "Hasta 5 usuarios", CLINICA: "Hasta 10 usuarios", LIBRE: "A medida" };
 
 let cur = qp("desde") && CUR[qp("desde")] ? qp("desde") : "prueba";
-let tgt = { plan: qp("plan") || CUR[cur].plan, period: qp("periodo") || (CUR[cur].period === "anual" ? "anual" : "mes"), sitio: qp("sitio") === "1" };
+/* Interruptor «Pagar mensual»: apagado (vista anual) por defecto. Excepción: quien YA paga mensual entra con el
+   interruptor prendido, para que el resumen no le proponga un cambio de ciclo que no pidió (duda 11 de NOTAS). */
+const defPeriod = (k) => (CUR[k].period === "mes" ? "mes" : "anual");
+let tgt = { plan: qp("plan") || CUR[cur].plan, period: qp("periodo") === "mes" || qp("periodo") === "anual" ? qp("periodo") : defPeriod(cur), sitio: qp("sitio") === "1" };
 let picked = new Set(); // quiénes dejan de entrar al bajar
 
 const YEAR = { start: "2026-08-04", end: "2027-08-04" };
@@ -191,6 +187,8 @@ function compute() {
   const bonif = t.period === "anual" && t.plan !== "INDIVIDUAL";
   const sitioLines = c.sitio ? [] : bonif ? [["Sitio del consultorio (por única vez)", SITIO], ["Oferta lanzamiento: Sitio bonificado", -SITIO]] : t.sitio ? [["Sitio del consultorio (por única vez)", SITIO]] : [];
   const sitioPaidToday = !c.sitio && !bonif && t.sitio;
+  if (bonif && !c.sitio) r.notes.push("El Sitio bonificado no se cobra, ni ahora ni después, y lo tenés mientras tu suscripción esté paga. Si la cancelás o queda impaga, tu página vuelve al Base y todo su contenido queda guardado.");
+  if (c.sitio && t.period === "mes") r.notes.push("Tu Sitio bonificado sigue si pasás a mensual, mientras la suscripción esté paga y sin cortes.");
   r.down = dir < 0 ? { need: c.users.length - PLANES[t.plan].users, when: null } : null;
   if (r.down && r.down.need <= 0) r.down = null;
 
@@ -269,24 +267,25 @@ function compute() {
 function planCard(k) {
   const c = CUR[cur], P = PLANES[k], an = tgt.period === "anual";
   const isCur = k === c.plan && (c.period === "prueba" || c.period === tgt.period);
+  const isCurPlan = k === c.plan;
   const sel = tgt.plan === k;
   let price, eq = "";
   if (k === "LIBRE") { price = `<span class="amt" style="font-family:var(--font)">A medida</span>`; eq = "Te armamos una propuesta según tu institución."; }
-  else if (an) { price = `<span class="amt">${fmt(anual(P.mes))}</span><small>por año</small>`; eq = `<s class="mono">${fmt(P.mes * 12)}</s> · equivale a <span class="mono">${fmt(anual(P.mes) / 12)}</span> por mes<br><span class="save">Ahorrás ${fmt(ahorroAnual(P.mes))}</span>`; }
-  else { price = `<span class="amt">${fmt(P.mes)}</span><small>por mes</small>`; eq = `O <span class="mono">${fmt(anual(P.mes))}</span> por año (10 % menos)`; }
+  // Regla de precios: en grande el equivalente mensual pagando el año; debajo lo que se cobra y el precio regular.
+  else if (an) { price = `<span class="amt">${fmt(eqMes(P.mes))}</span><small>por mes</small>`; eq = `Se cobra <b class="mono">${fmt(anual(P.mes))}</b> por año<br>Precio regular <s class="mono">${fmt(P.mes)}</s> por mes · <span class="save">ahorrás ${fmt(ahorroAnual(P.mes))}</span>`; }
+  else { price = `<span class="amt">${fmt(P.mes)}</span><small>por mes</small>`; eq = `Se cobra cada mes, el día 4<br>Pagando el año: <span class="mono">${fmt(eqMes(P.mes))}</span> por mes`; }
   let site = "";
   if (k !== "LIBRE") {
     if (c.sitio) site = `<div class="site bonif">${ic("globe")}Ya tenés el Sitio</div>`;
-    else if (k === "INDIVIDUAL") site = `<div class="site">${ic("globe")}Sitio: ${fmt(SITIO)} aparte</div>`;
-    else if (an) site = `<div class="site bonif">${ic("spark")}<span><b>Sitio bonificado</b> · ahorrás ${fmt(SITIO)} más</span></div>`;
-    else site = `<div class="site">${ic("globe")}Sitio: ${fmt(SITIO)}, o bonificado con el anual</div>`;
+    else if (an && k !== "INDIVIDUAL") site = `<div class="site bonif">${ic("spark")}<span><b>Sitio bonificado</b> · ahorrás ${fmt(SITIO)} más</span></div>`;
+    else site = `<div class="site">${ic("globe")}Sitio: ${fmt(SITIO)} aparte</div>`;
   }
   const dir = ORDEN.indexOf(k) - ORDEN.indexOf(c.plan);
   let btn;
   if (k === "LIBRE") btn = `<button class="btn ${sel ? "btn-primary" : "btn-ghost"} btn-block" data-plan="LIBRE">Consultanos</button>`;
   else if (isCur && c.period !== "prueba") btn = `<button class="btn btn-ghost btn-block" data-plan="${k}" ${sel ? 'aria-pressed="true"' : ""}>${sel ? "Tu plan actual" : "Volver a tu plan"}</button>`;
   else btn = `<button class="btn ${sel ? "btn-primary" : "btn-ghost"} btn-block" data-plan="${k}">${sel ? ic("check") + "Elegido" : dir > 0 ? `Subir a ${P.label}` : dir < 0 ? `Bajar a ${P.label}` : c.period === "prueba" ? `Elegir ${P.label}` : `Pasar a ${tgt.period === "anual" ? "anual" : "mensual"}`}</button>`;
-  const now = isCur ? `<span class="tag t-dark now">${c.period === "prueba" ? "En prueba" : "Tu plan"}</span>` : "";
+  const now = isCurPlan ? `<span class="tag t-dark now">${c.period === "prueba" ? "En prueba" : c.period === "anual" ? "Tu plan · anual" : "Tu plan · mensual"}</span>` : "";
   return `<article class="plan" aria-current="${sel}" aria-labelledby="p-${k}">${now}<h3 id="p-${k}">${P.label}</h3><div class="who">${WHO[k]}</div><div class="price">${price}</div><div class="eq">${eq}</div><ul>${BUL[k].map((b) => b[0] === "+" ? `<li class="plus">${ic("check")}${esc(b.slice(1))}</li>` : `<li>${ic("check")}${esc(b)}</li>`).join("")}</ul>${site}<div class="pick">${btn}</div></article>`;
 }
 
@@ -298,7 +297,7 @@ function sitioCard() {
   else if (bonif) right = `<span class="tag t-lime">${ic("spark")}Bonificado</span>`;
   else right = `<span class="amt">${fmt(SITIO)}</span><button class="switch" role="switch" aria-checked="${tgt.sitio}" aria-label="Sumar el Sitio" id="swSitio"></button>`;
   const lvl = c.sitio || bonif || tgt.sitio ? 1 : 0;
-  return `<div class="addon"><div class="ai">${ic("globe")}</div><div class="atext"><h3>Sitio del consultorio</h3><p>${c.sitio ? "Bonificado con tu pago anual: es tuyo y no se vuelve a cobrar." : bonif ? "Va incluido con el anual de " + PLANES[tgt.plan].label + " por la oferta lanzamiento." : "Opcional, por única vez. Pagando el año en Consultorio o Clínica va bonificado."}</p></div><div class="right">${right}</div></div>
+  return `<div class="addon"><div class="ai">${ic("globe")}</div><div class="atext"><h3>Sitio del consultorio</h3><p>${c.sitio ? "Bonificado con tu pago anual: no se vuelve a cobrar. Lo tenés mientras tu suscripción esté paga." : bonif ? "Bonificado con el anual de " + PLANES[tgt.plan].label + " por la oferta lanzamiento. Lo tenés mientras tu suscripción esté paga; si se cancela, tu página vuelve al Base y el contenido queda guardado." : "Opcional, por única vez. Pagando el año en Consultorio o Clínica va bonificado."}</p></div><div class="right">${right}</div></div>
   <div class="tiers"><div class="${lvl === 0 ? "on" : ""}"><b>Base · incluido</b>Tu logo y el acceso al turnero y al portal.</div><div class="${lvl === 1 ? "on" : ""}"><b>Sitio · ${fmt(SITIO)}</b>Página completa: turnos, servicios, profesionales y contacto.</div><div><b>Sitio PRO · a presupuesto</b>Dominio propio y diseño a medida. <button class="btn-link" data-contact>Consultanos</button></div></div>`;
 }
 
@@ -319,10 +318,20 @@ function lineHTML([l, c]) { return `<div class="tl ${c < 0 ? "minus" : ""}"><spa
 function render() {
   const c = CUR[cur];
   document.getElementById("h1").textContent = c.period === "prueba" ? "Elegí tu plan" : "Cambiar de plan";
-  setSeg(document.getElementById("segPer"), tgt.period);
-  document.getElementById("perHint").innerHTML = tgt.period === "anual"
-    ? `Pagando el año ahorrás <b>${fmt(ahorroAnual(PLANES.CONSULTORIO.mes))}</b> en Consultorio y <b>${fmt(ahorroAnual(PLANES.CLINICA.mes))}</b> en Clínica, más el Sitio bonificado.`
-    : `Pagás cada mes, el día 4. Con el anual ahorrás 10 %: <b>${fmt(ahorroAnual(PLANES.CONSULTORIO.mes))}</b> por año en Consultorio.`;
+  const an = tgt.period === "anual";
+  document.getElementById("swMes").setAttribute("aria-checked", String(!an));
+  document.getElementById("perHint").innerHTML = an
+    ? `Precios por mes <b>pagando el año</b>, con 10 % menos y el Sitio bonificado en Consultorio y Clínica. El año se cobra entero, por adelantado.`
+    : `Precios de lista: se cobra cada mes, el día 4. Sin Sitio bonificado.`;
+  document.getElementById("launch").className = "launch" + (an ? "" : " soft");
+  document.getElementById("launch").innerHTML = an
+    ? `<div class="mark">CO</div><div><h2 id="lt">Oferta lanzamiento: pagando el año en Consultorio o Clínica, el <b>Sitio va bonificado</b></h2>
+      <p>El Sitio cuesta <span class="mono">${fmt(SITIO)}</span> por única vez; con el anual no lo pagás. Vigente para pagos anuales hechos hasta el <span class="fill">[fecha de fin]</span>.</p>
+      <ul><li>${ic("check")}Lo tenés mientras tu suscripción esté paga, también si después pasás a mensual</li><li>${ic("check")}Si la cancelás o queda impaga, tu página vuelve al Base y todo queda guardado</li><li>${ic("check")}Individual anual tiene el 10 %; el Sitio se paga aparte</li><li>${ic("check")}No se renueva sin avisarte 15 días antes</li></ul></div>
+      <span class="tag" style="background:#ffd27a;color:var(--navy-900);justify-self:start;align-self:start" title="Condiciones a revisar con el abogado">revisar</span>`
+    : `<div class="mark">CO</div><div><h2 id="lt" style="font-size:16px">Pagando mensual, el Sitio no va bonificado</h2>
+      <p>Pagando el año en Consultorio o Clínica tenés 10 % menos y el Sitio de <span class="mono">${fmt(SITIO)}</span> bonificado.</p></div>
+      <button class="btn btn-ghost btn-sm" data-anual style="justify-self:start">Ver precios pagando el año</button>`;
   document.getElementById("plans").innerHTML = ORDEN.map(planCard).join("");
   document.getElementById("sitioCard").innerHTML = sitioCard();
   const r = compute();
@@ -346,7 +355,8 @@ function render() {
   const ctaHTML = (cls) => href && !dis ? `<a class="btn ${ctaCls} ${cls}" href="${href}">${esc(cta)}</a>` : `<button class="btn ${ctaCls} ${cls}" ${dis} data-confirm>${esc(cta)}</button>`;
   const laterSum = r.laterTotal ? `<div class="ttotal" style="margin-top:6px;padding-top:8px"><span style="font-weight:700;font-size:13.5px">${esc(r.laterTotal[0])}</span><span class="amt" style="font-size:17px">${fmt(r.laterTotal[1])}</span></div>` : "";
   S.innerHTML = `<div class="ticket-wrap"><div class="ticket">
-    <h3 style="display:flex;justify-content:space-between;font-size:13px;color:var(--navy-500)"><span>Resumen · ${esc(PLANES[tgt.plan].label)} ${tgt.period === "anual" ? "anual" : "mensual"}</span>${ic("receipt")}</h3>
+    <h3 style="display:flex;justify-content:space-between;font-size:13px;color:var(--navy-500)"><span>Resumen · ${esc(PLANES[tgt.plan].label)} ${an ? "anual" : "mensual"}</span>${ic("receipt")}</h3>
+    ${an ? `<p class="eqline">Equivale a <b class="mono">${fmt(eqMes(PLANES[tgt.plan].mes))}</b> por mes · regular <s class="mono">${fmt(PLANES[tgt.plan].mes)}</s></p>` : ""}
     <div style="margin-top:8px">${r.today.length ? r.today.map(lineHTML).join("") : `<p class="empty-today">Hoy no se cobra nada.</p>`}</div>
     <div class="ttotal"><span style="font-weight:700">Hoy pagás</span><span class="amt">${fmt(todayTotal)}</span></div>
     ${r.rige ? `<div class="rige">${ic("cal")}<span>${esc(r.rige)}</span></div>` : ""}
@@ -360,13 +370,14 @@ function render() {
   B.innerHTML = `<button class="s" data-detail style="background:none;border:0;color:inherit;text-align:left;padding:0"><span>Hoy pagás · <u>detalle</u></span><span class="amt">${fmt(todayTotal)}</span></button><div class="s2">${esc(r.rige || "")}${nextLine ? `<br>Próximo: ${esc(nextLine)}` : ""}</div>${ctaHTML("")}`;
 }
 
-initSeg(document.getElementById("segPer"), (v) => { tgt.period = v; render(); });
+document.getElementById("swMes").addEventListener("click", () => { tgt.period = tgt.period === "mes" ? "anual" : "mes"; render(); });
 const sel = document.getElementById("selCur"); sel.value = cur;
-sel.addEventListener("change", () => { cur = sel.value; tgt = { plan: CUR[cur].plan, period: CUR[cur].period === "anual" ? "anual" : "mes", sitio: false }; picked = new Set(); render(); });
+sel.addEventListener("change", () => { cur = sel.value; tgt = { plan: CUR[cur].plan, period: defPeriod(cur), sitio: false }; picked = new Set(); render(); });
 document.addEventListener("click", (e) => {
   const p = e.target.closest("[data-plan]"); if (p) { tgt.plan = p.dataset.plan; picked = new Set(); render(); return; }
   if (e.target.closest("[data-detail]")) { document.getElementById("summary").scrollIntoView({ block: "start" }); return; }
   if (e.target.closest("#swSitio")) { tgt.sitio = !tgt.sitio; render(); return; }
+  if (e.target.closest("[data-anual]")) { tgt.period = "anual"; render(); document.getElementById("swMes").focus(); return; }
   if (e.target.closest("[data-contact]")) { toast("Abre Soporte con el mensaje prellenado."); return; }
   const cf = e.target.closest("[data-confirm]"); if (cf && !cf.disabled) toast("Listo. En la app pide la verificación y vuelve a Plan y uso.");
 });

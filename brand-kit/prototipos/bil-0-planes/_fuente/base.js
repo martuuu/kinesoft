@@ -10,7 +10,11 @@ const PLANES = {
 };
 const ORDEN = ["INDIVIDUAL", "CONSULTORIO", "CLINICA", "LIBRE"];
 const SITIO = 14900000;
-const anual = (mesC) => (mesC * 12 * 9) / 10; // 10 % off: entero porque mes·108 es múltiplo de 10
+/* Regla de precios (contrato, ver NOTAS.md «Cómo se muestran los precios»): el año es lista·12 con 10 % menos y el
+   «equivale a … por mes» es el año / 12; los dos en centavos enteros con redondeo half-up. Lo que se COBRA es siempre
+   el año entero: el equivalente solo se muestra. */
+const anual = (mesC) => halfUp(mesC * 12, 9, 10);
+const eqMes = (mesC) => halfUp(anual(mesC), 1, 12);
 const ahorroAnual = (mesC) => mesC * 12 - anual(mesC);
 
 const _ARS = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
@@ -91,6 +95,17 @@ async function copyText(text, label) {
     try { ok = document.execCommand("copy"); } catch (e2) { ok = false; } ta.remove();
   }
   toast(ok ? `Copiado: ${label}` : "No pudimos copiar. Seleccioná el texto y copialo a mano.");
+}
+/* Ciclo del Sitio bonificado: se tiene mientras la suscripción esté paga. `hasta` = último día con el Sitio (fecha
+   civil); `motivo` = "baja" | "impaga". Se usa igual en Plan y uso, Facturación y Avisos. */
+function sitioCicloHTML(hasta, motivo) {
+  const desde = addDays(hasta, 1);
+  const why = motivo === "impaga" ? "si la renovación sigue sin pagar" : "porque cancelaste la suscripción";
+  return `<div class="sciclo">
+    <div><span class="sc-k">${ic("cal")}Hasta cuándo</span><p>Tu Sitio sigue publicado <b>hasta el ${dmy(hasta)}</b>. Desde el ${dmy(desde)}, ${why}, tu página vuelve al Base: logo y acceso al turnero.</p></div>
+    <div><span class="sc-k">${ic("check")}Qué se conserva</span><p>Todo queda guardado, no se borra nada: textos, fotos, servicios, profesionales, el estilo elegido y la configuración. La dirección de tu página sigue siendo la misma.</p></div>
+    <div><span class="sc-k">${ic("refresh")}Cómo recuperarlo</span><p>Si volvés a pagar el año en Consultorio o Clínica, vuelve tal como estaba. Si no, lo podés comprar aparte por ${fmt(SITIO)} y lo tenés también pagando mensual.</p></div>
+  </div>`;
 }
 function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
 /** Lee ?x=… de la URL (para abrir una pantalla en un estado desde otra). */

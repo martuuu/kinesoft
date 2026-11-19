@@ -66,6 +66,10 @@
 .cal th{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--navy-400);border-top:0}
 .cal td:first-child{font-family:var(--mono);font-weight:600;white-space:nowrap}
 .cal .wrapx{overflow-x:auto}
+.cal table{min-width:760px}
+.cal th:last-child,.cal td:last-child{background:var(--lime-100)}
+.snote{margin-top:14px}
+.snote h3{font-size:15px;margin:4px 0 10px}
 .pub{max-width:360px;margin-top:10px;background:#fff;border-radius:var(--r-lg);box-shadow:var(--shadow-card);padding:18px}
 .mtabs{display:none}
 @media (max-width:640px){.mtabs{display:inline-flex;margin-bottom:12px}.stage[data-show="phone"] .dcol{display:none}.stage[data-show="desk"] .pcol{display:none}}
@@ -81,6 +85,8 @@
         <option value="vencio">Se terminó la prueba (gracia)</option>
         <option value="vencido">Pago vencido (gracia)</option>
         <option value="lectura">Solo lectura</option>
+        <option value="cancelada">Suscripción cancelada (con Sitio)</option>
+        <option value="impaga">Renovación anual impaga (con Sitio)</option>
       </select>
     </label>
     <div class="seg" id="segRol" role="group" aria-label="Quién mira">
@@ -100,19 +106,22 @@
   </div>
 
   <div class="notes" id="notes"></div>
+  <section class="card snote" id="snote" hidden></section>
 
   <section class="card cal">
     <div class="eyebrow">Calendario de avisos al Titular (mail + campana; push si lo tiene activo)</div>
     <div class="wrapx"><table>
-      <thead><tr><th>Cuándo</th><th>Prueba</th><th>Pago vencido (ya pagaba)</th></tr></thead>
+      <thead><tr><th>Cuándo</th><th>Prueba</th><th>Pago vencido (ya pagaba)</th><th>Sitio bonificado (baja o renovación impaga)</th></tr></thead>
       <tbody>
-        <tr><td>−7 días</td><td>«Te queda una semana de prueba». Banda en la app desde acá.</td><td>—</td></tr>
-        <tr><td>−3 / −1</td><td>«Tu prueba termina el 23/11». Con el link a elegir plan.</td><td>Débito: «El 4 vamos a debitar $ X» (2 días antes).</td></tr>
-        <tr><td>Día 0</td><td>«Se terminó tu prueba: tenés 7 días para pagar».</td><td>Día 9: «Venció tu cargo: tenés 10 días».</td></tr>
-        <tr><td>Mitad</td><td>Día 4 de gracia: recordatorio con el monto.</td><td>Día 5 de gracia: recordatorio. Si falló el débito, «Cambiá la tarjeta o pagá con otro medio».</td></tr>
-        <tr><td>Último día</td><td>«Mañana el consultorio pasa a solo lectura».</td><td>Igual.</td></tr>
-        <tr><td>Solo lectura</td><td>«Tu consultorio está en solo lectura. Tus datos están todos». Uno por semana, hasta 4.</td><td>Igual.</td></tr>
-        <tr><td>Al pagar</td><td colspan="2">«Recibimos tu pago» con el comprobante. Si estaba en solo lectura: «Tu consultorio ya está activo».</td></tr>
+        <tr><td>Al cancelar</td><td>—</td><td>—</td><td>Mail «Cancelaste tu suscripción» con la fecha de fin, hasta cuándo sigue el Sitio, qué se conserva y cómo volver. Banda en Plan y uso.</td></tr>
+        <tr><td>−15 días</td><td>—</td><td>Anual: aviso de renovación con el precio.</td><td>Baja: «El 3/8/2027 tu Sitio vuelve al Base». Renovación: el aviso suma «Si no se paga, tu Sitio vuelve al Base».</td></tr>
+        <tr><td>−7 días</td><td>«Te queda una semana de prueba». Banda en la app desde acá.</td><td>—</td><td>Baja: recordatorio con la fecha y «Seguir con la suscripción».</td></tr>
+        <tr><td>−3 / −1</td><td>«Tu prueba termina el 23/11». Con el link a elegir plan.</td><td>Débito: «El 4 vamos a debitar $ X» (2 días antes).</td><td>—</td></tr>
+        <tr><td>Día 0</td><td>«Se terminó tu prueba: tenés 7 días para pagar».</td><td>Día 9: «Venció tu cargo: tenés 10 días».</td><td>Renovación: «Venció tu renovación: tenés 10 días. Tu Sitio sigue publicado mientras tanto».</td></tr>
+        <tr><td>Mitad</td><td>Día 4 de gracia: recordatorio con el monto.</td><td>Día 5 de gracia: recordatorio. Si falló el débito, «Cambiá la tarjeta o pagá con otro medio».</td><td>Igual, con la fecha en que el Sitio vuelve al Base.</td></tr>
+        <tr><td>Último día</td><td>«Mañana el consultorio pasa a solo lectura».</td><td>Igual.</td><td>«Mañana tu Sitio vuelve al Base. No se borra nada».</td></tr>
+        <tr><td>Solo lectura</td><td>«Tu consultorio está en solo lectura. Tus datos están todos». Uno por semana, hasta 4.</td><td>Igual.</td><td>«Tu Sitio volvió al Base. Está todo guardado: si pagás el año o el Sitio, vuelve tal como estaba». Una vez.</td></tr>
+        <tr><td>Al pagar</td><td colspan="3">«Recibimos tu pago» con el comprobante. Si estaba en solo lectura: «Tu consultorio ya está activo». Si el Sitio estaba en Base: «Tu Sitio está publicado de nuevo».</td></tr>
       </tbody>
     </table></div>
     <p class="small muted" style="margin-top:10px">La Secretaria y los profesionales no reciben mails de plata: ven la banda en la app y pueden tocar «Avisarle al Titular», que le llega por la campana.</p>
@@ -128,12 +137,16 @@ const D = {
     vencio: { k: "b-warn", ic: "alert", t: "Se terminó tu prueba", d: "Pagá antes del 22/11 para seguir cargando turnos y pacientes.", a: [[`Pagar ${fmt(4794000)}`, "btn-primary"]], m: "Se terminó tu prueba. Pagá antes del 22/11." },
     vencido: { k: "b-warn", ic: "alert", t: "Tu pago está vencido", d: `Faltan ${fmt(2990000)} del cargo de noviembre. Tenés hasta el 20/11; después, solo lectura.`, a: [[`Pagar ${fmt(2990000)}`, "btn-primary"]], m: "Pago vencido. Tenés hasta el 20/11." },
     lectura: { k: "b-danger", ic: "lock", t: "Solo lectura", d: "Se puede ver todo, pero no cargar ni modificar. El turnero online está pausado. Pagá y se reactiva en minutos.", a: [[`Pagar ${fmt(15980000)}`, "btn-primary"]], m: "Solo lectura. Pagá y se reactiva en minutos.", ro: true },
+    cancelada: { k: "b-info", ic: "info", t: "Cancelaste la suscripción", d: "Seguís con todo, Sitio incluido, hasta el 3/8/2027. Después tu página vuelve al Base y no se borra nada.", a: [["Seguir con la suscripción", "btn-ghost"]], close: true, m: "Cancelaste: todo sigue, Sitio incluido, hasta el 3/8/2027.", sitio: ["2027-08-03", "baja"] },
+    impaga: { k: "b-warn", ic: "alert", t: "Tu renovación anual está vencida", d: `Pagá antes del 20/11. Si no, el 21/11 el consultorio pasa a solo lectura y tu Sitio vuelve al Base, con el contenido guardado.`, a: [[`Pagar ${fmt(anual(7990000))}`, "btn-primary"]], m: "Renovación vencida: pagá antes del 20/11 o el Sitio vuelve al Base.", sitio: ["2026-11-20", "impaga"] },
   },
   secretaria: {
     prueba: { k: "b-info", ic: "info", t: "El consultorio está en prueba hasta el 23/11", d: `Para seguir usándolo después, ${TIT} (Titular) tiene que elegir un plan.`, a: [], close: true, m: "En prueba hasta el 23/11." },
     vencio: { k: "b-warn", ic: "alert", t: "Falta un pago del consultorio", d: `Desde el 23/11 no se van a poder cargar turnos. Avisale a ${TIT} (Titular).`, a: [["Avisarle", "btn-ghost"]], m: "Falta un pago. Desde el 23/11 no se van a poder cargar turnos." },
     vencido: { k: "b-warn", ic: "alert", t: "Falta un pago del consultorio", d: `Desde el 21/11 no se van a poder cargar turnos. Avisale a ${TIT} (Titular).`, a: [["Avisarle", "btn-ghost"]], m: "Falta un pago. Desde el 21/11 no se van a poder cargar turnos." },
     lectura: { k: "b-danger", ic: "lock", t: "El consultorio está en solo lectura", d: `Podés ver la agenda y los pacientes, pero no cargar ni modificar. Para reactivarlo, avisale a ${TIT} (Titular).`, a: [["Avisarle", "btn-ghost"]], m: "Solo lectura: podés ver, no cargar.", ro: true },
+    cancelada: { k: "b-info", ic: "info", t: "El consultorio deja de usar Consultorio Online el 3/8/2027", d: `Hasta ese día todo sigue igual, también la página del consultorio. Lo decidió ${TIT} (Titular).`, a: [], close: true, m: "Todo sigue igual hasta el 3/8/2027." },
+    impaga: { k: "b-warn", ic: "alert", t: "Falta un pago del consultorio", d: `Desde el 21/11 no se van a poder cargar turnos y la página del consultorio vuelve a la versión básica. Avisale a ${TIT} (Titular).`, a: [["Avisarle", "btn-ghost"]], m: "Falta un pago. Desde el 21/11 no se van a poder cargar turnos." },
   },
 };
 const APPTS = [[0, 0, "Pérez, Juana", "Kinesio · OSDE"], [1, 0, "Gómez, Raúl", "Osteopatía"], [2, 1, "Sosa, Mía", "Kinesio"], [0, 2, "Luna, Pablo", "Kinesio · IOMA"], [1, 3, "Ríos, Ana", "Osteopatía", "l"], [2, 4, "Paz, Leo", "Kinesio"], [0, 5, "Vera, Ema", "Kinesio"]];
@@ -180,6 +193,11 @@ function render() {
   document.getElementById("desk").innerHTML = desk();
   document.getElementById("screen").innerHTML = phone();
   document.getElementById("notes").innerHTML = notes();
+  const sn = document.getElementById("snote"), bs = D.titular[st].sitio;
+  sn.hidden = !bs;
+  sn.innerHTML = !bs ? "" : rol === "titular"
+    ? `<div class="eyebrow">Qué ve el Titular sobre el Sitio · banda, Plan y uso y el mail</div><h3>${bs[1] === "impaga" ? `Tu Sitio sigue publicado hasta el ${dm(bs[0])} si no pagás la renovación` : `Tu Sitio sigue publicado hasta el ${dmy(bs[0])}`}</h3>${sitioCicloHTML(bs[0], bs[1])}`
+    : `<div class="eyebrow">Qué ve la Secretaria sobre el Sitio</div><p style="font-size:13.5px;color:var(--navy-500);margin-top:6px">Solo que la página del consultorio sigue igual o vuelve a la versión básica, y desde cuándo. Sin montos ni cómo recuperarlo: eso lo ve el Titular.</p>`;
   document.getElementById("who").textContent = rol === "titular" ? "Mirando como Laura Gómez, Titular" : "Mirando como Ana López, Secretaria";
   fitDesk();
 }
@@ -193,7 +211,7 @@ window.addEventListener("resize", fitDesk);
 document.addEventListener("click", (e) => {
   const a = e.target.closest("[data-a]"); if (!a) return;
   const v = a.dataset.a;
-  toast(v === "Avisarle" ? `Le avisamos a ${TIT}. Vas a poder volver a avisarle mañana.` : v === "ocultar" ? "Oculta la banda hasta mañana." : "Abre Plan y uso / Pagar.");
+  toast(v === "Seguir con la suscripción" ? "Deshace la baja: se renueva el 4/8/2027, con aviso 15 días antes." : v === "Avisarle" ? `Le avisamos a ${TIT}. Vas a poder volver a avisarle mañana.` : v === "ocultar" ? "Oculta la banda hasta mañana." : "Abre Plan y uso / Pagar.");
 });
 hydrateIcons(); render();
 </script>

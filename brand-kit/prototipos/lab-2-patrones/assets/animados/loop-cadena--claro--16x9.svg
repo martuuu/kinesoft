@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" class="anim">
-<title>Consultorio Online · Cadena de trazos · Claro · 16:9 · loop</title>
+<title>Consultorio Online · Cadena de trazos · App claro · 16:9 · loop</title>
 <style>.anim .rt-a{animation:rt-a 8s ease-in-out infinite}.anim .rt-b{animation:rt-b 8s ease-in-out infinite}
 @keyframes rt-a{0%,100%{opacity:1}50%{opacity:.12}}@keyframes rt-b{0%,100%{opacity:0}50%{opacity:1}}
 .anim .on-r{animation:on-r 8s ease-in-out infinite}@keyframes on-r{0%,52%,100%{opacity:var(--o)}20%{opacity:calc(var(--o) + .36)}}

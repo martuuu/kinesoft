@@ -85,8 +85,9 @@
       Consultorio <span>Online · plan GA · 19 de noviembre</span>
     </div>
     <h1>Prototipos para <em>elegir</em></h1>
-    <p class="lede">Siete bloques de diseño, cada uno con sus opciones navegables. Abrilos en el celular y en la compu, elegí y recién ahí se construye. Todos usan datos ficticios.</p>
+    <p class="lede">Arriba, lo nuevo del 20 de noviembre con tus elecciones aplicadas; abajo, los siete bloques originales (patrones y planes ya actualizados). Abrilos en el celular y en la compu, elegí y recién ahí se construye. Todos usan datos ficticios.</p>
     <ul class="jump">
+      <li><a href="#ronda2"><b>★</b> Nuevo: sistema y landing v2</a></li>
       <li><a href="#logo"><b>01</b> Logo y CO</a></li>
       <li><a href="#patrones"><b>02</b> Patrones</a></li>
       <li><a href="#landing"><b>03</b> Landing</a></li>
@@ -97,6 +98,26 @@
       <li><a href="#informes"><b>+</b> Informes</a></li>
     </ul>
   </header>
+
+  <section id="ronda2">
+    <div class="head">
+      <div>
+        <p class="kicker">Nuevo · 20 de noviembre</p>
+        <h2>Sistema visual y landing v2</h2>
+        <p>Tus elecciones convertidas en sistema: Sello C con sus animaciones oficiales, fondos Sky y Navy, los patrones aprobados con el grano corregido, el indicador de carga A4 y reglas de copy. Sobre eso, la home B con tono más profesional y todas las páginas secundarias.</p>
+      </div>
+      <div class="decide">
+        <h3>Qué elegir</h3>
+        <ul><li>Titular del hero (hay tres en el conmutador).</li><li>Si el hero sigue azul.</li><li>«Pagar mensual» como interruptor o como pestañas.</li><li>Indicador de navegación: barra, sello que orbita o los dos.</li></ul>
+        <p class="rec"><b>Recomendado:</b> titular 1, «Toda la gestión de tu consultorio, en un solo lugar.», hero azul e interruptor.</p>
+      </div>
+    </div>
+    <div class="grid">
+      <a class="card" href="lab-4-sistema/landing-home.html"><img src="miniaturas/lab4-home.jpg" alt="Home v2" loading="lazy" width="768" height="480"><div class="body"><div class="t">Home v2 <span class="tag">nuevo</span></div><div class="d">Base B, copy profesional, un solo bloque lima y la regla nueva de precios.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="lab-4-sistema/landing-paginas.html"><img src="miniaturas/lab4-pag.jpg" alt="Páginas" loading="lazy" width="768" height="480"><div class="body"><div class="t">Páginas secundarias <span class="tag">nuevo</span></div><div class="d">Funcionalidades, un módulo, precios, seguridad, por tipo de consultorio y consultorios clientes.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="lab-4-sistema/sistema.html"><img src="miniaturas/lab4-sis.jpg" alt="Sistema visual" loading="lazy" width="768" height="480"><div class="body"><div class="t">Sistema visual <span class="tag">nuevo</span></div><div class="d">Paleta, tipografía, animaciones, patrones, carga A4, escenas y reglas de copy.</div><div class="go">Abrir →</div></div></a>
+    </div>
+  </section>
 
   <section id="logo">
     <div class="head">
@@ -264,3 +285,30 @@
 
   <footer>Consultorio Online · plan GA · corrida del 19 de noviembre de 2026</footer>
 </div>
+
+<script>
+  // El visor de artifacts no navega entre archivos publicados: cada tarjeta trae el HTML del prototipo con fetch y lo
+  // escribe en este mismo documento, con <base> apuntando a su carpeta y un botón fijo para volver a la galería.
+  (function () {
+    var BACK = '<a id="ga-volver" href="#" style="position:fixed;z-index:2147483647;left:max(12px,env(safe-area-inset-left,0px));bottom:max(12px,env(safe-area-inset-bottom,0px));display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:999px;background:#0f1e33;color:#f3f8fe;font:600 14px/1 Onest,system-ui,sans-serif;text-decoration:none;box-shadow:0 6px 20px rgba(15,30,51,.35)">← Galería</a>';
+    document.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('a.card');
+      if (!a) return;
+      e.preventDefault();
+      var href = a.getAttribute('href');
+      var dir = href.indexOf('/') >= 0 ? href.slice(0, href.lastIndexOf('/') + 1) : '';
+      var file = href.split('?')[0];
+      a.style.opacity = '.6';
+      fetch(file).then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); }).then(function (html) {
+        var base = '<base href="' + dir + '">';
+        html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, function (m) { return m + base; }) : base + html;
+        html = /<\/body>/i.test(html) ? html.replace(/<\/body>/i, BACK + '</body>') : html + BACK;
+        document.open(); document.write(html); document.close();
+        window.scrollTo(0, 0);
+        document.addEventListener('click', function (ev) {
+          if (ev.target.closest && ev.target.closest('#ga-volver')) { ev.preventDefault(); location.reload(); }
+        }, true);
+      }).catch(function () { a.style.opacity = ''; alert && 0; a.querySelector('.go').textContent = 'No se pudo abrir: probá de nuevo'; });
+    });
+  })();
+</script>

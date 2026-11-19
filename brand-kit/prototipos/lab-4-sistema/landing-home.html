@@ -1,0 +1,1603 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Landing home v2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Onest:wght@300..900&display=swap" rel="stylesheet">
+<script>document.documentElement.dataset.motion = "";</script>
+<style>
+/* ════════════════════════════════════════════════════════════════════════════
+   LAB-4 · Kit compartido (sistema, home y páginas secundarias)
+   Base: dirección B · Audaz de LAB-3, más madura: titulares claros, un solo
+   bloque lima fuerte por página, patrones aprobados en LAB-2 y el Sello C con
+   sus animaciones oficiales de LAB-1.
+   Todo el movimiento es CSS. El estado base de cada pieza es su estado final:
+   lo oculto vive solo bajo html[data-motion] y prefers-reduced-motion:no-preference.
+   ════════════════════════════════════════════════════════════════════════════ */
+@property --a  {syntax:"<number>";inherits:true;initial-value:305}   /* logo: grados que recorrió la pluma */
+@property --p  {syntax:"<number>";inherits:true;initial-value:1}     /* escenas: avance 0 → 1 */
+@property --wp {syntax:"<number>";inherits:true;initial-value:100}   /* C1: avance del renglón (%) */
+@property --r1 {syntax:"<number>";inherits:true;initial-value:0}     /* video: radio exterior del iris */
+@property --r2 {syntax:"<number>";inherits:true;initial-value:0}     /* video: radio interior del iris */
+@property --ang{syntax:"<angle>";inherits:true;initial-value:360deg} /* C2: barrido de la O */
+
+:root{
+  --sky-50:#f3f8fe;--sky-100:#e6effa;--sky-200:#d2e2f4;--sky-300:#b5cfec;--sky-400:#8fb5dd;--sky-500:#5e92cc;--sky-600:#3d74b5;--sky-700:#1f4fbe;--sky-800:#0f3781;
+  --lime-100:#ebfac1;--lime-300:#c8f564;--lime-400:#b4e94a;--lime-500:#8ecc30;--lime-700:#3d7010;
+  --navy-900:#0f1e33;--navy-700:#1b2d4a;--navy-500:#3a4d6c;--navy-300:#6a7b96;--navy-100:#c6cfdd;
+  --line:rgba(15,30,51,.08);
+  /* Los cuatro fondos de marca. */
+  --bg-claro:#f7fafe;
+  --bg-app:linear-gradient(165deg,#c7dbef 0%,#e5eef8 35%,#f2f6fc 100%);
+  --bg-sky:linear-gradient(135deg,#1f4fbe 0%,#0f3781 100%);
+  --bg-navy:#0f1e33;
+  --font:"Onest",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono",ui-monospace,"SF Mono",Menlo,monospace;
+  /* Lenguaje de movimiento: cinco duraciones y cinco curvas. */
+  --t-micro:.16s;--t-ui:.32s;--t-entrada:.7s;--t-escena:2.6s;--t-marca:2.1s;
+  --e-salida:cubic-bezier(.16,1,.3,1);      /* entradas: llega rápido y asienta */
+  --e-io:cubic-bezier(.76,0,.24,1);         /* cambios de estado grandes: menú, interruptor */
+  --e-calma:cubic-bezier(.4,0,.2,1);        /* interfaz y loops */
+  --e-trazo:cubic-bezier(.62,.03,.18,1);    /* la pluma del logo */
+  --e-resorte:cubic-bezier(.3,1.45,.45,1);  /* solo el punto lima */
+  --gut:clamp(16px,4.2vw,64px);
+  --motion:1;
+}
+@media (prefers-reduced-motion:reduce){:root{--motion:0}}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%;overflow-x:hidden;scroll-padding-top:84px}
+body{overflow-x:clip;background:var(--navy-900);color:#fff;font-family:var(--font);font-size:18px;line-height:1.5;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+a{color:inherit;text-decoration:none}
+ul,ol{list-style:none;padding:0}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+img,svg{display:block}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+:focus-visible{outline:3px solid var(--lime-300);outline-offset:3px;border-radius:6px}
+.t-claro :focus-visible,.t-app :focus-visible,.t-lima :focus-visible{outline-color:var(--sky-700)}
+
+/* ── Tonos de sección: fondo + tintas + paleta del patrón ─────────────────── */
+.t-sky{background:var(--bg-sky);color:#fff;--bgc:#1f4fbe;--ink:#fff;--ink2:#d9e6f6;--ink3:#b5cfec;--rule:rgba(255,255,255,.24);--fin:var(--lime-300);--chip:rgba(255,255,255,.14);
+  --p-hi:#fff;--p-mid:#8fb5dd;--p-low:#5e92cc;--p-faint:#3d74b5;--p-acc:#c8f564;--p-edge:none;--p-shape:#fff;--p-shape-o:.13;--p-bgat:#17439f;
+  --g0:#5e92cc;--g0o:.6;--g1:#8fb5dd;--g1o:.34;--g2:#0f1e33;--g2o:.55;--grain-o:.4}
+.t-navy{background:var(--bg-navy);color:#fff;--bgc:#0f1e33;--ink:#fff;--ink2:#c6cfdd;--ink3:#8fa0bb;--rule:rgba(255,255,255,.18);--fin:var(--lime-300);--chip:rgba(255,255,255,.1);
+  --p-hi:#fff;--p-mid:#5e92cc;--p-low:#3d74b5;--p-faint:#3a4d6c;--p-acc:#c8f564;--p-edge:none;--p-shape:#1b2d4a;--p-shape-o:1;--p-bgat:#0f1e33;
+  --g0:#1f4fbe;--g0o:.5;--g1:#3d74b5;--g1o:.42;--g2:#0f3781;--g2o:.6;--grain-o:.42}
+.t-app,.t-claro{color:var(--navy-900);--ink:#0f1e33;--ink2:#3a4d6c;--ink3:#6a7b96;--rule:rgba(15,30,51,.16);--fin:var(--sky-700);--chip:rgba(15,30,51,.06);
+  --p-hi:#1f4fbe;--p-mid:#5e92cc;--p-low:#8fb5dd;--p-faint:#b5cfec;--p-acc:#b4e94a;--p-edge:#8ecc30;--p-shape:#fff;--p-shape-o:.7;--p-bgat:#e5eef8;
+  --g0:#fff;--g0o:.95;--g1:#8fb5dd;--g1o:.5;--g2:#b5cfec;--g2o:.8;--grain-o:.34}
+.t-app{background:var(--bg-app);--bgc:#e5eef8}
+.t-claro{background:var(--bg-claro);--bgc:#f7fafe}
+.t-lima{background:var(--lime-300);color:var(--navy-900);--bgc:#c8f564;--ink:#0f1e33;--ink2:#1b2d4a;--ink3:#3a4d6c;--rule:rgba(15,30,51,.22);--fin:var(--sky-700);--chip:rgba(15,30,51,.08)}
+
+/* ── Tipografía ───────────────────────────────────────────────────────────── */
+.mono{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+.kick{color:var(--ink3);display:flex;align-items:center;gap:10px}
+.kick::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--fin);flex:none}
+.d1{font-size:clamp(40px,6.7vw,104px);font-weight:800;letter-spacing:-.055em;line-height:.93;text-wrap:balance}
+.d2{font-size:clamp(38px,6vw,92px);font-weight:800;letter-spacing:-.055em;line-height:.93;text-wrap:balance}
+.d3{font-size:clamp(30px,4vw,60px);font-weight:800;letter-spacing:-.05em;line-height:.98;text-wrap:balance}
+.h4{font-size:clamp(22px,2.3vw,32px);font-weight:700;letter-spacing:-.035em;line-height:1.1}
+.lead{font-size:clamp(18px,1.55vw,22px);line-height:1.42;letter-spacing:-.015em;font-weight:450;color:var(--ink2);text-wrap:pretty}
+.body{font-size:17px;line-height:1.5;color:var(--ink2);text-wrap:pretty}
+.small{font-size:14.5px;line-height:1.45;color:var(--ink3)}
+.num{font-family:var(--mono);font-weight:500;letter-spacing:-.07em}
+/* El punto del logo como punto final: lima sobre Sky y Navy, sky sobre Claro, App y Lima. */
+.fin{display:inline-block;width:.19em;height:.19em;border-radius:50%;background:var(--fin);margin-left:.05em;vertical-align:baseline}
+.nb{white-space:nowrap}
+
+/* ── Sello C (geometría de `kine-logo.tsx`, sin tocar) ────────────────────── */
+.lg{display:block;width:var(--m,48px);height:var(--m,48px);overflow:visible;flex:none}
+.lg-tile{transform-origin:30px 30px}
+.lg-c{fill:none;stroke:#fff;stroke-linecap:round;stroke-width:6.5;stroke-dasharray:52.36 200;stroke-dashoffset:max(0px,calc(54.36px - var(--a)*.20944px))}
+.lg-dot{fill:#c8f564}
+.lg-halo{fill:none;stroke:#c8f564;stroke-width:1.3;opacity:0}
+.lg-pen,.lg-spin{transform-origin:0 0}
+.lg-pen{transform:rotate(calc((305 - var(--a))*1deg))}
+.lg-tip{transform-origin:12px 0;transform:scale(clamp(.74,calc(.74 + (var(--a) - 262)*.00605),1))}
+.lg-dot,.lg-halo{transform-origin:12px 0}
+.lg.neg .lg-tile{fill:#fff}.lg.neg .lg-c{stroke:var(--sky-700)}.lg.neg .lg-dot{fill:var(--lime-500)}.lg.neg .lg-halo{stroke:var(--lime-500)}
+.logo{display:inline-flex;align-items:center;gap:10px;font-size:18px;letter-spacing:-.025em;white-space:nowrap;line-height:1}
+.logo .lg{--m:30px}
+.logo b{font-weight:700}.logo em{font-style:normal;font-weight:500;color:var(--logo-2,var(--sky-300))}
+
+@keyframes tile-in{0%{opacity:0;scale:.78}45%{opacity:1}100%{opacity:1;scale:1}}
+@keyframes tile-tap{0%{scale:1}36%{scale:1.04}100%{scale:1}}
+@keyframes pen-a{0%{--a:0;animation-timing-function:var(--e-calma)}9%{--a:-7;animation-timing-function:var(--e-trazo)}87%{--a:310;animation-timing-function:var(--e-calma)}100%{--a:305}}
+@keyframes dot-in{0%{scale:0}100%{scale:1}}
+@keyframes dot-pop{0%{scale:1}28%{scale:1.24}60%{scale:.95}100%{scale:1}}
+@keyframes halo-out{0%{opacity:.65;scale:1}100%{opacity:0;scale:2.7}}
+/* A1 · Entrada: trazo y cierre (2,1 s, una vez). */
+.fx-a1.play .lg-tile{animation:tile-in .7s cubic-bezier(.3,1.2,.4,1) both,tile-tap .5s var(--e-calma) 1.58s}
+.fx-a1.play .lg{animation:pen-a 1.3s .36s both}
+.fx-a1.play .lg-dot{animation:dot-in .3s var(--e-resorte) .16s both,dot-pop .55s var(--e-calma) 1.56s}
+.fx-a1.play .lg-halo{animation:halo-out .95s var(--e-salida) 1.6s}
+/* A2 · Latido (2,9 s, loop): dos pulsos y un aro que se va. */
+@keyframes latido{0%,34%,100%{scale:1}7%{scale:1.2}14%{scale:.98}21%{scale:1.11}}
+@keyframes latido-halo{0%,6%{opacity:0;scale:1}9%{opacity:.6;scale:1.1}48%,100%{opacity:0;scale:2.7}}
+.fx-a2 .lg-dot{animation:latido 2.9s var(--e-calma) infinite}
+.fx-a2 .lg-halo{animation:latido-halo 2.9s var(--e-salida) infinite}
+/* A4 · Carga: el punto guía y la C lo sigue (1,5 s, loop). `.ld` es EL indicador de carga. */
+@keyframes orbita{0%{rotate:0deg}100%{rotate:360deg}}
+@keyframes orbita-cola{0%,100%{stroke-dasharray:52.36 200}46%{stroke-dasharray:35 200}}
+@keyframes orbita-punto{0%,100%{rotate:0deg}46%{rotate:22deg}}
+@keyframes ld-pulso{0%,100%{opacity:1}50%{opacity:.3}}
+.ld{--m:20px;color:currentColor}
+.ld .lg-c{stroke:currentColor;animation:orbita-cola 1.5s cubic-bezier(.45,0,.55,1) infinite}
+.ld .lg-dot{fill:var(--ld-dot,var(--lime-300))}
+.ld .lg-spin{animation:orbita 1.5s cubic-bezier(.5,.12,.42,.9) infinite}
+.ld .lg-pen{animation:orbita-punto 1.5s cubic-bezier(.45,0,.55,1) infinite}
+.ld.tile .lg-c{stroke:#fff}
+.on-light{--ld-dot:var(--lime-500)}
+
+/* ── Botones ──────────────────────────────────────────────────────────────── */
+.btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:12px;height:58px;padding:0 9px 0 26px;border-radius:999px;background:var(--lime-300);color:var(--navy-900);font-size:17px;font-weight:700;letter-spacing:-.015em;white-space:nowrap;transition:background var(--t-ui) var(--e-salida),color var(--t-ui) var(--e-salida),transform var(--t-micro) var(--e-calma);--ld-dot:var(--sky-700)}
+.btn>i{width:40px;height:40px;border-radius:50%;background:var(--navy-900);color:var(--lime-300);display:grid;place-items:center;flex:none;transition:transform .5s var(--e-salida)}
+.btn>i svg{width:16px;height:16px}
+.btn:hover{background:#fff}.btn:hover>i{transform:rotate(-45deg)}
+.btn:active{transform:scale(.98)}
+.btn.ink{background:var(--navy-900);color:#fff;--ld-dot:var(--lime-300)}.btn.ink>i{background:var(--lime-300);color:var(--navy-900)}.btn.ink:hover{background:var(--sky-700)}
+.btn.sky{background:var(--sky-700);color:#fff;--ld-dot:var(--lime-300)}.btn.sky>i{background:#fff;color:var(--sky-700)}.btn.sky:hover{background:var(--sky-800)}
+.btn.sm{height:44px;padding:0 20px;font-size:14.5px;gap:8px}
+.btn.plain{padding:0 26px}
+.btn-g{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:58px;padding:0 26px;border-radius:999px;border:2px solid currentColor;font-size:17px;font-weight:700;letter-spacing:-.015em;white-space:nowrap;transition:background var(--t-ui) var(--e-salida),color var(--t-ui) var(--e-salida),border-color var(--t-ui)}
+.btn-g:hover{background:#fff;color:var(--sky-700);border-color:#fff}
+.t-claro .btn-g:hover,.t-app .btn-g:hover,.t-lima .btn-g:hover{background:var(--navy-900);color:#fff;border-color:var(--navy-900)}
+.btn-g.sm{height:44px;padding:0 18px;font-size:14.5px}
+.tlink{font-weight:700;text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px;text-decoration-color:var(--fin)}
+.tlink:hover{text-decoration-color:currentColor}
+.ctas{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+
+/* ── Encabezado: transparente arriba; al bajar se cierra en una píldora navy. ── */
+.hd{position:fixed;top:0;left:0;right:0;z-index:60;padding:14px var(--gut) 0;pointer-events:none}
+.hd-in{pointer-events:auto;display:flex;align-items:center;gap:26px;height:56px;margin-inline:auto;max-width:2000px;border-radius:999px;color:#fff;transition:max-width .8s var(--e-salida),padding .8s var(--e-salida),background .5s,box-shadow .5s,color .3s}
+.hd.stuck .hd-in{max-width:1040px;padding:0 6px 0 18px;background:rgba(15,30,51,.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 14px 40px rgba(8,16,32,.35);color:#fff}
+.hd.on-claro:not(.stuck) .hd-in{color:var(--navy-900);--logo-2:var(--sky-700)}
+.hd-nav{display:flex;gap:24px;margin-left:auto;font-size:15px;font-weight:600}
+.hd-nav a{opacity:.84;transition:opacity .3s;position:relative}.hd-nav a:hover,.hd-nav a[aria-current]{opacity:1}
+.hd-nav a[aria-current]::after{content:"";position:absolute;left:50%;bottom:-9px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--lime-300)}
+.hd-in .sep{width:1px;height:20px;background:currentColor;opacity:.25}
+.hd-menu{display:none;width:44px;height:44px;border-radius:50%;background:rgba(127,150,190,.24);place-items:center;gap:5px;align-content:center;flex:none}
+.hd-menu i{display:block;width:16px;height:2px;border-radius:2px;background:currentColor;transition:transform .4s var(--e-salida)}
+.hd-menu[aria-expanded="true"] i:first-child{transform:translateY(3.5px) rotate(45deg)}
+.hd-menu[aria-expanded="true"] i:last-child{transform:translateY(-3.5px) rotate(-45deg)}
+.hd .short{display:none}
+.menu{position:fixed;inset:0;z-index:55;background:var(--sky-700);color:#fff;padding:96px var(--gut) 32px;display:grid;align-content:start;gap:2px;clip-path:circle(0 at calc(100% - 44px) 42px);visibility:hidden;transition:clip-path .7s var(--e-io),visibility 0s linear .7s;overflow-y:auto}
+.menu.open{clip-path:circle(150% at calc(100% - 44px) 42px);visibility:visible;transition:clip-path .7s var(--e-io),visibility 0s}
+.menu a:not(.btn){font-size:38px;font-weight:800;letter-spacing:-.05em;line-height:1.2}
+.menu .btn{margin-top:26px;justify-self:start}
+
+/* ── Secciones ────────────────────────────────────────────────────────────── */
+.sec{position:relative;padding:clamp(84px,10vw,150px) var(--gut)}
+.sec-hd{display:grid;gap:22px;max-width:1100px}
+.sec-hd .lead{max-width:34em}
+.w{max-width:1440px;margin-inline:auto}
+.rel{position:relative}
+.rule-t{border-top:3px solid var(--ink)}
+
+/* ── Patrones (SVG generados; el color entra por las variables del tono) ───── */
+.pat{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.pat-clip{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.k-low{stroke:var(--p-low);fill:none}.k-mid{stroke:var(--p-mid);fill:none}.k-faint{stroke:var(--p-faint);fill:none}.k-hi{stroke:var(--p-hi);fill:none}
+.k-acc{fill:var(--p-acc);stroke:var(--p-edge)}.k-accs{stroke:var(--p-acc);fill:none}.k-hif{fill:var(--p-hi)}.k-midf{fill:var(--p-mid)}.k-lowf{fill:var(--p-low)}
+.k-shape{fill:var(--p-shape);fill-opacity:var(--p-shape-o)}
+.only-m{display:none}
+/* Velo bajo el texto: lo que mantiene la lectura cuando una forma pasa por debajo. */
+.velo{position:relative;isolation:isolate}
+.velo::before{content:"";position:absolute;inset:-12% -8%;background:radial-gradient(closest-side,var(--velo,#17439f) 30%,transparent);opacity:.72;pointer-events:none;z-index:-1}
+/* Grano de la Bruma, corregido: vive en píxeles de pantalla (no en el viewBox del SVG, que al achicarse lo
+   promediaba y quedaba un velo sólido), con motas claras y oscuras de alfa bien separado. */
+.grain::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:var(--grain-o,.45);mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='a' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 3.4 0 0 0 -1.62'/%3E%3C/filter%3E%3Cfilter id='b' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.05' numOctaves='2' seed='23' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3.4 0 0 -1.62'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23a)'/%3E%3Crect width='200' height='200' filter='url(%23b)'/%3E%3C/svg%3E");background-size:200px 200px}
+@media (prefers-reduced-motion:no-preference){
+  .pat .on-r{animation:on-r 8s ease-in-out infinite}
+  .pat .breath{transform-box:fill-box;transform-origin:center;animation:breath 5s ease-in-out infinite}
+  .pat .ping{transform-box:fill-box;transform-origin:center;animation:ping 4.5s ease-out infinite}
+  .pat .tr-s{animation:tr-s 6.4s ease-in-out infinite}
+  .pat .br{transform-box:fill-box;transform-origin:center;animation:br 20s ease-in-out infinite alternate}
+  .pat .cd-run{animation:cd-run var(--t,26s) linear infinite}
+  .pat .cd-e{animation:on-r 9s ease-in-out infinite}
+  .pat .rt-a{animation:rt-a 8s ease-in-out infinite}.pat .rt-b{animation:rt-b 8s ease-in-out infinite}
+  .pat .ag-now{animation:ag-now 24s ease-in-out infinite alternate}
+  .pat .ag-b{animation:ag-b 7s ease-in-out infinite}
+  .pat .gg-l{animation:gg-l 9s ease-in-out infinite}
+}
+@keyframes on-r{0%,52%,100%{opacity:var(--o)}20%{opacity:calc(var(--o) + .36)}}
+@keyframes breath{0%,100%{transform:scale(1)}50%{transform:scale(1.09)}}
+@keyframes ping{0%{transform:scale(1);opacity:.75}75%,100%{transform:scale(2.7);opacity:0}}
+@keyframes tr-s{0%,46%,100%{stroke-width:var(--w);opacity:1}16%{stroke-width:calc(var(--w)*1.2);opacity:.82}}
+@keyframes br{to{transform:translate(var(--tx),var(--ty)) scale(var(--s))}}
+@keyframes cd-run{from{stroke-dashoffset:var(--o)}to{stroke-dashoffset:calc(var(--o) - 1000px)}}
+@keyframes rt-a{0%,100%{opacity:1}50%{opacity:.12}}@keyframes rt-b{0%,100%{opacity:0}50%{opacity:1}}
+@keyframes ag-now{to{transform:translateY(var(--d))}}
+@keyframes ag-b{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes gg-l{0%,100%{stroke-width:var(--w)}50%{stroke-width:calc(var(--w)*1.9)}}
+
+/* ── Aparición al entrar en pantalla. La isla marca `.in`; sin JS o con movimiento reducido se ve el final. ── */
+@media (prefers-reduced-motion:no-preference){
+  html[data-motion] [data-rv]{transition:opacity var(--t-entrada) var(--e-salida) calc(var(--i,0)*70ms),transform 1s var(--e-salida) calc(var(--i,0)*70ms)}
+  html[data-motion] [data-rv]:not(.in){opacity:0;transform:translateY(34px)}
+  html[data-motion] [data-rv="fade"]:not(.in){transform:none}
+  /* Titulares: suben por máscara, renglón por renglón. */
+  html[data-motion] .rise .ln>span{transition:transform 1.1s var(--e-salida) calc(var(--i,0)*90ms)}
+  html[data-motion] .rise:not(.in) .ln>span{transform:translateY(112%)}
+  html[data-motion] .rise .fin{transition:transform .6s var(--e-resorte) calc(.55s + var(--i,0)*90ms)}
+  html[data-motion] .rise:not(.in) .fin{transform:scale(0)}
+  /* Escenas: `--p` corre de 0 a 1 una sola vez. */
+  html[data-motion] [data-play]:not(.in){--p:0}
+  html[data-motion] [data-play].in{animation:scene var(--t-escena) linear .25s both}
+}
+@keyframes scene{from{--p:0}to{--p:1}}
+.rise .ln{display:block;overflow:hidden;padding:.04em .08em .13em .05em;margin:-.04em -.08em -.13em -.05em}
+.rise .ln>span{display:inline-block}
+
+/* ════════════════════════════════════════════════════════════════════════
+   KIT DE ESCENAS (pantallas del producto en HTML/CSS, función de `--p`).
+   Rótulos y colores reales; datos ficticios. Viene de LAB-3 sin cambios de
+   contenido: lo nuevo son la ficha, el plan, la importación, el reporte y
+   el portal a tamaño de escena.
+   ════════════════════════════════════════════════════════════════════════ */
+.sq{--t:clamp(0,calc((var(--p) - var(--at,0)) / var(--w,.2)),1)}
+.sc{font-family:var(--font);font-size:12px;line-height:1.3;color:var(--navy-900);text-align:left;letter-spacing:0;font-weight:400}
+.card{background:#fff;border-radius:14px;box-shadow:0 2px 4px rgba(8,16,40,.08),0 30px 70px rgba(6,14,40,.24)}
+.t-claro .card,.t-app .card,.card.soft{box-shadow:0 1px 2px rgba(15,30,51,.05),0 18px 44px rgba(15,30,51,.13)}
+.av{width:22px;height:22px;border-radius:50%;background:var(--c,#1f4fbe);color:#fff;font-size:9px;font-weight:700;display:inline-grid;place-items:center;flex:none;letter-spacing:.02em}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;line-height:1.25;padding:3px 9px;border-radius:999px;white-space:nowrap;border:1px solid transparent}
+.tag.pending{background:rgba(15,30,51,.06);color:#1b2d4a}
+.tag.confirmed{background:rgba(31,79,190,.12);color:#1f4fbe}
+.tag.done{background:rgba(54,179,126,.14);color:#1b704b}
+.tag.noshow,.tag.hold{background:rgba(255,176,32,.18);color:#9a5b00}
+.tag.insala{background:rgba(200,245,100,.45);color:#0f1e33}
+.tag.called{background:#1f4fbe;color:#fff}
+.tag.attending{background:#0f1e33;color:#fff}
+.tag.paid{background:#fff;color:#1b704b;border-color:rgba(27,112,75,.28)}
+.tag.due{background:transparent;color:#1b2d4a;border:1px dashed rgba(15,30,51,.4)}
+.seg{display:inline-flex;background:rgba(15,30,51,.05);border-radius:9px;padding:2px}
+.seg i{font-style:normal;font-size:10.5px;font-weight:600;color:var(--navy-500);padding:4px 8px;border-radius:7px}
+.seg i.on{background:#fff;color:var(--navy-900);box-shadow:0 1px 2px rgba(15,30,51,.12)}
+.top{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.top>b{font-size:13px;font-weight:700;letter-spacing:-.01em}
+.top time,.top .when{margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--navy-500);white-space:nowrap}
+/* Agenda · vista Día por profesional: barra = servicio, fondo = estado. */
+.ag{overflow:hidden;--row:54px;--head:38px}
+.ag-grid{display:grid;grid-template-columns:42px repeat(var(--cols),minmax(0,1fr));position:relative}
+.ag-head{height:var(--head);display:flex;align-items:center;gap:6px;padding:0 8px;border-left:1px solid var(--line);border-bottom:1px solid var(--line);font-size:11px;font-weight:600;min-width:0}
+.ag-head span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ag-corner{border-bottom:1px solid var(--line)}
+.ag-hours{display:grid;grid-auto-rows:var(--row);font-family:var(--mono);font-size:9.5px;color:var(--navy-300);text-align:right;padding-right:6px}
+.ag-hours span{padding-top:3px}
+.ag-col{position:relative;border-left:1px solid var(--line);height:calc(var(--rows)*var(--row));background:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--row) - 1px),var(--line) calc(var(--row) - 1px),var(--line) var(--row))}
+.ap{position:absolute;left:3px;right:3px;top:calc(var(--s)*var(--row)/2 + 2px);height:calc(var(--d)*var(--row)/2 - 4px);border-radius:8px;background:rgba(255,255,255,.9);border:1px solid rgba(31,79,190,.14);padding:3px 6px 3px 10px;overflow:hidden;display:flex;flex-direction:column;justify-content:center;gap:1px}
+.ap::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--svc,#1f4fbe)}
+.ap b{font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ap em{font-style:normal;font-size:10px;color:var(--navy-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ap.done{background:rgba(54,179,126,.12);border-color:rgba(27,112,75,.28)}
+.ap.noshow{background:rgba(255,176,32,.14);border-color:rgba(154,91,0,.32)}
+.ap .tag{position:absolute;right:4px;bottom:4px;font-size:9px;padding:1px 6px}
+.ag-now{position:absolute;left:42px;right:0;top:calc(var(--head) + var(--now)*var(--row)/2);height:0;border-top:1.5px solid #c2410c;z-index:2}
+.ag-now::before{content:attr(data-t);position:absolute;left:-42px;top:-8px;width:40px;text-align:center;font-family:var(--mono);font-size:9px;font-weight:700;color:#fff;background:#c2410c;border-radius:4px;padding:1px 0}
+/* Teléfono · turnero público. */
+.ph{width:236px;border-radius:34px;background:var(--navy-900);padding:7px;flex:none;box-shadow:0 30px 70px rgba(6,14,40,.38)}
+.ph-screen{border-radius:28px;background:linear-gradient(165deg,#d9e6f5,#f2f6fc 46%);overflow:hidden;height:438px;position:relative;padding:16px 12px 12px;display:flex;flex-direction:column;gap:9px}
+.ph-bar{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:700}
+.cm{width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,#1f4fbe,#5e92cc);color:#fff;font-size:9px;font-weight:700;display:grid;place-items:center;flex:none}
+.ph-steps{display:flex;gap:4px}.ph-steps li{height:3px;flex:1;border-radius:2px;background:rgba(15,30,51,.12)}.ph-steps li.ok{background:var(--sky-700)}.ph-steps li.on{background:linear-gradient(90deg,var(--sky-700) 50%,rgba(15,30,51,.12) 50%)}
+.ph h5{font-size:17px;font-weight:700;letter-spacing:-.03em;line-height:1.15;margin-top:2px}
+.ph-sub{font-size:10.5px;color:var(--navy-500)}
+.ph-days{display:flex;gap:5px}.ph-days i{font-style:normal;font-size:10.5px;font-weight:600;padding:5px 9px;border-radius:999px;background:#fff;color:var(--navy-700)}.ph-days i.on{background:var(--navy-900);color:#fff}
+.ph-slots{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.ph-slots i{font-style:normal;font-family:var(--mono);font-size:11px;font-weight:500;text-align:center;padding:8px 0;border-radius:9px;background:#fff;border:1px solid rgba(31,79,190,.14);position:relative}
+.ph-slots i.pick::after{content:attr(data-t);position:absolute;inset:-1px;display:grid;place-items:center;border-radius:9px;background:var(--sky-700);color:#fff;opacity:var(--t);transform:scale(calc(.9 + .1*var(--t)))}
+.ph-sum{background:#fff;border-radius:12px;padding:9px 10px;display:grid;gap:6px;margin-top:auto}
+.ph-sum small{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-300)}
+.ph-sum div{display:flex;justify-content:space-between;gap:8px;font-size:10.5px}.ph-sum span{color:var(--navy-500)}.ph-sum b{font-weight:600;text-align:right}
+.ph-sum .sq{opacity:calc(.25 + .75*var(--t))}
+.ph-cta{height:36px;border-radius:11px;background:var(--sky-700);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;opacity:calc(.45 + .55*var(--t))}
+.ph-ok{position:absolute;inset:auto 0 0 0;height:58%;background:#fff;border-radius:22px 22px 0 0;box-shadow:0 -12px 30px rgba(15,30,51,.14);padding:18px 14px;display:grid;gap:6px;align-content:start;justify-items:start;transform:translateY(calc((1 - var(--t))*104%))}
+.chk{width:30px;height:30px;border-radius:50%;background:rgba(54,179,126,.16);color:#1b704b;display:grid;place-items:center;font-size:15px;font-weight:700}
+.ph-ok b{font-size:16px;font-weight:700;letter-spacing:-.03em}.ph-ok p{font-size:10.5px;line-height:1.4;color:var(--navy-500)}
+.ph-ok dl{width:100%;margin-top:4px;border-top:1px solid var(--line);padding-top:8px;display:grid;gap:5px;font-size:10.5px}
+.ph-ok dl div{display:flex;justify-content:space-between}.ph-ok dt{color:var(--navy-500)}.ph-ok dd{margin:0;font-weight:600}
+/* Tira de la agenda (una columna) donde cae el turno nuevo. */
+.strip ul{padding:8px;display:grid;gap:6px}
+.strip li{display:grid;grid-template-columns:38px 1fr auto;gap:8px;align-items:center;padding:8px 8px 8px 12px;border-radius:9px;border:1px solid rgba(31,79,190,.14);background:#fff;position:relative;overflow:hidden}
+.strip li::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--svc,#1f4fbe)}
+.strip time{font-family:var(--mono);font-size:10.5px;color:var(--navy-500)}
+.strip b{display:block;font-size:11.5px;font-weight:600}.strip em{display:block;font-style:normal;font-size:10px;color:var(--navy-500)}
+.strip li.new{opacity:var(--t);transform:translateY(calc((1 - var(--t))*-10px));box-shadow:0 0 0 calc(var(--t)*3px) rgba(200,245,100,.55)}
+.strip li.free{border-style:dashed;background:transparent;color:var(--navy-300);opacity:calc(1 - var(--t));position:absolute;left:0;right:0;top:0}
+.strip li.free::before{display:none}
+.strip .slot2{display:block;padding:0;border:0;background:none;overflow:visible}.strip .slot2::before{display:none}
+.strip .slot2 ul{padding:0;position:relative}
+/* Avisos: push en la pantalla bloqueada + mail al paciente. */
+.lock{width:236px;flex:none;border-radius:26px;background:linear-gradient(160deg,#0f3781,#0f1e33 70%);color:#fff;padding:22px 12px 16px;display:grid;gap:14px;align-content:start;min-height:300px;box-shadow:0 30px 70px rgba(6,14,40,.38);outline:1px solid rgba(255,255,255,.16)}
+.lock-t{font-family:var(--mono);font-size:44px;font-weight:400;letter-spacing:-.06em;text-align:center;line-height:1}
+.lock-d{font-size:11px;text-align:center;opacity:.7;margin-top:-8px}
+.nt{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:10px;display:grid;grid-template-columns:26px 1fr;gap:9px;opacity:var(--t);transform:translateY(calc((1 - var(--t))*18px)) scale(calc(.96 + .04*var(--t)))}
+.nt .lg{--m:26px}
+.nt-h{display:flex;justify-content:space-between;font-size:10px;opacity:.75;margin-bottom:2px}
+.nt b{font-size:11.5px;font-weight:700;display:block}.nt p{font-size:10.5px;line-height:1.35;opacity:.86}
+.ml{padding:14px;display:grid;gap:9px;align-content:start;opacity:var(--t);transform:translateY(calc((1 - var(--t))*18px))}
+.ml-h{display:flex;align-items:center;gap:8px;font-size:11px}.ml-h div{display:grid;min-width:0}.ml-h span{color:var(--navy-500);font-size:10px}.ml-h time{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--navy-300)}
+.ml h5{font-size:15px;font-weight:700;letter-spacing:-.025em;line-height:1.2}
+.ml p{font-size:11px;line-height:1.45;color:var(--navy-500)}
+.ml-box{background:var(--sky-50);border-radius:10px;padding:9px 10px;display:grid;gap:3px;font-size:11px}.ml-box b{font-weight:600}
+.ml-a{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.pill-b{height:30px;padding:0 12px;border-radius:9px;background:var(--sky-700);color:#fff;font-size:11px;font-weight:700;display:inline-grid;place-items:center}
+.txt-b{font-size:11px;font-weight:600;color:var(--sky-700);text-decoration:underline;text-underline-offset:2px}
+/* Recepción + pantalla de TV. */
+.rc{overflow:hidden}
+.chips{display:flex;gap:4px;min-width:0}.chips i{font-style:normal;font-size:10px;font-weight:600;padding:3px 8px;border-radius:999px;background:rgba(15,30,51,.05);color:var(--navy-500);white-space:nowrap}.chips i.on{background:var(--navy-900);color:#fff}
+.rc-row{display:grid;grid-template-columns:36px 22px minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line);position:relative}
+.rc-row:last-child{border-bottom:0}
+.rc-row time{font-family:var(--mono);font-size:10.5px;color:var(--navy-500)}
+.rc-row b{display:block;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-row em{display:block;font-style:normal;font-size:10px;color:var(--navy-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc-row.hot::before{content:"";position:absolute;inset:0;background:rgba(200,245,100,.2);opacity:var(--t)}
+.rc-row.hot>*{position:relative}
+.swap{display:inline-grid;justify-items:end}.swap>*{grid-area:1/1}
+.sq2{--u:clamp(0,calc((var(--p) - var(--b,1)) / var(--w2,.08)),1)}
+.s0{opacity:calc(1 - var(--t))}.s1{opacity:var(--t)}.s1.sq2{opacity:calc(var(--t)*(1 - var(--u)))}
+.rc-btn{font-size:10.5px;font-weight:700;height:26px;min-width:52px;padding:0 10px;border-radius:8px;display:inline-grid;place-items:center;border:1px solid rgba(15,30,51,.16);background:#fff}
+.rc-btn.pri{background:var(--sky-700);border-color:var(--sky-700);color:#fff}
+.rc-btn.ghost{visibility:hidden}
+.tv{width:230px;flex:none;border-radius:12px;background:#0b1626;color:#fff;border:5px solid #1b2d4a;padding:10px 12px 12px;display:grid;gap:8px;box-shadow:0 30px 70px rgba(6,14,40,.38)}
+.tv-top{display:flex;justify-content:space-between;align-items:center;font-size:9px;opacity:.75;gap:8px}.tv-top span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.live{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.live::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--lime-300)}
+.tv-call{border-radius:9px;background:var(--sky-700);padding:10px 11px;display:grid;gap:1px;position:relative;overflow:hidden}
+.tv-call small{font-size:8.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;opacity:.8}
+.tv-call b{font-size:22px;font-weight:700;letter-spacing:-.035em;line-height:1.1}
+.tv-call span{font-size:10.5px;opacity:.92}
+.tv-idle{position:absolute;inset:0;background:#132238;display:grid;align-content:center;padding:0 11px;gap:2px;clip-path:inset(0 0 calc(var(--t)*100%) 0)}
+.tv-idle b{font-size:15px}.tv-idle span{opacity:.7}
+.tv ul{display:grid;gap:4px;font-size:10px;opacity:.8}.tv li{display:flex;justify-content:space-between}
+/* Cobro en el turno + caja del día. */
+.cb{width:216px;flex:none;padding:14px;display:grid;gap:10px;align-content:start}
+.cb-h b{font-size:14px;font-weight:700;letter-spacing:-.02em;display:block}.cb-h span{font-size:10.5px;color:var(--navy-500)}
+.cb-amt{display:grid;gap:1px;padding:10px 0;border-block:1px solid var(--line)}
+.cb-amt small{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-300)}
+.cb-amt strong{font-family:var(--mono);font-size:26px;font-weight:500;letter-spacing:-.05em}
+.cb-m{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.cb-m i{font-style:normal;font-size:10.5px;font-weight:600;text-align:center;padding:7px 4px;border-radius:9px;border:1px solid rgba(15,30,51,.14);position:relative}
+.cb-m i.pick::after{content:attr(data-t);position:absolute;inset:-1px;border-radius:9px;display:grid;place-items:center;background:var(--navy-900);color:#fff;opacity:var(--t)}
+.cb-go{height:36px;border-radius:10px;background:var(--sky-700);color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center;position:relative;overflow:hidden}
+.cb-go span{grid-area:1/1}
+.cb-go .ok{position:absolute;inset:0;display:grid;place-items:center;background:#1b704b;clip-path:inset(0 calc((1 - var(--t))*100%) 0 0)}
+.cj{overflow:hidden}
+.cj-kpi{padding:12px 12px 10px;display:grid;gap:2px}
+.cj-kpi small{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-300)}
+.cj-kpi strong{font-family:var(--mono);font-size:30px;font-weight:500;letter-spacing:-.055em;line-height:1.05}
+.cj-kpi span{font-size:10.5px;color:var(--navy-500)}
+.cj-m{padding:0 12px 10px;display:grid;gap:5px}
+.cj-m h6,.cj-t caption{font-size:10px;font-weight:700;color:var(--navy-500);text-align:left;margin-bottom:2px}
+.cj-m div{display:grid;grid-template-columns:86px 1fr 62px;gap:8px;align-items:center;font-size:10.5px}
+.cj-m u{display:block;height:6px;border-radius:3px;background:rgba(15,30,51,.06);position:relative;overflow:hidden;text-decoration:none}
+.cj-m u::after{content:"";position:absolute;inset:0;background:var(--sky-700);border-radius:3px;transform-origin:0 50%;transform:scaleX(calc(var(--v)*var(--t)))}
+.cj-m span:last-child,.cj-t td,.cj-t th{font-family:var(--mono);font-size:10px;text-align:right;white-space:nowrap}
+.cj-t{width:100%;border-collapse:collapse;border-top:1px solid var(--line)}
+.cj-t caption{padding:9px 12px 3px;caption-side:top}
+.cj-t th{font-family:var(--font);font-weight:600;color:var(--navy-300);font-size:9.5px;padding:4px 6px}
+.cj-t td{padding:6px;border-top:1px solid var(--line)}
+.cj-t th:first-child,.cj-t td:first-child{text-align:left;font-family:var(--font);font-size:11px;font-weight:600;padding-left:12px}
+.cj-t th:last-child,.cj-t td:last-child{padding-right:12px;font-weight:700}
+.cj-t tr.tot td{background:var(--sky-50);font-weight:700}
+.cj-t .z{color:var(--navy-100)}
+/* Sitio del consultorio (ventana de navegador). */
+.site{background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 40px 90px rgba(30,50,10,.35)}
+.site-bar{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;background:#eef2f7}
+.site-bar i{width:8px;height:8px;border-radius:50%;background:rgba(15,30,51,.16)}
+.site-bar span{margin-left:8px;flex:1;height:18px;border-radius:6px;background:#fff;font-family:var(--mono);font-size:9.5px;color:var(--navy-500);display:flex;align-items:center;padding:0 8px;min-width:0;white-space:nowrap;overflow:hidden}
+.site-hero{padding:22px 18px 18px;background:linear-gradient(150deg,#0f3781,#1f4fbe 60%,#5e92cc);color:#fff;display:grid;gap:8px;justify-items:start}
+.site-hero .cm{width:30px;height:30px;border-radius:9px;background:#fff;color:var(--sky-700);font-size:11px}
+.site-hero b{font-size:24px;font-weight:800;letter-spacing:-.045em;line-height:1}
+.site-hero span{font-size:11.5px;opacity:.9}
+.site-hero i{font-style:normal;font-size:11.5px;font-weight:700;padding:8px 14px;border-radius:999px;background:var(--lime-300);color:var(--navy-900);margin-top:6px}
+.site-b{padding:14px 18px 16px;display:grid;gap:10px}
+.site-b small,.h6{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--navy-300)}
+.site-pros{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.site-pros div{display:grid;gap:5px;justify-items:start;font-size:10.5px;font-weight:600;padding:9px;border-radius:10px;background:var(--sky-50)}
+.site-pros em{font-style:normal;font-weight:500;color:var(--navy-500);font-size:9.5px}
+.site-svc{display:flex;flex-wrap:wrap;gap:5px}.site-svc i{font-style:normal;font-size:10px;font-weight:600;padding:4px 9px;border-radius:999px;border:1px solid rgba(15,30,51,.14)}
+/* Piezas chicas: link, filas, documento, plan, ejercicios, barras, portal, semana, planilla. */
+.pad{padding:14px;display:grid;gap:10px}
+.lk{display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:10px;background:var(--sky-50);font-family:var(--mono);font-size:10.5px;color:var(--sky-800);min-width:0}
+.lk svg{width:13px;height:13px;flex:none}
+.rowl{display:flex;align-items:center;gap:9px;padding:9px 0;border-top:1px solid var(--line);font-size:11.5px}
+.rowl:first-of-type{border-top:0}
+.rowl>div{display:grid;min-width:0;flex:1}.rowl b{font-weight:600}.rowl em{font-style:normal;font-size:10px;color:var(--navy-500)}
+.rowl .amt{font-family:var(--mono);font-weight:500;font-size:11.5px;flex:none}
+.doc{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px}
+.doc-p{display:grid;gap:4px}.doc-p u{display:block;height:4px;border-radius:2px;background:rgba(15,30,51,.1);text-decoration:none}
+.doc-m{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:700;padding-bottom:5px;border-bottom:1px solid var(--line);margin-bottom:2px}
+.fmts{display:grid;gap:4px}.fmts i{font-style:normal;font-family:var(--mono);font-size:9.5px;font-weight:700;padding:4px 8px;border-radius:6px;background:var(--sky-50);color:var(--sky-800);text-align:center}
+.dots{display:flex;gap:4px}.dots i{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--navy-100)}.dots i.d{background:var(--sky-700);border-color:var(--sky-700)}.dots i.n{border-color:var(--sky-700);box-shadow:0 0 0 3px rgba(31,79,190,.14)}
+.exs{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.ex{border-radius:9px;background:linear-gradient(160deg,#dbe8f6,#eef4fb);aspect-ratio:4/5;display:grid;align-content:end;padding:6px;font-size:9.5px;font-weight:600;position:relative;overflow:hidden}
+.ex svg{position:absolute;inset:8% 14% 26%;width:72%;height:66%;stroke:var(--sky-700);stroke-width:2.2;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.bars{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;align-items:end;height:120px;padding:0 2px}
+.bars i{display:block;border-radius:5px 5px 0 0;background:var(--sky-300);height:calc(var(--h)*1%);transform-origin:50% 100%;transform:scaleY(clamp(0,calc((var(--p) - var(--k,0)*.1)/.4),1))}
+.bars i:last-child{background:var(--sky-700)}
+.bars-x{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;font-family:var(--mono);font-size:9px;color:var(--navy-300);text-align:center;border-top:1px solid var(--line);padding-top:5px}
+.xls{display:inline-flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;color:#1b704b;border:1px solid rgba(27,112,75,.28);border-radius:8px;padding:5px 9px;white-space:nowrap}
+.pt{border-radius:16px;background:linear-gradient(165deg,#dfeaf7,#f2f6fc 60%);padding:12px;display:grid;gap:9px}
+.pt-hi{font-size:17px;font-weight:700;letter-spacing:-.03em}
+.pt-next{border-radius:14px;background:linear-gradient(150deg,#2a5cc8,#0f3781);color:#fff;padding:12px;display:grid;gap:4px}
+.pt-next small{font-size:9.5px;opacity:.8}.pt-next b{font-size:15px;font-weight:700;letter-spacing:-.025em;line-height:1.2}.pt-next span{font-size:10px;opacity:.86}
+.pt-next div{display:flex;gap:6px;margin-top:6px}.pt-next div i{font-style:normal;font-size:10px;font-weight:700;padding:6px 9px;border-radius:9px;background:rgba(255,255,255,.16)}.pt-next div i:first-child{background:#fff;color:var(--sky-800)}
+.pt-q{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.pt-q i{font-style:normal;font-size:9px;font-weight:600;text-align:center;background:#fff;border-radius:10px;padding:9px 2px}
+.wk{padding:0 0 10px;overflow:hidden}
+.wk-g{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;padding:10px 12px 4px}
+.wk-g div{display:grid;gap:4px;align-content:start}.wk-g b{font-size:10px;font-weight:600;color:var(--navy-500);text-align:center;font-family:var(--mono)}
+.wk-g s{display:block;height:22px;border-radius:5px;border-left:3px solid var(--svc,#1f4fbe);background:var(--bg,rgba(31,79,190,.12));text-decoration:none}
+.wk-f{display:flex;gap:5px;flex-wrap:wrap;padding:8px 12px 2px;border-top:1px solid var(--line);margin-top:6px}
+/* Importar: la planilla (izquierda) y la lista ordenada (derecha). */
+.xl{overflow:hidden;font-family:var(--mono);font-size:9.5px}
+.xl-h{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#1b704b;color:#fff;font-family:var(--font);font-size:11px;font-weight:700}
+.xl-h i{font-style:normal;margin-left:auto;font-weight:500;opacity:.8;font-size:10px}
+.xl table{border-collapse:collapse;width:100%}
+.xl th,.xl td{border:1px solid rgba(15,30,51,.1);padding:5px 7px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px}
+.xl th{background:#eef2f7;color:var(--navy-500);font-weight:500}
+.xl td.bad{background:rgba(255,176,32,.18)}
+.imp-map{display:grid;gap:6px}
+.imp-map div{display:grid;grid-template-columns:minmax(0,1fr) 14px minmax(0,1fr);gap:8px;align-items:center;font-size:11px}
+.imp-map span{font-family:var(--mono);font-size:10px;padding:5px 8px;border-radius:7px;background:#eef2f7;color:var(--navy-500);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.imp-map b{font-weight:600;padding:5px 8px;border-radius:7px;border:1px solid rgba(31,79,190,.25);color:var(--sky-800);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.imp-map svg{width:14px;height:14px;color:var(--navy-300)}
+.imp-sum{display:flex;flex-wrap:wrap;gap:5px}
+
+/* ── Renglones gigantes (precios, índice, preguntas): el mismo gesto en toda la marca ─────────────── */
+.rows{border-top:3px solid var(--ink)}
+.row{position:relative;isolation:isolate;border-bottom:3px solid var(--ink);transition:color .45s var(--e-salida)}
+.row::before{content:"";position:absolute;inset:0 calc(-1*var(--gut));background:var(--row-bg,var(--sky-700));z-index:-1;transform:scaleY(0);transform-origin:50% 100%;transition:transform .55s var(--e-salida)}
+@media (hover:hover){.row.hov:hover{color:var(--row-ink,#fff);--ink2:var(--row-ink2,rgba(255,255,255,.88));--ink3:var(--row-ink2,rgba(255,255,255,.8))}.row.hov:hover::before{transform:scaleY(1)}}
+.rows.thin,.rows.thin .row{border-width:1px;border-color:var(--rule)}
+
+/* ── Precios: en grande el mensual equivalente pagando el año; «Pagar mensual» muestra los de lista. ── */
+.pr-hd{display:flex;justify-content:space-between;align-items:end;gap:32px;flex-wrap:wrap}
+.pr-ctl{display:grid;gap:12px;justify-items:end;padding-bottom:10px}
+.pr-ctl>p{font-size:15px;font-weight:600;color:var(--ink2);text-align:right}
+.sw{display:inline-flex;align-items:center;gap:12px;font-size:16px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent;user-select:none}
+.sw input{position:absolute;opacity:0;pointer-events:none}
+.sw-t{position:relative;width:56px;height:32px;border-radius:999px;background:var(--navy-900);transition:background var(--t-ui) var(--e-io);flex:none}
+.sw-t::after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:50%;background:var(--lime-300);transition:transform var(--t-ui) var(--e-io),background var(--t-ui)}
+.sw input:checked+.sw-t{background:var(--sky-700)}
+.sw input:checked+.sw-t::after{transform:translateX(24px);background:#fff}
+.sw input:focus-visible+.sw-t{outline:3px solid var(--sky-700);outline-offset:3px}
+.sw small{font-family:var(--mono);font-size:12px;font-weight:700;letter-spacing:.02em;padding:4px 9px;border-radius:999px;background:var(--lime-300);color:var(--navy-900)}
+.pr-rows{margin-top:48px}
+.pr-row{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,3.6fr) minmax(0,4.4fr);gap:32px;align-items:center;padding:28px 0 30px}
+.pr-row h3{font-size:clamp(38px,5vw,72px);font-weight:800;letter-spacing:-.06em;line-height:.95}
+.pp{display:flex;gap:4px;margin-top:14px;flex-wrap:wrap;max-width:150px;align-items:center}
+.pp i{width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.9}
+.pp.more::after{content:"+";font-family:var(--mono);font-size:13px;font-weight:700;line-height:8px}
+.pr-who{font-size:16.5px;line-height:1.4;color:var(--ink2);font-weight:500;display:grid;gap:10px;justify-items:start;transition:color .45s}
+.pr-who b{font-family:var(--mono);font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding:6px 11px;border-radius:999px;background:var(--navy-900);color:#fff}
+.pr-price{display:grid;justify-items:end;text-align:right;gap:3px}
+.pr-n{font-family:var(--mono);font-weight:500;font-size:clamp(40px,5.6vw,82px);letter-spacing:-.075em;line-height:1;white-space:nowrap}
+.pr-n.txt{font-family:var(--font);font-weight:800;letter-spacing:-.06em}
+.pr-per{font-size:15px;font-weight:700}
+.pr-sub{font-family:var(--mono);font-size:13px;color:var(--ink2);letter-spacing:-.01em}
+.pr-sub s{text-decoration-thickness:1.5px}
+.pr-gift{display:inline-flex;align-items:center;gap:8px;margin-top:8px;height:34px;font-size:14px;font-weight:700;padding:0 14px;border-radius:999px;background:var(--lime-300);color:var(--navy-900);white-space:nowrap}
+.pr-gift.off{background:transparent;border:1.5px dashed var(--rule);color:var(--ink2);font-weight:600}
+/* Los dos modos conviven en el HTML; el interruptor muestra uno. Sin JS queda el anual (el estado por defecto). */
+.pr:not(:has(.sw input:checked)) .m-mes{display:none}
+.pr:has(.sw input:checked) .m-anio{display:none}
+.pr-legal{margin-top:26px;display:grid;gap:6px;font-size:13.5px;color:var(--ink3);max-width:70em}
+.todo{display:inline-block;font-family:var(--mono);font-size:11px;letter-spacing:.02em;padding:1px 7px;border-radius:6px;border:1.5px dashed #c2410c;color:#c2410c;background:rgba(194,65,12,.06);vertical-align:baseline;text-transform:none}
+.t-sky .todo,.t-navy .todo{border-color:var(--lime-300);color:var(--lime-300);background:rgba(200,245,100,.08)}
+
+/* ── Preguntas (details nativo, sin JS) ───────────────────────────────────── */
+.faq details{padding:0}
+.faq summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:20px;align-items:center;padding:24px 0;font-size:clamp(20px,2.3vw,32px);font-weight:700;letter-spacing:-.035em;line-height:1.12}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary i{width:44px;height:44px;border-radius:50%;border:2px solid currentColor;display:grid;place-items:center;transition:transform .5s var(--e-salida),background .3s,color .3s}
+.faq summary i svg{width:16px;height:16px}
+.faq details[open] summary i{transform:rotate(45deg);background:var(--ink);color:var(--bgc,#fff)}
+.faq details>p{font-size:18px;line-height:1.5;color:var(--ink2);max-width:42em;padding:0 64px 28px 0;text-wrap:pretty}
+
+/* ── Índice de filas (módulos, relacionados) ──────────────────────────────── */
+.ix-row{display:grid;grid-template-columns:54px minmax(0,1.1fr) minmax(0,1.6fr) auto;gap:10px 20px;align-items:center;padding:20px 0;width:100%;text-align:left}
+.ix-row .n{font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--ink3)}
+.ix-row h3{font-size:clamp(21px,2vw,28px);font-weight:700;letter-spacing:-.035em;line-height:1.1}
+.ix-row p{font-size:16px;line-height:1.42;color:var(--ink2)}
+.ix-row .go{width:38px;height:38px;border-radius:50%;border:2px solid currentColor;display:grid;place-items:center;transition:transform .5s var(--e-salida)}
+.ix-row .go svg{width:14px;height:14px}
+@media (hover:hover){.row.hov:hover .go{transform:rotate(-45deg)}}
+.bdg{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;background:var(--chip);color:var(--ink);white-space:nowrap;vertical-align:middle}
+.bdg.k{background:var(--sky-700);color:#fff}
+.bdg.l{background:var(--lime-300);color:var(--navy-900)}
+
+/* ── Pie ──────────────────────────────────────────────────────────────────── */
+.ft{background:var(--navy-900);color:#fff;padding:72px var(--gut) 0;--ink2:#c6cfdd;--ink3:#8fa0bb}
+.ft-top{display:grid;grid-template-columns:minmax(0,4fr) repeat(4,minmax(0,2fr));gap:40px 32px;padding-bottom:56px}
+.ft-brand{display:grid;gap:16px;align-content:start;justify-items:start}
+.ft-brand p{font-size:15px;line-height:1.5;color:var(--ink2);max-width:22em}
+.ft h4{font-family:var(--mono);font-size:11.5px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);margin-bottom:14px}
+.ft li{margin-bottom:9px;font-size:15px}
+.ft li a{color:var(--ink2);transition:color .2s}.ft li a:hover{color:#fff}
+.ft-legal{border-top:1px solid rgba(255,255,255,.14);padding:20px 0 26px;display:flex;justify-content:space-between;gap:12px 28px;flex-wrap:wrap;font-size:13px;color:var(--ink3)}
+.ft-legal a{text-decoration:underline;text-underline-offset:3px}
+/* Leyenda de la Res. SIyC 446/2025: al pie, de lado a lado, en negrita, en toda pieza con precio u oferta. */
+.ley{background:#0a1626;color:#fff;font-size:12.5px;font-weight:700;letter-spacing:.02em;text-align:center;padding:14px var(--gut);text-transform:uppercase;margin:0 calc(-1*var(--gut))}
+
+/* Nota de prototipo: lo que no es parte del diseño. */
+.pnote{font-family:var(--mono);font-size:11.5px;line-height:1.5;letter-spacing:0;text-transform:none;border:1.5px dashed currentColor;border-radius:12px;padding:10px 14px;opacity:.86;max-width:70em}
+.pnote b{font-weight:700}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  /* El indicador de carga no puede quedar quieto: parecería colgado. Sin giro, late el punto. */
+  .ld .lg-dot{animation:ld-pulso 1.2s ease-in-out infinite!important}
+}
+
+@media (max-width:1180px){.hd-nav{gap:16px;font-size:14px}.hd-in{gap:16px}}
+@media (max-width:899px){
+  body{font-size:17px}
+  .only-d{display:none}.only-m{display:block}
+  .hd{padding:10px 12px 0}
+  .hd-in{height:52px;gap:10px;padding:0 4px 0 6px}
+  .hd.stuck .hd-in{padding:0 4px 0 12px}
+  .hd-nav,.hd .full,.hd-in .sep{display:none}
+  .hd .short{display:inline}
+  .hd .btn.sm{margin-left:auto;height:40px;padding:0 16px;font-size:14px}
+  .hd-menu{display:grid}
+  .logo{font-size:16.5px}.logo .lg{--m:28px}
+  .btn,.btn-g{height:54px}
+  .d1{font-size:clamp(38px,11.4vw,76px);line-height:.94}
+  .d2{font-size:clamp(36px,10.6vw,72px)}
+  .d3{font-size:clamp(28px,7.6vw,48px)}
+  .ctas .btn{flex:1;justify-content:space-between}
+  .ctas .btn-g{width:100%}
+  .pr-hd{display:grid;gap:24px}
+  .pr-ctl{justify-items:start;padding:0}.pr-ctl>p{text-align:left}
+  .pr-rows{margin-top:30px}
+  .pr-row{grid-template-columns:minmax(0,1fr);gap:10px;padding:22px 0 24px;align-items:start}
+  .pr-row h3{font-size:42px}
+  .pr-row .pr-hn{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .pp{margin-top:0;max-width:none}
+  .pr-who{font-size:15.5px;order:3;margin-top:4px}
+  .pr-price{justify-items:start;text-align:left}
+  .pr-n{font-size:clamp(44px,13.4vw,56px)}
+  .faq summary{padding:20px 0;grid-template-columns:minmax(0,1fr) 38px;gap:14px}
+  .faq summary i{width:38px;height:38px}
+  .faq details>p{padding:0 0 24px;font-size:16.5px}
+  .ix-row{grid-template-columns:34px minmax(0,1fr) 34px;gap:4px 10px;padding:18px 0}
+  .ix-row p{grid-column:2/3;font-size:15px}
+  .ix-row .go{grid-column:3;grid-row:1;width:34px;height:34px}
+  .ft{padding-top:56px}
+  .ft-top{grid-template-columns:1fr 1fr;gap:32px 20px;padding-bottom:40px}
+  .ft-brand{grid-column:1/-1}
+  .ley{font-size:11px;padding:12px 16px}
+}
+
+
+/* ── Hero ──────────────────────────────────────────────────────────────── */
+.hero{position:relative;padding:118px var(--gut) 0;z-index:2}
+.hero-in{position:relative}
+.hero .d1{margin:20px 0 0 -.04em}
+.alt{display:none}
+.hero[data-alt="1"] .alt-1,.hero[data-alt="2"] .alt-2,.hero[data-alt="3"] .alt-3{display:block}
+.alt-ctl{position:absolute;right:0;top:-6px;display:flex;align-items:center;gap:6px;padding:5px 6px 5px 12px;border:1.5px dashed rgba(200,245,100,.7);border-radius:999px;color:var(--lime-300);font-family:var(--mono);font-size:11px;z-index:6}
+.alt-ctl button{width:30px;height:30px;border-radius:50%;font-weight:700;color:#fff;background:rgba(255,255,255,.12)}
+.alt-ctl button[aria-pressed="true"]{background:var(--lime-300);color:var(--navy-900)}
+.hero-row{display:grid;grid-template-columns:minmax(0,4.6fr) minmax(0,7.4fr);gap:40px;margin-top:66px;align-items:start}
+.hero-copy{display:grid;gap:24px;align-content:start;justify-items:start;margin-top:-22px}
+.hero-copy .lead{color:#fff;max-width:21em}
+.note{color:var(--ink3)}
+.board-wrap{position:relative;margin:0 calc(-1*var(--gut) - 40px) -210px 0;z-index:3}
+.board{zoom:1.18}
+.board .ag{box-shadow:0 2px 4px rgba(8,16,40,.2),0 50px 110px rgba(6,14,40,.5)}
+.frag{position:absolute;z-index:4}
+.f-push{right:190px;top:-46px;width:270px;zoom:1.1}
+.f-push .nt{opacity:1;transform:none;background:var(--navy-900);border-color:rgba(255,255,255,.12);box-shadow:0 24px 50px rgba(6,14,40,.45);color:#fff}
+.f-cash{left:-92px;bottom:74px;background:var(--lime-300);color:var(--navy-900);border-radius:18px;padding:14px 18px 15px;display:grid;gap:2px;box-shadow:0 24px 50px rgba(6,14,40,.4)}
+.f-cash small{font-size:10.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase}
+.f-cash strong{font-family:var(--mono);font-size:30px;font-weight:500;letter-spacing:-.06em;line-height:1}
+.f-cash span{font-size:11.5px;font-weight:600}
+@media (prefers-reduced-motion:no-preference){
+  html[data-motion] .board-wrap[data-rv]{transition:opacity .9s var(--e-salida) .35s,transform 1.4s var(--e-salida) .35s}
+  html[data-motion] .board-wrap[data-rv]:not(.in){opacity:0;transform:translate(9%,70px)}
+  html[data-motion] .board-wrap.in .ap{animation:ap-in .5s var(--e-resorte) calc(.75s + var(--i)*45ms) both}
+  html[data-motion] .board-wrap.in .ag-now{animation:now-in .9s var(--e-io) 1.5s both;transform-origin:0 50%}
+  html[data-motion] .board-wrap.in .frag{animation:frag-in .7s var(--e-resorte) 1.6s both}
+  html[data-motion] .board-wrap.in .f-cash{animation-delay:1.85s}
+}
+@keyframes ap-in{from{opacity:0;scale:.86}to{opacity:1;scale:1}}
+@keyframes now-in{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes frag-in{from{opacity:0;scale:.7}to{opacity:1;scale:1}}
+
+/* ── Franja de hechos: lo que se puede afirmar sin cifras ───────────────── */
+.facts{padding:270px var(--gut) 0}
+.facts ul{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px;border-top:1px solid var(--rule);padding-top:26px}
+.facts li{display:grid;gap:4px;align-content:start}
+.facts b{font-size:17px;font-weight:700;letter-spacing:-.02em;display:flex;align-items:center;gap:9px}
+.facts b::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--lime-300);flex:none}
+.facts span{font-size:15px;color:var(--ink2);padding-left:16px}
+
+/* ── «Un día en tu consultorio» ───────────────────────────────────────── */
+.day{position:relative;background:var(--navy-900)}
+.day-track{display:flow-root}
+.pn{position:relative;overflow:hidden;padding:120px var(--gut) 84px;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:40px;align-items:center;min-height:100vh;min-height:100svh}
+.pn-intro{display:block;padding-top:150px;min-height:0;padding-bottom:110px}
+.pn-intro .d1{font-size:clamp(46px,10.4vw,160px);line-height:.88;margin:22px 0 0 -.04em}
+.pn-intro .d1 em{font-style:normal;color:transparent;-webkit-text-stroke:2px #fff}
+.pn-foot{display:flex;justify-content:space-between;align-items:end;gap:32px;margin-top:44px;flex-wrap:wrap}
+.pn-foot .lead{color:#fff;max-width:20em}
+.pn-times{display:flex;gap:10px;font-family:var(--mono);font-size:15px}
+.pn-times li{padding:9px 14px;border-radius:999px;border:1.5px solid rgba(255,255,255,.3)}
+.pn-times li:last-child{background:var(--lime-300);border-color:var(--lime-300);color:var(--navy-900);font-weight:700}
+.pn-hr{position:absolute;right:-.04em;top:.34em;font-family:var(--mono);font-weight:700;font-size:27vw;line-height:.8;letter-spacing:-.09em;color:transparent;-webkit-text-stroke:2px var(--ink);opacity:.11;pointer-events:none;white-space:nowrap}
+.pn-txt{position:relative;align-self:end;display:grid;gap:20px;padding-bottom:12px}
+.pn-k{font-family:var(--mono);font-size:14px;letter-spacing:.06em;text-transform:uppercase;display:flex;align-items:center;gap:12px}
+.pn-k b{display:inline-grid;place-items:center;height:30px;padding:0 12px;border-radius:999px;background:var(--ink);color:var(--bgc);font-weight:700;min-width:4.6em}
+.pn h3{font-size:clamp(40px,5.7vw,86px);font-weight:800;letter-spacing:-.058em;line-height:.92;margin-left:-.04em;text-wrap:balance}
+.pn-txt>p:last-child{font-size:19.5px;line-height:1.42;letter-spacing:-.015em;max-width:22em;font-weight:450;color:var(--ink2)}
+.pn.t-sky .pn-txt>p:last-child,.pn.t-navy .pn-txt>p:last-child{color:#fff}
+.pn-sc{position:relative;display:flex;align-items:center;justify-content:center}
+.pn-1 .ph{zoom:1.26}
+.pn-1 .strip{zoom:1.14;flex:none;width:292px;margin:150px 0 0 -44px;position:relative;z-index:2}
+.pn-2 .lock{zoom:1.28}
+.pn-2 .ml{zoom:1.2;flex:none;width:310px;margin:120px 0 0 -52px;position:relative;z-index:2}
+.pn-3 .rc{zoom:1.14;flex:none;width:500px}
+.pn-3 .tv{zoom:1.36;margin:210px 0 0 -120px;position:relative;z-index:2;outline:1px solid rgba(255,255,255,.18)}
+.pn-3 .plan-n{position:absolute;right:0;top:0}
+.pn-4 .cj{zoom:1.14;flex:none;width:420px}
+.pn-4 .cb{zoom:1.14;order:-1;margin:210px -26px 0 0;position:relative;z-index:2}
+.day-prog,.pn-hold{display:none}
+/* Escritorio con movimiento: tira horizontal. La sección es alta, el marco queda fijo (sticky) y la isla mueve la tira.
+   Sin librería: reemplaza a GSAP + ScrollTrigger de LAB-3. */
+html.hz .day-pin{position:sticky;top:0;height:100vh;overflow:hidden}
+html.hz .day-track{display:flex;width:max-content;height:100vh;will-change:transform}
+html.hz .pn{width:100vw;height:100vh;min-height:0;flex:none}
+html.hz .pn-intro{display:grid;grid-template-columns:1fr;align-content:center;padding-top:110px;padding-bottom:70px}
+html.hz .pn-txt{transform:translateX(calc((1 - var(--e,1))*220px))}
+html.hz .pn-sc{transform:translateX(calc((1 - var(--e,1))*460px))}
+html.hz .pn-hr{transform:translateX(calc((1 - var(--e,1))*34% - 4%))}
+html.hz .day-prog{display:flex;gap:6px;position:absolute;left:var(--gut);right:var(--gut);bottom:30px;z-index:5;mix-blend-mode:difference}
+html.hz .day-prog i{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.28);position:relative;overflow:hidden}
+html.hz .day-prog i::after{content:"";position:absolute;inset:0;background:#fff;transform-origin:0 50%;transform:scaleX(var(--f,0))}
+
+/* ── Para cada rol: acordeón horizontal (radios, sin JS) ──────────────── */
+.rl{display:flex;gap:10px;height:560px;margin-top:56px}
+.rl-p{position:relative;flex:0 0 96px;border-radius:28px;overflow:hidden;background:var(--sky-100);color:var(--navy-900);transition:flex-grow .8s var(--e-io),flex-basis .8s var(--e-io),background .5s}
+.rl-tab{position:absolute;inset:0;z-index:2;cursor:pointer;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:26px 0 28px}
+.rl-tab .mono{font-size:13px;color:var(--navy-300)}
+.rl-tab b{writing-mode:vertical-rl;transform:rotate(180deg);font-size:26px;font-weight:800;letter-spacing:-.04em;white-space:nowrap}
+.rl-p:hover{background:var(--sky-200)}
+input:checked+.rl-p{flex:1 1 0;background:var(--bg-sky);color:#fff}
+input:checked+.rl-p .rl-tab{inset:0 auto auto 0;flex-direction:row;gap:14px;align-items:center;padding:30px 36px 0;cursor:default}
+input:checked+.rl-p .rl-tab .mono{color:var(--sky-300)}
+input:checked+.rl-p .rl-tab b{writing-mode:horizontal-tb;transform:none;font-size:15px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-family:var(--mono)}
+input:focus-visible+.rl-p{outline:3px solid var(--sky-700);outline-offset:3px}
+.rl-body{position:absolute;inset:0;padding:84px 36px 36px;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:36px;align-items:center;opacity:0;visibility:hidden;min-width:640px}
+input:checked+.rl-p .rl-body{opacity:1;visibility:visible;transition:opacity .5s var(--e-calma) .35s}
+.rl-txt{display:grid;gap:20px;align-content:center}
+.rl-txt h3{font-size:clamp(30px,3.5vw,52px);font-weight:800;letter-spacing:-.05em;line-height:.98;text-wrap:balance}
+.rl-txt ul{display:grid;gap:10px}
+.rl-txt li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;font-size:16.5px;line-height:1.4;color:#e6effa}
+.rl-txt li svg{width:16px;height:16px;margin-top:4px;color:var(--lime-300)}
+.rl-sc{position:relative;display:grid;place-items:center;min-width:0}
+.rl-sc>*{grid-area:1/1}
+.r1 .strip{width:300px;zoom:1.12;justify-self:start}
+.r1 .pad{width:270px;zoom:1.04;justify-self:end;margin-top:150px;z-index:2}
+.r2 .ag{width:520px;zoom:.96}
+.r3 .cj{width:400px;zoom:1.04;justify-self:start}
+.r3 .rp{width:250px;justify-self:end;margin-top:250px;z-index:2}
+.r4 .ph{zoom:.98;justify-self:start}
+.r4 .ph-screen{padding:0;background:#f2f6fc;height:420px}
+.r4 .pt{border-radius:0;height:100%;align-content:start;padding:18px 12px}
+.r4 .ml{width:270px;justify-self:end;margin-top:150px;z-index:2;opacity:1;transform:none}
+
+/* ── Módulos: índice + lámina fija (radios, sin JS) ────────────────────── */
+.mods{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);column-gap:56px;margin-top:56px;border-top:1px solid var(--rule)}
+.md-row{grid-column:1;display:grid;grid-template-columns:54px minmax(0,1fr);gap:0 8px;padding:22px 0 24px;border-bottom:1px solid var(--rule);cursor:pointer;position:relative;transition:padding .6s var(--e-salida)}
+.md-row .n{font-family:var(--mono);font-size:12px;letter-spacing:.08em;color:var(--ink3);padding-top:12px}
+.md-row h3{font-size:clamp(25px,2.9vw,42px);line-height:1.05;letter-spacing:-.045em;font-weight:700;color:var(--ink3);transition:color .4s}
+.md-row p{grid-column:2;font-size:16.5px;line-height:1.45;color:var(--ink2);max-width:31em;margin-top:8px}
+.md-row .bdgs{grid-column:2;display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.md-row::before{content:"";position:absolute;left:0;top:37px;width:10px;height:10px;border-radius:50%;background:var(--lime-300);transform:scale(0);transition:transform .5s var(--e-resorte)}
+.md-row:hover h3{color:#fff}
+input:checked+.md-row{padding-left:22px}
+input:checked+.md-row h3{color:#fff}
+input:checked+.md-row .n{color:var(--lime-300)}
+input:checked+.md-row::before{transform:scale(1)}
+input:focus-visible+.md-row{outline:3px solid var(--lime-300);outline-offset:4px;border-radius:8px}
+.mf{grid-column:2;grid-row:1/span 8;position:sticky;top:104px;align-self:start;margin-top:26px;height:500px;border-radius:26px;background:var(--bg-app);display:grid;align-content:center;justify-items:center;gap:14px;padding:24px;opacity:0;visibility:hidden;clip-path:inset(0 0 100% 0 round 26px);transition:clip-path .7s var(--e-io),opacity .3s linear .4s,visibility 0s linear .7s}
+input:checked+.md-row+.mf{opacity:1;visibility:visible;clip-path:inset(0 0 0 0 round 26px);transition:clip-path .7s var(--e-io),opacity .2s linear,visibility 0s;z-index:1}
+.mf>.sc{width:100%;max-width:400px;zoom:1.1}
+.mf .card{box-shadow:0 1px 2px rgba(15,30,51,.05),0 18px 44px rgba(15,30,51,.14)}
+.mf-cap{color:var(--navy-500);font-size:11px;text-align:center;max-width:32em}
+.mf .pt{max-width:300px;box-shadow:0 18px 44px rgba(15,30,51,.14)}
+
+/* ── Importar ──────────────────────────────────────────────────────────── */
+.imp{display:grid;grid-template-columns:minmax(0,5.4fr) minmax(0,6.6fr);gap:56px;align-items:center}
+.imp-txt{display:grid;gap:24px;align-content:start}
+.imp-steps{display:grid;gap:0;margin-top:6px;border-top:1px solid var(--rule)}
+.imp-steps li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:8px;padding:15px 0;border-bottom:1px solid var(--rule);font-size:17px;line-height:1.4}
+.imp-steps .n{font-family:var(--mono);font-size:13px;color:var(--sky-700);font-weight:700;padding-top:3px}
+.imp-steps b{font-weight:700}
+.imp-sc{position:relative;display:grid;min-height:470px;align-items:center}
+.imp-sc>*{grid-area:1/1}
+.imp-sc .xl{width:430px;justify-self:start;align-self:start;zoom:1.06;transform:translateX(calc((1 - var(--p))*40px))}
+.imp-sc .pad{width:350px;justify-self:end;align-self:end;zoom:1.12;z-index:2;transform:translateY(calc((1 - clamp(0,var(--p)/.3,1))*50px));opacity:clamp(0,var(--p)/.2,1)}
+.imp-sc .imp-map div,.imp-sc .rowl,.imp-sc .imp-sum{opacity:clamp(0,calc((var(--p) - var(--at,0))/.14),1)}
+
+/* ── Sitio web + oferta lanzamiento: EL bloque lima de la página ───────── */
+.offer{padding:clamp(72px,8vw,110px) var(--gut) clamp(64px,7vw,96px)}
+.offer-g{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:48px;align-items:center}
+.pill-k{display:inline-flex;height:32px;align-items:center;padding:0 14px;border-radius:999px;background:var(--navy-900);color:var(--lime-300);font-weight:700}
+.offer .d2{margin:22px 0 0 -.04em;font-size:clamp(38px,5.5vw,84px)}
+.offer-b{display:grid;grid-template-columns:auto minmax(0,1fr);gap:30px;align-items:center;margin-top:34px}
+.offer-n{display:grid;font-family:var(--mono);letter-spacing:-.07em;line-height:1}
+.offer-n s{font-size:26px;text-decoration:none;position:relative;justify-self:start;opacity:.72}
+.offer-n s::after{content:"";position:absolute;left:-4px;right:-4px;top:52%;height:3px;background:var(--navy-900);transform-origin:0 50%;transform:rotate(-6deg) scaleX(1);transition:transform .7s var(--e-io) .3s}
+.offer-n b{font-size:clamp(64px,7.2vw,104px);font-weight:700}
+html[data-motion] .offer-n:not(.in) s::after{transform:rotate(-6deg) scaleX(0)}
+.offer-b p{font-size:18.5px;line-height:1.42;letter-spacing:-.012em;max-width:24em;font-weight:500}
+.offer-site{position:relative;margin-top:-190px}
+.offer-site .site{zoom:1.12}
+.lvls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 36px;margin-top:64px;border-top:3px solid var(--navy-900)}
+.lvls li{padding:20px 0 0;display:grid;gap:8px;align-content:start}
+.lvls h3{font-size:26px;font-weight:800;letter-spacing:-.04em;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.lvls h3 span{font-family:var(--mono);font-size:13px;font-weight:500;letter-spacing:-.01em}
+.lvls p{font-size:16px;line-height:1.45;color:var(--ink2)}
+
+/* ── Seguridad ─────────────────────────────────────────────────────────── */
+.sgd-g{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:56px;align-items:start}
+.sgd-hd{display:grid;gap:24px;position:sticky;top:120px}
+.sgd-rows .row{display:grid;grid-template-columns:44px minmax(0,1fr);gap:4px 10px;padding:22px 0 24px}
+.sgd-rows .n{font-family:var(--mono);font-size:12px;color:var(--lime-300);padding-top:9px}
+.sgd-rows h3{font-size:clamp(22px,2.3vw,32px);font-weight:700;letter-spacing:-.035em;line-height:1.1}
+.sgd-rows p{grid-column:2;font-size:16.5px;line-height:1.45;color:var(--ink2);max-width:34em}
+.sgd .pat-clip{bottom:auto;height:min(100%,980px)}
+.sgd .pat{opacity:.34;-webkit-mask-image:linear-gradient(90deg,#000 0%,rgba(0,0,0,.55) 30%,transparent 56%);mask-image:linear-gradient(90deg,#000 0%,rgba(0,0,0,.55) 30%,transparent 56%)}
+
+/* ── Cómo empezás ──────────────────────────────────────────────────────── */
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 40px;margin-top:64px}
+.steps li{display:grid;gap:12px;align-content:start;border-top:3px solid #fff;padding-top:18px;position:relative}
+.steps .n{font-family:var(--mono);font-weight:700;font-size:clamp(90px,11vw,168px);line-height:.82;letter-spacing:-.09em;color:transparent;-webkit-text-stroke:2px #fff;margin-left:-.05em}
+.steps li:last-child .n{-webkit-text-stroke:0;color:var(--lime-300)}
+.steps h3{font-size:clamp(24px,2.5vw,34px);font-weight:800;letter-spacing:-.04em;line-height:1.05;margin-top:10px}
+.steps p{font-size:17px;line-height:1.45;color:var(--ink2);max-width:22em}
+.how .pat-clip{top:auto;height:min(100%,460px);-webkit-mask-image:linear-gradient(transparent,#000 70%);mask-image:linear-gradient(transparent,#000 70%)}
+.how .pat{opacity:.5}
+.how{padding-bottom:clamp(140px,16vw,230px)}
+
+/* ── Preguntas ─────────────────────────────────────────────────────────── */
+.qa{display:grid;grid-template-columns:minmax(0,4.4fr) minmax(0,7.6fr);gap:56px;align-items:start}
+.qa-hd{display:grid;gap:22px;position:sticky;top:120px}
+
+/* ── Cierre ────────────────────────────────────────────────────────────── */
+.end{position:relative;padding:clamp(96px,11vw,160px) var(--gut) clamp(88px,10vw,140px);overflow:hidden}
+.end-in{position:relative;display:grid;gap:34px;justify-items:start}
+.end .lg{--m:clamp(72px,8vw,112px);filter:drop-shadow(0 18px 40px rgba(6,14,40,.4))}
+.end .d1{font-size:clamp(46px,9.4vw,150px);line-height:.9;margin-left:-.04em}
+.end-b{display:flex;flex-wrap:wrap;gap:24px 48px;align-items:center}
+.end-b .lead{color:#fff;max-width:21em}
+
+@media (max-width:1180px){
+  .pn-3 .rc{width:440px}.pn-4 .cj{width:380px}
+  .pn-1 .ph,.pn-2 .lock{zoom:1.12}
+  .r2 .ag{width:440px}.r3 .cj{width:350px}
+}
+@media (max-width:899px){
+  .hero{padding-top:92px}
+  .alt-ctl{position:static;display:inline-flex;margin-bottom:16px}
+  .hero-row{display:block;margin-top:24px}
+  .hero-copy{gap:20px;margin-top:0}
+  .board-wrap{margin:60px -90px -120px 26px}
+  .board{zoom:1}
+  .f-push{right:auto;left:-34px;top:-44px;zoom:.92}
+  .f-cash{left:-36px;bottom:auto;top:250px;padding:11px 14px}
+  .f-cash strong{font-size:24px}
+  .facts{padding-top:160px}
+  .facts ul{grid-template-columns:1fr 1fr;gap:20px 16px;padding-top:22px}
+  .facts b{font-size:15.5px;align-items:baseline}.facts span{font-size:14px}
+  .pn{display:flex;flex-direction:column;align-items:stretch;gap:22px;padding:84px 16px 0;min-height:0}
+  .pn-intro{padding:96px 16px 60px}
+  .pn-intro .d1{font-size:15vw}
+  .pn-foot{margin-top:26px;gap:20px}
+  .pn-times{font-size:12.5px;gap:6px}.pn-times li{padding:7px 10px}
+  .pn-hr{font-size:46vw;top:auto;bottom:-.02em;right:-.05em;opacity:.09}
+  .pn-txt{align-self:auto;gap:14px;padding:0}
+  .pn-k{font-size:12px}.pn-k b{height:26px}
+  .pn h3{font-size:clamp(38px,11.6vw,64px)}
+  .pn-txt>p:last-child{font-size:16.5px;line-height:1.4}
+  .pn-sc{flex:1;align-items:flex-start;min-height:330px;padding-bottom:30px}
+  .pn-1 .ph{zoom:.8}
+  .pn-1 .strip{display:none}
+  .pn-2 .pn-sc{justify-content:flex-start}
+  .pn-2 .lock{zoom:.86;min-height:270px}
+  .pn-2 .ml{zoom:.82;width:250px;margin:128px 0 0 -92px}
+  .pn-3 .pn-sc{display:block}
+  .pn-3 .rc{zoom:.9;width:auto}
+  .pn-3 .rc-row .rc-btn{display:none}.pn-3 .rc-row{grid-template-columns:36px 22px minmax(0,1fr) auto}
+  .pn-3 .rc .chips i:nth-child(n+3){display:none}
+  .pn-3 .tv{zoom:.96;margin:-64px -6px 0 auto}
+  .pn-4 .pn-sc{display:block}
+  .pn-4 .cj{zoom:.9;width:auto}
+  .pn-4 .cb{display:none}
+  /* Mazo: cada panel se fija arriba y queda quieto mientras corre su escena; el siguiente lo tapa. */
+  html.deck .pn:not(.pn-intro){position:sticky;top:min(0px,calc(100svh - 690px));height:100svh;min-height:690px;box-shadow:0 -24px 60px rgba(6,12,28,.28)}
+  html.deck .pn-hold{display:block;height:62vh}
+  .rl{display:grid;height:auto;gap:8px;margin-top:36px}
+  .rl-p{flex:none;border-radius:22px}
+  .rl-tab{position:relative;inset:auto;flex-direction:row;justify-content:flex-start;gap:14px;padding:20px 20px}
+  .rl-tab b{writing-mode:horizontal-tb;transform:none;font-size:22px}
+  input:checked+.rl-p .rl-tab{padding:22px 20px 0}
+  .rl-body{position:static;display:none;min-width:0;padding:16px 20px 24px;grid-template-columns:minmax(0,1fr);gap:22px}
+  input:checked+.rl-p .rl-body{display:grid}
+  .rl-txt h3{font-size:30px}
+  .rl-sc{min-height:0;justify-items:start}
+  .r1 .strip{width:100%;max-width:310px;zoom:1}.r1 .pad{display:none}
+  .r2 .ag{width:440px;zoom:.74}.r2 .ag .c3{display:none}.r2 .ag-grid{--cols:2!important}.r2 .ag{width:400px}
+  .r3 .cj{width:100%;zoom:.86}.r3 .rp{display:none}
+  .r4 .ph{zoom:.82}.r4 .ml{display:none}
+  .mods{display:block;margin-top:34px}
+  .md-row{grid-template-columns:36px minmax(0,1fr);padding:18px 0 20px}
+  .md-row::before{top:29px}
+  input:checked+.md-row{padding-left:0}
+  input:checked+.md-row::before{display:none}
+  .md-row p{font-size:15.5px}
+  .md-row h3{color:#fff;padding-right:34px}
+  .md-row::after{content:"";position:absolute;right:4px;top:26px;width:14px;height:14px;background:linear-gradient(#fff,#fff) 50%/100% 2px no-repeat,linear-gradient(#fff,#fff) 50%/2px 100% no-repeat;transition:transform .4s var(--e-salida)}
+  input:checked+.md-row::after{transform:rotate(45deg)}
+  .mf>.sc{zoom:1}
+  .mf{position:static;display:none;height:auto;margin:0 0 22px;padding:20px 14px;border-radius:20px;clip-path:none;opacity:1;visibility:visible;transition:none}
+  input:checked+.md-row+.mf{display:grid;clip-path:none}
+  input:checked+.md-row{border-bottom-color:transparent}
+  .imp{grid-template-columns:minmax(0,1fr);gap:36px}
+  .imp-sc{min-height:0}
+  .imp-sc .xl{width:330px;zoom:.9;opacity:.9}
+  .imp-sc .pad{width:290px;zoom:1;margin-top:150px}
+  .offer-g{display:flex;flex-direction:column;align-items:stretch;gap:40px}
+  .offer .d2{font-size:clamp(36px,10.6vw,64px)}
+  .offer-b{grid-template-columns:1fr;gap:16px;margin-top:26px}
+  .offer-n b{font-size:84px}
+  .offer-b p{font-size:17px}
+  .offer-site{margin:-120px 6px 0;order:-1}
+  .offer-site .site{zoom:.94}
+  .lvls{grid-template-columns:1fr;margin-top:44px;border-top:0}
+  .lvls li{border-top:3px solid var(--navy-900);padding:16px 0 22px}
+  .sgd-g,.qa{grid-template-columns:minmax(0,1fr);gap:34px}
+  .sgd-hd,.qa-hd{position:static}
+  .sgd .pat-clip{height:520px}
+  .sgd .pat{opacity:.42;-webkit-mask-image:linear-gradient(200deg,#000 10%,transparent 60%);mask-image:linear-gradient(200deg,#000 10%,transparent 60%)}
+  .how .pat-clip{height:300px}
+  .steps{grid-template-columns:1fr;gap:34px;margin-top:40px}
+  .steps .n{font-size:104px}
+  .end .d1{font-size:17vw}
+  .end-b .btn{width:100%;justify-content:space-between}
+  .end-b .btn-g{width:100%}
+}
+
+</style>
+</head>
+<body id="top">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="co-sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f4fbe"/><stop offset="1" stop-color="#5e92cc"/></linearGradient>
+</defs></svg>
+
+<header class="hd">
+  <div class="hd-in">
+    <a class="logo" href="#top" aria-label="Consultorio Online, inicio"><svg class="lg neg" viewBox="0 0 60 60" aria-hidden="true" focusable="false"><rect class="lg-tile" width="60" height="60" rx="17.5" fill="url(#co-sky)"/><g transform="translate(29.4 30)"><g class="lg-spin"><path class="lg-c" d="M6.88 -9.83A12 12 0 1 0 6.88 9.83"/><g class="lg-pen"><g class="lg-tip"><circle class="lg-halo" cx="12" cy="0" r="4.4"/><circle class="lg-dot" cx="12" cy="0" r="4.4"/></g></g></g></g></svg><span><b>Consultorio</b> <em>Online</em></span></a>
+    <nav class="hd-nav" aria-label="Principal"><a href="landing-paginas.html#/funcionalidades">Funcionalidades</a><a href="landing-paginas.html#/precios">Precios</a><a href="landing-paginas.html#/seguridad">Seguridad</a><a href="landing-paginas.html#/consultorios">Consultorios</a><a href="#">Ayuda</a><span class="sep" aria-hidden="true"></span><a href="#">Ingresar</a></nav>
+    <a class="btn sm plain" href="#cierre"><span class="full">Probá 14 días gratis</span><span class="short">Probar gratis</span></a>
+    <button class="hd-menu" type="button" aria-expanded="false" aria-controls="menu" aria-label="Menú"><i></i><i></i></button>
+  </div>
+</header>
+<nav class="menu" id="menu" aria-label="Menú">
+  <a href="landing-paginas.html#/funcionalidades">Funcionalidades</a><a href="landing-paginas.html#/precios">Precios</a><a href="landing-paginas.html#/seguridad">Seguridad</a><a href="landing-paginas.html#/consultorios">Consultorios</a><a href="#">Ayuda</a><a href="#">Ingresar</a>
+  <a class="btn " href="#cierre">Probá 14 días gratis <i><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 3.5 13.5 8 9 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></i></a>
+</nav>
+<main>
+<!-- ═══════════ HERO ═══════════ -->
+<section class="hero t-sky" data-alt="1" data-now>
+  <div class="pat-clip"><svg class="pat pat-ondas only-d" viewBox="0 0 1600 700" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><path class="k-low on-r" style="--o:0.1;animation-delay:6.12s" d="M2207.7 -951.6A1477.9 1477.9 0 1 0 2207.7 1469.6" stroke-width="1.4" stroke-linecap="round" opacity="0.1"/><path class="k-low on-r" style="--o:0.12;animation-delay:5.78s" d="M2163.5 -888.5A1400.9 1400.9 0 1 0 2163.5 1406.5" stroke-width="2.2" stroke-linecap="round" opacity="0.12"/><path class="k-low on-r" style="--o:0.14;animation-delay:5.44s" d="M2119.3 -825.5A1323.9 1323.9 0 1 0 2119.3 1343.5" stroke-width="2.9" stroke-linecap="round" opacity="0.14"/><path class="k-low on-r" style="--o:0.16;animation-delay:5.1s" d="M2075.2 -762.4A1246.9 1246.9 0 1 0 2075.2 1280.4" stroke-width="3.7" stroke-linecap="round" opacity="0.16"/><path class="k-low on-r" style="--o:0.18;animation-delay:4.76s" d="M2031 -699.3A1169.9 1169.9 0 1 0 2031 1217.3" stroke-width="4.5" stroke-linecap="round" opacity="0.18"/><path class="k-low on-r" style="--o:0.2;animation-delay:4.42s" d="M1986.8 -636.2A1092.9 1092.9 0 1 0 1986.8 1154.2" stroke-width="5.3" stroke-linecap="round" opacity="0.2"/><path class="k-low on-r" style="--o:0.22;animation-delay:4.08s" d="M1942.7 -573.2A1015.9 1015.9 0 1 0 1942.7 1091.2" stroke-width="6.1" stroke-linecap="round" opacity="0.22"/><path class="k-low on-r" style="--o:0.24;animation-delay:3.74s" d="M1898.5 -510.1A938.9 938.9 0 1 0 1898.5 1028.1" stroke-width="7" stroke-linecap="round" opacity="0.24"/><path class="k-low on-r" style="--o:0.27;animation-delay:3.4s" d="M1854.4 -447A861.9 861.9 0 1 0 1854.4 965" stroke-width="7.9" stroke-linecap="round" opacity="0.27"/><path class="k-low on-r" style="--o:0.29;animation-delay:3.06s" d="M1810.2 -383.9A784.9 784.9 0 1 0 1810.2 901.9" stroke-width="8.9" stroke-linecap="round" opacity="0.29"/><path class="k-low on-r" style="--o:0.32;animation-delay:2.72s" d="M1766 -320.9A707.9 707.9 0 1 0 1766 838.9" stroke-width="9.9" stroke-linecap="round" opacity="0.32"/><path class="k-low on-r" style="--o:0.34;animation-delay:2.38s" d="M1721.9 -257.8A630.9 630.9 0 1 0 1721.9 775.8" stroke-width="10.9" stroke-linecap="round" opacity="0.34"/><path class="k-low on-r" style="--o:0.37;animation-delay:2.04s" d="M1677.7 -194.7A553.9 553.9 0 1 0 1677.7 712.7" stroke-width="12.1" stroke-linecap="round" opacity="0.37"/><path class="k-low on-r" style="--o:0.4;animation-delay:1.7s" d="M1633.5 -131.6A476.9 476.9 0 1 0 1633.5 649.6" stroke-width="13.3" stroke-linecap="round" opacity="0.4"/><path class="k-low on-r" style="--o:0.43;animation-delay:1.36s" d="M1589.4 -68.6A399.9 399.9 0 1 0 1589.4 586.6" stroke-width="14.6" stroke-linecap="round" opacity="0.43"/><path class="k-low on-r" style="--o:0.47;animation-delay:1.02s" d="M1545.2 -5.5A322.9 322.9 0 1 0 1545.2 523.5" stroke-width="16.1" stroke-linecap="round" opacity="0.47"/><path class="k-low on-r" style="--o:0.51;animation-delay:0.68s" d="M1501 57.6A245.9 245.9 0 1 0 1501 460.4" stroke-width="17.9" stroke-linecap="round" opacity="0.51"/><path class="k-low on-r" style="--o:0.56;animation-delay:0.34s" d="M1456.9 120.7A168.9 168.9 0 1 0 1456.9 397.3" stroke-width="20.1" stroke-linecap="round" opacity="0.56"/><path class="k-mid" d="M1412.7 183.7A91.9 91.9 0 1 0 1412.7 334.3" stroke-width="49.8" stroke-linecap="round"/><circle class="k-accs ping" style="animation-delay:0s" cx="1451.9" cy="259" r="33.7" stroke-width="1.9" opacity="0"/><circle class="k-acc breath" cx="1451.9" cy="259" r="33.7" stroke-width="3"/></svg><svg class="pat pat-ondas only-m" viewBox="0 0 800 1500" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><path class="k-low on-r" style="--o:0.1;animation-delay:3.74s" d="M1496.7 -244.3A1158.8 1158.8 0 1 0 1496.7 1654.3" stroke-width="1.6" stroke-linecap="round" opacity="0.1"/><path class="k-low on-r" style="--o:0.13;animation-delay:3.4s" d="M1442.2 -166.4A1063.8 1063.8 0 1 0 1442.2 1576.4" stroke-width="3.1" stroke-linecap="round" opacity="0.13"/><path class="k-low on-r" style="--o:0.16;animation-delay:3.06s" d="M1387.7 -88.6A968.8 968.8 0 1 0 1387.7 1498.6" stroke-width="4.7" stroke-linecap="round" opacity="0.16"/><path class="k-low on-r" style="--o:0.2;animation-delay:2.72s" d="M1333.1 -10.7A873.7 873.7 0 1 0 1333.1 1420.7" stroke-width="6.3" stroke-linecap="round" opacity="0.2"/><path class="k-low on-r" style="--o:0.23;animation-delay:2.38s" d="M1278.6 67.1A778.7 778.7 0 1 0 1278.6 1342.9" stroke-width="8" stroke-linecap="round" opacity="0.23"/><path class="k-low on-r" style="--o:0.27;animation-delay:2.04s" d="M1224.1 145A683.6 683.6 0 1 0 1224.1 1265" stroke-width="9.9" stroke-linecap="round" opacity="0.27"/><path class="k-low on-r" style="--o:0.31;animation-delay:1.7s" d="M1169.6 222.8A588.6 588.6 0 1 0 1169.6 1187.2" stroke-width="11.9" stroke-linecap="round" opacity="0.31"/><path class="k-low on-r" style="--o:0.35;animation-delay:1.36s" d="M1115.1 300.7A493.6 493.6 0 1 0 1115.1 1109.3" stroke-width="14" stroke-linecap="round" opacity="0.35"/><path class="k-low on-r" style="--o:0.4;animation-delay:1.02s" d="M1060.6 378.6A398.5 398.5 0 1 0 1060.6 1031.4" stroke-width="16.5" stroke-linecap="round" opacity="0.4"/><path class="k-low on-r" style="--o:0.46;animation-delay:0.68s" d="M1006.1 456.4A303.5 303.5 0 1 0 1006.1 953.6" stroke-width="19.3" stroke-linecap="round" opacity="0.46"/><path class="k-low on-r" style="--o:0.53;animation-delay:0.34s" d="M951.6 534.3A208.4 208.4 0 1 0 951.6 875.7" stroke-width="22.9" stroke-linecap="round" opacity="0.53"/><path class="k-mid" d="M897 612.1A113.4 113.4 0 1 0 897 797.9" stroke-width="61.4" stroke-linecap="round"/><circle class="k-accs ping" style="animation-delay:0s" cx="945.4" cy="705" r="41.6" stroke-width="2.2" opacity="0"/><circle class="k-acc breath" cx="945.4" cy="705" r="41.6" stroke-width="3.7"/></svg></div>
+  <div class="hero-in w">
+    <div class="alt-ctl" role="group" aria-label="Prototipo: alternativas de titular">Titular
+      <button type="button" data-alt="1" aria-pressed="true">1</button><button type="button" data-alt="2" aria-pressed="false">2</button><button type="button" data-alt="3" aria-pressed="false">3</button>
+    </div>
+    <p class="mono kick" data-rv="fade">Software de gestión para consultorios de salud</p>
+    <h1 class="d1 rise">
+      <span class="alt alt-1"><span class="ln" style="--i:0"><span>Toda la gestión</span></span> <span class="ln" style="--i:1"><span>de tu consultorio,</span></span> <span class="ln" style="--i:2"><span>en un solo lugar<i class="fin"></i></span></span></span>
+      <span class="alt alt-2"><span class="ln" style="--i:0"><span>Menos administración<i class="fin"></i></span></span> <span class="ln" style="--i:1"><span>Más tiempo para atender<i class="fin"></i></span></span></span>
+      <span class="alt alt-3"><span class="ln" style="--i:0"><span>Del primer turno</span></span> <span class="ln" style="--i:1"><span>al cierre de caja<i class="fin"></i></span></span></span>
+    </h1>
+    <div class="hero-row">
+      <div class="hero-copy" data-rv style="--i:4">
+        <p class="lead alt alt-1">Agenda, turnos online, historia clínica, cobros y caja. Para atender solo o con un equipo y secretaría.</p>
+        <p class="lead alt alt-2">Tus pacientes reservan online, los avisos salen solos y cada cobro queda registrado. Agenda, historia clínica y caja en un mismo sistema.</p>
+        <p class="lead alt alt-3">Un solo sistema para todo el recorrido: la reserva online, la agenda, la historia clínica, el cobro y la caja del día.</p>
+        <div class="ctas">
+          <a class="btn " href="#cierre">Probá 14 días gratis <i><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 3.5 13.5 8 9 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></i></a>
+          <a class="btn-g" href="#precios">Ver precios</a>
+        </div>
+        <p class="mono note">Sin tarjeta · En todos los planes</p>
+      </div>
+      <div class="board-wrap" data-rv>
+        <div class="board"><div class="ag card sc" aria-hidden="true" style="--rows:5">
+<div class="top"><b>Agenda</b><span class="seg"><i class="on">Día</i><i>Semana</i><i>Mes</i><i>Lista</i></span><span class="when">Jue 19 nov</span></div>
+<div class="ag-grid" style="--cols:3">
+<div class="ag-corner"></div>
+<div class="ag-head"><span class="av" style="--c:#1f4fbe">JP</span><span>Lic. Julia Paredes</span></div>
+<div class="ag-head"><span class="av" style="--c:#3d7010">MS</span><span>Lic. Martín Sosa</span></div>
+<div class="ag-head c3"><span class="av" style="--c:#0f3781">CB</span><span>Dra. Carla Benítez</span></div>
+<div class="ag-hours"><span>08:00</span><span>09:00</span><span>10:00</span><span>11:00</span><span>12:00</span></div>
+<div class="ag-col">
+<div class="ap done" style="--s:0;--d:2;--svc:#1f4fbe;--i:0"><b>Lucía Giménez</b><em>Sesión de kinesiología</em><span class="tag done">✓ Hecho</span></div>
+<div class="ap done" style="--s:2;--d:2;--svc:#1f4fbe;--i:3"><b>Nicolás Herrera</b><em>Sesión de kinesiología</em><span class="tag done">✓ Hecho</span></div>
+<div class="ap" style="--s:4;--d:1;--svc:#8ecc30;--i:6"><b>Olga Ibáñez</b></div>
+<div class="ap" style="--s:5;--d:2;--svc:#1f4fbe;--i:8"><b>Ramiro Quiroga</b><em>Sesión de kinesiología</em><span class="tag confirmed">Confirmado</span></div>
+<div class="ap" style="--s:8;--d:2;--svc:#5e92cc;--i:11"><b>Valentina Ruiz</b><em>Terapia manual</em><span class="tag pending">Pendiente</span></div>
+</div>
+<div class="ag-col">
+<div class="ap done" style="--s:1;--d:2;--svc:#3d7010;--i:1"><b>Sofía Acosta</b><em>Osteopatía</em><span class="tag done">✓ Hecho</span></div>
+<div class="ap" style="--s:3;--d:2;--svc:#3d7010;--i:4"><b>Héctor Molina</b><em>Osteopatía</em><span class="tag insala">En sala 4'</span></div>
+<div class="ap" style="--s:6;--d:2;--svc:#8ecc30;--i:9"><b>Camila Duarte</b><em>Primera consulta</em><span class="tag confirmed">Confirmado</span></div>
+<div class="ap" style="--s:8;--d:1;--svc:#3d7010;--i:12"><b>Bruno Ledesma</b></div>
+</div>
+<div class="ag-col c3">
+<div class="ap done" style="--s:0;--d:1;--svc:#5e92cc;--i:2"><b>Marta Villalba</b></div>
+<div class="ap noshow" style="--s:1;--d:2;--svc:#1f4fbe;--i:5"><b>Iván Peralta</b><em>Consulta</em><span class="tag noshow">Ausente</span></div>
+<div class="ap" style="--s:4;--d:2;--svc:#5e92cc;--i:7"><b>Rocío Maidana</b><em>Terapia manual</em><span class="tag confirmed">Confirmado</span></div>
+<div class="ap" style="--s:7;--d:2;--svc:#8ecc30;--i:10"><b>Emilia Funes</b><em>Primera consulta</em><span class="tag hold">Pendiente de pago</span></div>
+</div>
+<div class="ag-now" style="--now:3.33" data-t="09:40"></div>
+</div>
+</div></div>
+        <div class="frag f-push sc" aria-hidden="true"><div class="nt"><svg class="lg " viewBox="0 0 60 60" aria-hidden="true" focusable="false"><rect class="lg-tile" width="60" height="60" rx="17.5" fill="url(#co-sky)"/><g transform="translate(29.4 30)"><g class="lg-spin"><path class="lg-c" d="M6.88 -9.83A12 12 0 1 0 6.88 9.83"/><g class="lg-pen"><g class="lg-tip"><circle class="lg-halo" cx="12" cy="0" r="4.4"/><circle class="lg-dot" cx="12" cy="0" r="4.4"/></g></g></g></g></svg><div><div class="nt-h"><span>Consultorio Online</span><span>ahora</span></div><b>Nuevo turno online</b><p>Lucía Giménez · hoy 10:30 · Primera consulta</p></div></div></div>
+        <div class="frag f-cash" aria-hidden="true"><small>Cobrado hoy</small><strong>$ 412.000</strong><span>23 cobros · caja al día</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="facts t-navy" aria-label="En pocas palabras">
+  <ul class="w" data-rv>
+    <li><b>Obras sociales y copagos</b><span>Cada turno con su cobertura y su cobro.</span></li>
+    <li><b>Cobros con Mercado Pago</b><span>Señas y pagos online, a tu cuenta.</span></li>
+    <li><b>En la compu y en el celular</b><span>Entrás desde el navegador, sin instalar programas.</span></li>
+    <li><b>Soporte de lunes a viernes</b><span>De 8 a 17, por la web.</span></li>
+  </ul>
+</section>
+
+<!-- ═══════════ UN DÍA EN TU CONSULTORIO ═══════════ -->
+<section class="day" id="dia">
+ <div class="day-pin">
+  <div class="day-track">
+    <div class="pn pn-intro t-navy">
+      <p class="mono kick" data-rv="fade">Un día en tu consultorio</p>
+      <h2 class="d1 rise"><span class="ln" style="--i:0"><span>Un día en tu</span></span> <span class="ln" style="--i:1"><span><em>consultorio</em><i class="fin"></i></span></span></h2>
+      <div class="pn-foot" data-rv>
+        <p class="lead">Seguí un turno desde que alguien lo reserva hasta que queda cobrado y en la caja.</p>
+        <ol class="pn-times" aria-hidden="true"><li>08:10</li><li>08:11</li><li>10:24</li><li>19:40</li></ol>
+      </div>
+    </div>
+
+    <article class="pn pn-1 t-claro" data-scrub>
+      <span class="pn-hr" aria-hidden="true" data-clock="487,490">08:10</span>
+      <div class="pn-txt">
+        <p class="pn-k"><b data-clock="487,490">08:10</b> Reserva online</p>
+        <h3>El paciente reserva online<i class="fin"></i></h3>
+        <p>Tu turnero tiene link propio. El paciente elige profesional, servicio y horario, y el turno entra en tu agenda. Si querés, con seña por Mercado Pago.</p>
+      </div>
+      <div class="pn-sc"><div class="ph sc" aria-hidden="true"><div class="ph-screen">
+<div class="ph-bar"><span class="cm">CA</span>Consultorio Almagro</div>
+<ol class="ph-steps"><li class="ok"></li><li class="ok"></li><li class="on"></li><li></li></ol>
+<h5>Elegí día y horario</h5>
+<p class="ph-sub">Lic. Julia Paredes · Primera consulta</p>
+<div class="ph-days"><i class="on">Jue 19</i><i>Vie 20</i><i>Lun 23</i></div>
+<div class="ph-slots"><i>09:00</i><i>09:30</i><i class="pick sq" style="--at:.1;--w:.12" data-t="10:30">10:30</i><i>11:15</i><i>15:00</i><i>16:30</i></div>
+<div class="ph-sum"><small>Tu turno</small><div><span>Profesional</span><b>Lic. Julia Paredes</b></div><div><span>Fecha y hora</span><b class="sq" style="--at:.2;--w:.1">Jue 19 nov, 10:30</b></div></div>
+<div class="ph-cta sq" style="--at:.28;--w:.1">Confirmar turno</div>
+<div class="ph-ok sq" style="--at:.42;--w:.2"><span class="chk">✓</span><b>¡Turno confirmado!</b><p>Te mandamos un email con los datos del turno.</p>
+<dl><div><dt>Profesional</dt><dd>Lic. Julia Paredes</dd></div><div><dt>Fecha y hora</dt><dd>Jue 19 nov, 10:30</dd></div><div><dt>Seña pagada</dt><dd>$ 6.000</dd></div></dl></div>
+</div></div><div class="strip card sc" aria-hidden="true">
+<div class="top"><span class="av" style="--c:#1f4fbe">JP</span><b>Lic. Julia Paredes</b><span class="when">Jue 19</span></div>
+<ul>
+<li style="--svc:#1f4fbe"><time>10:00</time><div><b>Nicolás Herrera</b><em>Sesión de kinesiología</em></div><span class="tag confirmed">Confirmado</span></li>
+<li class="slot2"><ul><li class="free sq" style="--at:.62;--w:.12"><time>10:30</time><div><b style="font-weight:500">Libre</b></div><span></span></li>
+<li class="new sq" style="--at:.68;--w:.22;--svc:#8ecc30"><time>10:30</time><div><b>Lucía Giménez</b><em>Primera consulta · Seña</em></div><span class="tag confirmed">Confirmado</span></li></ul></li>
+<li style="--svc:#5e92cc"><time>11:15</time><div><b>Olga Ibáñez</b><em>Terapia manual</em></div><span class="tag pending">Pendiente</span></li>
+</ul></div></div>
+    </article>
+    <div class="pn-hold" aria-hidden="true"></div>
+
+    <article class="pn pn-2 t-sky" data-scrub>
+      <span class="pn-hr" aria-hidden="true" data-clock="490,491">08:11</span>
+      <div class="pn-txt">
+        <p class="pn-k"><b data-clock="490,491">08:11</b> Aviso</p>
+        <h3>El aviso llega en el momento<i class="fin"></i></h3>
+        <p>A vos te llega una notificación al celular cuando alguien reserva. Al paciente, un mail con los datos de su turno: si no puede venir, lo cambia o lo cancela desde ahí, sin llamar.</p>
+      </div>
+      <div class="pn-sc"><div class="lock sc" aria-hidden="true">
+<div class="lock-t" data-clock="491,491">08:11</div><div class="lock-d">jueves 19 de noviembre</div>
+<div class="nt sq" style="--at:.12;--w:.22"><svg class="lg " viewBox="0 0 60 60" aria-hidden="true" focusable="false"><rect class="lg-tile" width="60" height="60" rx="17.5" fill="url(#co-sky)"/><g transform="translate(29.4 30)"><g class="lg-spin"><path class="lg-c" d="M6.88 -9.83A12 12 0 1 0 6.88 9.83"/><g class="lg-pen"><g class="lg-tip"><circle class="lg-halo" cx="12" cy="0" r="4.4"/><circle class="lg-dot" cx="12" cy="0" r="4.4"/></g></g></g></g></svg><div><div class="nt-h"><span>Consultorio Online</span><span>ahora</span></div><b>Nuevo turno online</b><p>Lucía Giménez · hoy 10:30 · Primera consulta con Lic. Julia Paredes</p></div></div>
+<div class="nt sq" style="--at:.5;--w:.22"><svg class="lg " viewBox="0 0 60 60" aria-hidden="true" focusable="false"><rect class="lg-tile" width="60" height="60" rx="17.5" fill="url(#co-sky)"/><g transform="translate(29.4 30)"><g class="lg-spin"><path class="lg-c" d="M6.88 -9.83A12 12 0 1 0 6.88 9.83"/><g class="lg-pen"><g class="lg-tip"><circle class="lg-halo" cx="12" cy="0" r="4.4"/><circle class="lg-dot" cx="12" cy="0" r="4.4"/></g></g></g></g></svg><div><div class="nt-h"><span>Consultorio Online</span><span>ahora</span></div><b>Seña acreditada</b><p>$ 6.000 por Mercado Pago, en tu cuenta.</p></div></div>
+</div><div class="ml card sc sq" aria-hidden="true" style="--at:.3;--w:.26">
+<div class="ml-h"><span class="cm">CA</span><div><b>Consultorio Almagro</b><span>para Lucía Giménez</span></div><time>08:11</time></div>
+<h5>Tu turno del jueves 19 de noviembre, 10:30</h5>
+<div class="ml-box"><b>Primera consulta · 45 min</b><span>Lic. Julia Paredes · Consultorio Almagro</span></div>
+<p>Si no podés venir, cambialo o cancelalo desde acá. No hace falta llamar.</p>
+<div class="ml-a"><span class="pill-b">Cambiar día y horario</span><span class="txt-b">Cancelar turno</span></div>
+</div></div>
+    </article>
+    <div class="pn-hold" aria-hidden="true"></div>
+
+    <article class="pn pn-3 t-app" data-scrub>
+      <span class="pn-hr" aria-hidden="true" data-clock="624,631">10:24</span>
+      <div class="pn-txt">
+        <p class="pn-k"><b data-clock="624,631">10:24</b> Llegada y sala</p>
+        <h3>Llega, espera y pasa<i class="fin"></i></h3>
+        <p>Marcás la llegada con un clic y la agenda muestra quién está en atención. En el plan Clínica se suma la sala de espera: la vista Recepción, el llamado desde el consultorio y la pantalla de TV.</p>
+      </div>
+      <div class="pn-sc"><div class="rc card sc" aria-hidden="true">
+<div class="top"><b>Recepción</b><span class="chips"><i class="on">Todos 6</i><i>Por llegar 3</i><i>En sala 1</i></span><span class="when">Hoy</span></div>
+<div class="rc-row"><time>10:00</time><span class="av" style="--c:#3d7010">MS</span><div><b>Héctor Molina</b><em>Osteopatía · Lic. Martín Sosa</em></div><span class="tag attending">En atención</span><span class="rc-btn ghost">Llamar</span></div>
+<div class="rc-row hot sq" style="--at:.16;--w:.14"><time>10:30</time><span class="av" style="--c:#1f4fbe">JP</span><div><b>Lucía Giménez</b><em>Primera consulta · Lic. Julia Paredes</em></div>
+<span class="swap"><span class="tag confirmed sq s0" style="--at:.16;--w:.08">Por llegar</span><span class="tag insala sq sq2 s1" style="--at:.2;--w:.08;--b:.52">En sala 3'</span><span class="tag called sq s1" style="--at:.56;--w:.08">Llamado</span></span>
+<span class="swap"><span class="rc-btn pri sq s0" style="--at:.16;--w:.08">Llegó</span><span class="rc-btn pri sq sq2 s1" style="--at:.2;--w:.08;--b:.52">Llamar</span><span class="rc-btn sq s1" style="--at:.56;--w:.08">En atención</span></span></div>
+<div class="rc-row"><time>10:30</time><span class="av" style="--c:#0f3781">CB</span><div><b>Rocío Maidana</b><em>Terapia manual · Dra. Carla Benítez</em></div><span class="tag confirmed">Por llegar</span><span class="rc-btn">Llegó</span></div>
+<div class="rc-row"><time>11:00</time><span class="av" style="--c:#3d7010">MS</span><div><b>Camila Duarte</b><em>Primera consulta · Lic. Martín Sosa</em></div><span class="tag confirmed">Por llegar</span><span class="rc-btn">Llegó</span></div>
+<div class="rc-row"><time>09:30</time><span class="av" style="--c:#1f4fbe">JP</span><div><b>Nicolás Herrera</b><em>Sesión de kinesiología · Lic. Julia Paredes</em></div><span class="tag done">✓ Atendido</span><span class="rc-btn ghost">Llamar</span></div>
+</div><div class="tv sc" aria-hidden="true">
+<div class="tv-top"><span>Consultorio Almagro · Sala de espera</span><span class="live">En vivo</span></div>
+<div class="tv-call"><small>Llamado</small><b>Lucía G.</b><span>Consultorio 2 · Lic. Julia Paredes</span>
+<div class="tv-idle sq" style="--at:.6;--w:.12"><b>Te damos la bienvenida.</b><span>Sala de espera</span></div></div>
+<ul><li><span>Rocío M.</span><span>10:30</span></li><li><span>Camila D.</span><span>11:00</span></li></ul>
+</div></div>
+    </article>
+    <div class="pn-hold" aria-hidden="true"></div>
+
+    <article class="pn pn-4 t-navy" data-scrub>
+      <span class="pn-hr" aria-hidden="true" data-clock="1172,1180">19:40</span>
+      <div class="pn-txt">
+        <p class="pn-k"><b data-clock="1172,1180">19:40</b> Cobro y caja</p>
+        <h3>Cobrás y cerrás la caja<i class="fin"></i></h3>
+        <p>Efectivo, transferencia, tarjeta o Mercado Pago: cada cobro queda en su turno. Al cerrar el día ves cuánto entró y cuánto le corresponde a cada profesional.</p>
+      </div>
+      <div class="pn-sc"><div class="cb card sc" aria-hidden="true">
+<div class="cb-h"><b>Cobrar</b><span>Lucía Giménez · Primera consulta</span></div>
+<div class="cb-amt"><small>Resto en el consultorio</small><strong>$ 12.000</strong></div>
+<div class="cb-m"><i>Efectivo</i><i class="pick sq" style="--at:.08;--w:.1" data-t="Transferencia">Transferencia</i><i>Tarjeta</i><i>Mercado Pago</i></div>
+<div class="cb-go"><span>Cobrar $ 12.000</span><span class="ok sq" style="--at:.24;--w:.1">✓ Pagado · Transferencia</span></div>
+</div><div class="cj card sc" aria-hidden="true">
+<div class="top"><b>Caja</b><span class="seg"><i class="on">Día</i><i>Mes</i></span><span class="when">Jue 19 nov</span></div>
+<div class="cj-kpi"><small>Cobrado hoy</small><strong>$ 412.000</strong><span>23 cobros</span></div>
+<div class="cj-m sq" style="--at:.4;--w:.4">
+<h6>Por medio de pago</h6>
+<div><span>Transferencia</span><u style="--v:1"></u><span>$ 148.000</span></div>
+<div><span>Efectivo</span><u style="--v:.85"></u><span>$ 126.000</span></div>
+<div><span>Mercado Pago</span><u style="--v:.65"></u><span>$ 96.000</span></div>
+<div><span>Tarjeta</span><u style="--v:.28"></u><span>$ 42.000</span></div>
+</div>
+<table class="cj-t">
+<caption>Cobrado por profesional</caption>
+<tr><th>Profesional</th><th>Total</th><th>Destina</th><th>Recibe</th><th>Neto</th></tr>
+<tr><td>Julia Paredes</td><td>$ 168.000</td><td>$ 50.400</td><td class="z">$ 0</td><td>$ 117.600</td></tr>
+<tr><td>Martín Sosa</td><td>$ 140.000</td><td>$ 42.000</td><td class="z">$ 0</td><td>$ 98.000</td></tr>
+<tr><td>Carla Benítez</td><td>$ 104.000</td><td class="z">$ 0</td><td>$ 92.400</td><td>$ 196.400</td></tr>
+<tr class="tot"><td>Total</td><td>$ 412.000</td><td>$ 92.400</td><td>$ 92.400</td><td>$ 412.000</td></tr>
+</table>
+</div></div>
+    </article>
+    <div class="pn-hold" aria-hidden="true"></div>
+  </div>
+  <div class="day-prog" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+ </div>
+</section>
+
+<!-- ═══════════ PARA CADA ROL ═══════════ -->
+<section class="sec t-claro" id="roles">
+  <div class="w">
+    <div class="sec-hd">
+      <p class="mono kick" data-rv="fade">Para cada rol</p>
+      <h2 class="d2 rise"><span class="ln" style="--i:0"><span>Cada persona ve</span></span> <span class="ln" style="--i:1"><span>lo que necesita<i class="fin"></i></span></span></h2>
+      <p class="lead" data-rv>Los permisos ya vienen armados por rol. La historia clínica queda para quien atiende.</p>
+    </div>
+    <div class="rl" data-rv>
+      
+    <input class="sr" type="radio" name="rol" id="rol-1" checked>
+    <article class="rl-p r1">
+      <label class="rl-tab" for="rol-1"><span class="mono">01</span><b>Profesional</b></label>
+      <div class="rl-body">
+        <div class="rl-txt"><h3>Tu agenda, tus pacientes y tu historia clínica.</h3><ul><li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Tu agenda del día y de la semana, también en el celular.</span></li><li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Una ficha por consulta, con adjuntos, en PDF o Word.</span></li><li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Cobrás en el mismo turno.</span></li><li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>En Kinesiología y osteopatía: planes de tratamiento y ejercicios.</span></li></ul></div>
+        <div class="rl-sc"><div class="strip card sc" aria-hidden="true">
+<div class="top"><span class="av" style="--c:#1f4fbe">JP</span><b>Mi agenda</b><span class="when">Jue 19 nov</span></div>
+<ul>
+<li style="--svc:#1f4fbe"><time>09:30</time><div><b>Nicolás Herrera</b><em>Sesión de kinesiología · 5 de 10</em></div><span class="tag done">✓ Hecho</span></li>
+<li style="--svc:#8ecc30"><time>10:30</time><div><b>Lucía Giménez</b><em>Primera consulta</em></div><span class="tag insala">En sala 3'</span></li>
+<li style="--svc:#5e92cc"><time>11:15</time><div><b>Olga Ibáñez</b><em>Terapia manual</em></div><span class="tag confirmed">Confirmado</span></li>
+<li style="--svc:#1f4fbe"><time>12:00</time><div><b>Ramiro Quiroga</b><em>Sesión de kinesiología · 2 de 8</em></div><span class="tag pending">Pendiente</span></li>
+</ul></div><div class="card sc pad" aria-hidden="true">
+<span class="h6">Historia clínica · Lucía Giménez</span>
+<div class="rowl" style="padding-top:0"><span class="av" style="--c:#1f4fbe">JP</span><div><b>Primera consulta</b><em>Lic. Julia Paredes · 19 nov</em></div><span class="tag pending">Solo vos</span></div>
+<div class="rowl"><span class="av" style="--c:#3d7010">MS</span><div><b>Sesión de osteopatía</b><em>Lic. Martín Sosa · 12 nov</em></div><span class="tag confirmed">Compartida con vos</span></div>
+<div class="doc"><div class="doc-p"><div class="doc-m"><span class="cm" style="width:16px;height:16px;border-radius:5px;font-size:7px">CA</span>Consultorio Almagro</div><u style="width:92%"></u><u style="width:78%"></u><u style="width:86%"></u><u style="width:40%"></u></div><div class="fmts"><i>PDF</i><i>WORD</i></div></div>
+</div></div>
+      </div>
+    </article>
+      
+    <input class="sr" type="radio" name="rol" id="rol-2">
+    <article class="rl-p r2">
+      <label class="rl-tab" for="rol-2"><span class="mono">02</span><b>Secretaría</b></label>
+      <div class="rl-body">
+        <div class="rl-txt"><h3>Varias agendas a la vez, en una sola pantalla.</h3><ul><li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Los profesionales lado a lado, por día, semana o mes.</span></li><li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Da turnos, los cambia y marca quién llegó.</span></li><li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Cobra y lleva la caja del día.</span></li><li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Ve los datos de contacto, no la historia clínica.</span></li></ul></div>
+        <div class="rl-sc"><div class="ag card sc" aria-hidden="true" style="--rows:5">
+<div class="top"><b>Agenda</b><span class="seg"><i class="on">Día</i><i>Semana</i><i>Mes</i><i>Lista</i></span><span class="when">Jue 19 nov</span></div>
+<div class="ag-grid" style="--cols:3">
+<div class="ag-corner"></div>
+<div class="ag-head"><span class="av" style="--c:#1f4fbe">JP</span><span>Lic. Julia Paredes</span></div>
+<div class="ag-head"><span class="av" style="--c:#3d7010">MS</span><span>Lic. Martín Sosa</span></div>
+<div class="ag-head c3"><span class="av" style="--c:#0f3781">CB</span><span>Dra. Carla Benítez</span></div>
+<div class="ag-hours"><span>08:00</span><span>09:00</span><span>10:00</span><span>11:00</span><span>12:00</span></div>
+<div class="ag-col">
+<div class="ap done" style="--s:0;--d:2;--svc:#1f4fbe;--i:0"><b>Lucía Giménez</b><em>Sesión de kinesiología</em><span class="tag done">✓ Hecho</span></div>
+<div class="ap done" style="--s:2;--d:2;--svc:#1f4fbe;--i:3"><b>Nicolás Herrera</b><em>Sesión de kinesiología</em><span class="tag done">✓ Hecho</span></div>
+<div class="ap" style="--s:4;--d:1;--svc:#8ecc30;--i:6"><b>Olga Ibáñez</b></div>
+<div class="ap" style="--s:5;--d:2;--svc:#1f4fbe;--i:8"><b>Ramiro Quiroga</b><em>Sesión de kinesiología</em><span class="tag confirmed">Confirmado</span></div>
+<div class="ap" style="--s:8;--d:2;--svc:#5e92cc;--i:11"><b>Valentina Ruiz</b><em>Terapia manual</em><span class="tag pending">Pendiente</span></div>
+</div>
+<div class="ag-col">
+<div class="ap done" style="--s:1;--d:2;--svc:#3d7010;--i:1"><b>Sofía Acosta</b><em>Osteopatía</em><span class="tag done">✓ Hecho</span></div>
+<div class="ap" style="--s:3;--d:2;--svc:#3d7010;--i:4"><b>Héctor Molina</b><em>Osteopatía</em><span class="tag insala">En sala 4'</span></div>
+<div class="ap" style="--s:6;--d:2;--svc:#8ecc30;--i:9"><b>Camila Duarte</b><em>Primera consulta</em><span class="tag confirmed">Confirmado</span></div>
+<div class="ap" style="--s:8;--d:1;--svc:#3d7010;--i:12"><b>Bruno Ledesma</b></div>
+</div>
+<div class="ag-col c3">
+<div class="ap done" style="--s:0;--d:1;--svc:#5e92cc;--i:2"><b>Marta Villalba</b></div>
+<div class="ap noshow" style="--s:1;--d:2;--svc:#1f4fbe;--i:5"><b>Iván Peralta</b><em>Consulta</em><span class="tag noshow">Ausente</span></div>
+<div class="ap" style="--s:4;--d:2;--svc:#5e92cc;--i:7"><b>Rocío Maidana</b><em>Terapia manual</em><span class="tag confirmed">Confirmado</span></div>
+<div class="ap" style="--s:7;--d:2;--svc:#8ecc30;--i:10"><b>Emilia Funes</b><em>Primera consulta</em><span class="tag hold">Pendiente de pago</span></div>
+</div>
+<div class="ag-now" style="--now:3.33" data-t="09:40"></div>
+</div>
+</div></div>
+      </div>
+    </article>
+      
+    <input class="sr" type="radio" name="rol" id="rol-3">
+    <article class="rl-p r3">
+      <label class="rl-tab" for="rol-3"><span class="mono">03</span><b>Titular</b></label>
+      <div class="rl-body">
+        <div class="rl-txt"><h3>El consultorio completo, en orden y en números.</h3><ul><li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Caja y reparto entre profesionales.</span></li><li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Reportes de ingresos, turnos y pacientes.</span></li><li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Equipo, permisos, servicios y horarios.</span></li><li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>El turnero, el sitio web y el plan.</span></li></ul></div>
+        <div class="rl-sc"><div class="cj card sc" aria-hidden="true">
+<div class="top"><b>Caja</b><span class="seg"><i class="on">Día</i><i>Mes</i></span><span class="when">Jue 19 nov</span></div>
+<div class="cj-kpi"><small>Cobrado hoy</small><strong>$ 412.000</strong><span>23 cobros</span></div>
+
+<table class="cj-t">
+<caption>Cobrado por profesional</caption>
+<tr><th>Profesional</th><th>Total</th><th>Destina</th><th>Recibe</th><th>Neto</th></tr>
+<tr><td>Julia Paredes</td><td>$ 168.000</td><td>$ 50.400</td><td class="z">$ 0</td><td>$ 117.600</td></tr>
+<tr><td>Martín Sosa</td><td>$ 140.000</td><td>$ 42.000</td><td class="z">$ 0</td><td>$ 98.000</td></tr>
+<tr><td>Carla Benítez</td><td>$ 104.000</td><td class="z">$ 0</td><td>$ 92.400</td><td>$ 196.400</td></tr>
+<tr class="tot"><td>Total</td><td>$ 412.000</td><td>$ 92.400</td><td>$ 92.400</td><td>$ 412.000</td></tr>
+</table>
+</div><div class="rp"><div class="card sc pad" aria-hidden="true">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div><span class="h6">Ingresos · últimos 6 meses</span><b style="display:block;font-family:var(--mono);font-weight:500;font-size:22px;letter-spacing:-.05em;margin-top:2px">$ 6.180.000</b></div><span class="xls">Descargar Excel</span></div>
+<div class="bars"><i style="--h:48;--k:0"></i><i style="--h:56;--k:1"></i><i style="--h:52;--k:2"></i><i style="--h:71;--k:3"></i><i style="--h:82;--k:4"></i><i style="--h:96;--k:5"></i></div>
+<div class="bars-x"><span>JUN</span><span>JUL</span><span>AGO</span><span>SEP</span><span>OCT</span><span>NOV</span></div>
+</div></div></div>
+      </div>
+    </article>
+      
+    <input class="sr" type="radio" name="rol" id="rol-4">
+    <article class="rl-p r4">
+      <label class="rl-tab" for="rol-4"><span class="mono">04</span><b>Paciente</b></label>
+      <div class="rl-body">
+        <div class="rl-txt"><h3>Reserva, cambia y paga sin llamar.</h3><ul><li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Saca turno desde el link de tu consultorio.</span></li><li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Lo cambia o lo cancela desde el mail o el portal.</span></li><li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Paga la seña online, si la pedís.</span></li><li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Ve los documentos y ejercicios que le compartís.</span></li></ul></div>
+        <div class="rl-sc"><div class="ph sc"><div class="ph-screen"><div class="pt sc" aria-hidden="true">
+<div class="ph-bar"><span class="cm">CA</span>Consultorio Almagro</div>
+<div class="pt-hi">Hola, Lucía</div>
+<div class="pt-next"><small>Tu próximo turno</small><b>Jueves 19 de noviembre, 10:30</b><span>Primera consulta · Lic. Julia Paredes</span><div><i>Cambiar día y horario</i><i>Ver turno</i></div></div>
+<div class="pt-q"><i>Sacar turno</i><i>Mis turnos</i><i>Documentos</i><i>Pagos</i></div>
+</div></div></div><div class="ml card sc sq" aria-hidden="true" style="--at:.3;--w:.26">
+<div class="ml-h"><span class="cm">CA</span><div><b>Consultorio Almagro</b><span>para Lucía Giménez</span></div><time>08:11</time></div>
+<h5>Tu turno del jueves 19 de noviembre, 10:30</h5>
+<div class="ml-box"><b>Primera consulta · 45 min</b><span>Lic. Julia Paredes · Consultorio Almagro</span></div>
+<p>Si no podés venir, cambialo o cancelalo desde acá. No hace falta llamar.</p>
+<div class="ml-a"><span class="pill-b">Cambiar día y horario</span><span class="txt-b">Cancelar turno</span></div>
+</div></div>
+      </div>
+    </article>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ MÓDULOS ═══════════ -->
+<section class="sec t-navy" id="modulos">
+  <div class="w">
+    <div class="sec-hd">
+      <p class="mono kick" data-rv="fade">Módulos</p>
+      <h2 class="d2 rise"><span class="ln" style="--i:0"><span>Ocho módulos,</span></span> <span class="ln" style="--i:1"><span>un solo sistema<i class="fin"></i></span></span></h2>
+      <p class="lead" data-rv>No son productos sueltos que hay que conectar: el turno que entra por el turnero es el mismo que cobrás, el que suma a la caja y el que aparece en el reporte.</p>
+    </div>
+    <div class="mods">
+      
+    <input class="sr" type="radio" name="mod" id="mod-1" checked>
+    <label class="md-row" for="mod-1"><span class="n">01</span><h3>Agenda</h3><p>Día, semana, mes y lista, con varios profesionales lado a lado. Marcás quién llegó y quién está en atención.</p><span class="bdgs"><span class="bdg">Salas: desde Consultorio</span><span class="bdg">Sala de espera y TV: Clínica</span></span></label>
+    <div class="mf"><div class="wk card sc" aria-hidden="true">
+<div class="top"><b>Agenda</b><span class="seg"><i>Día</i><i class="on">Semana</i><i>Mes</i><i>Lista</i></span></div>
+<div class="wk-g">
+<div><b>LUN</b><s></s><s style="--svc:#8ecc30;--bg:rgba(54,179,126,.14)"></s><s></s><s style="--svc:#5e92cc;--bg:rgba(15,30,51,.06)"></s></div>
+<div><b>MAR</b><s style="--svc:#3d7010"></s><s style="height:48px;--svc:#5e92cc"></s><s style="--svc:#1f4fbe;--bg:rgba(255,176,32,.18)"></s></div>
+<div><b>MIÉ</b><s style="--bg:rgba(54,179,126,.14)"></s><s style="--svc:#3d7010;--bg:rgba(15,30,51,.06)"></s><s style="--svc:#8ecc30"></s><s></s><s style="--svc:#5e92cc"></s></div>
+<div><b>JUE</b><s style="height:48px;--svc:#5e92cc"></s><s></s><s style="--svc:#3d7010"></s></div>
+<div><b>VIE</b><s style="--svc:#3d7010"></s><s></s><s style="--svc:#8ecc30;--bg:rgba(15,30,51,.06)"></s><s></s></div>
+</div>
+<div class="wk-f"><span class="tag confirmed">Confirmado 9</span><span class="tag pending">Pendiente 4</span><span class="tag done">✓ Hecho 11</span><span class="tag noshow">Ausente 1</span></div>
+</div><p class="mf-cap mono">La agenda en vista Semana y el resumen por estado.</p></div>
+      
+    <input class="sr" type="radio" name="mod" id="mod-2">
+    <label class="md-row" for="mod-2"><span class="n">02</span><h3>Turnero online</h3><p>Un link propio para que tus pacientes reserven solos: eligen profesional, servicio y horario.</p></label>
+    <div class="mf"><div class="card sc pad" aria-hidden="true">
+<div class="lk"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 8a2.6 2.6 0 0 0 3.7 0l2-2A2.6 2.6 0 0 0 8 2.3l-.7.7M8 6a2.6 2.6 0 0 0-3.7 0l-2 2A2.6 2.6 0 0 0 6 11.7l.7-.7"/></svg>consultorio-online.com/c/almagro</div>
+<span class="h6">¿Con quién querés atenderte?</span>
+<div class="rowl" style="padding-top:0"><span class="av" style="--c:#1f4fbe">JP</span><div><b>Lic. Julia Paredes</b><em>Kinesiología</em></div><span class="tag confirmed">Elegida</span></div>
+<div class="rowl"><span class="av" style="--c:#3d7010">MS</span><div><b>Lic. Martín Sosa</b><em>Osteopatía</em></div></div>
+<div class="rowl"><span class="av" style="--c:#6a7b96">1°</span><div><b>Primer turno disponible</b><em>Con cualquier profesional</em></div></div>
+<div class="ph-slots" style="grid-template-columns:repeat(4,1fr)"><i>09:00</i><i>09:30</i><i style="background:#1f4fbe;color:#fff;border-color:#1f4fbe">10:30</i><i>11:15</i></div>
+</div><p class="mf-cap mono">El turnero público: el paciente elige con quién y cuándo.</p></div>
+      
+    <input class="sr" type="radio" name="mod" id="mod-3">
+    <label class="md-row" for="mod-3"><span class="n">03</span><h3>Historia clínica y fichas</h3><p>Cada ficha es de quien la escribe y se comparte a elección. Se exporta en PDF o Word con el membrete del consultorio.</p></label>
+    <div class="mf"><div class="card sc pad" aria-hidden="true">
+<span class="h6">Historia clínica · Lucía Giménez</span>
+<div class="rowl" style="padding-top:0"><span class="av" style="--c:#1f4fbe">JP</span><div><b>Primera consulta</b><em>Lic. Julia Paredes · 19 nov</em></div><span class="tag pending">Solo vos</span></div>
+<div class="rowl"><span class="av" style="--c:#3d7010">MS</span><div><b>Sesión de osteopatía</b><em>Lic. Martín Sosa · 12 nov</em></div><span class="tag confirmed">Compartida con vos</span></div>
+<div class="doc"><div class="doc-p"><div class="doc-m"><span class="cm" style="width:16px;height:16px;border-radius:5px;font-size:7px">CA</span>Consultorio Almagro</div><u style="width:92%"></u><u style="width:78%"></u><u style="width:86%"></u><u style="width:40%"></u></div><div class="fmts"><i>PDF</i><i>WORD</i></div></div>
+</div><p class="mf-cap mono">Cada ficha lleva su autor y con quién está compartida.</p></div>
+      
+    <input class="sr" type="radio" name="mod" id="mod-4">
+    <label class="md-row" for="mod-4"><span class="n">04</span><h3>Planes y ejercicios</h3><p>Planes de tratamiento sesión por sesión y ejercicios con fotos que le compartís al paciente por link.</p><span class="bdgs"><span class="bdg k">Solo Kinesiología y osteopatía</span></span></label>
+    <div class="mf"><div class="card sc pad" aria-hidden="true">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div><span class="h6">Plan de tratamiento</span><b style="display:block;font-size:14px;letter-spacing:-.02em;margin-top:2px">Rehabilitación de rodilla</b></div><span class="tag confirmed">Kine · 4/10</span></div>
+<div class="dots"><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="n"></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="exs">
+<div class="ex"><svg viewBox="0 0 40 44"><circle cx="20" cy="6" r="4"/><path d="M20 10v14M20 14l-9 6M20 14l9 6M20 24l-7 16M20 24l7 16"/></svg>Sentadilla asistida</div>
+<div class="ex"><svg viewBox="0 0 40 44"><circle cx="8" cy="20" r="4"/><path d="M12 22h16M28 22l8 10M28 22l6-12M16 22l-2 12"/></svg>Puente de glúteos</div>
+<div class="ex"><svg viewBox="0 0 40 44"><circle cx="18" cy="6" r="4"/><path d="M18 10v16M18 14l10 4M18 26l-6 14M18 26l12 2 2 12"/></svg>Elevación de pierna</div>
+</div>
+<div class="lk"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 8a2.6 2.6 0 0 0 3.7 0l2-2A2.6 2.6 0 0 0 8 2.3l-.7.7M8 6a2.6 2.6 0 0 0-3.7 0l-2 2A2.6 2.6 0 0 0 6 11.7l.7-.7"/></svg>Compartido por link con Lucía</div>
+</div><p class="mf-cap mono">Un plan sesión por sesión y sus ejercicios.</p></div>
+      
+    <input class="sr" type="radio" name="mod" id="mod-5">
+    <label class="md-row" for="mod-5"><span class="n">05</span><h3>Cobros online y cargos</h3><p>Señas y pagos con Mercado Pago, a la cuenta de tu consultorio. Y cargos por ausencia cuando alguien falta sin avisar.</p></label>
+    <div class="mf"><div class="card sc pad" aria-hidden="true">
+<span class="h6">Cobros online</span>
+<div class="rowl" style="padding-top:0"><div><b>Seña · Lucía Giménez</b><em>Primera consulta · jue 19, 10:30</em></div><span class="amt">$ 6.000</span><span class="tag paid">✓ Pagado MP</span></div>
+<div class="rowl"><div><b>Turno completo · Bruno Ledesma</b><em>Osteopatía · jue 19, 12:00</em></div><span class="amt">$ 22.000</span><span class="tag paid">✓ Pagado MP</span></div>
+<div class="rowl"><div><b>Cargo por ausencia · Iván Peralta</b><em>No vino al turno del jue 19, 08:30</em></div><span class="amt">$ 9.000</span><span class="tag due">Por cobrar</span></div>
+<div class="lk" style="font-family:var(--font);font-weight:600;color:var(--navy-700)">La plata entra a la cuenta de Mercado Pago del consultorio.</div>
+</div><p class="mf-cap mono">Seña, pago completo y un cargo por ausencia pendiente.</p></div>
+      
+    <input class="sr" type="radio" name="mod" id="mod-6">
+    <label class="md-row" for="mod-6"><span class="n">06</span><h3>Caja y reparto</h3><p>La caja del día por medio de pago y el reparto entre profesionales, calculado por el sistema.</p></label>
+    <div class="mf"><div class="cj card sc" aria-hidden="true">
+<div class="top"><b>Caja</b><span class="seg"><i class="on">Día</i><i>Mes</i></span><span class="when">Jue 19 nov</span></div>
+<div class="cj-kpi"><small>Cobrado hoy</small><strong>$ 412.000</strong><span>23 cobros</span></div>
+
+<table class="cj-t">
+<caption>Cobrado por profesional</caption>
+<tr><th>Profesional</th><th>Total</th><th>Destina</th><th>Recibe</th><th>Neto</th></tr>
+<tr><td>Julia Paredes</td><td>$ 168.000</td><td>$ 50.400</td><td class="z">$ 0</td><td>$ 117.600</td></tr>
+<tr><td>Martín Sosa</td><td>$ 140.000</td><td>$ 42.000</td><td class="z">$ 0</td><td>$ 98.000</td></tr>
+<tr><td>Carla Benítez</td><td>$ 104.000</td><td class="z">$ 0</td><td>$ 92.400</td><td>$ 196.400</td></tr>
+<tr class="tot"><td>Total</td><td>$ 412.000</td><td>$ 92.400</td><td>$ 92.400</td><td>$ 412.000</td></tr>
+</table>
+</div><p class="mf-cap mono">La caja del día y cuánto destina cada profesional.</p></div>
+      
+    <input class="sr" type="radio" name="mod" id="mod-7">
+    <label class="md-row" for="mod-7"><span class="n">07</span><h3>Reportes</h3><p>Ingresos, turnos y pacientes, con descarga a Excel.</p></label>
+    <div class="mf"><div class="card sc pad" aria-hidden="true">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div><span class="h6">Ingresos · últimos 6 meses</span><b style="display:block;font-family:var(--mono);font-weight:500;font-size:22px;letter-spacing:-.05em;margin-top:2px">$ 6.180.000</b></div><span class="xls">Descargar Excel</span></div>
+<div class="bars"><i style="--h:48;--k:0"></i><i style="--h:56;--k:1"></i><i style="--h:52;--k:2"></i><i style="--h:71;--k:3"></i><i style="--h:82;--k:4"></i><i style="--h:96;--k:5"></i></div>
+<div class="bars-x"><span>JUN</span><span>JUL</span><span>AGO</span><span>SEP</span><span>OCT</span><span>NOV</span></div>
+</div><p class="mf-cap mono">Ingresos por mes, con descarga a Excel.</p></div>
+      
+    <input class="sr" type="radio" name="mod" id="mod-8">
+    <label class="md-row" for="mod-8"><span class="n">08</span><h3>Portal del paciente</h3><p>Tu paciente cancela, reprograma, paga y ve sus documentos. Lo puede instalar en el celular.</p></label>
+    <div class="mf"><div class="pt sc" aria-hidden="true">
+<div class="ph-bar"><span class="cm">CA</span>Consultorio Almagro</div>
+<div class="pt-hi">Hola, Lucía</div>
+<div class="pt-next"><small>Tu próximo turno</small><b>Jueves 19 de noviembre, 10:30</b><span>Primera consulta · Lic. Julia Paredes</span><div><i>Cambiar día y horario</i><i>Ver turno</i></div></div>
+<div class="pt-q"><i>Sacar turno</i><i>Mis turnos</i><i>Documentos</i><i>Pagos</i></div>
+</div><p class="mf-cap mono">El inicio del portal, como lo ve el paciente.</p></div>
+    </div>
+    <p style="margin-top:36px" data-rv><a class="tlink" href="landing-paginas.html#/funcionalidades">Ver todas las funcionalidades</a></p>
+  </div>
+</section>
+
+<!-- ═══════════ IMPORTAR ═══════════ -->
+<section class="sec t-claro" id="importar">
+  <div class="w imp">
+    <div class="imp-txt">
+      <p class="mono kick" data-rv="fade">¿Venís de otro sistema o de una planilla?</p>
+      <h2 class="d3 rise" style="font-size:clamp(34px,4.7vw,72px)"><span class="ln" style="--i:0"><span>Importá tus pacientes</span></span> <span class="ln" style="--i:1"><span>y seguí trabajando<i class="fin"></i></span></span></h2>
+      <p class="lead" data-rv>Subís tu planilla de Excel o CSV, indicás qué columna es cada dato y revisás todo antes de confirmar. El sistema te marca lo que falta y lo que ya estaba cargado.</p>
+      <ol class="imp-steps" data-rv>
+        <li><span class="n">01</span><span><b>Subís el archivo.</b> Una planilla o el export de tu sistema anterior.</span></li>
+        <li><span class="n">02</span><span><b>Revisás.</b> Corregís lo que haga falta y decidís qué no importar.</span></li>
+        <li><span class="n">03</span><span><b>Confirmás.</b> Si algo no quedó bien, la importación se puede deshacer.</span></li>
+      </ol>
+    </div>
+    <div class="imp-sc" data-play>
+      <div class="xl card sc" aria-hidden="true">
+<div class="xl-h">pacientes-2026.xlsx<i>214 filas</i></div>
+<table>
+<tr><th>APELLIDO Y NOMBRE</th><th>DOC</th><th>TEL</th><th>OS</th></tr>
+<tr><td>GIMENEZ LUCIA</td><td>31.204.118</td><td>11 5555-0142</td><td>OSDE 210</td></tr>
+<tr><td>Herrera, Nicolás</td><td>28904771</td><td>1155550187</td><td>Swiss Medical</td></tr>
+<tr><td>ibañez olga</td><td class="bad"></td><td>011 5555 0119</td><td>PAMI</td></tr>
+<tr><td>Quiroga Ramiro</td><td>35.118.902</td><td class="bad">s/d</td><td>particular</td></tr>
+<tr><td>RUIZ VALENTINA</td><td>40.771.356</td><td>11 5555-0163</td><td>Galeno</td></tr>
+</table></div>
+      <div class="card sc pad" aria-hidden="true">
+<span class="h6">Importar pacientes · Revisá antes de confirmar</span>
+<div class="imp-map">
+<div style="--at:.2"><span>APELLIDO Y NOMBRE</span><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7h9M8 3.5 11.5 7 8 10.5"/></svg><b>Apellido · Nombre</b></div>
+<div style="--at:.27"><span>DOC</span><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7h9M8 3.5 11.5 7 8 10.5"/></svg><b>DNI</b></div>
+<div style="--at:.34"><span>TEL</span><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7h9M8 3.5 11.5 7 8 10.5"/></svg><b>Teléfono</b></div>
+<div style="--at:.41"><span>OS</span><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7h9M8 3.5 11.5 7 8 10.5"/></svg><b>Obra social</b></div>
+</div>
+<div class="rowl" style="--at:.52"><span class="av" style="--c:#1f4fbe">LG</span><div><b>Giménez, Lucía</b><em>DNI 31.204.118 · OSDE 210</em></div><span class="tag done">Nuevo</span></div>
+<div class="rowl" style="--at:.6"><span class="av" style="--c:#5e92cc">OI</span><div><b>Ibáñez, Olga</b><em>PAMI</em></div><span class="tag hold">Falta DNI</span></div>
+<div class="rowl" style="--at:.68"><span class="av" style="--c:#3d7010">NH</span><div><b>Herrera, Nicolás</b><em>DNI 28.904.771 · Swiss Medical</em></div><span class="tag pending">Ya importado</span></div>
+<div class="imp-sum" style="--at:.8"><span class="tag done">198 nuevos</span><span class="tag hold">11 para revisar</span><span class="tag pending">5 ya importados</span></div>
+</div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ SITIO WEB + OFERTA LANZAMIENTO ═══════════ -->
+<section class="offer t-lima" id="oferta">
+  <div class="w">
+    <div class="offer-g">
+      <div>
+        <p class="mono pill-k">Oferta lanzamiento</p>
+        <h2 class="d2 rise"><span class="ln" style="--i:0"><span>Pagás el año</span></span> <span class="ln" style="--i:1"><span>y tu sitio web</span></span> <span class="ln" style="--i:2"><span>va bonificado<i class="fin"></i></span></span></h2>
+        <div class="offer-b">
+          <div class="offer-n" data-rv="fade" role="img" aria-label="De 149.000 pesos a cero"><s>$ 149.000</s><b>$ 0</b></div>
+          <p>En los planes Consultorio y Clínica, pagando el año al empezar. El Sitio es la página de tu consultorio, con turnos, servicios, profesionales y contacto: vale $&nbsp;149.000 por única vez y con la oferta queda bonificado mientras tu suscripción esté paga.</p>
+        </div>
+        <div class="ctas" style="margin-top:32px">
+          <a class="btn ink" href="#precios" data-go-anio>Ver los precios <i><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 3.5 13.5 8 9 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></i></a>
+          <a class="btn-g" href="#">Ver ejemplos de sitio</a>
+        </div>
+      </div>
+      <div class="offer-site" data-rv><div class="site sc" aria-hidden="true">
+<div class="site-bar"><i></i><i></i><i></i><span>consultorio-online.com/almagro</span></div>
+<div class="site-hero"><span class="cm">CA</span><b>Consultorio Almagro</b><span>Kinesiología y osteopatía · Almagro, CABA</span><i>Sacar turno</i></div>
+<div class="site-b">
+<small>Profesionales</small>
+<div class="site-pros"><div><span class="av" style="--c:#1f4fbe">JP</span>Julia Paredes<em>Kinesiología</em></div><div><span class="av" style="--c:#3d7010">MS</span>Martín Sosa<em>Osteopatía</em></div><div><span class="av" style="--c:#0f3781">CB</span>Carla Benítez<em>Kinesiología</em></div></div>
+<small>Servicios</small>
+<div class="site-svc"><i>Sesión de kinesiología</i><i>Osteopatía</i><i>Primera consulta</i><i>Terapia manual</i></div>
+</div></div></div>
+    </div>
+    <ul class="lvls" data-rv>
+      <li><h3>Base <span>Incluido en todos los planes</span></h3><p>Tu logo, tu nombre y los accesos para sacar turno y para ingresar.</p></li>
+      <li><h3>Sitio <span>$ 149.000 por única vez</span></h3><p>Una página completa: turnos, servicios, profesionales, horarios, sedes y contacto. Elegís entre tres estilos.</p></li>
+      <li><h3>Sitio PRO <span>A presupuesto</span></h3><p>Dominio propio, un tema hecho para tu consultorio y desarrollo a medida.</p></li>
+    </ul>
+    <p class="small" style="margin-top:26px;color:var(--ink2)">Oferta válida <span class="todo">del [fecha de inicio] al [fecha de fin]</span>. Condiciones en www.consultorio-online.com/condiciones.</p>
+  </div>
+</section>
+
+<!-- ═══════════ SEGURIDAD ═══════════ -->
+<section class="sec t-navy sgd" id="seguridad">
+  <div class="pat-clip"><svg class="pat pat-trama only-d" viewBox="0 0 1600 1100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><path class="k-faint" d="M-25 -43.3h.01M25 -43.3h.01M75 -43.3h.01M125 -43.3h.01M175 -43.3h.01M225 -43.3h.01M275 -43.3h.01M325 -43.3h.01M375 -43.3h.01M425 -43.3h.01M475 -43.3h.01M525 -43.3h.01M575 -43.3h.01M625 -43.3h.01M675 -43.3h.01M725 -43.3h.01M775 -43.3h.01M825 -43.3h.01M875 -43.3h.01M925 -43.3h.01M975 -43.3h.01M1025 -43.3h.01M1075 -43.3h.01M1125 -43.3h.01M1175 -43.3h.01M1225 -43.3h.01M1275 -43.3h.01M1325 -43.3h.01M1375 -43.3h.01M1425 -43.3h.01M1475 -43.3h.01M1525 -43.3h.01M1575 -43.3h.01M1625 -43.3h.01M-50 0h.01M0 0h.01M50 0h.01M100 0h.01M150 0h.01M200 0h.01M250 0h.01M300 0h.01M350 0h.01M400 0h.01M450 0h.01M500 0h.01M550 0h.01M600 0h.01M650 0h.01M700 0h.01M750 0h.01M800 0h.01M850 0h.01M900 0h.01M950 0h.01M1000 0h.01M1050 0h.01M1100 0h.01M1150 0h.01M1200 0h.01M1250 0h.01M1300 0h.01M1350 0h.01M1400 0h.01M1450 0h.01M1500 0h.01M1550 0h.01M1600 0h.01M-25 43.3h.01M25 43.3h.01M75 43.3h.01M125 43.3h.01M175 43.3h.01M225 43.3h.01M275 43.3h.01M325 43.3h.01M375 43.3h.01M425 43.3h.01M475 43.3h.01M525 43.3h.01M575 43.3h.01M625 43.3h.01M675 43.3h.01M725 43.3h.01M775 43.3h.01M825 43.3h.01M875 43.3h.01M925 43.3h.01M975 43.3h.01M1025 43.3h.01M1075 43.3h.01M1125 43.3h.01M1175 43.3h.01M1225 43.3h.01M1275 43.3h.01M1325 43.3h.01M1375 43.3h.01M1425 43.3h.01M1475 43.3h.01M1525 43.3h.01M1575 43.3h.01M1625 43.3h.01M-50 86.6h.01M0 86.6h.01M50 86.6h.01M100 86.6h.01M150 86.6h.01M200 86.6h.01M250 86.6h.01M300 86.6h.01M350 86.6h.01M400 86.6h.01M450 86.6h.01M500 86.6h.01M550 86.6h.01M600 86.6h.01M650 86.6h.01M700 86.6h.01M750 86.6h.01M800 86.6h.01M850 86.6h.01M900 86.6h.01M950 86.6h.01M1000 86.6h.01M1050 86.6h.01M1100 86.6h.01M1150 86.6h.01M1200 86.6h.01M1250 86.6h.01M1300 86.6h.01M1350 86.6h.01M1400 86.6h.01M1450 86.6h.01M1500 86.6h.01M1550 86.6h.01M1600 86.6h.01M-25 129.9h.01M25 129.9h.01M75 129.9h.01M125 129.9h.01M175 129.9h.01M225 129.9h.01M275 129.9h.01M325 129.9h.01M375 129.9h.01M425 129.9h.01M475 129.9h.01M525 129.9h.01M575 129.9h.01M625 129.9h.01M675 129.9h.01M725 129.9h.01M775 129.9h.01M825 129.9h.01M875 129.9h.01M925 129.9h.01M975 129.9h.01M1025 129.9h.01M1075 129.9h.01M1125 129.9h.01M1175 129.9h.01M1225 129.9h.01M1275 129.9h.01M1325 129.9h.01M1375 129.9h.01M1425 129.9h.01M1475 129.9h.01M1525 129.9h.01M1575 129.9h.01M1625 129.9h.01M200 173.2h.01M250 173.2h.01M300 173.2h.01M350 173.2h.01M400 173.2h.01M450 173.2h.01M500 173.2h.01M550 173.2h.01M600 173.2h.01M650 173.2h.01M700 173.2h.01M750 173.2h.01M800 173.2h.01M850 173.2h.01M900 173.2h.01M950 173.2h.01M1000 173.2h.01M1050 173.2h.01M1100 173.2h.01M1150 173.2h.01M1200 173.2h.01M1250 173.2h.01M1300 173.2h.01M1350 173.2h.01M1400 173.2h.01M1450 173.2h.01M1500 173.2h.01M1550 173.2h.01M1600 173.2h.01M375 216.5h.01M425 216.5h.01M475 216.5h.01M525 216.5h.01M575 216.5h.01M625 216.5h.01M675 216.5h.01M725 216.5h.01M775 216.5h.01M825 216.5h.01M875 216.5h.01M925 216.5h.01M975 216.5h.01M1025 216.5h.01M1075 216.5h.01M1125 216.5h.01M1175 216.5h.01M1225 216.5h.01M1275 216.5h.01M1325 216.5h.01M1375 216.5h.01M1425 216.5h.01M1475 216.5h.01M1525 216.5h.01M1575 216.5h.01M1625 216.5h.01M500 259.8h.01M550 259.8h.01M600 259.8h.01M650 259.8h.01M700 259.8h.01M750 259.8h.01M800 259.8h.01M850 259.8h.01M900 259.8h.01M950 259.8h.01M1000 259.8h.01M1050 259.8h.01M1100 259.8h.01M1150 259.8h.01M1200 259.8h.01M1250 259.8h.01M1300 259.8h.01M1350 259.8h.01M1400 259.8h.01M1450 259.8h.01M1500 259.8h.01M1550 259.8h.01M1600 259.8h.01M575 303.1h.01M625 303.1h.01M675 303.1h.01M725 303.1h.01M775 303.1h.01M825 303.1h.01M875 303.1h.01M925 303.1h.01M975 303.1h.01M1025 303.1h.01M1075 303.1h.01M1125 303.1h.01M1175 303.1h.01M1225 303.1h.01M1275 303.1h.01M1325 303.1h.01M1375 303.1h.01M1425 303.1h.01M1475 303.1h.01M1525 303.1h.01M1575 303.1h.01M1625 303.1h.01M650 346.4h.01M700 346.4h.01M750 346.4h.01M800 346.4h.01M850 346.4h.01M900 346.4h.01M950 346.4h.01M1000 346.4h.01M1050 346.4h.01M1100 346.4h.01M1150 346.4h.01M1200 346.4h.01M1250 346.4h.01M1300 346.4h.01M1350 346.4h.01M1400 346.4h.01M1450 346.4h.01M1500 346.4h.01M1550 346.4h.01M1600 346.4h.01M675 389.7h.01M725 389.7h.01M775 389.7h.01M825 389.7h.01M875 389.7h.01M925 389.7h.01M975 389.7h.01M1025 389.7h.01M1075 389.7h.01M1125 389.7h.01M1175 389.7h.01M1225 389.7h.01M1275 389.7h.01M1325 389.7h.01M1375 389.7h.01M1425 389.7h.01M1475 389.7h.01M1525 389.7h.01M1575 389.7h.01M1625 389.7h.01M700 433h.01M750 433h.01M800 433h.01M850 433h.01M900 433h.01M950 433h.01M1000 433h.01M1050 433h.01M1100 433h.01M1150 433h.01M1200 433h.01M1250 433h.01M1300 433h.01M1350 433h.01M1400 433h.01M1450 433h.01M1500 433h.01M1550 433h.01M1600 433h.01M725 476.3h.01M775 476.3h.01M825 476.3h.01M875 476.3h.01M925 476.3h.01M975 476.3h.01M1025 476.3h.01M1075 476.3h.01M1125 476.3h.01M1175 476.3h.01M1225 476.3h.01M1275 476.3h.01M1325 476.3h.01M1375 476.3h.01M1425 476.3h.01M1475 476.3h.01M1525 476.3h.01M1575 476.3h.01M1625 476.3h.01M750 519.6h.01M800 519.6h.01M850 519.6h.01M900 519.6h.01M950 519.6h.01M1000 519.6h.01M1050 519.6h.01M1100 519.6h.01M1150 519.6h.01M1200 519.6h.01M1250 519.6h.01M1300 519.6h.01M1350 519.6h.01M1400 519.6h.01M1450 519.6h.01M1500 519.6h.01M1550 519.6h.01M1600 519.6h.01M725 562.9h.01M775 562.9h.01M825 562.9h.01M875 562.9h.01M925 562.9h.01M975 562.9h.01M1025 562.9h.01M1075 562.9h.01M1125 562.9h.01M1175 562.9h.01M1225 562.9h.01M1275 562.9h.01M1325 562.9h.01M1375 562.9h.01M1425 562.9h.01M1475 562.9h.01M1525 562.9h.01M1575 562.9h.01M1625 562.9h.01M750 606.2h.01M800 606.2h.01M850 606.2h.01M900 606.2h.01M950 606.2h.01M1000 606.2h.01M1050 606.2h.01M1100 606.2h.01M1150 606.2h.01M1200 606.2h.01M1250 606.2h.01M1300 606.2h.01M1350 606.2h.01M1400 606.2h.01M1450 606.2h.01M1500 606.2h.01M1550 606.2h.01M1600 606.2h.01M725 649.5h.01M775 649.5h.01M825 649.5h.01M875 649.5h.01M925 649.5h.01M975 649.5h.01M1025 649.5h.01M1075 649.5h.01M1125 649.5h.01M1175 649.5h.01M1225 649.5h.01M1275 649.5h.01M1325 649.5h.01M1375 649.5h.01M1425 649.5h.01M1475 649.5h.01M1525 649.5h.01M1575 649.5h.01M1625 649.5h.01M50 692.8h.01M700 692.8h.01M750 692.8h.01M800 692.8h.01M850 692.8h.01M900 692.8h.01M950 692.8h.01M1000 692.8h.01M1050 692.8h.01M1100 692.8h.01M1150 692.8h.01M1200 692.8h.01M1250 692.8h.01M1300 692.8h.01M1350 692.8h.01M1400 692.8h.01M1450 692.8h.01M1500 692.8h.01M1550 692.8h.01M1600 692.8h.01M-25 736.1h.01M25 736.1h.01M75 736.1h.01M125 736.1h.01M175 736.1h.01M225 736.1h.01M675 736.1h.01M725 736.1h.01M775 736.1h.01M825 736.1h.01M875 736.1h.01M925 736.1h.01M975 736.1h.01M1025 736.1h.01M1075 736.1h.01M1125 736.1h.01M1175 736.1h.01M1225 736.1h.01M1275 736.1h.01M1325 736.1h.01M1375 736.1h.01M1425 736.1h.01M1475 736.1h.01M1525 736.1h.01M1575 736.1h.01M1625 736.1h.01M-50 779.4h.01M0 779.4h.01M50 779.4h.01M100 779.4h.01M150 779.4h.01M200 779.4h.01M250 779.4h.01M300 779.4h.01M600 779.4h.01M650 779.4h.01M700 779.4h.01M750 779.4h.01M800 779.4h.01M850 779.4h.01M900 779.4h.01M950 779.4h.01M1000 779.4h.01M1050 779.4h.01M1100 779.4h.01M1150 779.4h.01M1200 779.4h.01M1250 779.4h.01M1300 779.4h.01M1350 779.4h.01M1400 779.4h.01M1450 779.4h.01M1500 779.4h.01M1550 779.4h.01M1600 779.4h.01M-25 822.7h.01M25 822.7h.01M75 822.7h.01M125 822.7h.01M175 822.7h.01M225 822.7h.01M275 822.7h.01M325 822.7h.01M375 822.7h.01M425 822.7h.01M475 822.7h.01M525 822.7h.01M575 822.7h.01M625 822.7h.01M675 822.7h.01M725 822.7h.01M775 822.7h.01M825 822.7h.01M875 822.7h.01M925 822.7h.01M975 822.7h.01M1025 822.7h.01M1075 822.7h.01M1125 822.7h.01M1175 822.7h.01M1225 822.7h.01M1275 822.7h.01M1325 822.7h.01M1375 822.7h.01M1425 822.7h.01M1475 822.7h.01M1525 822.7h.01M1575 822.7h.01M1625 822.7h.01M-50 866h.01M0 866h.01M50 866h.01M100 866h.01M150 866h.01M200 866h.01M250 866h.01M300 866h.01M350 866h.01M400 866h.01M450 866h.01M500 866h.01M550 866h.01M600 866h.01M650 866h.01M700 866h.01M750 866h.01M800 866h.01M850 866h.01M900 866h.01M950 866h.01M1000 866h.01M1050 866h.01M1100 866h.01M1150 866h.01M1200 866h.01M1250 866h.01M1300 866h.01M1350 866h.01M1400 866h.01M1450 866h.01M1500 866h.01M1550 866h.01M1600 866h.01M-25 909.3h.01M25 909.3h.01M75 909.3h.01M125 909.3h.01M175 909.3h.01M225 909.3h.01M275 909.3h.01M325 909.3h.01M375 909.3h.01M425 909.3h.01M475 909.3h.01M525 909.3h.01M575 909.3h.01M925 909.3h.01M975 909.3h.01M1025 909.3h.01M1075 909.3h.01M1125 909.3h.01M1175 909.3h.01M1225 909.3h.01M1275 909.3h.01M1325 909.3h.01M1375 909.3h.01M1425 909.3h.01M1475 909.3h.01M1525 909.3h.01M1575 909.3h.01M1625 909.3h.01M-50 952.6h.01M0 952.6h.01M50 952.6h.01M100 952.6h.01M150 952.6h.01M200 952.6h.01M250 952.6h.01M300 952.6h.01M350 952.6h.01M400 952.6h.01M450 952.6h.01M500 952.6h.01M550 952.6h.01M950 952.6h.01M1000 952.6h.01M1050 952.6h.01M1100 952.6h.01M1150 952.6h.01M1200 952.6h.01M1250 952.6h.01M1300 952.6h.01M1350 952.6h.01M1400 952.6h.01M1450 952.6h.01M1500 952.6h.01M1550 952.6h.01M1600 952.6h.01M-25 995.9h.01M25 995.9h.01M75 995.9h.01M125 995.9h.01M175 995.9h.01M225 995.9h.01M275 995.9h.01M325 995.9h.01M375 995.9h.01M425 995.9h.01M475 995.9h.01M525 995.9h.01M975 995.9h.01M1025 995.9h.01M1075 995.9h.01M1125 995.9h.01M1175 995.9h.01M1225 995.9h.01M1275 995.9h.01M1325 995.9h.01M1375 995.9h.01M1425 995.9h.01M1475 995.9h.01M1525 995.9h.01M1575 995.9h.01M1625 995.9h.01M-50 1039.2h.01M0 1039.2h.01M50 1039.2h.01M100 1039.2h.01M150 1039.2h.01M200 1039.2h.01M250 1039.2h.01M300 1039.2h.01M350 1039.2h.01M400 1039.2h.01M450 1039.2h.01M500 1039.2h.01M1000 1039.2h.01M1050 1039.2h.01M1100 1039.2h.01M1150 1039.2h.01M1200 1039.2h.01M1250 1039.2h.01M1300 1039.2h.01M1350 1039.2h.01M1400 1039.2h.01M1450 1039.2h.01M1500 1039.2h.01M1550 1039.2h.01M1600 1039.2h.01M-25 1082.5h.01M25 1082.5h.01M75 1082.5h.01M125 1082.5h.01M175 1082.5h.01M225 1082.5h.01M275 1082.5h.01M325 1082.5h.01M375 1082.5h.01M425 1082.5h.01M475 1082.5h.01M1025 1082.5h.01M1075 1082.5h.01M1125 1082.5h.01M1175 1082.5h.01M1225 1082.5h.01M1275 1082.5h.01M1325 1082.5h.01M1375 1082.5h.01M1425 1082.5h.01M1475 1082.5h.01M1525 1082.5h.01M1575 1082.5h.01M1625 1082.5h.01M-50 1125.8h.01M0 1125.8h.01M50 1125.8h.01M100 1125.8h.01M150 1125.8h.01M200 1125.8h.01M250 1125.8h.01M300 1125.8h.01M350 1125.8h.01M400 1125.8h.01M450 1125.8h.01M1050 1125.8h.01M1100 1125.8h.01M1150 1125.8h.01M1200 1125.8h.01M1250 1125.8h.01M1300 1125.8h.01M1350 1125.8h.01M1400 1125.8h.01M1450 1125.8h.01M1500 1125.8h.01M1550 1125.8h.01M1600 1125.8h.01" stroke-width="6.5" stroke-linecap="round"/><path class="k-low" d="M-50 173.2h.01M0 173.2h.01M50 173.2h.01M100 173.2h.01M150 173.2h.01M275 216.5h.01M325 216.5h.01M450 259.8h.01M525 303.1h.01M600 346.4h.01M625 389.7h.01M700 519.6h.01M700 606.2h.01M675 649.5h.01M-50 692.8h.01M0 692.8h.01M100 692.8h.01M150 692.8h.01M650 692.8h.01M275 736.1h.01M625 736.1h.01M350 779.4h.01M550 779.4h.01" stroke-width="15.8" stroke-linecap="round"/><path class="k-low" d="M225 216.5h.01M400 259.8h.01M475 303.1h.01M550 346.4h.01M650 433h.01M675 476.3h.01M675 562.9h.01M200 692.8h.01M400 779.4h.01M450 779.4h.01M500 779.4h.01" stroke-width="25" stroke-linecap="round"/><path class="k-low" d="M-25 216.5h.01M25 216.5h.01M75 216.5h.01M125 216.5h.01M175 216.5h.01M300 259.8h.01M350 259.8h.01M425 303.1h.01M500 346.4h.01M575 389.7h.01M650 519.6h.01M650 606.2h.01M-25 649.5h.01M25 649.5h.01M75 649.5h.01M125 649.5h.01M175 649.5h.01M250 692.8h.01M600 692.8h.01M325 736.1h.01M575 736.1h.01" stroke-width="34.3" stroke-linecap="round"/><path class="k-low" d="M625 649.5h.01M300 692.8h.01M375 736.1h.01M525 736.1h.01" stroke-width="43.5" stroke-linecap="round"/><path class="k-mid tr-s" style="--w:41px;animation-delay:0s" d="M325 303.1h.01M375 303.1h.01M300 346.4h.01M350 346.4h.01M400 346.4h.01M450 346.4h.01M325 389.7h.01M375 389.7h.01M425 389.7h.01M475 389.7h.01M525 389.7h.01M300 433h.01M350 433h.01M400 433h.01M450 433h.01M500 433h.01M550 433h.01M600 433h.01M275 476.3h.01M325 476.3h.01M375 476.3h.01M425 476.3h.01M475 476.3h.01M525 476.3h.01M575 476.3h.01M625 476.3h.01M250 519.6h.01M300 519.6h.01M350 519.6h.01M400 519.6h.01M450 519.6h.01M500 519.6h.01M550 519.6h.01M600 519.6h.01M225 562.9h.01M275 562.9h.01M325 562.9h.01M375 562.9h.01M425 562.9h.01M475 562.9h.01M525 562.9h.01M575 562.9h.01M625 562.9h.01M250 606.2h.01M300 606.2h.01M350 606.2h.01M400 606.2h.01M450 606.2h.01M500 606.2h.01M550 606.2h.01M600 606.2h.01M225 649.5h.01M275 649.5h.01M325 649.5h.01M375 649.5h.01M425 649.5h.01M475 649.5h.01M525 649.5h.01M575 649.5h.01M350 692.8h.01M400 692.8h.01M450 692.8h.01M500 692.8h.01M550 692.8h.01M425 736.1h.01M475 736.1h.01" stroke-width="41" stroke-linecap="round"/><path class="k-mid tr-s" style="--w:41px;animation-delay:0.2s" d="M50 259.8h.01M100 259.8h.01M150 259.8h.01M200 259.8h.01M250 259.8h.01M75 303.1h.01M125 303.1h.01M175 303.1h.01M225 303.1h.01M275 303.1h.01M50 346.4h.01M100 346.4h.01M150 346.4h.01M200 346.4h.01M250 346.4h.01M75 389.7h.01M125 389.7h.01M175 389.7h.01M225 389.7h.01M275 389.7h.01M50 433h.01M100 433h.01M150 433h.01M200 433h.01M250 433h.01M75 476.3h.01M125 476.3h.01M175 476.3h.01M225 476.3h.01M50 519.6h.01M100 519.6h.01M150 519.6h.01M200 519.6h.01M75 562.9h.01M125 562.9h.01M175 562.9h.01M50 606.2h.01M100 606.2h.01M150 606.2h.01M200 606.2h.01" stroke-width="41" stroke-linecap="round"/><path class="k-mid tr-s" style="--w:41px;animation-delay:0.4s" d="M-50 259.8h.01M0 259.8h.01M-25 303.1h.01M25 303.1h.01M-50 346.4h.01M0 346.4h.01M-25 389.7h.01M25 389.7h.01M-50 433h.01M0 433h.01M-25 476.3h.01M25 476.3h.01M-50 519.6h.01M0 519.6h.01M-25 562.9h.01M25 562.9h.01M-50 606.2h.01M0 606.2h.01" stroke-width="41" stroke-linecap="round"/><path class="k-accs tr-s" style="--w:41px;animation-delay:3s" d="M625 909.3h.01M675 909.3h.01M725 909.3h.01M775 909.3h.01M825 909.3h.01M875 909.3h.01M600 952.6h.01M650 952.6h.01M700 952.6h.01M750 952.6h.01M800 952.6h.01M850 952.6h.01M900 952.6h.01M575 995.9h.01M625 995.9h.01M675 995.9h.01M725 995.9h.01M775 995.9h.01M825 995.9h.01M875 995.9h.01M925 995.9h.01M550 1039.2h.01M600 1039.2h.01M650 1039.2h.01M700 1039.2h.01M750 1039.2h.01M800 1039.2h.01M850 1039.2h.01M900 1039.2h.01M950 1039.2h.01M525 1082.5h.01M575 1082.5h.01M625 1082.5h.01M675 1082.5h.01M725 1082.5h.01M775 1082.5h.01M825 1082.5h.01M875 1082.5h.01M925 1082.5h.01M975 1082.5h.01M500 1125.8h.01M550 1125.8h.01M600 1125.8h.01M650 1125.8h.01M700 1125.8h.01M750 1125.8h.01M800 1125.8h.01M850 1125.8h.01M900 1125.8h.01M950 1125.8h.01M1000 1125.8h.01" stroke-width="41" stroke-linecap="round"/><circle class="k-accs ping" style="animation-delay:3.2s" cx="752" cy="1133" r="232.3" stroke-width="3.1" opacity="0"/></svg><svg class="pat pat-trama only-m" viewBox="0 0 800 1060" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><path class="k-faint" d="M-20 -34.6h.01M20 -34.6h.01M60 -34.6h.01M100 -34.6h.01M140 -34.6h.01M180 -34.6h.01M220 -34.6h.01M620 -34.6h.01M660 -34.6h.01M700 -34.6h.01M740 -34.6h.01M780 -34.6h.01M820 -34.6h.01M-40 0h.01M0 0h.01M40 0h.01M80 0h.01M120 0h.01M160 0h.01M200 0h.01M600 0h.01M640 0h.01M680 0h.01M720 0h.01M760 0h.01M800 0h.01M-20 34.6h.01M20 34.6h.01M60 34.6h.01M100 34.6h.01M140 34.6h.01M180 34.6h.01M220 34.6h.01M580 34.6h.01M620 34.6h.01M660 34.6h.01M700 34.6h.01M740 34.6h.01M780 34.6h.01M820 34.6h.01M-40 69.3h.01M0 69.3h.01M40 69.3h.01M80 69.3h.01M120 69.3h.01M160 69.3h.01M200 69.3h.01M560 69.3h.01M600 69.3h.01M640 69.3h.01M680 69.3h.01M720 69.3h.01M760 69.3h.01M800 69.3h.01M-20 103.9h.01M20 103.9h.01M60 103.9h.01M100 103.9h.01M140 103.9h.01M180 103.9h.01M580 103.9h.01M620 103.9h.01M660 103.9h.01M700 103.9h.01M740 103.9h.01M780 103.9h.01M820 103.9h.01M-40 138.6h.01M0 138.6h.01M40 138.6h.01M80 138.6h.01M120 138.6h.01M160 138.6h.01M200 138.6h.01M560 138.6h.01M600 138.6h.01M640 138.6h.01M680 138.6h.01M720 138.6h.01M760 138.6h.01M800 138.6h.01M-20 173.2h.01M20 173.2h.01M60 173.2h.01M100 173.2h.01M140 173.2h.01M180 173.2h.01M220 173.2h.01M580 173.2h.01M620 173.2h.01M660 173.2h.01M700 173.2h.01M740 173.2h.01M780 173.2h.01M820 173.2h.01M-40 207.8h.01M0 207.8h.01M40 207.8h.01M80 207.8h.01M120 207.8h.01M160 207.8h.01M200 207.8h.01M600 207.8h.01M640 207.8h.01M680 207.8h.01M720 207.8h.01M760 207.8h.01M800 207.8h.01M-20 242.5h.01M20 242.5h.01M60 242.5h.01M100 242.5h.01M140 242.5h.01M180 242.5h.01M220 242.5h.01M620 242.5h.01M660 242.5h.01M700 242.5h.01M740 242.5h.01M780 242.5h.01M820 242.5h.01M-40 277.1h.01M0 277.1h.01M40 277.1h.01M80 277.1h.01M120 277.1h.01M160 277.1h.01M200 277.1h.01M240 277.1h.01M640 277.1h.01M680 277.1h.01M720 277.1h.01M760 277.1h.01M800 277.1h.01M-20 311.8h.01M20 311.8h.01M60 311.8h.01M100 311.8h.01M140 311.8h.01M180 311.8h.01M220 311.8h.01M700 311.8h.01M740 311.8h.01M780 311.8h.01M820 311.8h.01M-40 346.4h.01M0 346.4h.01M40 346.4h.01M80 346.4h.01M120 346.4h.01M160 346.4h.01M200 346.4h.01M240 346.4h.01M-20 381h.01M20 381h.01M60 381h.01M100 381h.01M140 381h.01M180 381h.01M220 381h.01M260 381h.01M-40 415.7h.01M0 415.7h.01M40 415.7h.01M80 415.7h.01M120 415.7h.01M160 415.7h.01M200 415.7h.01M240 415.7h.01M280 415.7h.01M-20 450.3h.01M20 450.3h.01M60 450.3h.01M100 450.3h.01M140 450.3h.01M180 450.3h.01M220 450.3h.01M260 450.3h.01M300 450.3h.01M-40 485h.01M0 485h.01M40 485h.01M80 485h.01M120 485h.01M160 485h.01M200 485h.01M240 485h.01M280 485h.01M320 485h.01M360 485h.01M-20 519.6h.01M20 519.6h.01M60 519.6h.01M100 519.6h.01M140 519.6h.01M180 519.6h.01M220 519.6h.01M260 519.6h.01M300 519.6h.01M340 519.6h.01M380 519.6h.01M-40 554.2h.01M0 554.2h.01M40 554.2h.01M80 554.2h.01M120 554.2h.01M160 554.2h.01M200 554.2h.01M240 554.2h.01M280 554.2h.01M320 554.2h.01M360 554.2h.01M400 554.2h.01M440 554.2h.01M-20 588.9h.01M20 588.9h.01M60 588.9h.01M100 588.9h.01M140 588.9h.01M180 588.9h.01M220 588.9h.01M260 588.9h.01M300 588.9h.01M340 588.9h.01M380 588.9h.01M420 588.9h.01M460 588.9h.01M-40 623.5h.01M0 623.5h.01M40 623.5h.01M80 623.5h.01M120 623.5h.01M160 623.5h.01M200 623.5h.01M240 623.5h.01M280 623.5h.01M320 623.5h.01M360 623.5h.01M400 623.5h.01M440 623.5h.01M480 623.5h.01M520 623.5h.01M-20 658.2h.01M20 658.2h.01M60 658.2h.01M100 658.2h.01M140 658.2h.01M180 658.2h.01M220 658.2h.01M260 658.2h.01M300 658.2h.01M340 658.2h.01M380 658.2h.01M420 658.2h.01M460 658.2h.01M500 658.2h.01M540 658.2h.01M580 658.2h.01M620 658.2h.01M660 658.2h.01M-40 692.8h.01M0 692.8h.01M40 692.8h.01M80 692.8h.01M120 692.8h.01M160 692.8h.01M200 692.8h.01M240 692.8h.01M280 692.8h.01M320 692.8h.01M360 692.8h.01M400 692.8h.01M440 692.8h.01M480 692.8h.01M520 692.8h.01M560 692.8h.01M600 692.8h.01M640 692.8h.01M680 692.8h.01M720 692.8h.01M760 692.8h.01M800 692.8h.01M-20 727.4h.01M20 727.4h.01M60 727.4h.01M100 727.4h.01M140 727.4h.01M180 727.4h.01M220 727.4h.01M260 727.4h.01M300 727.4h.01M340 727.4h.01M380 727.4h.01M420 727.4h.01M460 727.4h.01M500 727.4h.01M540 727.4h.01M580 727.4h.01M620 727.4h.01M660 727.4h.01M700 727.4h.01M740 727.4h.01M780 727.4h.01M820 727.4h.01M-40 762.1h.01M0 762.1h.01M40 762.1h.01M80 762.1h.01M120 762.1h.01M160 762.1h.01M200 762.1h.01M240 762.1h.01M280 762.1h.01M320 762.1h.01M360 762.1h.01M400 762.1h.01M440 762.1h.01M480 762.1h.01M520 762.1h.01M560 762.1h.01M600 762.1h.01M640 762.1h.01M680 762.1h.01M720 762.1h.01M760 762.1h.01M800 762.1h.01M-20 796.7h.01M20 796.7h.01M60 796.7h.01M100 796.7h.01M140 796.7h.01M180 796.7h.01M220 796.7h.01M260 796.7h.01M300 796.7h.01M340 796.7h.01M380 796.7h.01M420 796.7h.01M460 796.7h.01M500 796.7h.01M540 796.7h.01M580 796.7h.01M620 796.7h.01M660 796.7h.01M700 796.7h.01M740 796.7h.01M780 796.7h.01M820 796.7h.01M-40 831.4h.01M0 831.4h.01M40 831.4h.01M80 831.4h.01M120 831.4h.01M160 831.4h.01M200 831.4h.01M240 831.4h.01M280 831.4h.01M320 831.4h.01M360 831.4h.01M400 831.4h.01M440 831.4h.01M480 831.4h.01M520 831.4h.01M560 831.4h.01M600 831.4h.01M640 831.4h.01M680 831.4h.01M720 831.4h.01M760 831.4h.01M800 831.4h.01M-20 866h.01M20 866h.01M60 866h.01M100 866h.01M140 866h.01M180 866h.01M220 866h.01M260 866h.01M300 866h.01M340 866h.01M380 866h.01M420 866h.01M460 866h.01M500 866h.01M540 866h.01M580 866h.01M620 866h.01M660 866h.01M700 866h.01M740 866h.01M780 866h.01M820 866h.01M-40 900.6h.01M0 900.6h.01M40 900.6h.01M80 900.6h.01M120 900.6h.01M160 900.6h.01M200 900.6h.01M240 900.6h.01M280 900.6h.01M320 900.6h.01M360 900.6h.01M400 900.6h.01M440 900.6h.01M480 900.6h.01M520 900.6h.01M560 900.6h.01M600 900.6h.01M640 900.6h.01M680 900.6h.01M720 900.6h.01M760 900.6h.01M800 900.6h.01M-20 935.3h.01M20 935.3h.01M60 935.3h.01M100 935.3h.01M140 935.3h.01M180 935.3h.01M220 935.3h.01M260 935.3h.01M300 935.3h.01M340 935.3h.01M380 935.3h.01M420 935.3h.01M460 935.3h.01M500 935.3h.01M540 935.3h.01M580 935.3h.01M620 935.3h.01M660 935.3h.01M700 935.3h.01M740 935.3h.01M780 935.3h.01M820 935.3h.01M-40 969.9h.01M0 969.9h.01M40 969.9h.01M80 969.9h.01M120 969.9h.01M160 969.9h.01M200 969.9h.01M240 969.9h.01M280 969.9h.01M320 969.9h.01M360 969.9h.01M400 969.9h.01M440 969.9h.01M480 969.9h.01M520 969.9h.01M560 969.9h.01M600 969.9h.01M640 969.9h.01M680 969.9h.01M720 969.9h.01M760 969.9h.01M800 969.9h.01M-20 1004.6h.01M20 1004.6h.01M60 1004.6h.01M100 1004.6h.01M140 1004.6h.01M180 1004.6h.01M220 1004.6h.01M260 1004.6h.01M300 1004.6h.01M340 1004.6h.01M380 1004.6h.01M420 1004.6h.01M460 1004.6h.01M500 1004.6h.01M540 1004.6h.01M580 1004.6h.01M620 1004.6h.01M660 1004.6h.01M700 1004.6h.01M740 1004.6h.01M780 1004.6h.01M820 1004.6h.01M-40 1039.2h.01M0 1039.2h.01M40 1039.2h.01M80 1039.2h.01M120 1039.2h.01M160 1039.2h.01M200 1039.2h.01M240 1039.2h.01M280 1039.2h.01M320 1039.2h.01M360 1039.2h.01M400 1039.2h.01M440 1039.2h.01M480 1039.2h.01M520 1039.2h.01M560 1039.2h.01M600 1039.2h.01M640 1039.2h.01M680 1039.2h.01M720 1039.2h.01M760 1039.2h.01M800 1039.2h.01M-20 1073.8h.01M20 1073.8h.01M60 1073.8h.01M100 1073.8h.01M140 1073.8h.01M180 1073.8h.01M220 1073.8h.01M260 1073.8h.01M300 1073.8h.01M340 1073.8h.01M380 1073.8h.01M420 1073.8h.01M460 1073.8h.01M500 1073.8h.01M540 1073.8h.01M580 1073.8h.01M620 1073.8h.01M660 1073.8h.01M700 1073.8h.01M740 1073.8h.01M780 1073.8h.01M820 1073.8h.01" stroke-width="5.2" stroke-linecap="round"/><path class="k-low" d="M580 -34.6h.01M240 0h.01M560 0h.01M220 103.9h.01M540 103.9h.01M240 207.8h.01M560 207.8h.01M580 242.5h.01M600 277.1h.01M260 311.8h.01M660 311.8h.01M280 346.4h.01M720 346.4h.01M760 346.4h.01M800 346.4h.01M300 381h.01M320 415.7h.01M340 450.3h.01M420 519.6h.01M500 588.9h.01M560 623.5h.01M600 623.5h.01M700 658.2h.01M740 658.2h.01M780 658.2h.01M820 658.2h.01" stroke-width="12.6" stroke-linecap="round"/><path class="k-low" d="M260 -34.6h.01M540 34.6h.01M240 69.3h.01M520 69.3h.01M240 138.6h.01M520 138.6h.01M540 173.2h.01M260 242.5h.01M620 311.8h.01M680 346.4h.01M400 485h.01M480 554.2h.01M540 588.9h.01M640 623.5h.01" stroke-width="20" stroke-linecap="round"/><path class="k-low" d="M540 -34.6h.01M260 34.6h.01M260 103.9h.01M500 103.9h.01M260 173.2h.01M520 207.8h.01M540 242.5h.01M280 277.1h.01M560 277.1h.01M300 311.8h.01M320 346.4h.01M640 346.4h.01M340 381h.01M740 381h.01M780 381h.01M820 381h.01M360 415.7h.01M380 450.3h.01M460 519.6h.01M520 554.2h.01M580 588.9h.01M680 623.5h.01M720 623.5h.01M760 623.5h.01M800 623.5h.01" stroke-width="27.4" stroke-linecap="round"/><path class="k-low" d="M280 0h.01M520 0h.01M280 207.8h.01M700 381h.01M440 485h.01" stroke-width="34.8" stroke-linecap="round"/><path class="k-mid tr-s" style="--w:32.8px;animation-delay:1s" d="M380 -34.6h.01M420 -34.6h.01M460 -34.6h.01M500 -34.6h.01M480 0h.01" stroke-width="32.8" stroke-linecap="round"/><path class="k-mid tr-s" style="--w:32.8px;animation-delay:1.2s" d="M300 -34.6h.01M340 -34.6h.01M320 0h.01M360 0h.01M400 0h.01M440 0h.01M300 34.6h.01M340 34.6h.01M380 34.6h.01M420 34.6h.01M460 34.6h.01M500 34.6h.01M280 69.3h.01M320 69.3h.01M360 69.3h.01M400 69.3h.01M440 69.3h.01M480 69.3h.01M300 103.9h.01M340 103.9h.01M380 103.9h.01M420 103.9h.01M460 103.9h.01" stroke-width="32.8" stroke-linecap="round"/><path class="k-mid tr-s" style="--w:32.8px;animation-delay:1.4s" d="M280 138.6h.01M320 138.6h.01M360 138.6h.01M400 138.6h.01M440 138.6h.01M480 138.6h.01M300 173.2h.01M340 173.2h.01M380 173.2h.01M420 173.2h.01M460 173.2h.01M500 173.2h.01M320 207.8h.01M360 207.8h.01M400 207.8h.01M440 207.8h.01M300 242.5h.01M340 242.5h.01" stroke-width="32.8" stroke-linecap="round"/><path class="k-mid tr-s" style="--w:32.8px;animation-delay:1.6s" d="M480 207.8h.01M380 242.5h.01M420 242.5h.01M460 242.5h.01M500 242.5h.01M320 277.1h.01M360 277.1h.01M400 277.1h.01M440 277.1h.01M480 277.1h.01M520 277.1h.01M340 311.8h.01M380 311.8h.01M420 311.8h.01M460 311.8h.01M360 346.4h.01M400 346.4h.01M440 346.4h.01M380 381h.01" stroke-width="32.8" stroke-linecap="round"/><path class="k-mid tr-s" style="--w:32.8px;animation-delay:1.8s" d="M500 311.8h.01M540 311.8h.01M580 311.8h.01M480 346.4h.01M520 346.4h.01M560 346.4h.01M600 346.4h.01M420 381h.01M460 381h.01M500 381h.01M540 381h.01M580 381h.01M400 415.7h.01M440 415.7h.01M480 415.7h.01M520 415.7h.01M420 450.3h.01M460 450.3h.01M500 450.3h.01M480 485h.01" stroke-width="32.8" stroke-linecap="round"/><path class="k-mid tr-s" style="--w:32.8px;animation-delay:2s" d="M620 381h.01M660 381h.01M560 415.7h.01M600 415.7h.01M640 415.7h.01M540 450.3h.01M580 450.3h.01M620 450.3h.01M660 450.3h.01M520 485h.01M560 485h.01M600 485h.01M640 485h.01M500 519.6h.01M540 519.6h.01M580 519.6h.01M620 519.6h.01M560 554.2h.01M600 554.2h.01M620 588.9h.01" stroke-width="32.8" stroke-linecap="round"/><path class="k-mid tr-s" style="--w:32.8px;animation-delay:2.2s" d="M680 415.7h.01M720 415.7h.01M760 415.7h.01M700 450.3h.01M740 450.3h.01M680 485h.01M720 485h.01M760 485h.01M660 519.6h.01M700 519.6h.01M740 519.6h.01M640 554.2h.01M680 554.2h.01M720 554.2h.01M760 554.2h.01M660 588.9h.01M700 588.9h.01M740 588.9h.01" stroke-width="32.8" stroke-linecap="round"/><path class="k-mid tr-s" style="--w:32.8px;animation-delay:2.4s" d="M800 415.7h.01M780 450.3h.01M820 450.3h.01M800 485h.01M780 519.6h.01M820 519.6h.01M800 554.2h.01M780 588.9h.01M820 588.9h.01" stroke-width="32.8" stroke-linecap="round"/><path class="k-accs tr-s" style="--w:32.8px;animation-delay:3s" d="" stroke-width="32.8" stroke-linecap="round"/><circle class="k-accs ping" style="animation-delay:3.2s" cx="1184" cy="106" r="132" stroke-width="2.2" opacity="0"/></svg></div>
+  <div class="w sgd-g rel">
+    <div class="sgd-hd">
+      <p class="mono kick" data-rv="fade">Seguridad y datos</p>
+      <h2 class="d2 rise" style="font-size:clamp(36px,5vw,76px)"><span class="ln" style="--i:0"><span>Los datos de</span></span> <span class="ln" style="--i:1"><span>tus pacientes,</span></span> <span class="ln" style="--i:2"><span>cuidados<i class="fin"></i></span></span></h2>
+      <p class="lead" data-rv>La información de salud es sensible. Te contamos qué hacemos para cuidarla, con palabras simples.</p>
+      <p data-rv><a class="tlink" href="landing-paginas.html#/seguridad">Ver seguridad en detalle</a></p>
+    </div>
+    <ol class="rows thin sgd-rows">
+      <li class="row" data-rv style="--i:0"><span class="n">01</span><h3>Cada consultorio, aislado</h3><p>Los datos de un consultorio no se mezclan con los de otro: la separación está en la base de datos.</p></li><li class="row" data-rv style="--i:1"><span class="n">02</span><h3>La historia clínica la ve quien atiende</h3><p>Secretaría y administración manejan la agenda y los datos de contacto, sin entrar a la historia clínica.</p></li><li class="row" data-rv style="--i:2"><span class="n">03</span><h3>Verificación en dos pasos</h3><p>Para las cuentas del consultorio: además de la contraseña, un código desde el celular.</p></li><li class="row" data-rv style="--i:3"><span class="n">04</span><h3>Nada se borra por error</h3><p>Lo que eliminás se archiva y se puede restaurar desde Configuración.</p></li><li class="row" data-rv style="--i:4"><span class="n">05</span><h3>Tus datos son tuyos</h3><p>Exportás los datos de tu consultorio cuando quieras.</p></li><li class="row" data-rv style="--i:5"><span class="n">06</span><h3>Conexión cifrada y copias de seguridad</h3><p>HTTPS en todo el sitio, datos guardados cifrados por nuestro proveedor de base de datos y copias de seguridad periódicas.</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ═══════════ PRECIOS ═══════════ -->
+<section class="sec t-claro pr" id="precios">
+  <div class="w">
+    <div class="pr-hd">
+      <h2 class="d1 rise"><span class="ln" style="--i:0"><span>Precios<i class="fin"></i></span></span></h2>
+      
+    <div class="pr-ctl" data-rv="fade">
+      <label class="sw"><input type="checkbox" role="switch" data-bill><span class="sw-t" aria-hidden="true"></span>Pagar mensual</label>
+      <p><span class="m-anio">Pagando el año tenés 10&nbsp;% de descuento.</span><span class="m-mes">Precios de lista, mes a mes.</span><br>14 días gratis en todos los planes, sin tarjeta.</p>
+    </div>
+    </div>
+    
+  <ul class="rows pr-rows">
+    <li class="row hov pr-row" data-rv style="--i:0">
+      <div class="pr-hn"><h3>Individual</h3><span class="pp" aria-hidden="true"><i></i></span></div>
+      <p class="pr-who"><b>1 usuario</b>Para atender solo: agenda, turnos online, historia clínica, cobros y reportes.</p>
+      <div class="pr-price">
+        <span class="pr-n m-anio">$&nbsp;26.910</span><span class="pr-n m-mes">$&nbsp;29.900</span>
+        <span class="pr-per">por mes</span>
+        <span class="pr-sub m-anio">Pagando el año: $&nbsp;322.920 en un pago</span>
+        <span class="pr-sub m-anio">Precio regular: $&nbsp;29.900 por mes</span>
+        <span class="pr-sub m-mes">Se paga mes a mes</span>
+        <span class="pr-sub m-mes">Pagando el año: $&nbsp;26.910 por mes</span>
+        <span class="pr-gift off">Sitio web: $&nbsp;149.000 por única vez</span>
+      </div>
+    </li><li class="row hov pr-row" data-rv style="--i:1">
+      <div class="pr-hn"><h3>Consultorio</h3><span class="pp" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></div>
+      <p class="pr-who"><b>Hasta 5 usuarios</b>Para un equipo. Suma la agenda compartida y las salas del consultorio.</p>
+      <div class="pr-price">
+        <span class="pr-n m-anio">$&nbsp;71.910</span><span class="pr-n m-mes">$&nbsp;79.900</span>
+        <span class="pr-per">por mes</span>
+        <span class="pr-sub m-anio">Pagando el año: $&nbsp;862.920 en un pago</span>
+        <span class="pr-sub m-anio">Precio regular: $&nbsp;79.900 por mes</span>
+        <span class="pr-sub m-mes">Se paga mes a mes</span>
+        <span class="pr-sub m-mes">Pagando el año: $&nbsp;71.910 por mes</span>
+        <span class="pr-gift m-anio">+ Sitio web bonificado</span><span class="pr-gift off m-mes">Sitio web: $&nbsp;149.000 por única vez</span>
+      </div>
+    </li><li class="row hov pr-row" data-rv style="--i:2">
+      <div class="pr-hn"><h3>Clínica</h3><span class="pp" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
+      <p class="pr-who"><b>Hasta 10 usuarios</b>Suma la sala de espera con llamado y la pantalla de TV.</p>
+      <div class="pr-price">
+        <span class="pr-n m-anio">$&nbsp;125.910</span><span class="pr-n m-mes">$&nbsp;139.900</span>
+        <span class="pr-per">por mes</span>
+        <span class="pr-sub m-anio">Pagando el año: $&nbsp;1.510.920 en un pago</span>
+        <span class="pr-sub m-anio">Precio regular: $&nbsp;139.900 por mes</span>
+        <span class="pr-sub m-mes">Se paga mes a mes</span>
+        <span class="pr-sub m-mes">Pagando el año: $&nbsp;125.910 por mes</span>
+        <span class="pr-gift m-anio">+ Sitio web bonificado</span><span class="pr-gift off m-mes">Sitio web: $&nbsp;149.000 por única vez</span>
+      </div>
+    </li>
+    <li class="row hov pr-row" data-rv style="--i:3">
+      <div class="pr-hn"><h3>Libre</h3><span class="pp more" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
+      <p class="pr-who"><b>A medida</b>¿Son más de diez o necesitan otra cosa? Armamos el plan con ustedes.</p>
+      <div class="pr-price"><span class="pr-n txt">A medida</span><a class="tlink" href="#" style="margin-top:6px">Escribinos</a></div>
+    </li>
+  </ul>
+    
+  <div class="pr-legal">
+    <p>Precios finales en pesos argentinos. <span class="todo">confirmar con el contador si corresponde mostrar también el precio sin impuestos nacionales (Res. 4/2025)</span></p>
+    <p class="m-anio">Oferta lanzamiento: el Sitio va bonificado pagando el año al empezar, en Consultorio y Clínica, y se mantiene mientras la suscripción esté paga. Vigencia: <span class="todo">del [fecha de inicio] al [fecha de fin]</span>.</p>
+  </div>
+    <p style="margin-top:28px" data-rv><a class="tlink" href="landing-paginas.html#/precios">Comparar los planes en detalle</a></p>
+  </div>
+</section>
+
+<!-- ═══════════ CÓMO EMPEZÁS ═══════════ -->
+<section class="sec t-sky how" id="empezar">
+  <div class="pat-clip"><svg class="pat pat-cadena" viewBox="0 0 1600 460" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><defs><path id="cdp5" pathLength="1000" d="M-701.8 358.8A75.4 75.4 0 1 1 -578.2 358.8A75.4 75.4 0 1 0 -454.7 358.8A75.4 75.4 0 1 1 -331.2 358.8A75.4 75.4 0 1 0 -207.7 358.8A75.4 75.4 0 1 1 -84.2 358.8A75.4 75.4 0 1 0 39.3 358.8A75.4 75.4 0 1 1 162.8 358.8A75.4 75.4 0 1 0 286.3 358.8A75.4 75.4 0 1 1 409.8 358.8A75.4 75.4 0 1 0 533.3 358.8A75.4 75.4 0 1 1 656.9 358.8A75.4 75.4 0 1 0 780.4 358.8A75.4 75.4 0 1 1 903.9 358.8A75.4 75.4 0 1 0 1027.4 358.8A75.4 75.4 0 1 1 1150.9 358.8A75.4 75.4 0 1 0 1274.4 358.8A75.4 75.4 0 1 1 1397.9 358.8A75.4 75.4 0 1 0 1521.4 358.8A75.4 75.4 0 1 1 1644.9 358.8A75.4 75.4 0 1 0 1768.4 358.8A75.4 75.4 0 1 1 1892 358.8A75.4 75.4 0 1 0 2015.5 358.8A75.4 75.4 0 1 1 2139 358.8A75.4 75.4 0 1 0 2262.5 358.8A75.4 75.4 0 1 1 2386 358.8"/></defs><g transform="rotate(-5 800 230)"><g class="k-low" stroke-width="1.3" stroke-linecap="round"><use class="cd-e" style="--o:0.16;animation-delay:1.96s" href="#cdp5" transform="translate(0 -221.6)" opacity="0.16"/><use class="cd-e" style="--o:0.16;animation-delay:1.96s" href="#cdp5" transform="translate(0 221.6)" opacity="0.16"/><use class="cd-e" style="--o:0.2;animation-delay:1.68s" href="#cdp5" transform="translate(0 -190)" opacity="0.2"/><use class="cd-e" style="--o:0.2;animation-delay:1.68s" href="#cdp5" transform="translate(0 190)" opacity="0.2"/><use class="cd-e" style="--o:0.24;animation-delay:1.4s" href="#cdp5" transform="translate(0 -158.3)" opacity="0.24"/><use class="cd-e" style="--o:0.24;animation-delay:1.4s" href="#cdp5" transform="translate(0 158.3)" opacity="0.24"/><use class="cd-e" style="--o:0.3;animation-delay:1.12s" href="#cdp5" transform="translate(0 -126.7)" opacity="0.3"/><use class="cd-e" style="--o:0.3;animation-delay:1.12s" href="#cdp5" transform="translate(0 126.7)" opacity="0.3"/><use class="cd-e" style="--o:0.36;animation-delay:0.84s" href="#cdp5" transform="translate(0 -95)" opacity="0.36"/><use class="cd-e" style="--o:0.36;animation-delay:0.84s" href="#cdp5" transform="translate(0 95)" opacity="0.36"/><use class="cd-e" style="--o:0.44;animation-delay:0.56s" href="#cdp5" transform="translate(0 -63.3)" opacity="0.44"/><use class="cd-e" style="--o:0.44;animation-delay:0.56s" href="#cdp5" transform="translate(0 63.3)" opacity="0.44"/></g><g class="k-low" opacity=".62" stroke-linecap="round"><use href="#cdp5" stroke-width="33.2"/><path d="M-640 390.9h.01M-516.5 326.7h.01M-393 390.9h.01M-269.5 326.7h.01M-146 390.9h.01M-22.5 326.7h.01M101.1 390.9h.01M224.6 326.7h.01M348.1 390.9h.01M471.6 326.7h.01M595.1 390.9h.01M718.6 326.7h.01M842.1 390.9h.01M965.6 326.7h.01M1089.1 390.9h.01M1212.6 326.7h.01M1336.2 390.9h.01M1459.7 326.7h.01M1583.2 390.9h.01M1706.7 326.7h.01M1830.2 390.9h.01M1953.7 326.7h.01M2077.2 390.9h.01M2200.7 326.7h.01M2324.2 390.9h.01" stroke-width="37.7"/></g><use class="k-hi cd-run" style="--o:-385px" href="#cdp5" stroke-width="4.6" stroke-linecap="round" stroke-dasharray="70 930" stroke-dashoffset="-385" opacity=".7"/><use class="k-accs cd-run" style="--o:-455px" href="#cdp5" stroke-width="18.6" stroke-linecap="round" stroke-dasharray=".01 999.99" stroke-dashoffset="-455"/></g></svg></div>
+  <div class="w rel">
+    <div class="sec-hd">
+      <p class="mono kick" data-rv="fade">Cómo empezás</p>
+      <h2 class="d2 rise"><span class="ln" style="--i:0"><span>Empezás en tres pasos<i class="fin"></i></span></span></h2>
+    </div>
+    <ol class="steps">
+      <li data-rv style="--i:0"><span class="n" aria-hidden="true">1</span><h3>Creás tu cuenta.</h3><p>Elegís el tipo de consultorio y el plan. Son 14 días gratis, sin tarjeta.</p></li>
+      <li data-rv style="--i:1"><span class="n" aria-hidden="true">2</span><h3>Cargás tu consultorio.</h3><p>Servicios, horarios y profesionales. Si ya tenés pacientes en una planilla, los importás.</p></li>
+      <li data-rv style="--i:2"><span class="n" aria-hidden="true">3</span><h3>Compartís tu turnero.</h3><p>Le pasás el link a tus pacientes y empiezan a reservar. Si querés, sumás tu sitio web.</p></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ═══════════ PREGUNTAS ═══════════ -->
+<section class="sec t-app" id="preguntas">
+  <div class="w qa">
+    <div class="qa-hd">
+      <p class="mono kick" data-rv="fade">Preguntas</p>
+      <h2 class="d3 rise" style="font-size:clamp(34px,4.6vw,70px)"><span class="ln" style="--i:0"><span>Lo que más</span></span> <span class="ln" style="--i:1"><span>nos preguntan<i class="fin"></i></span></span></h2>
+      <p class="body" data-rv>¿Tenés otra duda? <a class="tlink" href="#">Escribinos</a> o entrá al <a class="tlink" href="#">centro de ayuda</a>.</p>
+    </div>
+    <div class="rows faq">
+  <details class="row" open><summary>¿Necesito tarjeta para probar?<i><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></i></summary><p>No. Todos los planes tienen 14 días gratis y no te pedimos medio de pago.</p></details>
+  <details class="row"><summary>¿Sirve si mi consultorio no es de kinesiología?<i><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></i></summary><p>Sí. Con el tipo Clínica general tenés agenda, turnos online, pacientes, historia clínica, cobros y reportes. El tipo Kinesiología y osteopatía suma planes de tratamiento, ejercicios y terapia manual.</p></details>
+  <details class="row"><summary>¿Cómo reservan turno mis pacientes?<i><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></i></summary><p>Desde el link de tu consultorio: eligen profesional, servicio y horario. Si lo activás, pagan la seña con Mercado Pago.</p></details>
+  <details class="row"><summary>¿Quién ve la historia clínica?<i><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></i></summary><p>Quien atiende. Secretaría y administración manejan la agenda y los datos de contacto, sin entrar a la historia clínica.</p></details>
+  <details class="row"><summary>¿Puedo traer mis pacientes de otro sistema?<i><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></i></summary><p>Sí. Importás una planilla de Excel o CSV, revisás los datos antes de confirmar y, si hace falta, deshacés la importación.</p></details>
+  <details class="row"><summary>¿Puedo cambiar de plan?<i><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></i></summary><p>Sí. Si pasás a un plan con menos usuarios, elegís quiénes dejan de tener acceso. Nadie se borra.</p></details>
+  <details class="row"><summary>¿Puedo llevarme mis datos?<i><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></i></summary><p>Sí. Desde Configuración exportás los datos de tu consultorio.</p></details></div>
+  </div>
+</section>
+
+<!-- ═══════════ CIERRE ═══════════ -->
+<section class="end t-sky grain" id="cierre">
+  <div class="pat-clip"><svg class="pat pat-bruma only-d" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><defs><radialGradient id="bap6"><stop offset="0" style="stop-color:var(--g0);stop-opacity:var(--g0o)"/><stop offset="1" style="stop-color:var(--g0);stop-opacity:0"/></radialGradient><radialGradient id="bbp6"><stop offset="0" style="stop-color:var(--g2);stop-opacity:var(--g2o)"/><stop offset="1" style="stop-color:var(--g2);stop-opacity:0"/></radialGradient><radialGradient id="blp6"><stop offset="0" style="stop-color:var(--p-acc);stop-opacity:.6"/><stop offset="1" style="stop-color:var(--p-acc);stop-opacity:0"/></radialGradient><radialGradient id="bep6"><stop offset="0" style="stop-color:var(--p-bgat);stop-opacity:1"/><stop offset="1" style="stop-color:var(--p-bgat);stop-opacity:0"/></radialGradient><radialGradient id="bhp6"><stop offset=".48" style="stop-color:var(--g1);stop-opacity:0"/><stop offset=".74" style="stop-color:var(--g1);stop-opacity:var(--g1o)"/><stop offset=".98" style="stop-color:var(--g1);stop-opacity:0"/></radialGradient></defs><circle class="br" style="--tx:50px;--ty:33.3px;--s:1.06;animation-duration:23s" cx="160" cy="72" r="855" fill="url(#bap6)"/><circle class="br" style="--tx:-41.7px;--ty:-30px;--s:1.08;animation-duration:27s" cx="1632" cy="900" r="810" fill="url(#bbp6)"/><circle class="br" style="--tx:-11.7px;--ty:8.3px;--s:1.04;animation-duration:31s" cx="1152" cy="450" r="1350" fill="url(#bhp6)" opacity="0.5"/><circle class="br" style="--tx:10px;--ty:-6.7px;--s:1.05;animation-duration:26s" cx="1152" cy="450" r="882" fill="url(#bhp6)" opacity="0.75"/><circle class="br" style="--tx:-6.7px;--ty:5px;--s:1.07;animation-duration:19s" cx="1152" cy="450" r="396" fill="url(#bhp6)"/><circle class="br" style="--tx:-6.7px;--ty:5px;--s:1.07;animation-duration:19s" cx="1445" cy="450" r="180" fill="url(#bep6)"/><circle class="br" style="--tx:0px;--ty:0px;--s:1.25;animation-duration:7s" cx="1445" cy="450" r="135" fill="url(#blp6)"/><circle class="k-acc " cx="1445" cy="450" r="10" stroke-width="1.5"/></svg><svg class="pat pat-bruma only-m" viewBox="0 0 800 1300" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><defs><radialGradient id="bap7"><stop offset="0" style="stop-color:var(--g0);stop-opacity:var(--g0o)"/><stop offset="1" style="stop-color:var(--g0);stop-opacity:0"/></radialGradient><radialGradient id="bbp7"><stop offset="0" style="stop-color:var(--g2);stop-opacity:var(--g2o)"/><stop offset="1" style="stop-color:var(--g2);stop-opacity:0"/></radialGradient><radialGradient id="blp7"><stop offset="0" style="stop-color:var(--p-acc);stop-opacity:.6"/><stop offset="1" style="stop-color:var(--p-acc);stop-opacity:0"/></radialGradient><radialGradient id="bep7"><stop offset="0" style="stop-color:var(--p-bgat);stop-opacity:1"/><stop offset="1" style="stop-color:var(--p-bgat);stop-opacity:0"/></radialGradient><radialGradient id="bhp7"><stop offset=".48" style="stop-color:var(--g1);stop-opacity:0"/><stop offset=".74" style="stop-color:var(--g1);stop-opacity:var(--g1o)"/><stop offset=".98" style="stop-color:var(--g1);stop-opacity:0"/></radialGradient></defs><circle class="br" style="--tx:44.4px;--ty:29.6px;--s:1.06;animation-duration:23s" cx="80" cy="104" r="760" fill="url(#bap7)"/><circle class="br" style="--tx:-37px;--ty:-26.7px;--s:1.08;animation-duration:27s" cx="816" cy="1300" r="720" fill="url(#bbp7)"/><circle class="br" style="--tx:-10.4px;--ty:7.4px;--s:1.04;animation-duration:31s" cx="496" cy="260" r="1200" fill="url(#bhp7)" opacity="0.5"/><circle class="br" style="--tx:8.9px;--ty:-5.9px;--s:1.05;animation-duration:26s" cx="496" cy="260" r="784" fill="url(#bhp7)" opacity="0.75"/><circle class="br" style="--tx:-5.9px;--ty:4.4px;--s:1.07;animation-duration:19s" cx="496" cy="260" r="352" fill="url(#bhp7)"/><circle class="br" style="--tx:-5.9px;--ty:4.4px;--s:1.07;animation-duration:19s" cx="756.5" cy="260" r="160" fill="url(#bep7)"/><circle class="br" style="--tx:0px;--ty:0px;--s:1.25;animation-duration:7s" cx="756.5" cy="260" r="120" fill="url(#blp7)"/><circle class="k-acc " cx="756.5" cy="260" r="8.9" stroke-width="1.5"/></svg></div>
+  <div class="end-in w">
+    <div class="fx-a1"><svg class="lg " viewBox="0 0 60 60" aria-hidden="true" focusable="false"><rect class="lg-tile" width="60" height="60" rx="17.5" fill="url(#co-sky)"/><g transform="translate(29.4 30)"><g class="lg-spin"><path class="lg-c" d="M6.88 -9.83A12 12 0 1 0 6.88 9.83"/><g class="lg-pen"><g class="lg-tip"><circle class="lg-halo" cx="12" cy="0" r="4.4"/><circle class="lg-dot" cx="12" cy="0" r="4.4"/></g></g></g></g></svg></div>
+    <h2 class="d1 rise"><span class="ln" style="--i:0"><span>Probalo</span></span> <span class="ln" style="--i:1"><span>14 días gratis<i class="fin"></i></span></span></h2>
+    <div class="end-b" data-rv>
+      <p class="lead">En todos los planes y sin tarjeta. Si venís de otro sistema o de una planilla, importás tus pacientes y seguís trabajando.</p>
+      <a class="btn " href="#top">Crear mi cuenta <i><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h11M9 3.5 13.5 8 9 12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></i></a>
+      <a class="btn-g" href="#precios">Ver precios</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="ft">
+  <div class="w">
+  <div class="ft-top">
+    <div class="ft-brand">
+      <a class="logo" href="#top" aria-label="Consultorio Online"><svg class="lg " viewBox="0 0 60 60" aria-hidden="true" focusable="false"><rect class="lg-tile" width="60" height="60" rx="17.5" fill="url(#co-sky)"/><g transform="translate(29.4 30)"><g class="lg-spin"><path class="lg-c" d="M6.88 -9.83A12 12 0 1 0 6.88 9.83"/><g class="lg-pen"><g class="lg-tip"><circle class="lg-halo" cx="12" cy="0" r="4.4"/><circle class="lg-dot" cx="12" cy="0" r="4.4"/></g></g></g></g></svg><span><b>Consultorio</b> <em>Online</em></span></a>
+      <p>Software de gestión para consultorios de salud. Agenda, turnos online, historia clínica, cobros y caja.</p>
+      <p class="small">Soporte de lunes a viernes, de 8 a 17.</p>
+    </div>
+    <div><h4>Producto</h4><ul><li><a href="landing-paginas.html#/funcionalidades">Funcionalidades</a></li><li><a href="landing-paginas.html#/precios">Precios</a></li><li><a href="landing-paginas.html#/seguridad">Seguridad</a></li><li><a href="landing-paginas.html#/consultorios">Consultorios</a></li></ul></div>
+    <div><h4>Para tu consultorio</h4><ul><li><a href="landing-paginas.html#/para/kinesiologia">Kinesiología y osteopatía</a></li><li><a href="landing-paginas.html#/para/general">Clínica general</a></li><li><a href="#oferta">Sitio web</a></li></ul></div>
+    <div><h4>Ayuda</h4><ul><li><a href="#">Centro de ayuda</a></li><li><a href="#">Contacto</a></li><li><a href="#">Ingresar</a></li></ul></div>
+    <div><h4>Legales</h4><ul><li><a href="#">Términos y condiciones</a></li><li><a href="#">Política de privacidad</a></li><li><a href="#">Botón de arrepentimiento</a></li><li><a href="#">Botón de baja de servicio</a></li></ul></div>
+  </div>
+  <div class="ft-legal"><span>© 2026 Consultorio Online · <span class="todo">razón social, domicilio y CUIT</span></span><span>www.consultorio-online.com</span></div>
+  </div>
+  <p class="ley">Para más información o limitaciones aplicables consulte en www.consultorio-online.com/condiciones</p>
+</footer>
+<script>
+(() => {
+  const d = document, $ = (s, c = d) => c.querySelector(s), $$ = (s, c = d) => [...c.querySelectorAll(s)];
+  const hd = $(".hd"), mb = $(".hd-menu"), menu = $("#menu");
+  if (hd) { const onTop = () => hd.classList.toggle("stuck", scrollY > 40); addEventListener("scroll", onTop, { passive: true }); onTop(); }
+  if (mb) {
+    const set = (o) => { menu.classList.toggle("open", o); mb.setAttribute("aria-expanded", o); };
+    mb.addEventListener("click", () => set(!menu.classList.contains("open")));
+    menu.addEventListener("click", (e) => e.target.closest("a") && set(false));
+  }
+  // La primera pantalla entra al cargar, sin esperar al observador (su estado oculto está desplazado).
+  requestAnimationFrame(() => $$("[data-now] [data-rv],[data-now] .rise").forEach((e) => e.classList.add("in")));
+  const els = $$("[data-rv],[data-play],.rise,.fx-a1:not([data-manual])");
+  if (!("IntersectionObserver" in window)) { els.forEach((e) => e.classList.add("in", "play")); return; }
+  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in", "play"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -12% 0px", threshold: 0.12 });
+  els.forEach((e) => io.observe(e));
+})();</script>
+<script>
+(() => {
+  const d = document, root = d.documentElement, $ = (s, c = d) => c.querySelector(s), $$ = (s, c = d) => [...c.querySelectorAll(s)];
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), ease = (t) => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  const motion = getComputedStyle(root).getPropertyValue("--motion").trim() !== "0";
+  // Módulos: en escritorio alcanza con pasar el mouse.
+  $$(".md-row").forEach((l) => l.addEventListener("mouseenter", () => { const i = d.getElementById(l.htmlFor); if (i && innerWidth > 899) i.checked = true; }));
+  // La oferta lleva a los precios en modo anual.
+  $$("[data-go-anio]").forEach((a) => a.addEventListener("click", () => { const c = $("[data-bill]"); if (c) c.checked = false; }));
+
+  const day = $(".day"); if (!day || !motion) return;
+  const track = $(".day-track", day), pns = $$(".pn", track), sc = pns.filter((p) => p.hasAttribute("data-scrub")), segs = $$(".day-prog i", day), n = pns.length;
+  const hh = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(Math.round(m) % 60).padStart(2, "0");
+  const clocks = sc.map((p) => $$("[data-clock]", p).map((el) => [el, ...el.dataset.clock.split(",").map(Number)]));
+  const setP = (i, p) => { sc[i].style.setProperty("--p", p.toFixed(3)); clocks[i].forEach(([el, a, b]) => { const t = hh(a + Math.floor((b - a) * clamp(p * 1.25))); if (el.textContent !== t) el.textContent = t; }); };
+  let mode = "", raf = 0;
+  // Cada panel: 1 de viaje + 1,1 de escena. La sección mide eso en pantallas.
+  const MOVE = 1, PLAY = 1.15, HEAD = .3, U = HEAD + (n - 1) * (MOVE + PLAY) + .2;
+  function layout() {
+    const m = innerWidth >= 900 && innerHeight >= 620 ? "hz" : innerHeight >= 600 ? "deck" : "";
+    if (m !== mode) { root.classList.remove("hz", "deck"); if (m) root.classList.add(m); mode = m; track.style.transform = ""; sc.forEach((p, i) => { p.style.removeProperty("--e"); setP(i, m ? 0 : 1); }); }
+    day.style.height = mode === "hz" ? (U * .62 + 1) * innerHeight + "px" : "";
+    upd();
+  }
+  function upd() {
+    raf = 0;
+    if (mode === "hz") {
+      const r = day.getBoundingClientRect(), q = clamp(-r.top / (r.height - innerHeight)), t = q * U - HEAD; let x = 0;
+      sc.forEach((pn, i) => { const s = i * (MOVE + PLAY), mv = ease(clamp((t - s) / MOVE)); x += mv; pn.style.setProperty("--e", mv.toFixed(3)); const p = clamp((t - s - MOVE * .55) / (PLAY + MOVE * .3)); setP(i, p); if (segs[i]) segs[i].style.setProperty("--f", p.toFixed(3)); });
+      track.style.transform = "translate3d(" + (-x * innerWidth).toFixed(1) + "px,0,0)";
+    } else if (mode === "deck") {
+      const vh = innerHeight;
+      sc.forEach((pn, i) => { const hold = pn.nextElementSibling, top = hold.getBoundingClientRect().top - pn.offsetHeight; setP(i, clamp((vh * .3 - top) / (vh * .3 + hold.offsetHeight * .8))); });
+    }
+  }
+  const req = () => { if (!raf) raf = requestAnimationFrame(upd); };
+  addEventListener("scroll", req, { passive: true }); addEventListener("resize", layout); layout();
+})();</script>
+<script>/* Solo prototipo */
+(() => {
+  const hero = document.querySelector(".hero"), bs = [...document.querySelectorAll(".alt-ctl button")], h1 = hero.querySelector(".d1");
+  bs.forEach((b) => b.addEventListener("click", () => {
+    hero.dataset.alt = b.dataset.alt; bs.forEach((x) => x.setAttribute("aria-pressed", x === b));
+    h1.classList.remove("in"); void h1.offsetWidth; h1.classList.add("in");
+  }));
+})();</script>
+</body>
+</html>

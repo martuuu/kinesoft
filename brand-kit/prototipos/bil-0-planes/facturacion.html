@@ -153,6 +153,14 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .switch[aria-checked="true"]{background:var(--sky-700)}
 .switch[aria-checked="true"]::after{transform:translateX(18px)}
 
+/* Ciclo del Sitio bonificado (hasta cuándo · qué se conserva · cómo recuperarlo) */
+.sciclo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.sciclo>div{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff;min-width:0}
+.sciclo .sc-k{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--navy-500)}
+.sciclo .sc-k .ic{width:15px;height:15px;color:var(--sky-700)}
+.sciclo p{font-size:13px;color:var(--navy-700);margin-top:4px}
+@media (max-width:760px){.sciclo{grid-template-columns:1fr}}
+
 /* Toast */
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;background:var(--navy-900);color:#fff;padding:12px 18px;border-radius:999px;font-weight:600;font-size:13.5px;box-shadow:var(--shadow-lg);z-index:90;transition:opacity .2s,transform .2s var(--ease);pointer-events:none;max-width:calc(100% - 32px)}
 .toast.on{opacity:1;transform:translate(-50%,0)}
@@ -209,6 +217,9 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .method-row{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .method-row .mi{width:44px;height:44px;border-radius:12px;background:var(--sky-100);color:var(--sky-700);display:grid;place-items:center;flex:none}
 .favor{display:grid;gap:8px}
+#sitioSec h2{font-size:17px;margin:4px 0 4px}
+#sitioSec .sp{font-size:13.5px;color:var(--navy-500);margin-bottom:12px}
+.brk .nb{color:var(--navy-400);font-style:italic}
 .favor div{display:flex;justify-content:space-between;gap:12px;font-size:13.5px}
 
 /* Comprobante */
@@ -234,6 +245,9 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
         <option value="aldia">Al día · débito automático</option>
         <option value="debe">Con un cargo vencido (pago parcial)</option>
         <option value="favor">Con saldo a favor · transferencia</option>
+        <option value="anual">Al día · anual con Sitio bonificado</option>
+        <option value="cancelada">Suscripción cancelada · anual con Sitio</option>
+        <option value="impaga">Renovación anual impaga · con Sitio</option>
       </select>
     </label>
     <button class="btn btn-lime btn-sm" id="openComp" style="min-height:34px">Ver un comprobante</button>
@@ -252,6 +266,8 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
   <div class="ph"><h1>Facturación</h1><a class="btn btn-ghost btn-sm" href="plan-y-uso.html">Plan y uso</a></div>
   <div id="band" style="margin-bottom:14px"></div>
   <div class="sum" id="sum"></div>
+
+  <section class="sec card" id="sitioSec" hidden></section>
 
   <section class="sec">
     <div class="sec-h"><h2>Cargos</h2><span class="small muted">Se generan el día 4 y vencen el 9.</span></div>
@@ -301,7 +317,11 @@ const PLANES = {
 };
 const ORDEN = ["INDIVIDUAL", "CONSULTORIO", "CLINICA", "LIBRE"];
 const SITIO = 14900000;
-const anual = (mesC) => (mesC * 12 * 9) / 10; // 10 % off: entero porque mes·108 es múltiplo de 10
+/* Regla de precios (contrato, ver NOTAS.md «Cómo se muestran los precios»): el año es lista·12 con 10 % menos y el
+   «equivale a … por mes» es el año / 12; los dos en centavos enteros con redondeo half-up. Lo que se COBRA es siempre
+   el año entero: el equivalente solo se muestra. */
+const anual = (mesC) => halfUp(mesC * 12, 9, 10);
+const eqMes = (mesC) => halfUp(anual(mesC), 1, 12);
 const ahorroAnual = (mesC) => mesC * 12 - anual(mesC);
 
 const _ARS = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", maximumFractionDigits: 0 });
@@ -383,6 +403,17 @@ async function copyText(text, label) {
   }
   toast(ok ? `Copiado: ${label}` : "No pudimos copiar. Seleccioná el texto y copialo a mano.");
 }
+/* Ciclo del Sitio bonificado: se tiene mientras la suscripción esté paga. `hasta` = último día con el Sitio (fecha
+   civil); `motivo` = "baja" | "impaga". Se usa igual en Plan y uso, Facturación y Avisos. */
+function sitioCicloHTML(hasta, motivo) {
+  const desde = addDays(hasta, 1);
+  const why = motivo === "impaga" ? "si la renovación sigue sin pagar" : "porque cancelaste la suscripción";
+  return `<div class="sciclo">
+    <div><span class="sc-k">${ic("cal")}Hasta cuándo</span><p>Tu Sitio sigue publicado <b>hasta el ${dmy(hasta)}</b>. Desde el ${dmy(desde)}, ${why}, tu página vuelve al Base: logo y acceso al turnero.</p></div>
+    <div><span class="sc-k">${ic("check")}Qué se conserva</span><p>Todo queda guardado, no se borra nada: textos, fotos, servicios, profesionales, el estilo elegido y la configuración. La dirección de tu página sigue siendo la misma.</p></div>
+    <div><span class="sc-k">${ic("refresh")}Cómo recuperarlo</span><p>Si volvés a pagar el año en Consultorio o Clínica, vuelve tal como estaba. Si no, lo podés comprar aparte por ${fmt(SITIO)} y lo tenés también pagando mensual.</p></div>
+  </div>`;
+}
 function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
 /** Lee ?x=… de la URL (para abrir una pantalla en un estado desde otra). */
 function qp(name) { try { return new URLSearchParams(location.search).get(name); } catch (e) { return null; } }
@@ -420,6 +451,43 @@ const CASES = {
     favor: true,
   },
 };
+/* Casos anuales con el Sitio bonificado (consultorio pagando el año 4/8/2026–3/8/2027; «impaga» usa un año que
+   terminó el 3/11). El Sitio se tiene mientras la suscripción esté paga: el bloque «Sitio» dice hasta cuándo y qué queda. */
+const A = anual(M);
+const brkAnual = (per) => `<div class="brk"><div><span>Consultorio anual · ${per} (equivale a ${fmt(eqMes(M))} por mes)</span><span class="mono">${fmt(A)}</span></div><div><span>Sitio del consultorio (por única vez)</span><span class="mono">${fmt(SITIO)}</span></div><div><span>Oferta lanzamiento: Sitio bonificado</span><span class="mono">− ${fmt(SITIO)}</span></div><div class="nb"><span>El Sitio bonificado se mantiene mientras la suscripción esté paga.</span></div></div>`;
+const yearRow = { t: "Año 2026-2027", s: "Consultorio anual con el Sitio bonificado", gen: "4/8", due: "9/8", amt: fmt(A), paid: fmt(A), st: `<span class="tag t-ok">Pagado</span>`, brk: brkAnual("4/8/2026 al 3/8/2027") };
+const yearPay = ["4/8", "wallet", "Mercado Pago", "Visa terminada en 4821", A, "Año 2026-2027 · Sitio bonificado", ["Aprobado", "t-ok"]];
+const sitioOk = `<div class="eyebrow">Sitio del consultorio</div><h2>Bonificado con tu pago anual</h2><p class="sp" style="margin:0">No se cobra, ni ahora ni después. Lo tenés mientras tu suscripción esté paga: si se cancela o queda impaga, tu página vuelve al Base y todo su contenido queda guardado.</p>`;
+Object.assign(CASES, {
+  anual: {
+    band: null,
+    saldo: { v: "Al día", cls: "ok", p: "No debés nada.", acts: [] },
+    next: { v: fmt(A), p: `El 4/8/2027, la renovación (equivale a ${fmt(eqMes(M))} por mes). Te avisamos el 20/7; si no querés renovar, no se cobra.` },
+    method: { icon: "wallet", t: "Pago anual con Mercado Pago", p: "Pagaste el año el 4/8. Para renovar elegís el medio en el aviso.", tag: ["Pagado", "t-ok"] },
+    rows: [{ future: true, t: "Renovación 2027-2028", s: "Consultorio anual · 4/8/2027 al 3/8/2028", gen: "4/8/2027", due: "9/8/2027", amt: fmt(A), paid: "—", st: `<span class="tag t-soft">Próximo</span>` }, yearRow],
+    pays: [yearPay], ownPays: true, sitio: sitioOk,
+  },
+  cancelada: {
+    band: { k: "b-info", t: "Cancelaste la suscripción: no se cobra nada más", d: "Seguís con todo, Sitio incluido, hasta el 3/8/2027. Abajo, qué pasa con tu Sitio y qué se conserva." },
+    saldo: { v: "Al día", cls: "ok", p: "No debés nada.", acts: [] },
+    next: { v: "Ninguno", p: "Cancelaste la renovación del 4/8/2027. Si cambiás de idea, la retomás desde Plan y uso." },
+    method: { icon: "wallet", t: "Pago anual con Mercado Pago", p: "Pagaste el año el 4/8. No se renueva.", tag: ["Pagado", "t-ok"] },
+    rows: [{ future: true, t: "Renovación 2027-2028", s: "Cancelada el 12/11 · no se genera", gen: "—", due: "—", amt: `<s>${fmt(A)}</s>`, paid: "—", st: `<span class="tag t-soft">Cancelada</span>` }, yearRow],
+    pays: [yearPay], ownPays: true,
+    sitio: `<div class="eyebrow">Sitio del consultorio</div><h2>Sigue publicado hasta el 3/8/2027</h2><p class="sp">Es bonificado con tu pago anual y se mantiene mientras la suscripción esté paga.</p>${sitioCicloHTML("2027-08-03", "baja")}`,
+  },
+  impaga: {
+    band: { k: "b-warn", t: "La renovación anual está vencida: faltan " + fmt(A), d: "Tenés hasta el 20/11. Después el consultorio pasa a solo lectura y tu Sitio vuelve al Base, con el contenido guardado." },
+    saldo: { v: "Debés " + fmt(A), cls: "bad", p: "La renovación anual. Plazo: 20/11.", acts: [["Pagar " + fmt(A), "btn-primary", `pagar.html?monto=${A}`]] },
+    next: { v: fmt(A), p: "El 4/11/2027, si renovás ahora. Te avisamos 15 días antes." },
+    method: { icon: "wallet", t: "Pago anual", p: "Con Mercado Pago o con una transferencia a tu alias.", tag: ["Vencido", "t-warn"] },
+    rows: [
+      { t: "Renovación 2026-2027", s: "Consultorio anual · 4/11/2026 al 3/11/2027", gen: "4/11", due: "9/11 · plazo 20/11", amt: fmt(A), paid: fmt(0), st: `<span class="tag t-warn">Vencido</span><a class="btn btn-primary btn-sm hide-m" href="pagar.html?monto=${A}">Pagar ${fmt(A)}</a>`, brk: `<a class="btn btn-primary only-m" href="pagar.html?monto=${A}">Pagar ${fmt(A)}</a>` },
+      { t: "Año 2025-2026", s: "Consultorio anual con el Sitio bonificado", gen: "4/11/2025", due: "9/11/2025", amt: fmt(A), paid: fmt(A), st: `<span class="tag t-ok">Pagado</span>`, brk: brkAnual("4/11/2025 al 3/11/2026") }],
+    pays: [["4/11/2025", "wallet", "Mercado Pago", "Visa terminada en 4821", A, "Año 2025-2026 · Sitio bonificado", ["Aprobado", "t-ok"]]], ownPays: true,
+    sitio: `<div class="eyebrow">Sitio del consultorio</div><h2>Publicado hasta el 20/11 si no pagás la renovación</h2><p class="sp">Es bonificado con tu pago anual y se mantiene mientras la suscripción esté paga.</p>${sitioCicloHTML("2026-11-20", "impaga")}`,
+  },
+});
 const OLD_PAYS = [
   ["6/10", "wallet", "Mercado Pago", "Visa terminada en 4821", M, "Octubre", ["Aprobado", "t-ok"]],
   ["4/10", "card", "Débito automático", "Mercado Pago · fondos insuficientes", M, "Octubre", ["Rechazado", "t-danger"]],
@@ -430,7 +498,7 @@ const OLD_PAYS = [
 let cs = qp("estado") && CASES[qp("estado")] ? qp("estado") : "aldia";
 function render() {
   const c = CASES[cs];
-  document.getElementById("band").innerHTML = c.band ? `<div class="band ${c.band.k}">${ic(c.band.k === "b-ok" ? "check" : "alert")}<div class="b-body"><b>${esc(c.band.t)}</b>${esc(c.band.d)}</div></div>` : "";
+  document.getElementById("band").innerHTML = c.band ? `<div class="band ${c.band.k}">${ic(c.band.k === "b-ok" ? "check" : c.band.k === "b-info" ? "info" : "alert")}<div class="b-body"><b>${esc(c.band.t)}</b>${esc(c.band.d)}</div></div>` : "";
   const acts = (l) => l.map(([t, k, h]) => `<a class="btn ${k} btn-sm" href="${h}">${esc(t)}</a>`).join("");
   document.getElementById("sum").innerHTML = `
     <section class="card"><h3>${ic("wallet")}Saldo</h3><div class="val ${c.saldo.cls}">${esc(c.saldo.v)}</div><p>${esc(c.saldo.p)}</p><div class="acts">${acts(c.saldo.acts)}</div></section>
@@ -438,14 +506,17 @@ function render() {
     <section class="card"><h3>${ic(c.method.icon)}Forma de pago</h3><div style="font-weight:700;font-size:16px;margin-top:8px">${esc(c.method.t)} <span class="tag ${c.method.tag[1]}">${c.method.tag[0]}</span></div><p>${esc(c.method.p)}</p><div class="acts"><a class="btn btn-ghost btn-sm" href="pagar.html">Cambiar</a></div></section>`;
   const row = (o) => `<div class="lr ${o.future ? "future" : ""}"><div class="c1"><b>${o.t}</b><span>${o.s}</span></div><div class="hide-m">${o.gen}</div><div><span class="k">Vence</span>${o.due}</div><div class="r"><span class="k">Monto</span><span class="amt">${o.amt}</span></div><div class="r"><span class="k">Pagado</span><span class="amt">${o.paid}</span></div><div class="st act">${o.st}</div>${o.brk || ""}</div>`;
   const n = c.nov;
-  document.getElementById("charges").innerHTML = `<div class="lr head"><div>Concepto</div><div>Generado</div><div>Vence</div><div class="r">Monto</div><div class="r">Pagado</div><div class="r">Estado</div></div>`
+  const ss = document.getElementById("sitioSec"); ss.hidden = !c.sitio; ss.innerHTML = c.sitio || "";
+  const head = `<div class="lr head"><div>Concepto</div><div>Generado</div><div>Vence</div><div class="r">Monto</div><div class="r">Pagado</div><div class="r">Estado</div></div>`;
+  if (c.rows) document.getElementById("charges").innerHTML = head + c.rows.map(row).join("");
+  else document.getElementById("charges").innerHTML = head
     + row({ future: true, t: "Diciembre", s: "Consultorio · 4/12 al 3/1" + (c.favor ? ` · se descuentan ${fmt(2010000)} a favor` : ""), gen: "4/12", due: "9/12", amt: fmt(c.favor ? M - 2010000 : M), paid: "—", st: `<span class="tag t-soft">Próximo</span>` })
     + row({ t: "Noviembre", s: "Consultorio · 4/11 al 3/12", gen: "4/11", due: n.pay ? "9/11 · plazo 20/11" : "9/11", amt: fmt(M), paid: fmt(n.paid), st: n.pay ? `<span class="tag t-warn">Vencido</span><a class="btn btn-primary btn-sm hide-m" href="pagar.html?metodo=trf&cargo=vencido">Pagar ${fmt(M - n.paid)}</a>` : `<span class="tag t-ok">Pagado</span>`, brk: n.pay ? `<a class="btn btn-primary only-m" href="pagar.html?metodo=trf&cargo=vencido">Pagar ${fmt(M - n.paid)}</a>` : "" })
     + row({ t: "Octubre", s: "Consultorio · 4/10 al 3/11", gen: "4/10", due: "9/10", amt: fmt(M), paid: fmt(M), st: `<span class="tag t-ok">Pagado</span>` })
     + row({ t: "Septiembre", s: "Consultorio · con la subida de plan", gen: "4/9", due: "9/9", amt: fmt(SEPT), paid: fmt(SEPT), st: `<span class="tag t-ok">Pagado</span>`,
       brk: `<div class="brk"><div><span>Consultorio · 4/9 al 3/10</span><span class="mono">${fmt(M)}</span></div><div><span>Diferencia Individual → Consultorio, 20/8 al 3/9 (15 de 31 días)</span><span class="mono">${fmt(SEPT_DIF)}</span></div></div>` })
     + row({ t: "Agosto", s: "Individual · 4/8 al 3/9", gen: "4/8", due: "9/8", amt: fmt(2990000), paid: fmt(2990000), st: `<span class="tag t-ok">Pagado</span>` });
-  const pays = [...c.pays, ...OLD_PAYS];
+  const pays = c.ownPays ? c.pays : [...c.pays, ...OLD_PAYS];
   document.getElementById("pays").innerHTML = `<div class="lr head"><div>Fecha</div><div>Forma</div><div>Imputado a</div><div class="r">Monto</div><div>Estado</div><div class="r">Comprobante</div></div>`
     + pays.map(([d, icn, f, sub, amt, imp, st]) => `<div class="lr"><div class="c1"><b>${d}</b></div><div><span class="mi">${ic(icn)}<span><b style="display:block;font-size:13.5px">${esc(f)}</b><span class="small muted">${esc(sub)}</span></span></span></div><div><span class="k">Imputado a</span>${esc(imp)}</div><div class="r"><span class="k">Monto</span><span class="amt">${fmt(amt)}</span></div><div class="st"><span class="tag ${st[1]}">${st[0]}</span></div><div class="act">${st[0] === "Aprobado" ? `<button class="btn btn-ghost btn-sm" data-comp>${ic("receipt")}Ver</button>` : `<span class="small muted">—</span>`}</div></div>`).join("");
 }
