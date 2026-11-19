@@ -261,6 +261,67 @@ const cspReportOnlyConfiguracion = cspReportOnly
   })
   .join("; ");
 
+// --- Report-Only del sitio público y del alta: Google Analytics 4 (GA4-0, plan «GA» §5.8) ---------------------------
+// Contrato: «una variante por ruta en `next.config.mjs` que suma `googletagmanager.com` y `google-analytics.com`; la
+// global y las aplicadas de Plataforma y TV no se tocan». Mismo molde que la de /configuracion: MISMA clave que la
+// global en una entrada posterior de `headers()`, así que en estas rutas la reemplaza (Next: por clave, gana la última
+// entrada que matchea). Sumarlo a la global abriría Google en la agenda, el portal, el turnero, `/pagar`, `/e`,
+// `/invite` y los sitios de los consultorios, que §5.8 deja afuera.
+//   - script-src: gtag.js se baja de www.googletagmanager.com.
+//   - connect-src / img-src: los hits de GA4 van a `region1.google-analytics.com` / `*.analytics.google.com` (beacon,
+//     fetch o pixel según el navegador) y gtag consulta www.googletagmanager.com. connect-src e img-src ya tienen
+//     `https:` pelado en la Report-Only; los hosts van explícitos igual, para que el día que pase a enforcing (sin el
+//     comodín) la medición no se rompa en silencio y para que el test fije exactamente qué se abre.
+// Lista blanca LITERAL: este archivo es ESM plano y no puede importar `lib/marketing/routes.ts` (TS con `@/` y
+// `@prisma/client`). `[GA-GA4-01]` (tests/unit/ga-csp.test.ts) la compara con `ga4Routes()` del registro: una ruta que
+// entra o sale de GA4 allá y no acá rompe el test. `subtree` = también sus subrutas (`/ayuda/<area>/<slug>`); `:path*`
+// matchea también la ruta pelada (como `/tv/:path*`).
+// Límite conocido (por eso §5.8 pide además la navegación dura al salir del embudo, barrera 4): la CSP es del
+// DOCUMENTO. Entrar por la landing y navegar en blando a la app deja vigente esta variante; entrar por la app y navegar
+// en blando a la landing deja la global (un gtag cargado ahí sale como violación en el reporte, no se bloquea).
+// Sin `NEXT_PUBLIC_GA_ID` (apagado) la variante igual sale: es Report-Only y no carga nada por sí sola; así el header
+// no depende del entorno del build y el test lo fija tal cual.
+export const GA4_CSP_ROUTES = [
+  { path: "/", subtree: false },
+  { path: "/funcionalidades", subtree: false },
+  { path: "/funcionalidades/agenda", subtree: false },
+  { path: "/funcionalidades/turnos-online", subtree: false },
+  { path: "/funcionalidades/historia-clinica", subtree: false },
+  { path: "/funcionalidades/planes-y-ejercicios", subtree: false },
+  { path: "/funcionalidades/cobros", subtree: false },
+  { path: "/funcionalidades/caja", subtree: false },
+  { path: "/funcionalidades/reportes", subtree: false },
+  { path: "/funcionalidades/portal-del-paciente", subtree: false },
+  { path: "/para/profesionales-independientes", subtree: false },
+  { path: "/para/consultorios", subtree: false },
+  { path: "/para/clinicas", subtree: false },
+  { path: "/para/kinesiologia", subtree: false },
+  { path: "/para/osteopatia", subtree: false },
+  { path: "/precios", subtree: false },
+  { path: "/seguridad", subtree: false },
+  { path: "/ayuda", subtree: true },
+  { path: "/contacto", subtree: false },
+  { path: "/signup", subtree: false },
+  // GA · 4b-ZF ([GA-4B-ZF-6a]): exacta, como en `ga4Routes()`: lo de abajo de /onboarding es app y no se mide.
+  { path: "/onboarding", subtree: false },
+];
+/** `source` de `headers()` de una entrada de la lista blanca (pura, exportada para el test). */
+export function ga4CspSources(routes) {
+  return routes.map((r) => (r.subtree ? `${r.path}/:path*` : r.path));
+}
+export const ga4CspPaths = ga4CspSources(GA4_CSP_ROUTES);
+const GA4_SCRIPT = "https://www.googletagmanager.com";
+const GA4_COLLECT = "https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com";
+const cspReportOnlyGa4 = cspReportOnly
+  .split("; ")
+  .map((d) => {
+    const name = d.split(" ")[0];
+    if (name === "script-src") return `${d} ${GA4_SCRIPT}`;
+    if (name === "connect-src" || name === "img-src") return `${d} ${GA4_COLLECT}`;
+    return d;
+  })
+  .join("; ");
+
 // --- Referrer-Policy de la gestión del invitado (PP-UI-RSC, C-PP4; handoff H-RSC-UI-2 del integrador de W4) -------
 // C-PP4 pide `Referrer-Policy: no-referrer` en el canje del link de gestión (la URL de entrada trae el token) y en el
 // `.ics` del turno (`?t=`). Las routes lo ponían en su `Response`, pero Next APLICA la global de abajo antes y después
@@ -514,6 +575,12 @@ const nextConfig = {
       ...configuracionCspPaths.map((source) => ({
         source,
         headers: [{ key: "Content-Security-Policy-Report-Only", value: cspReportOnlyConfiguracion }],
+      })),
+      // GA4-0 (§5.8): la Report-Only del sitio público y del alta (global + Google Analytics) reemplaza a la global en la
+      // lista blanca de GA4 (misma clave, entrada posterior). No se cruza con /configuracion, /plataforma ni /tv.
+      ...ga4CspPaths.map((source) => ({
+        source,
+        headers: [{ key: "Content-Security-Policy-Report-Only", value: cspReportOnlyGa4 }],
       })),
       // H-RSC-UI-2: el Referrer-Policy de la gestión del invitado reemplaza a la global (misma clave, entrada posterior).
       ...[...bookingManageReferrerPaths, ...tokenRedirectReferrerPaths].map((source) => ({

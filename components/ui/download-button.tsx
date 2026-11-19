@@ -38,6 +38,11 @@ export type DownloadButtonProps = {
   "aria-label"?: string;
   onError?: (message: string) => void;
   onDone?: (filename: string) => void;
+  /**
+   * GA · 4b-ZF ([GA-4B-ZF-4]): status → mensaje propio de esta descarga, que pisa al de las fichas. El mapa por default
+   * es el de C-FC7 (un 403 ahí es «no tenés acceso a esta nota»), que no corresponde a un CSV de pacientes.
+   */
+  statusMessages?: Partial<Record<number, string>>;
 };
 
 export function DownloadButton({
@@ -48,6 +53,7 @@ export function DownloadButton({
   variant = "ghost",
   onError,
   onDone,
+  statusMessages,
   ...look
 }: DownloadButtonProps) {
   const [busy, setBusy] = useState(false);
@@ -57,7 +63,7 @@ export function DownloadButton({
     if (busy) return;
     setBusy(true);
     setError(null);
-    const r = await runDownload(href, filename);
+    const r = await runDownload(href, filename, { statusMessages });
     setBusy(false);
     if (r.ok) onDone?.(r.filename);
     else if (onError) onError(r.error);
@@ -104,7 +110,12 @@ const LOAD_FAILED = "No pudimos descargar el archivo. Revisá la conexión y pro
 export async function runDownload(
   href: string,
   fallbackName: string,
-  deps: { fetch?: typeof fetch; save?: (blob: Blob, filename: string) => void; load?: () => Promise<DownloadRuntime> } = {},
+  deps: {
+    fetch?: typeof fetch;
+    save?: (blob: Blob, filename: string) => void;
+    load?: () => Promise<DownloadRuntime>;
+    statusMessages?: Partial<Record<number, string>>;
+  } = {},
 ): Promise<DownloadResult> {
   let rt: DownloadRuntime;
   try {
@@ -126,7 +137,7 @@ export async function runDownload(
     } catch {
       body = null;
     }
-    return { ok: false, error: rt.downloadErrorMessage(res.status, body) };
+    return { ok: false, error: deps.statusMessages?.[res.status] ?? rt.downloadErrorMessage(res.status, body) };
   }
   try {
     const blob = await res.blob();

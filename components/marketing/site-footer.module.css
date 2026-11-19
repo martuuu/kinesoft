@@ -1,0 +1,142 @@
+/* GA WEB-1 «Shell» · Pie del sitio de la marca. Traducción de `brand-kit/prototipos/lab-4-sistema/_fuente/kit.css`
+   (`.ft`, `.ft-top`, `.ft-brand`, `.ft-legal`) a tokens. Sin hex (el blanco va como `white`) y sin variables propias
+   (ver la cabecera de `site-header.module.css`): el margen lateral del sistema va escrito, `clamp(16px, 4.2vw, 64px)`.
+
+   Tintas sobre Navy: texto `--navy-100` (el `--ink2` del kit, mismo valor) y secundario `--navy-200` (el `--ink3` del
+   kit era un gris sin token, a 1 % de este; 6,9:1 sobre `--navy-900`). */
+
+.footer {
+  padding: 72px clamp(16px, 4.2vw, 64px) 0;
+  background: var(--navy-900);
+  color: white;
+}
+.wrap {
+  max-width: 1440px;
+  margin-inline: auto;
+}
+
+/* Marca (4fr) + cuatro columnas (2fr cada una). Las columnas viven dentro de un `<nav>`: con `subgrid` se alinean a
+   la misma grilla de cinco pistas del prototipo. */
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) repeat(4, minmax(0, 2fr));
+  gap: 40px 32px;
+  padding-bottom: 56px;
+}
+.brand {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  justify-items: start;
+}
+.brand p {
+  margin: 0;
+  max-width: 22em;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--navy-100);
+}
+.logo {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  /* El alto táctil no corre la marca: el logo mide 30 y el diseño lo alinea con los títulos de las columnas. */
+  margin-block: -7px;
+  border-radius: 12px;
+  text-decoration: none;
+}
+
+.cols {
+  grid-column: 2 / -1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 40px 32px;
+}
+@supports (grid-template-columns: subgrid) {
+  .cols {
+    grid-template-columns: subgrid;
+  }
+}
+.colTitle {
+  margin: 0 0 14px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--navy-200);
+}
+.cols ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cols li {
+  margin-bottom: 9px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.cols a {
+  margin-inline: -4px;
+  padding-inline: 4px;
+  border-radius: 6px;
+  color: var(--navy-100);
+  text-decoration: none;
+  transition: color 0.2s;
+}
+.cols a:hover {
+  color: white;
+}
+
+.legal {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 28px;
+  padding: 20px 0 26px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--navy-200);
+}
+
+/* Con el dedo (celular, tablet), cada link del pie tiene 44 px de alto: el renglón de 9 px de margen del diseño deja
+   objetivos de 22. En escritorio con mouse queda el ritmo del prototipo. */
+@media (max-width: 899px), (pointer: coarse) {
+  .cols li {
+    margin-bottom: 0;
+  }
+  .cols a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    /* Un rótulo en dos renglones («Profesionales independientes») no queda pegado al de arriba. */
+    padding-block: 10px;
+  }
+  .colTitle {
+    margin-bottom: 4px;
+  }
+}
+
+@media (max-width: 899px) {
+  .footer {
+    padding-top: 56px;
+  }
+  .top {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px 20px;
+    padding-bottom: 40px;
+  }
+  .cols {
+    grid-column: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 32px 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cols a {
+    transition: none;
+  }
+}

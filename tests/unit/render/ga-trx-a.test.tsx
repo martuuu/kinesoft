@@ -145,7 +145,8 @@ describe("[GA-TRX-A3] .k-page-in intacta", () => {
     expect(kf).toContain("opacity");
     expect(kf).not.toContain("transform");
     expect(rule(reduceBlocks(), ".k-page-in")!.body).toMatch(/animation:\s*none/);
-    expect(src("components/agenda/agenda-client.tsx")).toMatch(/className="k-page-in"/);
+    // GA · LOAD-AG aplicó el handoff de TRX-A: Semana usa `.k-swap`; las otras vistas siguen con `.k-page-in`.
+    expect(src("components/agenda/agenda-client.tsx")).toContain('className={view === "week" ? "k-swap" : "k-page-in"}');
     expect(src("components/patients/patient-profile.tsx")).toMatch(/className="k-page-in"/);
   });
 });

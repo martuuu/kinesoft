@@ -73,7 +73,8 @@ describe("[PF1.1-agenda-a] C-PF1: sin framer completo en la carga inicial de /ag
 
   it("la vista entra con CSS (`.k-page-in`), sin `initial={{ opacity: 0 }}` que la deje invisible hasta hidratar", () => {
     const code = src("components/agenda/agenda-client.tsx");
-    expect(code).toContain('className="k-page-in"');
+    // GA · LOAD-AG (handoff de TRX-A): Semana entra con `.k-swap` (atenúa la grilla mientras navega); el resto, `.k-page-in`.
+    expect(code).toContain('className={view === "week" ? "k-swap" : "k-page-in"}');
     expect(code).not.toContain('<AnimatePresence mode="wait">');
   });
 

@@ -395,7 +395,9 @@ const STATIC_ROUTES: readonly MarketingRoute[] = [
     sitemap: null,
     parent: null,
     block: "existente",
-    ga4: "subtree",
+    // GA · 4b-ZF ([GA-4B-ZF-6a]): exacta, no subárbol. El embudo termina en `/onboarding`; lo que cuelgue abajo es
+    // app detrás de sesión y la lista blanca de GA4 no la tiene que abrir por las dudas (lo mismo la CSP).
+    ga4: "exact",
   },
 ];
 

@@ -1,0 +1,136 @@
+/*
+ * GA WEB-1 · Escenas II · importar pacientes: la planilla y la revisión. Medidas en `--sc-u` y movimiento en función
+ * de `--p` (ver `kit-b.module.css`).
+ *
+ * Las piezas de la revisión aparecen de a una; cada `stepN` arranca en el tramo del diseño (0,20 · 0,27 · 0,34 · 0,41
+ * las columnas, 0,52 · 0,60 · 0,68 los pacientes y 0,80 el resumen) y dura 0,14.
+ */
+
+/* ── Planilla ── */
+.sheet {
+  width: calc(430 * var(--sc-u, 1px));
+  max-width: 100%;
+  overflow: hidden;
+}
+.sheetHead {
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--sc-u, 1px));
+  padding: calc(8 * var(--sc-u, 1px)) calc(10 * var(--sc-u, 1px));
+  /* El verde de una planilla de cálculo, con el token de «éxito» (no es un color de marca). */
+  background: var(--success-fg);
+  color: var(--card-bg);
+}
+.sheetFile {
+  font-size: calc(11 * var(--sc-u, 1px));
+  font-weight: 700;
+}
+.sheetCount {
+  margin-left: auto;
+  font-size: calc(10 * var(--sc-u, 1px));
+  font-weight: 500;
+  opacity: 0.8;
+}
+.sheetTable {
+  width: 100%;
+  border-collapse: collapse;
+}
+.cell {
+  overflow: hidden;
+  max-width: calc(110 * var(--sc-u, 1px));
+  padding: calc(5 * var(--sc-u, 1px)) calc(7 * var(--sc-u, 1px));
+  border: 1px solid color-mix(in srgb, var(--navy-900) 10%, transparent);
+  font-family: var(--font-mono);
+  font-size: calc(9.5 * var(--sc-u, 1px));
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cellHead {
+  background: color-mix(in srgb, var(--navy-900) 7%, var(--card-bg));
+  font-weight: 500;
+  color: var(--navy-500);
+}
+/* Celda vacía o que no se entiende: el ámbar de «revisar». */
+.cellFlag {
+  background: var(--st-hold-bg);
+}
+
+/* ── Revisión ── */
+.review {
+  width: calc(350 * var(--sc-u, 1px));
+  max-width: 100%;
+}
+.map {
+  display: grid;
+  gap: calc(6 * var(--sc-u, 1px));
+}
+.mapRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(14 * var(--sc-u, 1px)) minmax(0, 1fr);
+  align-items: center;
+  gap: calc(8 * var(--sc-u, 1px));
+}
+.mapFrom,
+.mapTo {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mapFrom {
+  padding: calc(5 * var(--sc-u, 1px)) calc(8 * var(--sc-u, 1px));
+  border-radius: calc(7 * var(--sc-u, 1px));
+  background: color-mix(in srgb, var(--navy-900) 7%, var(--card-bg));
+  font-family: var(--font-mono);
+  font-size: calc(10 * var(--sc-u, 1px));
+  color: var(--navy-500);
+}
+.mapTo {
+  padding: calc(5 * var(--sc-u, 1px)) calc(8 * var(--sc-u, 1px));
+  border: 1px solid color-mix(in srgb, var(--sky-700) 25%, transparent);
+  border-radius: calc(7 * var(--sc-u, 1px));
+  font-size: calc(11 * var(--sc-u, 1px));
+  font-weight: 600;
+  color: var(--sky-800);
+}
+.arrow {
+  width: calc(14 * var(--sc-u, 1px));
+  height: calc(14 * var(--sc-u, 1px));
+  fill: none;
+  stroke: var(--navy-300);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(5 * var(--sc-u, 1px));
+}
+
+/* ── Aparición de a una ── */
+.step1 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.2) / 0.14), 1);
+}
+.step2 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.27) / 0.14), 1);
+}
+.step3 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.34) / 0.14), 1);
+}
+.step4 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.41) / 0.14), 1);
+}
+.step5 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.52) / 0.14), 1);
+}
+.step6 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.6) / 0.14), 1);
+}
+.step7 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.68) / 0.14), 1);
+}
+.step8 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.8) / 0.14), 1);
+}

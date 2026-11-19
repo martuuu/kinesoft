@@ -19,7 +19,8 @@ import {
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import directory from "@/components/patients/patients-directory.module.css";
-import { ButtonLink, buttonClassName } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button";
+import { DownloadButton } from "@/components/ui/download-button";
 import { IconUsers } from "@/components/ui/icons";
 import { NewPatientButton } from "@/components/patients/new-patient-button";
 import { PatientsSearchBar } from "@/components/patients/patients-search-bar";
@@ -29,6 +30,7 @@ import { ScrollFadeRow } from "@/components/patients/scroll-fade-row";
 import { InsurerFilterSelect } from "@/components/patients/insurer-filter-select";
 import { BulkActionBar, BulkSelectProvider } from "@/components/patients/bulk-select";
 import { PatientsPageIndicator, PatientsPagination } from "@/components/patients/patients-pagination";
+import { PATIENTS_EXPORT_STATUS_MESSAGES } from "@/lib/patients-export-copy";
 
 /** Separador de miles AR en el conteo del h1 («1.234 pacientes»). */
 const COUNT = new Intl.NumberFormat("es-AR");
@@ -184,6 +186,15 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
     return qs ? `?${qs}` : "";
   };
 
+  const advancedCurrent = {
+    ageMin: searchParams.ageMin,
+    ageMax: searchParams.ageMax,
+    diagnosisSlug,
+    lastVisitFrom,
+    lastVisitTo,
+    ...importFilters,
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       {/* PF1.1 (C-PF5.3): `PageHeader` (eyebrow + h1 + acciones). El conteo queda en el h1 con el color de marca. */}
@@ -198,17 +209,16 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
         actions={
           <>
             {/* En "Archivados" exporta los archivados (la ruta excluye por default). */}
-            {/* PF1.1: un solo `<a>` con look de botón (antes `<a><Button/></a>`: botón anidado en un link). `<a>` y no
-                `ButtonLink`: es una descarga de un route handler, no una navegación del router. */}
-            <a
+            {/* GA · LOAD-PAC1 (relevamiento LOAD-0 §2.e): antes un `<a target=_blank>` (PF1.1): pestaña en blanco hasta
+                que llegaba el CSV y un 413/429 abría texto plano. `DownloadButton` baja con `fetch` + blob, dice
+                «Preparando…» y el error legible va al lado; su lógica se carga al clic (no suma al first load). */}
+            <DownloadButton
               href={`/api/pacientes/export${filter === "archived" ? "?archived=only" : ""}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={buttonClassName({ variant: "ghost" })}
-              style={{ textDecoration: "none" }}
+              filename="pacientes.csv"
+              statusMessages={PATIENTS_EXPORT_STATUS_MESSAGES}
             >
               Exportar CSV
-            </a>
+            </DownloadButton>
             {/* BC1 IMP-UI3: secundario, al lado de «Nuevo paciente». No hay menú de acciones en el celular (las acciones
                 bajan a una fila a lo ancho y el alta es un FAB): queda visible ahí también. */}
             {canImport && (
@@ -272,7 +282,10 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
         })}
         <span style={{ marginLeft: 12, fontWeight: 600 }}>Cobertura:</span>
         {/* T3e-2p (§23.9): `<select>` nativo con el catálogo activo (sin la fila Particular, que es su propia opción). */}
+        {/* GA · 4b-ZF (M2 del revisor, [GA-4B-ZF-3]): el `<select>` es no controlado y `NavForm` navega blando (React
+            reusa el nodo): sin `key`, «Atrás» o «Ver archivados» dejaban pintada la OS de antes con la lista de otra. */}
         <InsurerFilterSelect
+          key={os}
           value={os}
           insurers={osOptions}
           preserved={{ ...filterParams, os: undefined }}
@@ -304,18 +317,14 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
         )}
       </ScrollFadeRow>
 
+      {/* GA · 4b-ZF ([GA-4B-ZF-3]): mismo motivo que el select de OS: los campos del panel son `defaultValue`. La `key`
+          serializa los filtros vigentes; cambiar solo el orden o la búsqueda no lo vuelve a montar (no cierra el panel). */}
       <AdvancedPatientFilters
+        key={JSON.stringify(advancedCurrent)}
         conditions={facets.conditions}
         preservedParams={{ q, filter, sort, os }}
         clinicalRead={clinicalRead}
-        current={{
-          ageMin: searchParams.ageMin,
-          ageMax: searchParams.ageMax,
-          diagnosisSlug,
-          lastVisitFrom,
-          lastVisitTo,
-          ...importFilters,
-        }}
+        current={advancedCurrent}
       />
 
       {patients.length === 0 ? (

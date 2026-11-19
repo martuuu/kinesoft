@@ -46,6 +46,9 @@ export function TwoFactorChallenge({
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  // GA LOAD-SHL: el envío del código aparte de la verificación. Con un solo `pending`, «Mandame otro código» ponía
+  // «Verificando…» en el botón de entrar y el link no daba señal (`aria-busy` + «Mandando…» ahora).
+  const [sending, setSending] = useState(false);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
 
@@ -64,6 +67,7 @@ export function TwoFactorChallenge({
   const sendEmail = async () => {
     if (pending || cooldown > 0) return;
     setPending(true);
+    setSending(true);
     setError(null);
     try {
       const r = await requestEmailCode(purpose);
@@ -76,6 +80,7 @@ export function TwoFactorChallenge({
       setError(NETWORK);
     } finally {
       setPending(false);
+      setSending(false);
     }
   };
 
@@ -222,7 +227,8 @@ export function TwoFactorChallenge({
           <Button
             type="submit"
             variant="primary"
-            busy={pending}
+            busy={pending && !sending}
+            disabled={pending}
             busyText="Verificando…"
             style={{ width: "100%", justifyContent: "center", padding: "12px 18px" }}
           >
@@ -230,8 +236,14 @@ export function TwoFactorChallenge({
           </Button>
         )}
         {mode === "email" && sentTo && (
-          <button type="button" onClick={sendEmail} disabled={pending || cooldown > 0} style={{ ...linkStyle, opacity: cooldown > 0 ? 0.6 : 1 }}>
-            {cooldown > 0 ? `Podés pedir otro código en ${cooldown} s` : "Mandame otro código"}
+          <button
+            type="button"
+            onClick={sendEmail}
+            disabled={pending || cooldown > 0}
+            aria-busy={sending || undefined}
+            style={{ ...linkStyle, opacity: cooldown > 0 ? 0.6 : 1 }}
+          >
+            {sending ? "Mandando…" : cooldown > 0 ? `Podés pedir otro código en ${cooldown} s` : "Mandame otro código"}
           </button>
         )}
       </form>

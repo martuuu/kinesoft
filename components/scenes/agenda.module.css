@@ -1,0 +1,337 @@
+/* ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   GA WEB-0 D (plan «GA» §5.2) · Escena «Agenda del día por profesional» (la del hero).
+   Diseño aprobado: `brand-kit/prototipos/lab-4-sistema/_fuente/kit.css` (`.ag`, `.ap`, `.tag`, `.seg`, `.top`, `.av`)
+   y el movimiento del hero de `_fuente/home.mjs` (`ap-in`, `now-in`).
+
+   Cómo leer las medidas: `calc(N * var(--sc-u))` = N px del diseño. `--sc-u` vale 1px por defecto (globals.css) y
+   quien monta la escena la escala con esa variable (el prototipo usaba `zoom: 1.18` en el hero, que no va a
+   producción). Los bordes también van en `--sc-u`: con `zoom` engordaban igual.
+
+   Color: barra lateral = servicio, fondo = estado (AGENTS §5). Todo por token: `--st-*` son los del `StatusTag`,
+   `--rc-*` los de Recepción, `--success-*` / `--warn-*` los fondos de la card hecha y de la ausente (mismos valores
+   que el diseño), `--now-line` la línea de «ahora». Sin hex. Los `rgba()` que quedan son sombras y velos del diseño
+   que no tienen token.
+
+   Movimiento: el estado base es la agenda llena. Los turnos «caen» solo dentro de `prefers-reduced-motion:
+   no-preference` y, salvo en `data-run="load"`, solo bajo `html[data-motion]` (lo pone la isla `Reveal`).
+   ════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+.scene {
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--card-bg);
+  border-radius: calc(14 * var(--sc-u));
+  box-shadow:
+    0 calc(2 * var(--sc-u)) calc(4 * var(--sc-u)) rgba(8, 16, 40, 0.08),
+    0 calc(30 * var(--sc-u)) calc(70 * var(--sc-u)) rgba(6, 14, 40, 0.24);
+  color: var(--navy-900);
+  font-family: var(--font-sans);
+  font-size: calc(12 * var(--sc-u));
+  font-style: normal;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.3;
+  text-align: left;
+  text-transform: none;
+}
+.scene *,
+.scene *::before,
+.scene *::after {
+  box-sizing: border-box;
+}
+/* Sobre Claro y App la sombra del diseño es más baja. */
+.soft {
+  box-shadow:
+    0 calc(1 * var(--sc-u)) calc(2 * var(--sc-u)) rgba(15, 30, 51, 0.05),
+    0 calc(18 * var(--sc-u)) calc(44 * var(--sc-u)) rgba(15, 30, 51, 0.13);
+}
+
+/* ── Barra de arriba: título, vistas y fecha ─────────────────────────────────────────────────────────────────── */
+.top {
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--sc-u));
+  padding: calc(10 * var(--sc-u)) calc(12 * var(--sc-u));
+  border-bottom: calc(1 * var(--sc-u)) solid var(--line);
+}
+.title {
+  font-size: calc(13 * var(--sc-u));
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.seg {
+  display: inline-flex;
+  padding: calc(2 * var(--sc-u));
+  border-radius: calc(9 * var(--sc-u));
+  background: rgba(15, 30, 51, 0.05);
+}
+.seg > span {
+  padding: calc(4 * var(--sc-u)) calc(8 * var(--sc-u));
+  border-radius: calc(7 * var(--sc-u));
+  color: var(--navy-500);
+  font-size: calc(10.5 * var(--sc-u));
+  font-weight: 600;
+}
+.seg > span[data-on] {
+  background: var(--card-bg);
+  box-shadow: 0 calc(1 * var(--sc-u)) calc(2 * var(--sc-u)) rgba(15, 30, 51, 0.12);
+  color: var(--navy-900);
+}
+.when {
+  margin-left: auto;
+  color: var(--navy-500);
+  font-family: var(--font-mono);
+  font-size: calc(10.5 * var(--sc-u));
+  white-space: nowrap;
+}
+
+/* ── Grilla: horas a la izquierda y una columna por profesional ─────────────────────────────────────────────────
+   Dos filas (encabezado y cuerpo) y flujo por columnas: la primera columna (42) es la de las horas y cada
+   profesional suma una columna de `1fr`. Esconder las dos celdas de un profesional reacomoda el resto. */
+.grid {
+  position: relative;
+  display: grid;
+  grid-template-rows: calc(38 * var(--sc-u)) auto;
+  grid-template-columns: calc(42 * var(--sc-u));
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+.corner {
+  border-bottom: calc(1 * var(--sc-u)) solid var(--line);
+}
+.hours {
+  display: grid;
+  grid-auto-rows: calc(54 * var(--sc-u));
+  padding-right: calc(6 * var(--sc-u));
+  color: var(--navy-300);
+  font-family: var(--font-mono);
+  font-size: calc(9.5 * var(--sc-u));
+  text-align: right;
+}
+.hours > span {
+  padding-top: calc(3 * var(--sc-u));
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--sc-u));
+  min-width: 0;
+  padding: 0 calc(8 * var(--sc-u));
+  border-bottom: calc(1 * var(--sc-u)) solid var(--line);
+  border-left: calc(1 * var(--sc-u)) solid var(--line);
+  font-size: calc(11 * var(--sc-u));
+  font-weight: 600;
+}
+.headName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: calc(22 * var(--sc-u));
+  height: calc(22 * var(--sc-u));
+  border-radius: 50%;
+  color: var(--card-bg);
+  font-size: calc(9 * var(--sc-u));
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+/* El renglón de cada hora se dibuja con un degradado repetido (una línea al pie de cada fila de 54). */
+.col {
+  position: relative;
+  border-left: calc(1 * var(--sc-u)) solid var(--line);
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(53 * var(--sc-u)),
+    var(--line) calc(53 * var(--sc-u)),
+    var(--line) calc(54 * var(--sc-u))
+  );
+}
+
+/* ── Turno: `top` y `height` llegan en línea (hora y duración) ───────────────────────────────────────────────── */
+.ap {
+  position: absolute;
+  right: calc(3 * var(--sc-u));
+  left: calc(3 * var(--sc-u));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(1 * var(--sc-u));
+  overflow: hidden;
+  padding: calc(3 * var(--sc-u)) calc(6 * var(--sc-u)) calc(3 * var(--sc-u)) calc(10 * var(--sc-u));
+  border: calc(1 * var(--sc-u)) solid rgba(31, 79, 190, 0.14);
+  border-radius: calc(8 * var(--sc-u));
+  background: rgba(255, 255, 255, 0.9);
+}
+.ap[data-status="COMPLETED"] {
+  border-color: var(--success-border);
+  background: var(--success-bg);
+}
+.ap[data-status="NO_SHOW"] {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+}
+/* Barra del servicio. Es un elemento y no un `::before` para que el color llegue en línea, sin una variable propia. */
+.bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(4 * var(--sc-u));
+}
+.name,
+.service {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.name {
+  font-size: calc(11 * var(--sc-u));
+  font-weight: 600;
+}
+.service {
+  color: var(--navy-500);
+  font-size: calc(10 * var(--sc-u));
+}
+
+/* ── Pill de estado: mismos tonos que `StatusTag` y que Recepción ────────────────────────────────────────────── */
+.tag {
+  position: absolute;
+  right: calc(4 * var(--sc-u));
+  bottom: calc(4 * var(--sc-u));
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4 * var(--sc-u));
+  padding: calc(1 * var(--sc-u)) calc(6 * var(--sc-u));
+  border: calc(1 * var(--sc-u)) solid transparent;
+  border-radius: 999px;
+  font-size: calc(9 * var(--sc-u));
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.tag[data-tone="pending"] {
+  background: var(--st-pending-bg);
+  color: var(--st-pending-fg);
+}
+.tag[data-tone="confirmed"] {
+  background: var(--st-confirmed-bg);
+  color: var(--st-confirmed-fg);
+}
+.tag[data-tone="completed"] {
+  background: var(--st-completed-bg);
+  color: var(--st-completed-fg);
+}
+.tag[data-tone="noshow"] {
+  background: var(--st-noshow-bg);
+  color: var(--st-noshow-fg);
+}
+.tag[data-tone="hold"] {
+  background: var(--st-hold-bg);
+  color: var(--st-hold-fg);
+}
+.tag[data-tone="insala"] {
+  background: var(--rc-insala-bg);
+  color: var(--rc-insala-fg);
+}
+.tag[data-tone="called"] {
+  background: var(--rc-called-bg);
+  color: var(--rc-called-fg);
+}
+.tag[data-tone="attending"] {
+  background: var(--rc-attending-bg);
+  color: var(--rc-attending-fg);
+}
+/* El check de «Hecho» es el `IconCheck` del producto, llevado al tamaño y al grosor del diseño (que usaba el
+   carácter «✓»): caja de 12,8 con el trazo en 2,35 → un check de ~8,7 × 6,6 con línea de 1,25. La caja trae aire
+   alrededor del trazo (5 de 24 por lado): los márgenes negativos lo descuentan para que el pill mida lo mismo que
+   en el diseño (12,2 entre el borde del pill y la «H») y no crezca de alto. */
+.check {
+  position: relative;
+  top: calc(-0.5 * var(--sc-u));
+  flex: none;
+  width: calc(12.8 * var(--sc-u));
+  height: calc(12.8 * var(--sc-u));
+  margin: calc(-1.5 * var(--sc-u)) calc(-2.59 * var(--sc-u)) calc(-1.5 * var(--sc-u)) calc(-1.99 * var(--sc-u));
+  stroke-width: 2.35;
+}
+
+/* ── Línea de «ahora» ────────────────────────────────────────────────────────────────────────────────────────── */
+.now {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  left: calc(42 * var(--sc-u));
+  height: 0;
+  border-top: calc(1.5 * var(--sc-u)) solid var(--now-line);
+  transform-origin: 0 50%;
+}
+.nowTag {
+  position: absolute;
+  top: calc(-8 * var(--sc-u));
+  left: calc(-42 * var(--sc-u));
+  width: calc(40 * var(--sc-u));
+  padding: calc(1 * var(--sc-u)) 0;
+  border-radius: calc(4 * var(--sc-u));
+  background: var(--now-line);
+  color: var(--card-bg);
+  font-family: var(--font-mono);
+  font-size: calc(9 * var(--sc-u));
+  font-weight: 700;
+  text-align: center;
+}
+
+/* ── Movimiento: la agenda se va llenando ────────────────────────────────────────────────────────────────────
+   Cada turno cae con un rebote corto (0,5 s, `--e-resorte`); el retardo de cada uno llega en línea (750 ms + 45 ms
+   por turno, en el orden de `DEMO_BOOKINGS`). A los 1,5 s, con la grilla ya poblada, se traza la línea de «ahora» de
+   izquierda a derecha. `transform: scale()` y no la propiedad `scale` del prototipo: Safari < 14.1 no la tiene.
+
+   `both`: durante el retardo (y mientras está en pausa) vale el `from`, que es el turno todavía sin caer. Ese es el
+   único estado oculto de la escena y solo existe acá adentro. */
+@keyframes apIn {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+}
+@keyframes nowIn {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* `load`: corre sola al montar (hero). No necesita la isla ni JS. */
+  .scene[data-run="load"] .ap {
+    animation: apIn 0.5s var(--e-resorte) both;
+  }
+  .scene[data-run="load"] .now {
+    animation: nowIn 0.9s var(--e-io) 1.5s both;
+  }
+
+  /* `view`: en pausa hasta que la isla marca la raíz, o un ancestro, con `data-inview=""`. */
+  html[data-motion] .scene[data-run="view"] .ap {
+    animation: apIn 0.5s var(--e-resorte) both paused;
+  }
+  html[data-motion] .scene[data-run="view"] .now {
+    animation: nowIn 0.9s var(--e-io) 1.5s both paused;
+  }
+  html[data-motion] .scene[data-run="view"][data-inview=""] .ap,
+  html[data-motion] .scene[data-run="view"][data-inview=""] .now,
+  html[data-motion] [data-inview=""] .scene[data-run="view"] .ap,
+  html[data-motion] [data-inview=""] .scene[data-run="view"] .now {
+    animation-play-state: running;
+  }
+  /* Ya estaba a la vista cuando la isla arrancó (`data-inview="0"`): se queda llena. Vaciarla para volver a
+     llenarla sería un parpadeo. Va después de las de arriba para ganarles con la misma especificidad. */
+  html[data-motion] .scene[data-run="view"][data-inview="0"] .ap,
+  html[data-motion] .scene[data-run="view"][data-inview="0"] .now,
+  html[data-motion] [data-inview="0"] .scene[data-run="view"] .ap,
+  html[data-motion] [data-inview="0"] .scene[data-run="view"] .now {
+    animation: none;
+  }
+}

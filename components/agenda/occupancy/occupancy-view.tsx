@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { NavForm } from "@/components/ui/nav-form";
 import {
   OCCUPANCY_TABS,
   OCCUPANCY_TAB_LABEL,
@@ -13,9 +14,12 @@ import {
 import styles from "./occupancy.module.css";
 
 /**
- * [AS-3h] Agenda → Ocupación (plan §23.9). Server-safe: sin `"use client"` ni hooks, así la página entera es 0 kB de JS
- * propio (ruta aparte de /agenda: no suma a su first load). Los filtros son un `<form method="get">` nativo y las
- * pestañas son links; todo funciona sin JavaScript.
+ * [AS-3h] Agenda → Ocupación (plan §23.9). Server-safe: sin `"use client"` ni hooks (ruta aparte de /agenda: no suma a
+ * su first load). Las pestañas son links; todo funciona sin JavaScript.
+ *
+ * GA · LOAD-AG: los filtros eran un `<form method="get">` nativo que recargaba el documento entero sin señal
+ * (relevamiento LOAD-0 §2.d). Ahora van en `NavForm`, la única isla cliente: con JS navega dentro de la app con la barra
+ * global y «Actualizando…»; sin JS sigue siendo el mismo GET a `/agenda/ocupacion` con los mismos nombres de campo.
  *
  * Accesibilidad: cada tabla con `<caption>`, `th scope`, el NÚMERO en cada celda (el color nunca es el único canal)
  * y «en el tope» con una marca no cromática (triángulo + borde) más el texto para el lector de pantalla. A < 640 px
@@ -50,14 +54,28 @@ export function OccupancyView({ data }: { data: OccupancyViewData }) {
         </div>
       </nav>
 
-      <form method="get" action="/agenda/ocupacion" className={styles.filters} aria-label="Filtros de ocupación">
+      <NavForm
+        action="/agenda/ocupacion"
+        className={styles.filters}
+        pendingClassName={styles.pending}
+        aria-label="Filtros de ocupación"
+      >
         <input type="hidden" name="tab" value={params.tab} />
+        {/* GA · 4b-ZF (M2 del revisor, [GA-4B-ZF-3]): los `<select>` son no controlados (`defaultValue`) y `NavForm`
+            navega blando: React reusa el nodo y el valor de antes queda pintado aunque la URL ya diga otro (cambiar de
+            pestaña con el Link, el «Atrás» del navegador). La `key` con el valor vigente los vuelve a montar. */}
         {team && (
           <div className={styles.field}>
             <label className="k-label" htmlFor="occ-pro">
               Profesional
             </label>
-            <select id="occ-pro" name="pro" className="k-input" defaultValue={scope.practitionerId ?? ""}>
+            <select
+              key={scope.practitionerId ?? ""}
+              id="occ-pro"
+              name="pro"
+              className="k-input"
+              defaultValue={scope.practitionerId ?? ""}
+            >
               <option value="">Todos los profesionales</option>
               {data.practitioners.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -71,7 +89,13 @@ export function OccupancyView({ data }: { data: OccupancyViewData }) {
           <label className="k-label" htmlFor="occ-weeks">
             {params.tab === "pasado" ? "Semanas completas" : "Próximas semanas"}
           </label>
-          <select id="occ-weeks" name="semanas" className="k-input" defaultValue={String(params.weeks)}>
+          <select
+            key={`${params.tab}:${params.weeks}`}
+            id="occ-weeks"
+            name="semanas"
+            className="k-input"
+            defaultValue={String(params.weeks)}
+          >
             {weekOptions.map((w) => (
               <option key={w} value={w}>
                 {w === 1 ? "1 semana" : `${w} semanas`}
@@ -83,7 +107,7 @@ export function OccupancyView({ data }: { data: OccupancyViewData }) {
         <Button type="submit" variant="ghost">
           Aplicar
         </Button>
-      </form>
+      </NavForm>
 
       {scope.kind === "none" ? (
         <p className={styles.notice}>No tenés una agenda propia para mirar.</p>

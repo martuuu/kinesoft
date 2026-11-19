@@ -1,0 +1,475 @@
+/* GA WEB-1 «Shell» · Encabezado y menú del celular del sitio de la marca. Traducción de `brand-kit/prototipos/
+   lab-4-sistema/_fuente/kit.css` (`.hd`, `.hd-in`, `.hd-nav`, `.hd-menu`, `.menu`, `.logo`, `.btn`) a tokens.
+
+   Reglas del archivo:
+   - SIN `backdrop-filter` (D-VX9; lo fija `[GA-WEB-1S-5]`): la píldora del prototipo era navy al 92 % con blur; acá es
+     `--navy-900` sólido. El header de la landing vieja lo violaba.
+   - Sin hex: colores por token; el blanco va como `white`. Las tres rgba literales (fondo del botón del menú, sombra de
+     la píldora) son las del prototipo y no tienen token.
+   - Sin variables propias: `[P0-S04a] tokens inexistentes` exige que toda variable usada esté en `globals.css`, que en
+     esta ola es de WEB-0 D. Las duraciones y curvas son las de LAB-4 que WEB-0 D ya dejó ahí (`--t-ui`, `--t-micro`,
+     `--e-salida`, `--e-io`, `--e-calma`). El margen lateral del sistema (el «gut» del kit) todavía no es token y va
+     escrito, `clamp(16px, 4.2vw, 64px)`: cuando exista, se reemplaza (handoff de WEB-1).
+   - El tono «claro» no es una prop: el layout es compartido y estático. Lo declara la página con `data-hd="claro"` en
+     cualquier elemento de su contenido (`HEADER_ON_CLARO` de `shell.tsx`) y se lee con `:has()`. */
+
+.header {
+  /* Antes de hidratar (o sin JS) sube con la página; `data-live` lo deja fijo (ver `mobile-nav.tsx`). */
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  padding: 14px clamp(16px, 4.2vw, 64px) 0;
+  pointer-events: none;
+}
+.header[data-live] {
+  position: fixed;
+}
+
+.inner {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  height: 56px;
+  margin-inline: auto;
+  max-width: 2000px;
+  border-radius: 999px;
+  color: white;
+  transition:
+    max-width 0.8s var(--e-salida),
+    padding 0.8s var(--e-salida),
+    background-color 0.5s,
+    box-shadow 0.5s,
+    color 0.3s;
+}
+.header[data-stuck] .inner {
+  max-width: 1040px;
+  padding: 0 6px 0 18px;
+  background-color: var(--navy-900);
+  box-shadow: 0 14px 40px rgba(8, 16, 32, 0.35);
+}
+
+/* ── Logo: Sello C en negativo + wordmark ─────────────────────────────────── */
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  flex: none;
+  border-radius: 12px;
+  color: inherit;
+  font-size: 18px;
+  line-height: 1;
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.logoTile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  /* 14/48 del lado, como `KineLogo`. */
+  border-radius: 8.75px;
+  background: white;
+}
+.logoTile svg {
+  display: block;
+  width: 80%;
+  height: 80%;
+}
+.logoC {
+  stroke: var(--sky-700);
+  stroke-width: 6.5;
+  stroke-linecap: round;
+}
+.logoDot {
+  fill: var(--lime-500);
+}
+.logoWord b {
+  font-weight: 700;
+}
+.logoWord em {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--sky-300);
+  transition: color 0.3s;
+}
+
+/* ── Navegación de escritorio ─────────────────────────────────────────────── */
+.nav {
+  margin-left: auto;
+}
+.navList {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+  font-weight: 600;
+}
+.navList a {
+  position: relative;
+  /* 44 px de alto para el dedo (tablets apaisadas): el texto queda centrado en la barra de 56, igual que en el diseño. */
+  display: inline-flex;
+  align-items: center;
+  height: 44px;
+  /* Aire para el anillo de foco, sin mover los rótulos (el margen negativo lo compensa). */
+  margin-inline: -6px;
+  padding-inline: 6px;
+  border-radius: 8px;
+  color: inherit;
+  white-space: nowrap;
+  text-decoration: none;
+  opacity: 0.84;
+  transition: opacity 0.3s;
+}
+.navList a:hover,
+.navList a[aria-current] {
+  opacity: 1;
+}
+/* Página actual: el punto del logo debajo del rótulo (a 9 px del renglón, como en el prototipo). */
+.navList a[aria-current]::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 50%;
+  background: var(--lime-300);
+}
+/* «Ingresar», separado por la raya del prototipo (`.sep`: 1 × 20, al 25 %). */
+.navLogin {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.navLogin::before {
+  content: "";
+  width: 1px;
+  height: 20px;
+  background: currentColor;
+  opacity: 0.25;
+}
+
+/* ── CTA del encabezado (`.btn.sm.plain`) ─────────────────────────────────── */
+.cta {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 44px;
+  padding: 0 26px;
+  border-radius: 999px;
+  background: var(--lime-300);
+  color: var(--navy-900);
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    background-color var(--t-ui) var(--e-salida),
+    color var(--t-ui) var(--e-salida),
+    transform var(--t-micro) var(--e-calma);
+}
+.cta:hover {
+  background: white;
+}
+.cta:active {
+  transform: scale(0.98);
+}
+.ctaShort {
+  display: none;
+}
+
+/* ── Botón del menú (solo < 900) ──────────────────────────────────────────── */
+.toggle {
+  display: none;
+  place-items: center;
+  align-content: center;
+  gap: 5px;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(127, 150, 190, 0.24);
+  color: inherit;
+  cursor: pointer;
+}
+.toggle i {
+  display: block;
+  width: 16px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  transition: transform 0.4s var(--e-salida);
+}
+.toggle[aria-expanded="true"] i:first-child {
+  transform: translateY(3.5px) rotate(45deg);
+}
+.toggle[aria-expanded="true"] i:last-child {
+  transform: translateY(-3.5px) rotate(-45deg);
+}
+
+/* ── Menú del celular: pantalla Sky que se abre en círculo desde el botón ─── */
+.menu {
+  display: none;
+}
+
+/* ── Tono «claro»: la página abre sobre fondo claro (`data-hd="claro"`). Solo arriba de todo: cerrado en la píldora o
+   con el menú abierto, el encabezado vuelve a blanco sobre navy / sky. ─────── */
+:global([data-surface]):has([data-hd="claro"]) .header:not([data-stuck]):not([data-open]) .inner {
+  color: var(--navy-900);
+}
+:global([data-surface]):has([data-hd="claro"]) .header:not([data-stuck]):not([data-open]) .logoWord em {
+  color: var(--sky-700);
+}
+/* Regla del sistema («el punto final»): lima sobre Sky y Navy, sky 700 sobre Claro (el lima 300 no se ve sobre claro). */
+:global([data-surface]):has([data-hd="claro"]) .header:not([data-stuck]):not([data-open]) .navList a[aria-current]::after {
+  background: var(--sky-700);
+}
+/* Sobre claro, el hover a blanco del prototipo desaparece contra el fondo: va a navy, como `.btn-g` en las secciones
+   claras del kit. */
+:global([data-surface]):has([data-hd="claro"]) .header:not([data-stuck]):not([data-open]) .cta:hover {
+  background: var(--navy-900);
+  color: white;
+}
+
+/* Navegadores sin `:has()` (Firefox < 121, Safari < 15.4): no se puede saber el tono de la página, así que el
+   encabezado va SIEMPRE en la píldora navy, que se lee sobre cualquier fondo. */
+@supports not selector(:has(a)) {
+  .header .inner {
+    max-width: 1040px;
+    padding: 0 6px 0 18px;
+    background-color: var(--navy-900);
+    box-shadow: 0 14px 40px rgba(8, 16, 32, 0.35);
+  }
+}
+
+@media (max-width: 1180px) {
+  .inner {
+    gap: 16px;
+  }
+  .navList,
+  .navLogin {
+    gap: 16px;
+  }
+  .navList {
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 899px) {
+  .header {
+    padding: 10px 12px 0;
+  }
+  .inner {
+    height: 52px;
+    gap: 10px;
+    padding: 0 4px 0 6px;
+  }
+  .header[data-stuck] .inner {
+    padding: 0 4px 0 12px;
+  }
+  .nav,
+  .ctaFull {
+    display: none;
+  }
+  .ctaShort {
+    display: inline;
+  }
+  .logo {
+    font-size: 16.5px;
+  }
+  .logoTile {
+    width: 28px;
+    height: 28px;
+    border-radius: 8.17px;
+  }
+  .cta {
+    margin-left: auto;
+    height: 40px;
+    padding: 0 16px;
+    font-size: 14px;
+  }
+  /* El CTA mide 40 de alto en el diseño: el área táctil llega a 44 sin cambiar el dibujo. */
+  .cta::before {
+    content: "";
+    position: absolute;
+    inset: -2px 0;
+  }
+  .toggle {
+    display: grid;
+  }
+
+  .menu {
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    display: grid;
+    align-content: start;
+    gap: 2px;
+    padding: 96px clamp(16px, 4.2vw, 64px) 32px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--sky-700);
+    color: white;
+    /* El círculo nace en el centro del botón del menú. */
+    clip-path: circle(0 at calc(100% - 44px) 42px);
+    visibility: hidden;
+    transition:
+      clip-path 0.7s var(--e-io),
+      visibility 0s linear 0.7s;
+  }
+  .menu[data-open] {
+    clip-path: circle(150% at calc(100% - 44px) 42px);
+    visibility: visible;
+    transition:
+      clip-path 0.7s var(--e-io),
+      visibility 0s;
+  }
+  .menuList {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .menuList a {
+    display: inline-block;
+    margin-inline: -6px;
+    padding-inline: 6px;
+    border-radius: 8px;
+    color: inherit;
+    font-size: 38px;
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: -0.05em;
+    text-decoration: none;
+  }
+  /* Página actual: el punto lima al final del rótulo (en el menú no hay «debajo»: los renglones van pegados). */
+  .menuList a[aria-current]::after {
+    content: "";
+    display: inline-block;
+    width: 0.19em;
+    height: 0.19em;
+    margin-left: 0.08em;
+    border-radius: 50%;
+    background: var(--lime-300);
+  }
+  /* `.btn` del kit a 54 de alto (celular), con la flecha en su círculo navy. */
+  .menuCta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    justify-self: start;
+    gap: 12px;
+    height: 54px;
+    margin-top: 26px;
+    padding: 0 9px 0 26px;
+    border-radius: 999px;
+    background: var(--lime-300);
+    color: var(--navy-900);
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    white-space: nowrap;
+    text-decoration: none;
+    transition: background-color var(--t-ui) var(--e-salida);
+  }
+  .menuCta:hover {
+    background: white;
+  }
+  .menuCta i {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--navy-900);
+    color: var(--lime-300);
+  }
+  .menuCta svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+/* Entre 900 y 1023 no entran wordmark + cinco items + «Ingresar» + CTA en una línea (el prototipo se miró a 1366): queda
+   el sello solo, como hacía la landing vieja entre 1024 y 1199. El link conserva su nombre accesible. Se descartó subir
+   el corte del menú del celular a 1023: con el sello solo, el menú completo entra.
+   El tope de 1023 va por `(--k-tablet-down)` y no crudo (ratchet [MB2-ZA], C-MB2-TIER); el piso de 900 queda anidado,
+   porque el plugin no admite combinar `--k-*` con otra condición. La copia «forzada» que agrega el plugin (≥ 1024 con
+   `html[data-ui-tier="tablet"]`) no aplica en las superficies públicas: el atributo lo pone solo el bootScript de
+   `(app)` y `clearUiRootAttributes` lo saca al salir del AppShell, así que acá se ve igual que el 900-1023 de antes. */
+@media (--k-tablet-down) {
+  @media (min-width: 900px) {
+    .logoWord {
+      display: none;
+    }
+  }
+}
+
+/* Pantallas angostas. A 390 el diseño entra justo arriba de todo (logo + «Crear cuenta» + menú), pero la píldora
+   suma 6 px de relleno a la izquierda y se pasaba 5: ahí cede el relleno y el hueco. Más chico, se aprieta de a poco
+   (el wordmark aguanta hasta 350: a 360, el ancho más común en Android, la marca se sigue leyendo) y por debajo queda
+   el sello solo. Medido con Playwright de 320 a 414, arriba y en píldora. */
+@media (max-width: 399px) {
+  .header[data-stuck] .inner {
+    gap: 8px;
+    padding-left: 8px;
+  }
+}
+@media (max-width: 389px) {
+  .logo {
+    gap: 8px;
+    font-size: 15px;
+  }
+  .cta {
+    padding: 0 13px;
+    font-size: 13.5px;
+  }
+}
+@media (max-width: 374px) {
+  .inner {
+    gap: 8px;
+  }
+  .logo {
+    gap: 7px;
+    font-size: 14px;
+  }
+  .cta {
+    padding: 0 11px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 349px) {
+  .logoWord {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inner,
+  .logoWord em,
+  .navList a,
+  .cta,
+  .toggle i,
+  .menu,
+  .menu[data-open],
+  .menuCta {
+    transition: none;
+  }
+}

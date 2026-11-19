@@ -86,7 +86,7 @@ describe("[CF5-P3] copy de los toasts de pacientes", () => {
     expect(PATIENT_SAVED_TOAST).toBe("Datos guardados");
     expect(PATIENT_CREATED_TOAST).toBe("Paciente creado");
     expect(src("components/patients/profile/edit-patient-drawer.tsx")).toContain("{ success: PATIENT_SAVED_TOAST }");
-    expect(src("components/patients/new-patient-drawer.tsx")).toContain("{ success: PATIENT_CREATED_TOAST }");
+    expect(src("components/patients/new-patient-drawer.tsx")).toMatch(/success: PATIENT_CREATED_TOAST,/);
   });
 
   it("archivar desde el hero y desde la fila confirman", () => {

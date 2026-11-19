@@ -1,0 +1,26 @@
+/* GA WEB-0 D · TRX-W (plan «GA» §5.6) · Entrada de página de la landing y las páginas públicas: «1 · Entrada», la que
+   eligió Martin en `brand-kit/prototipos/trx-0-transiciones/landing.html` (20-nov). 240 ms, opacidad + 8 px.
+
+   - **Entra el CONTENIDO de cada sección, no la sección.** `.enter` envuelve una lista de `<section>`; se animan los
+     hijos de cada una. El fondo de la sección cambia en el acto: fundiendo el contenedor entero, entre dos páginas se
+     veía un destello oscuro de ~60 ms (el fondo del `body`; NOTAS de TRX-0, punto 9).
+   - **`backwards` y no `both`:** vale el `from` solo hasta que arranca; al terminar no queda ningún `transform` pisado
+     (un `transform` permanente volvería a ese hijo el bloque contenedor de sus `position: fixed`).
+   - **Solo en navegación interna:** la clase la pone `PageEnter` cuando NO es la primera carga del documento. Quien
+     llega desde un buscador recibe el HTML sin la clase: la página está quieta y el LCP no cambia.
+   - `data-enter="off"` saca a un hijo de la entrada (un patrón de fondo que es hijo directo de la sección, por ejemplo).
+   - **Anidados** (`(marketing)/template.tsx` y los de `funcionalidades/` y `para/`): cuando un `PageEnter` es hijo
+     directo de otro, el de afuera no anima (`:not([data-page-enter])`); si lo hiciera, movería las secciones enteras,
+     con su fondo, mientras el de adentro mueve su contenido. Entre los dos no puede haber un envoltorio. */
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .enter > :not([data-page-enter]) > :not([data-enter="off"]) {
+    animation: enter 240ms var(--e-salida) backwards;
+  }
+}

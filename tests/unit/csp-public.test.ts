@@ -62,6 +62,14 @@ describe("[VX F-e] next.config.mjs · CSP Report-Only pública", () => {
     expect(new Set(fa).size).toBe(fa.length);
   });
 
+  // [GA-GA4-03] GA4 (plan «GA» §5.8) va en una variante por ruta (`ga4CspPaths`, tests/unit/ga-csp.test.ts): la global
+  // la reciben la app, el portal y el turnero, donde Google no entra.
+  it("[GA-GA4-03] sin Google Analytics ni Tag Manager en la global", async () => {
+    vi.stubEnv("SENTRY_DSN", "");
+    const csp = await reportOnly();
+    expect(csp).not.toMatch(/googletagmanager\.com|google-analytics\.com|analytics\.google\.com/);
+  });
+
   it("ninguna directiva repite un origen", async () => {
     vi.stubEnv("SENTRY_DSN", "");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://ref.supabase.co");

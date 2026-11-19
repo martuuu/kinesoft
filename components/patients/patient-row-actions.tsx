@@ -136,6 +136,8 @@ export function PatientRowActions({
             type="button"
             onClick={toggle}
             disabled={pending}
+            // GA · LOAD-PAC1: reabierto mientras archiva, el ítem dice «en curso» (cursor de progreso), no «no se puede».
+            aria-busy={pending || undefined}
             style={{
               width: "100%",
               textAlign: "left",

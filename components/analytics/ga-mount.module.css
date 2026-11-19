@@ -1,0 +1,70 @@
+/* [GA · GA4-K] Banner de consentimiento de GA4 (plan «GA» §5.8). Lo muestra el script en línea quitando `hidden`.
+   Sin backdrop-filter (pesa en móviles de gama baja y el brief lo saca de las superficies públicas). Los dos botones
+   tienen la MISMA clase: aceptar y rechazar pesan igual (sin patrón oscuro). */
+
+.banner {
+  position: fixed;
+  z-index: 60;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  margin-inline: auto;
+  max-width: 560px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 16px 18px;
+  background: #fff;
+  color: var(--navy-700);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-card-lg);
+}
+
+/* Una clase de `display` le gana al `[hidden]` del navegador: sin esto, el banner se vería siempre. */
+.banner[hidden] {
+  display: none;
+}
+
+.text {
+  flex: 1 1 280px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.link {
+  color: var(--sky-700);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.btn {
+  min-height: 44px;
+  min-width: 104px;
+  padding: 0 18px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--navy-900);
+  background: #fff;
+  border: 1px solid var(--navy-200);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+
+.btn:hover {
+  border-color: var(--navy-500);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--sky-700);
+  outline-offset: 2px;
+}

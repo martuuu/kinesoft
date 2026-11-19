@@ -110,6 +110,34 @@
   color: var(--navy-900);
 }
 
+/* GA · LOAD-PAC1 · «Filtros avanzados» es un `NavForm`: mientras navega, «Actualizando…» al pie y los campos atenuados
+   (mismo criterio que Ocupación y Reportes). */
+.filtersPending {
+  display: block;
+  margin-top: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--navy-500);
+}
+.filtersForm[data-pending] :where(input, select) {
+  opacity: 0.7;
+}
+
+/* GA · LOAD-PAC1 · «Exportar CSV» de la barra masiva: es un `DownloadButton` (`.k-btn .k-btn-ghost`) con el look de las
+   píldoras de la barra navy (`pillBtn` de bulk-select). Clase doble para ganarle al ghost de `globals.css` sin depender
+   del orden de carga. La «Órbita» de «Preparando…» va en blanco (la tinta sky del ghost no se ve sobre navy). */
+.bulkPill.bulkPill {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: none;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  --k-orbit-ink: #fff;
+  --k-orbit-dot: var(--lime-300);
+}
+
 /* BC1 IMP-UI3 · «Mostrar solo» de «Filtros avanzados» (Falta DNI / Consultorio común / Importados). Píldoras con la
    casilla nativa adentro (se envía con el form GET, sin JS). El estado marcado lo pinta `:has()`; sin soporte queda la
    casilla tildada, que ya lo dice. */

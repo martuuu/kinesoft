@@ -5,10 +5,16 @@
  * URL query params (GET) so the result is SSR + shareable. Uses native
  * inputs (no dual-slider dependency) — two numeric fields for the age
  * range cover the use case with less surface area.
+ *
+ * GA · LOAD-PAC1 (relevamiento LOAD-0 §2.d): el form era un GET nativo y «Aplicar filtros» recargaba el documento
+ * entero, sin señal. Ahora es `NavForm`: navega dentro de la app (barra global, «Actualizando…», campos atenuados) a la
+ * misma `/pacientes?<campos>`; sin JS sigue siendo el GET de siempre. Los vacíos no viajan (el server ya los trataba
+ * como ausentes: `searchParams.ageMin ? … : undefined`).
  */
 import { useState } from "react";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import { Tag } from "@/components/ui/tag";
+import { NavForm } from "@/components/ui/nav-form";
 import { DIRECTORY_IMPORT_FILTER_VALUES } from "@/lib/patients-list-logic";
 import { IMPORT_BADGES } from "@/lib/patient-import/badges";
 import styles from "./patients-directory.module.css";
@@ -131,124 +137,131 @@ export function AdvancedPatientFilters({
       )}
 
       {open && (
-        <form
+        <NavForm
           action="/pacientes"
-          method="get"
           className={styles.filtersForm}
+          pendingClassName={styles.filtersPending}
           style={{
             marginTop: 10,
             padding: 14,
             borderRadius: 14,
             background: "rgba(255,255,255,0.7)",
             border: "1px solid rgba(15,30,51,0.08)",
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-            gap: 12,
-            alignItems: "end",
           }}
         >
-          {/* Preserve existing search/sort/etc. params */}
-          {Object.entries(preservedParams).map(([k, v]) =>
-            v ? <input key={k} type="hidden" name={k} value={v} /> : null
-          )}
+          {/* La grilla va adentro: la región de estado de `NavForm` (siempre montada) sería otra celda y sumaría una
+              fila vacía con su `gap` al pie del panel. */}
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+              gap: 12,
+              alignItems: "end",
+            }}
+          >
+            {/* Preserve existing search/sort/etc. params */}
+            {Object.entries(preservedParams).map(([k, v]) =>
+              v ? <input key={k} type="hidden" name={k} value={v} /> : null
+            )}
 
-          <Field label="Edad mínima">
-            <input
-              type="number"
-              name="ageMin"
-              min={0}
-              max={120}
-              defaultValue={current.ageMin ?? ""}
-              placeholder="—"
-              className={styles.field} style={inputStyle}
-            />
-          </Field>
-          <Field label="Edad máxima">
-            <input
-              type="number"
-              name="ageMax"
-              min={0}
-              max={120}
-              defaultValue={current.ageMax ?? ""}
-              placeholder="—"
-              className={styles.field} style={inputStyle}
-            />
-          </Field>
+            <Field label="Edad mínima">
+              <input
+                type="number"
+                name="ageMin"
+                min={0}
+                max={120}
+                defaultValue={current.ageMin ?? ""}
+                placeholder="—"
+                className={styles.field} style={inputStyle}
+              />
+            </Field>
+            <Field label="Edad máxima">
+              <input
+                type="number"
+                name="ageMax"
+                min={0}
+                max={120}
+                defaultValue={current.ageMax ?? ""}
+                placeholder="—"
+                className={styles.field} style={inputStyle}
+              />
+            </Field>
 
-          {diagnosisEnabled && (
-          <Field label="Último diagnóstico">
-            <select name="diagnosisSlug" defaultValue={current.diagnosisSlug ?? ""} className={styles.field} style={inputStyle}>
-              <option value="">Cualquiera</option>
-              {conditions.map((c) => (
-                <option key={c.slug} value={c.slug}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          )}
+            {diagnosisEnabled && (
+            <Field label="Último diagnóstico">
+              <select name="diagnosisSlug" defaultValue={current.diagnosisSlug ?? ""} className={styles.field} style={inputStyle}>
+                <option value="">Cualquiera</option>
+                {conditions.map((c) => (
+                  <option key={c.slug} value={c.slug}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            )}
 
-          <Field label="Última visita desde">
-            <input
-              type="date"
-              name="lastVisitFrom"
-              defaultValue={current.lastVisitFrom ?? ""}
-              className={styles.field} style={inputStyle}
-            />
-          </Field>
-          <Field label="Última visita hasta">
-            <input
-              type="date"
-              name="lastVisitTo"
-              defaultValue={current.lastVisitTo ?? ""}
-              className={styles.field} style={inputStyle}
-            />
-          </Field>
+            <Field label="Última visita desde">
+              <input
+                type="date"
+                name="lastVisitFrom"
+                defaultValue={current.lastVisitFrom ?? ""}
+                className={styles.field} style={inputStyle}
+              />
+            </Field>
+            <Field label="Última visita hasta">
+              <input
+                type="date"
+                name="lastVisitTo"
+                defaultValue={current.lastVisitTo ?? ""}
+                className={styles.field} style={inputStyle}
+              />
+            </Field>
 
-          <fieldset className={styles.flagsField}>
-            <legend className={styles.flagsLegend}>Mostrar solo</legend>
-            <div className={styles.flagsRow}>
-              {IMPORT_FLAG_FILTERS.map((f) => (
-                <label key={f.name} className={styles.flagChip}>
-                  <input type="checkbox" name={f.name} value={f.value} defaultChecked={!!current[f.key]} />
-                  {f.label}
-                </label>
-              ))}
+            <fieldset className={styles.flagsField}>
+              <legend className={styles.flagsLegend}>Mostrar solo</legend>
+              <div className={styles.flagsRow}>
+                {IMPORT_FLAG_FILTERS.map((f) => (
+                  <label key={f.name} className={styles.flagChip}>
+                    <input type="checkbox" name={f.name} value={f.value} defaultChecked={!!current[f.key]} />
+                    {f.label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", gridColumn: "1 / -1" }}>
+              <a
+                href={`/pacientes${makeResetQs(preservedParams)}`}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: 999,
+                  background: "transparent",
+                  color: "var(--navy-500)",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  textDecoration: "none",
+                }}
+              >
+                Limpiar
+              </a>
+              <button
+                type="submit"
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: 999,
+                  background: "var(--sky-700)",
+                  color: "#fff",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  border: "none",
+                  cursor: "pointer",
+                }}
+              >
+                Aplicar filtros
+              </button>
             </div>
-          </fieldset>
-
-          <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", gridColumn: "1 / -1" }}>
-            <a
-              href={`/pacientes${makeResetQs(preservedParams)}`}
-              style={{
-                padding: "8px 14px",
-                borderRadius: 999,
-                background: "transparent",
-                color: "var(--navy-500)",
-                fontSize: 12,
-                fontWeight: 600,
-                textDecoration: "none",
-              }}
-            >
-              Limpiar
-            </a>
-            <button
-              type="submit"
-              style={{
-                padding: "8px 14px",
-                borderRadius: 999,
-                background: "var(--sky-700)",
-                color: "#fff",
-                fontSize: 12,
-                fontWeight: 600,
-                border: "none",
-                cursor: "pointer",
-              }}
-            >
-              Aplicar filtros
-            </button>
           </div>
-        </form>
+        </NavForm>
       )}
     </div>
   );

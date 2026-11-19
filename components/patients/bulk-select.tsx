@@ -3,6 +3,8 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
+import { DownloadButton } from "@/components/ui/download-button";
+import { useToast } from "@/components/ui/toast";
 import { useConfirm, type ConfirmOptions } from "@/components/ui/confirm-dialog";
 import { useSaveAction, type SaveAction } from "@/hooks/use-save-action";
 import { bulkArchivePatients } from "@/lib/patients";
@@ -16,6 +18,7 @@ import {
   type ArchivePatientResult,
 } from "@/components/patients/archive-patient-dialog";
 import type { PatientArchivePlansAction } from "@/lib/plans-lifecycle-state";
+import { PATIENTS_EXPORT_STATUS_MESSAGES } from "@/lib/patients-export-copy";
 
 /**
  * S32a (ES4): ¿«Archivar» masivo pasa por la pregunta L9? Antes la barra llamaba
@@ -205,6 +208,7 @@ export function BulkActionBar({
 }) {
   const ctx = useContext(BulkCtx);
   const save = useSaveAction();
+  const toast = useToast();
   const pending = save.busy;
   const [askPlans, setAskPlans] = useState(false);
   const plansEnabled = useTenantModules().has("planes");
@@ -232,11 +236,10 @@ export function BulkActionBar({
       });
   };
 
-  const exportCsv = () => {
-    const sp = new URLSearchParams();
-    sp.set("ids", ids.join(","));
-    window.open(`/api/pacientes/export?${sp.toString()}`, "_blank");
-  };
+  // GA · LOAD-PAC1 (relevamiento LOAD-0 §2.e): antes `window.open(…, "_blank")`: pestaña en blanco hasta que llegaba
+  // el CSV y un 413/429 abría una página de texto plano. `DownloadButton` baja con `fetch` + blob, dice «Preparando…»
+  // mientras el server lo arma y el error legible va al toast (sobre la barra navy un texto rojo no se lee).
+  const exportHref = `/api/pacientes/export?${new URLSearchParams({ ids: ids.join(",") }).toString()}`;
 
   return (
     <>
@@ -266,14 +269,16 @@ export function BulkActionBar({
       {assignTo && !archivedView ? (
         <BulkAssignMenu ids={ids} practitioners={assignTo} save={save} onDone={ctx.clear} />
       ) : null}
-      <button
-        type="button"
-        onClick={exportCsv}
+      <DownloadButton
+        href={exportHref}
+        filename="pacientes.csv"
+        statusMessages={PATIENTS_EXPORT_STATUS_MESSAGES}
         disabled={pending}
-        style={pillBtn}
+        className={styles.bulkPill}
+        onError={(message) => toast.error("No pudimos exportar", { description: message })}
       >
         Exportar CSV
-      </button>
+      </DownloadButton>
       {archivedView ? (
         <Button variant="primary" onClick={() => archive(false)} disabled={pending} busy={save.isBusy("restore")} busyText="Restaurando…">
           Restaurar
@@ -406,6 +411,7 @@ function BulkAssignMenu({
             color: "var(--navy-900)",
           }}
         >
+          {/* load-ok: el menú se cierra al elegir; «Asignando…» (con aria-busy) lo dice el disparador «Asignar a…». */}
           <button type="button" role="menuitem" onClick={() => void assign(BULK_ASSIGN_COMMON)} className={styles.assignItem}>
             <span style={{ display: "block", fontWeight: 600 }}>{BULK_ASSIGN_COMMON.name}</span>
             <span style={{ display: "block", fontSize: 11, color: "var(--navy-500)" }}>Sin profesional a cargo</span>
@@ -415,6 +421,7 @@ function BulkAssignMenu({
           )}
           {practitioners.map((p) => (
             <button
+              // load-ok: el menú se cierra al elegir; «Asignando…» (con aria-busy) lo dice el disparador «Asignar a…».
               key={p.id}
               type="button"
               role="menuitem"

@@ -4,6 +4,7 @@ import { tryGetActor } from "@/lib/session";
 import { rateLimit } from "@/lib/rate-limit";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { readIdleShellState } from "@/lib/idle-logout-internal";
+import { PATIENTS_EXPORT_COPY } from "@/lib/patients-export-copy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,13 +38,14 @@ export async function GET(req: Request) {
   }
   // BO2-E (plan §19.5): soporte nunca baja datos del consultorio. La exportación masiva es la vía más corta para
   // sacar PHI en bloque y soporte solo mira en pantalla (lo que ve la Secretaria) y queda auditado lectura por lectura.
-  if (actor.support) return new Response("Forbidden", { status: 403 });
+  // GA · 4b-ZF ([GA-4B-ZF-4]): los cuerpos van en castellano; el botón los traduce igual por status.
+  if (actor.support) return new Response(PATIENTS_EXPORT_COPY.forbidden, { status: 403 });
   const rl = await rateLimit(`export:patients:${actor.userId}`, {
     limit: 5,
     windowMs: 60_000,
   });
   if (!rl.ok) {
-    return new Response("Too many requests", {
+    return new Response(PATIENTS_EXPORT_COPY.rateLimited, {
       status: 429,
       headers: { "Retry-After": String(Math.ceil(rl.retryAfterMs / 1000)) },
     });

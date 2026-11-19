@@ -1,0 +1,244 @@
+/*
+ * GA WEB-1 · Escenas II · piezas comunes de las escenas de cobro, caja, ficha, recepción, importar y reportes.
+ *
+ * Mismo contrato que el resto de `components/scenes/` (WEB-0 D y Escenas I):
+ * - Medidas: `calc(N * var(--sc-u, 1px))` = N px del diseño aprobado (LAB-4, `_fuente/kit.css`). `--sc-u` es la
+ *   unidad de escena de `app/globals.css`: quien monta la escena la agranda o achica con esa variable (lo que en el
+ *   prototipo era `zoom`). Los filetes de 1 px no escalan.
+ * - Movimiento: cada pieza es función de `--p` (0 → 1, registrada en globals.css). La parte de una pieza que arranca
+ *   en `a` y dura `w` es `clamp(0, calc((var(--p, 1) - a) / w), 1)`, escrita entera en cada uso: una variable local
+ *   no pasa `design-tokens.test.ts`. Sin `--p` animado vale 1 y la escena se ve terminada.
+ * - Colores: solo tokens (`--st-*` y `--rc-*` son los del `StatusTag` y de Recepción, así un estado se pinta igual
+ *   que en el producto). Las transparencias salen con `color-mix` sobre el token, sin literales.
+ */
+
+.scene {
+  box-sizing: border-box;
+  font-family: var(--font-sans);
+  font-size: calc(12 * var(--sc-u, 1px));
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.3;
+  letter-spacing: 0;
+  text-align: left;
+  text-transform: none;
+  color: var(--navy-900);
+}
+.scene *,
+.scene *::before,
+.scene *::after {
+  box-sizing: border-box;
+}
+
+/*
+ * El reloj de la escena (`--p` de 0 a 1, una vez) lo pone la base de WEB-0 D: `play()` de
+ * `components/marketing/motion.ts`, que dura `--t-escena` (2,6 s). Estas dos clases solo cambian esa duración EN la
+ * raíz de la escena, para las que cuentan varios pasos seguidos (cobrar y cerrar la caja; llegar, esperar y pasar):
+ * a 2,6 s cada estado duraba medio segundo y no se llegaba a leer. En el diseño esos paneles avanzan con el scroll,
+ * sin tiempo fijo. Se redefine el token y no `animation-duration` para no competir en especificidad con la base.
+ */
+.paceMedium {
+  --t-escena: 4.2s;
+}
+.paceLong {
+  --t-escena: 6s;
+}
+
+.card {
+  background: var(--card-bg);
+  border-radius: calc(14 * var(--sc-u, 1px));
+  box-shadow:
+    0 calc(2 * var(--sc-u, 1px)) calc(4 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 8%, transparent),
+    0 calc(30 * var(--sc-u, 1px)) calc(70 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 26%, transparent);
+}
+
+/* Sobre fondos claros (Claro, App) la sombra del diseño es más baja. */
+.soft {
+  box-shadow:
+    0 calc(1 * var(--sc-u, 1px)) calc(2 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 5%, transparent),
+    0 calc(18 * var(--sc-u, 1px)) calc(44 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 13%, transparent);
+}
+
+.pad {
+  display: grid;
+  gap: calc(10 * var(--sc-u, 1px));
+  padding: calc(14 * var(--sc-u, 1px));
+}
+
+/* ── Rótulo de sección (el «h6» del diseño) ── */
+.eyebrow {
+  display: block;
+  margin: 0;
+  font-size: calc(10 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--navy-300);
+}
+
+/* ── Encabezado de pantalla: título, conmutador o chips y la fecha a la derecha ── */
+.top {
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--sc-u, 1px));
+  padding: calc(10 * var(--sc-u, 1px)) calc(12 * var(--sc-u, 1px));
+  border-bottom: 1px solid var(--line);
+}
+.topTitle {
+  font-size: calc(13 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.when {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  color: var(--navy-500);
+  white-space: nowrap;
+}
+
+.seg {
+  display: inline-flex;
+  padding: calc(2 * var(--sc-u, 1px));
+  border-radius: calc(9 * var(--sc-u, 1px));
+  background: color-mix(in srgb, var(--navy-900) 5%, transparent);
+}
+.segItem {
+  padding: calc(4 * var(--sc-u, 1px)) calc(8 * var(--sc-u, 1px));
+  border-radius: calc(7 * var(--sc-u, 1px));
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  font-weight: 600;
+  color: var(--navy-500);
+}
+.segOn {
+  background: var(--card-bg);
+  color: var(--navy-900);
+  box-shadow: 0 calc(1 * var(--sc-u, 1px)) calc(2 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 12%, transparent);
+}
+
+/* ── Pastilla de estado: mismo pie que `StatusTag` (10,5 px · 3 × 9 · píldora) ── */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4 * var(--sc-u, 1px));
+  padding: calc(3 * var(--sc-u, 1px)) calc(9 * var(--sc-u, 1px));
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.pending {
+  background: var(--st-pending-bg);
+  color: var(--st-pending-fg);
+}
+.confirmed {
+  background: var(--st-confirmed-bg);
+  color: var(--st-confirmed-fg);
+}
+.done {
+  background: var(--st-completed-bg);
+  color: var(--st-completed-fg);
+}
+.hold {
+  background: var(--st-hold-bg);
+  color: var(--st-hold-fg);
+}
+.insala {
+  background: var(--rc-insala-bg);
+  color: var(--rc-insala-fg);
+}
+.called {
+  background: var(--rc-called-bg);
+  color: var(--rc-called-fg);
+}
+.attending {
+  background: var(--rc-attending-bg);
+  color: var(--rc-attending-fg);
+}
+/* Plata que ya entró: borde verde sobre blanco, como el tag «Pagado» de la agenda. */
+.paid {
+  background: var(--card-bg);
+  border-color: var(--success-border);
+  color: var(--success-fg);
+}
+/* Plata que falta: punteado, sin relleno (el color nunca es el único canal, AGENTS §5). */
+.due {
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--navy-900) 40%, transparent);
+  color: var(--navy-700);
+}
+
+/* Tilde de «Hecho» / «Pagado» (el trazo de `IconCheck`). En em: acompaña a la letra de quien lo lleva. */
+.check {
+  flex: none;
+  display: block;
+  width: 1.1em;
+  height: 1.1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ── Avatar con iniciales y monograma del consultorio ── */
+.avatar {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: calc(22 * var(--sc-u, 1px));
+  height: calc(22 * var(--sc-u, 1px));
+  border-radius: 50%;
+  font-size: calc(9 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--card-bg);
+}
+.monogram {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(22 * var(--sc-u, 1px));
+  height: calc(22 * var(--sc-u, 1px));
+  border-radius: calc(7 * var(--sc-u, 1px));
+  background: linear-gradient(135deg, var(--sky-700), var(--sky-500));
+  font-size: calc(9 * var(--sc-u, 1px));
+  font-weight: 700;
+  color: var(--card-bg);
+}
+
+/* ── Renglón de lista: avatar opcional, título y bajada, y a la derecha monto o pastilla ── */
+.row {
+  display: flex;
+  align-items: center;
+  gap: calc(9 * var(--sc-u, 1px));
+  padding: calc(9 * var(--sc-u, 1px)) 0;
+  border-top: 1px solid var(--line);
+}
+.rowFirst {
+  padding-top: 0;
+  border-top: 0;
+}
+.rowMain {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+}
+.rowTitle {
+  font-size: calc(11.5 * var(--sc-u, 1px));
+  font-weight: 600;
+}
+.rowSub {
+  font-size: calc(10 * var(--sc-u, 1px));
+  font-style: normal;
+  color: var(--navy-500);
+}
+.amount {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: calc(11.5 * var(--sc-u, 1px));
+  font-weight: 500;
+  white-space: nowrap;
+}

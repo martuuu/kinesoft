@@ -1,7 +1,8 @@
 /**
  * [AS-3h] Render accesible de Agenda → Ocupación (`components/agenda/occupancy/occupancy-view.tsx`): tabla con
- * `<caption>` y `th scope`, el número en cada celda, «en el tope» con marca no cromática + texto, filtros por GET
- * nativo, sin `<button>` de JS (el único es el submit), lista por día para < 640 px y el link desde el panel «Vista».
+ * `<caption>` y `th scope`, el número en cada celda, «en el tope» con marca no cromática + texto, filtros que sin JS
+ * siguen siendo un GET (desde GA · LOAD-AG van en `NavForm`, que con JS navega sin recargar), sin `<button>` de JS (el
+ * único es el submit), lista por día para < 640 px y el link desde el panel «Vista».
  */
 import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -9,6 +10,8 @@ import { OccupancyView } from "@/components/agenda/occupancy/occupancy-view";
 import { buildPastTable, buildUpcomingTables, type OccupancyView as Data } from "@/lib/agenda-occupancy";
 
 vi.mock("@/components/providers/arrival-alerts", () => ({ useAlertPrefs: () => ({ live: false }) }));
+// `NavForm` (GA · LOAD-AG) navega con `useNavigate`, que pide el router del App Router.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }));
 
 const ar = (local: string) => new Date(`${local}:00-03:00`);
 const NOW = ar("2027-11-10T15:00");
@@ -49,9 +52,12 @@ describe("[AS-3h] OccupancyView", () => {
     expect(tds).toContain("1,5");
   });
 
-  it("filtros por formulario GET nativo con pestaña, profesional y semanas", () => {
+  it("filtros con pestaña, profesional y semanas: sin JS es un GET a /agenda/ocupacion (NavForm, sin `method`)", () => {
     const html = renderToStaticMarkup(<OccupancyView data={pastData()} />);
-    expect(html).toMatch(/<form[^>]*method="get"[^>]*action="\/agenda\/ocupacion"/);
+    // GA · LOAD-AG: sin `method` (el default del HTML es GET) y con la región «Actualizando…» de NavForm montada.
+    expect(html).toMatch(/<form[^>]*action="\/agenda\/ocupacion"/);
+    expect(html).not.toMatch(/<form[^>]*method=/);
+    expect(html).toContain('<span role="status"></span>');
     expect(html).toContain('<input type="hidden" name="tab" value="pasado"/>');
     expect(html).toContain('name="pro"');
     expect(html).toContain('<option value="p-2">Bruno Díaz</option>');

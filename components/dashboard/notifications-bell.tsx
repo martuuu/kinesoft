@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@/hooks/use-navigate";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, m } from "framer-motion";
@@ -87,7 +87,8 @@ export function bellSideAnchor(r: SideRect, viewportHeight: number): BellAnchor 
  * [ZF3] M9: al abrir, el foco pasa al primer control del panel; Escape cierra y lo devuelve al botón.
  */
 export function NotificationsBell({ placement = "below" }: { placement?: "below" | "side" | "bar" } = {}) {
-  const router = useRouter();
+  // GA LOAD-SHL: el link de un aviso navega con `useNavigate` (barra global hasta que llega la página).
+  const { navigate } = useNavigate();
   const [open, setOpen] = useState(false);
   const [feedState, setFeedState] = useState<BellFeedState<NotificationRow>>({
     rows: [],
@@ -262,7 +263,7 @@ export function NotificationsBell({ placement = "below" }: { placement?: "below"
     }
     if (row.link) {
       setOpen(false);
-      router.push(row.link);
+      navigate(row.link);
     }
   };
 

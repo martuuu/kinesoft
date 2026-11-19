@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@/hooks/use-navigate";
 import { Card } from "@/components/ui/card";
 import { IconChevL, IconChevR } from "@/components/ui/icons";
 import { getMonthBookingDays } from "@/lib/dashboard";
@@ -35,7 +35,8 @@ export function monthGrid(year: number, month: number): { cells: (number | null)
 }
 
 export function MiniCalendar({ initialBookingDays, className }: { initialBookingDays: number[]; className?: string }) {
-  const router = useRouter();
+  // GA LOAD-SHL: abrir un día navega con `useNavigate` (barra global hasta que la agenda se pinta).
+  const { navigate } = useNavigate();
   // "Today" resolved in the business timezone (AR), not the browser's — so
   // the highlighted day and the initial month don't drift near midnight.
   const [todayYear, todayMonth1, todayDay] = toARDateKey(new Date())
@@ -92,7 +93,7 @@ export function MiniCalendar({ initialBookingDays, className }: { initialBooking
 
   const openDay = (day: number) => {
     const iso = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-    router.push(`/agenda?date=${iso}`);
+    navigate(`/agenda?date=${iso}`);
   };
 
   return (

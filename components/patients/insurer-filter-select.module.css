@@ -1,6 +1,14 @@
 /* T3-Z (M9): estilos del filtro «Obra social» de /pacientes. Salieron del `style` inline porque ahí no entra un
    media query: bajo 768 el select necesita 44 px de alto (área táctil, criterio §5) y 16 px de letra (con menos,
    Safari de iOS hace zoom al tocarlo y descuadra la lista). Escritorio queda como estaba (pastilla de 32 px). */
+.pending {
+  margin-left: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--navy-500);
+  white-space: nowrap;
+}
+
 .select {
   padding: 5px 10px;
   border-radius: 999px;
@@ -16,4 +24,14 @@
     min-height: 44px;
     font-size: 16px;
   }
+}
+
+/* GA · LOAD-PAC1: el form es `NavForm` (era `style` inline con `gap: 4`). Sin `gap`: la región de estado vacía de
+   `NavForm` sumaría 4 px a la derecha del select. «Actualizando…» lleva su margen y el select se atenúa al navegar. */
+.form {
+  display: inline-flex;
+  align-items: center;
+}
+.form[data-pending] .select {
+  opacity: 0.7;
 }

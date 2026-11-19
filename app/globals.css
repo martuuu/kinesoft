@@ -196,6 +196,21 @@
   /* [MB2-PRIM] Salidas que aceleran hacia afuera (barra inferior al ocultarse, FAB y toast con ella). Mismo valor que
      `EASE_IN` de lib/motion.ts (hoja inferior). */
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  /* [GA WEB-0 D] Lenguaje de movimiento de la cara pública (LAB-4, `sistema.html` «Movimiento» y «Para desarrollo»:
+     cinco duraciones y cinco curvas). Lo usan la landing, las páginas públicas y las escenas de producto
+     (`components/marketing`, `components/scenes`); la app sigue con `--dur-*` / `--ease-*`, que tienen paridad con
+     lib/motion.ts. Viven acá y no en un CSS module porque un módulo no puede declarar `:root` y los comparten varios.
+     `--e-resorte` se pasa de 1 a propósito (rebote): es solo para piezas chicas (el punto lima, un turno que cae). */
+  --t-micro: 0.16s;
+  --t-ui: 0.32s;
+  --t-entrada: 0.7s;
+  --t-escena: 2.6s;
+  --t-marca: 2.1s;
+  --e-salida: cubic-bezier(0.16, 1, 0.3, 1);
+  --e-io: cubic-bezier(0.76, 0, 0.24, 1);
+  --e-calma: cubic-bezier(0.4, 0, 0.2, 1);
+  --e-trazo: cubic-bezier(0.62, 0.03, 0.18, 1);
+  --e-resorte: cubic-bezier(0.3, 1.45, 0.45, 1);
 
   /* Foco: anillo doble; el blanco separa el azul de cualquier fondo (sky, navy o glass) y el azul da > 3:1 (1.4.11). */
   --focus-ring: 0 0 0 2px #fff, 0 0 0 4px var(--sky-700);
@@ -1312,6 +1327,27 @@ html:has([data-skeleton]) .k-navprog {
     visibility: visible;
     transition: visibility 0s linear 100ms;
   }
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   [GA WEB-0 D] Base de movimiento de la landing y escenas de producto (plan GA §5.2). Las reglas viven en
+   `components/marketing/motion.module.css` y en el módulo de cada escena; acá queda solo lo que un CSS module no puede
+   declarar:
+   - `@property --p`: el avance de una escena (0 → 1). Sin registrarla como número, un `@keyframes` no la interpola
+     (salta de 0 a 1 a mitad de camino). `inherits: true`: la anima la raíz de la escena y la leen sus piezas.
+     Valor inicial 1 = escena terminada: es lo que se ve sin JS, con movimiento reducido y en un navegador sin
+     `@property` (Safari < 16.4, Firefox < 128; para esos va además el `--p: 1` de `:root`).
+   - `--sc-u`: la unidad de una escena (1 px del diseño). Las escenas se dibujan en múltiplos de `--sc-u`, y quien las
+     monta las agranda o achica con esta variable en su contenedor (el prototipo usaba `zoom`, que no va a producción).
+   - `--rv-i`: el turno de una pieza en una entrada escalonada (70 ms por paso; 90 ms entre renglones de un titular).
+   Los defaults están en `:root` porque `design-tokens.test.ts` exige que toda variable que se lee con `var()` esté
+   definida en esta hoja (por eso tampoco se nombra acá ninguna de ejemplo: ese test también lee los comentarios).
+   ───────────────────────────────────────────────────────────────── */
+@property --p { syntax: "<number>"; inherits: true; initial-value: 1; }
+:root {
+  --p: 1;
+  --sc-u: 1px;
+  --rv-i: 0;
 }
 
 /* ─────────────────────────────────────────────────────────────────

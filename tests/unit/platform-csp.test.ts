@@ -67,6 +67,8 @@ describe("[BO4] next.config.mjs · CSP de Plataforma", () => {
     expect(directive(csp, "object-src")).toEqual(["'none'"]);
     expect(directive(csp, "frame-ancestors")).toEqual(["'none'"]);
     expect(directive(csp, "base-uri")).toEqual(["'self'"]);
+    // [GA-GA4-02] GA4 (plan «GA» §5.8) es solo del sitio público y del alta: Plataforma nunca habla con Google Analytics.
+    expect(csp).not.toMatch(/googletagmanager\.com|google-analytics\.com|analytics\.google\.com/);
   });
 
   it("dev: unsafe-eval (overlay de Next) y ws de HMR", async () => {

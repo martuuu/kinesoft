@@ -1,0 +1,241 @@
+/*
+ * GA WEB-1 · Escenas II · Recepción y pantalla de TV. Medidas en `--sc-u` y movimiento en función de `--p` (ver
+ * `kit-b.module.css`). Las dos escenas comparten reloj (`paceLong`, 6 s): se montan juntas.
+ *
+ * Tramos de `--p` (los del diseño):
+ *   0,16 → se resalta la fila y «Por llegar» / «Llegó» se van · 0,20 → «En sala 3'» / «Llamar» · 0,52 → se van ·
+ *   0,56 → «Llamado» / «En atención» · 0,60 → la tele pasa de la bienvenida al llamado.
+ */
+
+.root {
+  /* Ancho del diseño (500 px). `container-type` deja que la fila se compacte sola cuando no entra. */
+  container-type: inline-size;
+  width: calc(500 * var(--sc-u, 1px));
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.chips {
+  display: flex;
+  gap: calc(4 * var(--sc-u, 1px));
+  min-width: 0;
+}
+.chip {
+  padding: calc(3 * var(--sc-u, 1px)) calc(8 * var(--sc-u, 1px));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--navy-900) 5%, transparent);
+  font-size: calc(10 * var(--sc-u, 1px));
+  font-weight: 600;
+  color: var(--navy-500);
+  white-space: nowrap;
+}
+.chipOn {
+  background: var(--navy-900);
+  color: var(--card-bg);
+}
+
+.row {
+  position: relative;
+  display: grid;
+  grid-template-columns: calc(36 * var(--sc-u, 1px)) calc(22 * var(--sc-u, 1px)) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: calc(8 * var(--sc-u, 1px));
+  padding: calc(9 * var(--sc-u, 1px)) calc(12 * var(--sc-u, 1px));
+  border-bottom: 1px solid var(--line);
+}
+.row:last-child {
+  border-bottom: 0;
+}
+.row > * {
+  position: relative;
+}
+/* La fila de la historia queda resaltada con el lima de «En sala». */
+.hot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--lime-300) 20%, transparent);
+  opacity: clamp(0, calc((var(--p, 1) - 0.16) / 0.14), 1);
+}
+
+.time {
+  font-family: var(--font-mono);
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  color: var(--navy-500);
+}
+.who {
+  min-width: 0;
+}
+.name,
+.sub {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.name {
+  font-size: calc(12 * var(--sc-u, 1px));
+  font-weight: 600;
+}
+.sub {
+  font-size: calc(10 * var(--sc-u, 1px));
+  font-style: normal;
+  color: var(--navy-500);
+}
+
+.swap {
+  display: inline-grid;
+  justify-items: end;
+}
+.swap > * {
+  grid-area: 1 / 1;
+}
+
+.btn {
+  display: inline-grid;
+  place-items: center;
+  height: calc(26 * var(--sc-u, 1px));
+  min-width: calc(52 * var(--sc-u, 1px));
+  padding: 0 calc(10 * var(--sc-u, 1px));
+  border: 1px solid color-mix(in srgb, var(--navy-900) 16%, transparent);
+  border-radius: calc(8 * var(--sc-u, 1px));
+  background: var(--card-bg);
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  font-weight: 700;
+  white-space: nowrap;
+}
+.btnPrimary {
+  border-color: var(--sky-700);
+  background: var(--sky-700);
+  color: var(--card-bg);
+}
+.btnGhost {
+  visibility: hidden;
+}
+
+/* Los tres momentos de la fila de la historia, apilados. Con `--p` en 1 (el final) solo se ve el último. */
+.stepFirst {
+  opacity: calc(1 - clamp(0, calc((var(--p, 1) - 0.16) / 0.08), 1));
+}
+.stepMid {
+  opacity: calc(clamp(0, calc((var(--p, 1) - 0.2) / 0.08), 1) * (1 - clamp(0, calc((var(--p, 1) - 0.52) / 0.08), 1)));
+}
+.stepLast {
+  opacity: clamp(0, calc((var(--p, 1) - 0.56) / 0.08), 1);
+}
+
+/* Angosta (celular): sin la columna de acciones y con dos chips, como el corte del diseño. */
+@container (max-width: 37em) {
+  .row {
+    grid-template-columns: calc(36 * var(--sc-u, 1px)) calc(22 * var(--sc-u, 1px)) minmax(0, 1fr) auto;
+  }
+  .btnCell {
+    display: none;
+  }
+  .chip:nth-child(n + 3) {
+    display: none;
+  }
+}
+
+/* ── Pantalla de TV ── */
+.tv {
+  flex: none;
+  display: grid;
+  gap: calc(8 * var(--sc-u, 1px));
+  width: calc(230 * var(--sc-u, 1px));
+  padding: calc(10 * var(--sc-u, 1px)) calc(12 * var(--sc-u, 1px)) calc(12 * var(--sc-u, 1px));
+  border: calc(5 * var(--sc-u, 1px)) solid var(--navy-700);
+  border-radius: calc(12 * var(--sc-u, 1px));
+  background: color-mix(in srgb, var(--navy-900) 78%, black);
+  box-shadow: 0 calc(30 * var(--sc-u, 1px)) calc(70 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 40%, transparent);
+}
+/* El blanco va en las piezas y no en `.tv`: la raíz comparte elemento con `.scene` del kit, que también fija
+   `color`, y el orden entre dos módulos CSS no está garantizado. */
+.tvTop,
+.tvCall,
+.tvList {
+  color: var(--card-bg);
+}
+.tvTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8 * var(--sc-u, 1px));
+  opacity: 0.75;
+}
+.tvPlace,
+.tvLive {
+  font-size: calc(9 * var(--sc-u, 1px));
+  white-space: nowrap;
+}
+.tvPlace {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tvLive {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4 * var(--sc-u, 1px));
+}
+.tvLive::before {
+  content: "";
+  width: calc(5 * var(--sc-u, 1px));
+  height: calc(5 * var(--sc-u, 1px));
+  border-radius: 50%;
+  background: var(--lime-300);
+}
+.tvCall {
+  position: relative;
+  display: grid;
+  gap: calc(1 * var(--sc-u, 1px));
+  overflow: hidden;
+  padding: calc(10 * var(--sc-u, 1px)) calc(11 * var(--sc-u, 1px));
+  border-radius: calc(9 * var(--sc-u, 1px));
+  background: var(--sky-700);
+}
+.tvKicker {
+  font-size: calc(8.5 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.8;
+}
+.tvName {
+  font-size: calc(22 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+.tvDest {
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  opacity: 0.92;
+}
+/* La bienvenida tapa el llamado y se levanta de abajo hacia arriba. Con `--p` en 1 ya está levantada. */
+.tvIdle {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  gap: calc(2 * var(--sc-u, 1px));
+  padding: 0 calc(11 * var(--sc-u, 1px));
+  background: color-mix(in srgb, var(--navy-700) 30%, var(--navy-900));
+  clip-path: inset(0 0 calc(clamp(0, calc((var(--p, 1) - 0.6) / 0.12), 1) * 100%) 0);
+}
+.tvIdleTitle {
+  font-size: calc(15 * var(--sc-u, 1px));
+  font-weight: 700;
+}
+.tvIdleSub {
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  opacity: 0.7;
+}
+.tvList {
+  display: grid;
+  gap: calc(4 * var(--sc-u, 1px));
+  font-size: calc(10 * var(--sc-u, 1px));
+  opacity: 0.8;
+}
+.tvItem {
+  display: flex;
+  justify-content: space-between;
+}

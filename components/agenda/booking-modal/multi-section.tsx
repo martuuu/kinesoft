@@ -38,8 +38,8 @@
  * El módulo se lee de `useTenantModules().has('planes')`: en un consultorio
  * General no aparece (enmienda EV0 de S18b).
  */
-import { useRouter } from "next/navigation";
 import { useId } from "react";
+import { useNavigate } from "@/hooks/use-navigate";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import { Button } from "@/components/ui/button";
 import type { RecurrencePreview } from "@/lib/availability-actions-types";
@@ -153,7 +153,9 @@ export function createAsPlanState(
  * en el prefill (lo único que no viaja es el texto libre, que el editor pide).
  */
 export function CreateAsPlanLink({ state }: { state: CreateAsPlanState }) {
-  const router = useRouter();
+  // GA · LOAD-AG: navega con la barra global y el botón muestra la A4 (`busy`) hasta que se pinta el editor de planes;
+  // con `router.push` pelado el clic no daba ninguna señal mientras el server armaba la página.
+  const { navigate, pending } = useNavigate();
   const hintId = useId();
   if (state.kind === "hidden") return null;
   return (
@@ -165,9 +167,10 @@ export function CreateAsPlanLink({ state }: { state: CreateAsPlanState }) {
         type="button"
         variant="ghost"
         disabled={state.kind === "disabled"}
+        busy={pending}
         aria-describedby={hintId}
         onClick={() => {
-          if (state.kind === "ready") router.push(state.href);
+          if (state.kind === "ready") navigate(state.href);
         }}
       >
         {CREATE_AS_PLAN_LABEL}

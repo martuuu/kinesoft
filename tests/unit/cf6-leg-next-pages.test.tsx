@@ -30,6 +30,7 @@ import { LEGAL_ENTITY, LEGAL_NEXT, LEGAL_VERSION, LEGAL_VERSION_LABEL } from "@/
 import {
   AAIP_ACCESS,
   AAIP_AUTHORITY,
+  COOKIES_PENDING_LEGAL,
   ROOT,
   SUBPROCESSORS_V1,
   cookieNamesInCode,
@@ -82,13 +83,25 @@ describe("[CF6-LEG-TXT1] el texto vigente no se toca", () => {
 
 describe("[CF6-LEG-TXT2] privacidad v2: cookies, AAIP, proveedores y anclas", () => {
   it("toda cookie kine_*/ks_* del código aparece en el v2, y la de sesión de Supabase", () => {
-    const found = cookieNamesInCode();
+    // Sin la excepción del v1: las pendientes se sacan acá a mano solo porque cada una tiene su `it.fails` abajo,
+    // que es el que exige que el v2 la declare ([GA-4B-ZF-1]).
+    const all = cookieNamesInCode();
+    expect(all).toEqual(expect.arrayContaining(Object.keys(COOKIES_PENDING_LEGAL)));
+    const found = all.filter((c) => !(c in COOKIES_PENDING_LEGAL));
     expect(found.length).toBeGreaterThanOrEqual(11); // anti-false-green: el barrido encuentra algo
     const missing = found.filter((c) => !privacyV2.includes(`>${c}<`));
     expect(missing, `cookies sin declarar en el v2: ${missing.join(", ")}`).toEqual([]);
     expect(privacyV2).toContain("sb-…-auth-token");
     expect(text(privacyV2).toLowerCase()).toContain("sin analítica ni publicidad");
   });
+
+  // Se da vuelta cuando el abogado entregue el v2 con GA4 (GA4-LEG): ahí se pasa a `it` y se saca la cookie de
+  // `COOKIES_PENDING_LEGAL`. Mientras sea `it.fails`, un v2 que ya la declare pone esto en rojo a propósito.
+  for (const c of Object.keys(COOKIES_PENDING_LEGAL)) {
+    it.fails(`[GA-4B-ZF-1] el v2 declara la cookie pendiente ${c}`, () => {
+      expect(privacyV2, c).toContain(`>${c}<`);
+    });
+  }
 
   it("los dos textos de la Disp. AAIP 10/2008, literales", () => {
     expect(text(privacyV2)).toContain(AAIP_ACCESS);

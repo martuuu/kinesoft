@@ -1,0 +1,135 @@
+/* ════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   GA WEB-0 D (plan «GA» §5.2) · Base de movimiento de la landing y de las páginas públicas.
+
+   Sale del sistema aprobado (`brand-kit/prototipos/lab-4-sistema/_fuente/kit.css`, bloque «Aparición al entrar en
+   pantalla»): todo el movimiento es CSS y **el estado base de cada pieza es su estado final**. Lo oculto existe solo
+   en dos casos, los dos dentro de `prefers-reduced-motion: no-preference`:
+     1. bajo `html[data-motion]`, el atributo que pone la isla (`reveal.tsx`) cuando ya está mirando: sin JS, si la
+        isla no carga o en un navegador sin IntersectionObserver, el atributo no existe y se ve todo;
+     2. como arranque de una animación que corre sola (`.now`, las escenas con `data-on="load"`): termina en el
+        estado final aunque no haya JS.
+
+   La isla marca cada pieza UNA vez con `data-inview`:
+     - `data-inview=""`  → entró en pantalla: corre su entrada;
+     - `data-inview="0"` → ya estaba a la vista cuando la isla arrancó (carga desde un buscador): queda como está, sin
+       animación. Si se escondiera para animarla, el visitante vería el contenido aparecer, apagarse y volver a
+       entrar, y el LCP se movería (§5.6).
+
+   Las clases no se escriben a mano: las arman `rv()`, `rise()` y `play()` de `./motion.ts`, que además ponen el
+   atributo que la isla busca (`data-rv` / `data-play`). Toda regla que esconde exige ESE atributo en el selector: una
+   pieza con la clase pero sin el atributo (nadie la va a marcar) se queda visible, nunca escondida para siempre. Por
+   lo mismo la variante `now`, que no lleva el atributo, no cae en las reglas de scroll.
+   Curvas y duraciones: tokens `--t-*` / `--e-*` de globals.css.
+   ════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ── Titulares por renglones (suben por máscara). La máscara es estructura, no movimiento: va siempre. ──────────
+   El relleno y el margen negativo le dan aire a las descendentes y a la «g» sin correr el texto: con `overflow:
+   hidden` a secas, Onest en peso 800 se corta por abajo. */
+.rise .ln {
+  display: block;
+  overflow: hidden;
+  padding: 0.04em 0.08em 0.13em 0.05em;
+  margin: -0.04em -0.08em -0.13em -0.05em;
+}
+.rise .ln > span {
+  display: inline-block;
+}
+
+@keyframes rvFade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rvSlide {
+  from {
+    transform: translateY(34px);
+  }
+}
+@keyframes riseLine {
+  from {
+    transform: translateY(112%);
+  }
+}
+@keyframes riseDot {
+  from {
+    transform: scale(0);
+  }
+}
+/* El avance de una escena. `--p` está registrada como número en globals.css (`@property`): sin eso no interpola. */
+@keyframes scene {
+  from {
+    --p: 0;
+  }
+  to {
+    --p: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* ── 1 · Aparición al entrar en pantalla (sube 34 px y se funde; `.fade` solo se funde) ───────────────────────
+     La opacidad termina antes (0,7 s) que el desplazamiento (1 s): el texto ya se lee mientras asienta.
+     Escalonado: 70 ms por paso de `--rv-i`.
+     La transición está en el estado de LLEGADA (`data-inview=""`) y no en la pieza: así esconder es instantáneo. Con
+     la transición siempre puesta, cuando la isla prende `data-motion` todo lo que está más abajo se iba fundiendo
+     durante 0,7 s, y quien scrolleaba enseguida lo veía a medio apagar. */
+  html[data-motion] .rv[data-rv][data-inview=""] {
+    transition:
+      opacity var(--t-entrada) var(--e-salida) calc(var(--rv-i) * 70ms),
+      transform 1s var(--e-salida) calc(var(--rv-i) * 70ms);
+  }
+  html[data-motion] .rv[data-rv]:not([data-inview]) {
+    opacity: 0;
+    transform: translateY(34px);
+  }
+  html[data-motion] .rv.fade[data-rv]:not([data-inview]) {
+    transform: none;
+  }
+
+  /* ── 2 · Titulares: cada renglón sube 90 ms después del anterior y el punto final cae con rebote ─────────── */
+  html[data-motion] .rise[data-rv][data-inview=""] .ln > span {
+    transition: transform 1.1s var(--e-salida) calc(var(--rv-i) * 90ms);
+  }
+  html[data-motion] .rise[data-rv]:not([data-inview]) .ln > span {
+    transform: translateY(112%);
+  }
+  html[data-motion] .rise[data-rv][data-inview=""] .dot {
+    transition: transform 0.6s var(--e-resorte) calc(0.55s + var(--rv-i) * 90ms);
+  }
+  html[data-motion] .rise[data-rv]:not([data-inview]) .dot {
+    transform: scale(0);
+  }
+
+  /* ── 3 · Primera pantalla (`now`): la misma entrada, pero corre sola al montar ───────────────────────────────
+     Para lo que se ve sin scrollear. No espera a la isla (no lleva `data-rv`), así que no depende de la
+     hidratación y funciona sin JS; `backwards` solo sostiene el arranque durante el retardo. Dos animaciones y no
+     una, para conservar las dos duraciones de la transición de arriba. */
+  .now.rv {
+    animation:
+      rvFade var(--t-entrada) var(--e-salida) calc(var(--rv-i) * 70ms) backwards,
+      rvSlide 1s var(--e-salida) calc(var(--rv-i) * 70ms) backwards;
+  }
+  .now.rv.fade {
+    animation: rvFade var(--t-entrada) var(--e-salida) calc(var(--rv-i) * 70ms) backwards;
+  }
+  .now.rise .ln > span {
+    animation: riseLine 1.1s var(--e-salida) calc(var(--rv-i) * 90ms) backwards;
+  }
+  .now.rise .dot {
+    animation: riseDot 0.6s var(--e-resorte) calc(0.55s + var(--rv-i) * 90ms) backwards;
+  }
+
+  /* ── 4 · Escenas de producto: `--p` corre de 0 a 1 una sola vez ──────────────────────────────────────────────
+     Keyframes EN PAUSA que arrancan al entrar (plan §5.2). Con `both`, mientras está en pausa vale el `from`
+     (`--p: 0`, la escena sin empezar); al terminar queda en 1. Las piezas de la escena son función de `--p`.
+     Una escena que ya estaba a la vista (`data-inview="0"`) no anima: se queda en el 1 de `@property`. */
+  html[data-motion] .play[data-play]:not([data-inview="0"]) {
+    animation: scene var(--t-escena) linear 0.25s both paused;
+  }
+  html[data-motion] .play[data-play][data-inview=""] {
+    animation-play-state: running;
+  }
+  /* Escena de la primera pantalla: corre sola al montar, como `.now`. */
+  .play.now {
+    animation: scene var(--t-escena) linear 0.25s both;
+  }
+}

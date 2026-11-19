@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
@@ -56,7 +55,6 @@ export function NewPatientModal({
   onClose: () => void;
 }) {
   const mode = assignees ? "admin" : "full";
-  const router = useRouter();
   // CF5-P: el alta pasa por `useSaveAction` (un throw de red ya no tira «Algo salió mal» y pierde la ficha cargada).
   // El error del server sigue inline (el drawer queda abierto); el éxito es un toast que sobrevive a la navegación.
   const save = useSaveAction({ errorTo: "inline", errorTitle: "No pudimos crear el paciente" });
@@ -91,9 +89,15 @@ export function NewPatientModal({
     otherEmails: otherEmails.toSubmit(),
   });
 
+  // GA · 4b-ZF (M1 del revisor, [GA-4B-ZF-2]): desde LOAD-PAC1 el drawer NO se cierra al crear (se va con la página
+  // cuando llega la ficha). En esa espera, un segundo Enter creaba un duplicado si `busy` ya había bajado, y la X
+  // preguntaba «¿descartar cambios?» por una ficha que ya estaba guardada. El latch corta los dos: es un ref (no estado)
+  // para que el segundo `submit` lo vea aunque todavía no se haya vuelto a pintar.
+  const created = useRef(false);
+
   const submit = (formData: FormData) => {
     // Enter envía aunque el botón esté deshabilitado: la guarda va acá (diseño §1b).
-    if (save.busy) return;
+    if (save.busy || created.current) return;
     setError(null);
     setFieldErrors({});
     if (mode === "admin" && !assignTo) {
@@ -135,6 +139,7 @@ export function NewPatientModal({
             address.value
           );
           if (!result.ok) return result;
+          created.current = true;
           // WA-U3: después del alta (la action ancla al teléfono guardado). Si falla, el paciente ya quedó creado: se
           // avisa con un toast (sobrevive a la navegación) y se sigue a su ficha, donde se puede volver a registrar.
           if (wantsWa) {
@@ -152,22 +157,23 @@ export function NewPatientModal({
           }
           return result;
         },
-        { success: PATIENT_CREATED_TOAST }
-      )
-      .then((outcome) => {
-        if (outcome.kind !== "ok") return;
-        onClose();
-        // PF-0d: sin `router.refresh()` antes del push: `createPatient` ya revalidó "/pacientes" (la respuesta trajo la
-        // lista) y la navegación renderiza la ficha nueva igual. Eran dos renders de más.
-        router.push(`/pacientes/${outcome.data.id}`);
-      });
+        {
+          success: PATIENT_CREATED_TOAST,
+          // GA · LOAD-PAC1 (relevamiento LOAD-0 §2.c): antes `.then(() => { onClose(); router.push(…) })`: el drawer se
+          // cerraba y la lista quedaba quieta hasta que llegaba la ficha, sin señal. Con `navigateTo` el hook navega
+          // adentro de su transición: «Creando…» sigue hasta que se pinta la ficha nueva, y el drawer se va con la
+          // página (solo se monta en /pacientes). Sin `onClose()`: cerrarlo antes era volver a la pantalla quieta.
+          // PF-0d: sin `router.refresh()`: `createPatient` ya revalidó "/pacientes" y la navegación renderiza la ficha.
+          navigateTo: (d) => `/pacientes/${d.id}`,
+        }
+      );
   };
 
   return (
     // MB2-PAC (R-MB-25): el título va en el encabezado del Drawer (en la hoja del celular es sticky, al lado de la ×;
     // antes el encabezado quedaba vacío con solo la × y el título scrolleaba con el formulario), como «Nuevo turno». Se
     // queda el texto «Cargar paciente» (el h2 de antes): los E2E de pacientes, WhatsApp y planes lo buscan por rol.
-    <Drawer open onClose={onClose} width={560} dirty={dirty} title="Cargar paciente">
+    <Drawer open onClose={onClose} width={560} dirty={dirty && !created.current} title="Cargar paciente">
 
       <form
         ref={formRef}

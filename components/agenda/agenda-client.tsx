@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { AnimatePresence } from "framer-motion";
 import { useTweaks } from "@/components/layout/tweaks-context";
 import { useToast } from "@/components/ui/toast";
+import { useNavigate } from "@/hooks/use-navigate";
 import { localToARIso, toARDateKey } from "@/lib/datetime-ar";
 import { dayWindow, instantAt } from "@/lib/availability/day";
 import {
@@ -550,6 +551,11 @@ const NO_CLOCK = new Date(0);
 
 export function AgendaClient(props: Props) {
   const router = useRouter();
+  // GA · LOAD-AG: las flechas de semana/día, la vista y los filtros (`go()`) navegan con transición y prenden la barra
+  // global (`data-nav`). Antes era `router.push` pelado: un cambio de solo query no vuelve a mostrar el `loading.tsx` y
+  // la grilla vieja quedaba congelada sin señal hasta que el server respondía (relevamiento LOAD-0 §2.a). `router` sigue
+  // para los `refresh()` del realtime.
+  const { navigate } = useNavigate();
   const toast = useToast();
   const now = useMinuteClock();
   const { dayKey, weekStartKey } = props;
@@ -1381,7 +1387,7 @@ export function AgendaClient(props: Props) {
 
   // ── Navegación (DayKeys AR, `lib/agenda-client-state`) ─────────────────────
   const go = (next: { view?: AgendaView; dayKey?: string; open?: string }) =>
-    router.push(
+    navigate(
       agendaHref({ view: next.view ?? view, dayKey: next.dayKey ?? dayKey, selectedIds, insurerKey, open: next.open })
     );
   const segment = segmentOf(view);
@@ -1702,8 +1708,10 @@ export function AgendaClient(props: Props) {
             {/* PF1.1 (C-PF1.2): la entrada de la vista es CSS (`.k-page-in`, 120 ms, sin animación con movimiento
                 reducido). Antes era `motion.div` con `AnimatePresence mode="wait"`: además de meter framer completo en
                 el first load, el `initial={{ opacity: 0 }}` dejaba la vista SSR invisible hasta hidratar (LCP) y el
-                «wait» demoraba cada cambio de día/vista lo que duraba la salida. El `key` remonta igual que antes. */}
-            <div key={`${view}-${dayKey}`} className="k-page-in" style={{ height: "100%" }}>
+                «wait» demoraba cada cambio de día/vista lo que duraba la salida. El `key` remonta igual que antes.
+                GA · LOAD-AG (handoff de TRX-A): en Semana va `.k-swap`: mientras `html[data-nav]` (lo prende `go()`)
+                la grilla vieja se atenúa al 50 % y la semana nueva sube desde 50 %, en vez de quedar congelada. */}
+            <div key={`${view}-${dayKey}`} className={view === "week" ? "k-swap" : "k-page-in"} style={{ height: "100%" }}>
               {/* MB-Z-F2: congela el HTML del server de la vista dinámica hasta su chunk (CLS; `views/view-chunks.ts`). */}
               <SsrHold ready={viewReady} wrap={agendaViewChunks(view).length > 0}>
                 {view === "timeline" && (

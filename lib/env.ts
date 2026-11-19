@@ -40,6 +40,10 @@ function isVapidSubject(v: string): boolean {
 }
 const WEB_PUSH_KEYS = ["WEB_PUSH_VAPID_PUBLIC_KEY", "WEB_PUSH_VAPID_PRIVATE_KEY", "WEB_PUSH_VAPID_SUBJECT"] as const;
 
+// GA4-0 (plan «GA» §5.8): forma del id de medición de GA4 (`G-` + 10 mayúsculas/dígitos hoy; se acepta 4-20 por si
+// Google cambia el largo). Mayúsculas solamente: es como lo muestra la consola, y un id en minúsculas es un pegado raro.
+const GA4_MEASUREMENT_ID_SHAPE = /^G-[A-Z0-9]{4,20}$/;
+
 const schema = z.object({
   DATABASE_URL: z.string().url().optional(),
   DIRECT_URL: z.string().url().optional(),
@@ -328,6 +332,18 @@ const schema = z.object({
   SUPERADMIN_2FA_BYPASS: z.preprocess(emptyAsUndefined, z.string().optional()),
   NEXT_PUBLIC_PWA: z.preprocess(emptyAsUndefined, z.string().optional()),
   PATIENT_FILES_SIGNED_UPLOAD: z.preprocess(emptyAsUndefined, z.string().optional()),
+
+  // GA4-0 (plan «GA» §5.8): id de medición de Google Analytics 4 (`G-XXXXXXXXXX`). Vacío o ausente = GA4 APAGADO: no se
+  // carga nada de Google en ninguna página. Es público a propósito (`NEXT_PUBLIC_`: el id viaja en el HTML de la landing
+  // igual, no es un secreto). Va VACÍO en Production hasta que la versión 2 de los legales esté vigente: la política
+  // actual dice «sin analítica ni publicidad» y prender GA4 antes la contradice (tarea de Martin, no del código).
+  // Se valida la forma y un valor mal pegado frena el boot (como el resto): un id raro mandaría los eventos a una
+  // propiedad ajena o a ninguna, en silencio. Recortado por lo de HF-1a. Lo leen solo las superficies de la lista blanca
+  // de `lib/marketing/routes.ts` (`ga4Routes()`); la CSP que habilita a Google está en `next.config.mjs` (`ga4CspPaths`).
+  NEXT_PUBLIC_GA_ID: z.preprocess(
+    trimmedOrUndefined,
+    z.string().regex(GA4_MEASUREMENT_ID_SHAPE, "no tiene forma de id de medición de GA4 (G- + letras mayúsculas y dígitos)").optional()
+  ),
 
   // TP-0 (H-TP0/H-TP1, plan §22.5): ¿el turnero público cobra online al reservar?
   // TP-P4 (C-TP2): DEPRECADO. Queda en el enum para no romper un deploy con el valor ya cargado, pero el turnero de
@@ -729,6 +745,7 @@ export const env = parseEnv({
   SUPERADMIN_2FA_BYPASS: process.env.SUPERADMIN_2FA_BYPASS,
   NEXT_PUBLIC_PWA: process.env.NEXT_PUBLIC_PWA,
   PATIENT_FILES_SIGNED_UPLOAD: process.env.PATIENT_FILES_SIGNED_UPLOAD,
+  NEXT_PUBLIC_GA_ID: process.env.NEXT_PUBLIC_GA_ID,
   WEB_PUSH_VAPID_PUBLIC_KEY: process.env.WEB_PUSH_VAPID_PUBLIC_KEY,
   WEB_PUSH_VAPID_PRIVATE_KEY: process.env.WEB_PUSH_VAPID_PRIVATE_KEY,
   WEB_PUSH_VAPID_SUBJECT: process.env.WEB_PUSH_VAPID_SUBJECT,
@@ -894,6 +911,17 @@ export function isVercelProduction(): boolean {
  */
 export function portalAuthMode(): "link" | "otp" {
   return process.env.PORTAL_AUTH_MODE?.trim().toLowerCase() === "otp" ? "otp" : "link";
+}
+
+/**
+ * GA4-0 (plan «GA» §5.8): id de medición de GA4 vigente, o `null` = GA4 apagado (vacío, ausente o con forma inválida:
+ * el boot ya rechazó un valor inválido; acá no se tira en medio de un render). Acceso LITERAL a
+ * `process.env.NEXT_PUBLIC_GA_ID` para que Next lo inline en el cliente; en el server se lee en cada llamada (los tests
+ * lo cambian en caliente). Quien monte GA4 (GA4-MNT) pregunta esto antes de emitir cualquier `<script>`.
+ */
+export function gaMeasurementId(): string | null {
+  const v = process.env.NEXT_PUBLIC_GA_ID?.trim();
+  return v && GA4_MEASUREMENT_ID_SHAPE.test(v) ? v : null;
 }
 
 export type WebPushVapid = { publicKey: string; privateKey: string; subject: string };

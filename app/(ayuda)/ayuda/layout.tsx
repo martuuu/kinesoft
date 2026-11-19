@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { SkeletonShell } from "@/components/marketing/skeleton";
+import { MarketingShell } from "@/components/marketing/shell";
 
 /**
  * GA WEB-0 B (plan «GA» §5.2 y §6.2) · Grupo de la ayuda (`/ayuda` y, con el bloque AYU, sus artículos). El layout vive en
@@ -10,9 +10,9 @@ import { SkeletonShell } from "@/components/marketing/skeleton";
  * `tests/unit/public-surface-imports.test.ts`). No lee cookies ni headers: las páginas son `force-static` y el 404 es
  * estático (DIR-Z-F1).
  *
- * El marco es provisorio (`components/marketing/skeleton.tsx`, compartido con el sitio de la marca): el de la ayuda lo
- * define AYU.
+ * WEB-1: el marco es el shell del sitio de la marca (`components/marketing/shell.tsx`: encabezado, menú del celular y
+ * pie), con `surface="ayuda"`. Si la ayuda «Guiada» necesita algo propio adentro (buscador, índice), lo define AYU.
  */
 export default function AyudaLayout({ children }: { children: ReactNode }) {
-  return <SkeletonShell surface="ayuda">{children}</SkeletonShell>;
+  return <MarketingShell surface="ayuda">{children}</MarketingShell>;
 }

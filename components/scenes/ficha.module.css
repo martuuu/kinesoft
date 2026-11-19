@@ -1,0 +1,73 @@
+/* GA WEB-1 · Escenas II · historia clínica. Medidas en `--sc-u` (ver `kit-b.module.css`). Sin movimiento. */
+
+.root {
+  width: calc(270 * var(--sc-u, 1px));
+  max-width: 100%;
+}
+
+/* La hoja exportada: membrete del consultorio, renglones y los formatos a la derecha. */
+.doc {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: calc(10 * var(--sc-u, 1px));
+  padding: calc(10 * var(--sc-u, 1px));
+  border: 1px solid var(--line);
+  border-radius: calc(10 * var(--sc-u, 1px));
+}
+.page {
+  display: grid;
+  gap: calc(4 * var(--sc-u, 1px));
+}
+.letterhead {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--sc-u, 1px));
+  margin-bottom: calc(2 * var(--sc-u, 1px));
+  padding-bottom: calc(5 * var(--sc-u, 1px));
+  border-bottom: 1px solid var(--line);
+}
+/* Monograma chico (16 px, letra de 7): pisa el tamaño del kit con dos clases. */
+.letterhead .mark {
+  width: calc(16 * var(--sc-u, 1px));
+  height: calc(16 * var(--sc-u, 1px));
+  border-radius: calc(5 * var(--sc-u, 1px));
+  font-size: calc(7 * var(--sc-u, 1px));
+}
+.clinic {
+  font-size: calc(10 * var(--sc-u, 1px));
+  font-weight: 700;
+}
+.line {
+  display: block;
+  height: calc(4 * var(--sc-u, 1px));
+  border-radius: calc(2 * var(--sc-u, 1px));
+  background: color-mix(in srgb, var(--navy-900) 10%, transparent);
+}
+.line:nth-of-type(1) {
+  width: 92%;
+}
+.line:nth-of-type(2) {
+  width: 78%;
+}
+.line:nth-of-type(3) {
+  width: 86%;
+}
+.line:nth-of-type(4) {
+  width: 40%;
+}
+
+.formats {
+  display: grid;
+  gap: calc(4 * var(--sc-u, 1px));
+}
+.format {
+  padding: calc(4 * var(--sc-u, 1px)) calc(8 * var(--sc-u, 1px));
+  border-radius: calc(6 * var(--sc-u, 1px));
+  background: var(--sky-50);
+  font-family: var(--font-mono);
+  font-size: calc(9.5 * var(--sc-u, 1px));
+  font-weight: 700;
+  text-align: center;
+  color: var(--sky-800);
+}

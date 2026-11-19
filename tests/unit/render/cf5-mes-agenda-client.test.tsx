@@ -53,7 +53,10 @@ vi.mock("react", async (orig) => {
   // está, pass-through (en este test nadie llama al server).
   const D = ((R as { default?: unknown }).default ?? R) as Record<string, unknown>;
   const cache = (R as Record<string, unknown>).cache ?? D.cache ?? (<F,>(fn: F) => fn);
-  return { ...R, cache, default: D, useRef, useEffect, useState };
+  // GA · LOAD-AG: `go()` navega con `useNavigate` (adentro de `startTransition`). El renderer de server tira si se llama
+  // a su `startTransition` y acá los clics invocan el callback real después del render: transición sincrónica.
+  const useTransition = () => [false, (cb: () => void) => cb()] as const;
+  return { ...R, cache, default: D, useRef, useEffect, useState, useTransition };
 });
 vi.mock("@/lib/two-factor", () => ({ getStepUpOptions: async () => null }));
 vi.mock("next/dynamic", () => ({

@@ -40,24 +40,70 @@ import { abs, rel, resolveLocal, walk } from "@/tests/helpers/import-graph";
 
 const DIAG = "dormido por decisión de Martin (CF4-NAV, 09-nov): /diagnostico redirige a Inicio y «quedan en el repo sin borrar para cuando vuelva la guía» (app/(app)/diagnostico/page.tsx). Ver QF-GRD-H1";
 
+const SCENES_I =
+  "GA WEB-1 · Escenas I: escena de producto de la landing; la monta WEB-2 en app/(marketing)/. Al montarla, esta entrada queda vieja y se borra";
+
 /** Módulos de `components/**` que nada alcanzable importa. */
 const ORPHAN_MODULES: Record<string, string> = {
+  "components/analytics/ga-mount.tsx":
+    "GA GA4-K (plan «GA» §5.8): el montaje de GA4 queda listo y lo monta GA4-MNT después de WEB-2 en (marketing)/layout, (ayuda)/ayuda/layout, app/page, /signup, app/onboarding/layout y /contacto (nunca en el root); al montarlo, esta entrada queda vieja y se borra",
   "components/diagnostico/assign-plan-modal.tsx": DIAG,
   "components/diagnostico/body-map-panel.tsx": DIAG,
   "components/diagnostico/refinement-panel.tsx": DIAG,
   "components/diagnostico/right-stack.tsx": DIAG,
   "components/layout/read-only-write-guard.tsx":
     "muerto, ver QF-GRD-H3: CF5a (458c87c) montó WriteRejectionNet en el layout en su lugar; lo leen 3 tests (boz-ui, cf5-save-core, cf5-save-ratchets)",
+  // GA WEB-0 D (19-nov): la base de movimiento y la primera escena existen antes que las páginas que las montan
+  // (la home la arma WEB-2 y los templates de `(marketing)`, WEB-0 B / WEB-1). Al montarlas, estas entradas quedan
+  // viejas y se borran. Las custodian `ga-web0d-scenes.test.ts` y `public-surface-imports.test.ts` mientras tanto.
+  "components/marketing/motion.ts":
+    "GA WEB-0 D: props de movimiento (`rv`, `rise`, `play`) para los server components de la landing; las usa WEB-2 al armar la home",
+  "components/marketing/page-enter.tsx":
+    "GA WEB-0 D (TRX-W): entrada de página «1 · Entrada»; la montan `app/page.tsx` (WEB-2) y los templates de `(marketing)`",
+  "components/marketing/reveal.tsx":
+    "GA WEB-0 D: isla de IntersectionObserver de la landing; se monta una vez por página pública (WEB-2 y el shell de WEB-1)",
   "components/portal/portal-tabs.tsx":
     "muerto, ver QF-GRD-H4: PP-W4 (7263315) pasó las pestañas al layout del consultorio (PortalTabBar); ya anotado en AUDIT «ppc copy-y-codigo-muerto»",
   "components/portal/profile-change-form.tsx":
     "muerto, ver QF-GRD-H4: PP-W4 (7263315) lo sacó de /portal/me; lo reemplazan ClinicChangeRequest (perfil del consultorio) y SignOutEverywhere (Ajustes); AUDIT «ppc»",
+  // GA WEB-0 D (19-nov), como las tres de `components/marketing/` de arriba.
+  "components/scenes/agenda.tsx":
+    "GA WEB-0 D: escena de la agenda del hero; la monta WEB-2 en `app/page.tsx` (hero y sección de roles)",
+  // GA WEB-1 · Escenas II (19-nov): las escenas existen antes que las páginas que las montan (la home y
+  // /funcionalidades, WEB-2). Al montarlas, estas entradas quedan viejas y se borran. Las custodian
+  // `ga-web1-scenes-b.test.ts` y `public-surface-imports.test.ts` mientras tanto.
+  "components/scenes/caja.data.ts": "GA WEB-1 Escenas II: datos de la escena de la Caja (los lee `caja.tsx`)",
+  "components/scenes/caja.tsx":
+    "GA WEB-1 Escenas II: Caja del día con reparto; la monta WEB-2 («Un día» · cobro y caja, rol Titular, módulo «Caja y reparto»)",
+  "components/scenes/cobro.data.ts": "GA WEB-1 Escenas II: datos de las escenas de cobro (los lee `cobro.tsx`)",
+  "components/scenes/cobro.tsx":
+    "GA WEB-1 Escenas II: «Registrar cobro» y «Cobros online»; las monta WEB-2 («Un día» · cobro y caja, módulo «Cobros online y cargos»)",
+  "components/scenes/ficha.data.ts": "GA WEB-1 Escenas II: datos de la escena de historia clínica (los lee `ficha.tsx`)",
+  "components/scenes/ficha.tsx":
+    "GA WEB-1 Escenas II: historia clínica; la monta WEB-2 (rol Profesional, módulo «Historia clínica y fichas», /funcionalidades)",
+  "components/scenes/importar.data.ts": "GA WEB-1 Escenas II: datos de las escenas de importar (los lee `importar.tsx`)",
+  "components/scenes/importar.tsx":
+    "GA WEB-1 Escenas II: la planilla y la revisión de «Importá tus pacientes»; las monta WEB-2 en la home",
+  "components/scenes/kit-b.tsx":
+    "GA WEB-1 Escenas II: raíz y piezas comunes (pastilla, avatar, renglón) de las escenas de esta sesión; llega con la primera que se monte",
+  // GA WEB-1 · Escenas I (19-nov): turnero, portal y aviso; las custodian `ga-web1-scenes-a.test.ts` y
+  // `public-surface-imports.test.ts` hasta que WEB-2 las monte.
+  "components/scenes/notification.data.ts": SCENES_I,
+  "components/scenes/notification.tsx": SCENES_I,
+  "components/scenes/portal.data.ts": SCENES_I,
+  "components/scenes/portal.tsx": SCENES_I,
+  "components/scenes/recepcion.data.ts": "GA WEB-1 Escenas II: datos de Recepción y de la pantalla de TV (los lee `recepcion.tsx`)",
+  "components/scenes/recepcion.tsx":
+    "GA WEB-1 Escenas II: Recepción con «Llegó» y pantalla de TV; las monta WEB-2 («Un día» · llegada y sala)",
+  "components/scenes/reportes.data.ts": "GA WEB-1 Escenas II: datos de la escena de Reportes (los lee `reportes.tsx`)",
+  "components/scenes/reportes.tsx":
+    "GA WEB-1 Escenas II: ingresos por mes con descarga a Excel; la monta WEB-2 (rol Titular, módulo «Reportes»)",
+  "components/scenes/turnero.data.ts": SCENES_I,
+  "components/scenes/turnero.tsx": SCENES_I,
   "components/screens/diagnostico-screen.tsx": DIAG,
   "components/screens/diagnostico-wizard.tsx": DIAG,
   "components/ui/coming-soon.tsx":
     "muerto, ver QF-GRD-H2: su único montaje era el «Próximamente» de /diagnostico (CF, 476bdf5) y CF4 W2 (efcf3e9) lo sacó; cf-nav-layouts fija que no vuelva",
-  "components/ui/download-button.tsx":
-    "GA LOAD-SUB (W1): la primitiva de descarga existe y la adoptan en W2 LOAD-PAC1, LOAD-PAC2 y LOAD-MISC (los 6 de downloadWithoutBusy); al montarla, esta entrada queda vieja y se borra",
 };
 
 const LOADER = (who: string) =>

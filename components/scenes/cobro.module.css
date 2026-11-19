@@ -1,0 +1,110 @@
+/*
+ * GA WEB-1 · Escenas II · cobro del turno y cobros online. Medidas en `--sc-u` y movimiento en función de `--p`
+ * (ver `kit-b.module.css`). Comparte reloj con la Caja (`paceMedium`, 4,2 s): van juntas en «Cobrás y cerrás la caja».
+ *
+ * Tramos de `--p` (los del diseño): 0,08 → se elige el medio · 0,24 → el botón pasa a «Pagado» · 0,40 → crecen las
+ * barras de la caja.
+ */
+
+.root {
+  flex: none;
+  display: grid;
+  align-content: start;
+  gap: calc(10 * var(--sc-u, 1px));
+  width: calc(216 * var(--sc-u, 1px));
+  padding: calc(14 * var(--sc-u, 1px));
+}
+
+.title {
+  display: block;
+  font-size: calc(14 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.subtitle {
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  color: var(--navy-500);
+}
+
+.amount {
+  display: grid;
+  gap: calc(1 * var(--sc-u, 1px));
+  padding: calc(10 * var(--sc-u, 1px)) 0;
+  border-block: 1px solid var(--line);
+}
+.amountLabel {
+  font-size: calc(9.5 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--navy-300);
+}
+.amountValue {
+  font-family: var(--font-mono);
+  font-size: calc(26 * var(--sc-u, 1px));
+  font-weight: 500;
+  letter-spacing: -0.05em;
+}
+
+.methods {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: calc(5 * var(--sc-u, 1px));
+}
+.method {
+  position: relative;
+  padding: calc(7 * var(--sc-u, 1px)) calc(4 * var(--sc-u, 1px));
+  border: 1px solid color-mix(in srgb, var(--navy-900) 14%, transparent);
+  border-radius: calc(9 * var(--sc-u, 1px));
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  font-weight: 600;
+  text-align: center;
+}
+/* El medio elegido: la misma pastilla, en navy. Hereda el tamaño de `.method` (no declara `font-size`). */
+.picked {
+  position: absolute;
+  inset: -1px;
+  display: grid;
+  place-items: center;
+  border-radius: calc(9 * var(--sc-u, 1px));
+  background: var(--navy-900);
+  color: var(--card-bg);
+  opacity: clamp(0, calc((var(--p, 1) - 0.08) / 0.1), 1);
+}
+
+.go {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  height: calc(36 * var(--sc-u, 1px));
+  border-radius: calc(10 * var(--sc-u, 1px));
+  background: var(--sky-700);
+  font-weight: 700;
+  color: var(--card-bg);
+}
+.paid {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(5 * var(--sc-u, 1px));
+  background: var(--success-fg);
+  /* Se descubre de izquierda a derecha. */
+  clip-path: inset(0 calc((1 - clamp(0, calc((var(--p, 1) - 0.24) / 0.1), 1)) * 100%) 0 0);
+}
+
+/* ── Cobros online ── */
+.online {
+  width: calc(400 * var(--sc-u, 1px));
+  max-width: 100%;
+}
+.note {
+  padding: calc(9 * var(--sc-u, 1px)) calc(11 * var(--sc-u, 1px));
+  border-radius: calc(10 * var(--sc-u, 1px));
+  background: var(--sky-50);
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  font-weight: 600;
+  color: var(--navy-700);
+}

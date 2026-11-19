@@ -34,7 +34,8 @@ const terms = renderToStaticMarkup(<TerminosPage />);
 const privacy = renderToStaticMarkup(<PrivacidadPage />);
 
 describe("[LG-2] cookies declaradas en /privacidad", () => {
-  const found = cookieNamesInCode();
+  // Solo el v1 (vigente) descuenta `COOKIES_PENDING_LEGAL`: el v2 no ([GA-4B-ZF-1]).
+  const found = cookieNamesInCode({ exceptPendingLegal: true });
 
   it("anti-false-green: el barrido encuentra las cookies conocidas", () => {
     expect(found).toEqual(expect.arrayContaining(["kine_tenant", "kine_2fa", "ks_recovery", "kine_tv"]));

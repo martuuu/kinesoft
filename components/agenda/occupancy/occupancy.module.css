@@ -13,6 +13,9 @@
 .filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
 .filters .field { display: grid; gap: 4px; min-width: 160px; }
 .filters select { min-height: 44px; }
+/* GA · LOAD-AG: «Actualizando…» de `NavForm` mientras navega (mismo look que Reportes); los selects se atenúan. */
+.pending { font-size: 12px; font-weight: 600; color: var(--navy-500); align-self: center; }
+.filters[data-pending] select { opacity: 0.7; }
 
 .notice { font-size: 12.5px; color: var(--navy-500); line-height: 1.45; margin: 0; }
 

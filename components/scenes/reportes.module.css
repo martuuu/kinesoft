@@ -1,0 +1,91 @@
+/*
+ * GA WEB-1 · Escenas II · Reportes. Medidas en `--sc-u` y movimiento en función de `--p` (ver `kit-b.module.css`).
+ *
+ * Cada barra crece desde abajo; arranca 0,10 de avance después de la anterior y tarda 0,40 (los tramos del diseño).
+ */
+
+.root {
+  width: calc(400 * var(--sc-u, 1px));
+  max-width: 100%;
+}
+
+/* Si la tarjeta es angosta, el botón baja de renglón en vez de partir el monto (en el diseño, a 250 px se partía). */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(8 * var(--sc-u, 1px));
+}
+/* El rótulo va en línea adentro de un renglón de texto normal, como en el diseño: así conserva su interlineado. */
+.kicker > * {
+  display: inline;
+}
+.total {
+  display: block;
+  margin-top: calc(2 * var(--sc-u, 1px));
+  font-family: var(--font-mono);
+  font-size: calc(22 * var(--sc-u, 1px));
+  font-weight: 500;
+  letter-spacing: -0.05em;
+  white-space: nowrap;
+}
+.download {
+  padding: calc(5 * var(--sc-u, 1px)) calc(9 * var(--sc-u, 1px));
+  border: 1px solid var(--success-border);
+  border-radius: calc(8 * var(--sc-u, 1px));
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--success-fg);
+}
+
+/* El alto de cada barra (su parte del mes más alto) llega como `height` desde la escena. */
+.bars {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  align-items: end;
+  gap: calc(8 * var(--sc-u, 1px));
+  height: calc(120 * var(--sc-u, 1px));
+  padding: 0 calc(2 * var(--sc-u, 1px));
+}
+.bar {
+  display: block;
+  border-radius: calc(5 * var(--sc-u, 1px)) calc(5 * var(--sc-u, 1px)) 0 0;
+  background: var(--sky-300);
+  transform-origin: 50% 100%;
+}
+.bar:last-child {
+  background: var(--sky-700);
+}
+.bar:nth-child(1) {
+  transform: scaleY(clamp(0, calc((var(--p, 1) - 0) / 0.4), 1));
+}
+.bar:nth-child(2) {
+  transform: scaleY(clamp(0, calc((var(--p, 1) - 0.1) / 0.4), 1));
+}
+.bar:nth-child(3) {
+  transform: scaleY(clamp(0, calc((var(--p, 1) - 0.2) / 0.4), 1));
+}
+.bar:nth-child(4) {
+  transform: scaleY(clamp(0, calc((var(--p, 1) - 0.3) / 0.4), 1));
+}
+.bar:nth-child(5) {
+  transform: scaleY(clamp(0, calc((var(--p, 1) - 0.4) / 0.4), 1));
+}
+.bar:nth-child(6) {
+  transform: scaleY(clamp(0, calc((var(--p, 1) - 0.5) / 0.4), 1));
+}
+
+.axis {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: calc(8 * var(--sc-u, 1px));
+  padding-top: calc(5 * var(--sc-u, 1px));
+  border-top: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: calc(9 * var(--sc-u, 1px));
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--navy-300);
+}

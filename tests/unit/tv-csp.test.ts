@@ -81,6 +81,8 @@ describe("[TV-1c] next.config.mjs · CSP y Permissions-Policy de /tv", () => {
     expect(directive(csp, "frame-ancestors")).toEqual(["'none'"]);
     expect(csp).not.toMatch(/mercadopago|mercadolibre|fonts\.(googleapis|gstatic)\.com/);
     expect(csp).not.toMatch(/report-uri/);
+    // [GA-GA4-02] GA4 (plan «GA» §5.8) es solo del sitio público y del alta: la tele nunca habla con Google Analytics.
+    expect(csp).not.toMatch(/googletagmanager\.com|google-analytics\.com|analytics\.google\.com/);
   });
 
   it("[TV-1c] dev: unsafe-eval (overlay de Next) y ws de HMR, como Plataforma", async () => {

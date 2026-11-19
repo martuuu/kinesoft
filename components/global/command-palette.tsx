@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@/hooks/use-navigate";
 import {
   useCallback,
   useEffect,
@@ -53,7 +53,8 @@ export const PALETTE_SEARCH_FAILED = "No pudimos buscar. Revisá la conexión y 
  * nadie lo abra. Montado = abierto. Debounce de 200 ms; flechas + Enter navegan sin soltar el teclado.
  */
 export function CommandPalette({ onClose }: { onClose: () => void }) {
-  const router = useRouter();
+  // GA LOAD-SHL: `useNavigate` y no `router.push`: prende la barra global hasta que llega la página elegida.
+  const { navigate } = useNavigate();
   const modules = useTenantModules();
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
@@ -128,9 +129,9 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const choose = useCallback(
     (hit: SearchHit) => {
       onClose();
-      router.push(hit.href);
+      navigate(hit.href);
     },
-    [router, onClose],
+    [navigate, onClose],
   );
 
   const onInputKey = (e: React.KeyboardEvent) => {

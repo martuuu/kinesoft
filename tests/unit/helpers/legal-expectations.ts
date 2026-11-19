@@ -45,8 +45,20 @@ export function walk(dir: string): string[] {
   });
 }
 
+/**
+ * Cookies del código que la política VIGENTE (v1) todavía NO declara, cada una con su motivo. Allowlist exacta: solo
+ * [LG-2] (v1) la descuenta, con `cookieNamesInCode({ exceptPendingLegal: true })`. El v2 NO tiene excepción
+ * ([GA-4B-ZF-1], 19-nov): el revisor de la 4b vio que descontarla también del v2 dejaba pasar un v2 sin `ks_consent`,
+ * que es justo el texto que la tiene que declarar. [CF6-LEG-TXT2] exige cada una con su propio `it.fails`.
+ */
+export const COOKIES_PENDING_LEGAL: Record<string, string> = {
+  // GA GA4-K (19-nov, decisión del orquestador de la corrida 4b).
+  ks_consent:
+    "`ks_consent` solo se escribe con `NEXT_PUBLIC_GA_ID` cargado, que va vacío en producción hasta que la versión 2 de los legales esté vigente; GA4-LEG la declara en la tabla de cookies de la v2",
+};
+
 /** Nombres de cookie propios: literales de string `"kine_…"` / `"ks_…"` en el código que corre (no en comentarios). */
-export function cookieNamesInCode(): string[] {
+export function cookieNamesInCode(opts: { exceptPendingLegal?: boolean } = {}): string[] {
   const files = [...["lib", "app", "components", "hooks"].flatMap((d) => walk(join(ROOT, d))), join(ROOT, "middleware.ts")];
   const names = new Set<string>();
   for (const f of files) {
@@ -56,6 +68,11 @@ export function cookieNamesInCode(): string[] {
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/(^|[^:])\/\/.*$/gm, "$1");
     for (const m of src.matchAll(/["'`]((?:kine|ks)_[a-z0-9_]+)["'`]/g)) names.add(m[1]);
+  }
+  // Una excepción que ya no está en el código queda vieja: falla para que se borre (la allowlist no tapa nada).
+  for (const c of Object.keys(COOKIES_PENDING_LEGAL)) {
+    if (!names.has(c)) throw new Error(`COOKIES_PENDING_LEGAL: «${c}» ya no está en el código; sacala de la excepción`);
+    if (opts.exceptPendingLegal) names.delete(c);
   }
   return [...names].sort();
 }

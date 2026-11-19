@@ -1,0 +1,391 @@
+/* ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   [GA WEB-1 · Escenas I] Turnero en el celular + tarjeta «con quién y cuándo» (LAB-4: `.ph`, `.card.pad`, kit.css).
+   También la base que comparten las escenas del portal y de los avisos: raíz, reloj de la escena, marco de celular,
+   monograma y barra del consultorio.
+
+   Cómo leer las medidas: `calc(N * var(--sc-u, 1px))` = N px del diseño aprobado. `--sc-u` es la unidad de escena
+   (`app/globals.css`, WEB-0 D): quien monta la escena la agranda o la achica con esa variable (lo que en el prototipo
+   era `zoom`, que no va a producción). El `1px` de respaldo es el tamaño del diseño.
+
+   Movimiento: cada pieza es función de `--p` (0 → 1). La fracción de una pieza que arranca en `a` y dura `w` es
+   `clamp(0, calc((var(--p, 1) - a) / w), 1)`; se escribe entera en cada uso porque `design-tokens.test.ts` no admite
+   variables locales. Acá no hay ni un `animation`: a `--p` la mueve la base de WEB-0 D (`.play` de
+   `components/marketing/motion.module.css`, que la raíz recibe por `play()`), en pausa hasta que la isla la marca.
+   Sin eso (sin JS, con movimiento reducido, o con `run="off"` y sin un contenedor que la maneje) `--p` vale 1 y la
+   escena se ve terminada.
+
+   Colores: solo tokens. Los tonos intermedios del prototipo (un sky entre 100 y 200, el navy de las sombras) salen de
+   `color-mix()` entre tokens, como ya hace el portal real (`components/portal/clinic/clinic.module.css`).
+   ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ── Raíz de toda escena ──────────────────────────────────────────────────────────────────────────────────────────
+   La raíz suele llevar además la clase de su forma (`.phone`, `.card`, `.lock` de avisos, `.loose` del portal), que
+   puede venir de OTRO módulo. Entre dos módulos el orden del CSS no está garantizado, así que ninguna de esas clases
+   repite una propiedad de `.scene` (lo custodia [GA-WEB-1A-12]). */
+.scene {
+  box-sizing: border-box;
+  color: var(--navy-900);
+  font-family: var(--font-sans);
+  font-size: calc(12 * var(--sc-u, 1px));
+  font-style: normal;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.3;
+  text-align: left;
+  text-transform: none;
+}
+.scene *,
+.scene *::before,
+.scene *::after {
+  box-sizing: border-box;
+}
+.scene svg {
+  display: block;
+}
+
+/* ── Marco de celular (va en la raíz de la escena) ─────────────────────────────────────────────────────────────────────────────────────────────── */
+.phone {
+  flex: none;
+  width: calc(236 * var(--sc-u, 1px));
+  padding: calc(7 * var(--sc-u, 1px));
+  border-radius: calc(34 * var(--sc-u, 1px));
+  background: var(--navy-900);
+  box-shadow: 0 calc(30 * var(--sc-u, 1px)) calc(70 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 42%, transparent);
+}
+.screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: calc(9 * var(--sc-u, 1px));
+  height: calc(438 * var(--sc-u, 1px));
+  padding: calc(16 * var(--sc-u, 1px)) calc(12 * var(--sc-u, 1px)) calc(12 * var(--sc-u, 1px));
+  overflow: hidden;
+  border-radius: calc(28 * var(--sc-u, 1px));
+  background: linear-gradient(165deg, color-mix(in srgb, var(--sky-200) 65%, var(--sky-100)), var(--sky-50) 46%);
+}
+/* La pantalla sin relleno: la escena de adentro (el portal) llega a los bordes. 420 = el alto de LAB-4 para ese caso. */
+.screen[data-bare] {
+  height: calc(420 * var(--sc-u, 1px));
+  padding: 0;
+  background: var(--sky-50);
+}
+
+/* ── Marca del consultorio ────────────────────────────────────────────────────────────────────────────────────────── */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: calc(7 * var(--sc-u, 1px));
+  min-width: 0;
+}
+.barName {
+  min-width: 0;
+  overflow: hidden;
+  font-size: calc(11.5 * var(--sc-u, 1px));
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(22 * var(--sc-u, 1px));
+  height: calc(22 * var(--sc-u, 1px));
+  border-radius: calc(7 * var(--sc-u, 1px));
+  background: linear-gradient(135deg, var(--sky-700), var(--sky-500));
+  color: var(--card-bg);
+  font-size: calc(9 * var(--sc-u, 1px));
+  font-weight: 700;
+}
+
+/* ── Paso «Fecha y hora» ──────────────────────────────────────────────────────────────────────────────────────────── */
+.steps {
+  display: flex;
+  gap: calc(4 * var(--sc-u, 1px));
+}
+.steps span {
+  flex: 1;
+  height: calc(3 * var(--sc-u, 1px));
+  border-radius: calc(2 * var(--sc-u, 1px));
+  background: color-mix(in srgb, var(--navy-900) 12%, transparent);
+}
+.steps span[data-s="ok"] {
+  background: var(--sky-700);
+}
+.steps span[data-s="on"] {
+  background: linear-gradient(90deg, var(--sky-700) 50%, color-mix(in srgb, var(--navy-900) 12%, transparent) 50%);
+}
+.title {
+  margin-top: calc(2 * var(--sc-u, 1px));
+  font-size: calc(17 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.sub {
+  color: var(--navy-500);
+  font-size: calc(10.5 * var(--sc-u, 1px));
+}
+.days {
+  display: flex;
+  gap: calc(5 * var(--sc-u, 1px));
+}
+.days span {
+  padding: calc(5 * var(--sc-u, 1px)) calc(9 * var(--sc-u, 1px));
+  border-radius: 999px;
+  background: var(--card-bg);
+  color: var(--navy-700);
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  font-weight: 600;
+}
+.days span[data-on] {
+  background: var(--navy-900);
+  color: var(--card-bg);
+}
+
+.slots {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: calc(5 * var(--sc-u, 1px));
+}
+.slots[data-cols="4"] {
+  grid-template-columns: repeat(4, 1fr);
+}
+.slot {
+  position: relative;
+  padding: calc(8 * var(--sc-u, 1px)) 0;
+  border: calc(1 * var(--sc-u, 1px)) solid color-mix(in srgb, var(--sky-700) 14%, transparent);
+  border-radius: calc(9 * var(--sc-u, 1px));
+  background: var(--card-bg);
+  font-family: var(--font-mono);
+  font-size: calc(11 * var(--sc-u, 1px));
+  font-weight: 500;
+  text-align: center;
+}
+.slot[data-on] {
+  border-color: var(--sky-700);
+  background: var(--sky-700);
+  color: var(--card-bg);
+}
+/* El horario que elige el paciente: el estado elegido entra encima del botón (0,10 → 0,22). */
+.slotPick::after {
+  position: absolute;
+  inset: calc(-1 * var(--sc-u, 1px));
+  display: grid;
+  place-items: center;
+  border-radius: calc(9 * var(--sc-u, 1px));
+  background: var(--sky-700);
+  color: var(--card-bg);
+  content: attr(data-t);
+  opacity: clamp(0, calc((var(--p, 1) - 0.1) / 0.12), 1);
+  transform: scale(calc(0.9 + 0.1 * clamp(0, calc((var(--p, 1) - 0.1) / 0.12), 1)));
+}
+
+/* ── Resumen «Tu turno» y botón ───────────────────────────────────────────────────────────────────────────────────── */
+.sum {
+  display: grid;
+  gap: calc(6 * var(--sc-u, 1px));
+  margin-top: auto;
+  padding: calc(9 * var(--sc-u, 1px)) calc(10 * var(--sc-u, 1px));
+  border-radius: calc(12 * var(--sc-u, 1px));
+  background: var(--card-bg);
+}
+.sumK {
+  color: var(--navy-300);
+  font-size: calc(9.5 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.sumRow {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(8 * var(--sc-u, 1px));
+  color: var(--navy-500);
+  font-size: calc(10.5 * var(--sc-u, 1px));
+}
+.sumV {
+  color: var(--navy-900);
+  font-weight: 600;
+  text-align: right;
+}
+/* La fecha del resumen se afirma cuando el horario quedó elegido (0,20 → 0,30). */
+.sumWhen {
+  opacity: calc(0.25 + 0.75 * clamp(0, calc((var(--p, 1) - 0.2) / 0.1), 1));
+}
+.cta {
+  display: grid;
+  flex: none;
+  place-items: center;
+  height: calc(36 * var(--sc-u, 1px));
+  border-radius: calc(11 * var(--sc-u, 1px));
+  background: var(--sky-700);
+  color: var(--card-bg);
+  font-size: calc(12 * var(--sc-u, 1px));
+  font-weight: 700;
+  /* Apagado hasta que hay horario (0,28 → 0,38). */
+  opacity: calc(0.45 + 0.55 * clamp(0, calc((var(--p, 1) - 0.28) / 0.1), 1));
+}
+
+/* ── Confirmación: hoja que sube desde abajo (0,42 → 0,62) ────────────────────────────────────────────────────────── */
+.ok {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: calc(6 * var(--sc-u, 1px));
+  height: 58%;
+  padding: calc(18 * var(--sc-u, 1px)) calc(14 * var(--sc-u, 1px));
+  border-radius: calc(22 * var(--sc-u, 1px)) calc(22 * var(--sc-u, 1px)) 0 0;
+  background: var(--card-bg);
+  box-shadow: 0 calc(-12 * var(--sc-u, 1px)) calc(30 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 14%, transparent);
+  transform: translateY(calc((1 - clamp(0, calc((var(--p, 1) - 0.42) / 0.2), 1)) * 104%));
+}
+.check {
+  display: grid;
+  place-items: center;
+  width: calc(30 * var(--sc-u, 1px));
+  height: calc(30 * var(--sc-u, 1px));
+  border-radius: 50%;
+  background: var(--st-completed-bg);
+  color: var(--success-fg);
+}
+.check svg {
+  width: calc(15 * var(--sc-u, 1px));
+  height: calc(15 * var(--sc-u, 1px));
+}
+.okTitle {
+  font-size: calc(16 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.okLead {
+  color: var(--navy-500);
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  line-height: 1.4;
+}
+.okRows {
+  display: grid;
+  gap: calc(5 * var(--sc-u, 1px));
+  width: 100%;
+  margin-top: calc(4 * var(--sc-u, 1px));
+  padding-top: calc(8 * var(--sc-u, 1px));
+  border-top: calc(1 * var(--sc-u, 1px)) solid var(--line);
+  font-size: calc(10.5 * var(--sc-u, 1px));
+}
+.okRow {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(8 * var(--sc-u, 1px));
+  color: var(--navy-500);
+}
+.okV {
+  color: var(--navy-900);
+  font-weight: 600;
+  text-align: right;
+}
+
+/* ── Tarjeta «con quién y cuándo» ─────────────────────────────────────────────────────────────────────────────────── */
+.card {
+  display: grid;
+  gap: calc(10 * var(--sc-u, 1px));
+  min-width: 0;
+  padding: calc(14 * var(--sc-u, 1px));
+  border-radius: calc(14 * var(--sc-u, 1px));
+  background: var(--card-bg);
+  /* La sombra de `.card` de LAB-4, con cuerpo para despegar de Sky o Navy. */
+  box-shadow:
+    0 calc(2 * var(--sc-u, 1px)) calc(4 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 10%, transparent),
+    0 calc(30 * var(--sc-u, 1px)) calc(70 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 28%, transparent);
+}
+/* Sobre fondo claro (Claro, App): la sombra baja. */
+.card[data-soft] {
+  box-shadow:
+    0 calc(1 * var(--sc-u, 1px)) calc(2 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 5%, transparent),
+    0 calc(18 * var(--sc-u, 1px)) calc(44 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 13%, transparent);
+}
+.link {
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--sc-u, 1px));
+  min-width: 0;
+  padding: calc(9 * var(--sc-u, 1px)) calc(11 * var(--sc-u, 1px));
+  border-radius: calc(10 * var(--sc-u, 1px));
+  background: var(--sky-50);
+  color: var(--sky-800);
+  font-family: var(--font-mono);
+  font-size: calc(10.5 * var(--sc-u, 1px));
+}
+.link svg {
+  flex: none;
+  width: calc(13 * var(--sc-u, 1px));
+  height: calc(13 * var(--sc-u, 1px));
+}
+.link span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.eyebrow {
+  color: var(--navy-300);
+  font-size: calc(10 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: calc(9 * var(--sc-u, 1px));
+  padding: calc(9 * var(--sc-u, 1px)) 0;
+  border-top: calc(1 * var(--sc-u, 1px)) solid var(--line);
+  font-size: calc(11.5 * var(--sc-u, 1px));
+}
+/* La primera fila va pegada al rótulo, sin regla (como las demás tarjetas del kit). */
+.row[data-first] {
+  padding-top: 0;
+  border-top: 0;
+}
+.rowMain {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.rowName {
+  font-weight: 600;
+}
+.rowSub {
+  color: var(--navy-500);
+  font-size: calc(10 * var(--sc-u, 1px));
+}
+.avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: calc(22 * var(--sc-u, 1px));
+  height: calc(22 * var(--sc-u, 1px));
+  border-radius: 50%;
+  /* El fondo llega por `style` (el token del profesional, `lib/demo-data.ts`); este es el respaldo. */
+  background: var(--sky-700);
+  color: var(--card-bg);
+  font-size: calc(9 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+/* El chip usa los tokens del estado «Confirmado» (`--st-confirmed-*`), como `.tag.confirmed` del kit. */
+.tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding: calc(3 * var(--sc-u, 1px)) calc(9 * var(--sc-u, 1px));
+  border: calc(1 * var(--sc-u, 1px)) solid transparent;
+  border-radius: 999px;
+  background: var(--st-confirmed-bg);
+  color: var(--st-confirmed-fg);
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}

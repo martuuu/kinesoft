@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@/hooks/use-navigate";
 import dynamic from "next/dynamic";
 import { AnimatePresence, m } from "framer-motion";
 import { DUR, EASE_IN_OUT, EASE_OUT } from "@/lib/motion";
@@ -123,7 +123,9 @@ export function ReceptionDesk({
   viewer?: DeskViewer;
 }) {
   const viewer = viewerProp ?? live.viewer;
-  const router = useRouter();
+  // GA · LOAD-AG: «Nuevo turno» (botón y atajo N) navega con la barra global, no con `router.push` pelado (sin señal
+  // hasta que el server armaba la agenda). `navigate` es estable (`useCallback` sobre el router), como el `router` de antes.
+  const { navigate } = useNavigate();
   const toast = useToast();
   const toastRef = useRef(toast);
   toastRef.current = toast;
@@ -259,7 +261,7 @@ export function ReceptionDesk({
         searchRef.current?.select();
       } else if (s === "new-booking") {
         e.preventDefault();
-        router.push(DESK_NEW_BOOKING_HREF);
+        navigate(DESK_NEW_BOOKING_HREF);
       } else if (s === "clear" && e.target === searchRef.current) {
         e.preventDefault();
         setQuery("");
@@ -267,7 +269,7 @@ export function ReceptionDesk({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [router]);
+  }, [navigate]);
 
   // Plano a propósito: `DeskActionsProvider` lo reparte en un contexto estable (sin `now`) y otro de `pendingIds`, así
   // el tick de 30 s no re-renderiza las filas memoizadas (RX-Z #12).
@@ -287,7 +289,7 @@ export function ReceptionDesk({
             query={query}
             onQuery={setQuery}
             searchRef={searchRef}
-            onNewBooking={() => router.push(DESK_NEW_BOOKING_HREF)}
+            onNewBooking={() => navigate(DESK_NEW_BOOKING_HREF)}
             onOpenView={tweaks ? () => tweaks.set("minimised", false) : null}
           />
 

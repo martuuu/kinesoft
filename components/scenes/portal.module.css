@@ -1,0 +1,93 @@
+/* ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   [GA WEB-1 · Escenas I] Portal del paciente (LAB-4: `.pt`, kit.css). Medidas en `--sc-u` y colores por tokens, como
+   `turnero.module.css` (ahí está la explicación; la raíz, el marco de celular y la barra del consultorio son de ese
+   módulo).
+   ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* Suelta: la raíz no tiene ancho propio (lo da quien la monta). */
+.loose {
+  min-width: 0;
+  border-radius: calc(16 * var(--sc-u, 1px));
+}
+/* La sombra de los marcos de módulo de la home (`.mf .pt` de LAB-4); en las páginas de funcionalidades va plana. */
+.loose[data-shadow] {
+  box-shadow: 0 calc(18 * var(--sc-u, 1px)) calc(44 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 14%, transparent);
+}
+
+.portal {
+  display: grid;
+  gap: calc(9 * var(--sc-u, 1px));
+  min-width: 0;
+  padding: calc(12 * var(--sc-u, 1px));
+  border-radius: calc(16 * var(--sc-u, 1px));
+  background: linear-gradient(165deg, color-mix(in srgb, var(--sky-200) 35%, var(--sky-100)), var(--sky-50) 60%);
+}
+/* Adentro del celular: a sangre, alineada arriba y con el aire de una pantalla. */
+.portal[data-framed] {
+  align-content: start;
+  height: 100%;
+  padding: calc(18 * var(--sc-u, 1px)) calc(12 * var(--sc-u, 1px));
+  border-radius: 0;
+}
+
+.hi {
+  font-size: calc(17 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+/* «Tu próximo turno»: el hero sky del Inicio real (`.hero` de clinic.module.css), a escala de escena. */
+.next {
+  display: grid;
+  gap: calc(4 * var(--sc-u, 1px));
+  padding: calc(12 * var(--sc-u, 1px));
+  border-radius: calc(14 * var(--sc-u, 1px));
+  background: linear-gradient(150deg, color-mix(in srgb, var(--sky-700) 94%, white), var(--sky-800));
+  color: var(--card-bg);
+}
+.nextK {
+  font-size: calc(9.5 * var(--sc-u, 1px));
+  opacity: 0.8;
+}
+.nextWhen {
+  font-size: calc(15 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+.nextMeta {
+  font-size: calc(10 * var(--sc-u, 1px));
+  opacity: 0.86;
+}
+.actions {
+  display: flex;
+  gap: calc(6 * var(--sc-u, 1px));
+  margin-top: calc(6 * var(--sc-u, 1px));
+}
+.actions span {
+  padding: calc(6 * var(--sc-u, 1px)) calc(9 * var(--sc-u, 1px));
+  border-radius: calc(9 * var(--sc-u, 1px));
+  background: color-mix(in srgb, var(--card-bg) 16%, transparent);
+  font-size: calc(10 * var(--sc-u, 1px));
+  font-weight: 700;
+}
+.actions span[data-variant="solid"] {
+  background: var(--card-bg);
+  color: var(--sky-800);
+}
+
+.quick {
+  display: grid;
+  /* `1fr` y no `minmax(0, 1fr)`: en el celular «Documentos» no entra en un cuarto exacto y la columna tiene que ceder. */
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: calc(6 * var(--sc-u, 1px));
+}
+.quick span {
+  padding: calc(9 * var(--sc-u, 1px)) calc(2 * var(--sc-u, 1px));
+  border-radius: calc(10 * var(--sc-u, 1px));
+  background: var(--card-bg);
+  font-size: calc(9 * var(--sc-u, 1px));
+  font-weight: 600;
+  text-align: center;
+}

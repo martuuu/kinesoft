@@ -52,6 +52,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
+import { useNavigate } from "@/hooks/use-navigate";
 import { Drawer, focusFirstField } from "@/components/ui/drawer";
 import { Skel } from "@/components/ui/skeleton";
 import { buttonClassName } from "@/components/ui/button";
@@ -354,6 +355,8 @@ export function BookingDrawer({
   const confirm = useConfirm();
   const { askFee } = useBookingClose();
   const router = useRouter();
+  // GA · LOAD-AG (handoff de LOAD-NAV): los links de la fila del plan navegan con la barra global, no con `router.push`.
+  const { navigate } = useNavigate();
   // Reschedule sub-flow — opens an inline form that lets the user pick
   // a new datetime. Wires the existing `updateBooking` conflict response
   // (same shape as create-flow) into a sticky amber banner with the
@@ -963,7 +966,7 @@ export function BookingDrawer({
   const navigateFromPlanRow = async (href: string) => {
     if (!(await confirmDiscard())) return;
     onClose();
-    router.push(href);
+    navigate(href);
   };
 
   return (

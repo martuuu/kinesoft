@@ -1,0 +1,193 @@
+/* ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+   [GA WEB-1 · Escenas I] Avisos: pantalla bloqueada con push y mail al paciente (LAB-4: `.lock`, `.nt`, `.ml`, kit.css).
+   Medidas en `--sc-u`, colores por tokens y piezas en función de `--p`, como `turnero.module.css` (ahí está la
+   explicación; la raíz y el monograma del consultorio son de ese módulo).
+   ════════════════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ── Pantalla bloqueada ───────────────────────────────────────────────────────────────────────────────────────────── */
+.lock {
+  display: grid;
+  flex: none;
+  align-content: start;
+  gap: calc(14 * var(--sc-u, 1px));
+  width: calc(236 * var(--sc-u, 1px));
+  min-height: calc(300 * var(--sc-u, 1px));
+  padding: calc(22 * var(--sc-u, 1px)) calc(12 * var(--sc-u, 1px)) calc(16 * var(--sc-u, 1px));
+  border-radius: calc(26 * var(--sc-u, 1px));
+  outline: calc(1 * var(--sc-u, 1px)) solid color-mix(in srgb, var(--card-bg) 16%, transparent);
+  background: linear-gradient(160deg, var(--sky-800), var(--navy-900) 70%);
+  box-shadow: 0 calc(30 * var(--sc-u, 1px)) calc(70 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 42%, transparent);
+}
+/* El blanco va en cada pieza y no en `.lock`: la raíz comparte elemento con `.scene`, que ya fija `color`. */
+.clock,
+.date {
+  color: var(--card-bg);
+}
+.clock {
+  font-family: var(--font-mono);
+  font-size: calc(44 * var(--sc-u, 1px));
+  font-weight: 400;
+  letter-spacing: -0.06em;
+  line-height: 1;
+  text-align: center;
+}
+.date {
+  margin-top: calc(-8 * var(--sc-u, 1px));
+  font-size: calc(11 * var(--sc-u, 1px));
+  opacity: 0.7;
+  text-align: center;
+}
+
+/* ── Una notificación ─────────────────────────────────────────────────────────────────────────────────────────────── */
+.notice {
+  display: grid;
+  grid-template-columns: calc(26 * var(--sc-u, 1px)) minmax(0, 1fr);
+  gap: calc(9 * var(--sc-u, 1px));
+  padding: calc(10 * var(--sc-u, 1px));
+  border: calc(1 * var(--sc-u, 1px)) solid color-mix(in srgb, var(--card-bg) 16%, transparent);
+  border-radius: calc(16 * var(--sc-u, 1px));
+  background: color-mix(in srgb, var(--card-bg) 14%, transparent);
+  color: var(--card-bg);
+}
+/* La reserva (0,12 → 0,34) y la seña (0,50 → 0,72): suben 18 y se asientan. */
+.notice[data-order="0"] {
+  opacity: clamp(0, calc((var(--p, 1) - 0.12) / 0.22), 1);
+  transform: translateY(calc((1 - clamp(0, calc((var(--p, 1) - 0.12) / 0.22), 1)) * calc(18 * var(--sc-u, 1px)))) scale(calc(0.96 + 0.04 * clamp(0, calc((var(--p, 1) - 0.12) / 0.22), 1)));
+}
+.notice[data-order="1"] {
+  opacity: clamp(0, calc((var(--p, 1) - 0.5) / 0.22), 1);
+  transform: translateY(calc((1 - clamp(0, calc((var(--p, 1) - 0.5) / 0.22), 1)) * calc(18 * var(--sc-u, 1px)))) scale(calc(0.96 + 0.04 * clamp(0, calc((var(--p, 1) - 0.5) / 0.22), 1)));
+}
+/* Suelta sobre otra escena: sólida, con sombra propia. */
+.notice[data-solid] {
+  border-color: color-mix(in srgb, var(--card-bg) 12%, transparent);
+  background: var(--navy-900);
+  box-shadow: 0 calc(24 * var(--sc-u, 1px)) calc(50 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 50%, transparent);
+}
+.icon {
+  display: block;
+  width: calc(26 * var(--sc-u, 1px));
+  height: calc(26 * var(--sc-u, 1px));
+  /* 17,5 / 60 del lado: el radio de la baldosa del Sello C. */
+  border-radius: calc(7.6 * var(--sc-u, 1px));
+  background: linear-gradient(135deg, var(--sky-700), var(--sky-500));
+}
+.icon svg {
+  width: 100%;
+  height: 100%;
+}
+.iconC {
+  stroke: var(--card-bg);
+  stroke-linecap: round;
+  stroke-width: 6.5;
+}
+.iconDot {
+  fill: var(--lime-300);
+}
+.noticeMain {
+  min-width: 0;
+}
+.noticeHead {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(8 * var(--sc-u, 1px));
+  margin-bottom: calc(2 * var(--sc-u, 1px));
+  font-size: calc(10 * var(--sc-u, 1px));
+  opacity: 0.75;
+}
+.noticeTitle {
+  font-size: calc(11.5 * var(--sc-u, 1px));
+  font-weight: 700;
+}
+.noticeBody {
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  line-height: 1.35;
+  opacity: 0.86;
+}
+
+/* ── Mail al paciente ─────────────────────────────────────────────────────────────────────────────────────────────── */
+/* La raíz no tiene ancho propio (lo da quien la monta) ni se mueve: lo que entra es la tarjeta de adentro. */
+.mailRoot {
+  min-width: 0;
+}
+.mail {
+  display: grid;
+  align-content: start;
+  gap: calc(9 * var(--sc-u, 1px));
+  padding: calc(14 * var(--sc-u, 1px));
+  border-radius: calc(14 * var(--sc-u, 1px));
+  background: var(--card-bg);
+  box-shadow:
+    0 calc(2 * var(--sc-u, 1px)) calc(4 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 10%, transparent),
+    0 calc(30 * var(--sc-u, 1px)) calc(70 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 28%, transparent);
+  opacity: clamp(0, calc((var(--p, 1) - 0.3) / 0.26), 1);
+  transform: translateY(calc((1 - clamp(0, calc((var(--p, 1) - 0.3) / 0.26), 1)) * calc(18 * var(--sc-u, 1px))));
+}
+/* Sobre fondo claro (Claro, App): la sombra baja. */
+.mail[data-soft] {
+  box-shadow:
+    0 calc(1 * var(--sc-u, 1px)) calc(2 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 5%, transparent),
+    0 calc(18 * var(--sc-u, 1px)) calc(44 * var(--sc-u, 1px)) color-mix(in srgb, var(--navy-900) 13%, transparent);
+}
+.mailHead {
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--sc-u, 1px));
+}
+.mailFrom {
+  display: grid;
+  min-width: 0;
+}
+.mailName {
+  font-size: calc(11 * var(--sc-u, 1px));
+  font-weight: 700;
+}
+.mailTo {
+  color: var(--navy-500);
+  font-size: calc(10 * var(--sc-u, 1px));
+}
+.mailTime {
+  margin-left: auto;
+  color: var(--navy-300);
+  font-family: var(--font-mono);
+  font-size: calc(10 * var(--sc-u, 1px));
+}
+.mailTitle {
+  font-size: calc(15 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+.mailBox {
+  display: grid;
+  gap: calc(3 * var(--sc-u, 1px));
+  padding: calc(9 * var(--sc-u, 1px)) calc(10 * var(--sc-u, 1px));
+  border-radius: calc(10 * var(--sc-u, 1px));
+  background: var(--sky-50);
+  font-size: calc(11 * var(--sc-u, 1px));
+}
+.mailBoxMain {
+  font-weight: 600;
+}
+.mailText {
+  color: var(--navy-500);
+  font-size: calc(11 * var(--sc-u, 1px));
+  line-height: 1.45;
+}
+.mailActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(8 * var(--sc-u, 1px)) calc(12 * var(--sc-u, 1px));
+}
+.mailCta {
+  display: inline-grid;
+  place-items: center;
+  height: calc(30 * var(--sc-u, 1px));
+  padding: 0 calc(12 * var(--sc-u, 1px));
+  border-radius: calc(9 * var(--sc-u, 1px));
+  background: var(--sky-700);
+  color: var(--card-bg);
+  font-size: calc(11 * var(--sc-u, 1px));
+  font-weight: 700;
+}

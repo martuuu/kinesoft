@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { SkeletonShell } from "@/components/marketing/skeleton";
+import { MarketingShell } from "@/components/marketing/shell";
 
 /**
  * GA WEB-0 B (plan «GA» §5.2) · Grupo del sitio de la marca: `/funcionalidades[/<modulo>]`, `/precios`, `/seguridad` y
@@ -10,8 +10,9 @@ import { SkeletonShell } from "@/components/marketing/skeleton";
  * del grupo (`not-found.tsx`) es estático por lo mismo que el de la sede (el del root lee la cookie, DIR-Z-F1).
  * Es un shell de bundle (`SHELL_LAYOUTS` de `next.config.mjs`, lo exige `cf5-zf7-shell-chunks`).
  *
- * El marco es provisorio (`components/marketing/skeleton.tsx`): el header, la nav y el pie reales los pone WEB-1.
+ * WEB-1: el marco es el shell real (`components/marketing/shell.tsx`): encabezado, menú del celular y pie del sistema de
+ * LAB-4. Su única isla es la barra del encabezado; el contenido de cada página sigue siendo provisorio hasta WEB-2.
  */
 export default function MarketingLayout({ children }: { children: ReactNode }) {
-  return <SkeletonShell surface="marketing">{children}</SkeletonShell>;
+  return <MarketingShell surface="marketing">{children}</MarketingShell>;
 }

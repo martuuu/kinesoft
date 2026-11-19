@@ -1,0 +1,18 @@
+/* GA WEB-1 «Shell» · Marco del sitio de la marca. El fondo base es el claro de los tokens (`--bg-panel`): una página
+   que todavía no pinta sus secciones se lee igual. `position: relative` ancla el encabezado mientras es `absolute`
+   (antes de hidratar). */
+.page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--bg-panel);
+}
+
+/* Sin relleno ni ancho máximo: las secciones de cada página van de lado a lado. `flex: 1` deja el pie abajo en una
+   página corta (404). */
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}

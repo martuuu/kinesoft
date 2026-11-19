@@ -47,6 +47,13 @@ const { proxy } = vi.hoisted(() => ({
 vi.mock("@/components/providers/realtime-provider", () => ({
   useRealtime: () => ({ state: "off", subscribe: () => () => {}, onResync: () => () => {}, resync: () => {} }),
 }));
+// GA · LOAD-AG: `go()` navega con `useNavigate` (adentro de `startTransition`). El renderer de server tira si se llama a
+// su `startTransition` y acá los clics invocan el callback real después del render: transición sincrónica (React, no el
+// código bajo test; mismo criterio que `ga-load-nav.test.tsx`).
+vi.mock("react", async (orig) => {
+  const R = await orig<typeof import("react")>();
+  return { ...R, useTransition: () => [false, (cb: () => void) => cb()] as const };
+});
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: (href: string) => router.push.push(href), refresh: () => {}, replace: () => {} }),
 }));

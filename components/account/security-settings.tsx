@@ -13,6 +13,7 @@
  */
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { useNavigate } from "@/hooks/use-navigate";
 import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/tag";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -87,7 +88,11 @@ function SecuritySettingsInner({
   const toast = useToast();
   const runStepUp = useStepUpAction();
   const [codes, setCodes] = useState<string[] | null>(null);
-  const [busy, setBusy] = useState(false);
+  // GA LOAD-SHL: qué acción está en vuelo (antes un `busy` booleano que solo deshabilitaba los tres botones): el que se
+  // tocó muestra la órbita (`busy`) y los otros quedan deshabilitados. Al salir a /login queda en vuelo hasta que la
+  // página llega (`useNavigate`), así no se vuelve a tocar en el medio.
+  const { navigate } = useNavigate();
+  const [busy, setBusy] = useState<"totp" | "email" | "regen" | null>(null);
   const { methods } = overview;
   const anyMethod = methods.totp || methods.email;
 
@@ -108,7 +113,8 @@ function SecuritySettingsInner({
       tone: "danger",
     });
     if (!ok) return;
-    setBusy(true);
+    setBusy(method);
+    let leaving = false;
     try {
       const r = await runStepUp(() => disableMethod(method));
       if (!r.ok) {
@@ -117,7 +123,8 @@ function SecuritySettingsInner({
       }
       if (r.data.signedOut) {
         toast.info("Listo. Por seguridad, volvé a entrar.");
-        router.replace("/login");
+        leaving = true;
+        navigate("/login", { replace: true });
         return;
       }
       toast.success("Listo, quedó desactivado");
@@ -125,7 +132,7 @@ function SecuritySettingsInner({
     } catch {
       toast.error("No se pudo desactivar", { description: NETWORK });
     } finally {
-      setBusy(false);
+      if (!leaving) setBusy(null);
     }
   }
 
@@ -136,7 +143,7 @@ function SecuritySettingsInner({
       confirmLabel: "Generar",
     });
     if (!ok) return;
-    setBusy(true);
+    setBusy("regen");
     try {
       const r = await runStepUp(() => regenerateRecoveryCodes());
       if (!r.ok) {
@@ -148,7 +155,7 @@ function SecuritySettingsInner({
     } catch {
       toast.error("No se pudieron generar", { description: NETWORK });
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
@@ -166,7 +173,7 @@ function SecuritySettingsInner({
         hint="Un código de 6 números que cambia cada 30 segundos en tu teléfono (Google Authenticator, 1Password, Authy…)."
       >
         {methods.totp ? (
-          <Button variant="ghost" onClick={() => onDisable("totp")} disabled={busy}>
+          <Button variant="ghost" onClick={() => onDisable("totp")} busy={busy === "totp"} disabled={busy !== null}>
             Desactivar
           </Button>
         ) : (
@@ -176,7 +183,7 @@ function SecuritySettingsInner({
 
       <Section title="Código por email" status={methods.email} hint={`Te mandamos un código de 6 números${emailMasked ? ` a ${emailMasked}` : ""} cada vez que lo necesites.`}>
         {methods.email ? (
-          <Button variant="ghost" onClick={() => onDisable("email")} disabled={busy}>
+          <Button variant="ghost" onClick={() => onDisable("email")} busy={busy === "email"} disabled={busy !== null}>
             Desactivar
           </Button>
         ) : (
@@ -193,7 +200,7 @@ function SecuritySettingsInner({
               : "No te quedan códigos. Generá nuevos y guardalos en un lugar seguro."
           }
         >
-          <Button variant="ghost" onClick={onRegenerate} disabled={busy}>
+          <Button variant="ghost" onClick={onRegenerate} busy={busy === "regen"} disabled={busy !== null}>
             Generar códigos nuevos
           </Button>
         </Section>
@@ -377,10 +384,14 @@ function EmailSetup({ onEnabled }: { onEnabled: (codes: string[] | null) => void
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  // GA LOAD-SHL: `sending` distingue el envío del código de la verificación: con un solo `pending`, «Mandame otro
+  // código» ponía «Verificando…» en «Activar» y él mismo no daba señal.
+  const [sending, setSending] = useState(false);
 
   const send = async () => {
     if (pending) return;
     setPending(true);
+    setSending(true);
     setError(null);
     try {
       const r = await requestEmailCode("enroll_email");
@@ -390,6 +401,7 @@ function EmailSetup({ onEnabled }: { onEnabled: (codes: string[] | null) => void
       setError(NETWORK);
     } finally {
       setPending(false);
+      setSending(false);
     }
   };
 
@@ -429,10 +441,10 @@ function EmailSetup({ onEnabled }: { onEnabled: (codes: string[] | null) => void
       </p>
       <TotpCodeInput value={code} onChange={setCode} disabled={pending} error={error} autoFocus label="Código del email" />
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <Button type="submit" variant="primary" busy={pending} busyText="Verificando…">
+        <Button type="submit" variant="primary" busy={pending && !sending} disabled={pending} busyText="Verificando…">
           Activar
         </Button>
-        <Button type="button" variant="ghost" onClick={send} disabled={pending}>
+        <Button type="button" variant="ghost" onClick={send} busy={sending} busyText="Mandando…" disabled={pending}>
           Mandame otro código
         </Button>
       </div>
