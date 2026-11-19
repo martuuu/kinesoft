@@ -354,9 +354,22 @@ export const SHELL_LAYOUTS = [
   "(display)/tv",
   "(legal)",
   "(sede)/[slug]",
+  // GA WEB-0 B (plan «GA» §5.2): el sitio de la marca y la ayuda. El layout de la ayuda vive en `(ayuda)/ayuda`.
+  "(marketing)",
+  "(ayuda)/ayuda",
   "cuenta",
   "onboarding",
   "plataforma-mfa",
+  // GA LOAD-MNT: layouts de entrada que montan la barra de navegación (server, 0 JS).
+  "(auth)",
+  "(booking)",
+  "aceptar-terminos",
+  "cuenta-desactivada",
+  "elegir-consultorio",
+  "invite",
+  "sin-acceso",
+  "suspendido",
+  "verificar-acceso",
 ];
 /**
  * Shells ANIDADOS (PP-W5 PERF): layouts que arman el marco de su sección debajo de un shell cuyo layout es solo server

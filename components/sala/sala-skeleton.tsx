@@ -15,11 +15,23 @@ import { SALA_COPY, SALA_COUNTERS } from "@/lib/sala-board-state";
  * de golpe. Los contadores muestran «–»: el título y los rótulos son reales y no cambian al cargar.
  *
  * Sin shimmer: es una pantalla que se abre una vez y queda abierta todo el día.
+ *
+ * `asRoute` (default `true`): es el esqueleto de una RUTA (`loading.tsx`) y lleva `data-skeleton`. Como `loading` del
+ * `dynamic()` de `SalaClient` va con `false`: ahí no hay navegación (es cambiar de cara desde Apariencia) y con
+ * `data-skeleton` prendía la barra de navegación (`html:has([data-skeleton]) .k-navprog`) y la página reentraba con el
+ * fundido de la transición de ruta (revisor de la corrida 4a, B3).
  */
-export function SalaBoardSkeleton() {
+export function SalaBoardSkeleton({ asRoute = true }: { asRoute?: boolean }) {
   const card = (h: number, i: number) => <div key={i} className="sala-skel" style={{ height: h }} />;
   return (
-    <div className="sala" aria-busy="true" aria-label="Cargando la sala de espera">
+    // GA TRX-A: `data-skeleton` en la raíz para que la transición de ruta lo trate como esqueleto (entra con la espera
+    // de 80 ms) y la barra de navegación siga visible mientras está en pantalla. Solo como ruta (ver `asRoute`).
+    <div
+      className="sala"
+      data-skeleton={asRoute ? "" : undefined}
+      aria-busy="true"
+      aria-label="Cargando la sala de espera"
+    >
       <style>{SALA_CSS}</style>
       <div className="sala-top">
         <header className="sala-head">

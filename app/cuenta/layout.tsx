@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { UIProviders } from "@/components/providers/ui-providers";
+import { NavProgress } from "@/components/layout/nav-progress";
 import { idleLoginHref, readIdleShellState } from "@/lib/idle-logout-internal";
 import { safeNext } from "@/lib/safe-next";
 
@@ -15,6 +16,10 @@ import { safeNext } from "@/lib/safe-next";
  * (que pinta `IdleExpired` y cierra la sesión) ANTES de renderizar; `redirect()` corta también los loaders de la
  * página hija (ver el comentario de `app/(app)/layout.tsx`). `x-pathname` lo pisa el middleware en cada request y
  * `safeNext` descarta lo que no sea un path propio.
+ *
+ * GA LOAD-MNT: monta la barra de navegación (`NavProgress`, barra + script en línea). Hallazgo M3: React no ejecuta un
+ * `<script>` insertado en una navegación del cliente, así que va en cada layout que puede ser la entrada de la sesión
+ * (lista en `[GA-LOAD-MNT1]`), nunca en el root (C-F3.1).
  */
 export default async function CuentaLayout({ children }: { children: React.ReactNode }) {
   const idle = await readIdleShellState();
@@ -22,5 +27,10 @@ export default async function CuentaLayout({ children }: { children: React.React
     const raw = headers().get("x-pathname");
     redirect(idleLoginHref(raw ? safeNext(raw, "") || null : null));
   }
-  return <UIProviders>{children}</UIProviders>;
+  return (
+    <UIProviders>
+      <NavProgress />
+      {children}
+    </UIProviders>
+  );
 }

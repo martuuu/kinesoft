@@ -10,6 +10,7 @@ import { verifyPlatformReauth } from "@/lib/platform-mfa-actions";
 import { safeNext } from "@/lib/safe-next";
 import { idleLoginHref, readIdleShellState } from "@/lib/idle-logout-internal";
 import { PlatformShell } from "@/components/plataforma/platform-shell";
+import { NavProgress } from "@/components/layout/nav-progress";
 import { UIProviders } from "@/components/providers/ui-providers";
 import { PlatformReauthProvider } from "@/components/plataforma/reauth-modal";
 import { verifyAccessHref } from "@/app/verificar-acceso/verify-access-logic";
@@ -94,6 +95,10 @@ export default async function PlatformLayout({ children }: { children: React.Rea
           support={target ? { tenantName: target.tenant.name } : null}
           endSupportAction={endSupport}
         >
+          {/* GA LOAD-MNT: barra de navegación (barra + script en línea, idempotente). Es `position: fixed` y `<main>`
+              no tiene transform: se ve arriba de todo igual que en el resto. Va acá adentro y no al lado de los providers
+              porque `platform-layout.test.ts` fija la cadena UIProviders > PlatformReauthProvider > PlatformShell. */}
+          <NavProgress />
           {bypass?.active && <TwoFactorBypassBand until={bypass.until} />}
           {children}
         </PlatformShell>

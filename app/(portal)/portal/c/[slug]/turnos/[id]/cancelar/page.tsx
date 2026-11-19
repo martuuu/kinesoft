@@ -1,3 +1,4 @@
+// load-ok: la página solo hace redirect() al detalle del turno: no pinta nada, no hay forma que mostrar ni conviene otro Suspense alrededor del redirect (#310, AUDIT:3491).
 import { redirect } from "next/navigation";
 import { clinicBooking } from "@/lib/portal-paths";
 

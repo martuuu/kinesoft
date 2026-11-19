@@ -1,3 +1,4 @@
+// load-ok: redirect() al ingreso sin sesión y a `next` con los legales al día; hoy salen como 307 real y con loading.tsx irían en el stream (#310, AUDIT:3491).
 /**
  * PP-UI-AUTH (W4, §5.1, PP0-f) · `/portal/incorporacion`: «Completá tus datos» la primera vez que una cuenta entra al
  * portal (sin `PatientUserProfile` con los Términos aceptados: `portalNeedsOnboarding`). La manda el hub después del

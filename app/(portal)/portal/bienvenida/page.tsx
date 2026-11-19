@@ -1,3 +1,4 @@
+// load-ok: redirect() al ingreso sin sesión; hoy sale como 307 real (sin loading en la ruta) y con loading.tsx iría dentro del stream (#310, AUDIT:3491).
 /**
  * PP-UI-AUTH (W4, PP0-f) · `/portal/bienvenida`: el resultado de la incorporación (prototipo `entrada.html#bienvenida`).
  * «¡Listo, <nombre>!» + los consultorios donde la cuenta ya tiene ficha vinculada (marca y próximo turno, de

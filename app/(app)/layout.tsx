@@ -7,6 +7,7 @@ import { UiPrefsProvider } from "@/components/layout/ui-prefs-context";
 import { UI_COOKIE, buildBootScript, parseUiCookie, type UiPrefs } from "@/lib/ui-tier";
 import { UIProviders } from "@/components/providers/ui-providers";
 import { AppShell } from "@/components/layout/app-shell";
+import { NavProgress } from "@/components/layout/nav-progress";
 // Solo el TIPO: un valor de un módulo `"use client"` llega acá como client reference (ver shell-tenant-choice.ts).
 import type { TenantBrand } from "@/components/layout/tenant-brand-context";
 import { effectivePalette, palettesForTenant } from "@/lib/brand-palettes";
@@ -285,6 +286,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           (`data-k-chrome`, `data-k-bnav`, `data-k-bnav-autohide`, `data-ui-tier`). */}
       {/* BR-P: con la paleta del consultorio (`brand.palette`): la de marca solo se pinta en su consultorio. */}
       <script dangerouslySetInnerHTML={{ __html: bootScript(prefs.palette, brand.palette, uiRaw === undefined ? null : ui) }} />
+      {/* GA LOAD-MNT: barra de navegación (barra + script en línea, idempotente). Una vez por layout de entrada, nunca
+          en el root (C-F3.1); la lista la fija `[GA-LOAD-MNT1]`. */}
+      <NavProgress />
       {/* MB2-TIER: arriba de Tweaks, que publica `t.dashChrome`/`t.sidebarCollapsed` desde la cookie (SSR sin salto). */}
       <UiPrefsProvider initial={ui} hasCookie={uiRaw !== undefined}>
       <TweaksProvider

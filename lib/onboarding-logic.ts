@@ -55,7 +55,8 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   // GA (SEO-0, plan «GA» §5.7): los segmentos de primer nivel que va a usar el SEO (comparativas, contenido, casos de
   // clientes, landings por disciplina y por intención de búsqueda, soporte). Mismo motivo que los de WEB-0 A: se reservan
   // antes de que existan sus carpetas, porque un alta en el medio tomaría el slug. Varios son nombres plausibles de
-  // consultorio («Kinesiología», «Turnos», «Osteopatía»): `slugify` les agrega `-kine` y el alta sigue (`[GA-SEO-01]`).
+  // consultorio («Kinesiología», «Turnos», «Osteopatía»): `slugify` les agrega `-consultorio` y el alta sigue
+  // (`[GA-SEO-01]`, `[GA-SEO-02]`).
   // Los cubre `pre.WEB.reservedSlugs` (lista literal `WEB_NEW_RESERVED_SLUGS`), que corre antes del push.
   "alternativas", "comparar", "blog", "guias", "recursos", "novedades", "demo",
   "clientes", "casos", "kinesiologia", "osteopatia", "turnos", "turnero", "soporte",
@@ -65,10 +66,23 @@ export function isValidSlug(slug: string): boolean {
   return SLUG_RE.test(slug) && !RESERVED_SLUGS.has(slug);
 }
 
+const RESERVED_SUFFIX = "-consultorio";
+
 /**
  * "Centro Kinésico Movare" → "centro-kinesico-movare". Nunca devuelve algo
- * inválido: si el nombre no deja nada usable (emojis, "!!") o cae en un slug
- * reservado, cae a "consultorio".
+ * inválido: si el nombre no deja nada usable (emojis, "!!") cae a
+ * "consultorio", y si cae en un slug reservado le agrega `-consultorio`
+ * ("Osteopatía" → "osteopatia-consultorio").
+ *
+ * Sufijo (decisión de Martin del 20-nov, plan «GA» §2c): antes era `-kine`, y
+ * un osteópata que se llamaba «Osteopatía» quedaba como `osteopatia-kine`.
+ * `-consultorio` sirve para cualquier disciplina. Solo afecta altas nuevas:
+ * `slugify` corre en `freeSlugFor` (alta) y en la vista previa del alta de
+ * Plataforma; el slug guardado de un consultorio existente no se recalcula.
+ * Largo: `SLUG_RE` admite 40; la base se recorta a 40 − 12 antes del sufijo
+ * (hoy el reservado más largo tiene 18, pero no dependemos de eso). El único
+ * reservado que termina en `-consultorio` es `elegir-consultorio`, y `elegir`
+ * no es reservado: el resultado nunca es otro reservado (lo cubre `[GA-SEO-02]`).
  */
 export function slugify(name: string): string {
   let s = name
@@ -79,7 +93,8 @@ export function slugify(name: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 36)
     .replace(/-+$/g, "");
-  if (s.length < 3 || RESERVED_SLUGS.has(s)) s = s.length >= 3 ? `${s}-kine` : "consultorio";
+  if (s.length < 3) return "consultorio";
+  if (RESERVED_SLUGS.has(s)) s = `${s.slice(0, 40 - RESERVED_SUFFIX.length).replace(/-+$/g, "")}${RESERVED_SUFFIX}`;
   return s;
 }
 

@@ -1,10 +1,10 @@
 {
-  "measuredAt": "2026-11-19, LOAD-RT (ola W0 de LOAD, GA §38) sobre 2292b8c; re-medido por LOAD-ZF3 (actionWithoutBusy 101 → 121: el escáner ahora también ve el botón SIN disabled con handler nombrado local que escribe; los otros seis sin cambios). Lo regraba el integrador de cada ola de adopción (W2); al llegar a 0 se fija como en CF5b.",
-  "actionWithoutBusy": 121,
-  "rawRouterNav": 41,
+  "measuredAt": "2026-11-19, LOAD-RT (ola W0 de LOAD, GA §38) sobre 2292b8c; re-medido por LOAD-ZF3 (actionWithoutBusy 101 → 121: el escáner ahora también ve el botón SIN disabled con handler nombrado local que escribe; los otros seis sin cambios). LOAD-SKL (W1): pageWithoutLoading 22 → 0 (5 loading.tsx nuevos en el alcance + 12 `load-ok` de página con notFound/redirect; los otros seis los regraba INT-W1). Lo regraba el integrador de cada ola de adopción (W2); al llegar a 0 se fija como en CF5b. LOAD-SUB (W1) bajó actionWithoutBusy 121 → 120 (AuthSubmit con aria-busy), rawRouterNav 41 → 40 (Reportes usa NavForm + useNavigate) y nativeGetForm 11 → 10 (la isla de Reportes sin method=get).",
+  "actionWithoutBusy": 120,
+  "rawRouterNav": 40,
   "navAfterSave": 16,
   "serverFormWithoutPending": 4,
-  "nativeGetForm": 11,
+  "nativeGetForm": 10,
   "downloadWithoutBusy": 6,
-  "pageWithoutLoading": 22
+  "pageWithoutLoading": 0
 }

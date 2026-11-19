@@ -39,6 +39,23 @@ const ALLOWLIST: { file: string; fragment: string; reason: string }[] = [
     fragment: 'KINESIOLOGY: "Kine"',
     reason: "Rótulo corto de la DISCIPLINA del plan (Kine · 3/10), no de la persona (§31.4: la disciplina no cambia).",
   },
+  // GA SEO-K (plan «GA» §5.7): la página `/para/kinesiologia` tiene que ganar la búsqueda REAL «software para
+  // kinesiólogos»; como en la landing, nombra a quién apunta el producto, no rotula a una persona del consultorio.
+  {
+    file: "lib/marketing/routes.ts",
+    fragment: 'title: "Software para kinesiólogos"',
+    reason: "SEO: <title> de /para/kinesiologia = la búsqueda real que la página apunta a ganar (§5.7), no un rótulo de persona.",
+  },
+  {
+    file: "lib/seo/keywords.ts",
+    fragment: 'primary: "software para kinesiólogos"',
+    reason: "SEO: intención de búsqueda principal de /para/kinesiologia (insumo de copy, §5.7), no un rótulo de persona.",
+  },
+  {
+    file: "lib/seo/keywords.ts",
+    fragment: '"agenda online para kinesiólogos"',
+    reason: "SEO: búsqueda relacionada real de /para/kinesiologia (la cita el brief de SEO-K), no un rótulo de persona.",
+  },
 ];
 
 function walk(dir: string, out: string[]): void {

@@ -1145,14 +1145,19 @@ html[data-nav="loading"] .k-navprog { display: block; }
   100% { transform: translateX(-6%); opacity: 1; }
 }
 /* Región viva de la navegación: la crea el script (vacía, al primer inicio) y dice «Cargando…» si la espera pasa de
-   1 s. Con movimiento es solo para lector de pantalla; con reduce motion se ve (abajo). */
+   1 s. Con movimiento es solo para lector de pantalla; con reduce motion se ve (abajo). Mismo patrón que `.k-sr-only`
+   (`margin: -1px`, sin padding ni borde): el script la agrega al final del `<body>` y sin eso sumaba 1 px de scroll
+   en una pantalla de alto exacto (revisor de la corrida 4a, M3). */
 .k-navprog-status {
   position: absolute;
   width: 1px;
   height: 1px;
+  padding: 0;
+  margin: -1px;
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+  border: 0;
 }
 
 /* Rótulo del esqueleto (`PageSkeleton`): A4 de 20 px + «Cargando la agenda…», flotando sobre los bloques para no
@@ -1220,6 +1225,7 @@ html[data-nav="loading"] .k-navprog { display: block; }
     height: auto;
     overflow: visible;
     clip: auto;
+    margin: 0;
     padding: 4px 10px;
     border-radius: 999px;
     font-size: 12px;
@@ -1227,6 +1233,84 @@ html[data-nav="loading"] .k-navprog { display: block; }
     color: var(--navy-700);
     background: #fff;
     border: 1px solid rgba(15, 30, 51, 0.12);
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────
+   [GA TRX-A] Transiciones entre páginas de la app y de Plataforma (plan GA §5.6; prototipo
+   `brand-kit/prototipos/trx-0-transiciones/`, elección de Martin del 19-nov: intensidad A «Sutil» con el esqueleto
+   «suave»). Reemplaza a `.k-page-in` SOLO en los templates: `.k-page-in` sigue para las entradas con `key` de la
+   agenda y del perfil del paciente.
+   - **Por qué en los hijos y no en el wrapper.** Con `.k-page-in` en el template se fundía el esqueleto y el contenido
+     real lo reemplazaba de golpe. La animación va en los hijos directos de `.k-route`: corre cada vez que React inserta
+     un nodo ahí (primero el esqueleto, después la página), y por eso también cubre `/pacientes` → `/pacientes/[id]`,
+     donde el template no se remonta. Los layouts de sección de `(app)` (caja, sala, planes…) devuelven un fragmento:
+     el esqueleto y la página siguen siendo hijos DIRECTOS en el DOM (lo custodia `[GA-TRX-A5]`).
+   - **Solo opacidad.** Un `transform` en el wrapper (o en un hijo) lo vuelve el containing block de los
+     `position: fixed` de la página (PF-0c: un drawer abierto en esos milisegundos quedaba anclado al wrapper).
+   - **`backwards` y no `both`:** durante la espera vale el `from`; al terminar no queda ninguna opacidad pisada.
+   - **Esqueleto «suave»:** 80 ms de espera (una respuesta rápida no lo llega a mostrar; no subirlo: es el hueco vacío
+     que se ve entre el clic y el esqueleto) y 260 ms `ease-in` en vez de los 120 ms del §5.6: con red «justa»
+     (~150 ms) a los 150 ms está casi transparente y no parpadea; con 400 ms llega entero igual.
+   - **Contenido:** 160 ms con `--ease-out`; a los 30 ms ya está al 60 %, así el cuadro vacío que deja React al sacar
+     el esqueleto no se lee como parpadeo (sin JS no hay fundido cruzado).
+   ───────────────────────────────────────────────────────────────── */
+@keyframes k-route-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes k-swap-in {
+  from {
+    opacity: 0.5;
+  }
+}
+.k-route > [data-skeleton] {
+  animation: k-route-in 260ms ease-in 80ms backwards;
+}
+.k-route > :not([data-skeleton]) {
+  animation: k-route-in 160ms var(--ease-out) backwards;
+}
+/* Cambio de solo consulta (la semana de la agenda): mientras carga, la capa se atenúa a 50 % (a los 100 ms, igual que
+   la barra); la capa nueva (montada con `key` por semana) sube desde 50 %. `html[data-nav]` sin valor: atenúa con la
+   barra (`"loading"`) y también cuando el control que navegó muestra su propia A4 (`"own"`, LOAD-MNT). Lista para
+   LOAD-AG: hace falta la `key` y que la navegación prenda `data-nav` (handoff de TRX-A). */
+.k-swap {
+  animation: k-swap-in 160ms var(--ease-out) backwards;
+  transition: opacity 120ms ease-out;
+}
+html[data-nav] .k-swap {
+  opacity: 0.5;
+  transition: opacity 160ms ease-out 100ms;
+}
+/* Barra de navegación mientras haya un esqueleto (handoff de LOAD-MNT). El script apaga `data-nav` cuando cambia la
+   URL, y con `loading.tsx` eso pasa en el mismo commit que monta el esqueleto: sin esta regla, en las rutas con
+   esqueleto la barra no llegaba a verse nunca (entra a los 100 ms). Como el `display` no cambia al pasar de
+   `data-nav` al esqueleto, el llenado sigue sin reiniciarse; se va cuando la página reemplaza al esqueleto. Regla
+   aparte (no en la lista de `html[data-nav]`): un navegador sin `:has()` descarta la regla entera. */
+html:has([data-skeleton]) .k-navprog {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* El contenido aparece entero; el esqueleto conserva su espera de 80 ms sin fundido (1 ms), así una respuesta
+     rápida tampoco lo muestra. La capa de la semana no se atenúa ni sube. */
+  .k-route > :not([data-skeleton]),
+  .k-swap {
+    animation: none;
+    transition: none;
+  }
+  .k-route > [data-skeleton] {
+    animation-duration: 1ms;
+  }
+  html[data-nav] .k-swap {
+    opacity: 1;
+    transition: none;
+  }
+  /* La barra quieta (bloque de LOAD-K) también se ve con un esqueleto, con el mismo retardo de 100 ms. */
+  html:has([data-skeleton]) .k-navprog {
+    visibility: visible;
+    transition: visibility 0s linear 100ms;
   }
 }
 

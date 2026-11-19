@@ -76,12 +76,14 @@ describe("[PF-0c] esqueletos de carga", () => {
 });
 
 describe("[PF-0c] template.tsx de (app)", () => {
-  it("no importa framer ni es client component: fade CSS .k-page-in", () => {
+  // GA TRX-A: la clase pasó de `.k-page-in` (fundía el wrapper) a `.k-route` (funde los hijos directos: el esqueleto y,
+  // después, la página). El resto del contrato PF-0c sigue: server component, sin framer, un solo <div>.
+  it("[GA-TRX-A1] no importa framer ni es client component: fade CSS .k-route", () => {
     const code = src("app/(app)/template.tsx");
     expect(code).not.toMatch(/framer-motion/);
     expect(code).not.toMatch(/^\s*["']use client["']/m);
     const html = renderToStaticMarkup(createElement(WorkspaceTemplate, null, createElement("p", null, "hola")));
-    expect(html).toBe('<div class="k-page-in" style="height:100%"><p>hola</p></div>');
+    expect(html).toBe('<div class="k-route" style="height:100%"><p>hola</p></div>');
   });
 });
 

@@ -25,6 +25,9 @@
  * - `stepUp: true`: `fn` se envuelve con `useStepUpAction()` ANTES de clasificar (el step-up llega como throw con
  *   `digest` y, sin esto, se mostraría «Algo falló al guardar»).
  * - `fn` devuelve `null` = el usuario canceló a mitad de camino (un confirm adentro): sin feedback.
+ * - `navigateTo: (data) => href | null` (GA · LOAD-NAV, relevamiento LOAD-0 §4.4): navega ADENTRO de la transición
+ *   (`navigateWith` de `hooks/use-navigate.ts`, que también prende la barra global), así `isBusy(key)` sigue en
+ *   «Guardando…» hasta que se pinta la página nueva. Reemplaza el `.then((o) => o.kind === "ok" && router.push(…))`.
  *
  * Reglas de feedback (diseño §1d, las aplica el que llama):
  * - Drawer o Modal que se cierra al guardar → `success` (toast). Lo cierra el caller con `outcome.kind === "ok"`.
@@ -55,6 +58,7 @@ import { useToast } from "@/components/ui/toast";
 import { STEP_UP_CANCELLED, useStepUpAction, type RunStepUpAction } from "@/components/account/step-up-modal";
 import { redactedMessageFor, useWriteNetMode } from "@/components/layout/write-rejection-net";
 import { ACTION_CLIENT_ERROR_KIND, reportClientError } from "@/lib/client-error-report";
+import { navigateWith, useOptionalRouter } from "@/hooks/use-navigate";
 import {
   DEFAULT_SAVE_KEY,
   createSaveGate,
@@ -65,7 +69,7 @@ import {
   type Saveable,
 } from "@/lib/save-action-core";
 
-export type { SaveOptions, SaveOutcome, Saveable, ToastSpec } from "@/lib/save-action-core";
+export type { NavTarget, SaveOptions, SaveOutcome, Saveable, ToastSpec } from "@/lib/save-action-core";
 
 export type SaveDefaults = Pick<SaveOptions<unknown>, "errorTo" | "errorTitle" | "stepUp">;
 
@@ -102,6 +106,7 @@ export function useSaveAction(defaults?: SaveDefaults): SaveAction {
   const toast = useToast();
   const runStepUp = useStepUpAction();
   const netMode = useWriteNetMode();
+  const router = useOptionalRouter();
   const [isPending, startTransition] = useTransition();
   const gate = useRef(createSaveGate());
   const [activeKey, setActiveKey] = useState<string | null>(null);
@@ -115,13 +120,13 @@ export function useSaveAction(defaults?: SaveDefaults): SaveAction {
 
   // Los valores que `run` lee van en un ref: así `run` es estable (se puede pasar a hijos memoizados) y no lee un
   // `defaults` viejo.
-  const live = useRef({ toast, runStepUp, netMode, defaults });
-  live.current = { toast, runStepUp, netMode, defaults };
+  const live = useRef({ toast, runStepUp, netMode, defaults, router });
+  live.current = { toast, runStepUp, netMode, defaults, router };
 
   const run = useCallback(<T,>(fn: () => Promise<Saveable<T> | null>, options?: SaveOptions<T>): Promise<SaveOutcome<T>> => {
     // Compuerta sincrónica: el segundo clic no marca nada ni llama a `fn`.
     if (gate.current.inFlight) return Promise.resolve({ kind: "skipped" });
-    const { toast: t, runStepUp: stepUp, netMode: mode, defaults: d } = live.current;
+    const { toast: t, runStepUp: stepUp, netMode: mode, defaults: d, router: rt } = live.current;
     const o: SaveOptions<T> = { ...d, ...options };
     const key = o.key ?? DEFAULT_SAVE_KEY;
     setActiveKey(key);
@@ -150,6 +155,8 @@ export function useSaveAction(defaults?: SaveDefaults): SaveAction {
       },
       report: (err) => reportClientError(err, { kind: ACTION_CLIENT_ERROR_KIND }),
       onSaved: (k) => setSavedKey(k),
+      // Sin router (render test sin App Router) no hay adónde navegar: en la app siempre hay.
+      navigate: (to) => rt && navigateWith(rt, to),
       redactedMessage: (err) =>
         redactedMessageFor(mode, typeof window === "undefined" ? "" : window.location.pathname, err),
     };

@@ -15,12 +15,16 @@
  *     bienvenida) heredaba el `/manifest.webmanifest` del root, y un paciente que «agregaba a inicio» ahí instalaba la
  *     app del EQUIPO (`start_url: /dashboard`). Los layouts del hub y del consultorio lo pisan (merge de metadata de
  *     Next: gana el más profundo), así que acá no impone nada.
+ *   - GA LOAD-MNT: la barra de navegación (`NavProgress`, barra + script en línea, server y 0 JS): una sola vez para el
+ *     hub y el consultorio. Hallazgo M3: React no ejecuta un `<script>` insertado en una navegación del cliente, así que
+ *     va en cada layout que puede ser la entrada de la sesión (lista en `[GA-LOAD-MNT1]`), nunca en el root (C-F3.1).
  */
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { DEFAULT_PALETTE } from "@/lib/brand-palettes";
 import { hubManifest } from "@/lib/portal-paths";
 import { portalPwaColors } from "@/lib/portal-pwa";
+import { NavProgress } from "@/components/layout/nav-progress";
 
 export const metadata: Metadata = {
   title: "Mi portal",
@@ -32,6 +36,7 @@ export const viewport: Viewport = { themeColor: portalPwaColors(DEFAULT_PALETTE)
 export default function PortalLayout({ children }: { children: ReactNode }) {
   return (
     <div className="k-app" style={{ minHeight: "100dvh", background: "var(--bg-panel)" }}>
+      <NavProgress />
       {children}
     </div>
   );

@@ -1,3 +1,4 @@
+// load-ok: notFound() del cobro o del consultorio inexistente; en el portal un notFound en el stream responde 200 (AUDIT:3601 fila 153) y no hay test de status. Hereda el esqueleto del consultorio.
 /**
  * [PP-UI-PAY] Comprobante de un pago online (`/portal/c/<slug>/pagos/<id>`; prototipo `#comprobante`). Pantalla
  * empujada: el header del layout pone «‹ Pagos» solo (`clinicBackTarget`, UI-CLI).

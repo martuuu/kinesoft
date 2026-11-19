@@ -1,3 +1,4 @@
+// load-ok: notFound() del turno ajeno o inexistente; en el portal un notFound en el stream responde 200 (AUDIT:3601 fila 153) y no hay test de status. Hereda el esqueleto del consultorio.
 /**
  * [PP-UI-CLI] Detalle de un turno del paciente (prototipo `consultorio.html#turno`, `#turno-plan`, `#turno-fuera`,
  * `#turno-b` y sus variantes; §5.1, R4/R5, D-PP-3/4/5, E4).

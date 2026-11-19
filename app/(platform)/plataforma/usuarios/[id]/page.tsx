@@ -1,3 +1,4 @@
+// load-ok: notFound() del usuario inexistente y en Plataforma no hay 404 en línea para renderizarlo como contenido; sin test de status no se suma loading propio (LOAD-SKL, #310 en AUDIT EJP-E2E-H1). Hereda el esqueleto de la lista.
 import { notFound } from "next/navigation";
 import { requirePlatformAdmin } from "@/lib/platform-actor";
 import { getPlatformAccountArchive, getPlatformUser } from "@/lib/platform-users-read";

@@ -125,6 +125,14 @@ describe("[GA-LOAD-K7] reducir movimiento", () => {
     const region = reduce.find((r) => r.selectors.some((s) => s.includes(".k-navprog-status")));
     expect(region).toBeDefined();
     expect(region!.body).toMatch(/clip:\s*auto/);
+    expect(region!.body).toMatch(/margin:\s*0;/); // deshace el -1px de la base: se ve entera
+    // [GA-LOAD-ZF4-2] Con movimiento es el patrón de `.k-sr-only` (revisor 4a, M3): sin el margen negativo ni el
+    // padding/borde en 0, el span al final del body sumaba 1 px de scroll.
+    const base = rules(motionCss()).find((r) => r.selectors.includes(".k-navprog-status"));
+    expect(base!.body).toMatch(/position:\s*absolute/);
+    expect(base!.body).toMatch(/margin:\s*-1px/);
+    expect(base!.body).toMatch(/padding:\s*0;/);
+    expect(base!.body).toMatch(/border:\s*0;/);
     // El rótulo del esqueleto no se esconde con reduce motion (su entrada demorada se apaga: aparece en el acto).
     const skel = reduce.find((r) => r.selectors.includes(".k-skel-label"));
     expect(skel!.body).toMatch(/animation:\s*none/);

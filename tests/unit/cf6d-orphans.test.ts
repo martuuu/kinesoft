@@ -46,8 +46,6 @@ const ORPHAN_MODULES: Record<string, string> = {
   "components/diagnostico/body-map-panel.tsx": DIAG,
   "components/diagnostico/refinement-panel.tsx": DIAG,
   "components/diagnostico/right-stack.tsx": DIAG,
-  "components/layout/nav-progress.tsx":
-    "GA LOAD-K (W0): la barra de navegación existe y la monta LOAD-MNT (W1) en los layouts de grupo; al montarla, esta entrada queda vieja y se borra",
   "components/layout/read-only-write-guard.tsx":
     "muerto, ver QF-GRD-H3: CF5a (458c87c) montó WriteRejectionNet en el layout en su lugar; lo leen 3 tests (boz-ui, cf5-save-core, cf5-save-ratchets)",
   "components/portal/portal-tabs.tsx":
@@ -58,6 +56,8 @@ const ORPHAN_MODULES: Record<string, string> = {
   "components/screens/diagnostico-wizard.tsx": DIAG,
   "components/ui/coming-soon.tsx":
     "muerto, ver QF-GRD-H2: su único montaje era el «Próximamente» de /diagnostico (CF, 476bdf5) y CF4 W2 (efcf3e9) lo sacó; cf-nav-layouts fija que no vuelva",
+  "components/ui/download-button.tsx":
+    "GA LOAD-SUB (W1): la primitiva de descarga existe y la adoptan en W2 LOAD-PAC1, LOAD-PAC2 y LOAD-MISC (los 6 de downloadWithoutBusy); al montarla, esta entrada queda vieja y se borra",
 };
 
 const LOADER = (who: string) =>

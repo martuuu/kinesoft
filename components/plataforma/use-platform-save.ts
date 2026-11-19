@@ -12,6 +12,9 @@
  * Cancelar el modal de re-verificación (o el del step-up) vuelve `{ ok:false, error: «Cancelaste la verificación…» }`;
  * igual que `withStepUp` (CF5-ZF2, ZB-9) se traduce a `null` = `cancelled`: cancelar a mitad de camino es sin feedback.
  *
+ * `navigateTo` (GA · LOAD-NAV) pasa tal cual a `useSaveAction`: navega adentro de su transición, después de la
+ * re-verificación y solo si la acción salió bien.
+ *
  * Fuera de `PlatformReauthProvider` (un render test, un componente reusado) `usePlatformAction` cae en su fallback sin
  * modal, con las mismas traducciones: no rompe.
  */

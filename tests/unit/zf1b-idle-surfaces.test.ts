@@ -87,6 +87,7 @@ import { GET as exportPatients } from "@/app/api/pacientes/export/route";
 import { GET as exportAgenda } from "@/app/api/agenda/export/route";
 import { GET as exportTenant } from "@/app/api/consultorio/export/route";
 import CuentaLayout from "@/app/cuenta/layout";
+import { NavProgress } from "@/components/layout/nav-progress";
 import PlatformLayout from "@/app/(platform)/layout";
 import { UIProviders } from "@/components/providers/ui-providers";
 import { IDLE_COOKIE, IDLE_DEFAULT_MINUTES, serializeIdleCookie } from "@/lib/idle-logout";
@@ -176,7 +177,10 @@ describe("[ZF1b] /cuenta/* y /plataforma con la sesión vencida por inactividad"
     fresh();
     const el = (await CuentaLayout({ children: "contenido" })) as ReactElement<{ children: unknown }>;
     expect(el.type).toBe(UIProviders);
-    expect(el.props.children).toBe("contenido");
+    // GA LOAD-MNT: la barra de navegación va antes de la página (`[GA-LOAD-MNT1]`); la página sigue igual.
+    const kids = el.props.children as [ReactElement, unknown];
+    expect(kids[0].type).toBe(NavProgress);
+    expect(kids[1]).toBe("contenido");
   });
 
   it("[ZF1b] app/(platform)/layout con kine_idle vencida → redirect ANTES del guard de Plataforma", async () => {

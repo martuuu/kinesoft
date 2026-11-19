@@ -1,3 +1,4 @@
+// load-ok: redirect() a /login sin sesión y a /dashboard con el alta cerrada; hoy salen como 307 real y con loading.tsx irían en el stream (#310, como /diagnostico, AUDIT:3491).
 import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ResendVerification } from "@/components/screens/resend-verification";

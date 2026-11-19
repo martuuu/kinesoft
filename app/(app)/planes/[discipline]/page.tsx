@@ -1,4 +1,3 @@
-import { notFound } from "next/navigation";
 import { getCapabilities } from "@/lib/authz";
 import { listServices } from "@/lib/bookings";
 import { listPlans } from "@/lib/plans-read";
@@ -13,6 +12,7 @@ import {
 } from "@/components/planes/planes-model";
 import { moduleWall } from "@/lib/module-wall";
 import { clinicalSurfaceAllowed } from "@/lib/clinical-wall";
+import { WorkspaceNotFound } from "@/components/layout/workspace-not-found";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +24,7 @@ export function generateMetadata({ params }: { params: { discipline: string } })
 /**
  * `/planes/[disciplina]` (S21, PD-11). La pestaña existe solo si el
  * consultorio tiene algún servicio con esa disciplina; un slug desconocido o
- * una disciplina sin servicio → `notFound`.
+ * una disciplina sin servicio → el 404 del workspace (`WorkspaceNotFound`).
  *
  * Los planes salen de `listPlans({discipline})` (S14): ACTIVE y PAUSED, sin
  * archivados, cada fila con el nivel del actor sobre su paciente (título null
@@ -48,7 +48,10 @@ export default async function PlanesDisciplinePage({
   const [services, caps] = await Promise.all([listServices(), getCapabilities()]);
   const disciplines = availableDisciplines(services);
   const discipline = resolveDisciplineTab(params.discipline, disciplines);
-  if (!discipline) notFound();
+  // [GA LOAD-SKL] El 404 se RENDERIZA (no `notFound()`), como el detalle de la biblioteca (CF6a ZF2, EJP-E2E-H1): con
+  // `loading.tsx` la página corre dentro de un Suspense y un `notFound()` en el stream cae en «Algo salió mal» (React #310)
+  // en vez de «No encontramos lo que buscás». El status ya era 200 (heredaba el loading de la lista): no se pierde nada.
+  if (!discipline) return <WorkspaceNotFound />;
 
   const res = await listPlans({ discipline });
   return (

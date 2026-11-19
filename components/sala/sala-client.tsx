@@ -33,7 +33,8 @@ import {
 const NO_LOCATIONS: ReadonlyArray<SalaLocationOption> = [];
 
 const SalaBoardFace = dynamic(() => loadBoardFace().then((mod) => mod.SalaBoardFace), {
-  loading: () => <SalaBoardSkeleton />,
+  // Sin `data-skeleton`: cambiar de cara no es una navegación (ni barra ni fundido de ruta; revisor de la corrida 4a, B3).
+  loading: () => <SalaBoardSkeleton asRoute={false} />,
 });
 const ReceptionDesk = dynamic(() => loadReceptionDesk().then((mod) => mod.ReceptionDesk), {
   loading: () => <SalaDeskSkeleton />,

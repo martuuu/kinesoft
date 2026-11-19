@@ -1,3 +1,4 @@
+// load-ok: redirect() sin sesión, permanentRedirect() del slug viejo y notFound(); sin test de status no se suma loading propio (#310 AUDIT:3491; 200 en el portal, AUDIT:3601 fila 153). Hereda el de Documentos.
 /**
  * T4 (FC-4a, C-FC8) · [PP-UI-TRT] Un documento compartido (prototipo `consultorio.html#documento`), en pantalla desde
  * el SNAPSHOT (`getPortalDocument`), no desde el PDF ni desde la historia clínica. Server, +0 kB de cliente (§24.9).

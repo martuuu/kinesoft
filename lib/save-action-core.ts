@@ -39,7 +39,17 @@ export type SaveOptions<T> = {
   errorTitle?: string;
   /** Envolver `fn` con el step-up de la 2FA (`useStepUpAction`) antes de clasificar errores. */
   stepUp?: boolean;
+  /**
+   * [GA · LOAD-NAV] Adónde ir después de guardar bien (null = quedarse). El hook navega ADENTRO de la misma transición
+   * (`fx.navigate`), así el botón sigue en «Guardando…» hasta que se pinta la página nueva; antes, el
+   * `.then(router.push)` apagaba el botón y la pantalla quedaba quieta hasta el commit. Con error, cancelado u omitido no
+   * navega.
+   */
+  navigateTo?: (data: T) => NavTarget | null;
 };
+
+/** Adónde navegar: un href, o con `replace` (no suma entrada al historial) / `scroll: false` (no sube al tope). */
+export type NavTarget = string | { href: string; replace?: boolean; scroll?: boolean };
 
 export const DEFAULT_SAVE_KEY = "save";
 
@@ -141,6 +151,8 @@ export type SaveEffects = {
   report(err: unknown): void;
   /** Recién guardado (para el «Guardado ✓» de `SaveButton`). */
   onSaved?(key: string): void;
+  /** `navigateTo` (LOAD-NAV): el hook pone `navigateWith(router, to)` de `hooks/use-navigate.ts`. */
+  navigate?(to: NavTarget): void;
 } & ClassifyContext;
 
 export function toToastArgs(spec: ToastSpec): [string, ToastOpts | undefined] {
@@ -180,6 +192,13 @@ export function runSave<T>(
   gate.inFlight = true;
   const key = options.key ?? DEFAULT_SAVE_KEY;
   const o = options as SaveOptions<unknown>;
+  const report = (err: unknown) => {
+    try {
+      fx.report(err);
+    } catch {
+      // Reportar nunca puede cambiar lo que ve el usuario.
+    }
+  };
   const run = async (): Promise<SaveOutcome<T>> => {
     fx.setInline(null);
     let res: Saveable<T> | null | undefined;
@@ -188,11 +207,7 @@ export function runSave<T>(
     } catch (err) {
       const c = classifyThrown(err, fx);
       if (c.kind === "rethrow") throw err;
-      try {
-        fx.report(err);
-      } catch {
-        // Reportar nunca puede cambiar lo que ve el usuario.
-      }
+      report(err);
       showError(c.message, undefined, o, fx, key);
       return { kind: "thrown", error: c.message };
     }
@@ -213,11 +228,16 @@ export function runSave<T>(
         fx.toast.success(title, opts);
       }
     } catch (err) {
-      try {
-        fx.report(err);
-      } catch {
-        // idem
-      }
+      report(err);
+    }
+    // Después del toast (sobrevive a la navegación), con la compuerta todavía tomada y adentro de la transición del
+    // hook: desde acá hasta que se pinta la página nueva, el `isPending` del hook mantiene el botón en «Guardando…».
+    // Aparte del toast: si armarlo falló, se navega igual (ya se guardó).
+    try {
+      const to = options.navigateTo?.(data);
+      if (to) fx.navigate?.(to);
+    } catch (err) {
+      report(err);
     }
     return { kind: "ok", data };
   };

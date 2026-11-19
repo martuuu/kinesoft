@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeEl, nextLink, setup } from "@/tests/helpers/nav-script-dom";
 import {
-  NAV_ATTR,
   NAV_CANCEL_EVENT,
   NAV_CAP_MS,
   NAV_IGNORE_ATTR,
@@ -25,92 +25,6 @@ import {
  * al parsear) y correría primero: vería `defaultPrevented = false` en un submit de server action. En `window`, en
  * burbuja, corre siempre después.
  */
-
-type Listener = (e: Record<string, unknown>) => void;
-
-class FakeEl {
-  attrs = new Map<string, string>();
-  children: FakeEl[] = [];
-  textContent = "";
-  id = "";
-  className = "";
-  constructor(
-    public tag: string,
-    attrs: Record<string, string> = {},
-    public parent: FakeEl | null = null
-  ) {
-    for (const [k, v] of Object.entries(attrs)) this.attrs.set(k, v);
-  }
-  getAttribute(k: string) {
-    return this.attrs.has(k) ? this.attrs.get(k)! : null;
-  }
-  setAttribute(k: string, v: string) {
-    this.attrs.set(k, String(v));
-  }
-  removeAttribute(k: string) {
-    this.attrs.delete(k);
-  }
-  hasAttribute(k: string) {
-    return this.attrs.has(k);
-  }
-  closest(sel: string): FakeEl | null {
-    if (sel !== "a[href]") throw new Error(`selector no soportado por el DOM falso: ${sel}`);
-    for (let n: FakeEl | null = this; n; n = n.parent) if (n.tag === "a" && n.hasAttribute("href")) return n;
-    return null;
-  }
-  appendChild(c: FakeEl) {
-    c.parent = this;
-    this.children.push(c);
-    return c;
-  }
-}
-
-function setup(start = "https://app.test/agenda?d=2026-11-19") {
-  let href = start;
-  const winL: Record<string, Listener[]> = {};
-  const docL: Record<string, Listener[]> = {};
-  const html = new FakeEl("html");
-  const body = new FakeEl("body", {}, html);
-  const location = {
-    get href() {
-      return href;
-    },
-    get origin() {
-      return new URL(href).origin;
-    },
-  };
-  const history = {
-    pushState(_s: unknown, _t: string, u?: string | null) {
-      if (u != null) href = new URL(String(u), href).href;
-    },
-    replaceState(_s: unknown, _t: string, u?: string | null) {
-      if (u != null) href = new URL(String(u), href).href;
-    },
-  };
-  const document = {
-    documentElement: html,
-    body,
-    createElement: (tag: string) => new FakeEl(tag),
-    getElementById: (id: string) => body.children.find((c) => c.id === id) ?? null,
-    addEventListener: (t: string, f: Listener) => void (docL[t] ??= []).push(f),
-  };
-  const win: Record<string, unknown> = {
-    document,
-    location,
-    history,
-    addEventListener: (t: string, f: Listener) => void (winL[t] ??= []).push(f),
-  };
-  const run = (script = NAV_PROGRESS_SCRIPT) => new Function("window", script)(win);
-  const fire = (type: string, ev: Record<string, unknown> = {}) => {
-    const e = { type, button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, defaultPrevented: false, ...ev };
-    for (const f of winL[type] ?? []) f(e);
-  };
-  const link = (attrs: Record<string, string>) => new FakeEl("a", attrs, body);
-  const nav = () => html.getAttribute(NAV_ATTR);
-  const status = () => (document.getElementById(NAV_STATUS_ID) as FakeEl | null)?.textContent ?? null;
-  const setHref = (u: string) => void (href = new URL(u, href).href);
-  return { win, html, body, history, document, run, fire, link, nav, status, docL, winL, setHref, kNav: () => win.__kNav as { start(h?: string): boolean; stop(): void } };
-}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -157,6 +71,7 @@ describe("[GA-LOAD-K1] el script ignora lo que no es una navegación de este doc
     t.run(); // un segundo montaje (dos layouts) no duplica listeners ni re-envuelve history
     expect(Object.keys(t.docL)).toEqual([]);
     expect(t.winL.click).toHaveLength(1);
+    expect(t.winC.click).toHaveLength(1); // [LOAD-MNT] la captura que reconoce al <Link> de Next
     expect(t.winL.submit).toHaveLength(1);
     expect(NAV_PROGRESS_SCRIPT).toBe(buildNavProgressScript());
     // Va crudo en un <script> del HTML: nada que cierre la etiqueta.
@@ -170,7 +85,7 @@ describe("[GA-LOAD-K2] al iniciar: html[data-nav] y aria-busy en el <a>", () => 
     t.run();
     const a = t.link({ href: "/pacientes?filter=archived" });
     const icon = new FakeEl("svg", {}, a);
-    t.fire("click", { target: icon, defaultPrevented: true }); // el <Link> de Next ya llamó preventDefault: igual es navegación
+    t.fire("click", { target: icon }, nextLink()); // el <Link> de Next llamó preventDefault: igual es navegación
     expect(t.nav()).toBe(NAV_LOADING);
     expect(a.getAttribute("aria-busy")).toBe("true");
     // La región se monta vacía al iniciar (siempre antes que su texto) y dice «Cargando…» solo si la espera se alarga.

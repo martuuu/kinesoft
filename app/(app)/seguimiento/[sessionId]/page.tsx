@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { getSessionDetail } from "@/lib/sessions";
 import { listSchedulablePlanSessions } from "@/lib/plans-read";
 import { getBookingClinicalNote } from "@/lib/clinical-notes-read";
@@ -12,6 +11,7 @@ import {
 } from "@/components/seguimiento/seguimiento-model";
 import { moduleWall } from "@/lib/module-wall";
 import { clinicalSurfaceAllowed } from "@/lib/clinical-wall";
+import { WorkspaceNotFound } from "@/components/layout/workspace-not-found";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +39,10 @@ export default async function Page({
   // CF (decisión 7 de Martin): sin `clinical.read` el layout redirige; la página corta igual (layout y página corren en paralelo).
   if (!(await clinicalSurfaceAllowed())) return null;
   const session = await getSessionDetail(params.sessionId);
-  if (!session) notFound();
+  // [GA LOAD-SKL] El 404 se RENDERIZA (no `notFound()`), como el detalle de la biblioteca (CF6a ZF2, EJP-E2E-H1): con
+  // `loading.tsx` la página corre dentro de un Suspense y un `notFound()` en el stream cae en «Algo salió mal» (React #310)
+  // en vez de «No encontramos lo que buscás». El status ya era 200 (heredaba el loading de la lista): no se pierde nada.
+  if (!session) return <WorkspaceNotFound />;
 
   // "Agendar" (S20): solo si el server la devuelve como agendable "sin turno"
   // para este actor. `listSchedulablePlanSessions` ya aplica el módulo

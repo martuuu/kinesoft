@@ -1,3 +1,4 @@
+// load-ok: notFound() del turno o de una ventana cerrada; en el portal un notFound en el stream responde 200 (AUDIT:3601 fila 153) y no hay test de status. Hereda el esqueleto del consultorio.
 /**
  * [PP-UI-CLI] «Cambiar día y horario» de un turno del paciente (prototipo `consultorio.html#reprogramar`, C-PP-M3,
  * D-PP-5).

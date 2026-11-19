@@ -24,8 +24,16 @@
  * Se pide en un idle apenas monta y, si alguien confirma antes de que llegue, al pedir la confirmación (la promesa ya
  * era asíncrona: el diálogo aparece cuando está el chunk). Si el chunk no baja, la confirmación resuelve `false` (nunca
  * queda colgada ni ejecuta la acción sin confirmar) y se reintenta en la próxima.
+ *
+ * [GA · LOAD-NAV] (hallazgo M4 del revisor de LOAD-K) Cancelar apaga la barra de navegación (`cancelNav()` →
+ * `k:nav-cancel` en `window`). Un link que hace `preventDefault` y pregunta antes de salir (la fila Plan y la de la ficha
+ * del drawer del turno, el dirty-guard de `setTab` de Configuración) ya prendió la barra con el clic: el script escucha
+ * `click` en `window`, DESPUÉS del handler de React. Si el usuario cancela no hay navegación que la apague y quedaba
+ * prendida hasta el tope de 20 s. Al confirmar no se despacha: el caller navega y el router la apaga. Por eso se
+ * despacha al cancelar y no al abrir: al abrir (adentro del handler de React) el script todavía no arrancó.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { cancelNav } from "@/hooks/use-navigate";
 
 type ConfirmTone = "default" | "danger";
 
@@ -72,6 +80,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
     resolver.current?.(value);
     resolver.current = null;
     setState(null);
+    if (!value) cancelNav();
   }, []);
 
   const cancel = useCallback(() => settle(false), [settle]);

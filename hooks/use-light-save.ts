@@ -18,8 +18,20 @@
  *
  * CF5-ZF5 (hallazgo 62): vivía en `components/screens/light-save.ts`; es un hook y lo usan onboarding, portal, turnero
  * e `/invite`, así que va con los demás en `hooks/`. Sigue sin importar `use-save-action` ([CF5-F3]).
+ *
+ * GA · LOAD-NAV (relevamiento LOAD-0 §4.4, la misma opción que `navigateTo` de `useSaveAction`): `body` recibe
+ * `navigateTo(href)`. Lo que pide se hace DESPUÉS de que `body` termina bien y adentro de la transición (`navigateWith`
+ * de `hooks/use-navigate.ts`, que también prende la barra global): `isBusy(key)` sigue hasta que se pinta la página
+ * nueva. Si `body` tira, no navega.
+ *
+ *     save.run("send", async (navigateTo) => {
+ *       const r = await sendCode(email);
+ *       if (!r.ok) return setError(r.error);
+ *       navigateTo("/portal");
+ *     });
  */
 import { useCallback, useRef, useState, useTransition } from "react";
+import { navigateWith, useOptionalRouter, type NavTarget } from "@/hooks/use-navigate";
 
 /** = `SAVE_COPY.network` / `SAVE_COPY.digest` de `lib/save-action-core.ts` (el test `[CF5-F2]` lo afirma). */
 export const LIGHT_SAVE_COPY = {
@@ -51,12 +63,24 @@ export function lightBusyKey(activeKey: string | null, isPending: boolean, lastK
   return activeKey ?? (isPending ? lastKey : null);
 }
 
+/** `body` de `run`: `navigateTo` anota adónde ir si termina bien (la última llamada gana). */
+export type LightBody = (navigateTo: (to: NavTarget) => void) => Promise<void>;
+
+/** Corre `body` y, si terminó sin tirar, navega a lo que pidió. Lo que tira sigue de largo. Pura: para el test. */
+export async function runLightBody(body: LightBody, navigate: (to: NavTarget) => void): Promise<void> {
+  const pick: { to?: NavTarget } = {};
+  await body((to) => {
+    pick.to = to;
+  });
+  if (pick.to) navigate(pick.to);
+}
+
 export type LightSave = {
   /**
    * Corre `body` adentro de una transition con try/catch. Un segundo `run` mientras hay uno en vuelo no hace nada
    * (compuerta sincrónica: el doble clic no manda dos veces). Lo que `body` tira queda en `thrown`.
    */
-  run(key: string, body: () => Promise<void>): void;
+  run(key: string, body: LightBody): void;
   /** Hay algo en vuelo (o la navegación/revalidación que disparó todavía no se pintó). */
   busy: boolean;
   /** ¿Este botón está trabajando? */
@@ -68,6 +92,9 @@ export type LightSave = {
 
 export function useLightSave(): LightSave {
   const [isPending, startTransition] = useTransition();
+  const router = useOptionalRouter();
+  const routerRef = useRef(router);
+  routerRef.current = router;
   const gate = useRef(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   // CF5 FR-4 (= H-E2E2-1, como `runKey` en `use-save-action.ts`): la última clave en un ref y no en estado. Desde un
@@ -76,7 +103,7 @@ export function useLightSave(): LightSave {
   const lastKey = useRef<string | null>(null);
   const [thrown, setThrown] = useState<string | null>(null);
 
-  const run = useCallback((key: string, body: () => Promise<void>) => {
+  const run = useCallback((key: string, body: LightBody) => {
     if (gate.current) return;
     gate.current = true;
     setActiveKey(key);
@@ -84,7 +111,7 @@ export function useLightSave(): LightSave {
     setThrown(null);
     startTransition(async () => {
       try {
-        await body();
+        await runLightBody(body, (to) => routerRef.current && navigateWith(routerRef.current, to));
       } catch (err) {
         const msg = lightThrownMessage(err);
         if (msg === null) throw err;

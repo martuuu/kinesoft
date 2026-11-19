@@ -122,16 +122,18 @@ describe("[CF3-SDR] RESERVED_SLUGS cubre las rutas de primer nivel de app/ y pub
       expect(isValidSlug(s), s).toBe(false);
       expect(isValidSlug(slugify(s)), `slugify(${s})`).toBe(true);
     }
-    // La reserva es exacta: los que empiezan igual siguen libres (`para-kine` es lo que devuelve `slugify("Para")`).
-    for (const s of ["paraiso-kine", "para-kine", "precioso", "ayudarte", "seguridad-vial", "funcionalidades-kine"])
+    // La reserva es exacta: los que empiezan igual siguen libres (`para-consultorio` es lo que devuelve
+    // `slugify("Para")` desde [GA-SEO-02]; antes era `para-kine`).
+    for (const s of ["paraiso-kine", "para-kine", "para-consultorio", "precioso", "ayudarte", "seguridad-vial", "funcionalidades-kine"])
       expect(isValidSlug(s), s).toBe(true);
-    expect(slugify("Para")).toBe("para-kine");
+    expect(slugify("Para")).toBe("para-consultorio");
   });
 
   // [GA-SEO-01] Plan «GA» §5.7 (SEO-0): los slugs de primer nivel que va a usar el SEO (comparativas, contenido, casos,
   // landings por disciplina y por intención) se reservan YA, igual que [GA-WEB-0A-1]: sus carpetas no existen y un alta
   // en el medio tomaría el slug. Varios son nombres plausibles de consultorio («Kinesiología», «Turnos», «Osteopatía»):
-  // el alta no se rompe, `slugify` les agrega `-kine` y `pickFreeSlug` numera después (`kinesiologia-kine-2`). En prod los
+  // el alta no se rompe, `slugify` les agrega `-consultorio` (era `-kine` hasta [GA-SEO-02]) y `pickFreeSlug` numera
+  // después (`kinesiologia-consultorio-2`). En prod los
   // chequea `pre.WEB.reservedSlugs` ([GA-WEB-0A-5]).
   const SEO_SLUGS = [
     "alternativas", "comparar", "blog", "guias", "recursos", "novedades", "demo",
@@ -146,19 +148,51 @@ describe("[CF3-SDR] RESERVED_SLUGS cubre las rutas de primer nivel de app/ y pub
     }
   });
 
-  it("[GA-SEO-01] un consultorio que se llama como uno de ellos recibe un slug válido con `-kine`, y la reserva es exacta", () => {
-    expect(slugify("Kinesiología")).toBe("kinesiologia-kine");
-    expect(slugify("KINESIOLOGIA")).toBe("kinesiologia-kine");
-    expect(slugify("Osteopatía")).toBe("osteopatia-kine");
-    expect(slugify("Turnos")).toBe("turnos-kine");
-    expect(slugify("Turnero")).toBe("turnero-kine");
-    expect(slugify("Demo")).toBe("demo-kine");
+  it("[GA-SEO-01] un consultorio que se llama como uno de ellos recibe un slug válido con `-consultorio`, y la reserva es exacta", () => {
+    expect(slugify("KINESIOLOGIA")).toBe("kinesiologia-consultorio");
+    expect(slugify("Turnero")).toBe("turnero-consultorio");
     // Con más palabras no choca: la reserva no es por prefijo.
     expect(slugify("Kinesiología Integral")).toBe("kinesiologia-integral");
     expect(slugify("Osteopatía del Sur")).toBe("osteopatia-del-sur");
     expect(slugify("Turnos Kine Palermo")).toBe("turnos-kine-palermo");
     for (const s of ["kinesiologia-integral", "osteopatia-sur", "blogkine", "demos", "casos-clinicos", "soporte-vital"])
       expect(isValidSlug(s), s).toBe(true);
+  });
+
+  // [GA-SEO-02] Decisión de Martin del 20-nov (plan «GA» §2c): el sufijo para un nombre que cae en un slug reservado pasa
+  // de `-kine` a `-consultorio`, porque «Osteopatía» → `osteopatia-kine` le queda mal a un osteópata. Solo cambia el
+  // slug que se propone en un alta nueva: el guardado de un consultorio existente no se recalcula.
+  it("[GA-SEO-02] el sufijo de un slug reservado es `-consultorio`, el resultado es válido, cabe en 40 y nunca es otro reservado", () => {
+    const cases: Array<[string, string]> = [
+      ["Osteopatía", "osteopatia-consultorio"],
+      ["Kinesiología", "kinesiologia-consultorio"],
+      ["Turnos", "turnos-consultorio"],
+      ["Demo", "demo-consultorio"],
+    ];
+    for (const [name, slug] of cases) {
+      expect(slugify(name), name).toBe(slug);
+      expect(isValidSlug(slug), slug).toBe(true);
+    }
+    // Un nombre largo no reservado no lleva sufijo: se recorta a 36 sin guion colgando, como siempre.
+    const long = slugify("Centro de Kinesiología y Osteopatía Integral del Sur de Buenos Aires");
+    expect(long).toBe("centro-de-kinesiologia-y-osteopatia");
+    expect(isValidSlug(long)).toBe(true);
+    // Todo reservado con forma de slug, pasado por `slugify`, da un slug válido (≤ 40, `SLUG_RE`) que no es reservado.
+    for (const r of RESERVED_SLUGS) {
+      const s = slugify(r);
+      expect(s.length, r).toBeLessThanOrEqual(40);
+      expect(isValidSlug(s), `slugify(${r}) = ${s}`).toBe(true);
+      expect(s.endsWith("-kine"), r).toBe(false);
+    }
+    // `elegir-consultorio` es el único reservado que termina en el sufijo: su base (`elegir`) no es reservada, así que
+    // ningún nombre lo produce por el sufijo. Si alguien reserva `elegir` (u otra base así), esto lo frena.
+    for (const r of RESERVED_SLUGS) {
+      if (!r.endsWith("-consultorio")) continue;
+      expect(RESERVED_SLUGS.has(r.slice(0, -"-consultorio".length)), r).toBe(false);
+    }
+    // Los cortos siguen cayendo a «consultorio» (no reservado; sí lo es «consultorios»).
+    expect(slugify("Tu")).toBe("consultorio");
+    expect(isValidSlug("consultorio")).toBe(true);
   });
 
   it("slugs de sede que se parecen a una ruta siguen siendo válidos (la reserva es exacta, no por prefijo)", () => {

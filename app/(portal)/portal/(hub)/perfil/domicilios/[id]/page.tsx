@@ -1,3 +1,4 @@
+// load-ok: notFound() del domicilio ajeno o inexistente; en el portal un notFound en el stream responde 200 (AUDIT:3601 fila 153) y no hay test de status. Hereda el esqueleto del hub.
 /**
  * [PP-UI-PERFIL] `/portal/perfil/domicilios/<id>`: editar o quitar un domicilio de la cuenta (prototipo
  * `hub.html#domicilio`, D-PP-13/20). El id sale de los domicilios VIVOS de la cuenta de la sesión (`getMyAccount`): uno

@@ -145,6 +145,9 @@ export function publicCopyFiles(): string[] {
     ...walk("components/ayuda"),
     ...["login", "signup", "forgot", "reset"].flatMap((n) => walk(`components/screens/${n}-screen.tsx`)),
     ...walk("lib/portal-copy.ts"),
+    // GA SEO-K: el registro de rutas públicas y las palabras clave son copy público (títulos, descripciones, búsquedas).
+    ...walk("lib/marketing"),
+    ...walk("lib/seo"),
     // [ZF3] A2: los bullets de las tarjetas de precio (landing y /precios) salen de acá, no de components/landing.
     ...walk("lib/saas-plans-public.ts"),
     // PP (H-KMAIL-3): los mails al PACIENTE son copy público (lo lee alguien que no es cliente del SaaS).

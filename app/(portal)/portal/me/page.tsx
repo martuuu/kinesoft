@@ -1,3 +1,4 @@
+// load-ok: la página solo hace redirect() a «Mi perfil» del hub (no pinta nada); con loading.tsx iría en el stream (#310, AUDIT:3491).
 import { redirect } from "next/navigation";
 import { hubProfile } from "@/lib/portal-paths";
 
