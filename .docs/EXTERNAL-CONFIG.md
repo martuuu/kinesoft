@@ -51,6 +51,8 @@ Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 >      informe (versión final del 18-nov, preguntas A1-A18). Con su OK, push A «publicación» (texto final, `announced`,
 >      `LEGAL_ENTITY`) y el aviso desde Plataforma › Legales; ≥ 15 días después del aviso completo, push B «vigencia»
 >      (`LEGAL_VERSION` y el borrado de fichas). Ninguno toca consolas.
+> 7. **GA** (plan §38, 19-nov): las consolas de ENT-1 W0 (staging, Vercel y Supabase Pro, Sentry, monitor, `main`
+>    protegida, Upstash, Mercado Pago de staging y Talo) van en el orden de [ENT-0 §4](plannings-claude/ga-ent0-auditoria.md).
 >
 > Las guías viejas del día del push (T3-T7) y del reset quedaron en [historico/](historico/PUSH-DIA.md).
 

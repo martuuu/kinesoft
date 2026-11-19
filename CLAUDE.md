@@ -429,6 +429,55 @@
       decisión `DISCARD` (antes «Descartar»); «Ignorar columna» es la opción del mapeo. **«Mi perfil»** = la pestaña
       personal de Configuración `?tab=mi-perfil` (foto y matrícula de la persona): **no** es «Mi perfil público» (la
       página pública del profesional) ni «Mi agenda».
+  - **§38 del plan (19-nov; «GA» = cara pública, marca, ayuda, cobros y nivel enterprise; plan
+    `~/.claude/plans/necesito-que-asumas-el-nifty-flask.md`, que sigue la numeración de `…-prancy-rossum.md`; rama
+    `refactor-landing-social-manual`, creada desde `5f8f5db`):**
+    - **Etapas y bloques.** 1 · Visual: «LAB» (dirección de arte; «LAB-1» logo, «LAB-2» patrones, «LAB-3» landing y
+      «LAB-4» sistema son **rondas de prototipos**, no olas), «WEB» (landing y páginas públicas: olas WEB-0..WEB-3 y
+      WEB-Z), «SIT» (sitio del consultorio en tres niveles) y «MKT» (kit de marca e Instagram en `brand-kit/`, MKT-0..3).
+      2 · Orden y ayuda: «SET» (Configuración y perfil, SET-0..3) y «AYU» (ayuda, FAQ y manual por rol, AYU-0..3).
+      3 · Cobros: «ENT-1» (cimientos y staging), «BIL» (Mercado Pago real, alta autogestionada, anual y Sitio, BIL-0..4)
+      y «TRF» (transferencias: TRF-0 spike, olas TRF-S y TRF-P). 4 · Salida: «ENT-2» y el gate «GA-Z». «ENT-0» = la
+      auditoría enterprise de solo lectura. El «-Z» de cada bloque no es el ZA/ZB/ZF/ZG de otras tandas.
+    - **No confundir.** «WEB-0 A..E» son **sesiones** de la ola WEB-0 (0-A reservas y guards, 0-B rutas, 0-C config,
+      0-D movimiento y primera escena, 0-E matriz de planes; «WEB-0 ZF» = su fixer), no las olas A0-A3. «SIT» toca la
+      misma sede `/<slug>` que «SD» de CF3 (ADR-036) pero no es SD; el «SIT-0» del 19-nov fueron los prototipos (el §5.3
+      del plan llamaba así a la ola de M41). «SET» no es «Ajustes» del portal ni una sesión de ajustes de otra tanda.
+      «BIL» no es el rol Facturación (`BILLING`) ni las sesiones `PP-PAY`. «ENT-0/1/2» no son las «INF-*» de T6/T7.
+      «NX» (Next 16 + React 19) y «PLAT» (Prisma 7, ESLint 9, Node 24) son tandas que **propone** ENT-0, sin planning;
+      «PLAT» no son los `[CF6-PLAT*]`.
+    - **Ejecutado (19-nov, commits locales, sin push):** `4c88899` LAB-1, LAB-2, LAB-3, SET-0, ENT-0 y MKT-0
+      (investigación de redes) · `1ff0d31` WEB-0 A, C y E (+ revisor y ZF), AYU-0, BIL-0 y TRF-0 · `0f567ec` SIT-0.
+      Faltan WEB-0 B y D (esperan LAB-4) y todo lo que sigue: espera la elección de prototipos (AUDIT «Ronda GA»).
+    - **Migraciones y ADR (reservados, ninguna escrita).** «M41» = `ga_sitio_niveles` (SIT, si el diseño la confirma),
+      «M42» = `ga_billing_anual_sitio` (BIL), «M43» = `ga_transfer_saas` (TRF-S), «M44» = `ga_transfer_pacientes`
+      (TRF-P); todas después del push único de CF6 (M36 → M40). ADR-056 = sitio en niveles, ADR-057 = ayuda y
+      contenido, ADR-058 = pago anual y alta autogestionada, ADR-059 = transferencias, ADR-060 = entornos y staging.
+    - **Decisiones y contratos.** «Decisiones 1-9 de GA» = las de Martin del 19-nov (§38.2: precios, anual −10 %, prueba
+      de 14 días, sitio en tres niveles, oferta lanzamiento, orden, Salas desde Consultorio, prototipos primero).
+      «D-GA-1..15» son las decisiones con default (§38.11; D-GA-14 = solo Salas pasa a Consultorio, D-GA-15 = el logo):
+      no son las CF-D* ni las D-CF*-n. Contratos «C-WEB*», «C-SIT*», «C-AYU*», «C-BIL*» y «C-TRF*» (los fija el
+      diseño de cada tanda; no son los C1-C14 de Planes) y «C-F7.1», enmienda posible de C-F7 (Ola F) si LAB elige
+      movimiento con librería.
+    - **Hallazgos.** «M1/M2» (medios) y «B1..B8» (bajos) del revisor de WEB-0 son **de GA WEB-0** (AUDIT «Ronda GA»): no
+      son los M1-M6 de CF4 ni los M*/B* de otras rondas. Las brechas de ENT-0 llevan guion: «S-1..12», «D-1..8»,
+      «O-1..9», «P-1..6», «L-1..7», «B-1..8» y «X-1..7» (`.docs/plannings-claude/ga-ent0-auditoria.md`): «B-n» no son los
+      B1..B8 de WEB-0, «D-n» no son las D-GA, «L-n» no son las «LG-*» de PV ni las «LEG-*» de CF6c y «P-n» no son las
+      olas P0-P4. En TRF-0, «(S)» = consultorio → plataforma y «(P)» = paciente → consultorio (olas TRF-S y TRF-P).
+    - **IDs de test** `[GA-<BLOQUE>-<sesión>-<n>]`: `[GA-WEB-0A-1..7]`, `[GA-WEB-0C-1..6]`, `[GA-WEB-0E-1..9]` y
+      `[GA-WEB-ZF-1..2]` (fixer). Chequeos del `--pre` sin migración: `pre.WEB.reservedSlugs` (FAIL frena) y
+      `pre.WEB.dormantRooms` (informativo).
+    - **Vocabulario.** **«Base» / «Sitio» / «Sitio PRO»** = los niveles del sitio del consultorio en `/<slug>` (incluido
+      · $149.000 por única vez · a presupuesto): no son el «sitio de la marca» (la landing y las páginas de WEB) ni la
+      `Location`. **«Oferta lanzamiento»** = el Sitio bonificado pagando el año al empezar en Consultorio o Clínica.
+      **«Salas dormidas»** = salas (`Room`) de un consultorio sin el módulo `salas` (PL-D7); desde WEB-0E las de un
+      Consultorio despiertan con el deploy. No es la «Sala de espera» (`salaEspera`, sigue en Clínica). **«Escenas de
+      producto»** = `components/scenes/` (todavía no existe): pantallas del producto con datos ficticios animadas por
+      CSS, sin montar los componentes reales. **«Prototipo»** = HTML suelto de `brand-kit/prototipos/` para elegir: no
+      es código de producción ni rigen ahí el bundle ni los contratos; lo elegido se reconstruye en la app.
+      **`brand-kit/`** = paquete aparte, versionado y fuera del build (`tsconfig`, `.vercelignore`, eslint;
+      `brand-kit/out/` ignorado): no es `design_source/` (ignorado, prototipos de VX0). **«Sello C»** = el logo actual;
+      **«monograma CO»** / **«sigla CO»** = la evolución en estudio (D-GA-15).
   - «Plan» choca en tres sentidos: plan de tratamiento, plan SaaS del tenant y plan de la obra social.
   - «Vertical» (`Tenant.vertical`: General / Kinesiología) es el tipo de consultorio: no es la «disciplina» de un
     servicio o plan (Kine / Osteo) ni el plan SaaS (`Tenant.plan`). «Kine PRO» = vertical Kinesiología + plan PRO.

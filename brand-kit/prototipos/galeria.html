@@ -1,0 +1,266 @@
+<title>Prototipos Consultorio Online</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  /* Tablero de decisiones: una columna de bloques en el orden en que hay que elegir; cada bloque = qué se decide + sus opciones como tarjetas con miniatura. */
+  :root {
+    --bg: #eef3fa; --surface: #ffffff; --surface-2: #f6f9fd; --line: #d2e2f4;
+    --ink: #0f1e33; --ink-2: #3a4d6c; --ink-3: #5a6b87;
+    --sky: #1f4fbe; --sky-soft: #e6effa; --lime: #c8f564; --lime-ink: #3d7010; --navy: #0f1e33; --on-navy: #f3f8fe;
+    --shadow: 0 1px 2px rgba(15,30,51,.06), 0 8px 24px rgba(15,30,51,.07);
+    --sans: "Onest", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg: #0b1626; --surface: #13233a; --surface-2: #182b46; --line: #27405f;
+    --ink: #f3f8fe; --ink-2: #c6cfdd; --ink-3: #9ba9bf;
+    --sky: #8fb5dd; --sky-soft: #1b2d4a; --lime: #c8f564; --lime-ink: #c8f564; --navy: #060d18; --on-navy: #f3f8fe;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.28); color-scheme: dark } }
+  :root[data-theme="dark"] {
+    --bg: #0b1626; --surface: #13233a; --surface-2: #182b46; --line: #27405f;
+    --ink: #f3f8fe; --ink-2: #c6cfdd; --ink-3: #9ba9bf;
+    --sky: #8fb5dd; --sky-soft: #1b2d4a; --lime: #c8f564; --lime-ink: #c8f564; --navy: #060d18; --on-navy: #f3f8fe;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.28); color-scheme: dark }
+
+  * { box-sizing: border-box }
+  body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.5; -webkit-font-smoothing: antialiased }
+  .wrap { max-width: 1120px; margin: 0 auto; padding-block: 28px 64px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+    display: flex; flex-direction: column; gap: 40px }
+  a { color: var(--sky) }
+  a:focus-visible, summary:focus-visible { outline: 3px solid var(--lime); outline-offset: 2px; border-radius: 6px }
+
+  .top { display: flex; flex-direction: column; gap: 14px }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -.02em }
+  .brand svg { flex: none }
+  .brand span { color: var(--ink-3); font-weight: 500 }
+  h1 { font-size: clamp(30px, 6vw, 52px); line-height: 1.02; letter-spacing: -.035em; font-weight: 800; margin: 0; text-wrap: balance }
+  h1 em { font-style: normal; color: var(--sky) }
+  .lede { max-width: 62ch; color: var(--ink-2); margin: 0; font-size: 17px }
+  .jump { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 4px 0 0; list-style: none }
+  .jump a { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--ink); text-decoration: none; font-weight: 600; font-size: 14px }
+  .jump a b { font-family: var(--mono); font-weight: 500; color: var(--ink-3); font-size: 12px }
+
+  section { display: flex; flex-direction: column; gap: 16px; scroll-margin-top: 16px }
+  .head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start }
+  @media (min-width: 860px) { .head { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 28px } }
+  .kicker { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 6px }
+  h2 { font-size: clamp(22px, 3.4vw, 30px); line-height: 1.1; letter-spacing: -.025em; margin: 0 0 8px; font-weight: 700; text-wrap: balance }
+  .head p { margin: 0; color: var(--ink-2); max-width: 60ch }
+  .decide { background: var(--navy); color: var(--on-navy); border-radius: 16px; padding: 16px 18px; min-width: 0 }
+  .decide h3 { margin: 0 0 8px; font-size: 12px; font-family: var(--mono); font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--lime) }
+  .decide ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 15px }
+  .decide .rec { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid rgba(243,248,254,.18); font-size: 14px; color: #c6cfdd }
+  .decide .rec b { color: var(--on-navy) }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 14px }
+  .card { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; text-decoration: none; color: inherit; box-shadow: var(--shadow); min-width: 0; transition: transform .18s cubic-bezier(.2,.7,.2,1), border-color .18s }
+  .card:hover { transform: translateY(-2px); border-color: var(--sky) }
+  .card img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; background: var(--surface-2); border-bottom: 1px solid var(--line) }
+  .card .body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 4px; flex: 1 }
+  .card .t { font-weight: 700; letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+  .card .d { color: var(--ink-2); font-size: 14px }
+  .card .go { margin-top: auto; padding-top: 8px; font-size: 13px; font-weight: 600; color: var(--sky) }
+  .tag { font-family: var(--mono); font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 999px; background: var(--lime); color: #0f1e33; letter-spacing: .02em }
+  .tag.q { background: var(--sky-soft); color: var(--ink-2) }
+
+  .reports { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; overflow: hidden }
+  .reports .row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 14px 16px; border-top: 1px solid var(--line) }
+  .reports .row:first-child { border-top: 0 }
+  @media (min-width: 760px) { .reports .row { grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: 20px } }
+  .reports .n { font-weight: 700 }
+  .reports .p { color: var(--ink-2); font-size: 15px }
+  code { font-family: var(--mono); font-size: 12.5px; background: var(--surface-2); border: 1px solid var(--line); padding: 1px 6px; border-radius: 6px; overflow-wrap: anywhere }
+  .alert { border-left: 4px solid var(--lime-ink); background: var(--surface); border-radius: 12px; padding: 14px 16px; border-top: 1px solid var(--line); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line) }
+  .alert h3 { margin: 0 0 6px; font-size: 16px }
+  .alert ul { margin: 0; padding-left: 18px; color: var(--ink-2); display: flex; flex-direction: column; gap: 6px; font-size: 15px }
+  footer { color: var(--ink-3); font-size: 13px; font-family: var(--mono) }
+  @media (prefers-reduced-motion: reduce) { .card { transition: none } .card:hover { transform: none } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <svg width="30" height="30" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f4fbe"/><stop offset="1" stop-color="#5e92cc"/></linearGradient></defs><rect width="48" height="48" rx="14" fill="url(#g)"/><g transform="translate(4.8 4.8) scale(.8)"><path d="M30.88 14.17 A12 12 0 1 0 30.88 33.83" stroke="#fff" stroke-width="6.5" stroke-linecap="round" fill="none" transform="translate(-.6 0)"/><circle cx="35.4" cy="24" r="4.4" fill="#c8f564"/></g></svg>
+      Consultorio <span>Online · plan GA · 19 de noviembre</span>
+    </div>
+    <h1>Prototipos para <em>elegir</em></h1>
+    <p class="lede">Siete bloques de diseño, cada uno con sus opciones navegables. Abrilos en el celular y en la compu, elegí y recién ahí se construye. Todos usan datos ficticios.</p>
+    <ul class="jump">
+      <li><a href="#logo"><b>01</b> Logo y CO</a></li>
+      <li><a href="#patrones"><b>02</b> Patrones</a></li>
+      <li><a href="#landing"><b>03</b> Landing</a></li>
+      <li><a href="#sitio"><b>04</b> Sitio del consultorio</a></li>
+      <li><a href="#configuracion"><b>05</b> Configuración</a></li>
+      <li><a href="#ayuda"><b>06</b> Ayuda</a></li>
+      <li><a href="#planes"><b>07</b> Planes y pago</a></li>
+      <li><a href="#informes"><b>+</b> Informes</a></li>
+    </ul>
+  </header>
+
+  <section id="logo">
+    <div class="head">
+      <div>
+        <p class="kicker">01 · LAB-1</p>
+        <h2>Marca en movimiento</h2>
+        <p>El Sello C actual con seis animaciones (entrada, reposo, carga, apertura y cierre de video) y tres evoluciones a monograma CO. Incluye la prueba de favicon a 16 píxeles y un selector de fondo.</p>
+      </div>
+      <div class="decide">
+        <h3>Qué elegir</h3>
+        <ul><li>¿Se mantiene el Sello C o evoluciona a CO? Si evoluciona, a cuál.</li><li>Qué animaciones quedan como oficiales.</li></ul>
+        <p class="rec"><b>Recomendado:</b> mantener el Sello C como ícono y que CO viva en el movimiento y en los patrones. Si evoluciona: Punto abierto.</p>
+      </div>
+    </div>
+    <div class="grid">
+      <a class="card" href="lab-1-logo/index.html"><img src="miniaturas/lab1.jpg" alt="Galería de animaciones del logo" loading="lazy" width="768" height="480"><div class="body"><div class="t">Logo y sigla CO</div><div class="d">Seis animaciones del Sello C, tres monogramas CO y dos wordmarks animados.</div><div class="go">Abrir galería →</div></div></a>
+    </div>
+  </section>
+
+  <section id="patrones">
+    <div class="head">
+      <div>
+        <p class="kicker">02 · LAB-2</p>
+        <h2>Patrones y fondos de CO</h2>
+        <p>Diez patrones derivados de la C y el punto, cada uno en cuatro colores, quietos y con movimiento sutil, probados en formato de post, historia y portada con texto encima.</p>
+      </div>
+      <div class="decide">
+        <h3>Qué elegir</h3>
+        <ul><li>Los tres que forman el sistema (uno protagonista, dos de apoyo).</li><li>El lima: ¿fondo pleno o solo acento sobre navy?</li></ul>
+        <p class="rec"><b>Recomendado:</b> Ondas de la C de protagonista, Retícula de sellos como textura y Bruma con grano como fondo callado.</p>
+      </div>
+    </div>
+    <div class="grid">
+      <a class="card" href="lab-2-patrones/index.html"><img src="miniaturas/lab2.jpg" alt="Galería de patrones" loading="lazy" width="768" height="480"><div class="body"><div class="t">Diez patrones</div><div class="d">Con interruptor de movimiento, guías de zona segura y selector de color.</div><div class="go">Abrir galería →</div></div></a>
+    </div>
+  </section>
+
+  <section id="landing">
+    <div class="head">
+      <div>
+        <p class="kicker">03 · LAB-3</p>
+        <h2>Tres direcciones de landing</h2>
+        <p>Cada una trae encabezado, hero, «Un día en tu consultorio» con movimiento atado al scroll, una sección más y el cierre. Las pantallas del producto están reconstruidas con datos ficticios.</p>
+      </div>
+      <div class="decide">
+        <h3>Qué elegir</h3>
+        <ul><li>La dirección base, o qué mezclar entre ellas.</li><li>Si el hero puede ser azul u oscuro, o tiene que ser claro como la app.</li><li>Los titulares son propuestas: se cruzan con cualquier dirección.</li></ul>
+        <p class="rec"><b>Recomendado:</b> B como base, con los módulos al modo de A y el cierre de C.</p>
+      </div>
+    </div>
+    <div class="grid">
+      <a class="card" href="lab-3-landing/direccion-a.html"><img src="miniaturas/land-a.jpg" alt="Dirección A" loading="lazy" width="768" height="480"><div class="body"><div class="t">A · Sobria</div><div class="d">«Del primer turno al cierre de caja.» Editorial, papel claro, la agenda como lámina.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="lab-3-landing/direccion-b.html"><img src="miniaturas/land-b.jpg" alt="Dirección B" loading="lazy" width="768" height="480"><div class="body"><div class="t">B · Audaz <span class="tag">recomendada</span></div><div class="d">«Agenda llena. Cabeza libre.» Color a sangre, tipografía enorme, tira horizontal.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="lab-3-landing/direccion-c.html"><img src="miniaturas/land-c.jpg" alt="Dirección C" loading="lazy" width="768" height="480"><div class="body"><div class="t">C · Libre</div><div class="d">«El consultorio cierra. La agenda sigue abierta.» El logo como reloj del día.</div><div class="go">Abrir →</div></div></a>
+    </div>
+  </section>
+
+  <section id="sitio">
+    <div class="head">
+      <div>
+        <p class="kicker">04 · SIT-0</p>
+        <h2>Sitio del consultorio</h2>
+        <p>El nivel Base (incluido) y tres estilos del Sitio de $ 149.000, cada uno con un conmutador entre dos consultorios ficticios para ver que aguanta marcas y cantidades de datos distintas.</p>
+      </div>
+      <div class="decide">
+        <h3>Qué elegir</h3>
+        <ul><li>La variante de Base.</li><li>Con cuántos estilos se lanza el Sitio y cuáles.</li><li>Si el Sitio muestra precios, fotos y la presentación de cada profesional.</li></ul>
+        <p class="rec"><b>Recomendado:</b> Base «Partida»; lanzar con A por defecto y B. Ojo: hoy la página del consultorio ya muestra gratis más que el Base nuevo.</p>
+      </div>
+    </div>
+    <div class="grid">
+      <a class="card" href="sit-0-sitio/base.html"><img src="miniaturas/sit-base.jpg" alt="Nivel Base" loading="lazy" width="768" height="480"><div class="body"><div class="t">Base <span class="tag q">incluido</span></div><div class="d">Dos variantes de un hero con logo, «Sacar turno» e «Ingresar».</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="sit-0-sitio/sitio-a.html"><img src="miniaturas/sit-a.jpg" alt="Sitio A" loading="lazy" width="768" height="480"><div class="body"><div class="t">Sitio A · Cálida <span class="tag">recomendada</span></div><div class="d">Papel tibio, formas redondas, portada en arco. La que más gana con una buena foto.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="sit-0-sitio/sitio-b.html"><img src="miniaturas/sit-b.jpg" alt="Sitio B" loading="lazy" width="768" height="480"><div class="body"><div class="t">Sitio B · Precisa <span class="tag">recomendada</span></div><div class="d">Tipográfica, con tabla de servicios y grilla de quién atiende cada día. No necesita fotos.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="sit-0-sitio/sitio-c.html"><img src="miniaturas/sit-c.jpg" alt="Sitio C" loading="lazy" width="768" height="480"><div class="body"><div class="t">Sitio C · Editorial</div><div class="d">Abre en el color profundo, con la frase como titular. Lista para sumarse después.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="sit-0-sitio/configuracion.html"><img src="miniaturas/sit-cfg.jpg" alt="Configuración del sitio" loading="lazy" width="768" height="480"><div class="body"><div class="t">Cómo se ofrece</div><div class="d">Configuración › «Sitio web»: Base, Sitio y Sitio PRO, la oferta y el editor.</div><div class="go">Abrir →</div></div></a>
+    </div>
+  </section>
+
+  <section id="configuracion">
+    <div class="head">
+      <div>
+        <p class="kicker">05 · SET-0</p>
+        <h2>Configuración ordenada</h2>
+        <p>La Configuración nueva en siete secciones más Ayuda, con «Mi cuenta» primera. Tiene selector de rol, buscador «¿Dónde cambio…?» y un interruptor que muestra de dónde viene cada opción.</p>
+      </div>
+      <div class="decide">
+        <h3>Qué elegir</h3>
+        <ul><li>Barra lateral agrupada (A) o secciones arriba (B).</li><li>Disolver «Mis fichas» y partir Cobros en reglas y cuentas.</li><li>Cambio de email solo para el equipo.</li></ul>
+        <p class="rec"><b>Recomendado:</b> A en la compu y lista agrupada en el celular. Son 18 decisiones; el detalle está en el informe.</p>
+      </div>
+    </div>
+    <div class="grid">
+      <a class="card" href="set-0-configuracion/index.html"><img src="miniaturas/set0.jpg" alt="Configuración nueva" loading="lazy" width="768" height="480"><div class="body"><div class="t">Configuración nueva</div><div class="d">Dos variantes de navegación, siete roles y la vista del portal del paciente.</div><div class="go">Abrir →</div></div></a>
+    </div>
+  </section>
+
+  <section id="ayuda">
+    <div class="head">
+      <div>
+        <p class="kicker">06 · AYU-0</p>
+        <h2>Ayuda y manual</h2>
+        <p>La portada de la ayuda con un buscador que funciona, un artículo completo con pasos y capturas, la página por rol, la ayuda del paciente y cómo aparece dentro de la app.</p>
+      </div>
+      <div class="decide">
+        <h3>Qué elegir</h3>
+        <ul><li>Portada «Manual» o «Guiada».</li><li>Dentro de la app: enlace simple o panel lateral.</li><li>El teléfono, el WhatsApp y el horario de soporte reales (los del prototipo son inventados).</li></ul>
+        <p class="rec"><b>Recomendado:</b> portada Manual con la fila de tareas de la Guiada, y enlace simple dentro de la app.</p>
+      </div>
+    </div>
+    <div class="grid">
+      <a class="card" href="ayu-0-ayuda/ayuda.html"><img src="miniaturas/ayu-home.jpg" alt="Portada de ayuda" loading="lazy" width="768" height="480"><div class="body"><div class="t">Portada de la ayuda</div><div class="d">Dos variantes, con buscador en vivo sobre 42 artículos.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="ayu-0-ayuda/articulo.html"><img src="miniaturas/ayu-art.jpg" alt="Artículo" loading="lazy" width="768" height="480"><div class="body"><div class="t">Un artículo</div><div class="d">«Dar un turno desde la agenda», con conmutador de rol y de plan.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="ayu-0-ayuda/rol.html"><img src="miniaturas/ayu-rol.jpg" alt="Página por rol" loading="lazy" width="768" height="480"><div class="body"><div class="t">Página por rol</div><div class="d">«Tu primer día», las tareas frecuentes y los artículos de cada rol.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="ayu-0-ayuda/en-la-app.html"><img src="miniaturas/ayu-app.jpg" alt="Ayuda dentro de la app" loading="lazy" width="768" height="480"><div class="body"><div class="t">Dentro de la app</div><div class="d">«¿Cómo funciona?» sobre la agenda: pestaña nueva o panel lateral.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="ayu-0-ayuda/paciente.html"><img src="miniaturas/ayu-pac.jpg" alt="Ayuda del paciente" loading="lazy" width="768" height="480"><div class="body"><div class="t">Ayuda del paciente</div><div class="d">Primero su consultorio, después soporte. Pública y dentro del portal.</div><div class="go">Abrir →</div></div></a>
+    </div>
+  </section>
+
+  <section id="planes">
+    <div class="head">
+      <div>
+        <p class="kicker">07 · BIL-0</p>
+        <h2>Planes y pago</h2>
+        <p>Lo que ve el Titular para probar, elegir plan y pagar, con todos los estados: en prueba, en gracia, solo lectura, al día y con un cargo vencido. Las cuentas están verificadas.</p>
+      </div>
+      <div class="decide">
+        <h3>Qué elegir</h3>
+        <ul><li>«Plan y uso» como tablero (A) o como ficha (B).</li><li>El proporcional al subir: en el próximo cargo o en el momento.</li><li>Si la oferta aplica a quien ya paga mensual.</li><li>Factura: el comprobante no la reemplaza (va con el contador).</li></ul>
+        <p class="rec"><b>Recomendado:</b> variante A, por la línea de tiempo del acceso y el recibo.</p>
+      </div>
+    </div>
+    <div class="grid">
+      <a class="card" href="bil-0-planes/plan-y-uso.html"><img src="miniaturas/bil-plan.jpg" alt="Plan y uso" loading="lazy" width="768" height="480"><div class="body"><div class="t">Plan y uso</div><div class="d">Dos variantes y seis estados.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="bil-0-planes/elegir-plan.html"><img src="miniaturas/bil-elegir.jpg" alt="Elegir plan" loading="lazy" width="768" height="480"><div class="body"><div class="t">Elegir o cambiar de plan</div><div class="d">Mensual y anual, la oferta, el Sitio y «Hoy pagás».</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="bil-0-planes/pagar.html"><img src="miniaturas/bil-pagar.jpg" alt="Pagar" loading="lazy" width="768" height="480"><div class="body"><div class="t">Pagar</div><div class="d">Mercado Pago y transferencia con alias propio, con todos sus casos.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="bil-0-planes/avisos.html"><img src="miniaturas/bil-avisos.jpg" alt="Avisos" loading="lazy" width="768" height="480"><div class="body"><div class="t">Bandas y avisos</div><div class="d">Lo que ve el Titular y lo que ve la Secretaría, en compu y celular.</div><div class="go">Abrir →</div></div></a>
+      <a class="card" href="bil-0-planes/facturacion.html"><img src="miniaturas/bil-fact.jpg" alt="Facturación" loading="lazy" width="768" height="480"><div class="body"><div class="t">Facturación</div><div class="d">Saldo, cargos, pagos y comprobante.</div><div class="go">Abrir →</div></div></a>
+    </div>
+  </section>
+
+  <section id="informes">
+    <div class="head">
+      <div>
+        <p class="kicker">Para leer en el repo</p>
+        <h2>Informes de la corrida</h2>
+        <p>No son prototipos: están como archivos en la rama <code>refactor-landing-social-manual</code>. Cada carpeta de prototipo trae además su <code>NOTAS.md</code> con el detalle y las dudas.</p>
+      </div>
+    </div>
+    <div class="reports">
+      <div class="row"><div class="n">Auditoría enterprise</div><div class="p">Qué falta para abrir el alta, con las tareas de consola en orden y el costo mensual de la infra. <code>.docs/plannings-claude/ga-ent0-auditoria.md</code></div></div>
+      <div class="row"><div class="n">Configuración</div><div class="p">Inventario completo, 40 mudanzas y 18 decisiones. <code>.docs/plannings-claude/ga-set0-configuracion.md</code></div></div>
+      <div class="row"><div class="n">Transferencias</div><div class="p">Qué permite el proveedor, el guion de 14 pruebas y el mail con las preguntas. <code>.docs/plannings-claude/ga-trf0-spike.md</code></div></div>
+      <div class="row"><div class="n">Redes</div><div class="p">Brief de las 18 piezas de Instagram, pilares y calendario de 30 días. <code>brand-kit/guidelines/investigacion-redes.md</code></div></div>
+    </div>
+    <div class="alert">
+      <h3>Antes de pushear esta rama</h3>
+      <ul>
+        <li>Corré el precheck de producción y mirá el bloque <code>WEB</code>: los cinco nombres reservados para las páginas nuevas tienen que dar PASS.</li>
+        <li>El mismo bloque avisa si algún consultorio del plan Consultorio tiene salas cargadas de antes, porque ahora las salas vienen desde ese plan.</li>
+        <li>De las ocho copias de seguridad guardadas, cuatro pesan 0 bytes. Antes de migrar, verificá que la copia nueva no esté vacía.</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer>Consultorio Online · plan GA · corrida del 19 de noviembre de 2026</footer>
+</div>
