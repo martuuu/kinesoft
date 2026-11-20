@@ -278,7 +278,9 @@ describe("[GA-WEB-0D] isla Reveal", () => {
     // Presupuesto: minificada pesa 0,73 kB (0,44 kB gzip, medido con esbuild el 19-nov; la entrada de página, 0,30 kB
     // gzip). El plan pide < 1 kB; el fuente sin comentarios ni espacios de más mide ~1 kB. Si esto crece, alguien le
     // sumó lógica a la isla: va en CSS o en otra isla diferida.
-    expect(code.replace(/\s+/g, " ").length).toBeLessThan(1300);
+    // WEB-HOME-R (20-nov): +~130 caracteres por el `MutationObserver` que marca las piezas que React recrea después
+    // del arranque (sin él quedaban ocultas para siempre: el título que «desapareció»). Tope nuevo: 1500.
+    expect(code.replace(/\s+/g, " ").length).toBeLessThan(1500);
     // La entrada de página tampoco suma nada: react y su CSS.
     const enter = stripComments(read("components/marketing/page-enter.tsx"));
     expect(enter).not.toMatch(/matchMedia|next\/navigation|cookie/);

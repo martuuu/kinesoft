@@ -50,7 +50,7 @@ export function Hero() {
         <Pattern spec={{ kind: "ondas", fx: 0.85, fy: 0.37, k: 1.25 }} width={1600} height={700} uid="hero-d" only="desktop" />
         <Pattern spec={{ kind: "ondas", fx: 1.04, fy: 0.47, k: 1.35 }} width={800} height={1500} uid="hero-m" only="mobile" />
       </PatternClip>
-      <div className={s.w}>
+      <div className={cx(s.w, s.heroIn)}>
         <Kicker>{c.kicker}</Kicker>
         <Titular as="h1" id="home-titulo" lines={c.headline} className={cx(s.d1, s.heroTitle)} />
         <div className={s.heroRow}>

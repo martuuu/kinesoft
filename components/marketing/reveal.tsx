@@ -25,6 +25,14 @@ import { usePathname } from "next/navigation";
  * Dónde se monta: una vez por página pública, en el layout, el template o la página. Depende de la ruta
  * (`usePathname`) para volver a buscar piezas después de cada navegación aunque viva en un layout, que no se remonta.
  *
+ * **Piezas que nacen tarde (WEB-HOME-R).** Lo oculto es «tiene `data-rv` y todavía no tiene `data-inview`». Si React
+ * reemplaza un nodo ya marcado (un Fast Refresh en dev, un refresh del árbol de servidor), el nodo nuevo nace sin la
+ * marca y, como el efecto solo corre al cambiar la ruta, nadie lo miraba: quedaba oculto para siempre. Es lo que vio
+ * Martin («bajé y subí y desapareció el título»): con el dev compartido recibiendo cambios, el `<h1>` se recreó y quedó
+ * con sus renglones bajo la máscara. Un `MutationObserver` mira los nodos agregados (antes de pintar) y a esas piezas
+ * las marca `"0"` si ya están a la vista o por encima, o las observa si están más abajo. Una pieza marcada no vuelve a
+ * esconderse nunca: ninguna regla oculta algo que tenga `data-inview`.
+ *
  * Una pieza entra cuando asoma por encima de la franja de abajo de la ventana: el 12 % de su alto (igual que el
  * prototipo), **con tope de 110 px** (`STRIP_MAX`, GA WEB-Z VIS). Lo último de una página tiene que poder subir hasta
  * ahí, y eso lo garantiza el pie del sitio, que no lleva `data-rv` y mide más de 110. Con el 12 % a secas no alcanzaba
@@ -68,8 +76,22 @@ export function watchReveal(): (() => void) | undefined {
     },
     { rootMargin: `0px 0px -${Math.min(Math.round(window.innerHeight * 0.12), STRIP_MAX)}px 0px` }
   );
-  document.querySelectorAll(TARGETS).forEach((el) => io.observe(el));
-  return () => io.disconnect();
+  // `late`: piezas que aparecen DESPUÉS del arranque (React reemplazó un nodo). Ver la cabecera.
+  const scan = (late?: boolean) =>
+    document.querySelectorAll(TARGETS).forEach((el) => {
+      if (late && el.getBoundingClientRect().top < window.innerHeight) el.setAttribute("data-inview", "0");
+      else io.observe(el);
+    });
+  scan();
+  const mo =
+    typeof MutationObserver == "function"
+      ? new MutationObserver((rs) => rs.some((r) => r.addedNodes.length) && scan(true))
+      : null;
+  mo?.observe(document.body, { childList: true, subtree: true });
+  return () => {
+    io.disconnect();
+    mo?.disconnect();
+  };
 }
 
 export function Reveal() {

@@ -8,6 +8,7 @@ import { Reveal } from "@/components/marketing/reveal";
 import { Closing } from "@/components/marketing/segments/kit";
 import { HOME_CLOSING, type HomeFlags } from "./content";
 import { Day } from "./day";
+import { DayScrollLoader } from "./day-scroll-loader";
 import { HomeFaq } from "./faq";
 import { Facts, Hero } from "./hero";
 import { Importar } from "./importar";
@@ -73,6 +74,7 @@ export function HomeContent({ plans, flags, offer, today, faq, startedAt, stage 
       <LandingContact startedAt={startedAt} />
       <Closing title={HOME_CLOSING.title} lead={HOME_CLOSING.lead} />
       <Reveal />
+      <DayScrollLoader />
     </PageEnter>
   );
 }

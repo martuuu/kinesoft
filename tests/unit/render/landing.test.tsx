@@ -167,7 +167,8 @@ describe("[GA-WEB2-HOME2] titular, landmarks y un solo <h1>", () => {
     const html = await render();
     const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
     expect(ids.length).toBe(new Set(ids).size);
-    const labelled = [...html.matchAll(/<section[^>]*aria-labelledby="([^"]+)"/g)].map((m) => m[1]);
+    // WEB-HOME-R: los paneles de «Un día» son `<article>` adentro de su `<section>` (la tira del prototipo).
+    const labelled = [...html.matchAll(/<(?:section|article)[^>]*aria-labelledby="([^"]+)"/g)].map((m) => m[1]);
     expect(labelled.length).toBeGreaterThanOrEqual(14);
     for (const id of labelled) expect(ids, id).toContain(id);
   });
@@ -205,8 +206,10 @@ describe("[GA-WEB2-HOME3] la narrativa del plan §5.2, en orden", () => {
     const limas = html.match(/<section[^>]*class="[^"]*_lima_[^"]*"[^>]*>/g) ?? [];
     expect(limas).toHaveLength(1);
     expect(limas[0]).toContain('id="oferta"');
-    const tone = (mark: string) => html.match(new RegExp(`<section[^>]*${mark}[^>]*>`))?.[0] ?? "";
-    expect(tone('id="dia"')).toMatch(/_navy_/);
+    const tone = (mark: string) => html.match(new RegExp(`<(?:section|article)[^>]*${mark}[^>]*>`))?.[0] ?? "";
+    // WEB-HOME-R: «Un día» es una sola sección (fondo Navy propio) y la portada es su primer panel, Navy.
+    expect(tone('id="dia"')).toMatch(/_day_/);
+    expect(html.slice(html.indexOf('id="dia"'), html.indexOf('data-panel="reserva"'))).toMatch(/_pnIntro_[^"]*_navy_|_navy_[^"]*_pnIntro_/);
     expect(tone('data-panel="reserva"')).toMatch(/_claro_/);
     expect(tone('data-panel="aviso"')).toMatch(/_sky_/);
     expect(tone('data-panel="llegada"')).toMatch(/_app_/);
@@ -547,9 +550,13 @@ describe("[GA-WEB2-HOME12] contratos de superficie pública en los archivos de l
   const CSS = HOME_FILES.filter((f) => f.endsWith(".css"));
   const noComments = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
-  it("[GA-WEB2-HOME12] todo es server: ningún `use client`, ni hooks, ni islas nuevas", () => {
+  // WEB-HOME-R (20-nov): la única isla propia de la home es la de «Un día» (la tira del prototipo). El cargador es chico y
+  // trae el motor con `import()` diferido; los dos los fija `tests/unit/ga-home-day-scroll.test.ts`.
+  const ISLANDS = ["day-scroll-loader.tsx", "day-scroll.tsx"];
+  it("[GA-WEB2-HOME12] todo es server: ningún `use client`, ni hooks, ni islas nuevas (salvo la de «Un día»)", () => {
     expect(TSX.length).toBeGreaterThanOrEqual(10);
-    for (const f of TSX) {
+    expect(TSX.filter((f) => ISLANDS.some((i) => f.endsWith(`/${i}`)))).toHaveLength(2);
+    for (const f of TSX.filter((x) => !ISLANDS.some((i) => x.endsWith(`/${i}`)))) {
       const src = noComments(read(f));
       expect(src, f).not.toMatch(/["']use client["']/);
       expect(src, f).not.toMatch(/\buse(State|Effect|Ref|Reducer|LayoutEffect)\b/);

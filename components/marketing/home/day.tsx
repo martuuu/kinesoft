@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { CajaScene } from "@/components/scenes/caja";
 import { CobroScene } from "@/components/scenes/cobro";
 import { MailScene, PushScene } from "@/components/scenes/notification";
@@ -11,20 +11,22 @@ import { Fin, Kicker, Titular, cx, tone, type Tone } from "./parts";
 import s from "./home.module.css";
 
 /**
- * GA WEB-2 HOME · «Un día en tu consultorio»: un turno de punta a punta en cuatro paneles (reserva online → aviso →
- * llegada y sala → cobro y caja), cada uno con su fondo y sus dos escenas. Diseño: `<section class="day">` de
- * `landing-home.html`.
+ * GA WEB-2 HOME · WEB-HOME-R · «Un día en tu consultorio»: un turno de punta a punta en cuatro paneles (reserva online
+ * → aviso → llegada y sala → cobro y caja), cada uno con su fondo y sus dos escenas. Diseño y comportamiento:
+ * `<section class="day">` de `landing-home.html` (estructura `.day-pin` › `.day-track` › `.pn` + `.pn-hold`, y
+ * `.day-prog`).
  *
- * **Diferencia con el prototipo, a propósito:** allá los paneles eran una tira horizontal en escritorio y un mazo en el
- * celular, movidos por una isla propia de 1,4 kB que además corría el reloj de cada panel. Esta tanda no suma islas
- * (brief de la corrida 5: las únicas son `reveal`, `page-enter`, `mobile-nav` y el form de contacto), así que va la
- * composición que el mismo prototipo muestra sin JS o con movimiento reducido: paneles apilados, la hora quieta y cada
- * par de escenas que corre al entrar en pantalla.
- *
- * - Cada panel es una `<section>` suelta (el componente devuelve un fragmento): `PageEnter` anima el contenido de cada
- *   sección y deja el fondo quieto, y eso exige que las secciones sean sus hijas directas.
- * - Las dos escenas de un panel cuentan lo mismo, así que comparten reloj: van en `run="off"` adentro de un contenedor
- *   con `play()`, que mueve `--p` para las dos (lo que recomienda `components/scenes/kit-b.tsx`).
+ * - **Escritorio (≥ 1024 × 620, con movimiento):** la sección queda fija y los paneles pasan en una tira horizontal al
+ *   scrollear, con la barra de progreso; cada panel entra (texto, escenas y la hora gigante) y sus escenas avanzan con
+ *   el scroll. **Celular con alto suficiente:** los paneles se apilan como un mazo (cada uno se fija arriba y el
+ *   siguiente lo tapa). Lo mueve la isla `day-scroll.tsx`, cargada diferida por `DayScrollLoader`: pone `day-hz` /
+ *   `day-deck` en el `<html>` y el CSS (`home.module.css`, «Un día») hace el resto.
+ * - **Sin JS, con movimiento reducido o en una ventana baja:** paneles apilados normales, todo visible; cada par de
+ *   escenas corre una vez al entrar en pantalla (`play()`) o se ve terminado.
+ * - Es UNA `<section>`: `PageEnter` anima su hijo directo (el marco) en la navegación interna.
+ * - Las dos escenas de un panel cuentan lo mismo y comparten reloj: van en `run="off"` adentro de `.pnSc`, que recibe
+ *   `--p` (de `play()` o de la isla). `data-e` marca lo que la isla corre al entrar un panel; `data-clock`, las horas
+ *   que corren los 3 minutos previos mientras pasa la escena (sin isla quedan en su hora).
  * - HD-18: la pantalla de TV y el aviso de la seña solo aparecen con su flag prendido.
  */
 
@@ -67,44 +69,63 @@ export function Day({ flags }: { flags: HomeFlags }) {
   const c = HOME_DAY;
   const panels = homeDayPanels(flags);
   return (
-    <>
-      <section className={cx(s.sx, s.dayIntro, tone("navy"))} id="dia" aria-labelledby="dia-titulo">
-        <div className={s.w}>
-          <Kicker>{c.kicker}</Kicker>
-          <Titular id="dia-titulo" lines={c.headline} outline={1} className={s.dayTitle} />
-          <div {...rv({ className: s.dayFoot })}>
-            <p className={s.lead}>{c.lead}</p>
-            <ol className={s.dayTimes} aria-hidden="true">
-              {panels.map((p) => (
-                <li key={p.id}>{p.time}</li>
-              ))}
-            </ol>
+    <section className={cx(s.sx, s.day)} id="dia" aria-labelledby="dia-titulo" data-day="">
+      <div className={s.dayPin}>
+        <div className={s.dayTrack} data-day-track="">
+          <div className={cx(s.pn, s.pnIntro, tone("navy"))}>
+            <div>
+              <Kicker>{c.kicker}</Kicker>
+              <Titular id="dia-titulo" lines={c.headline} outline={1} className={s.dayTitle} />
+              <div {...rv({ className: s.dayFoot })}>
+                <p className={s.lead}>{c.lead}</p>
+                <ol className={s.dayTimes} aria-hidden="true">
+                  {panels.map((p) => (
+                    <li key={p.id}>{p.time}</li>
+                  ))}
+                </ol>
+              </div>
+            </div>
           </div>
-        </div>
-      </section>
 
-      {panels.map((p) => (
-        <section key={p.id} className={cx(s.sx, s.pn, tone(TONE[p.id]))} data-panel={p.id} aria-labelledby={`dia-${p.id}`}>
-          <span className={s.pnHr} aria-hidden="true">
-            {p.time}
-          </span>
-          <div className={cx(s.w, s.pnIn)}>
-            <div {...rv({ className: s.pnTxt })}>
-              <p className={s.pnK}>
-                <b>{p.time}</b> {p.label}
-              </p>
-              <h3 id={`dia-${p.id}`} className={s.pnTitle}>
-                {p.title}
-                <Fin />
-              </h3>
-              <p className={s.pnText}>{p.text}</p>
-            </div>
-            <div {...play({ className: s.pnSc })} data-pair={p.id} aria-hidden="true">
-              {scenes(p.id, flags)}
-            </div>
-          </div>
-        </section>
-      ))}
-    </>
+          {panels.map((p) => (
+            <Fragment key={p.id}>
+              <article
+                className={cx(s.pn, tone(TONE[p.id]))}
+                data-panel={p.id}
+                data-scrub=""
+                aria-labelledby={`dia-${p.id}`}
+              >
+                <span className={s.pnHr} aria-hidden="true" data-e="hr" data-clock={p.time}>
+                  {p.time}
+                </span>
+                <div className={s.pnIn}>
+                  <div className={s.pnTxt} data-e="txt">
+                    <p className={s.pnK}>
+                      <b data-clock={p.time}>{p.time}</b> {p.label}
+                    </p>
+                    <h3 id={`dia-${p.id}`} className={s.pnTitle}>
+                      {p.title}
+                      <Fin />
+                    </h3>
+                    <p className={s.pnText}>{p.text}</p>
+                  </div>
+                  <div {...play({ className: s.pnSc })} data-pair={p.id} data-e="sc" aria-hidden="true">
+                    {scenes(p.id, flags)}
+                  </div>
+                </div>
+              </article>
+              <div className={s.pnHold} data-hold="" aria-hidden="true" />
+            </Fragment>
+          ))}
+        </div>
+        <div className={s.dayProg} data-day-prog="" aria-hidden="true">
+          {panels.map((p) => (
+            <i key={p.id}>
+              <span />
+            </i>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }

@@ -316,14 +316,26 @@
 }
 
 /* ── Hero ───────────────────────────────────────────────────────────────── */
-/* El encabezado del shell flota encima (70 px en escritorio, 62 en el celular).
-   GA WEB-Z VIS: la banda Sky contiene la escena entera. En el prototipo la agenda colgaba 210 px sobre la franja de
-   hechos y salía por la derecha; en el render real se leía como una pieza rota (la banda terminaba antes que la
-   agenda y la tercera columna quedaba cortada). El aire de abajo deja lugar a la chapa «Cobrado hoy», que cuelga de
-   la esquina de la agenda. */
+/* WEB-HOME-R · La composición del prototipo (`.hero`, `.hero-row`, `.board-wrap`, `.f-push`, `.f-cash`): la agenda sale
+   hacia el borde derecho (40 px más allá del margen) y cuelga 210 px sobre la franja de hechos, y los dos recortes
+   flotan sobre ella donde los puso el diseño. La primera pantalla es entera del hero: la banda Sky mide la ventana
+   menos lo que cuelga la agenda, así la agenda termina justo en el borde de abajo; si sobra alto, el aire va entre el
+   titular y la fila (la agenda queda abajo). El encabezado del shell flota encima (70 px en escritorio, 62 en el
+   celular). */
 .hero {
   position: relative;
-  padding: 118px var(--k-gutter-x) clamp(92px, 8vw, 124px);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 210px);
+  min-height: calc(100svh - 210px);
+  padding: 118px var(--k-gutter-x) 0;
+}
+.heroIn {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
 }
 .heroTitle {
   margin: 20px 0 0 -0.04em;
@@ -333,7 +345,8 @@
   grid-template-columns: minmax(0, 4.6fr) minmax(0, 7.4fr);
   gap: 40px;
   align-items: start;
-  margin-top: 66px;
+  margin-top: auto;
+  padding-top: 66px;
 }
 .heroCopy {
   display: grid;
@@ -349,12 +362,13 @@
 .note {
   color: var(--sky-300);
 }
-/* La agenda viva, entera adentro de su columna. La columna mide (91,6vw − 40 px) × 7,4/12 mientras la página no llega
-   a su tope de 1440: la unidad sale de ahí, entre 1 px (a 1024 quedan tres columnas de 170, con lugar para el servicio
-   y su pill) y el 1,18 del diseño. */
+/* La agenda viva (`.board-wrap` + `zoom: 1.18` del diseño = `--sc-u`). Por debajo de ~1700 de ancho la unidad baja con
+   la ventana, hasta 1 px a 1024: tres columnas de ~190 con lugar para el nombre y el estado. */
 .board {
   position: relative;
-  --sc-u: clamp(1px, calc((91.6vw - 40px) / 1026), 1.18px);
+  z-index: 3;
+  margin: 0 calc(-1 * var(--k-gutter-x) - 40px) -210px 0;
+  --sc-u: clamp(1px, calc((100vw - 300px) / 1200), 1.18px);
 }
 .board .boardAgenda {
   width: 100%;
@@ -362,11 +376,8 @@
     0 2px 4px rgba(8, 16, 40, 0.2),
     0 50px 110px rgba(6, 14, 40, 0.5);
 }
-/* Los dos recortes que flotan junto a la agenda, en una capa de adorno del tamaño de la agenda. Ninguno tapa un dato
-   (GA WEB-Z VIS; en el prototipo el aviso pisaba la barra de vistas y la chapa, dos turnos):
-   - el aviso se apoya en el borde de arriba y entra 10 px, que es el aire de la barra antes de su texto;
-   - la chapa cuelga de la esquina de abajo a la izquierda y entra 40 × 34 unidades: la columna de las horas, por debajo
-     de su último rótulo («12:00» termina a 38,6 del borde). */
+/* Los dos recortes, en una capa de adorno del tamaño de la agenda, en el lugar del diseño: el aviso sobre la barra de
+   la agenda, a 190 de su borde derecho, y la chapa «Cobrado hoy» saliendo 92 px por la izquierda, a 74 del pie. */
 .frags {
   position: absolute;
   inset: 0;
@@ -377,15 +388,15 @@
   position: absolute;
 }
 .fragPush {
-  right: 28px;
-  bottom: calc(100% - 10px);
-  width: 300px;
+  top: -46px;
+  right: 190px;
+  width: 297px;
   --sc-u: 1.1px;
   filter: drop-shadow(0 24px 50px rgba(6, 14, 40, 0.45));
 }
 .fragCash {
-  top: calc(100% - 34 * var(--sc-u));
-  right: calc(100% - 40 * var(--sc-u));
+  bottom: 74px;
+  left: -92px;
   display: grid;
   gap: 2px;
   padding: 14px 18px 15px;
@@ -431,10 +442,10 @@
 }
 
 /* ── Franja de hechos ───────────────────────────────────────────────────── */
-/* GA WEB-Z VIS: ya no deja 270 px para la agenda que colgaba del hero. */
+/* Deja los 210 px que cuelga la agenda del hero, más 60 de aire (el diseño: 270). */
 .facts {
   position: relative;
-  padding: clamp(56px, 6vw, 84px) var(--k-gutter-x) 0;
+  padding: 270px var(--k-gutter-x) 0;
 }
 .factsList {
   display: grid;
@@ -471,9 +482,29 @@
 }
 
 /* ── «Un día en tu consultorio» ─────────────────────────────────────────── */
-.dayIntro {
+/* WEB-HOME-R · Estructura y comportamiento del prototipo (`.day` › `.day-pin` › `.day-track` › `.pn` + `.pn-hold`, y
+   `.day-prog`). Base (sin isla, sin JS o con movimiento reducido): paneles apilados de una pantalla, todo visible. La
+   tira horizontal (`html.day-hz`) y el mazo (`html.day-deck`) están más abajo, dentro de
+   `prefers-reduced-motion: no-preference`; las clases las pone `day-scroll.tsx`. */
+.day {
   position: relative;
-  padding: 150px var(--k-gutter-x) 110px;
+  background: var(--navy-900);
+}
+/* El sensor del movimiento para la isla (sin `matchMedia`, ratchet de MB2): este valor solo existe sin movimiento
+   reducido. No mueve nada (solo cuenta para un `scrollIntoView`). */
+@media (prefers-reduced-motion: no-preference) {
+  .day {
+    scroll-margin-bottom: 1px;
+  }
+}
+.dayTrack {
+  display: flow-root;
+}
+.pn.pnIntro {
+  display: block;
+  min-height: 0;
+  padding-top: 150px;
+  padding-bottom: 110px;
 }
 .dayTitle {
   margin: 22px 0 0 -0.04em;
@@ -515,14 +546,34 @@
   color: var(--navy-900);
   font-weight: 700;
 }
+/* La barra de progreso y los separadores del mazo solo existen con la isla. */
+.dayProg,
+.pnHold {
+  display: none;
+}
+.dayProg i {
+  position: relative;
+  flex: 1;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.28);
+}
+.dayProg span {
+  position: absolute;
+  inset: 0;
+  background: white;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
 
-/* Un panel por momento del día, cada uno con su fondo. Alto de una pantalla, con tope: en un monitor alto no queda un
-   panel de 1400 px casi vacío. */
+/* Un panel por momento del día, cada uno con su fondo y el alto de una pantalla (el prototipo). */
 .pn {
   position: relative;
   display: grid;
   align-items: center;
-  min-height: min(100svh, 820px);
+  min-height: 100vh;
+  min-height: 100svh;
   padding: 120px var(--k-gutter-x) 84px;
   overflow: hidden;
 }
@@ -635,7 +686,7 @@
   z-index: 2;
   flex: none;
   margin: 230px 0 0 -8px;
-  --sc-u: min(0.8px, calc((91.6vw - 40px) / 1660));
+  --sc-u: min(1px, calc((100vw - 2 * var(--k-gutter-x) - 40px) / 1500));
 }
 .pnLock {
   flex: none;
@@ -675,6 +726,60 @@
 .pnCaja {
   flex: none;
   --sc-u: min(1.14px, calc((91.6vw - 20px) / 1091));
+}
+
+/* ── «Un día» con la isla ─────────────────────────────────────────────────
+   Escritorio (`html.day-hz`): la sección es alta (la isla le da el alto), el marco queda fijo y la isla corre la tira
+   en horizontal; cada panel mide una pantalla. Celular (`html.day-deck`, en el bloque del celular): cada panel se fija
+   arriba y el siguiente lo tapa. En los dos, las escenas siguen al scroll: la isla escribe `--p` en `.pnSc`, así que su
+   animación de `play()` se apaga (dos clases y el atributo: le gana a las reglas de `motion.module.css` sin depender
+   del orden de los módulos). */
+@media (prefers-reduced-motion: no-preference) {
+  :global(html.day-hz) .dayPin {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow: hidden;
+  }
+  :global(html.day-hz) .dayTrack {
+    display: flex;
+    width: max-content;
+    height: 100vh;
+    will-change: transform;
+  }
+  :global(html.day-hz) .pn {
+    flex: none;
+    width: 100vw;
+    height: 100vh;
+    min-height: 0;
+  }
+  :global(html.day-hz) .pn.pnIntro {
+    display: grid;
+    align-content: center;
+    padding-top: 110px;
+    padding-bottom: 70px;
+  }
+  :global(html.day-hz) .dayProg {
+    position: absolute;
+    right: var(--k-gutter-x);
+    bottom: 30px;
+    left: var(--k-gutter-x);
+    z-index: 5;
+    display: flex;
+    gap: 6px;
+    mix-blend-mode: difference;
+  }
+  /* Cada panel mide una pantalla: las escenas altas se achican con la ventana para no meterse bajo el encabezado. */
+  :global(html.day-hz) .pnPhone {
+    --sc-u: min(1.26px, calc((91.6vw - 40px) / 964), calc((100vh - 230px) / 452));
+  }
+  :global(html.day-hz) .pnLock {
+    --sc-u: min(1.28px, calc((91.6vw - 40px) / 942), calc((100vh - 230px) / 400));
+  }
+  :global(html.day-hz) .pnSc.pnSc[data-play],
+  :global(html.day-deck) .pnSc.pnSc[data-play] {
+    animation: none;
+  }
 }
 
 /* ── Para cada rol: acordeón horizontal (radios nativos, sin JS) ────────── */
@@ -1144,7 +1249,7 @@
   display: grid;
   grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
   gap: 48px;
-  align-items: start;
+  align-items: center;
 }
 .offerMain {
   min-width: 0;
@@ -1201,11 +1306,11 @@
 .offerCtas {
   margin-top: 32px;
 }
-/* El sitio asoma por arriba del bloque, sobre la sección anterior. */
+/* El sitio, centrado con el texto y subido 190 px (el diseño): asoma por arriba cuando el bloque es bajo. */
 .offerSite {
   position: relative;
   z-index: 2;
-  margin-top: calc(-1 * clamp(72px, 8vw, 110px) - 60px);
+  margin-top: -190px;
   --sc-u: 1.5px;
 }
 .lvls {
@@ -1468,7 +1573,7 @@
   }
   .heroRow {
     display: block;
-    margin-top: 24px;
+    padding-top: 24px;
   }
   .heroCopy {
     gap: 20px;
@@ -1485,36 +1590,37 @@
   .btnGhost {
     height: 54px;
   }
+  /* Lo que cuelga la agenda en el celular: 120 (el diseño). */
   .hero {
-    padding-bottom: 104px;
+    min-height: calc(100vh - 120px);
+    min-height: calc(100svh - 120px);
   }
-  /* Apilado, la agenda ocupa el ancho de la página (91,6vw): tres columnas a ~700 de diseño. El margen de arriba es
-     el lugar del aviso, que se apoya en su borde. */
+  /* La agenda (dos profesionales, ver el bloque de 899 px) sale por el borde derecho y cuelga 120 px sobre los hechos;
+     el margen de arriba es el lugar del aviso. */
   .board {
-    margin-top: 86px;
+    margin: 60px calc(-1 * var(--k-gutter-x)) -120px 10px;
     --sc-u: clamp(1px, calc(91.6vw / 700), 1.3px);
   }
   /* La sombra, más corta: la del escritorio caía entera sobre la barra de la agenda y la dejaba gris. */
   .fragPush {
+    top: -44px;
     right: auto;
-    left: 12px;
+    left: -18px;
     width: 250px;
     --sc-u: 0.92px;
     filter: drop-shadow(0 10px 22px rgba(6, 14, 40, 0.38));
   }
-  /* La chapa pasa a la esquina de abajo a la derecha y entra 22 unidades: ahí la grilla está libre (el último turno
-     de la última columna de `DEMO_BOOKINGS` termina a las 12:30, a 29 del borde). Si la demo suma un turno en esa
-     media hora, esto se revisa. */
   .fragCash {
-    top: calc(100% - 22 * var(--sc-u));
-    right: -6px;
+    top: 250px;
+    bottom: auto;
+    left: -20px;
     padding: 11px 14px;
   }
   .fragCash strong {
     font-size: 24px;
   }
   .facts {
-    padding-top: 48px;
+    padding-top: 160px;
   }
   .factsList {
     grid-template-columns: 1fr 1fr;
@@ -1529,7 +1635,7 @@
     font-size: 14px;
   }
 
-  .dayIntro {
+  .pn.pnIntro {
     padding: 96px 16px 60px;
   }
   .dayTitle {
@@ -1625,6 +1731,20 @@
   }
   .pnSc .pnCobro {
     display: none;
+  }
+  /* Mazo: cada panel se fija arriba y queda quieto mientras corre su escena; el siguiente lo tapa. */
+  @media (prefers-reduced-motion: no-preference) {
+    :global(html.day-deck) .pn:not(.pnIntro) {
+      position: sticky;
+      top: min(0px, calc(100svh - 690px));
+      height: 100svh;
+      min-height: 690px;
+      box-shadow: 0 -24px 60px rgba(6, 12, 28, 0.28);
+    }
+    :global(html.day-deck) .pnHold {
+      display: block;
+      height: 62vh;
+    }
   }
 
   .rl {
