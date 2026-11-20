@@ -123,8 +123,9 @@ describe("[CF6-SUPG] guard de la supresión (C-SUP9): mutaciones de ZA sobre los
     expect(g.ALLOWLIST.filter((r) => r.file === g.ERASURE_FILE)).toEqual([]);
     // Los archivables que solo la supresión puede borrar (C-SUP4 pasos 8 y 12): todo lo demás de ARCHIVABLE sigue prohibido.
     expect(g.ERASURE.filter((r) => g.ARCHIVABLE.has(r.model)).map((r) => r.model).sort()).toEqual(["booking", "patient", "payment", "userProfile"]);
-    // P0C-11: CF6a, CF6b y CF6c no abren la allowlist general.
-    expect(g.ALLOWLIST.length).toBe(29);
+    // P0C-11: CF6a, CF6b y CF6c no abren la allowlist general. GA SIT-IMG (C6 W1b) suma una: el puntero de la foto del
+    // sitio (`TenantSiteImage`, M42 sin archivedAt) se borra al reemplazar, como el logo se pone en NULL.
+    expect(g.ALLOWLIST.length).toBe(30);
   });
 
   it("[CF6-SUPG2] control positivo: el módulo de C-SUP4/C-SUP6 con su único importador pasa todos los guards", () => {

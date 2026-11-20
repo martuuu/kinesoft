@@ -41,6 +41,8 @@ describe.skipIf(!RUN)("[CF3-SDU] sede digital: horario por profesional, paleta y
       where: { id: T.tenantId },
       data: { siteEnabled: true, siteEnabledAt: new Date(), palette: "violet", name: `Sede ${s}`, businessHoursStart: 9, businessHoursEnd: 18 },
     });
+    // GA SIT (M42): sin otorgamiento la sede queda en Base; los sitios ya publicados entran como LEGACY (backfill).
+    await db.tenantSiteGrant.create({ data: { tenantId: T.tenantId, source: "LEGACY" } });
     await db.userProfile.update({ where: { id: T.userId }, data: { fullName: `Tomás Paredes ${s}` } });
     const main = await db.location.create({
       data: { tenantId: T.tenantId, name: "Centro", address: "Córdoba 1234", city: "Rosario", province: "Santa Fe", isPrimary: true },

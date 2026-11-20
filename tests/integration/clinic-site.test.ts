@@ -65,6 +65,10 @@ describe.skipIf(!RUN)("[CF3-SDK] loader de la sede digital", () => {
       },
     });
     privateUserIds.push(t.userId);
+    // GA SIT-SNAP: desde M42 el nivel se calcula de los otorgamientos (C-SIT1). Estas sedes son las «de antes» (CF3):
+    // el backfill de M42 les dio LEGACY (D-GA-5) y se ven como el Sitio clásico de siempre (C-SIT14). Sin otorgamiento
+    // quedarían en Base, que recorta casi todo lo que esta suite afirma.
+    await db.tenantSiteGrant.create({ data: { tenantId: t.tenantId, source: "LEGACY" } });
     return t;
   }
 
@@ -137,6 +141,8 @@ describe.skipIf(!RUN)("[CF3-SDK] loader de la sede digital", () => {
     if (prevEnforcement === undefined) delete process.env.TENANT_ACCESS_ENFORCEMENT;
     else process.env.TENANT_ACCESS_ENFORCEMENT = prevEnforcement;
     await db.tenantSlugAlias.deleteMany({ where: { slug: aliasSlug } });
+    // `TenantSiteGrant` → `Tenant` es ON DELETE RESTRICT (M42): fuera antes de la limpieza de la factory.
+    await db.tenantSiteGrant.deleteMany({ where: { tenantId: { in: tenants.map((t) => t.tenantId) } } });
     for (const t of tenants) await t.cleanup();
     await db.payer.deleteMany({ where: { id: payerId } });
     await db.$disconnect();
@@ -213,11 +219,12 @@ describe.skipIf(!RUN)("[CF3-SDK] loader de la sede digital", () => {
   it("[CF3-SDK-I6] caché: clave global, tag `global:sites`; revalidar refleja el apagado", async () => {
     const { keyParts } = useRealUnstableCache();
     expect(await getClinicSite(OK.slug)).not.toBeNull();
-    // CF3b PH-S: v3 (la forma compacta suma `photoUrl` por profesional).
-    expect(keyParts.at(-1)).toEqual(["clinic-site:snapshot:v3"]);
+    // CF3b PH-S: v3 (la forma compacta suma `photoUrl` por profesional). GA SIT-SNAP: v4 (nivel, variante, estilo…).
+    // La sede es un Sitio clásico (LEGACY, sin detalle que guardar): además del índice pide su detalle por slug.
+    expect(keyParts.filter((k) => k[0].startsWith("clinic-site:snapshot")).at(-1)).toEqual(["clinic-site:snapshot:v4"]);
     // Un slug basura no arma otra entrada: misma clave global.
     await getClinicSite(`basura-${s}`);
-    expect(new Set(keyParts.map((k) => k.join("|")))).toEqual(new Set(["clinic-site:snapshot:v3"]));
+    expect(new Set(keyParts.map((k) => k.join("|")))).toEqual(new Set(["clinic-site:snapshot:v4", "clinic-site:rich:v1"]));
 
     await db.tenant.update({ where: { id: OK.tenantId }, data: { siteEnabled: false } });
     try {

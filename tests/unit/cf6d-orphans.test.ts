@@ -66,6 +66,10 @@ const ORPHAN_ACTIONS: Record<string, string> = {
   "lib/bookings.ts#listBookingsInRange":
     "solo tests: la agenda usa listAgendaBookings desde B4.1; lo usan 8 tests de integración y 3 de perf (= server-surface-guard)",
   "lib/catalog.ts#suggestPayerForInsurer": "muerto, ver QF-GRD-H5: la UI de «Vincular a <Payer>» (M-cat) nunca se construyó",
+  "lib/clinic-showcase-settings.ts#setShowcaseListing": "GA C6 W1b (SIT-SHOW): la monta la tarjeta «Página de consultorios» de «Sitio web» en W2b, que saca esta entrada. Gate tenant.sensitive, rechaza soporte, zod .strict(), auditoría en la tx",
+  "lib/clinic-site-images.ts#removeSiteImage": "GA C6 W1b (SIT-IMG): pantalla en W2b (editor «Sitio web»), que saca esta entrada. Gate requireTenantSensitive + writableError, where tenantId",
+  "lib/clinic-site-images.ts#uploadSiteImage": "GA C6 W1b (SIT-IMG): pantalla en W2b (editor «Sitio web»), que saca esta entrada. Gate requireTenantSensitive + writableError, where tenantId",
+  "lib/clinic-site-request.ts#requestSiteUpgrade": "GA C6 W1b (SIT-S): la usa el Drawer «Pedir el Sitio» de «Sitio web» en W2b, que saca esta entrada. Gate tenant.sensitive, rechaza soporte, zod, rate limit 5/h, idempotente con FOR UPDATE",
   "lib/conditions.ts#listCustomConditions": LOADER("configuracion-page-loader"),
   "lib/dashboard.ts#getDashboardData": LOADER("getDashboardPageData (/dashboard)"),
   "lib/diagnosis.ts#loadCatalog":
@@ -84,6 +88,13 @@ const ORPHAN_ACTIONS: Record<string, string> = {
   "lib/platform-offer.ts#getOfferSettings": "GA C6 W1a: la monta el editor de Plataforma › Precios en W2a (OFE-UP), que saca esta entrada",
   "lib/platform-offer.ts#listOfferHistory": "GA C6 W1a: la monta el historial de Plataforma › Precios en W2a (OFE-UP), que saca esta entrada",
   "lib/platform-offer.ts#updateOffer": "GA C6 W1a: la usan los Drawers de Plataforma › Precios en W2a (OFE-UP), que saca esta entrada",
+  "lib/platform-showcase.ts#hideShowcaseTenant": "GA C6 W1b (SIT-SHOW): la monta la moderación de /consultorios en Plataforma en W2b, que saca esta entrada. Gate requirePlatformAdmin(directory.moderate) + zod + auditoría doble en la tx",
+  "lib/platform-showcase.ts#showShowcaseTenant": "GA C6 W1b (SIT-SHOW): la monta la moderación de /consultorios en Plataforma en W2b, que saca esta entrada. Gate requirePlatformAdmin(directory.moderate) + zod + auditoría doble en la tx",
+  "lib/platform-site-grants.ts#getTenantSiteGrants": "GA C6 W1b (SIT-G): la tarjeta «Sitio web» del detalle del consultorio en Plataforma la monta W2b, que saca esta entrada. Gate requirePlatformAdmin(billing.write|billing.read) + zod estricto + auditoría doble en la tx",
+  "lib/platform-site-grants.ts#grantTenantSite": "GA C6 W1b (SIT-G): la tarjeta «Sitio web» del detalle del consultorio en Plataforma la monta W2b, que saca esta entrada. Gate requirePlatformAdmin(billing.write|billing.read) + zod estricto + auditoría doble en la tx",
+  "lib/platform-site-grants.ts#listSiteGrantsToReview": "GA C6 W1b (SIT-G): la tarjeta «Sitio web» del detalle del consultorio en Plataforma la monta W2b, que saca esta entrada. Gate requirePlatformAdmin(billing.write|billing.read) + zod estricto + auditoría doble en la tx",
+  "lib/platform-site-grants.ts#revokeTenantSiteGrant": "GA C6 W1b (SIT-G): la tarjeta «Sitio web» del detalle del consultorio en Plataforma la monta W2b, que saca esta entrada. Gate requirePlatformAdmin(billing.write|billing.read) + zod estricto + auditoría doble en la tx",
+  "lib/platform-site-grants.ts#setTenantSiteGrantEnd": "GA C6 W1b (SIT-G): la tarjeta «Sitio web» del detalle del consultorio en Plataforma la monta W2b, que saca esta entrada. Gate requirePlatformAdmin(billing.write|billing.read) + zod estricto + auditoría doble en la tx",
   "lib/platform-support.ts#listSupportSessionsForTenant": LOADER("configuracion-page-loader («Accesos de soporte»)"),
   "lib/portal-profile.ts#submitPortalProfileChange":
     "muerto, ver QF-GRD-H4: su único llamador es profile-change-form.tsx (huérfano desde PP-W4); el portal usa requestPortalProfileChange",

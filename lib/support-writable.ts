@@ -32,6 +32,7 @@ export const SUPPORT_WRITABLE_FILES: ReadonlySet<string> = new Set([
   "lib/practitioner-schedule.ts",
   "lib/practitioner-public.ts",
   "lib/practitioner-self-settings.ts", // CF2 T-S3: solo la anticipación (el contacto y los avisos son personales)
+  "lib/clinic-site-settings.ts", // GA SIT-S (D-SIT-18): el CONTENIDO del sitio; publicar nunca (lo corta la action)
 ]);
 
 export const SUPPORT_WRITABLE_ACTIONS: ReadonlySet<string> = new Set([
@@ -67,6 +68,12 @@ export const SUPPORT_WRITABLE_ACTIONS: ReadonlySet<string> = new Set([
   "lib/tenant-settings.ts#setTenantAgendaRules", // CF-A: reglas de agenda del consultorio (pasos, anticipación del turnero)
   "lib/tenant-settings.ts#setPublicBookingEnabled",
   "lib/tenant-settings.ts#updateTenantBasics",
+  // Sitio web (GA SIT-S, D-SIT-18; D-GA-3: «la puesta a punto la hacemos nosotros»): soporte edita textos,
+  // interruptores, estilo, contacto e indicaciones por sede. El interruptor de PUBLICAR no: si el guardado de un
+  // soporte cambia `siteEnabled`, `updateSiteSettings` revierte la tx entera (`SupportCannotPublish`). Fuera a
+  // propósito: `lib/clinic-site-request.ts` (pedir el Sitio es plata) y `lib/clinic-showcase-settings.ts` (aparecer en
+  // `/consultorios` es publicar).
+  "lib/clinic-site-settings.ts#updateSiteSettings",
   // Usuarios y equipo (handoff a BO2-B)
   "lib/invitations.ts#createInvitation",
   "lib/invitations.ts#resendInvitation",

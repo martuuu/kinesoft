@@ -39,6 +39,8 @@ import { checkCronAuth } from "@/lib/cron-auth";
 import { maintenanceMode } from "@/lib/maintenance";
 import { runSaasBilling, type SaasBillingRunResult } from "@/lib/saas-billing-internal";
 import { runOfferChanges, type OfferRunResult } from "@/lib/saas-offer-internal";
+import { revalidateTag } from "next/cache";
+import { CLINIC_SITES_TAG } from "@/lib/cache-tags";
 import { storageSweepPending } from "@/lib/storage-internal";
 import { runMpConnectMaintenance, type MpConnectCronResult } from "@/lib/mp-connect/cron-internal";
 import { runPortalOtpPurge } from "@/lib/portal-auth-internal";
@@ -151,6 +153,7 @@ async function stage<T>(name: string, fn: () => Promise<T>): Promise<DailyStage<
 export async function runDaily(now: Date): Promise<{
   billing: DailyStage<SaasBillingRunResult>;
   offer: DailyStage<OfferRunResult>;
+  siteTier: DailyStage<{ revalidated: true }>;
   invitations: DailyStage<InvitationsExpireResult>;
   trialReminders: DailyStage<TrialRemindersResult>;
   healthDigest: DailyStage<HealthDigestResult>;
@@ -166,6 +169,11 @@ export async function runDaily(now: Date): Promise<{
   // GA OFE (M41, C-OFE3): cambios de la oferta con «rige desde» (descuento anual, Sitio, oferta lanzamiento, etapa
   // pública y días de prueba). Revalida `saas-plans` si aplicó alguno o si hoy es un borde de la oferta (R-8).
   const offer = await stage("offer", () => runOfferChanges(now));
+  // GA SIT (M42, R-9): las cortesías vencidas y las bonificaciones que caen por fecha no esperan al ISR de 10 min.
+  const siteTier = await stage("site_tier", async () => {
+    revalidateTag(CLINIC_SITES_TAG);
+    return { revalidated: true as const };
+  });
   const invitations = await stage("invitations", () => runInvitationsExpire(now));
   const trialReminders = await stage("trial_reminders", () => runTrialReminders(now));
   const healthDigest = await stage("health_digest", () => runHealthDigest(now));
@@ -188,6 +196,7 @@ export async function runDaily(now: Date): Promise<{
   return {
     billing,
     offer,
+    siteTier,
     invitations,
     trialReminders,
     healthDigest,

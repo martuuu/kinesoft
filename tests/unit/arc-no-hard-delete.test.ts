@@ -183,6 +183,7 @@ export const ALLOWLIST: readonly Row[] = [
   { file: "lib/patient-portal-requests-internal.ts", model: "emergencyContact", n: 1, reason: "reemplazo por edición: contacto de emergencia" },
   { file: "lib/practitioner-schedule.ts", model: "practitionerSchedule", n: 1, reason: "reemplazo por edición: horario semanal" },
   { file: "lib/directory-settings.ts", model: "practitionerSpecialty", n: 1, reason: "reemplazo por edición: especialidades" },
+  { file: "lib/clinic-site-images-internal.ts", model: "tenantSiteImage", n: 1, reason: "reemplazo de asset: foto del sitio (M42 sin archivedAt; GA SIT-IMG)" },
   { file: "lib/exercises.ts", model: "exerciseTag", n: 1, reason: "reemplazo por edición: etiquetas del ejercicio" },
   { file: "lib/catalog-tags.ts", model: "exerciseTag", n: 2, reason: "reemplazo por edición: etiquetas del ejercicio" },
   { file: "lib/diagnosis-internal.ts", model: "sessionExercise", n: 1, reason: "regeneración de la rampa del plan recién creado" },

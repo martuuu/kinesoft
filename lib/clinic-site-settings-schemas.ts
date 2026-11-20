@@ -29,6 +29,19 @@ import { z } from "zod";
 import { PUBLIC_DESCRIPTION_MAX } from "@/lib/directory-constants";
 import { normalizeArMobile } from "@/lib/phone-e164";
 import { ALL_PALETTES, type AppPalette } from "@/lib/brand-palettes";
+import {
+  SITE_BASE_LAYOUTS,
+  SITE_REQUEST_PAYMENTS,
+  SITE_SECTION_TOGGLES,
+  SITE_TEMPLATES_AVAILABLE,
+  type AvailableSiteTemplate,
+  type SiteBaseLayout,
+  type SiteRequestPayment,
+  type SiteSectionToggle,
+  type SiteTemplate,
+} from "@/lib/clinic-site-types";
+import type { SiteTierStatus } from "@/lib/site-tier";
+import type { ShowcaseSettings } from "@/lib/clinic-showcase-logic";
 
 export const SITE_TAGLINE_MAX = 120;
 export const SITE_DESCRIPTION_MAX = PUBLIC_DESCRIPTION_MAX;
@@ -47,6 +60,21 @@ export const SITE_SETTINGS_COPY = {
   paletteNotAllowed: "Esos colores son los de la marca de otro consultorio.",
   notFound: "No encontramos el consultorio. Recargá la página.",
   invalid: "Revisá los datos.",
+  // GA SIT-S (corrida 6): ajustes de `TenantSite`, indicaciones por sede y «Pedir el Sitio».
+  instagram: "Revisá el usuario de Instagram: letras, números, puntos y guiones bajos (por ejemplo, @alameda.kine).",
+  visitNoteTooLong: "«Antes de venir» puede tener hasta 240 caracteres.",
+  arrivalNoteTooLong: "Las indicaciones para llegar pueden tener hasta 200 caracteres.",
+  oneLine: "Este texto va en una sola línea.",
+  templateUnavailable: "Ese estilo todavía no está disponible.",
+  templateNeedsSite: "El estilo se elige cuando tenés el Sitio.",
+  classicIsGone: "El diseño anterior no se puede volver a elegir.",
+  locationNotFound: "Una de las sedes ya no existe. Recargá la página.",
+  locationRepeated: "Una sede aparece dos veces. Recargá la página.",
+  supportPublish: "Soporte puede ayudar con el contenido del sitio, pero publicarlo o despublicarlo lo decide el consultorio.",
+  requestSupport: "El pedido del Sitio lo hace el consultorio: soporte no lo puede pedir en su nombre.",
+  requestAlreadySite: "Ya tenés el Sitio.",
+  requestMessageTooLong: "El mensaje puede tener hasta 1000 caracteres.",
+  requestPayment: "Elegí cómo lo querés pagar.",
 } as const;
 
 /** "" / espacios / null → null; si no, recortado. */
@@ -116,6 +144,83 @@ const email = z
   .transform((v) => blankToNull(v)?.toLowerCase() ?? null)
   .refine((v) => v === null || z.string().email().safeParse(v).success, { message: SITE_SETTINGS_COPY.email });
 
+// ──────────────────────────────────────────────────────────────────────
+// GA SIT-S (corrida 6, M42): `TenantSite` y `Location.arrivalNote`
+// ──────────────────────────────────────────────────────────────────────
+
+export const SITE_VISIT_NOTE_MAX = 240;
+export const LOCATION_ARRIVAL_NOTE_MAX = 200;
+export const SITE_REQUEST_MESSAGE_MAX = 1000;
+
+/** Espejo de `TenantSite_instagram_check` (M42). */
+const INSTAGRAM_RE = /^[a-z0-9_]([a-z0-9._]{0,28}[a-z0-9_])?$/;
+
+/**
+ * Instagram del CONSULTORIO: acepta `@usuario`, `usuario` o la URL de su perfil (`instagram.com/usuario/?igsh=…`, con o
+ * sin `https://` y `www.`) y devuelve solo el usuario en minúsculas (lo que guarda la columna y lo que el render vuelve
+ * a armar como link). null = no es un usuario válido. Una URL de otra cosa (una publicación, un reel) no es un perfil:
+ * se rechaza en vez de guardar «p».
+ */
+export function normalizeInstagram(raw: string): string | null {
+  let t = raw.trim();
+  const url = /^(?:https?:\/\/)?(?:www\.|m\.)?instagram\.com\/([^/?#]+)\/?(?:[?#].*)?$/i.exec(t);
+  if (url) t = url[1];
+  else if (/instagram\.com/i.test(t)) return null;
+  t = t.replace(/^@/, "").toLowerCase();
+  if (t === "p" || t === "reel" || t === "stories" || t === "explore") return null;
+  return INSTAGRAM_RE.test(t) ? t : null;
+}
+
+const instagram = z
+  .string()
+  .max(200, SITE_SETTINGS_COPY.instagram)
+  .nullable()
+  .optional()
+  .transform((v, ctx) => {
+    // Ausente = no tocar (sin esto el form de CF3, que no lo manda, «borraría» el Instagram).
+    if (v === undefined) return undefined;
+    const t = blankToNull(v);
+    if (t === null) return null;
+    const u = normalizeInstagram(t);
+    if (u === null) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: SITE_SETTINGS_COPY.instagram });
+      return z.NEVER;
+    }
+    return u;
+  });
+
+/** Una línea, sin controles, 1..max code points (CHECK `~ '\S' AND !~ '[[:cntrl:]]'`). */
+function oneLine(max: number, tooLong: string) {
+  return z
+    .string()
+    .max(4000, tooLong)
+    .nullable()
+    .optional()
+    // Ausente = no tocar; "" o null = borrar.
+    .transform((v) => (v === undefined ? undefined : blankToNull(v)))
+    .refine((v) => v == null || !CONTROL_ANY.test(v), { message: SITE_SETTINGS_COPY.oneLine })
+    .refine((v) => v == null || [...v].length <= max, { message: tooLong });
+}
+
+const ArrivalNote = z
+  .object({
+    locationId: z.string().trim().min(1).max(64),
+    arrivalNote: oneLine(LOCATION_ARRIVAL_NOTE_MAX, SITE_SETTINGS_COPY.arrivalNoteTooLong),
+  })
+  .strict();
+
+/** Interruptores de sección: opcionales (ausente = no tocar), como la paleta. */
+const toggles = Object.fromEntries(SITE_SECTION_TOGGLES.map((k) => [k, z.boolean().optional()])) as Record<
+  SiteSectionToggle,
+  z.ZodOptional<z.ZodBoolean>
+>;
+
+/**
+ * Formulario entero de «Sitio web». Lo de CF3 (switch, frase, descripción, contacto, colores) va siempre; lo de GA
+ * (`TenantSite` y las indicaciones por sede) es opcional campo por campo: ausente = no tocar. Así el panel de CF3 sigue
+ * guardando igual hasta que W2 monte el editor nuevo, y el editor nuevo manda solo lo que muestra en su estado.
+ * Con cualquiera de los campos de GA presente, el guardado pide el sello del editor (`expectedSiteUpdatedAt`).
+ */
 export const SiteSettingsInput = z
   .object({
     siteEnabled: z.boolean(),
@@ -125,8 +230,105 @@ export const SiteSettingsInput = z
     whatsapp,
     publicEmail: email,
     palette: z.enum(ALL_PALETTES, { message: SITE_SETTINGS_COPY.palette }).optional(),
+    baseLayout: z.enum(SITE_BASE_LAYOUTS, { message: SITE_SETTINGS_COPY.invalid }).optional(),
+    // Recorte del 21-nov: solo los estilos construidos. null = quedarse con el diseño clásico (solo si ya lo tiene).
+    template: z.enum(SITE_TEMPLATES_AVAILABLE, { message: SITE_SETTINGS_COPY.templateUnavailable }).nullable().optional(),
+    instagram,
+    visitNote: oneLine(SITE_VISIT_NOTE_MAX, SITE_SETTINGS_COPY.visitNoteTooLong),
+    ...toggles,
+    arrivalNotes: z
+      .array(ArrivalNote)
+      .max(100)
+      .optional()
+      .refine((l) => !l || new Set(l.map((x) => x.locationId)).size === l.length, {
+        message: SITE_SETTINGS_COPY.locationRepeated,
+      }),
   })
   .strict();
+
+/** Las claves de `SiteSettingsInput` que viven en `TenantSite` (o en `Location`): las que piden el sello del editor. */
+export const SITE_CONTENT_KEYS = ["baseLayout", "template", "instagram", "visitNote", ...SITE_SECTION_TOGGLES, "arrivalNotes"] as const;
+export type SiteContentKey = (typeof SITE_CONTENT_KEYS)[number];
+
+/** Sello del editor (`expectedSiteUpdatedAt`): ISO de `TenantSite.updatedAt`, o null = «todavía no se guardó». */
+export const SiteSettingsExpectedSite = z.string().datetime({ offset: true }).nullable();
+
+/**
+ * Sello del editor a partir de la fila. Una fila que nunca guardó el editor (la creó el pedido del Sitio, el permiso de
+ * `/consultorios` o la moderación, que no tocan `updatedAt`) tiene `updatedAt = createdAt` y se lee como «sin guardar»
+ * (null): así un formulario abierto antes de que otra tarjeta creara la fila no rebota. Todo guardado del editor deja
+ * `updatedAt > createdAt`.
+ */
+export function siteEditorStamp(row: { createdAt: Date; updatedAt: Date } | null): string | null {
+  return row && row.updatedAt.getTime() > row.createdAt.getTime() ? row.updatedAt.toISOString() : null;
+}
+
+// ── «Pedir el Sitio» (`lib/clinic-site-request.ts`) ───────────────────────────────────────────────────────────────
+
+export const SiteRequestInput = z
+  .object({
+    payment: z.enum(SITE_REQUEST_PAYMENTS, { message: SITE_SETTINGS_COPY.requestPayment }),
+    template: z.enum(SITE_TEMPLATES_AVAILABLE, { message: SITE_SETTINGS_COPY.templateUnavailable }).nullable().optional(),
+    message: z
+      .string()
+      .max(SITE_REQUEST_MESSAGE_MAX * 4, SITE_SETTINGS_COPY.requestMessageTooLong)
+      .nullable()
+      .optional()
+      .transform(blankToNull)
+      .refine((v) => v === null || !CONTROL_BUT_NEWLINE.test(v), { message: SITE_SETTINGS_COPY.invalidChars })
+      .refine((v) => v === null || [...v].length <= SITE_REQUEST_MESSAGE_MAX, {
+        message: SITE_SETTINGS_COPY.requestMessageTooLong,
+      }),
+  })
+  .strict();
+export type SiteRequestValues = z.input<typeof SiteRequestInput>;
+
+export const SITE_REQUEST_PAYMENT_LABEL: Record<SiteRequestPayment, string> = {
+  ONE_TIME: "Pago único",
+  ANNUAL: "Bonificado con el pago anual",
+};
+
+export type SiteRequestResult = { requestedAt: string; threadId: string | null; alreadySent: boolean };
+
+// ── Estado del editor (lo que suma `getSiteSettings`) ─────────────────────────────────────────────────────────────
+
+/** Estados del panel de SIT-D §6.1. */
+export type SitePanelState = "base" | "requested" | "site" | "fallen";
+
+/** «Ya lo tenés» con nivel Sitio; «Pedido enviado» con un pedido en Base; «Caído» si alguna vez lo tuvo; si no, Base. */
+export function sitePanelState(tier: Pick<SiteTierStatus, "tier" | "hadSite">, requestedAt: string | null): SitePanelState {
+  if (tier.tier === "SITIO") return "site";
+  if (requestedAt) return "requested";
+  return tier.hadSite ? "fallen" : "base";
+}
+
+export type SiteEditorContent = {
+  baseLayout: SiteBaseLayout;
+  /** null = diseño clásico (solo los sitios publicados antes de los niveles, D-SIT-2). */
+  template: SiteTemplate | null;
+  instagram: string | null;
+  visitNote: string | null;
+} & Record<SiteSectionToggle, boolean>;
+
+export type SiteEditor = {
+  /** Nivel calculado (C-SIT1) con origen, pausa y «hasta cuándo» para las bandas. */
+  tier: SiteTierStatus;
+  panel: SitePanelState;
+  content: SiteEditorContent;
+  /** Va como `expectedSiteUpdatedAt` del guardado (`siteEditorStamp`). */
+  siteUpdatedAt: string | null;
+  request: { requestedAt: string; payment: SiteRequestPayment; template: SiteTemplate | null } | null;
+  /** Estilos que se pueden elegir hoy (recorte del 21-nov: «Precisa»). */
+  templates: readonly AvailableSiteTemplate[];
+  /** Sedes activas con su indicación para llegar (la principal primero). */
+  locations: { id: string; name: string; isPrimary: boolean; arrivalNote: string | null }[];
+  /** «Cada profesional escribe la suya en Mi perfil. La cargaron N de M.» (los que toman turnos online). */
+  bios: { written: number; total: number };
+  /** Precio del Sitio de la oferta vigente (`getPublicOffer`, D-SIT-23). */
+  sitePriceCents: number;
+  /** Tarjeta «Página de consultorios» (§4.10). */
+  showcase: ShowcaseSettings;
+};
 
 export type SiteSettingsInputValues = z.input<typeof SiteSettingsInput>;
 export type SiteSettingsParsed = z.output<typeof SiteSettingsInput>;
@@ -164,6 +366,8 @@ export type SiteSettings = {
    */
   palette?: AppPalette;
   paletteOptions?: AppPalette[];
+  /** GA SIT-S: niveles, `TenantSite`, sedes, oferta y `/consultorios`. Opcional solo por los fixtures de CF3. */
+  editor?: SiteEditor;
 };
 
 /** Campos que cambiaron (para el audit: solo las claves, nunca los valores). */

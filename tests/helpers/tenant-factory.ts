@@ -270,6 +270,10 @@ export async function deleteTenantDeep(db: PrismaClient, tenantId: string): Prom
   await db.practitionerRevenueShare.deleteMany({ where: { tenantId } });
   // BC3 M33: los plazos y la seña por profesional son RESTRICT hacia Tenant y Practitioner (FK compuesta); sin trigger.
   await db.practitionerBookingPolicy.deleteMany({ where: { tenantId } });
+  // GA M42 (ga_sitio_niveles): los otorgamientos del Sitio explican plata y son RESTRICT hacia Tenant (molde
+  // SaasAdjustment); sin trigger: DELETE común. TenantSite y TenantSiteImage cascadean de Tenant (configuración). Las
+  // fotos en Storage del sitio no las sube ningún test de integración contra el bucket real.
+  await db.tenantSiteGrant.deleteMany({ where: { tenantId } });
   await db.tenant.delete({ where: { id: tenantId } });
   // IAM-1 (M6): un usuario puede ser profesional en VARIOS consultorios.
   // Practitioner → UserProfile es RESTRICT, así que el perfil de quien sigue
