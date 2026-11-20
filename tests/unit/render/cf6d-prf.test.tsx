@@ -178,7 +178,7 @@ const ACCESS: Record<keyof typeof ROLES, ConfigTabAccess> = {
 const perfil = (attends: boolean, url: string | null = null, showPhotoPublic = false): ConfiguracionMiPerfilData => ({
   name: "Ana Gómez",
   photo: { url },
-  attending: attends ? { showPhotoPublic, license: { license: null, updatedAt: null } } : null,
+  attending: attends ? { showPhotoPublic, license: { license: null, updatedAt: null }, bio: null } : null,
 });
 
 function page(
@@ -295,7 +295,7 @@ describe("[CF6D-PRF2] la foto para quien no atiende, sin el switch; la matrícul
     expect(switchTag(html)).toContain('aria-checked="true"');
     expect(text(html)).toContain(PHOTO_COPY.intro);
     const order = Array.from(html.matchAll(/data-mi-perfil-section="([^"]+)"/g), (x) => x[1]);
-    expect(order).toEqual(["foto", "matricula"]);
+    expect(order).toEqual(["foto", "matricula", "presentacion"]);
     expect(text(html)).toContain(USER_LICENSE_COPY.section);
   });
 

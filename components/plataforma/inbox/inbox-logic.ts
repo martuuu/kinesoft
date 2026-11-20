@@ -6,6 +6,7 @@
  *  - `?estado=abiertos|nuevos|en-curso|resueltos|todos` (etapa: Nuevo = OPEN sin tomar, En curso = OPEN tomado,
  *    Resuelto = CLOSED; «abiertos» = Nuevos + En curso, el default);
  *  - `?origen=<slug>` con los slugs de `TICKET_MOTIVO` (los mismos de `/contacto?motivo=`);
+ *  - GA SIT-UT (C-SIT18, M42): `?tema=sitio-pro|pedido-sitio` (`SupportThread.topic`; sin `?tema` = con o sin tema);
  *  - `?desde=<cursor>`.
  * Los de PL-2d (`?estado=abiertas|cerradas|todas`, `?origen=consultorios|leads`) siguen: hay links guardados y mails
  * viejos que los llevan. Por eso la query trae también `status`/`kind` (derivados): la lista de Tickets (TK-U1) filtra
@@ -17,6 +18,7 @@ import {
   type InboxReplyMail,
   type InboxSourceFilter,
   type InboxStageFilter,
+  type InboxTopicFilter,
   type InboxStatusFilter,
   type TicketDetail,
   type TicketStage,
@@ -27,7 +29,10 @@ import {
   SUPPORT_TICKET_SOURCES,
   TICKET_MOTIVO,
   TICKET_SOURCE_LABEL,
+  TICKET_TOPICS,
+  TICKET_TOPIC_LABEL,
   motivoOfSource,
+  type TicketTopicValue,
 } from "@/lib/support-ticket-sources";
 
 export const INBOX_PATH = "/plataforma/mensajes";
@@ -39,6 +44,11 @@ export type InboxQuery = {
   status: InboxStatusFilter;
   /** Solo por los slugs viejos `consultorios|leads`; con un origen nuevo queda `all` (el origen ya implica el tipo). */
   kind: InboxKindFilter;
+  /**
+   * GA SIT-UT: tema. Opcional a propósito: sin `?tema` (o con uno desconocido) la clave NO está, así el objeto de
+   * siempre (`{ stage, source, status, kind, cursor }`, que los links y los tests comparan entero) no cambia.
+   */
+  topic?: InboxTopicFilter;
   cursor: string | null;
 };
 
@@ -73,6 +83,15 @@ const STAGE_SLUG: Record<InboxStageFilter, string | null> = {
 };
 const KIND_PARAM: Record<string, InboxKindFilter> = { consultorios: "TENANT", leads: "LEAD" };
 
+/**
+ * GA SIT-UT (C-SIT18): slug de `?tema=` ↔ tema. «sitio-pro» repite el `?motivo=` de `/contacto` que lo abre; el pedido
+ * del Sitio entra por «Pedir el Sitio» de Configuración (sin motivo propio), así que su slug es solo de este filtro.
+ */
+export const TOPIC_SLUG: Record<TicketTopicValue, string> = { SITE_PRO: "sitio-pro", SITE_REQUEST: "pedido-sitio" };
+const TOPIC_PARAM: Record<string, TicketTopicValue> = Object.fromEntries(
+  TICKET_TOPICS.map((t) => [TOPIC_SLUG[t], t])
+) as Record<string, TicketTopicValue>;
+
 function statusOfStage(stage: InboxStageFilter): InboxStatusFilter {
   if (stage === "all") return "all";
   return stage === "CLOSED" ? "CLOSED" : "OPEN";
@@ -90,11 +109,13 @@ export function parseInboxQuery(sp: RawParams): InboxQuery {
   const desde = first(sp.desde);
   const stage = own(STAGE_PARAM, estado) ?? "open";
   const source = own<InboxSourceFilter>(TICKET_MOTIVO, origen) ?? "all";
+  const topic = own(TOPIC_PARAM, first(sp.tema));
   return {
     stage,
     source,
     status: statusOfStage(stage),
     kind: (source === "all" && own(KIND_PARAM, origen)) || "all",
+    ...(topic ? { topic } : {}),
     cursor: desde && desde.length <= 200 ? desde : null,
   };
 }
@@ -111,6 +132,7 @@ export function inboxHref(q: Partial<Omit<InboxQuery, "cursor">>, cursor?: strin
   if (q.source && q.source !== "all") p.set("origen", motivoOfSource(q.source));
   else if (q.kind === "TENANT") p.set("origen", "consultorios");
   else if (q.kind === "LEAD") p.set("origen", "leads");
+  if (q.topic && q.topic !== "all") p.set("tema", TOPIC_SLUG[q.topic]);
   if (cursor) p.set("desde", cursor);
   const s = p.toString();
   return s ? `${INBOX_PATH}?${s}` : INBOX_PATH;
@@ -139,6 +161,17 @@ export const SOURCE_FILTERS: ReadonlyArray<{ value: InboxSourceFilter; label: st
   { value: "all", label: "Todos los orígenes" },
   ...SUPPORT_TICKET_SOURCES.map((s) => ({ value: s, label: TICKET_SOURCE_LABEL[s] })),
 ];
+
+/** GA SIT-UT (C-SIT18): temas para el select «Tema», con la etiqueta de `TICKET_TOPIC_LABEL` (la misma del tag). */
+export const TOPIC_FILTERS: ReadonlyArray<{ value: InboxTopicFilter; label: string }> = [
+  { value: "all", label: "Todos los temas" },
+  ...TICKET_TOPICS.map((t) => ({ value: t, label: TICKET_TOPIC_LABEL[t] })),
+];
+
+/** Slug de `?tema=` de un filtro de tema, o "" para «Todos los temas» (el form GET lo manda vacío). */
+export function topicSlugOf(topic: InboxTopicFilter | undefined): string {
+  return topic && topic !== "all" ? TOPIC_SLUG[topic] : "";
+}
 
 /** Qué decirle al superadmin después de responder, según cómo salió el mail. */
 export function replyMailMessage(kind: "TENANT" | "LEAD", mail: InboxReplyMail): { tone: "success" | "warning"; title: string; description?: string } {

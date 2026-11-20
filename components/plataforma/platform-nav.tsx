@@ -6,6 +6,7 @@ import type { ComponentType } from "react";
 import {
   IconActivity,
   IconBell,
+  IconBuilding,
   IconChart,
   IconCheck,
   IconDumbbell,
@@ -72,6 +73,8 @@ export const PLATFORM_NAV_GROUPS: readonly PlatformNavGroup[] = [
       { href: "/plataforma/facturacion", label: "Facturación", match: "/plataforma/facturacion", icon: IconCheck },
       { href: "/plataforma/precios", label: "Precios", match: "/plataforma/precios", icon: IconStar },
       { href: "/plataforma/directorio", label: "Directorio", match: "/plataforma/directorio", icon: IconSearch },
+      // GA · SIT-UP (corrida 6): «Sitios» = otorgamientos del Sitio para revisar y moderación de `/consultorios`.
+      { href: "/plataforma/sitios", label: "Sitios", match: "/plataforma/sitios", icon: IconBuilding },
       { href: "/plataforma/whatsapp", label: "WhatsApp", match: "/plataforma/whatsapp", icon: IconMail },
       { href: "/plataforma/salud", label: "Salud", match: "/plataforma/salud", icon: IconActivity },
       { href: "/plataforma/auditoria", label: "Auditoría", match: "/plataforma/auditoria", icon: IconFile },

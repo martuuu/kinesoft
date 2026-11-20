@@ -24,6 +24,7 @@ import { TenantEditDrawer } from "@/components/plataforma/tenants/tenant-edit-dr
 import { PlatformPlanChangeDrawer } from "@/components/plataforma/billing/plan-change-launcher";
 import { priceText } from "@/components/plataforma/tenants/module-overrides-form";
 import { TenantModulesSection } from "@/components/plataforma/tenants/tenant-modules-table";
+import { TenantSiteCard } from "@/components/plataforma/tenants/tenant-site-card";
 
 /** Fila «Precio»: el efectivo, «a medida» marcado, y el link a donde se cambia (la pestaña Facturación). */
 export function PriceFact({ detail: d }: { detail: PlatformTenantDetail }) {
@@ -79,6 +80,7 @@ export function TenantSubscriptionView({ detail: d }: { detail: PlatformTenantDe
         />
       </Section>
       <TenantModulesSection detail={d} />
+      <TenantSiteCard tenantId={d.id} />
     </div>
   );
 }

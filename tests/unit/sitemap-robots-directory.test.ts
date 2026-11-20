@@ -17,6 +17,9 @@ vi.mock("@/lib/directory-internal", () => ({ getDirectorySnapshot: snapshotMock.
 // CF3 (SD-U): el sitemap suma las sedes (`listEnabledSiteSlugs`, otra lectura de la base). Acá sin sedes: lo fijan
 // `tests/unit/cf3-sede-sitemap.test.ts`.
 vi.mock("@/lib/clinic-site-internal", () => ({ listEnabledSiteSlugs: async () => [] }));
+// GA SIT-WEB: `/consultorios` entra al sitemap solo con ≥ 3 consultorios listados (otra lectura de la base). Acá la
+// lista vacía ⇒ `/consultorios` fuera; la regla la fija `robots-sitemap.test.ts`.
+vi.mock("@/lib/clinic-showcase-internal", () => ({ getClinicShowcase: async () => ({ version: 1, builtAt: "", entries: [] }) }));
 
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
@@ -26,7 +29,9 @@ import { sitemapEntries } from "@/lib/marketing/routes";
 const BASE = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
 // GA SEO-1: lo fijo sale del registro de rutas públicas (`sitemapEntries()`); el orden y el contenido los fija
 // `robots-sitemap.test.ts`. Acá importa qué suma cada modo del directorio encima de eso.
-const FIXED = sitemapEntries().map((e) => (e.path === "/" ? `${BASE}/` : `${BASE}${e.path}`));
+const FIXED = sitemapEntries()
+  .filter((e) => e.path !== "/consultorios")
+  .map((e) => (e.path === "/" ? `${BASE}/` : `${BASE}${e.path}`));
 
 const SNAP: DirectorySnapshot = {
   version: 1,

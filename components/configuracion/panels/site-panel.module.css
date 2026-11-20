@@ -217,3 +217,269 @@
   font-weight: 600;
   color: var(--danger-fg);
 }
+
+/* ───── GA SIT-UE: niveles, variante de Base, ajustes del Sitio, «Mejorá tu sitio» y «Página de consultorios» ───── */
+
+.noteDanger {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-fg);
+}
+
+.noteInfo {
+  background: var(--sky-50);
+  border-color: var(--sky-200);
+  color: var(--navy-700);
+}
+
+.noteStack {
+  display: grid;
+  gap: 8px;
+}
+
+.tierHeader {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  justify-items: start;
+}
+
+.tierHeader > .note {
+  justify-self: stretch;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--navy-900);
+}
+
+.section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid rgba(15, 30, 51, 0.06);
+}
+
+.fieldError {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--danger-fg);
+}
+
+/* Variante de Base: dos miniaturas lado a lado también a 390 px. */
+.layoutGrid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.layoutOption {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-height: 44px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 30, 51, 0.12);
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--navy-700);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.layoutOption:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.layoutOption[aria-busy="true"] {
+  cursor: progress;
+}
+
+.layoutOptionOn {
+  border: 2px solid var(--sky-700);
+  padding: 9px;
+}
+
+.layoutThumb {
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  height: 64px;
+  border-radius: 8px;
+  background: var(--sky-50);
+  border: 1px solid var(--sky-100);
+}
+
+.layoutThumb > span:first-child {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--sky-500);
+}
+
+.layoutThumb > span:last-child {
+  width: 46%;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--navy-300);
+}
+
+.layoutThumbSplit {
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.layoutThumbSplit > span:first-child {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  background: linear-gradient(135deg, var(--sky-500), var(--navy-700));
+}
+
+.layoutThumbSplit > span:last-child {
+  justify-self: center;
+  width: 60%;
+}
+
+.layoutName {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--navy-900);
+}
+
+.layoutHint {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--navy-500);
+}
+
+.classicRow,
+.styleChosen {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.toggleList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.toggleRow {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.toggleChild {
+  padding-left: 24px;
+}
+
+.toggleLabel {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--navy-900);
+}
+
+.toggleHint {
+  display: block;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--navy-500);
+}
+
+.tiers {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.tier {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 14px;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(15, 30, 51, 0.1);
+  min-width: 0;
+}
+
+.tierHi {
+  border: 2px solid var(--sky-500);
+  padding: 13px;
+}
+
+.tierTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tierName {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--navy-900);
+}
+
+.tierPrice {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--navy-700);
+}
+
+.tierList {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--navy-700);
+}
+
+.drawerBody {
+  display: grid;
+  gap: 16px;
+}
+
+.radioRow {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 30, 51, 0.12);
+  cursor: pointer;
+}
+
+.radioRowOn {
+  border: 2px solid var(--sky-700);
+  padding: 11px;
+}
+
+.radioRow input {
+  margin-top: 3px;
+}
+
+.inlineField {
+  display: grid;
+  gap: 8px;
+}
+
+@media (--k-tablet-down) {
+  .tiers {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

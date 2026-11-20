@@ -3,6 +3,12 @@ import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 // CF3 (SD-U): el sitemap suma las sedes prendidas (lectura de la base); acá sin sedes (las fija cf3-sede-sitemap).
 vi.mock("@/lib/clinic-site-internal", () => ({ listEnabledSiteSlugs: async () => [] }));
+// GA SIT-WEB: `/consultorios` entra al sitemap solo con ≥ `SHOWCASE_INDEX_MIN` consultorios listados (Q-4). Por
+// defecto la lista vacía; `[GA-SIT-WEB-SM*]` la llena.
+const showcase = vi.hoisted(() => ({ entries: [] as unknown[] }));
+vi.mock("@/lib/clinic-showcase-internal", () => ({
+  getClinicShowcase: async () => ({ version: 1, builtAt: "", entries: showcase.entries }),
+}));
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
 import { env } from "@/lib/env";
@@ -233,13 +239,28 @@ const SEGMENTS: Record<string, SegmentClass> = {
 describe("[GA-SEO-1] sitemap desde el registro de rutas", () => {
   it("[GA-SEO-1-1] el sitemap es `sitemapEntries()` (orden, prioridad y frecuencia), absoluto y sin consultas", async () => {
     const entries = await sitemap();
-    const expected = sitemapEntries();
+    // Con la lista de `/consultorios` vacía, esa entrada no va (ver `[GA-SIT-WEB-SM1]`).
+    const expected = sitemapEntries().filter((e) => e.path !== "/consultorios");
     expect(entries.map((e) => e.url)).toEqual(expected.map((e) => (e.path === "/" ? `${BASE}/` : `${BASE}${e.path}`)));
     entries.forEach((e, i) => {
       expect(e.priority, e.url).toBe(expected[i].priority);
       expect(e.changeFrequency, e.url).toBe(expected[i].changeFrequency);
       expect(e.url, e.url).not.toMatch(/[?#]/);
     });
+  });
+
+  it("[GA-SIT-WEB-SM1] /consultorios entra al sitemap recién con 3 consultorios listados; con 2, no", async () => {
+    try {
+      showcase.entries = [{}, {}];
+      expect((await sitemap()).map((e) => new URL(e.url).pathname)).not.toContain("/consultorios");
+      showcase.entries = [{}, {}, {}];
+      const paths = (await sitemap()).map((e) => new URL(e.url).pathname);
+      expect(paths).toContain("/consultorios");
+      // En el lugar del registro (orden de `sitemapEntries()`).
+      expect(paths.slice(0, sitemapEntries().length)).toEqual(sitemapEntries().map((e) => e.path));
+    } finally {
+      showcase.entries = [];
+    }
   });
 
   it("[GA-SEO-1-1] entran las páginas de WEB-2 y los fijos de siempre; ayuda, consultorios y onboarding no", async () => {
@@ -265,7 +286,7 @@ describe("[GA-SEO-1] sitemap desde el registro de rutas", () => {
   it("[GA-SEO-1-1] cada URL del sitemap tiene su page.tsx en app/ (nada de 404) y es indexable en el registro", async () => {
     const routes = pageRoutes();
     expect(hasPage("/funcionalidades/agenda", routes)).toBe(true); // sin falso verde: la dinámica matchea
-    expect(hasPage("/consultorios", routes)).toBe(false); // y lo que no existe, no (la sede `/[slug]` no cuenta)
+    expect(hasPage("/consultorios-x", routes)).toBe(false); // (`/consultorios` ya existe desde SIT-WEB) y lo que no existe, no (la sede `/[slug]` no cuenta)
     expect(hasPage("/funcionalidades/agenda/x", routes)).toBe(false);
     for (const e of await sitemap()) {
       const path = new URL(e.url).pathname;

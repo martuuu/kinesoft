@@ -17,6 +17,8 @@ vi.mock("@/lib/platform-tenant-lifecycle", () => ({ updatePlatformTenantProfile:
 vi.mock("@/lib/platform-billing", () => ({ platformPreviewPlanChange: vi.fn(), platformApplyPlanChange: vi.fn() }));
 // T3c-1p: la pestaña Suscripción monta «Editar módulos» (`setTenantModuleOverrides`); sin DB en unit.
 vi.mock("@/lib/platform-tenant-modules", () => ({ setTenantModuleOverrides: vi.fn() }));
+// GA SIT-UP: la vista de Suscripción monta la tarjeta «Sitio web», que importa sus actions (el render la deja cargando).
+vi.mock("@/lib/platform-site-grants", () => ({ getTenantSiteGrants: vi.fn(), grantTenantSite: vi.fn(), setTenantSiteGrantEnd: vi.fn(), revokeTenantSiteGrant: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("@/components/ui/toast", () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), show: vi.fn(), dismiss: vi.fn() }),

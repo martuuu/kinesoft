@@ -13,7 +13,7 @@ import { formatDateAR } from "@/lib/format";
 import { toARMinutes } from "@/lib/datetime-ar";
 import { BRAND_NAME } from "@/lib/brand";
 import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
-import type { SupportTicketSourceValue } from "@/lib/support-ticket-sources";
+import type { SupportTicketSourceValue, TicketTopicValue } from "@/lib/support-ticket-sources";
 
 // ── Límites (espejo de los CHECK de M8: subject 1..200, body 1..5000, leadName 1..120, leadEmail 3..254,
 //    leadPhone ≤ 40, leadClinicName ≤ 120). El zod de las actions los usa para devolver un error legible en vez de
@@ -248,12 +248,19 @@ export const TICKET_NOTE_MAX = 2000;
 /** `open` (default) = Nuevos + En curso. */
 export type InboxStageFilter = "open" | "NEW" | "IN_PROGRESS" | "CLOSED" | "all";
 export type InboxSourceFilter = "all" | SupportTicketSourceValue;
+/** GA SIT-UT (C-SIT18, M42): filtro por tema (`SupportThread.topic`); `all` = con o sin tema. */
+export type InboxTopicFilter = "all" | TicketTopicValue;
 
 export type TicketInboxRow = InboxRow & {
   source: SupportTicketSourceValue;
   stage: TicketStage;
   /** Nombre del superadmin que lo tomó (sin email), o null si está libre. */
   takenByName: string | null;
+  /**
+   * GA SIT-UT (C-SIT18, M42): tema del ticket («Sitio PRO», «Pedido del Sitio»), segunda etiqueta de la fila; null = sin
+   * tema. Opcional para las filas armadas a mano (tests, fixtures): ausente se lee como sin tema.
+   */
+  topic?: TicketTopicValue | null;
 };
 
 export type TicketInboxPage = { rows: TicketInboxRow[]; nextCursor: string | null };

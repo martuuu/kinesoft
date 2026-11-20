@@ -69,7 +69,13 @@ import {
   type TicketInboxRow,
   type TicketNoteView,
 } from "@/lib/support-threads-types";
-import { SUPPORT_TICKET_SOURCES, ticketSourceOf, type SupportTicketSourceValue } from "@/lib/support-ticket-sources";
+import {
+  SUPPORT_TICKET_SOURCES,
+  TICKET_TOPICS,
+  ticketSourceOf,
+  ticketTopicOf,
+  type SupportTicketSourceValue,
+} from "@/lib/support-ticket-sources";
 
 const Id = z.string().trim().min(1).max(64);
 /**
@@ -83,6 +89,8 @@ const ListInput = z
   .object({
     stage: z.enum(["open", "NEW", "IN_PROGRESS", "CLOSED", "all"]).optional().catch(undefined),
     source: z.enum(["all", ...SUPPORT_TICKET_SOURCES]).optional().catch(undefined),
+    // GA SIT-UT (C-SIT18, M42): tema del ticket. Mismo criterio que el origen: desconocido = sin filtro.
+    topic: z.enum(["all", ...TICKET_TOPICS]).optional().catch(undefined),
     status: z.enum(["all", "OPEN", "CLOSED"]).optional().catch(undefined),
     kind: z.enum(["all", "TENANT", "LEAD"]).optional().catch(undefined),
     cursor: z.string().max(200).nullish().catch(null),
@@ -168,6 +176,8 @@ type RawInboxRow = {
   platformTakenAt: Date | null;
   platformTakenById: string | null;
   takenByFullName: string | null;
+  /** GA SIT-UT (M42): `SupportThread.topic` crudo; `ticketTopicOf` lo lee (fuera del catálogo = null). */
+  topic: string | null;
 };
 
 function fromLabelOf(r: Pick<RawInboxRow, "kind" | "tenantName" | "leadName" | "leadClinicName">): string {
@@ -184,6 +194,7 @@ function fromLabelOf(r: Pick<RawInboxRow, "kind" | "tenantName" | "leadName" | "
  * índice (threadId, createdAt). Orden y cursor: (lastAt DESC, id DESC).
  * Tickets (PV): filtro por etapa y por origen efectivo (`EFFECTIVE_SOURCE`); cada fila trae su origen, su etapa y el
  * nombre de quien la tomó (LEFT JOIN a `UserProfile`: sin FK, si el superadmin ya no existe queda el placeholder).
+ * GA SIT-UT (C-SIT18, M42): también por tema (`topic`), y cada fila trae el suyo (segunda etiqueta en la lista).
  */
 export async function listInbox(raw: unknown = {}): Promise<TicketInboxPage> {
   await requirePlatformAdmin("inbox.read");
@@ -196,6 +207,9 @@ export async function listInbox(raw: unknown = {}): Promise<TicketInboxPage> {
   const kindCond = kind === "all" ? Prisma.sql`TRUE` : Prisma.sql`t."kind" = ${kind}::"SupportThreadKind"`;
   const sourceCond =
     source === "all" ? Prisma.sql`TRUE` : Prisma.sql`${EFFECTIVE_SOURCE} = ${source}::"SupportTicketSource"`;
+  // `topic` es TEXT + CHECK (M42, no enum: C6-H1), así que se compara como texto. Se combina con el resto (AND).
+  const topic = q.topic ?? "all";
+  const topicCond = topic === "all" ? Prisma.sql`TRUE` : Prisma.sql`t."topic" = ${topic}`;
   const cursorCond = cursor
     ? Prisma.sql`("lastAt", "id") < (${pgTimestamp(cursor.lastAt)}::timestamp(3), ${cursor.id})`
     : Prisma.sql`TRUE`;
@@ -204,7 +218,8 @@ export async function listInbox(raw: unknown = {}): Promise<TicketInboxPage> {
       SELECT t."id", t."kind"::text AS "kind", t."status"::text AS "status", t."subject", t."tenantId",
              tn."name" AS "tenantName", t."leadName", t."leadClinicName", t."createdAt", t."platformReadAt",
              COALESCE(la."lastAt", t."createdAt") AS "lastAt", la."lastInboundAt", COALESCE(la."n", 0)::int AS "n",
-             t."source"::text AS "source", t."platformTakenAt", t."platformTakenById", up."fullName" AS "takenByFullName"
+             t."source"::text AS "source", t."platformTakenAt", t."platformTakenById", up."fullName" AS "takenByFullName",
+             t."topic"
       FROM "SupportThread" t
       LEFT JOIN "Tenant" tn ON tn."id" = t."tenantId"
       LEFT JOIN "UserProfile" up ON up."id" = t."platformTakenById"
@@ -215,7 +230,7 @@ export async function listInbox(raw: unknown = {}): Promise<TicketInboxPage> {
         FROM "SupportMessage" m
         WHERE m."threadId" = t."id"
       ) la ON TRUE
-      WHERE ${stageCond(stage)} AND ${kindCond} AND ${sourceCond}
+      WHERE ${stageCond(stage)} AND ${kindCond} AND ${sourceCond} AND ${topicCond}
     )
     SELECT * FROM x
     WHERE ${cursorCond}
@@ -239,6 +254,7 @@ export async function listInbox(raw: unknown = {}): Promise<TicketInboxPage> {
         source: ticketSourceOf(r.kind, r.source),
         stage: ticketStageOf({ status: r.status, platformTakenAt: r.platformTakenAt }),
         takenByName: r.platformTakenById ? displayUserName(r.takenByFullName) : null,
+        topic: ticketTopicOf(r.topic),
       })
     ),
     nextCursor: rows.length > INBOX_PAGE_SIZE && last ? encodeInboxCursor(last.lastAt, last.id) : null,

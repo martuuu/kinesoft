@@ -328,6 +328,10 @@ export type SiteEditor = {
   sitePriceCents: number;
   /** Tarjeta «Página de consultorios» (§4.10). */
   showcase: ShowcaseSettings;
+  /** Imagen lateral de Base «Partida» ya subida (URL firmada de 60 s de la chica), o null. */
+  baseSide?: import("@/lib/clinic-site-images-internal").SiteImageDTO | null;
+  /** El logo es JPG: «Partida» lo pinta en un recuadro (aviso del panel). */
+  logoBoxed?: boolean;
 };
 
 export type SiteSettingsInputValues = z.input<typeof SiteSettingsInput>;

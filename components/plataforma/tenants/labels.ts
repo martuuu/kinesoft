@@ -273,6 +273,13 @@ const PLATFORM_ACTION_LABEL: Record<string, string> = {
   "platform.membership.password_reset.send": "Link de contraseña enviado",
   "platform.user.access_link": "Link de acceso enviado",
   "platform.repair.practitioner": "Reparación: profesional creado",
+  // GA · SIT-UP (corrida 6): otorgamientos del Sitio y moderación de `/consultorios`.
+  "platform.site.grant": "Sitio otorgado",
+  "platform.site.end": "Fecha de fin del Sitio",
+  "platform.site.restore": "Sitio sin fecha de fin",
+  "platform.site.revoke": "Sitio revocado",
+  "platform.showcase.hide": "Oculto de la página de consultorios",
+  "platform.showcase.show": "Vuelve a la página de consultorios",
 };
 
 /** Una acción que no conocemos (nueva) se muestra cruda: es un registro de auditoría, no se esconde. */

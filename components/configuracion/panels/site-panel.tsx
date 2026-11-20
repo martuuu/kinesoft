@@ -1,45 +1,36 @@
 "use client";
 
 /**
- * CF3 (SD-C, §30 D-CF3-9/D-CF3-10): Configuración → «Sitio web», la sede digital pública `/<slug>`.
+ * Configuración → «Sitio web»: la página pública del consultorio `/<slug>`.
  *
- * Qué hace el consultorio acá:
- *   • prende o apaga «Publicar el sitio del consultorio». Apagado por defecto (D-CF3-10): prendido = la página
- *     `/<slug>` se ve, la indexa Google y entra en el sitemap. Apagar pide confirmación (`useConfirm`) porque el link
- *     que el consultorio ya repartió deja de andar;
- *   • ve la dirección completa (`window.location.origin + sitePath`, solo después de montar: en el render del server
- *     no hay `window` y un origin inventado mostraría un dominio equivocado en un preview de Vercel), con «Ver mi
- *     sitio» (pestaña nueva) y «Copiar»;
- *   • carga la frase (≤ `SITE_TAGLINE_MAX`, una línea), la descripción (≤ `SITE_DESCRIPTION_MAX`, la MISMA columna que
- *     el directorio, §30.3) y el contacto público (teléfono, WhatsApp, email). El email se edita acá porque es el único
- *     editor del contacto del consultorio, pero la sede NO lo publica (D-CF3-9 «nunca el email de nadie»; default de
- *     SD-S), y se lo decimos al lado del campo para que nadie lo cargue esperando verlo;
- *   • avisos: slug tapado por una ruta fija de la app (`slugReserved`: aunque se prenda no se publica, lo resuelve
- *     Plataforma) y consultorio sin logo (se sube en General).
+ * CF3 (SD-C, D-CF3-9/D-CF3-10) armó el panel: publicar o no (apagar pide confirmación), la dirección con «Ver mi sitio»
+ * y «Copiar», la frase, la descripción (la MISMA del directorio), el contacto (el email no se publica) y los colores
+ * (BR-P; dejar la paleta de marca pide confirmación, CF3 ZF5).
  *
- * Datos: el panel se carga solo con `getSiteSettings()` (sin props: lo registra AU-U2 como una pestaña más). La lectura
- * es `tenant.sensitive`; si el server la rechaza se muestra su mensaje y nada más.
+ * GA SIT-UE + SIT-UI (corrida 6, §4.1/§4.2/§4.6/§4.8/§4.10; recortes del 21-nov: un solo estilo «Precisa», sin vista
+ * previa con link ni demos) suma los niveles:
+ *   • Estados de SIT-D §6.1 (`editor.panel`): Base · Pedido enviado · Ya lo tenés · Caído. Arriba, la etiqueta del
+ *     nivel, de dónde sale el Sitio y la banda «hasta cuándo se mantiene y qué se conserva» (`siteTierStatus`, nunca
+ *     una fecha guardada: `site-panel/site-tier-header.tsx`).
+ *   • Variante de Base («Centrada» / «Partida») en todos los estados, con la imagen lateral de «Partida» (recorte
+ *     cuadrado en el navegador, `site-images/*`). La imagen se guarda al subirla y no ensucia el formulario.
+ *   • Con el Sitio: estilo (del clásico a «Precisa», con confirmación porque no tiene vuelta), secciones, «Antes de
+ *     venir», indicaciones por sede e Instagram (`site-panel/site-content-fields.tsx`).
+ *   • Sin el Sitio: «Mejorá tu sitio» con el precio de la oferta vigente y el Drawer «Pedir el Sitio»; caído, la
+ *     tarjeta «Tu Sitio está guardado» con «Recuperar mi Sitio» (`site-panel/site-upgrade.tsx`).
+ *   • Al final, en todos los estados, «Página de consultorios» (`site-panel/showcase-card.tsx`).
  *
- * Guardado: el formulario entero con `updateSiteSettings(input, expectedUpdatedAt)`. El CAS es obligatorio en el
- * server (el superadmin puede estar tocando el mismo switch desde Plataforma): si rebota con «Otro cambio se guardó
- * antes», el form NO se pisa solo (se perdería lo que la persona escribió) y ofrece «Traer lo último» (con
- * confirmación si hay cambios). Antes de mandar se valida con el MISMO zod del server (`SiteSettingsInput`): mismos
- * mensajes, un viaje menos, y el valor normalizado (WhatsApp en E.164, email en minúsculas) queda como base nueva sin
- * releer. El switch guarda al toque (como el del directorio) mandando la BASE guardada con el switch cambiado: lo que
- * esté a medio escribir en los campos no viaja con él y sigue sin guardar.
+ * Guardado: el formulario entero con `updateSiteSettings(input, expectedUpdatedAt, expectedSiteUpdatedAt)`. Dos CAS:
+ * `Tenant.updatedAt` (lo de CF3) y el sello del editor (`editor.siteUpdatedAt`, solo si viajan campos de GA). Si rebota
+ * («Otro cambio se guardó antes»), el form NO se pisa solo y ofrece «Traer lo último». Antes de mandar se valida con el
+ * MISMO zod del server. El switch de publicar manda la BASE guardada (lo de CF3) sin campos de GA: no necesita el sello
+ * del editor y lo que esté a medio escribir no viaja.
  *
  * Dirty-guard: aviso de cambios sin guardar, «Descartar» con `useConfirm`, `beforeunload` y `onDirtyChange` (el shell
- * de Configuración frena el cambio de pestaña si lo pasa).
- *
- * BR-P · «Colores del sitio y del turnero» (`Tenant.palette`): las cuatro generales + la de marca si es la asignada
- * (`settings.paletteOptions`, del server). Va con el resto del form («Guardar», dirty-guard); el switch manda la paleta
- * GUARDADA, como manda la base de los textos. Si el consultorio tiene la de marca y elige otra, se avisa que para
- * volver a ella hay que pedirla a soporte (la asigna Plataforma). No cambia la Apariencia de nadie en la app.
- * CF3 ZF5 (B, default de Martin pendiente): además de la nota, «Guardar» pide confirmación (`useConfirm`,
- * `confirmBrandPaletteLeave`) antes de dejar la de marca: guardarla la saca de la lista para siempre (el server no
- * cambia de regla: solo Plataforma la vuelve a asignar) y la nota al lado del campo se puede no leer.
+ * de Configuración frena el cambio de pestaña).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { Card } from "@/components/ui/card";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
@@ -59,11 +50,32 @@ import {
   SITE_SETTINGS_COPY,
   SITE_TAGLINE_MAX,
   SiteSettingsInput,
+  type SiteEditor,
   type SiteSettings,
   type SiteSettingsInputValues,
 } from "@/lib/clinic-site-settings-schemas";
+import type { SiteImageDTO } from "@/lib/clinic-site-images-internal";
 import type { ActionResult } from "@/lib/validation";
+import { SiteTierHeader } from "./site-panel/site-tier-header";
+import { BaseLayoutField } from "./site-panel/base-layout-field";
+import { SiteContentFields } from "./site-panel/site-content-fields";
+import {
+  TEMPLATE_LABEL,
+  editorFormDirty,
+  editorFormFrom,
+  editorInput,
+  type EditorFormState,
+} from "./site-panel/site-panel-logic";
 import styles from "./site-panel.module.css";
+
+/*
+ * «Mejorá tu sitio» (+ Drawer «Pedir el Sitio») y «Página de consultorios» entran por `next/dynamic` (`ssr: false`):
+ * traen sus server actions (`requestSiteUpgrade`, `setShowcaseListing`) solo al montar el panel en el navegador, y los
+ * tests de render de otras sesiones que importan este panel (BR-P, AU-U2) no cargan esas actions. Los tests de SIT-UE
+ * las montan directo.
+ */
+const SiteUpgradeCard = dynamic(() => import("./site-panel/site-upgrade").then((m) => m.SiteUpgradeCard), { ssr: false });
+const ShowcaseCard = dynamic(() => import("./site-panel/showcase-card").then((m) => m.ShowcaseCard), { ssr: false });
 
 // ───────────────────────────── lógica pura (exportada para los tests) ─────────────────────────────
 
@@ -76,8 +88,16 @@ export type SiteFormState = {
 };
 
 export type SiteFieldKey = keyof SiteFormState;
-/** BR-P: `palette` no es un campo de texto del form, pero el server puede marcarla (de marca ajena, valor inválido). */
-export type SiteFieldErrors = Partial<Record<SiteFieldKey | "palette", string>>;
+/** Campos que el server puede marcar: los de texto, la paleta (BR-P) y los del editor de GA. */
+export type SiteFieldErrors = Partial<
+  Record<SiteFieldKey | "palette" | "instagram" | "visitNote" | "arrivalNotes" | "template" | "baseLayout", string>
+>;
+
+/**
+ * Lo que `getSiteSettings` suma para la imagen lateral (handoff a `lib/clinic-site-settings.ts`, ver el informe de
+ * SIT-UE): la foto actual y si el logo es JPG. Opcionales: sin ellos el panel muestra «sin imagen» y el aviso genérico.
+ */
+export type SiteEditorWithImages = SiteEditor & { baseSide?: SiteImageDTO | null; logoBoxed?: boolean };
 
 export const SITE_PANEL_COPY = {
   switchLabel: "Publicar el sitio del consultorio",
@@ -103,7 +123,22 @@ export const SITE_PANEL_COPY = {
   paletteHint: "Los usan la página del consultorio y los turnos online. No cambian cómo ve la app cada uno (eso es Apariencia).",
   brandLeaving: (label: string) =>
     `${label} son los colores de tu marca. Si elegís otros y guardás, para volver a ellos escribinos desde Soporte.`,
+  contentTitle: "Lo que muestra tu página",
+  contactTitle: "Contacto",
+  afterSave: "Los cambios se ven en tu página unos minutos después de guardar.",
 } as const;
+
+/** Diálogo de «Guardar» al dejar el diseño clásico por un estilo (no tiene vuelta, D-SIT-2). null = no hace falta. */
+export function classicLeaveDialog(saved: EditorFormState | null, next: EditorFormState | null): ConfirmOptions | null {
+  if (!saved || !next || saved.template !== null || next.template === null) return null;
+  const name = TEMPLATE_LABEL[next.template];
+  return {
+    title: `¿Cambiar al estilo ${name}?`,
+    message: "El diseño anterior deja de estar disponible. Tus textos, secciones y datos siguen iguales.",
+    confirmLabel: `Cambiar a ${name}`,
+    cancelLabel: "Seguir con el anterior",
+  };
+}
 
 /**
  * CF3 ZF5: diálogo de «Guardar» cuando la paleta GUARDADA es la de marca y la elegida es otra (ver la cabecera). null =
@@ -154,55 +189,84 @@ export function formFromSettings(s: Pick<SiteSettings, SiteFieldKey>): SiteFormS
 }
 
 const FIELDS: SiteFieldKey[] = ["siteTagline", "publicDescription", "phone", "whatsapp", "publicEmail"];
+const ERROR_KEYS = [...FIELDS, "palette", "instagram", "visitNote", "arrivalNotes", "template", "baseLayout"] as const;
 
 /** Recortado, como lo compara el server: un espacio al final no es un cambio. */
 export function siteFormDirty(a: SiteFormState, b: SiteFormState): boolean {
   return FIELDS.some((k) => a[k].trim() !== b[k].trim());
 }
 
-/** BR-P: `palette` solo viaja si el form la conoce (ausente = el server no la toca). */
-export function toSiteInput(form: SiteFormState, siteEnabled: boolean, palette?: AppPalette): SiteSettingsInputValues {
-  return palette === undefined ? { siteEnabled, ...form } : { siteEnabled, ...form, palette };
+/** Lo del editor de GA que viaja con el formulario (ausente = el form de CF3 de antes, o el switch de publicar). */
+export type SiteEditorDraft = { content: EditorFormState; panel: SiteEditor["panel"] };
+
+/** BR-P: `palette` solo viaja si el form la conoce (ausente = el server no la toca). GA: el editor, según el estado. */
+export function toSiteInput(
+  form: SiteFormState,
+  siteEnabled: boolean,
+  palette?: AppPalette,
+  editor?: SiteEditorDraft
+): SiteSettingsInputValues {
+  const base: SiteSettingsInputValues = palette === undefined ? { siteEnabled, ...form } : { siteEnabled, ...form, palette };
+  return editor ? { ...base, ...editorInput(editor.content, editor.panel) } : base;
 }
 
 /** Primer mensaje de cada campo (el server manda `string[]`). Lo que no es un campo del form se ignora. */
 export function pickFieldErrors(fe: Record<string, string[] | undefined> | undefined): SiteFieldErrors {
   const out: SiteFieldErrors = {};
-  for (const k of [...FIELDS, "palette" as const]) {
+  for (const k of ERROR_KEYS) {
     const m = fe?.[k]?.[0];
     if (m) out[k] = m;
+  }
+  // Las indicaciones por sede llegan como `arrivalNotes.<i>.arrivalNote` en algunos caminos: se juntan en una.
+  if (!out.arrivalNotes && fe) {
+    const k = Object.keys(fe).find((x) => x.startsWith("arrivalNotes"));
+    if (k && fe[k]?.[0]) out.arrivalNotes = fe[k]![0];
   }
   return out;
 }
 
 export type SiteSaveOutcome =
-  | { ok: true; updatedAt: string; saved: SiteFormState; siteEnabled: boolean; palette?: AppPalette }
+  | {
+      ok: true;
+      updatedAt: string;
+      saved: SiteFormState;
+      siteEnabled: boolean;
+      palette?: AppPalette;
+      /** Sello nuevo del editor (solo si viajaron campos de GA). */
+      siteUpdatedAt?: string | null;
+      /** Lo del editor como quedó (normalizado por el zod: Instagram sin @ y en minúsculas). */
+      content?: EditorFormState;
+    }
   | { ok: false; error: string; fieldErrors: SiteFieldErrors; stale: boolean };
 
 type UpdateFn = (
   input: SiteSettingsInputValues,
-  expectedUpdatedAt: string
-) => Promise<ActionResult<{ updatedAt: string; changed: string[] }>>;
+  expectedUpdatedAt: string,
+  expectedSiteUpdatedAt?: string | null
+) => Promise<ActionResult<{ updatedAt: string; changed: string[]; siteUpdatedAt?: string | null }>>;
 
 /**
  * Valida con el zod del server y, si pasa, guarda con CAS. `saved` = el valor NORMALIZADO por el mismo zod (lo que
  * quedó en la base), para usarlo de base sin releer. `stale` = el CAS rebotó (otro guardado en el medio).
+ * `editor` + `expectedSiteUpdatedAt`: los campos de GA y el sello del editor (C-SIT, segundo CAS).
  */
 export async function saveSiteForm(
   form: SiteFormState,
   siteEnabled: boolean,
   expectedUpdatedAt: string,
   update: UpdateFn = updateSiteSettings,
-  palette?: AppPalette
+  palette?: AppPalette,
+  editor?: SiteEditorDraft & { expectedSiteUpdatedAt: string | null }
 ): Promise<SiteSaveOutcome> {
-  const parsed = SiteSettingsInput.safeParse(toSiteInput(form, siteEnabled, palette));
+  const input = toSiteInput(form, siteEnabled, palette, editor);
+  const parsed = SiteSettingsInput.safeParse(input);
   if (!parsed.success) {
     const fieldErrors = pickFieldErrors(parsed.error.flatten().fieldErrors as Record<string, string[]>);
     return { ok: false, error: Object.values(fieldErrors)[0] ?? SITE_SETTINGS_COPY.invalid, fieldErrors, stale: false };
   }
   let r: Awaited<ReturnType<UpdateFn>>;
   try {
-    r = await update(toSiteInput(form, siteEnabled, palette), expectedUpdatedAt);
+    r = editor ? await update(input, expectedUpdatedAt, editor.expectedSiteUpdatedAt) : await update(input, expectedUpdatedAt);
   } catch {
     return { ok: false, error: SITE_PANEL_COPY.network, fieldErrors: {}, stale: false };
   }
@@ -215,11 +279,22 @@ export async function saveSiteForm(
     };
   }
   const v = parsed.data;
+  const content: EditorFormState | undefined = editor
+    ? {
+        ...editor.content,
+        instagram: v.instagram === undefined ? editor.content.instagram : (v.instagram ?? ""),
+        visitNote: v.visitNote === undefined ? editor.content.visitNote : (v.visitNote ?? ""),
+        arrivalNotes: v.arrivalNotes
+          ? Object.fromEntries(v.arrivalNotes.map((a) => [a.locationId, a.arrivalNote ?? ""]))
+          : editor.content.arrivalNotes,
+      }
+    : undefined;
   return {
     ok: true,
     updatedAt: r.data.updatedAt,
     siteEnabled: v.siteEnabled,
     ...(v.palette !== undefined ? { palette: v.palette } : {}),
+    ...(editor ? { siteUpdatedAt: r.data.siteUpdatedAt ?? editor.expectedSiteUpdatedAt, content } : {}),
     saved: formFromSettings({
       siteTagline: v.siteTagline,
       publicDescription: v.publicDescription,
@@ -270,7 +345,14 @@ export function SitePanel({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) 
     );
   }
   // `key`: al «Traer lo último» el form arranca de cero con la foto nueva (sin mezclar estados viejos).
-  return <SiteForm key={settings.updatedAt} settings={settings} onReload={load} onDirtyChange={onDirtyChange} />;
+  return (
+    <SiteForm
+      key={`${settings.updatedAt}|${settings.editor?.siteUpdatedAt ?? ""}`}
+      settings={settings}
+      onReload={load}
+      onDirtyChange={onDirtyChange}
+    />
+  );
 }
 
 export function SiteForm({
@@ -279,6 +361,7 @@ export function SiteForm({
   onDirtyChange,
   update = updateSiteSettings,
   initialForm,
+  initialContent,
   initialErrors,
   initialStale = false,
 }: {
@@ -289,11 +372,13 @@ export function SiteForm({
   update?: UpdateFn;
   /** Solo tests (render en node sin interacción): estado del form y errores como quedarían tras un guardado. */
   initialForm?: SiteFormState;
+  initialContent?: EditorFormState;
   initialErrors?: { error: string; fieldErrors: SiteFieldErrors };
   initialStale?: boolean;
 }) {
   const toast = useToast();
   const confirm = useConfirm();
+  const ed = settings.editor as SiteEditorWithImages | undefined;
 
   const [baseline, setBaseline] = useState<SiteFormState>(() => formFromSettings(settings));
   const [form, setForm] = useState<SiteFormState>(() => initialForm ?? formFromSettings(settings));
@@ -302,10 +387,15 @@ export function SiteForm({
   const [error, setError] = useState<string | null>(initialErrors?.error ?? null);
   const [fieldErrors, setFieldErrors] = useState<SiteFieldErrors>(initialErrors?.fieldErrors ?? {});
   const [stale, setStale] = useState(initialStale);
+  // GA: el editor (null = server sin `editor`, fixtures de CF3) con su base, su sello y el estado del panel.
+  const [contentBase, setContentBase] = useState<EditorFormState | null>(() => (ed ? editorFormFrom(ed) : null));
+  const [content, setContent] = useState<EditorFormState | null>(() => initialContent ?? (ed ? editorFormFrom(ed) : null));
+  const [siteVersion, setSiteVersion] = useState<string | null>(ed?.siteUpdatedAt ?? null);
+  const [panel, setPanel] = useState<SiteEditor["panel"] | null>(ed?.panel ?? null);
+  const [sideImage, setSideImage] = useState<SiteImageDTO | null>(ed?.baseSide ?? null);
   // CF5-V (§32, §1d): guardar y publicar pasan por `useSaveAction` (compuerta contra el doble clic, «Guardando…» desde
   // el mismo clic y ningún throw al error boundary). `saveSiteForm` ya no tira y arma sus propios errores por campo /
-  // `stale`, así que va con `errorTo: "none"` y el resultado lo reparte `applyFailure` como siempre. Re-render (regla
-  // (d)): lo guardado (normalizado por el mismo zod) pasa a ser la base y el `updatedAt` nuevo, la versión del CAS.
+  // `stale`, así que va con `errorTo: "none"` y el resultado lo reparte `applyFailure`.
   const saveAction = useSaveAction({ errorTo: "none" });
   const pending = saveAction.busy;
   const [origin, setOrigin] = useState<string | null>(null);
@@ -318,7 +408,10 @@ export function SiteForm({
 
   useEffect(() => setOrigin(window.location.origin), []);
 
-  const dirty = siteFormDirty(form, baseline) || palette !== basePalette;
+  const dirty =
+    siteFormDirty(form, baseline) ||
+    palette !== basePalette ||
+    (content !== null && contentBase !== null && editorFormDirty(content, contentBase));
   const onDirtyRef = useRef(onDirtyChange);
   onDirtyRef.current = onDirtyChange;
   useEffect(() => {
@@ -340,6 +433,11 @@ export function SiteForm({
     setForm((f) => ({ ...f, [k]: v }));
     if (fieldErrors[k]) setFieldErrors((fe) => ({ ...fe, [k]: undefined }));
   };
+  const setContentWith = (fn: (c: EditorFormState) => EditorFormState, errKey?: keyof SiteFieldErrors) => {
+    saveAction.markEdited("site");
+    setContent((c) => (c ? fn(c) : c));
+    if (errKey && fieldErrors[errKey]) setFieldErrors((fe) => ({ ...fe, [errKey]: undefined }));
+  };
 
   const applyFailure = (o: Extract<SiteSaveOutcome, { ok: false }>) => {
     setError(o.error);
@@ -351,12 +449,17 @@ export function SiteForm({
     if (pending || !dirty) return;
     // CF3 ZF5: dejar la paleta de marca no tiene vuelta desde acá (ver la cabecera): se pregunta antes de mandar.
     if (!(await confirmBrandPaletteLeave(confirm, basePalette, palette))) return;
+    // GA: dejar el diseño clásico tampoco tiene vuelta (D-SIT-2).
+    const classic = classicLeaveDialog(contentBase, content);
+    if (classic && !(await confirm(classic))) return;
     setError(null);
     setFieldErrors({});
     setStale(false);
-    const out = await saveAction.run(async () => ({ ok: true as const, data: await saveSiteForm(form, enabled, version, update, palette) }), {
-      key: "site",
-    });
+    const editorDraft = content && panel ? { content, panel, expectedSiteUpdatedAt: siteVersion } : undefined;
+    const out = await saveAction.run(
+      async () => ({ ok: true as const, data: await saveSiteForm(form, enabled, version, update, palette, editorDraft) }),
+      { key: "site" }
+    );
     if (out.kind === "thrown") return applyFailure({ ok: false, error: out.error, fieldErrors: {}, stale: false });
     if (out.kind !== "ok") return;
     const o = out.data;
@@ -364,6 +467,11 @@ export function SiteForm({
     setVersion(o.updatedAt);
     setBaseline(o.saved);
     setForm(o.saved);
+    if (o.content) {
+      setContentBase(o.content);
+      setContent(o.content);
+    }
+    if (o.siteUpdatedAt !== undefined) setSiteVersion(o.siteUpdatedAt);
     if (o.palette !== undefined) {
       setBasePalette(o.palette);
       // Dejar la de marca la saca de la lista (para volver la asigna Plataforma): mismo cálculo que el server.
@@ -387,7 +495,7 @@ export function SiteForm({
     }
     setError(null);
     setStale(false);
-    // La BASE con el switch cambiado: lo que esté a medio escribir no viaja con el switch.
+    // La BASE con el switch cambiado: lo que esté a medio escribir no viaja con el switch (ni los campos de GA).
     const out = await saveAction.run(
       async () => ({ ok: true as const, data: await saveSiteForm(baseline, next, version, update, basePalette) }),
       { key: "publish" }
@@ -411,6 +519,7 @@ export function SiteForm({
     if (!ok) return;
     setForm(baseline);
     setPalette(basePalette);
+    setContent(contentBase);
     setError(null);
     setFieldErrors({});
   };
@@ -443,6 +552,7 @@ export function SiteForm({
   const descLen = codePointLength(form.publicDescription);
   const taglineOver = taglineLen > SITE_TAGLINE_MAX;
   const descOver = descLen > SITE_DESCRIPTION_MAX;
+  const isSite = panel === "site";
 
   return (
     <div className={styles.panel}>
@@ -456,11 +566,15 @@ export function SiteForm({
       <Card className={styles.card}>
         <div>
           <EyebrowLabel>Sitio web</EyebrowLabel>
-          <p className={styles.lead}>
-            Una página del consultorio con el logo, la frase, la descripción, los profesionales, los horarios, las sedes,
-            las obras sociales y el contacto, con el botón para sacar turno. Nunca muestra datos de pacientes, el WhatsApp
-            de un profesional ni emails.
-          </p>
+          {ed && panel ? (
+            <SiteTierHeader editor={{ tier: ed.tier, panel, request: ed.request }} />
+          ) : (
+            <p className={styles.lead}>
+              Una página del consultorio con el logo, la frase, la descripción, los profesionales, los horarios, las sedes,
+              las obras sociales y el contacto, con el botón para sacar turno. Nunca muestra datos de pacientes, el WhatsApp
+              de un profesional ni emails.
+            </p>
+          )}
         </div>
 
         <div className={styles.switchRow}>
@@ -504,6 +618,7 @@ export function SiteForm({
 
       <Card className={styles.card}>
         <div className={styles.fields}>
+          {ed && <h3 className={styles.sectionTitle}>{SITE_PANEL_COPY.contentTitle}</h3>}
           <FormField
             label="Frase"
             value={form.siteTagline}
@@ -514,8 +629,7 @@ export function SiteForm({
             describedBy="site-tagline-count"
             disabled={pending}
           />
-          {/* CF3 ZF3 (revisor de UI): sin `aria-live` (anunciaba el contador en cada tecla). El contador describe al
-              campo con `describedBy` de FormField (se suma al `aria-describedby` del hint o del error). */}
+          {/* CF3 ZF3 (revisor de UI): sin `aria-live` (anunciaba el contador en cada tecla). */}
           <div id="site-tagline-count" className={`${styles.counter} ${taglineOver ? styles.counterOver : ""}`}>
             {taglineLen} / {SITE_TAGLINE_MAX}
           </div>
@@ -536,6 +650,49 @@ export function SiteForm({
             {descLen} / {SITE_DESCRIPTION_MAX}
           </div>
 
+          {palette !== undefined && paletteOptions.length > 0 && (
+            <SitePaletteField
+              value={palette}
+              saved={basePalette}
+              options={paletteOptions}
+              error={fieldErrors.palette}
+              disabled={pending}
+              onChange={(p) => {
+                setPalette(p);
+                saveAction.markEdited("site");
+                if (fieldErrors.palette) setFieldErrors((fe) => ({ ...fe, palette: undefined }));
+              }}
+            />
+          )}
+
+          {content && (
+            <BaseLayoutField
+              value={content.baseLayout}
+              onChange={(v) => setContentWith((c) => ({ ...c, baseLayout: v }), "baseLayout")}
+              disabled={pending}
+              isSite={isSite}
+              image={sideImage}
+              logoBoxed={ed?.logoBoxed ?? false}
+              hasLogo={settings.hasLogo}
+              onImageChange={setSideImage}
+            />
+          )}
+
+          {content && contentBase && ed && isSite && (
+            <SiteContentFields
+              value={content}
+              saved={contentBase}
+              editor={ed}
+              disabled={pending}
+              errors={fieldErrors}
+              onToggle={(k, on) => setContentWith((c) => ({ ...c, toggles: { ...c.toggles, [k]: on } }))}
+              onText={(k, v) => setContentWith((c) => ({ ...c, [k]: v }), k)}
+              onArrival={(id, v) => setContentWith((c) => ({ ...c, arrivalNotes: { ...c.arrivalNotes, [id]: v } }), "arrivalNotes")}
+              onTemplate={(t) => setContentWith((c) => ({ ...c, template: t }), "template")}
+            />
+          )}
+
+          {ed && <h3 className={styles.sectionTitle}>{SITE_PANEL_COPY.contactTitle}</h3>}
           <div className={styles.contact}>
             <FormField
               label="Teléfono"
@@ -569,27 +726,12 @@ export function SiteForm({
               autoComplete="off"
             />
           </div>
-
-          {palette !== undefined && paletteOptions.length > 0 && (
-            <SitePaletteField
-              value={palette}
-              saved={basePalette}
-              options={paletteOptions}
-              error={fieldErrors.palette}
-              disabled={pending}
-              onChange={(p) => {
-                setPalette(p);
-                saveAction.markEdited("site");
-                if (fieldErrors.palette) setFieldErrors((fe) => ({ ...fe, palette: undefined }));
-              }}
-            />
-          )}
         </div>
 
         {error && (
-          <div role="alert" className={styles.note} style={{ background: "var(--danger-bg)", borderColor: "var(--danger-border)", color: "var(--danger-fg)" }}>
+          <div role="alert" className={`${styles.note} ${styles.noteDanger}`}>
             <IconAlert size={16} />
-            <span style={{ display: "grid", gap: 8 }}>
+            <span className={styles.noteStack}>
               <span>{error}</span>
               {stale && (
                 <span>
@@ -624,7 +766,19 @@ export function SiteForm({
             </Button>
           </div>
         </div>
+        {ed && <p className={styles.state}>{SITE_PANEL_COPY.afterSave}</p>}
       </Card>
+
+      {ed && panel && panel !== "site" && (
+        <SiteUpgradeCard
+          editor={{ panel, sitePriceCents: ed.sitePriceCents, content: contentBase ? { ...ed.content, template: contentBase.template } : ed.content }}
+          hasSideImage={sideImage !== null}
+          disabled={pending}
+          onRequested={() => setPanel((p) => (p === "site" ? p : "requested"))}
+        />
+      )}
+
+      {ed && <ShowcaseCard initial={ed.showcase} disabled={pending} />}
     </div>
   );
 }

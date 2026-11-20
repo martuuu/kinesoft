@@ -43,6 +43,8 @@ describe("[BO3-A] PlatformShell", () => {
       "Facturación",
       "Precios",
       "Directorio",
+      // GA SIT-UP (corrida 6): otorgamientos del Sitio y moderación de /consultorios.
+      "Sitios",
       // WA-U6 (T6): estado de la integración con Meta, después de Directorio.
       "WhatsApp",
       "Salud",

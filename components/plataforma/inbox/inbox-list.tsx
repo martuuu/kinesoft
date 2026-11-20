@@ -7,6 +7,11 @@
  * (`TICKET_SOURCE_LABEL`) y «Tomado por …» si alguien lo tomó. No leídos: punto + negrita + fondo (no solo color). En
  * 360 px cada fila se apila (flex-wrap) en vez de scrollear la página. MB-1f: chips de filtro y paginación de 44 px
  * bajo 768. El origen es un select (10 orígenes no entran como chips en 390 px sin un Drawer de filtros).
+ *
+ * GA SIT-UT (C-SIT18, M42): el tema del ticket (`SupportThread.topic`: «Sitio PRO», «Pedido del Sitio») va como segunda
+ * etiqueta, después del origen (el origen sigue siendo el de siempre: «Web · precios», «Elegir plan»; el tema dice de
+ * qué se trata). Filtro «Tema» como segundo select del mismo form GET: un solo «Filtrar» para los dos, y con 3 opciones
+ * no hace falta otro patrón.
  */
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
@@ -16,15 +21,17 @@ import { NavForm } from "@/components/ui/nav-form";
 import ff from "@/components/plataforma/filters-form.module.css";
 import { FormField } from "@/components/ui/form-field";
 import { TICKET_STAGE_LABEL, messageWhen, type TicketInboxPage } from "@/lib/support-threads-types";
-import { TICKET_SOURCE_LABEL, motivoOfSource } from "@/lib/support-ticket-sources";
+import { TICKET_SOURCE_LABEL, TICKET_TOPIC_LABEL, motivoOfSource } from "@/lib/support-ticket-sources";
 import {
   INBOX_PATH,
   SOURCE_FILTERS,
   STAGE_FILTERS,
   STAGE_TAG_TONE,
+  TOPIC_FILTERS,
   inboxHref,
   inboxThreadHref,
   stageSlugOf,
+  topicSlugOf,
   type InboxQuery,
 } from "@/components/plataforma/inbox/inbox-logic";
 import table from "@/components/plataforma/responsive-table.module.css";
@@ -69,14 +76,14 @@ function FilterLinks<T extends string>({
 }
 
 /**
- * Select «Origen» por GET: lleva la etapa actual como hidden y nada de cursor (cambiar el filtro vuelve al principio).
- * «Todos los orígenes» va con valor vacío, que `parseInboxQuery` lee como `all`.
+ * Selects «Origen» y «Tema» por GET: lleva la etapa actual como hidden y nada de cursor (cambiar el filtro vuelve al
+ * principio). «Todos los orígenes» / «Todos los temas» van con valor vacío, que `parseInboxQuery` lee como `all`.
  */
 function SourceFilter({ query }: { query: InboxQuery }) {
   const stageSlug = stageSlugOf(query.stage);
   return (
     // GA LOAD-PLT: `NavForm` filtra dentro de la app (antes un GET que recargaba el documento, sin señal).
-    <NavForm action={INBOX_PATH} aria-label="Filtrar por origen" className={ff.form} pendingClassName={ff.pending}>
+    <NavForm action={INBOX_PATH} aria-label="Filtrar por origen y tema" className={ff.form} pendingClassName={ff.pending}>
       <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
       {stageSlug && <input type="hidden" name="estado" value={stageSlug} />}
       <div style={{ minWidth: 220, flex: "1 1 220px" }}>
@@ -86,6 +93,15 @@ function SourceFilter({ query }: { query: InboxQuery }) {
           name="origen"
           defaultValue={query.source === "all" ? "" : motivoOfSource(query.source)}
           options={SOURCE_FILTERS.map((o) => ({ value: o.value === "all" ? "" : motivoOfSource(o.value), label: o.label }))}
+        />
+      </div>
+      <div style={{ minWidth: 180, flex: "1 1 180px" }}>
+        <FormField
+          as="select"
+          label="Tema"
+          name="tema"
+          defaultValue={topicSlugOf(query.topic)}
+          options={TOPIC_FILTERS.map((o) => ({ value: topicSlugOf(o.value), label: o.label }))}
         />
       </div>
       <Button type="submit" variant="ghost">
@@ -98,7 +114,8 @@ function SourceFilter({ query }: { query: InboxQuery }) {
 
 export function InboxList({ page, query }: { page: TicketInboxPage; query: InboxQuery }) {
   // `kind` viaja para no perder el filtro de un link viejo (`?origen=leads`) al cambiar de etapa o paginar.
-  const base = { stage: query.stage, source: query.source, kind: query.kind };
+  // GA SIT-UT: el tema también (cambiar de etapa o paginar no lo pierde).
+  const base = { stage: query.stage, source: query.source, kind: query.kind, topic: query.topic };
   return (
     <Card style={{ padding: 16, display: "grid", gap: 14 }}>
       <div style={{ display: "flex", gap: 14, flexWrap: "wrap", justifyContent: "space-between", alignItems: "flex-end" }}>
@@ -154,6 +171,12 @@ export function InboxList({ page, query }: { page: TicketInboxPage; query: Inbox
                 </span>
                 <span style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                   <Tag tone="soft">{TICKET_SOURCE_LABEL[r.source]}</Tag>
+                  {/* Contorno: no se confunde con el «En curso» (sky lleno) de la etapa; el texto es el canal. */}
+                  {r.topic && (
+                    <Tag tone="sky" variant="outline">
+                      {TICKET_TOPIC_LABEL[r.topic]}
+                    </Tag>
+                  )}
                   <Tag tone={STAGE_TAG_TONE[r.stage]}>{TICKET_STAGE_LABEL[r.stage]}</Tag>
                 </span>
               </Link>

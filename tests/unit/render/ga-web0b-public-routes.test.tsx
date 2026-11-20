@@ -26,6 +26,8 @@ import { findMarketingRoute } from "@/lib/marketing/routes";
 
 // Las sedes del sitemap salen de la base: acá no hay ninguna (como en `robots-sitemap.test.ts`).
 vi.mock("@/lib/clinic-site-internal", () => ({ listEnabledSiteSlugs: async () => [] }));
+// GA SIT-WEB: `/consultorios` va al sitemap solo con ≥ 3 listados (otra lectura de la base); acá ninguno.
+vi.mock("@/lib/clinic-showcase-internal", () => ({ getClinicShowcase: async () => ({ version: 1, builtAt: "", entries: [] }) }));
 import sitemap from "@/app/sitemap";
 
 import MarketingLayout from "@/app/(marketing)/layout";
@@ -143,6 +145,8 @@ describe("[GA-WEB-0B-2] el mapa del SEO (§5.7) está completo", () => {
         "app/(marketing)/precios/page.tsx",
         "app/(marketing)/seguridad/page.tsx",
         "app/(marketing)/para/[tipo]/page.tsx",
+        // GA SIT-WEB (corrida 6): la página de consultorios clientes (su robots depende de cuántos hay: Q-4).
+        "app/(marketing)/consultorios/page.tsx",
         "app/(ayuda)/ayuda/page.tsx",
       ].sort()
     );

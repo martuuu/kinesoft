@@ -12,6 +12,8 @@ const sites = vi.hoisted(() => ({ fn: vi.fn() }));
 const dir = vi.hoisted(() => ({ fn: vi.fn() }));
 vi.mock("@/lib/clinic-site-internal", () => ({ listEnabledSiteSlugs: sites.fn }));
 vi.mock("@/lib/directory-internal", () => ({ getDirectorySnapshot: dir.fn }));
+// GA SIT-WEB: lista de `/consultorios` vacía ⇒ esa URL fuera del sitemap (la regla la fija `robots-sitemap.test.ts`).
+vi.mock("@/lib/clinic-showcase-internal", () => ({ getClinicShowcase: async () => ({ version: 1, builtAt: "", entries: [] }) }));
 
 import sitemap from "@/app/sitemap";
 import { env } from "@/lib/env";
@@ -47,7 +49,11 @@ describe("[CF3-SDU] sitemap de las sedes", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const urls = (await sitemap()).map((e) => e.url);
     // GA SEO-1: lo fijo sale del registro de rutas públicas (`sitemapEntries()`).
-    expect(urls).toEqual(sitemapEntries().map((e) => (e.path === "/" ? `${BASE}/` : `${BASE}${e.path}`)));
+    expect(urls).toEqual(
+      sitemapEntries()
+        .filter((e) => e.path !== "/consultorios")
+        .map((e) => (e.path === "/" ? `${BASE}/` : `${BASE}${e.path}`))
+    );
     expect(spy).toHaveBeenCalled();
   });
 });

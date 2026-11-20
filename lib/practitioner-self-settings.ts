@@ -24,6 +24,8 @@
  *     (`tenant.sensitive`) solo lo apaga, como `hidePractitionerLeadContact`. El CHECK `Practitioner_insuredContact_check`
  *     de M22 lo respalda en la base; la action valida antes para devolver copy y no un 500.
  *   Las tres revalidan `CLINIC_SITES_TAG` (la sede `/<slug>` cachea precios). El turnero no cachea (`getPublicClinic`).
+ *   • GA SIT-BIO (M42) `setOwnSiteBio`: la presentación para el Sitio del consultorio (`Practitioner.bio`, ≤ 400). Solo la
+ *     propia: ni el Titular ni soporte escriben la de otro (D-SIT-8, D-SIT-26). Revalida `CLINIC_SITES_TAG`.
  *
  * Soporte: el contacto y los avisos son personales del profesional (su número, su casilla, sus dispositivos), no
  * Configuración del consultorio → se rechazan con copy propio y NO van en `SUPPORT_WRITABLE_ACTIONS` (de todos modos el
@@ -51,6 +53,7 @@ import {
   type InsuredContactState,
   type LeadContactState,
 } from "@/lib/practitioner-self-settings-logic";
+import { SITE_BIO_COPY, SiteBioInput, parseSiteBio, siteBioLength } from "@/lib/practitioner-self-settings-schemas";
 import type { ActionResult } from "@/lib/validation";
 
 const PractitionerId = z.string().trim().min(1).max(64);
@@ -422,4 +425,66 @@ async function hidePractitionerInsuredContactImpl(
   if (res === "notFound") return { ok: false, error: COPY.notFound };
   if (res === "changed") revalidateOwnPublic();
   return { ok: true, data: { showContactForInsured: false } };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GA SIT-BIO (corrida 6, M42): presentación para el Sitio del consultorio (D-SIT-8, D-SIT-26, C-SIT11)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export async function setOwnSiteBio(
+  ...args: Parameters<typeof setOwnSiteBioImpl>
+): ReturnType<typeof setOwnSiteBioImpl> {
+  return withReadOnlyResult(() => setOwnSiteBioImpl(...args));
+}
+
+/**
+ * `Practitioner.bio` del profesional del ACTOR (nunca un id del input): D-SIT-8 «escribirla es aceptar que se publica»
+ * y D-SIT-26 «el Titular no escribe la presentación de otro». Por eso no hay variante con `practitionerId` ni gate de
+ * `tenant.sensitive` (C-SIT11: es la única acción del Sitio que no lo pide). Soporte no: no es Configuración del
+ * consultorio, es el texto de una persona (y su actor nunca tiene profesional).
+ *
+ * Validación = el espejo del CHECK `Practitioner_bio_check` (`parseSiteBio`): ≤ 400 caracteres de Postgres, vacía = NULL.
+ * FOR UPDATE para que el `from` del audit sea el que se pisó; mismo texto = sin write ni audit ni revalidación. El audit
+ * lleva solo los largos: el texto queda en la fila, y el export del registro del consultorio no tiene por qué duplicarlo.
+ * Post-commit: `revalidateOwnPublic` (Configuración + `CLINIC_SITES_TAG`, que invalida el índice y el detalle
+ * `clinic-site:rich:v1` del Sitio: los dos llevan ese tag, `lib/clinic-site-internal.ts`).
+ */
+async function setOwnSiteBioImpl(input: { bio: string | null }): Promise<ActionResult<{ bio: string | null }>> {
+  const actor = await getActor();
+  if (actor.support) return { ok: false, error: SITE_BIO_COPY.supportDenied };
+  const practitionerId = actor.practitionerId;
+  if (!practitionerId) return { ok: false, error: COPY.ownOnly };
+  const shape = SiteBioInput.safeParse(input ?? {});
+  if (!shape.success) {
+    const tooLong = shape.error.issues.some((i) => i.code === "too_big");
+    return tooLong
+      ? { ok: false, error: SITE_BIO_COPY.tooLong, fieldErrors: { bio: [SITE_BIO_COPY.tooLong] } }
+      : { ok: false, error: SITE_BIO_COPY.invalid };
+  }
+  const parsed = parseSiteBio(shape.data.bio);
+  if (!parsed.ok) return { ok: false, error: parsed.error, fieldErrors: { bio: [parsed.error] } };
+  const to = parsed.value;
+  const res = await runWithRls(actor.tenantId, async (tx) => {
+    const [prev] = await tx.$queryRaw<{ bio: string | null }[]>`
+      SELECT "bio" FROM "Practitioner"
+       WHERE "id" = ${practitionerId} AND "tenantId" = ${actor.tenantId} FOR UPDATE`;
+    if (!prev) return "notFound" as const;
+    if (prev.bio === to) return "same" as const;
+    await tx.practitioner.updateMany({ where: { id: practitionerId, tenantId: actor.tenantId }, data: { bio: to } });
+    await auditInTx(tx, {
+      tenantId: actor.tenantId,
+      actorId: actor.userId,
+      action: "practitioner.site_bio",
+      entity: "Practitioner",
+      entityId: practitionerId,
+      payload: {
+        fromLength: prev.bio === null ? null : siteBioLength(prev.bio),
+        toLength: to === null ? null : siteBioLength(to),
+      },
+    });
+    return "changed" as const;
+  });
+  if (res === "notFound") return { ok: false, error: COPY.notFound };
+  if (res === "changed") revalidateOwnPublic();
+  return { ok: true, data: { bio: to } };
 }

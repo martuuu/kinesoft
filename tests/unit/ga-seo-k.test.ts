@@ -114,7 +114,10 @@ describe("[GA-SEO-K1] registro de rutas: únicas, slugs del §5.7, reservadas, m
     for (const p of ["/funcionalidades", "/funcionalidades/agenda", "/para/clinicas", "/precios", "/seguridad"]) {
       expect(paths, p).toContain(p);
     }
-    for (const p of ["/ayuda", "/consultorios"]) expect(paths, p).not.toContain(p);
+    expect(paths, "/ayuda").not.toContain("/ayuda");
+    // GA SIT-WEB (corrida 6): `/consultorios` ya tiene página y es indexable en el registro; `app/sitemap.ts` la saca
+    // con < 3 consultorios listados (Q-4), la misma regla del `noindex` de la página.
+    expect(paths).toContain("/consultorios");
   });
 
   it("[GA-LOAD-ZF4-6] `indexable` del registro y el `robots` de la página coinciden en app/(marketing) y app/(ayuda)", () => {
@@ -133,9 +136,9 @@ describe("[GA-SEO-K1] registro de rutas: únicas, slugs del §5.7, reservadas, m
       const f = r.path === "/" ? null : pageOf(r.path, r.kind);
       return f ? [{ r, f }] : [];
     });
-    // Sin falso verde: el cruce ve las 17 páginas de los dos grupos (índice, 8 módulos, 5 segmentos, precios,
-    // seguridad y ayuda).
-    expect(covered.length).toBe(1 + MODULE_SLUGS.length + SEGMENT_SLUGS.length + 3);
+    // Sin falso verde: el cruce ve las 18 páginas de los dos grupos (índice, 8 módulos, 5 segmentos, precios,
+    // seguridad, ayuda y consultorios).
+    expect(covered.length).toBe(1 + MODULE_SLUGS.length + SEGMENT_SLUGS.length + 4);
     for (const { r, f } of covered) {
       // Sin comentarios (las cabeceras cuentan la historia del `noindex`) y sin las líneas del 404 de las dinámicas
       // («Página no encontrada», `noindex` propio): son de otro slug.

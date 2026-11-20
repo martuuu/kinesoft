@@ -26,7 +26,7 @@ describe("[BO3-A] PlatformNav", () => {
     pathname = "/plataforma";
   });
 
-  it("muestra los 15 links (CF6c LEG-UI: Legales después de Auditoría; DIR-3e: Directorio después de Precios; WA-U6: WhatsApp después de Directorio) en el orden del plan (PL-2d: Mensajes después de Usuarios; PL-3c: Facturación y Precios después de Mensajes), con el separador «Catálogo global» antes de Ejercicios", () => {
+  it("muestra los 16 links (GA SIT-UP: Sitios después de Directorio; CF6c LEG-UI: Legales después de Auditoría; DIR-3e: Directorio después de Precios; WA-U6: WhatsApp después de Directorio) en el orden del plan (PL-2d: Mensajes después de Usuarios; PL-3c: Facturación y Precios después de Mensajes), con el separador «Catálogo global» antes de Ejercicios", () => {
     const html = render("/plataforma");
     expect(html).toMatch(/<nav[^>]*aria-label="Secciones de Plataforma"/);
     const links = [...html.matchAll(/<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [m[1], m[2].replace(/<[^>]+>/g, "")]);
@@ -38,6 +38,7 @@ describe("[BO3-A] PlatformNav", () => {
       ["/plataforma/facturacion", "Facturación"],
       ["/plataforma/precios", "Precios"],
       ["/plataforma/directorio", "Directorio"],
+      ["/plataforma/sitios", "Sitios"],
       ["/plataforma/whatsapp", "WhatsApp"],
       ["/plataforma/salud", "Salud"],
       ["/plataforma/auditoria", "Auditoría"],
@@ -47,7 +48,7 @@ describe("[BO3-A] PlatformNav", () => {
       ["/plataforma/tags", "Tags"],
       ["/plataforma/catalogo/prestadoras", "Catálogo"],
     ]);
-    expect(PLATFORM_NAV_ITEMS).toHaveLength(15);
+    expect(PLATFORM_NAV_ITEMS).toHaveLength(16);
     const sep = html.indexOf('role="separator"');
     expect(sep).toBeGreaterThan(html.indexOf('href="/plataforma/sistema"'));
     expect(sep).toBeLessThan(html.indexOf('href="/plataforma/ejercicios"'));
@@ -68,6 +69,8 @@ describe("[BO3-A] PlatformNav", () => {
     expect(activeLabels(render("/plataforma/consultorios/123"))).toEqual(["Consultorios"]);
     expect(activeLabels(render("/plataforma/usuarios/u-1"))).toEqual(["Usuarios"]);
     expect(activeLabels(render("/plataforma/auditoria"))).toEqual(["Auditoría"]);
+    // [GA-SIT-UP] Plataforma › Sitios.
+    expect(activeLabels(render("/plataforma/sitios"))).toEqual(["Sitios"]);
   });
 
   it("/plataforma/catalogo/practicas activa Catálogo aunque el link apunte a prestadoras", () => {

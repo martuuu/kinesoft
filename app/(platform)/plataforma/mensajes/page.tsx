@@ -18,7 +18,7 @@ type SearchParams = Record<string, string | string[] | undefined>;
  */
 export default async function PlataformaMensajesPage({ searchParams }: { searchParams: SearchParams }) {
   const query = parseInboxQuery(searchParams);
-  const page = await listInbox({ stage: query.stage, source: query.source, kind: query.kind, cursor: query.cursor });
+  const page = await listInbox({ stage: query.stage, source: query.source, kind: query.kind, topic: query.topic, cursor: query.cursor });
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <PageHeader

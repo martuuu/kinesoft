@@ -39,11 +39,14 @@ export const HEADER_NAV_PATHS: readonly MarketingPath[] = [
 
 /**
  * Rutas del registro que todavía NO tienen página: el menú y el pie no las listan (un link del encabezado a un 404 es
- * peor que un item menos). `/consultorios` (índice de consultorios clientes) lo construye SIT en la corrida 6; hoy solo
- * existe `/consultorios/<slug>`, la ficha del directorio. `[GA-WEB-1S-3]` cruza esta lista con el árbol de `app/`: el día
- * que la página exista, el test se pone rojo y pide sacarla de acá (y el item aparece solo, en su lugar del orden).
+ * peor que un item menos). `[GA-WEB-1S-3]` cruza esta lista con el árbol de `app/`: el día que una página exista, el
+ * test se pone rojo y pide sacarla de acá (y el item aparece solo, en su lugar del orden).
+ *
+ * GA · SIT-WEB (corrida 6, W2b; C6-H11, `[GA-SIT-WEB5]`): `/consultorios` salió de la lista el mismo día que nació su
+ * página (`app/(marketing)/consultorios/page.tsx`); va en el menú y en el pie desde el día 1 (Q-4). La lista queda
+ * vacía hasta la próxima ruta registrada sin página.
  */
-export const NAV_PENDING_PATHS: readonly MarketingPath[] = [CONSULTORIOS_PATH];
+export const NAV_PENDING_PATHS: readonly MarketingPath[] = [];
 
 export const isNavLive = (path: MarketingPath): boolean => !NAV_PENDING_PATHS.includes(path);
 

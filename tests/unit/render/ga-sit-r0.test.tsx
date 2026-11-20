@@ -42,9 +42,6 @@ import { SiteView, siteDesignOf } from "@/components/sede/site-view";
 import { SedePage } from "@/components/sede/sede-page";
 import { siteLoginHref, siteServiceList, servicePriceLabel, SITE_COPY } from "@/components/sede/sede-copy";
 import { BookCta, LoginCta } from "@/components/sede/parts/site-ctas";
-import { HoursTable } from "@/components/sede/parts/hours-table";
-import { ContactChannels } from "@/components/sede/parts/contact-channels";
-import { LocationList } from "@/components/sede/parts/location-list";
 import { SiteFooter } from "@/components/sede/parts/site-footer";
 import { formatARS } from "@/lib/format";
 
@@ -205,26 +202,9 @@ describe("[GA-SIT-R06] piezas compartidas", () => {
     expect(renderToStaticMarkup(<><BookCta site={closed} /><LoginCta site={closed} /></>)).toBe("");
   });
 
-  it("horarios: tabla con th scope y cada fila con su `data-site-dow` (lo usa la isla para «hoy»)", () => {
-    const html = renderToStaticMarkup(<HoursTable site={site()} />);
-    expect(html).toContain('<th scope="row"');
-    expect(html.match(/data-site-dow="\d"/g)).toHaveLength(7);
-    expect(renderToStaticMarkup(<HoursTable site={site({ practitioners: [] })} />)).toBe("");
-  });
-
-  it("contacto: WhatsApp, teléfono e Instagram del consultorio; los externos avisan la pestaña nueva", () => {
-    const html = renderToStaticMarkup(<ContactChannels site={site()} />);
-    expect(html).toContain("https://www.instagram.com/alameda.kine/");
-    expect(html).toContain('href="tel:');
-    expect(html.match(/target="_blank"/g)).toHaveLength(2);
-    expect(html.match(/se abre en otra pestaña/g)).toHaveLength(2);
-    expect(renderToStaticMarkup(<ContactChannels site={site({ contact: { phone: null, whatsapp: null }, instagram: null })} />)).toBe("");
-  });
-
-  it("sedes con indicaciones y mapa; pie con © y el crédito de la plataforma", () => {
-    const loc = renderToStaticMarkup(<LocationList site={site()} />);
-    expect(loc).toContain("Tocá el timbre 3 A.");
-    expect(loc).toContain('href="https://maps.example/x"');
+  // GA C6 W2b: `HoursTable`, `ContactChannels`, `LocationList` y `CoverageList` se borraron (CF6D-GRD2): «Precisa»
+  // arma sus propias secciones (las cubre `ga-sit-rp.test.tsx`) y los otros dos estilos del Sitio están diferidos.
+  it("pie con © y el crédito de la plataforma", () => {
     const foot = renderToStaticMarkup(<SiteFooter site={site()} />);
     expect(foot).toContain("© Alameda Kinesiología");
     expect(foot).toContain("data-platform-credit");

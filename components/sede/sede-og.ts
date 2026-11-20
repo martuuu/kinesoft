@@ -39,3 +39,28 @@ export function hexAlpha(hex: string, alpha: number): string {
 export function sedeOgScrim(c: SedeOgColors): string {
   return `linear-gradient(90deg, ${hexAlpha(c.s800, 0.94)} 0%, ${hexAlpha(c.s800, 0.88)} 52%, ${hexAlpha(c.s700, 0.5)} 72%, ${hexAlpha(c.s600, 0.24)} 100%)`;
 }
+
+/**
+ * GA SIT-OG (corrida 6, SIT-D §4.6: «un solo layout para todos, que cambia de fondo»). Qué va de fondo en la imagen
+ * para compartir `/<slug>`:
+ *   • `generic` — la foto genérica de consultorio de CF3 (BR-H): el clásico (`template` «clasica», C-SIT14: se ve igual
+ *     que antes del deploy) y la imagen genérica de una sede inexistente.
+ *   • `cover`   — la portada propia (`images.cover`; solo viaja si el estilo la pinta, C-SIT3). El id sale de su URL
+ *     pública `/<slug>/foto/<id>-l.jpg`; la clave de Storage la resuelve la ruta con `getSitePhotoRefs` (C-SIT7).
+ *   • `color`   — Base y «Precisa» (no usan fotos): el color de la paleta, sin foto ajena al consultorio.
+ * Si la portada no se puede bajar, la ruta cae a `color`: nunca un 500.
+ */
+export type SedeOgBackdrop =
+  | { kind: "generic" }
+  | { kind: "color" }
+  | { kind: "cover"; imageId: string; focusX: number; focusY: number };
+
+type OgSite = { template: "clasica" | "calida" | "precisa" | "editorial" | null; images: { cover: { url: string; focusX: number; focusY: number } | null } };
+
+export function sedeOgBackdrop(site: OgSite | null): SedeOgBackdrop {
+  if (!site || site.template === "clasica") return { kind: "generic" };
+  const cover = site.images.cover;
+  const m = cover ? /\/foto\/([a-z0-9]{20,32})-l\.jpg$/.exec(cover.url) : null;
+  if (cover && m) return { kind: "cover", imageId: m[1], focusX: cover.focusX, focusY: cover.focusY };
+  return { kind: "color" };
+}

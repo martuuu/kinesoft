@@ -1,0 +1,264 @@
+/* GA · SIT-WEB (corrida 6, W2b) · `/consultorios`. Traducción de `brand-kit/prototipos/lab-4-sistema/_fuente/
+   paginas.mjs` (`.cs-*`, `.rows`, `.row`) a tokens, con las reglas del kit del sitio de la marca
+   (`components/marketing/segments/kit.module.css`): sin hex, sin variables propias, sin `backdrop-filter`, corte
+   `(--k-tablet-down)`. Tintas sobre los fondos claros: `--navy-500` (secundaria) y `--navy-400` (terciaria). */
+
+/* ── Barra del buscador (en el encabezado) ────────────────────────────────── */
+/* Flex y no la grilla del prototipo: con varios «qué atienden» los botones se comían el ancho del campo (medido a
+   1728: el campo quedaba en 400 px y cortaba el placeholder). El campo pide 520 y los botones bajan si no entran. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  align-items: center;
+  width: 100%;
+  max-width: 1200px;
+  margin-top: 8px;
+}
+/* Sin JS la barra no aparece (la isla le saca `hidden`): `display: flex` le ganaría al atributo. */
+.bar[hidden] {
+  display: none;
+}
+.search {
+  position: relative;
+  display: block;
+  flex: 1 1 360px;
+  max-width: 520px;
+}
+.search input {
+  width: 100%;
+  height: 62px;
+  padding: 0 24px 0 56px;
+  border: 2px solid var(--navy-900);
+  border-radius: 999px;
+  background: white;
+  color: var(--navy-900);
+  font: inherit;
+  font-size: 18px;
+  font-weight: 500;
+}
+.search input::placeholder {
+  color: var(--navy-400);
+}
+.search input:focus-visible {
+  outline: 3px solid var(--sky-700);
+  outline-offset: 2px;
+}
+.search svg {
+  position: absolute;
+  top: 21px;
+  left: 22px;
+  width: 20px;
+  height: 20px;
+  color: var(--navy-900);
+  pointer-events: none;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chips button {
+  height: 40px;
+  padding: 0 16px;
+  border: 1.5px solid var(--navy-200);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--navy-500);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.chips button[aria-pressed="true"] {
+  border-color: var(--navy-900);
+  background: var(--navy-900);
+  color: white;
+}
+.chips button:focus-visible {
+  outline: 3px solid var(--sky-700);
+  outline-offset: 2px;
+}
+
+/* ── Lista ────────────────────────────────────────────────────────────────── */
+.count {
+  min-height: 1.5em;
+  margin-bottom: 14px;
+  color: var(--navy-400);
+}
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 3px solid var(--navy-900);
+}
+.row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 20px;
+  align-items: center;
+  padding: 22px 0;
+  border-bottom: 3px solid var(--navy-900);
+}
+.row[hidden] {
+  display: none;
+}
+.av {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  border-radius: 19px;
+  color: white;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+.avSky {
+  background: var(--sky-700);
+}
+.avNavy {
+  background: var(--navy-900);
+}
+.avDeep {
+  background: var(--sky-800);
+}
+.avSoft {
+  background: var(--navy-700);
+}
+.avLogo {
+  border: 1.5px solid var(--navy-100);
+  background: white;
+}
+.avLogo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.body {
+  min-width: 0;
+}
+.name {
+  margin: 0;
+  font-size: clamp(22px, 2.4vw, 32px);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+.meta {
+  margin: 4px 0 0;
+  color: var(--navy-500);
+  font-size: 16px;
+}
+.url {
+  display: block;
+  margin-top: 4px;
+  color: var(--navy-400);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.btn,
+.btnGhost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding: 0 20px;
+  border: 2px solid var(--navy-900);
+  border-radius: 999px;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    background-color var(--t-ui) var(--e-salida),
+    color var(--t-ui) var(--e-salida),
+    border-color var(--t-ui);
+}
+.btn {
+  border-color: var(--sky-700);
+  background: var(--sky-700);
+  color: white;
+}
+.btn:hover {
+  border-color: var(--navy-900);
+  background: var(--navy-900);
+}
+.btnGhost {
+  background: transparent;
+  color: var(--navy-900);
+}
+.btnGhost:hover {
+  background: var(--navy-900);
+  color: white;
+}
+.btn:focus-visible,
+.btnGhost:focus-visible {
+  outline: 3px solid var(--sky-700);
+  outline-offset: 2px;
+}
+.empty {
+  max-width: 34em;
+  margin: 0;
+  padding: 36px 0;
+  color: var(--navy-500);
+  font-size: 18px;
+}
+.empty[hidden] {
+  display: none;
+}
+
+/* ── Cierre ───────────────────────────────────────────────────────────────── */
+.join {
+  display: grid;
+  gap: 20px;
+  justify-items: start;
+  max-width: 1100px;
+}
+.joinLead {
+  max-width: 34em;
+  color: white;
+}
+
+@media (--k-tablet-down) {
+  .search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .search input {
+    height: 56px;
+    font-size: 16.5px;
+  }
+  .search svg {
+    top: 18px;
+  }
+  .row {
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: 8px 14px;
+    padding: 20px 0;
+  }
+  .av {
+    width: 52px;
+    height: 52px;
+    border-radius: 16px;
+    font-size: 17px;
+  }
+  .actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+    margin-top: 8px;
+  }
+  .actions > * {
+    flex: 1;
+  }
+}

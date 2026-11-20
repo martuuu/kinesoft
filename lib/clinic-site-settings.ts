@@ -88,6 +88,9 @@ import {
   type SiteTemplate,
 } from "@/lib/clinic-site-types";
 import { showcaseSettingsOf } from "@/lib/clinic-showcase-logic";
+import { logoNeedsBox, SITE_IMAGE_BUCKET } from "@/lib/site-image-logic";
+import { storageSign } from "@/lib/storage-internal";
+import type { SiteImageDTO } from "@/lib/clinic-site-images-internal";
 import { getPublicOffer } from "@/lib/saas-offer-public";
 import type { Prisma } from "@prisma/client";
 import type { ActionResult } from "@/lib/validation";
@@ -251,7 +254,12 @@ export async function getSiteSettings(): Promise<ActionResult<SiteSettings>> {
         select: { bio: true },
       });
       const vertical = await tx.tenant.findFirst({ where: { id: actor.tenantId }, select: { vertical: true } });
-      return { tier, site, locations, pros, vertical: vertical?.vertical ?? "KINESIOLOGY" };
+      // GA SIT-UE (handoff W2b): la imagen lateral de Base «Partida» ya subida, para que el panel la muestre al recargar.
+      const side = await tx.tenantSiteImage.findFirst({
+        where: { tenantId: actor.tenantId, kind: "BASE_SIDE" },
+        select: { id: true, width: true, height: true, focusX: true, focusY: true, thumbKey: true },
+      });
+      return { tier, site, locations, pros, vertical: vertical?.vertical ?? "KINESIOLOGY", side };
     }),
   ]);
   let editor: SiteEditor | undefined;
@@ -275,6 +283,8 @@ export async function getSiteSettings(): Promise<ActionResult<SiteSettings>> {
       bios: { written: ed.pros.filter((p) => (p.bio ?? "").trim() !== "").length, total: ed.pros.length },
       sitePriceCents: offer.offer.sitePriceCents,
       showcase: showcaseSettingsOf(ed.site, ed.vertical),
+      baseSide: ed.side ? await baseSideDto(ed.side) : null,
+      logoBoxed: logoNeedsBox(row.logoStorageKey),
     };
   }
   const palette: AppPalette = isAppPalette(row.palette) ? row.palette : "sky";
@@ -543,4 +553,25 @@ async function writeSiteInTx(
     stamp = updatedAt.toISOString();
   }
   return { ok: true, changed, siteUpdatedAt: stamp };
+}
+
+/** GA SIT-UE: la lateral de Base para el editor, con la chica firmada 60 s (bucket privado). No exportada: no es action. */
+async function baseSideDto(side: {
+  id: string;
+  width: number;
+  height: number;
+  focusX: number;
+  focusY: number;
+  thumbKey: string;
+}): Promise<SiteImageDTO> {
+  const signed = await storageSign(SITE_IMAGE_BUCKET, side.thumbKey, 60);
+  return {
+    id: side.id,
+    kind: "BASE_SIDE",
+    width: side.width,
+    height: side.height,
+    focusX: side.focusX,
+    focusY: side.focusY,
+    previewUrl: signed.ok ? signed.data : null,
+  };
 }

@@ -1,0 +1,450 @@
+/*
+ * GA SIT-RB (corrida 6, W2b; `wip-20/ga-c6-design.md` §4.5) · las dos variantes de Base: «Centrada» y «Partida».
+ * Prototipo: `brand-kit/prototipos/sit-0-sitio/base.html` (`?v=1` y `?v=2`). Una sola pantalla: logo, nombre, frase,
+ * «Sacar turno» e «Ingresar». Tiene que verse cuidada y completa, no «versión gratis»: sin carteles de mejora.
+ *
+ * Color: solo --sky-* / --lime-* / --navy-* (los reasigna `[data-palette]` de `SiteShell`) y blanco. Sin variables
+ * locales (guard `design-tokens`) ni hex de marca. Movimiento: solo con `prefers-reduced-motion: no-preference`; las
+ * animaciones son de ENTRADA (`both`) y terminan en el estado normal, así que sin ellas la página se ve completa.
+ * Lo común (pie, monograma, contenedor) está en `parts/parts.module.css`: acá va solo lo de Base (R-14, 25 kB gz).
+ */
+
+/* ── Común a las dos ─────────────────────────────────────────────────────────────────────────────────────────── */
+.shell {
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  font-size: 17px;
+  -webkit-font-smoothing: antialiased;
+}
+.shell :focus-visible {
+  outline: 3px solid var(--sky-700);
+  outline-offset: 3px;
+}
+/* Sin apagar el contorno (ratchet de F-b2, C-PF5.4): el `<main tabIndex={-1}>` es el destino del skip link y su foco de
+   teclado se ve, como en la sede de siempre (`sede-page.tsx`). */
+.main {
+  flex: 1;
+}
+.ctas {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+/* Los botones son la primitiva (`buttonClassName`), con el alto y el redondeo del prototipo. */
+.btn {
+  min-height: 56px;
+  padding: 0 28px;
+  font-size: 17px;
+  gap: 10px;
+}
+.btn svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.btnGhost {
+  background: #fff;
+  box-shadow: inset 0 0 0 1.5px rgba(15, 30, 51, 0.16);
+  border: 0;
+}
+.btnGhost:hover {
+  box-shadow: inset 0 0 0 1.5px var(--sky-700);
+}
+.help {
+  margin-top: 14px;
+  font-size: 14.5px;
+  color: var(--navy-500);
+}
+.tag {
+  color: var(--navy-700);
+  font-weight: 500;
+  text-wrap: balance;
+}
+.h1 {
+  font-weight: 800;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.foot {
+  padding: 4px 16px 12px;
+}
+.footCenter {
+  justify-content: center;
+}
+.foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+/* Logo: imagen libre (el ancho sigue al logo) o monograma en un cuadrado del color de la paleta. JPG (sin
+   transparencia) = recuadro blanco: sobre la foto o el fondo oscuro de «Partida» un rectángulo blanco suelto se ve
+   roto; dentro de un recuadro con aire se ve intencional (§4.5). */
+.logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.logoBox {
+  background: #fff;
+  border-radius: var(--r-xl);
+  padding: 10px;
+  box-shadow: 0 18px 36px -20px rgba(15, 30, 51, 0.45);
+}
+/* La pieza `ClinicMark` pone `max-width: 100%` al `<img>`: dentro de un contenedor que se achica al contenido eso es
+   circular y Chrome lo resuelve en 0 px (el logo no se veía). Acá el tope va en px sobre la imagen. */
+.logo > img {
+  max-width: none;
+}
+.centered .logo > img {
+  max-width: 280px;
+}
+.split .logo > img {
+  max-width: 220px;
+}
+.logo .tile {
+  border-radius: inherit;
+  font-size: 30px;
+}
+
+/* ── Variante 1 · Centrada ───────────────────────────────────────────────────────────────────────────────────── */
+.centered {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 32px 16px 16px;
+  background: radial-gradient(110% 70% at 50% 0%, var(--sky-100), #fff 72%);
+}
+.arcs {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(1500px, 230vw);
+  aspect-ratio: 1;
+  translate: -50% -58%;
+  pointer-events: none;
+}
+.arcs circle {
+  fill: none;
+  stroke: var(--sky-300);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.7;
+}
+.centeredIn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-block: auto;
+  width: 100%;
+  max-width: 640px;
+}
+.centered .logo {
+  height: 104px;
+}
+.centered .logoBox {
+  height: 124px;
+}
+.centered .tileWrap {
+  width: 104px;
+  border-radius: 32px;
+  box-shadow: 0 26px 44px -22px var(--sky-700), 0 0 0 10px rgba(255, 255, 255, 0.7);
+}
+.centered .h1 {
+  font-size: clamp(36px, 5.6vw, 64px);
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  margin-top: 30px;
+}
+.centered .tag {
+  font-size: clamp(18px, 2vw, 22px);
+  margin-top: 12px;
+}
+.centered .ctas {
+  margin-top: 32px;
+  max-width: 340px;
+}
+.info {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 18px;
+  margin-top: 26px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(15, 30, 51, 0.1);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--navy-700);
+}
+.info > * {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  min-height: 44px;
+}
+.info svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  color: var(--sky-700);
+}
+.info a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+@media (min-width: 640px) {
+  .centered .ctas {
+    flex-direction: row;
+    max-width: none;
+    justify-content: center;
+  }
+  .centered .btn {
+    min-width: 210px;
+  }
+}
+
+/* ── Variante 2 · Partida ────────────────────────────────────────────────────────────────────────────────────── */
+/* El pie va abajo del panel blanco (como el «Hecho con…» del prototipo) sin salir de su landmark: en escritorio se
+   ancla al borde inferior derecho del contenedor y el panel le reserva el alto. */
+.splitShell {
+  position: relative;
+}
+.split {
+  display: grid;
+  grid-template-rows: minmax(260px, auto) 1fr;
+  min-height: 0;
+}
+.side {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  min-height: 42svh;
+  background: var(--sky-800);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 28px 16px 48px;
+}
+/* Sin imagen: el color profundo de la paleta, un brillo arriba a la derecha y los arcos de la marca. */
+.side::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(80% 70% at 100% 0%, rgba(255, 255, 255, 0.14), transparent 60%);
+}
+.sideArcs {
+  position: absolute;
+  right: -30%;
+  top: -40%;
+  width: min(130%, 900px);
+  aspect-ratio: 1;
+  z-index: -1;
+  pointer-events: none;
+}
+.sideArcs circle {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.14;
+}
+/* Con imagen: la foto de fondo y un velo del color profundo. Abajo (donde va el texto) el velo es casi opaco: el
+   blanco queda sobre ≈ --sky-800 y da AA en todas las paletas (lo afirma `[GA-SIT-RB5]`). */
+.sidePhoto {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.veil {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  /* Celular: el texto ocupa ~60 % del alto del lateral → el velo es fuerte hasta ahí (≥ 85 %). */
+  background: linear-gradient(
+    to top,
+    var(--sky-800) 0%,
+    color-mix(in srgb, var(--sky-800) 85%, transparent) 60%,
+    color-mix(in srgb, var(--sky-800) 35%, transparent) 100%
+  );
+}
+@media (min-width: 900px) {
+  /* Escritorio: el texto queda en el ~25 % de abajo; arriba la foto se ve casi limpia. */
+  .veil {
+    background: linear-gradient(
+      to top,
+      var(--sky-800) 0%,
+      color-mix(in srgb, var(--sky-800) 85%, transparent) 36%,
+      color-mix(in srgb, var(--sky-800) 30%, transparent) 72%,
+      color-mix(in srgb, var(--sky-800) 12%, transparent) 100%
+    );
+  }
+}
+.split .logo {
+  height: 72px;
+  /* El lateral es una columna flex: sin esto el recuadro del logo se estira a todo el ancho. */
+  align-self: flex-start;
+}
+.split .logoBox {
+  height: 84px;
+}
+.split .logoBare {
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35));
+}
+.split .tileWrap {
+  width: 72px;
+  border-radius: 22px;
+}
+.split .tileWrap .tile {
+  background: var(--lime-300);
+  color: var(--navy-900);
+  font-size: 24px;
+}
+.split .h1 {
+  font-size: clamp(38px, 5.4vw, 80px);
+  line-height: 0.98;
+  letter-spacing: -0.04em;
+  margin-top: 22px;
+  text-shadow: 0 1px 18px rgba(0, 0, 0, 0.18);
+}
+.panel {
+  position: relative;
+  background: #fff;
+  border-radius: 28px 28px 0 0;
+  margin-top: -24px;
+  padding: 28px 16px 8px;
+  display: flex;
+  flex-direction: column;
+}
+.split .tag {
+  font-size: clamp(21px, 2.3vw, 30px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--navy-900);
+}
+.split .ctas {
+  margin-top: 24px;
+}
+.split .tag + .ctas {
+  margin-top: 24px;
+}
+.panelIn > .ctas:first-child {
+  margin-top: 0;
+}
+@media (min-width: 900px) {
+  .split {
+    grid-template-rows: none;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+    min-height: 100vh;
+    min-height: 100svh;
+  }
+  .side {
+    min-height: 0;
+    padding: 64px 72px;
+  }
+  .split .logo {
+    height: 92px;
+  }
+  .split .logoBox {
+    height: 104px;
+  }
+  .split .tileWrap {
+    width: 92px;
+    border-radius: 28px;
+  }
+  .split .tileWrap .tile {
+    font-size: 30px;
+  }
+  .panel {
+    border-radius: 0;
+    margin: 0;
+    padding: 64px 72px 104px;
+    justify-content: center;
+  }
+  .panelIn {
+    max-width: 420px;
+    width: 100%;
+    margin-block: auto;
+  }
+  .split .ctas {
+    margin-top: 32px;
+  }
+  .splitFoot {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 45%;
+    padding: 0 72px 12px;
+  }
+}
+
+/* ── Movimiento: entrada suave. Sin él, todo está en su lugar desde el primer cuadro. ───────────────────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  .logo {
+    animation: rb-pop 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  .h1,
+  .tag,
+  .ctas,
+  .help,
+  .info {
+    animation: rb-rise 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) both 0.12s;
+  }
+  .tag {
+    animation-delay: 0.2s;
+  }
+  .ctas {
+    animation-delay: 0.28s;
+  }
+  .help,
+  .info {
+    animation-delay: 0.38s;
+  }
+  .arcs circle {
+    transform-origin: center;
+    animation: rb-breath 9s ease-in-out infinite alternate;
+  }
+  .arcs circle:nth-child(even) {
+    animation-direction: alternate-reverse;
+  }
+  .sideArcs {
+    animation: rb-turn 60s linear infinite alternate;
+  }
+}
+@keyframes rb-pop {
+  from {
+    opacity: 0;
+    scale: 0.7;
+  }
+}
+@keyframes rb-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@keyframes rb-breath {
+  from {
+    scale: 0.97;
+  }
+  to {
+    scale: 1.03;
+  }
+}
+@keyframes rb-turn {
+  to {
+    rotate: 8deg;
+  }
+}

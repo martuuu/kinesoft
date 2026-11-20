@@ -23,8 +23,7 @@
  *     pisa con su propio `robots` (`[GA-LOAD-ZF4-6]` cruza las dos cosas en `app/(marketing)` y `app/(ayuda)`).
  *     SEO-1 (corrida 5, 21-nov) prendió `/precios`, `/funcionalidades` y sus ocho módulos, los cinco `/para/*` y
  *     `/seguridad`, que ya tienen el contenido de WEB-2. Siguen `NOINDEX_UNTIL_BLOCK` (sin indexar ni sitemap) las
- *     de bloques que todavía no existen: `/ayuda` (AYU; hoy es un esqueleto «Estamos armando…») y `/consultorios`
- *     (SIT; la página no existe). Las prende su bloque, con el `sitemap` anotado al lado.
+ *     de bloques que todavía no existen: `/ayuda` (AYU; hoy es un esqueleto «Estamos armando…»). La prende su bloque, con el `sitemap` anotado al lado.
  *   • El sitemap (`app/sitemap.ts`) sale de `sitemapEntries()` tal cual; `[GA-SEO-1-1]` exige que cada entrada tenga su
  *     `page.tsx` en el árbol de `app/` (una ruta indexable sin página sería un 404 en el sitemap).
  *   • `block` = qué bloque construye la página (SIT, AYU, WEB o `existente`).
@@ -314,8 +313,10 @@ const STATIC_ROUTES: readonly MarketingRoute[] = [
     label: "Consultorios",
     title: "Consultorios que atienden con turnos online",
     description: `Consultorios y profesionales que atienden con ${BRAND_NAME}. Encontrá el tuyo y sacá tu turno online.`,
-    // SIT: sitemap { priority: 0.6, changeFrequency: "weekly" }. Hasta que exista la página, fuera del sitemap.
-    ...NOINDEX_UNTIL_BLOCK,
+    // SIT-WEB (corrida 6): la página existe. La página se pone `noindex` sola con menos de `SHOWCASE_INDEX_MIN` (3)
+    // consultorios listados (Q-4) y `app/sitemap.ts` la saca con la misma regla.
+    indexable: true,
+    sitemap: { priority: 0.6, changeFrequency: "weekly" },
     parent: "/",
     // SIT (§2c): página de consultorios clientes con permiso propio. `/consultorios/<slug>` es del directorio (DIR).
     block: "SIT",

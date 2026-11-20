@@ -5,7 +5,12 @@ import { BRAND_NAME } from "@/lib/brand";
 import { getClinicSite } from "@/lib/clinic-site-internal";
 import { isSiteSlugShape } from "@/lib/clinic-site-logic";
 import { clinicMonogram } from "@/components/sede/sede-copy";
-import { sedeOgColors, sedeOgScrim } from "@/components/sede/sede-og";
+import { sedeOgBackdrop, sedeOgColors, sedeOgScrim, type SedeOgBackdrop } from "@/components/sede/sede-og";
+import { getSitePhotoRefs } from "@/lib/clinic-site-images-internal";
+import { SITE_IMAGE_BUCKET, SITE_IMAGE_FILE_MAX_BYTES } from "@/lib/site-image-logic";
+import { readImageInfo } from "@/lib/file-sniff";
+import { storageDownload } from "@/lib/storage-internal";
+import { logger } from "@/lib/logger";
 
 /**
  * CF3 (SD-U) · imagen para compartir la sede `/<slug>` (WhatsApp, Instagram, Google). Sin esto `/<slug>` heredaba la
@@ -39,6 +44,29 @@ async function heroPhoto(): Promise<string | null> {
   }
 }
 
+/**
+ * GA SIT-OG · la portada propia del consultorio (variante grande, por el canal service como la OG de ejercicios), con
+ * el mismo gate que la ruta de fotos: solo lo que `getSitePhotoRefs` lista para el nivel y el estilo de hoy, y JPEG
+ * real. Cualquier falla (Storage caído, sin entrada, otro tipo) → null y la imagen sale sobre el color: nunca un 500.
+ * Nunca la clave en el log.
+ */
+async function coverPhoto(slug: string, b: Extract<SedeOgBackdrop, { kind: "cover" }>): Promise<string | null> {
+  try {
+    const refs = await getSitePhotoRefs(slug);
+    const ref = refs && Object.hasOwn(refs, b.imageId) ? refs[b.imageId] : null;
+    if (!ref) return null;
+    const dl = await storageDownload(SITE_IMAGE_BUCKET, ref.l, SITE_IMAGE_FILE_MAX_BYTES);
+    if (!dl.ok) {
+      logger.warn("site.og.cover_unavailable", { reason: dl.reason });
+      return null;
+    }
+    if (readImageInfo(dl.data)?.mime !== "image/jpeg") return null;
+    return `data:image/jpeg;base64,${Buffer.from(dl.data).toString("base64")}`;
+  } catch {
+    return null;
+  }
+}
+
 /** Las «vértebras» del encabezado (`.dot:nth-child` de sede.module.css), en px sobre una columna de 150 × 440. */
 const DOTS: { x: number; y: number; d: number }[] = [
   { x: 78, y: 18, d: 13 },
@@ -66,7 +94,12 @@ export default async function SedeOpengraphImage({ params }: { params: { slug: s
   // Genérica: «Sacá turno online» como bajada. Del consultorio: su frase, y el turnero abierto va como botón aparte.
   const line = site ? site.tagline : "Sacá turno online";
   const bookingOpen = site?.online.bookingOpen ?? false;
-  const photo = await heroPhoto();
+  // GA SIT-OG: el fondo depende del diseño (`sedeOgBackdrop`): foto genérica (clásico / genérica), portada propia o
+  // solo el color (Base y «Precisa»). Las vértebras son del encabezado del clásico: van solo con la foto genérica.
+  const backdrop = sedeOgBackdrop(site);
+  const photo =
+    backdrop.kind === "generic" ? await heroPhoto() : backdrop.kind === "cover" && site ? await coverPhoto(site.slug, backdrop) : null;
+  const focus = backdrop.kind === "cover" ? `${backdrop.focusX}% ${backdrop.focusY}%` : "50% 50%";
 
   return new ImageResponse(
     (
@@ -83,10 +116,11 @@ export default async function SedeOpengraphImage({ params }: { params: { slug: s
       >
         {photo ? (
           // eslint-disable-next-line @next/next/no-img-element -- satori: <img> es la única forma de pintar una imagen (la OG entera lleva su `alt`)
-          <img src={photo} alt="" width={1200} height={630} style={{ position: "absolute", top: 0, left: 0, width: 1200, height: 630 }} />
+          <img src={photo} alt="" width={1200} height={630} style={{ position: "absolute", top: 0, left: 0, width: 1200, height: 630, objectFit: "cover", objectPosition: focus }} />
         ) : null}
         <div style={{ position: "absolute", top: 0, left: 0, width: 1200, height: 630, display: "flex", backgroundImage: sedeOgScrim(c) }} />
-        <div style={{ position: "absolute", top: 95, right: 120, width: 150, height: 440, display: "flex" }}>
+        {backdrop.kind === "generic" ? (
+          <div style={{ position: "absolute", top: 95, right: 120, width: 150, height: 440, display: "flex" }}>
           {DOTS.map((p, i) => (
             <div
               key={i}
@@ -102,7 +136,8 @@ export default async function SedeOpengraphImage({ params }: { params: { slug: s
               }}
             />
           ))}
-        </div>
+          </div>
+        ) : null}
         <div
           style={{
             position: "relative",

@@ -411,7 +411,7 @@ export type ConfiguracionMiPerfilData = {
    * `Practitioner` de acá (si la foto sale en su turnero y su sede) y la matrícula es de la persona pero solo la carga
    * quien atiende. null = no atiende: la foto sola, sin el switch ni la matrícula.
    */
-  attending: { showPhotoPublic: boolean; license: UserLicenseView } | null;
+  attending: { showPhotoPublic: boolean; license: UserLicenseView; bio: string | null } | null;
 };
 
 /** Miembro clínico con ficha propia en el consultorio activo (nunca el soporte): el gate de «Mis fichas» y «Mi agenda». */
@@ -816,6 +816,8 @@ export async function loadConfiguracionInTx(
               showContactForInsured: true,
               // CF3b PH-S (M24): el opt-in de la foto en el turnero y la sede de este consultorio. Mismo select: 0 sentencias.
               showPhotoPublic: true,
+              // GA SIT-BIO (M42): la presentación para el sitio. Mismo select: 0 sentencias.
+              bio: true,
             },
           })
         : null,
@@ -1124,6 +1126,7 @@ export async function loadConfiguracionInTx(
               ? {
                   showPhotoPublic: me.showPhotoPublic,
                   license: ownProfile?.license ?? { license: null, updatedAt: null },
+                  bio: me.bio ?? null,
                 }
               : null,
         }

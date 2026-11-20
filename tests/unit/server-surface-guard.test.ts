@@ -31,17 +31,6 @@ import ts from "typescript";
  * (b) lo exige). El motivo dice por qué el endpoint queda expuesto igual y qué lo protege.
  */
 const ALLOWLIST: Record<string, string> = {
-  "lib/clinic-showcase-settings.ts#setShowcaseListing": "GA C6 W1b (SIT-SHOW): la monta la tarjeta «Página de consultorios» de «Sitio web» en W2b, que saca esta entrada. Gate tenant.sensitive, rechaza soporte, zod .strict(), auditoría en la tx",
-  "lib/clinic-site-images.ts#removeSiteImage": "GA C6 W1b (SIT-IMG): pantalla en W2b (editor «Sitio web»), que saca esta entrada. Gate requireTenantSensitive + writableError, where tenantId",
-  "lib/clinic-site-images.ts#uploadSiteImage": "GA C6 W1b (SIT-IMG): pantalla en W2b (editor «Sitio web»), que saca esta entrada. Gate requireTenantSensitive + writableError, where tenantId",
-  "lib/clinic-site-request.ts#requestSiteUpgrade": "GA C6 W1b (SIT-S): la usa el Drawer «Pedir el Sitio» de «Sitio web» en W2b, que saca esta entrada. Gate tenant.sensitive, rechaza soporte, zod, rate limit 5/h, idempotente con FOR UPDATE",
-  "lib/platform-showcase.ts#hideShowcaseTenant": "GA C6 W1b (SIT-SHOW): la monta la moderación de /consultorios en Plataforma en W2b, que saca esta entrada. Gate requirePlatformAdmin(directory.moderate) + zod + auditoría doble en la tx",
-  "lib/platform-showcase.ts#showShowcaseTenant": "GA C6 W1b (SIT-SHOW): la monta la moderación de /consultorios en Plataforma en W2b, que saca esta entrada. Gate requirePlatformAdmin(directory.moderate) + zod + auditoría doble en la tx",
-  "lib/platform-site-grants.ts#getTenantSiteGrants": "GA C6 W1b (SIT-G): la tarjeta «Sitio web» del detalle del consultorio en Plataforma la monta W2b, que saca esta entrada. Gate requirePlatformAdmin(billing.write|billing.read) + zod estricto + auditoría doble en la tx",
-  "lib/platform-site-grants.ts#grantTenantSite": "GA C6 W1b (SIT-G): la tarjeta «Sitio web» del detalle del consultorio en Plataforma la monta W2b, que saca esta entrada. Gate requirePlatformAdmin(billing.write|billing.read) + zod estricto + auditoría doble en la tx",
-  "lib/platform-site-grants.ts#listSiteGrantsToReview": "GA C6 W1b (SIT-G): la tarjeta «Sitio web» del detalle del consultorio en Plataforma la monta W2b, que saca esta entrada. Gate requirePlatformAdmin(billing.write|billing.read) + zod estricto + auditoría doble en la tx",
-  "lib/platform-site-grants.ts#revokeTenantSiteGrant": "GA C6 W1b (SIT-G): la tarjeta «Sitio web» del detalle del consultorio en Plataforma la monta W2b, que saca esta entrada. Gate requirePlatformAdmin(billing.write|billing.read) + zod estricto + auditoría doble en la tx",
-  "lib/platform-site-grants.ts#setTenantSiteGrantEnd": "GA C6 W1b (SIT-G): la tarjeta «Sitio web» del detalle del consultorio en Plataforma la monta W2b, que saca esta entrada. Gate requirePlatformAdmin(billing.write|billing.read) + zod estricto + auditoría doble en la tx",
   "lib/user-license.ts#getOwnLicense":
     "CT-L (M23): «Mi agenda» recibe la matrícula del loader de /configuracion (ownLicenseInTx en su tx); la action queda para tests. Gate getAccessSnapshot (perfil, no deshabilitado, 2FA no pendiente), userId de la sesión, sin input.",
   // BC3 W1 (INT-W1): 5 actions nuevas de W1 sin llamador de producción todavía. Las saca la ola de UI (W3) en el mismo

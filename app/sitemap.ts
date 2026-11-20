@@ -4,6 +4,8 @@ import { directoryMode } from "@/lib/directory-mode";
 import { getDirectorySnapshot } from "@/lib/directory-internal";
 import { listEnabledSiteSlugs } from "@/lib/clinic-site-internal";
 import { sitemapEntries } from "@/lib/marketing/routes";
+import { getClinicShowcase } from "@/lib/clinic-showcase-internal";
+import { showcaseIndexable } from "@/lib/clinic-showcase-logic";
 
 /**
  * BO1-D — `/sitemap.xml`: las páginas públicas fijas (landing, login, desde LG-P `/terminos` y `/privacidad`, y desde PV `/contacto`). Los turneros `/c/<slug>` quedan afuera a
@@ -35,9 +37,26 @@ import { sitemapEntries } from "@/lib/marketing/routes";
  */
 export const revalidate = 600;
 
+/**
+ * GA SIT-WEB (corrida 6, Q-4): `/consultorios` entra al sitemap solo con ≥ `SHOWCASE_INDEX_MIN` consultorios listados,
+ * la misma regla con la que la página se pone `noindex`. Si la lista no se puede leer, se saca (mismo criterio que el
+ * directorio: un sitemap sin esa URL es mejor que tirar el build).
+ */
+async function showcaseInSitemap(): Promise<boolean> {
+  try {
+    return showcaseIndexable(await getClinicShowcase());
+  } catch (err) {
+    console.error("[sitemap] no se pudo leer /consultorios; se saca", err);
+    return false;
+  }
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
-  const fixed: MetadataRoute.Sitemap = sitemapEntries().map(({ path, priority, changeFrequency }) => ({
+  const showcase = await showcaseInSitemap();
+  const fixed: MetadataRoute.Sitemap = sitemapEntries()
+    .filter((e) => e.path !== "/consultorios" || showcase)
+    .map(({ path, priority, changeFrequency }) => ({
     url: path === "/" ? `${base}/` : `${base}${path}`,
     changeFrequency,
     priority,
