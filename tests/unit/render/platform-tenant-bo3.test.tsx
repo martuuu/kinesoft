@@ -214,7 +214,7 @@ describe("[BO3-B] Drawer «Nuevo consultorio»", () => {
     const f = emptyNewTenantForm();
     expect(f.vertical).toBe("KINESIOLOGY");
     expect(f.plan).toBe("INDIVIDUAL");
-    expect(f.trialDays).toBe("14");
+    expect(f.trialDays).toBe("30");
     expect(f.ownerClinical).toBe(true);
     expect(isNewTenantDirty(f)).toBe(false);
     expect(isNewTenantDirty(filled)).toBe(true);

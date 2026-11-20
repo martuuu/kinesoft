@@ -60,6 +60,10 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   // Los cubre `pre.WEB.reservedSlugs` (lista literal `WEB_NEW_RESERVED_SLUGS`), que corre antes del push.
   "alternativas", "comparar", "blog", "guias", "recursos", "novedades", "demo",
   "clientes", "casos", "kinesiologia", "osteopatia", "turnos", "turnero", "soporte",
+  // GA (SIT, C-SIT19, C6-H2): `/v/<token>` = vista previa del Sitio con link privado. Se reserva ya aunque esos links se
+  // difieran (recorte del 21-nov). Un alta nueva no lo puede tomar (SLUG_RE pide 3..40), pero un alias o un slug viejo sí
+  // (`SITE_SLUG_RE` acepta 1 carácter). Lo cubre `pre.SIT.reservedSlugs` (lista literal `SIT_NEW_RESERVED_SLUGS`).
+  "v",
 ]);
 
 export function isValidSlug(slug: string): boolean {

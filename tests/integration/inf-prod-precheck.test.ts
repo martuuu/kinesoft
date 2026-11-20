@@ -97,7 +97,8 @@ const APPLIED_KEYS = [
   "M25", "M26", "M27", "M28", "M30", "M31", "M32", "M33", "M34", "M35", "M33b",
 ];
 /** Las pendientes de CF6 (CF6a W0a suma M36, W0b M37, CF6b W0 M38, CF6c W0 M39) y de CF6d (W0 M40). */
-const PENDING_KEYS = ["M36", "M37", "M38", "M39", "M40"];
+// GA corrida 6 W0 (C6-MIG, 21-nov): M41, M42 y M42b, en el mismo push único.
+const PENDING_KEYS = ["M36", "M37", "M38", "M39", "M40", "M41", "M42", "M42b"];
 const TRACKED_KEYS = [...APPLIED_KEYS, ...PENDING_KEYS];
 /** Booking con M36 aplicada (lista acumulada: M30 + M33 + M33b + M36). */
 const FOUR = "Booking: Booking_close_stamp, Booking_import_autoassign, Booking_reject_import_undone, Booking_reject_import_undone_reopen";
@@ -300,7 +301,7 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     // SupportThread por la FK de PatientErasureRequest; M40 de CF6d: PatientImportRow, justo después de Patient), no las del
     // Bloque C.
     expect(pre.rows.find((r) => r.id === "pre.activity.locks")?.title).toMatch(
-      /\(Booking, PatientFile, Patient, PatientImportRow, Exercise, TreatmentProgram, BookingFee, OnlineChargeAllocation, Practitioner, Tenant, SupportThread\)$/
+      /\(Booking, PatientFile, Patient, PatientImportRow, Exercise, TreatmentProgram, BookingFee, OnlineChargeAllocation, Practitioner, Tenant, SupportThread, Location, SaasPlanConfig, UserProfile\)$/
     );
     // P0C-6 de CF6c: corre siempre (no depende de una migración) y en el Docker da PASS.
     expect(pre.rows.find((r) => r.id === "pre.LEG.portalTerms")).toMatchObject({ group: "LEG", status: "PASS" });
@@ -350,6 +351,13 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
       name: "20261122120000_cf6d_nota_consultorio",
       sha256: "c476db7b0143c43e14088995c21d91bd376f0d6894b484653f88643fbeb5a9ca",
     });
+    // GA corrida 6 W0 (C6-MIG): M41, M42 y M42b con su sha256 (= el archivo del repo; [GA-OFE-MIG1] / [GA-SIT-MIG1] lo
+    // comparan además contra `_prisma_migrations.checksum` del Docker).
+    expect(PENDING_MIGRATIONS.slice(5).map((m) => m.name)).toEqual([
+      "20261123120000_ga_planes_oferta",
+      "20261124120000_ga_sitio_niveles",
+      "20261125120000_ga_sesiones_revocadas",
+    ]);
     expect(TRACKED_MIGRATIONS.map((m) => m.key)).toEqual(TRACKED_KEYS);
     expect(LAST_APPLIED_BEFORE_PENDING).toBe("20261117120000_bc_guardas_import_autor");
     expect(LAST_APPLIED_BEFORE_PENDING).toBe(APPLIED_MIGRATIONS[APPLIED_MIGRATIONS.length - 1].name);
@@ -498,6 +506,13 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     const m40 = post.rows.filter((r) => r.group === "M40");
     expect(m40.map((r) => r.id).sort()).toEqual(["post.M40.checks", "post.M40.columns", "post.M40.index", "post.M40.rows"]);
     for (const r of m40) expect(r.status, `${r.id}: ${r.detail}`).toBe("PASS");
+    // GA corrida 6 W0 (C6-MIG): los post de M41, M42 y M42b en PASS salvo `legacyGap` (informativo; el detalle lo fija
+    // ga-c6-precheck.test.ts).
+    for (const k of ["M41", "M42", "M42b"]) {
+      const ga = post.rows.filter((r) => r.group === k && r.id !== "post.M42.legacyGap");
+      expect(ga.length, k).toBeGreaterThan(0);
+      for (const r of ga) expect(r.status, `${r.id}: ${r.detail}`).toBe("PASS");
+    }
     expect(post.rows.find((r) => r.id === "post.M30.checks")?.detail).toMatch(/las 2 tablas con sus 8 CHECK y ninguno de más \(\+1 de M40\)$/);
     // M38 (CF6b W0): sus post y los md5 de sus 2 funciones nuevas en PASS (el detalle exacto lo fija cf6-psm-mig.test.ts).
     const m38 = post.rows.filter((r) => r.group === "M38");

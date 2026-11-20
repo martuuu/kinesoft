@@ -201,6 +201,17 @@ describe("[CF3-SDR] RESERVED_SLUGS cubre las rutas de primer nivel de app/ y pub
     expect(isValidSlug("consultorio")).toBe(true);
   });
 
+  // [GA-SIT-RSV1] Plan «GA» §5.3 (SIT, C-SIT19; C6-H2 de wip-20/ga-c6-design.md): `/v/<token>` es la ruta de la vista previa
+  // del Sitio con link privado. Se reserva YA aunque los links `/v/` se difieran (recorte de Martin del 21-nov): un alta
+  // nueva no puede tomar `v` (SLUG_RE pide 3..40), pero un ALIAS o un slug viejo sí (`SITE_SLUG_RE` de la sede acepta 1
+  // carácter), y el portal, la PWA y los avisos miran `RESERVED_SLUGS`. En prod lo chequea `pre.SIT.reservedSlugs`
+  // (lista literal `SIT_NEW_RESERVED_SLUGS`, `tests/unit/ga-c6-precheck.test.ts`).
+  it("[GA-SIT-RSV1] `v` (vista previa del Sitio) está reservado aunque su ruta todavía no exista; la reserva es exacta", () => {
+    expect(RESERVED_SLUGS.has("v")).toBe(true);
+    expect(isValidSlug("v")).toBe(false);
+    for (const s of ["vida-kine", "vkine", "v-salud", "vital"]) expect(isValidSlug(s), s).toBe(true);
+  });
+
   it("slugs de sede que se parecen a una ruta siguen siendo válidos (la reserva es exacta, no por prefijo)", () => {
     for (const s of ["tvsalud", "salamanca-kine", "cajal-kine", "planeta-salud", "contactokine", "iconica"]) {
       expect(SLUG_RE.test(s), s).toBe(true);

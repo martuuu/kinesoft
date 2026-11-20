@@ -147,9 +147,9 @@ describe("[GA-WEB2-PRE5] montos: el equivalente anual en grande, el de lista con
     const h = section(PRICED);
     // [plan, lista, equivalente, total del año]
     const cases: [string, string, string, string][] = [
-      ["INDIVIDUAL", "$ 29.900", "$ 26.910", "$ 322.920"],
-      ["CONSULTORIO", "$ 79.900", "$ 71.910", "$ 862.920"],
-      ["CLINICA", "$ 139.900", "$ 125.910", "$ 1.510.920"],
+      ["INDIVIDUAL", "$ 29.900", "$ 25.415", "$ 304.980"],
+      ["CONSULTORIO", "$ 79.900", "$ 67.915", "$ 814.980"],
+      ["CLINICA", "$ 139.900", "$ 118.915", "$ 1.426.980"],
     ];
     for (const [plan, list, eq, total] of cases) {
       const r = row(h, plan);
@@ -218,7 +218,7 @@ describe("[GA-WEB2-PRE6] sin precio cargado (priceCents null) → «Consultá»"
   it("uno con precio y otro sin: cada renglón lo suyo", () => {
     const h = section(catalog((r) => ({ ...r, priceCents: r.plan === "CONSULTORIO" ? LIST.CONSULTORIO : null })));
     expect(text(row(h, "INDIVIDUAL"))).toContain("Consultá");
-    expect(withClass(row(h, "CONSULTORIO"), ANNUAL_ONLY_CLASS)[0]).toBe("$ 71.910");
+    expect(withClass(row(h, "CONSULTORIO"), ANNUAL_ONLY_CLASS)[0]).toBe("$ 67.915");
     expect(h).toContain('role="switch"');
   });
 
@@ -465,7 +465,7 @@ describe("[GA-WEB2-PRE11] variantes: full (la página) y teaser (la home)", () =
     expect(more).toContain('data-ga-event="cta_click"');
     expect(more).toContain('data-ga-cta="ver_precios"');
     // Mismos renglones y mismos montos que la página.
-    expect(withClass(row(h, "CONSULTORIO"), ANNUAL_ONLY_CLASS)[0]).toBe("$ 71.910");
+    expect(withClass(row(h, "CONSULTORIO"), ANNUAL_ONLY_CLASS)[0]).toBe("$ 67.915");
     expect(h.match(/data-plan="/g)).toHaveLength(4);
   });
 

@@ -37,12 +37,12 @@ export type MarketingOffer = {
 };
 
 /**
- * Decisiones 2, 4 y 5 de GA (19-nov) y §2c (20-nov): 10 % pagando el año, Sitio a $ 149.000 por única vez y oferta
+ * Decisiones 2, 4 y 5 de GA (19-nov), §2c (20-nov) y Martin del 21-nov: 15 % pagando el año (antes 10), Sitio a $ 149.000 por única vez y oferta
  * lanzamiento prendida en Consultorio y Clínica. Sin fechas: Martin todavía no las fijó (D-GA-4), así que no se publica
  * ninguna vigencia.
  */
 export const OFFER_DEFAULTS: MarketingOffer = Object.freeze({
-  annualDiscountPct: 10,
+  annualDiscountPct: 15,
   sitePriceCents: 14_900_000,
   launch: Object.freeze({
     enabled: true,

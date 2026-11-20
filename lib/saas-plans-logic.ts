@@ -25,7 +25,7 @@ export const SAAS_PLAN_OF_LEGACY: Record<TenantPlan, SaasPlan> = {
 };
 
 export const PLAN_DEFAULTS: Record<SaasPlan, Omit<SaasPlanConfigRow, "plan">> = {
-  INDIVIDUAL: { label: "Individual", priceCents: null, limits: { maxUsers: 1, maxProfessionals: 1, maxStaff: 1 }, trialDays: 14, isPublic: true, sortOrder: 1 },
+  INDIVIDUAL: { label: "Individual", priceCents: null, limits: { maxUsers: 1, maxProfessionals: 1, maxStaff: 1 }, trialDays: 30, isPublic: true, sortOrder: 1 },
   // §20.17 (Martin, 15-oct): 5 usuarios de CUALQUIER tipo (antes 4 profesionales + 1 no clínico, PL-D3). La fila de
   // `SaasPlanConfig` que sembró M8 todavía dice 4 + 1: la corrige la migración M8b al inicio de PL-2.
   CONSULTORIO: { label: "Consultorio", priceCents: null, limits: { maxUsers: 5, maxProfessionals: null, maxStaff: null }, trialDays: 0, isPublic: true, sortOrder: 2 },

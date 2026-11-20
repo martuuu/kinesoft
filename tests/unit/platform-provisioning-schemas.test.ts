@@ -73,12 +73,12 @@ describe("[BO2-A] initialSubscriptionFor", () => {
   // 23:30 AR del 14-oct = 02:30 UTC del 15: el «hoy» es el 14 (AR), no el 15 (host UTC).
   const now = new Date("2026-10-15T02:30:00.000Z");
 
-  it("[PL-1a] INDIVIDUAL sin override → 14 días: hoy cuenta como el primero, vence al final del 27-oct AR", () => {
+  it("[PL-1a] INDIVIDUAL sin override → 30 días (Martin, 21-nov): hoy cuenta como el primero, vence al final del 12-nov AR", () => {
     const s = initialSubscriptionFor("INDIVIDUAL", undefined, now);
     expect(s.subscriptionStatus).toBe("TRIALING");
-    expect(s.trialDays).toBe(14);
-    expect(s.trialEndsAt?.toISOString()).toBe("2026-10-28T02:59:59.999Z");
-    expect(toARDateKey(s.trialEndsAt!)).toBe("2026-10-27");
+    expect(s.trialDays).toBe(30);
+    expect(s.trialEndsAt?.toISOString()).toBe("2026-11-13T02:59:59.999Z");
+    expect(toARDateKey(s.trialEndsAt!)).toBe("2026-11-12");
   });
 
   it("planes sin trial en el catálogo → ACTIVE sin fecha; override 0 también", () => {

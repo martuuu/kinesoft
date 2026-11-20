@@ -16,6 +16,7 @@
 > prod» son la referencia técnica de cada migración; [historico/PUSH-DIA.md](historico/PUSH-DIA.md) fue la guía del push
 > de T3..PV (archivada).
 
+- **GA corrida 6 (21-nov, rama `refactor-landing-social-manual`) suma 3 pendientes al mismo push: M41, M42 y M42b** (ver «M41 en prod», «M42 en prod» y «M42b en prod»; local 71, `--post` local 188 PASS · 0 WARN · 0 FAIL · 3 SKIP). Van después de M40 y antes del deploy del código.
 - **Prod: 63 migraciones** (hasta M33b `20261117120000_bc_guardas_import_autor`). **Local: 68. Pendientes en prod: 5 (M36 y M37 de CF6a, cerrada el 17-nov; M38 de CF6b y M39 de CF6c, cerradas el 18-nov; M40 de CF6d, cerrada el 18-nov; ver «M36 en prod» … «M40 en prod»). CF6 + CF6d están completas en `develop` (HEAD `2ef86cd` + el árbol de Z de CF6d) y el gate final ZG de CF6d (18-nov) dio verde sobre las 5: `--post` local 174 PASS · 0 WARN · 0 FAIL · 3 SKIP, `migrate diff` = las 41 aceptadas (M40 no suma).** No se aplican sueltas: salen juntas en la ventana del push único de CF6 (abajo).
   `origin/main` = `f843f84`. El push único del 16-nov (01:30-02:00): `--pre` 103 PASS, backup 1,7 MB, `db:prod:deploy`
   M25 → M33b sin errores, `--post` 147 PASS / 1 SKIP.
@@ -33,6 +34,9 @@
   | M38 | `20261120120000_cf6_plan_sena_multa` | CF6b | `PlanPolicyRule`, `PlanDeposit`, `TreatmentProgram.planRuleId`, segunda fuente de asignaciones, cargo de turno de plan; 3 funciones reemplazadas | ACCESS EXCLUSIVE sobre `TreatmentProgram`, `BookingFee` y `OnlineChargeAllocation`: **fuera del horario del turnero** |
   | M39 | `20261121120000_cf6_supresion` | CF6c | `PatientErasureRequest` (constancia del pedido) | SHARE ROW EXCLUSIVE breve sobre `SupportThread` |
   | M40 | `20261122120000_cf6d_nota_consultorio` | CF6d | `Patient.officeNote*` («Nota del consultorio»), `PatientImportRow.note`, 3 CHECK y el parcial de «Ya importados» (ver «M40 en prod») | ACCESS EXCLUSIVE breve sobre `PatientImportRow` y después `Patient`: **sin importaciones abiertas** (`pre.M40.activity`) |
+  | M41 | `20261123120000_ga_planes_oferta` | GA c6 | `SaasOfferConfig` (oferta vigente, 15 %) + `SaasOfferChange` (historial, solo inserción) (ver «M41 en prod») | SHARE ROW EXCLUSIVE breve sobre `SaasPlanConfig` |
+  | M42 | `20261124120000_ga_sitio_niveles` | GA c6 | `TenantSite`, `TenantSiteGrant` (+ backfill LEGACY), `TenantSiteImage`, `Location.arrivalNote`, `SupportThread.topic`, `Practitioner_bio_check` (ver «M42 en prod») | SHARE ROW EXCLUSIVE sobre `Tenant`; ACCESS EXCLUSIVE breve sobre `SupportThread`, `Location`, `Practitioner` |
+  | M42b | `20261125120000_ga_sesiones_revocadas` | GA c6 | `UserProfile.sessionsValidAfter` (corte de sesiones) (ver «M42b en prod») | ACCESS EXCLUSIVE breve sobre `UserProfile` |
 
   Cada una nace **sola en el W0 de su tanda**: se aplica en local (`dotenv -e .env.local -- npx prisma migrate deploy`),
   se verifica objeto por objeto y el DOC de cierre de esa tanda escribe su «M36 en prod» … «M40 en prod».
@@ -3095,6 +3099,140 @@ ya quedaron aplicadas. `npm run db:prod:precheck -- --pre` otra vez (`pre.state.
 (nadie las ve hasta volver a deployar) y las filas de importaciones en revisión conservan su nota. Sacarla = migración nueva con
 DROP de las 4 columnas y el índice: pierde las notas; no se hace sin decisión de Martin.
 
+**M41 en prod (C6-MIG, GA corrida 6 · ola W0, 21-nov —el timestamp dice 23-nov—; `wip-20/ga-c6-design.md` §2.1/§2.2/§2.6/§2.7, plan «GA» §5.9 OFE).**
+
+⚠️ **Tres migraciones nuevas en la corrida 6 de GA: M41 `ga_planes_oferta`, M42 `ga_sitio_niveles` y M42b
+`ga_sesiones_revocadas`.** En la rama `refactor-landing-social-manual`, aplicadas solo en el Docker local; **pendientes en
+prod**. No se aplican sueltas: van en el **mismo `db:prod:deploy` que CF6**, después de M40 y **antes del deploy del código**:
+M36 → M37 → M38 → M39 → M40 → **M41 → M42 → M42b** (timestamp).
+**Qué hace (aditiva):** 2 tablas nuevas, 1 fila sembrada, 4 índices (contando las PK), 1 función, 2 triggers y RLS. Ningún
+ALTER sobre tablas existentes, ningún DROP, ningún UPDATE de datos.
+- **`SaasOfferConfig`** (GLOBAL_READONLY: ENABLE + FORCE + `SaasOfferConfig_read` FOR SELECT USING (true), sin policy de
+  escritura): UNA fila `'default'` con la oferta VIGENTE. Siembra: **15 %** de descuento anual (decisión de Martin del 21-nov:
+  cubre la inflación de pagar el año; antes 10 %), Sitio $ 149.000 (`14900000` centavos), **`annualPublic` = false** (etapa
+  «lista»: la cara pública queda como hoy; prender el pago anual es decisión de Martin desde Plataforma › Precios), oferta
+  lanzamiento prendida en Consultorio y Clínica, sin fechas. 5 CHECK (singleton, 0..50 %, precio ≥ 0, fechas en orden, planes ⊆
+  los tres que se contratan sin NULL y prendida ⇒ al menos uno).
+- **`SaasOfferChange`** (SERVICE_ONLY: ENABLE + FORCE, cero policies): historial con vigencia por TIPO (`ANNUAL_DISCOUNT`,
+  `SITE_PRICE`, `ANNUAL_PUBLIC`, `LAUNCH_OFFER`, `TRIAL_DAYS`), con CHECK de forma por tipo (cada tipo lleva SUS columnas y
+  ninguna otra), FK a `SaasPlanConfig(plan)` RESTRICT y solo inserción por trigger (`saas_offer_change_guard`, INVOKER y
+  `search_path` fijo, md5 `d3a6bb3293f25b35d3446e7ec84708f5`; única excepción `appliedAt` NULL → valor; el TRUNCATE también
+  rebota, también para el owner).
+- **Los días de prueba NO se tocan:** siguen en `SaasPlanConfig.trialDays`. El valor de referencia de GA es **30** (recorte del
+  21-nov; reemplaza los 14 de la decisión 3 y del §2.7 del diseño): Martin lo confirma desde Plataforma › Precios **después** del
+  deploy. La migración no hace UPDATE.
+Drift aceptado (NO borrar si `migrate diff` / `migrate dev` lo propone): todos los CHECK, ENABLE/FORCE, la policy, la función y
+los triggers; además el NOT NULL de `SaasOfferConfig.launchPlans` (Prisma no lo expresa en una lista).
+**Locks:** SHARE ROW EXCLUSIVE sobre `SaasPlanConfig` por la FK (4 filas, fría). `pre.activity.locks` la mira.
+**Compatibilidad:** el código de prod previo al push no conoce estas tablas (sigue leyendo sus constantes). Rollback de código
+seguro.
+**Verificada en C6-MIG (21-nov), contra el Docker local:** `migrate deploy` 71 (M41, M42, M42b), `prisma generate`; objeto por
+objeto con `pg_get_*def` (columnas, 5 + 4 CHECK, 4 índices, FK, función INVOKER + `search_path`, 2 triggers, RLS y la fila
+sembrada `15 · 14900000 · f · t · {CONSULTORIO,CLINICA}`); `[GA-OFE-MIG1..5]` (`tests/integration/ga-c6-mig.test.ts`) y
+`[GA-OFE-PRE1..2]` (`tests/integration/ga-c6-precheck.test.ts`) con los 2 roles; `guard:isolation` OK (GLOBAL_READONLY 8,
+SERVICE_ONLY 16). sha256 = checksum = `PENDING_MIGRATIONS`: `7e508559320f12581121b3f6c06338addf1be350dee8390cf45e90edbb40838e`.
+**Precheck** (`--pre`; FAIL frena): `pre.M41.absent` (no existen las 2 tablas, la función ni los 2 triggers);
+`pre.M41.lastMigration` («última = 20261117120000_bc_guardas_import_autor (M36 → … → M41 van juntas)» en el push único; si CF6
+ya estuviera aplicada, «última = 20261122120000_cf6d_nota_consultorio»); `pre.M41.planConfig` (las 4 filas y la PK sobre
+`plan`); **`pre.M41.trialDays`** (informativo: los días de prueba de cada plan, lo que después se confirma en Plataforma).
+**Postcheck** (`--post`, inmediatamente): `post.M41.objects` («2 tablas con sus 27 columnas exactas · 1 FK exactas · 4 índices
+válidos y exactos»), `post.M41.checks` (9 CHECK exactos), `post.M41.guard` (md5, INVOKER + `search_path`, los 2 triggers),
+`post.M41.rls`, `post.M41.seed` (FAIL si no hay exactamente una fila `'default'`; los valores son informativos: «15 % · Sitio
+14900000 centavos · pago anual apagado (etapa «lista») · …»).
+**Después del deploy (Martin):** Plataforma › Precios: revisar 15 %, $ 149.000 y la etapa apagada; **días de prueba: 30** en
+Individual, Consultorio y Clínica. **No prender** «Mostrar pago anual y oferta en el sitio» hasta poder cobrar el año (C-OFE4).
+**Si cae por `lock_timeout` (`55P03`):** vuelve atrás entera (P3009); `--pre` otra vez → `npx prisma migrate resolve
+--rolled-back 20261123120000_ga_planes_oferta` (con el `.env.prod.local`, §2.4) → reintentar `npm run db:prod:deploy`.
+**Rollback:** revertir el código; las tablas quedan (el código viejo no las lee). Sacarlas = migración nueva con DROP: no sin
+decisión de Martin.
+
+**M42 en prod (C6-MIG, GA corrida 6 · ola W0, 21-nov —el timestamp dice 24-nov—; `wip-20/ga-c6-design.md` §2.3/§2.4/§2.6/§2.7, ADR-056).**
+
+**Qué hace (aditiva):** el sitio del consultorio en `/<slug>` pasa a tener niveles («Base» / «Sitio»), más el permiso propio de
+`/consultorios`. 3 tablas nuevas, 2 columnas NULL sin DEFAULT sobre tablas existentes (solo catálogo), CHECKs, 7 índices (2
+PARCIALES ÚNICOS), 3 policies y 1 INSERT de backfill. Ningún DROP, ningún SET NOT NULL, ningún ALTER sobre `Tenant`, ningún
+valor de enum.
+- **`TenantSite`** (1:1 perezosa con `Tenant`, CASCADE; RLS de tenant ALL): variante de Base, estilo (`CALIDA | PRECISA |
+  EDITORIAL`: el CHECK admite los tres aunque hoy se construya solo «Precisa»), interruptores de sección, Instagram, «Antes de
+  venir», el pedido del Sitio, `previewNonce` (sin uso hasta que se sume la vista previa con link privado, diferida) y
+  `showcase*` (permiso de `/consultorios`, apagado por defecto, con moderación de Plataforma).
+- **`TenantSiteGrant`** (TENANT_READONLY: ENABLE + FORCE, solo `TenantSiteGrant_tenant_select` FOR SELECT; FK RESTRICT): quién
+  le dio el Sitio y hasta cuándo (`LEGACY | PLATFORM | PURCHASE | ANNUAL_BONUS`). El nivel NO se guarda: se calcula. Único
+  PARCIAL `TenantSiteGrant_live_key` (`tenantId`, `source`) WHERE `revokedAt IS NULL`.
+- **`TenantSiteImage`** (CASCADE; RLS de tenant ALL): lateral de Base, portada y galería (hasta 6), con las claves de Storage
+  atadas por CHECK al consultorio y al id. Único PARCIAL `TenantSiteImage_single_key` (`tenantId`, `kind`) WHERE `kind IN
+  ('BASE_SIDE','COVER')`.
+- **`Location.arrivalNote`** (≤ 200, una línea), **`SupportThread.topic`** (`SITE_PRO | SITE_REQUEST`, TEXT + CHECK y NO un
+  valor del enum de origen, C6-H1) y el CHECK **`Practitioner_bio_check`** (≤ 400, no vacía; la columna existe desde el init y
+  hoy nadie la escribe).
+- **Backfill D-GA-5:** todo consultorio que publicó alguna vez (`siteEnabledAt IS NOT NULL OR siteEnabled`) recibe la fila
+  `sitegrant_legacy_<tenantId>` LEGACY, sin costo ni vencimiento. Idempotente (id determinista + `ON CONFLICT DO NOTHING`).
+Drift aceptado (NO borrar): todos los CHECK, los 2 parciales únicos, ENABLE/FORCE y las policies.
+**Locks (hasta el COMMIT):** SHARE ROW EXCLUSIVE sobre `Tenant` por las 3 FK (frena escrituras, no lecturas; C6-H3) y, al
+final, ACCESS EXCLUSIVE breve sobre `SupportThread`, `Location` y `Practitioner` (última: se lee en cada carga de agenda).
+`lock_timeout` 5 s. `pre.M42.activity` y `pre.activity.locks` las miran.
+**Compatibilidad:** el cliente de Prisma viejo no conoce nada de esto y sigue sirviendo la sede de hoy a quien tenga
+`siteEnabled`. Nadie escribe `Practitioner.bio` hoy (el CHECK no puede rebotar al código viejo). Rollback de código seguro.
+**Verificada en C6-MIG (21-nov):** objeto por objeto con `pg_get_*def` (61 columnas, 24 CHECK —21 en las tablas nuevas + 3 sobre
+existentes—, 7 índices con el WHERE exacto de los 2 parciales, 3 FK con su ON DELETE: CASCADE, RESTRICT, CASCADE; 3 policies con
+su USING / WITH CHECK); `[GA-SIT-MIG1..10]` y `[GA-SIT-PRE1..6]` con los 2 roles; en local el backfill no creó filas (ningún
+consultorio publicado en el Docker). sha256 = checksum = `PENDING_MIGRATIONS`:
+`fbe75c1bdd4a763673b10b38a7b0524c19b0aa655084f755fc000b17bee50fb9`.
+**Precheck** (`--pre`; FAIL frena): `pre.M42.absent`; `pre.M42.lastMigration` (espera M41, o M33b en el push único);
+`pre.M42.targets` (`Tenant_pkey`, `Tenant.siteEnabled` / `siteEnabledAt` timestamp(3), `Practitioner.bio` text, `Location`,
+`SupportThread`, `app_current_tenant_id()`); **`pre.M42.bioShape`** (tiene que dar 0; si no, lista `tenantId:id` —nunca el
+texto— y se corrigen ANTES: M42 no hace UPDATE); **`pre.M42.legacySites`** (informativo: los slugs que reciben «Sitio» sin
+costo, los apagados hoy y los publicados sin fecha: **leelo antes de aplicar**); `pre.M42.storage` (WARN: `practice-assets`
+privado, con `image/jpeg`, límite ≥ 1 MB); `pre.M42.activity` (WARN: transacciones de más de 30 s sobre `Tenant`,
+`Practitioner`, `Location` o `SupportThread`). Además, **`pre.SIT.reservedSlugs`** (FAIL, corre siempre, grupo `SIT`): ningún
+consultorio ni alias con el slug `v` (la ruta de la vista previa del Sitio, ya reservada en `RESERVED_SLUGS`).
+**Postcheck:** `post.M42.objects`, `post.M42.checks`, `post.M42.indexes` («7 índices válidos y exactos (2 parciales con su
+WHERE: drift aceptado)»), `post.M42.rls`, **`post.M42.legacy`** (todo publicado antes del fin de M42 con su LEGACY vivo y
+ninguna fila del backfill de más), `post.M42.legacyGap` (informativo, ver abajo) y `post.M42.rows` (informativo).
+**Después del deploy del código:** `--post` **otra vez, enseguida**, y mirar `post.M42.legacyGap`: lo que liste publicó con el
+código viejo en la ventana migración → deploy → Plataforma › consultorio › «Sitio web» → Otorgar «Ya lo tenía». Más adelante
+esa fila es ruido (un consultorio nuevo con Base también aparece). `post.M42.legacy` es del día del push: una revocación
+posterior desde Plataforma la hace caer (como los backfills de M32/M33).
+**Si cae por `lock_timeout` (`55P03`) o deadlock (`40P01`):** vuelve atrás entera; M36..M41 quedan aplicadas. `--pre` otra vez
+→ `npx prisma migrate resolve --rolled-back 20261124120000_ga_sitio_niveles` → reintentar `npm run db:prod:deploy`.
+**Rollback:** revertir el código sin tocar M42 (la sede vieja sigue igual). Sacarla = migración nueva con DROP: pierde los
+otorgamientos; no sin decisión de Martin.
+
+**M42b en prod (C6-MIG, GA corrida 6 · ola W0, 21-nov —el timestamp dice 25-nov—; recorte de Martin del 21-nov, no está en el diseño).**
+
+**Qué hace:** `ALTER TABLE "UserProfile" ADD COLUMN "sessionsValidAfter" TIMESTAMPTZ;` (NULL, sin DEFAULT ni backfill; solo
+catálogo). Es el corte de sesiones: Martin pidió que cambiar la contraseña o el email cierre las OTRAS sesiones **en el acto**
+(antes la ventana era de hasta 1 h, porque el servidor verifica el JWT localmente, PF-0b / SECURITY §11.1). El servidor
+rechazará todo token cuyo `iat` sea anterior a la marca; NULL = sin revocación. TIMESTAMPTZ (y no `timestamp(3)` como el resto
+de la tabla) porque se compara con el `iat` (instante absoluto). `UserProfile` no tiene RLS y la columna no pide policy (el
+userId sale siempre de la sesión).
+**Locks:** ACCESS EXCLUSIVE breve sobre `UserProfile` (se lee en cada request con sesión). `pre.activity.locks` la mira.
+**Compatibilidad:** el código viejo no la conoce. Rollback de código seguro (la marca queda y nadie la lee).
+**Verificada en C6-MIG (21-nov):** `timestamptz` precisión 6, NULL, sin DEFAULT, sin CHECK / índice / FK; ida y vuelta como
+instante en cualquier zona de sesión y con los 3 roles (`[GA-SET-MIG1..2]`, `[GA-SET-PRE1]`). sha256 = checksum =
+`PENDING_MIGRATIONS`: `cf2f9ba842e4d692075938efb0cbe8ce5d80096db95015f28075aac2935b5eef`.
+**Precheck:** `pre.M42b.absent`, `pre.M42b.lastMigration` (espera M42, o M33b en el push único), `pre.M42b.target` (PK sobre
+`id`; WARN si `UserProfile` tuviera RLS). **Postcheck:** `post.M42b.column` («timestamptz(6), NULL, sin DEFAULT; sin CHECK,
+índice ni FK») y `post.M42b.rows` (informativo, 0 recién migrado).
+**Si cae por `lock_timeout`:** `--pre` → `npx prisma migrate resolve --rolled-back 20261125120000_ga_sesiones_revocadas` →
+reintentar el deploy.
+
+**Orden para prod de las tres (dentro del push único de CF6; lo corre Martin, paso a paso, el agente no toca prod):**
+
+| Paso | Qué | Cuándo |
+|---|---|---|
+| 1 | `npm run db:prod:precheck -- --pre`: todos los `pre.M36..M42b.*`, `pre.WEB.*` y `pre.SIT.reservedSlugs` sin FAIL. Leer `pre.M42.legacySites` (a quién le queda el Sitio) y `pre.M41.trialDays` | Antes de todo |
+| 2 | `npm run db:prod:backup` | Antes de migrar |
+| 3 | `npm run db:prod:deploy` → M36 → M37 → M38 → M39 → M40 → **M41 → M42 → M42b** | Con poca actividad, fuera del horario del turnero (M38), sin importaciones abiertas (M40) |
+| 4 | `npm run db:prod:status` + `npm run db:prod:precheck -- --post`: `post.M36..M42b.*` sin FAIL | Antes del push |
+| 5 | Push del código (lo hace Martin) → deploy de Vercel | Después del `--post` |
+| 6 | `--post` otra vez: mirar `post.M42.legacyGap`; si lista algo, Plataforma › consultorio › «Sitio web» → Otorgar «Ya lo tenía» | Apenas termina el deploy |
+| 7 | Plataforma › Precios: la oferta en 15 %, $ 149.000 y la etapa apagada; **días de prueba: 30** en Individual, Consultorio y Clínica | Después del deploy |
+| 8 | **No prender** «Mostrar pago anual y oferta en el sitio» hasta poder cobrar el año (C-OFE4) | Decisión de Martin |
+
+Ninguna variable de entorno nueva ni tarea de consola en Supabase por estas tres (el bucket `practice-assets` ya existe,
+EXTERNAL-CONFIG §0.11). `--post` local con las 8 pendientes aplicadas: **188 PASS · 0 WARN · 0 FAIL · 3 SKIP**.
+
 ### <a id="repetir-supresiones"></a>Repetir supresiones después de un restore
 
 > El título es **exacto**: lo nombra el mail de constancia de cada supresión (`lib/email/templates-privacy.ts`,
@@ -3362,6 +3500,9 @@ de abajo (el `--pre` del precheck lo confirma contra `_prisma_migrations`):
 | 51 | `20261120120000_cf6_plan_sena_multa` | M38: CF6b seña y multa del plan — `PlanPolicyRule` (regla versionada), `PlanDeposit` (seña), `TreatmentProgram.planRuleId` (foto), segunda fuente de `OnlineChargeAllocation` (`depositId`) y cargo de turno de plan (`BookingFee.planRuleId`); 3 funciones reemplazadas. Aditiva (2 DROP NOT NULL); tercera del push de CF6, fuera del horario del turnero | PSM-MIG (CF6b) — **ver «M38 en prod»** · ⏳ pendiente en prod |
 | 52 | `20261121120000_cf6_supresion` | M39: CF6c supresión a pedido — `PatientErasureRequest` (constancia del pedido: estados, hash del token, resultado; SERVICE_ONLY, nunca se borra), 6 CHECK, 3 únicos parciales, guard + 2 triggers, FK RESTRICT a `SupportThread`. Aditiva; cuarta del push de CF6 | SUP-MIG (CF6c) — **ver «M39 en prod»** · ⏳ pendiente en prod |
 | 53 | `20261122120000_cf6d_nota_consultorio` | M40: CF6d «Nota del consultorio» — `Patient.officeNote` + sello (`officeNoteUpdatedAt`, `officeNoteUpdatedByUserId` sin FK), `PatientImportRow.note`, 3 CHECK y el índice parcial `PatientImportRow_tenantId_resultPatientId_applied_idx` («Ya importados»). Aditiva (4 columnas NULL, solo catálogo); quinta y última del push de CF6, **sin importaciones abiertas** | QF-MIG (CF6d) — **ver «M40 en prod»** · ⏳ pendiente en prod |
+| 54 | `20261123120000_ga_planes_oferta` | M41: GA oferta configurable — `SaasOfferConfig` (una fila: 15 %, Sitio $ 149.000, etapa «lista», oferta lanzamiento; GLOBAL_READONLY) y `SaasOfferChange` (historial por tipo, solo inserción por trigger; SERVICE_ONLY). Aditiva; sexta del push único | C6-MIG (GA c6) — **ver «M41 en prod»** · ⏳ pendiente en prod |
+| 55 | `20261124120000_ga_sitio_niveles` | M42: GA sitio en niveles — `TenantSite`, `TenantSiteGrant` (TENANT_READONLY, backfill LEGACY de D-GA-5), `TenantSiteImage`, `Location.arrivalNote`, `SupportThread.topic`, `Practitioner_bio_check`; 2 únicos parciales. Aditiva | C6-MIG (GA c6) — **ver «M42 en prod»** · ⏳ pendiente en prod |
+| 56 | `20261125120000_ga_sesiones_revocadas` | M42b: GA corte de sesiones — `UserProfile.sessionsValidAfter TIMESTAMPTZ NULL`. Aditiva; última del push único | C6-MIG (GA c6) — **ver «M42b en prod»** · ⏳ pendiente en prod |
 
 **#1-#32 están aplicadas en prod** desde el reset del 29/30-oct (más las 15 de base de [DEPLOYMENT.md](DEPLOYMENT.md):
 47 en total), **#33 (M20) y #34 (M21)** desde el push de CF2 del 02-nov (49), **#35 (M22), #36 (M23) y #37 (M24)**

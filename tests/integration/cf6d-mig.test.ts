@@ -205,7 +205,8 @@ describe.skipIf(!RUN)("[CF6D-MIG] M40: «Nota del consultorio», la nota de la f
       expect(raw, s).toContain(s);
     }
     expect(M40_NAME > M39_NAME).toBe(true);
-    expect(PENDING_MIGRATIONS.map((m) => m.key)).toEqual(["M36", "M37", "M38", "M39", "M40"]);
+    // GA corrida 6 W0 (C6-MIG) suma M41, M42 y M42b detrás: M40 deja de ser la última; se fija el prefijo.
+    expect(PENDING_MIGRATIONS.map((m) => m.key).slice(0, 5)).toEqual(["M36", "M37", "M38", "M39", "M40"]);
     expect(PENDING_MIGRATIONS[4]).toEqual({ key: "M40", name: M40_NAME, sha256: sha(M40_NAME) });
     expect(PENDING_MIGRATIONS[4].sha256).toBe("c476db7b0143c43e14088995c21d91bd376f0d6894b484653f88643fbeb5a9ca");
     expect(PENDING_MIGRATIONS.slice(0, 4)).toEqual(CF6_PENDING);
@@ -463,7 +464,7 @@ describe.skipIf(!RUN)("[CF6D-MIG] M40: «Nota del consultorio», la nota de la f
     expect(by["post.M30.columns"].title).toMatch(/\(PatientImportRow con la nota de M40\)$/);
     expect(by["post.M30.checks"].title).toMatch(/\(\+1 de M40 en PatientImportRow\)$/);
     expect(by["post.M30.checks"].detail).toMatch(/las 2 tablas con sus 8 CHECK y ninguno de más \(\+1 de M40\)$/);
-    expect(by["post.migrate.checksums"].detail).toMatch(/, M33b, M36, M37, M38, M39, M40 con el checksum verificado$/);
+    expect(by["post.migrate.checksums"].detail).toMatch(new RegExp(`, M33b, ${PENDING_MIGRATIONS.map((m) => m.key).join(", ")} con el checksum verificado$`));
     expect(Object.keys(m30TableColumnShape(true).PatientImportRow)).toHaveLength(22);
     expect(Object.keys(m30TableColumnShape(false).PatientImportRow)).toHaveLength(21);
     expect(post.rows.filter((r) => r.status === "FAIL")).toEqual([]);
@@ -569,11 +570,11 @@ describe.skipIf(!RUN)("[CF6D-MIG] M40: «Nota del consultorio», la nota de la f
     for (const id of gates) expect(by[id], id).toMatchObject({ status: "SKIP", detail: "M40 ya aplicada" });
     expect(by["pre.migrations.pending"]).toMatchObject({
       status: "PASS",
-      title: "Pendientes ⊆ M36, M37, M38, M39, M40 (M12..M33b ya aplicadas)",
+      title: `Pendientes ⊆ ${PENDING_MIGRATIONS.map((m) => m.key).join(", ")} (M12..M33b ya aplicadas)`,
       detail: "0 pendientes (la base ya está al día)",
     });
     expect(by["pre.activity.locks"].title).toMatch(
-      /\(Booking, PatientFile, Patient, PatientImportRow, Exercise, TreatmentProgram, BookingFee, OnlineChargeAllocation, Practitioner, Tenant, SupportThread\)$/
+      /\(Booking, PatientFile, Patient, PatientImportRow, Exercise, TreatmentProgram, BookingFee, OnlineChargeAllocation, Practitioner, Tenant, SupportThread, Location, SaasPlanConfig, UserProfile\)$/
     );
 
     const forced = await runProdPrecheck({ ...PRECHECK, db, evaluateApplied: true });
@@ -585,8 +586,10 @@ describe.skipIf(!RUN)("[CF6D-MIG] M40: «Nota del consultorio», la nota de la f
         "columna Patient.officeNoteUpdatedByUserId, columna PatientImportRow.note, CHECK PatientImportRow_note_check, " +
         `CHECK Patient_officeNote_check, CHECK Patient_officeNote_stamp_check, índice ${INDEX_NAME}`
     );
-    // En el Docker la última aplicada es M40 misma (≠ M39, que es lo que espera M40 si M36..M39 ya estuvieran en prod).
-    expect(f["pre.M40.lastMigration"]).toMatchObject({ status: "FAIL", detail: `última = ${M40_NAME} (≠ ${M39_NAME}): prod no está donde el runbook supone` });
+    // En el Docker la última aplicada es la última pendiente (desde GA C6-MIG, M42b; antes M40 misma), ≠ M39, que es lo que
+    // espera M40 si M36..M39 ya estuvieran en prod.
+    const lastLocal = PENDING_MIGRATIONS[PENDING_MIGRATIONS.length - 1].name;
+    expect(f["pre.M40.lastMigration"]).toMatchObject({ status: "FAIL", detail: `última = ${lastLocal} (≠ ${M39_NAME}): prod no está donde el runbook supone` });
     // Con M40 puesta, PatientImportRow tiene 22 columnas: targets cae (es un gate de ANTES del deploy).
     expect(f["pre.M40.targets"]).toMatchObject({ status: "FAIL", detail: "PatientImportRow: de más note" });
     expect(["PASS", "WARN"]).toContain(f["pre.M40.activity"].status);

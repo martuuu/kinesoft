@@ -11,6 +11,31 @@ sesiones antes de empezar. Manda sobre el brief de la corrida 5 donde se contrad
 - Calidad antes que velocidad: se perdió calidad en la corrida 5 (hero roto que tres verificaciones dieron por bueno).
 - Precios: la etapa «lista»/«anual» (`PRICING_STAGE`) pasa a ser un **interruptor de Plataforma › Precios** (OFE).
 
+## Recortes de Martin del 21-nov (mandan sobre `wip-20/ga-c6-design.md`, `ga-set-design.md` y `ga-ayu-design.md`)
+
+- **AYU (manual y ayuda) diferido** entero: lo hace Martin aparte (Sonnet). Ninguna sesión de estas corridas escribe
+  artículos, capturas ni `lib/ayuda/`.
+- **Diferidos de SIT:** los demos y la vista previa con link privado (`/v/<token>`, SIT-TOK, SIT-PV, `previewNonce`
+  queda en el SQL sin uso) y los tres estilos del Sitio. **Se construye un solo estilo de Sitio: «Precisa» (B)**,
+  que es el default del diseño; el CHECK de `template` admite los tres para cuando se sumen. Base va con sus dos
+  variantes (centrada y partida).
+- **Sin revisor ni integrador por ola.** Cada ola cierra con un chequeo liviano del orquestador (tsc, tests del área,
+  ratchets, aplicar handoffs). Un solo revisor completo sobre el diff entero al final de cada corrida, más un fixer.
+- **Modelo:** Opus 5.5 en medium por defecto; Opus en high solo en migraciones, plata y seguridad (CLAUDE.md). Sesiones
+  más grandes (se fusionan las del diseño) con el techo de ~50-60 tool calls.
+- **Prueba gratis de 1 mes: 30 días** (reemplaza los 14 de la decisión 3). Default en código (`PLAN_DEFAULTS`) en 30 para
+  Individual, Consultorio y Clínica; en prod Martin lo confirma desde Plataforma › Precios después del deploy.
+- **Descuento por pagar el año: 15 %** (antes 10 %): `OFFER_DEFAULTS.annualDiscountPct = 15` y el DEFAULT de M41. Consultorio
+  y Clínica siguen con `trialDays: 0` en el código hasta BIL (con 30, toda alta desde Plataforma nacería en prueba sin cobro
+  que la cierre); Individual ya está en 30.
+- **Cierre de sesiones instantáneo** al cambiar la contraseña o el email (reemplaza la ventana de 1 h de C-SET19):
+  migración **M42b** `ga_sesiones_revocadas` (`UserProfile.sessionsValidAfter TIMESTAMPTZ NULL`), que viaja en la W0 de
+  la corrida 6 junto a M41 y M42. Todo token con `iat` anterior se rechaza en el servidor; la sesión actual se renueva
+  después de estampar.
+- Defaults de los diseños: todos aprobados por Martin (interruptor de etapa apagado, Sitio comprado se mantiene salvo
+  suspendido o baja, `/consultorios` visible desde el día 1 e indexado con ≥ 3, «Suscripción», buscador «¿Dónde
+  cambio…?», cambio de email con sesión iniciada sujeto a S20..S28).
+
 ## Reglas duras (AGENTS.md §4, sin excepciones)
 
 - Nada de git que escriba. No leer ni imprimir `.env`. Nada contra prod. Sin seeds, `migrate reset`, `migrate dev`.

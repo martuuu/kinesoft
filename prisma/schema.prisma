@@ -226,8 +226,105 @@ model Tenant {
   // (explican plata: no se borran en cascada).
   planPolicyRules             PlanPolicyRule[]
   planDeposits                PlanDeposit[]
+  // GA M42 (ga_sitio_niveles, ADR-056): configuración del sitio (1:1 perezosa, CASCADE), quién le dio el Sitio (RESTRICT:
+  // explica plata) y sus fotos (CASCADE).
+  site                        TenantSite?
+  siteGrants                  TenantSiteGrant[]
+  siteImages                  TenantSiteImage[]
 
   @@index([slug])
+}
+
+// GA M42 (ga_sitio_niveles, ADR-056): configuración del sitio del consultorio. 1:1 con Tenant y PEREZOSA (sin fila =
+// valores por defecto, `siteConfigOf(row | null)`). RLS de tenant. Tabla propia y no columnas de Tenant: su `updatedAt`
+// es el CAS del editor. `showcase*` = permiso propio de `/consultorios` (no es `Tenant.directoryListed`); los
+// `showcaseHidden*` los escribe solo lib/platform-showcase.ts. CHECKs en la base (drift aceptado).
+model TenantSite {
+  tenantId                String    @id
+  baseLayout              String    @default("SPLIT") // CENTERED | SPLIT
+  template                String? // CALIDA | PRECISA | EDITORIAL; NULL = diseño clásico
+  instagram               String?
+  visitNote               String?
+  showPractitioners       Boolean   @default(true)
+  showBios                Boolean   @default(true)
+  showServices            Boolean   @default(true)
+  showServiceDescriptions Boolean   @default(true)
+  showHours               Boolean   @default(true)
+  showLocations           Boolean   @default(true)
+  showCoverages           Boolean   @default(true)
+  showVisitNote           Boolean   @default(true)
+  showGallery             Boolean   @default(true)
+  showPrices              Boolean   @default(false)
+  requestedAt             DateTime?
+  requestedPayment        String? // ONE_TIME | ANNUAL
+  requestedTemplate       String?
+  requestedByUserId       String? // sin FK (rastro)
+  requestThreadId         String? // sin FK
+  previewNonce            Int       @default(0)
+  showcaseListed          Boolean   @default(false)
+  showcaseListedAt        DateTime?
+  showcaseListedByUserId  String? // sin FK (rastro)
+  showcaseLabel           String?
+  showcaseHiddenAt        DateTime?
+  showcaseHiddenReason    String?
+  showcaseHiddenById      String? // superadmin; sin FK (historia)
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @default(now()) @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// GA M42: quién le dio el Sitio a un consultorio y hasta cuándo. El NIVEL no se guarda: lo calcula lib/site-tier.ts.
+// TENANT_READONLY (el consultorio lee; solo el canal service escribe). ÚNICO escritor: lib/site-grants-internal.ts.
+// Único PARCIAL `TenantSiteGrant_live_key` (tenantId, source) WHERE revokedAt IS NULL: vive solo en la base, NO
+// borrarlo si `migrate dev` lo propone. CHECKs en la base (drift aceptado).
+model TenantSiteGrant {
+  id              String    @id @default(cuid())
+  tenantId        String
+  source          String // LEGACY | PLATFORM | PURCHASE | ANNUAL_BONUS
+  startsAt        DateTime  @default(now())
+  endsAt          DateTime?
+  endsReason      String?
+  revokedAt       DateTime?
+  revokedReason   String?
+  revokedByUserId String? // sin FK (historia)
+  amountCents     Int?
+  note            String?
+  grantedByUserId String? // sin FK; NULL = sistema
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @default(now()) @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+}
+
+// GA M42: fotos del sitio (lateral de Base «Partida», portada y galería). Bucket privado practice-assets; las claves
+// las arma el server y el CHECK `TenantSiteImage_keys_check` las ata a (tenantId, id). Único PARCIAL
+// `TenantSiteImage_single_key` (tenantId, kind) WHERE kind IN ('BASE_SIDE','COVER'): solo en la base, NO borrarlo.
+// Sin archivado: quitar una foto es un reemplazo de asset (borrado real con auditoría, como el logo).
+model TenantSiteImage {
+  id              String   @id // cuid que genera el server (es parte de la clave de Storage)
+  tenantId        String
+  kind            String // BASE_SIDE | COVER | GALLERY
+  position        Int      @default(0)
+  storageKey      String
+  thumbKey        String
+  width           Int
+  height          Int
+  thumbWidth      Int
+  thumbHeight     Int
+  sizeBytes       Int
+  focusX          Int      @default(50) @db.SmallInt
+  focusY          Int      @default(50) @db.SmallInt
+  caption         String?
+  createdByUserId String // sin FK (rastro)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, kind, position])
 }
 
 // PL-0 (M8, PL-D1/PL-D3): planes SaaS nuevos. Límites y precio en SaasPlanConfig.
@@ -318,6 +415,11 @@ model UserProfile {
   // COALESCE: sin motivo no entra; drift aceptado). El email sigue siendo único TOTAL (D-ARC-16).
   archivedAt     DateTime?
   archivedReason String?   // portal_self | platform
+  // GA M42b (ga_sesiones_revocadas, recorte de Martin del 21-nov): corte de sesiones. El servidor rechaza todo access
+  // token cuyo `iat` sea ANTERIOR a esta marca (cambio de contraseña o de email: las otras sesiones se cierran en el acto,
+  // no al vencer el JWT verificado localmente, PF-0b). NULL = sin revocación. TIMESTAMPTZ (instante absoluto, se compara
+  // con el `iat`), el único de la tabla.
+  sessionsValidAfter DateTime? @db.Timestamptz(6)
   createdAt    DateTime      @default(now())
 
   memberships  Membership[]
@@ -562,6 +664,8 @@ model Practitioner {
   userId        String
   licenseNumber String?  // "Matrícula Nacional"
   specialty     String?
+  // GA M42: presentación POR CONSULTORIO, ≤ 400 (CHECK Practitioner_bio_check en la base, drift aceptado); se publica en el
+  // Sitio del consultorio y la escribe cada profesional en Mi perfil. No es ProfessionalPublicProfile.bio (directorio).
   bio           String?
   rating        Float?
   yearsExp      Int?
@@ -1219,6 +1323,8 @@ model SaasPlanConfig {
   updatedById      String? // superadmin; sin FK (historia)
 
   priceChanges SaasPlanPriceChange[]
+  // GA M41 (ga_planes_oferta): cambios de días de prueba programados (SaasOfferChange kind TRIAL_DAYS, RESTRICT).
+  offerChanges SaasOfferChange[]
 }
 
 // Historial de precios con vigencia (PL-D8). SERVICE_ONLY. Solo inserción por
@@ -1237,6 +1343,50 @@ model SaasPlanPriceChange {
   config SaasPlanConfig @relation(fields: [plan], references: [plan], onDelete: Restrict)
 
   @@index([plan, effectiveFrom])
+  @@index([appliedAt, effectiveFrom])
+}
+
+// GA M41 (ga_planes_oferta, plan §5.9): la oferta VIGENTE de la cara pública. UNA fila (id 'default'; CHECK
+// SaasOfferConfig_singleton_check). GLOBAL_READONLY. La escribe SOLO lib/saas-offer-internal.ts (canal service).
+// CHECKs en la base (drift aceptado): pct 0..50, precio ≥ 0, fechas en orden, planes ⊆ los tres que se contratan.
+model SaasOfferConfig {
+  id                String    @id @default("default")
+  annualDiscountPct Int       @default(15) // 15 %: decisión de Martin del 21-nov (cubre la inflación de pagar el año)
+  sitePriceCents    Int       @default(14900000)
+  annualPublic      Boolean   @default(false)
+  launchEnabled     Boolean   @default(true)
+  launchStartsOn    DateTime? @db.Date
+  launchEndsOn      DateTime? @db.Date
+  launchPlans       String[]  @default(["CONSULTORIO", "CLINICA"])
+  updatedAt         DateTime  @default(now()) @updatedAt
+  updatedById       String? // superadmin; sin FK (historia)
+}
+
+// GA M41: historial de la oferta con vigencia. SERVICE_ONLY. Solo inserción por trigger, salvo `appliedAt` NULL → valor
+// (el cron marca que lo aplicó). `kind`: ANNUAL_DISCOUNT | SITE_PRICE | ANNUAL_PUBLIC | LAUNCH_OFFER | TRIAL_DAYS
+// (TEXT + CHECK de forma por tipo, drift aceptado).
+model SaasOfferChange {
+  id                String    @id @default(cuid())
+  kind              String
+  plan              SaasPlan?
+  annualDiscountPct Int?
+  sitePriceCents    Int?
+  annualPublic      Boolean?
+  launchEnabled     Boolean?
+  launchStartsOn    DateTime? @db.Date
+  launchEndsOn      DateTime? @db.Date
+  launchPlans       String[]
+  trialDays         Int?
+  previous          Json?
+  effectiveFrom     DateTime
+  appliedAt         DateTime?
+  note              String?
+  createdById       String? // superadmin; sin FK (historia)
+  createdAt         DateTime  @default(now())
+
+  config SaasPlanConfig? @relation(fields: [plan], references: [plan], onDelete: Restrict)
+
+  @@index([kind, plan, effectiveFrom])
   @@index([appliedAt, effectiveFrom])
 }
 
@@ -1510,6 +1660,11 @@ model SupportThread {
   source            SupportTicketSource?
   platformTakenAt   DateTime?
   platformTakenById String?
+  // GA M42 (ga_sitio_niveles, C6-H1): tema del ticket: SITE_PRO (presupuesto del Sitio PRO) | SITE_REQUEST («Pedir el
+  // Sitio» desde Configuración). TEXT + CHECK SupportThread_topic_check (drift aceptado), NO un valor del enum `source`
+  // (ADD VALUE no corre en la tx del CHECK y el cliente viejo revienta al leer un valor desconocido). El origen sigue
+  // siendo PRICING / PLAN_CHANGE.
+  topic             String?
 
   tenant          Tenant?                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   messages        SupportMessage[]        @relation("SupportMessageThread")
@@ -3623,6 +3778,9 @@ model Location {
   lat          Float?
   lng          Float?
   phone        String?
+  // GA M42 (ga_sitio_niveles): indicaciones para llegar, ≤ 200, una línea; CHECK Location_arrivalNote_check en la base
+  // (drift aceptado). Se muestran en el Sitio del consultorio.
+  arrivalNote  String?
   isPrimary    Boolean  @default(false)
   active       Boolean  @default(true)
   sortOrder    Int      @default(0)

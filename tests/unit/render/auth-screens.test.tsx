@@ -328,7 +328,7 @@ describe("[IAM-2d] Signup", () => {
 
     ext.catalog = [];
     const htmlDefault = renderToStaticMarkup(await SignupPage({ searchParams: {} }));
-    expect(htmlDefault).toContain("Plan Individual · 14 días gratis");
+    expect(htmlDefault).toContain("Plan Individual · 30 días gratis");
 
     ext.catalog = [{ plan: "INDIVIDUAL", trialDays: 0 }];
     const html0 = renderToStaticMarkup(await SignupPage({ searchParams: {} }));

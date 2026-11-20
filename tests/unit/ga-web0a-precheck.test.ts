@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatPrecheckTable,
   M22_NEW_RESERVED_SLUGS,
+  SIT_NEW_RESERVED_SLUGS,
   WEB_NEW_RESERVED_SLUGS,
   webDormantRoomsVerdict,
   type CheckRow,
@@ -57,9 +58,10 @@ describe("[GA-WEB-0A] pre.WEB.reservedSlugs", () => {
     }
   });
 
-  it("[GA-WEB-0A-5] todo slug reservado fuera de la base histórica lo cubre un precheck (M22 o WEB): reservar uno nuevo sin sumarlo rompe acá", () => {
+  it("[GA-WEB-0A-5] todo slug reservado fuera de la base histórica lo cubre un precheck (M22, WEB o SIT): reservar uno nuevo sin sumarlo rompe acá", () => {
     const base = new Set<string>(PRE_CF3_BASE);
-    const covered = new Set<string>([...M22_NEW_RESERVED_SLUGS, ...WEB_NEW_RESERVED_SLUGS]);
+    // GA corrida 6 (C6-MIG): `v` (vista previa del Sitio) lo cubre `pre.SIT.reservedSlugs` ([GA-SIT-PRE3], ga-c6-precheck).
+    const covered = new Set<string>([...M22_NEW_RESERVED_SLUGS, ...WEB_NEW_RESERVED_SLUGS, ...SIT_NEW_RESERVED_SLUGS]);
     // La base sigue reservada (si alguien saca uno, es otra decisión, no un olvido) y no se pisa con las de los prechecks.
     for (const s of PRE_CF3_BASE) {
       expect(RESERVED_SLUGS.has(s), s).toBe(true);

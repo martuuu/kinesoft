@@ -602,7 +602,7 @@ describe.skipIf(!RUN)("[CF6-MIG39] M39: PatientErasureRequest (constancia del pe
     expect(pre.rows.filter((r) => r.group === "M39").map((r) => r.id).sort()).toEqual([...gates, "pre.state.M39"].sort());
     expect(by["pre.state.M39"]).toMatchObject({ status: "WARN" });
     for (const id of gates) expect(by[id], id).toMatchObject({ status: "SKIP", detail: "M39 ya aplicada" });
-    expect(by["pre.activity.locks"].title).toMatch(/OnlineChargeAllocation, Practitioner, Tenant, SupportThread\)$/);
+    expect(by["pre.activity.locks"].title).toMatch(/OnlineChargeAllocation, Practitioner, Tenant, SupportThread, Location, SaasPlanConfig, UserProfile\)$/);
     expect(by["pre.LEG.portalTerms"]).toMatchObject({ group: "LEG", status: "PASS" });
     expect(by["pre.LEG.portalTerms"].detail).toMatch(new RegExp(`todas con la versión vigente \\(${LEGAL_VERSION}\\)$`));
 

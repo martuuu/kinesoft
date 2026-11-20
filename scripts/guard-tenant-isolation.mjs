@@ -73,6 +73,10 @@ const GLOBAL_READONLY = new Set([
   // FC-0 (M14 fichas_clinicas): CIE-11 MMS de la OMS (~17k filas, sin tenantId). La app lo lee en el selector de
   // diagnósticos; lo escribe solo scripts/diagnosis-import.ts por el owner. Nunca se borra: se retira.
   "DiagnosisCode",
+  // GA M41 (ga_planes_oferta, plan «GA» §5.9): oferta vigente de la cara pública (descuento anual, precio del Sitio, etapa
+  // «lista» / «anual», oferta lanzamiento). UNA fila, sin datos de consultorios: la app la lee para mostrar precios; la
+  // escribe solo lib/saas-offer-internal.ts por el canal service desde Plataforma › Precios.
+  "SaasOfferConfig",
 ]);
 const WRITE_CMDS = new Set(["ALL", "INSERT", "UPDATE", "DELETE"]);
 
@@ -133,6 +137,9 @@ const SERVICE_ONLY = new Set([
   // GUC. Solo el canal service: la escriben `lib/patient-erasure-*-internal.ts`, `lib/portal-erasure.ts` y
   // `lib/platform-privacy.ts` (detrás de requirePlatformAdmin / getPortalUser).
   "PatientErasureRequest",
+  // GA M41 (ga_planes_oferta): historial de la oferta con vigencia (molde SaasPlanPriceChange: solo inserción por trigger,
+  // salvo appliedAt NULL → valor). Sin tenantId; la app no lo ve: lo escriben Plataforma y el cron por el canal service.
+  "SaasOfferChange",
 ]);
 
 // BO0 (M7): tablas con tenantId que el consultorio LEE pero que solo escribe la
@@ -171,6 +178,11 @@ const TENANT_READONLY = new Set([
   "WhatsAppMessage",
   "WhatsAppInbound",
   "SaasAdjustment",
+  // GA M42 (ga_sitio_niveles, ADR-056): quién le dio el Sitio a un consultorio y hasta cuándo (LEGACY | PLATFORM | PURCHASE |
+  // ANNUAL_BONUS). Es plata: el consultorio la LEE (su nivel) y la escribe solo lib/site-grants-internal.ts por el canal
+  // service, así nadie se otorga el Sitio solo (molde SaasAdjustment). TenantSite y TenantSiteImage NO van acá: las escribe
+  // el editor del consultorio con runWithRls (policy de tenant ALL, categoría por defecto).
+  "TenantSiteGrant",
 ]);
 
 const RED = (s) => `\x1b[31m${s}\x1b[0m`;

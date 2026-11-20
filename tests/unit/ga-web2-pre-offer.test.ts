@@ -32,8 +32,8 @@ const withLaunch = (launch: Partial<MarketingOffer["launch"]>): MarketingOffer =
 });
 
 describe("[GA-WEB2-PRE1] defaults de código hasta M41", () => {
-  it("10 % anual, Sitio a $ 149.000 en centavos y oferta prendida en Consultorio y Clínica, sin fechas publicadas", () => {
-    expect(OFFER_DEFAULTS.annualDiscountPct).toBe(10);
+  it("15 % anual (Martin, 21-nov), Sitio a $ 149.000 en centavos y oferta prendida en Consultorio y Clínica, sin fechas publicadas", () => {
+    expect(OFFER_DEFAULTS.annualDiscountPct).toBe(15);
     expect(OFFER_DEFAULTS.sitePriceCents).toBe(14_900_000);
     expect(OFFER_DEFAULTS.launch).toEqual({ enabled: true, startsOn: null, endsOn: null, plans: ["CONSULTORIO", "CLINICA"] });
   });
@@ -60,9 +60,9 @@ describe("[GA-WEB2-PRE2] total anual y mensual equivalente, en centavos enteros"
     }
   });
 
-  it("sin el porcentaje usa el default (10)", () => {
-    expect(annualTotalCents(2_990_000)).toBe(32_292_000);
-    expect(annualMonthlyEquivalentCents(2_990_000)).toBe(2_691_000);
+  it("sin el porcentaje usa el default (15)", () => {
+    expect(annualTotalCents(2_990_000)).toBe(30_498_000);
+    expect(annualMonthlyEquivalentCents(2_990_000)).toBe(2_541_500);
   });
 
   it("el total redondea al centavo más cercano cuando la cuenta no cierra", () => {

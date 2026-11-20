@@ -15,6 +15,8 @@
  * `pre.LEG.portalTerms`, que no depende de ninguna migración y corre siempre; M40 `cf6d_nota_consultorio`, CF6d W0, sesión
  * QF-MIG: `pre.M40.*` (con `pre.M40.activity` WARN y `pre.M40.info` informativo) y `post.M40.*`, más `post.M30.columns` y
  * `post.M30.checks` acumulados —PatientImportRow con `note` y su CHECK—):
+ * GA corrida 6 W0 (C6-MIG, 21-nov) suma M41 `ga_planes_oferta`, M42 `ga_sitio_niveles` y M42b `ga_sesiones_revocadas` a las
+ * pendientes del mismo push: `pre.M41/M42/M42b.*` y `post.M41/M42/M42b.*`, más `pre.SIT.reservedSlugs` (corre siempre).
  *  - el `--pre` exige las 23 PRESENTES (aplicadas con su checksum y con sus objetos: `pre.state.*` y `pre.<key>.present`)
  *    y corre lo que no depende de una migración (`pre.M22.reservedSlugs`, `pre.WEB.reservedSlugs` —los slugs de las
  *    páginas públicas de GA, WEB-0 A—, `pre.WEB.dormantRooms` —informativo: las salas que despiertan en un Consultorio
@@ -131,6 +133,13 @@ export const PENDING_MIGRATIONS = [
   // (ADR-055; SQL LITERAL del §37.9 D.1 del plan). Mismo literal: `PendingKey` pasa a "M36" | … | "M40". Va ÚLTIMA del push
   // único (M36 → M40), antes del deploy del código y sin importaciones abiertas (`pre.M40.activity`).
   { key: "M40", name: "20261122120000_cf6d_nota_consultorio", sha256: "c476db7b0143c43e14088995c21d91bd376f0d6894b484653f88643fbeb5a9ca" },
+  // GA corrida 6 W0 (C6-MIG, 21-nov): oferta configurable (M41), sitio del consultorio en niveles + `/consultorios` (M42) y el
+  // corte de sesiones al cambiar contraseña o email (M42b, recorte de Martin del 21-nov). SQL de wip-20/ga-c6-design.md §2.1 y
+  // §2.3 (M42b no está en el diseño). Mismo literal: `PendingKey` pasa a "M36" | … | "M42b". Van en el push único con CF6
+  // (M36 → M40 → M41 → M42 → M42b), antes del deploy del código.
+  { key: "M41", name: "20261123120000_ga_planes_oferta", sha256: "7e508559320f12581121b3f6c06338addf1be350dee8390cf45e90edbb40838e" },
+  { key: "M42", name: "20261124120000_ga_sitio_niveles", sha256: "fbe75c1bdd4a763673b10b38a7b0524c19b0aa655084f755fc000b17bee50fb9" },
+  { key: "M42b", name: "20261125120000_ga_sesiones_revocadas", sha256: "cf2f9ba842e4d692075938efb0cbe8ce5d80096db95015f28075aac2935b5eef" },
 ] as const satisfies readonly { key: string; name: string; sha256: string }[];
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
@@ -171,6 +180,9 @@ export const EXPECTED_MD5 = {
   online_charge_allocation_guard: "ae228c88c85287b377099c5bdb7623e1",
   online_charge_allocation_sync_booking: "1e85d39d65ea4c14a4bde6feaa93e82e",
   saas_adjustment_guard: "fd8790f4959e9f56ea743dead6bb6d2b",
+  // GA M41: guard de solo inserción del historial de la oferta (molde M8 + search_path fijo). md5 del Docker local tras
+  // `migrate deploy` (21-nov).
+  saas_offer_change_guard: "d3a6bb3293f25b35d3446e7ec84708f5",
   // CF2 M21: trigger de solo cierre del reparto (md5 del Docker local tras `migrate deploy`).
   practitioner_revenue_share_guard: "dceb9da5179967d39f6b6b0132e96f7a",
   // CF3b M23: la base estampa UserProfile.licenseUpdatedAt (md5 del Docker local tras `migrate deploy`).
@@ -3620,6 +3632,796 @@ export async function m40RowsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "d
   return pass(`${num(x?.p)} fichas con nota del consultorio · ${num(x?.s)} con la nota borrada · ${num(x?.r)} filas del import con nota`);
 }
 
+// ─── M41 · M42 · M42b (GA corrida 6 · W0 · sesión C6-MIG: oferta, sitio en niveles y corte de sesiones) ─────────────────
+// RUNBOOK «M41 en prod», «M42 en prod» y «M42b en prod»; diseño `wip-20/ga-c6-design.md` §2.6. Van en el push único con CF6
+// (M36 → M40 → M41 → M42 → M42b), ANTES del deploy. Las definiciones EXACTAS (columnas, CHECK, índices con su WHERE, FK y
+// triggers) son las de `pg_get_*def` del Docker local tras `migrate deploy` (21-nov), como las de M38/M39. Ningún detalle
+// trae nombres de personas, mails ni texto libre: slugs, ids de consultorio, conteos y nombres de objetos ([GA-SIT-PRE5]).
+
+/**
+ * GA SIT (C-SIT19, C6-H2): `/v/<token>` = la vista previa del Sitio. `v` entra a `RESERVED_SLUGS` (los links se difieren,
+ * la reserva no). Un alta nueva no lo puede tomar (SLUG_RE pide 3..40), pero un alias o un slug viejo sí (la sede acepta 1
+ * carácter). Literal, como `WEB_NEW_RESERVED_SLUGS`; `pre.SIT.reservedSlugs` corre SIEMPRE (no depende de M42).
+ */
+export const SIT_NEW_RESERVED_SLUGS = ["v"] as const;
+
+export const M41_TABLES = ["SaasOfferConfig", "SaasOfferChange"] as const;
+export const M41_PROCS = ["saas_offer_change_guard"] as const;
+export const M41_COLUMN_SHAPE = {
+  SaasOfferConfig: {
+    id: "text NO 'default'::text",
+    annualDiscountPct: "int4 NO 15",
+    sitePriceCents: "int4 NO 14900000",
+    annualPublic: "bool NO false",
+    launchEnabled: "bool NO true",
+    launchStartsOn: "date YES -",
+    launchEndsOn: "date YES -",
+    launchPlans: "_text NO ARRAY['CONSULTORIO'::text, 'CLINICA'::text]",
+    updatedAt: "timestamp NO CURRENT_TIMESTAMP",
+    updatedById: "text YES -",
+  },
+  SaasOfferChange: {
+    id: "text NO -",
+    kind: "text NO -",
+    plan: "SaasPlan YES -",
+    annualDiscountPct: "int4 YES -",
+    sitePriceCents: "int4 YES -",
+    annualPublic: "bool YES -",
+    launchEnabled: "bool YES -",
+    launchStartsOn: "date YES -",
+    launchEndsOn: "date YES -",
+    launchPlans: "_text YES -",
+    trialDays: "int4 YES -",
+    previous: "jsonb YES -",
+    effectiveFrom: "timestamp NO -",
+    appliedAt: "timestamp YES -",
+    note: "text YES -",
+    createdById: "text YES -",
+    createdAt: "timestamp NO CURRENT_TIMESTAMP",
+  },
+} as const;
+export const M41_CHECK_DEFS = {
+  SaasOfferChange_kind_check:
+    "CHECK ((kind = ANY (ARRAY['ANNUAL_DISCOUNT'::text, 'SITE_PRICE'::text, 'ANNUAL_PUBLIC'::text, 'LAUNCH_OFFER'::text, 'TRIAL_DAYS'::text])))",
+  SaasOfferChange_note_check:
+    "CHECK (((note IS NULL) OR (length(note) <= 500)))",
+  SaasOfferChange_previous_check:
+    "CHECK (((previous IS NULL) OR (jsonb_typeof(previous) = 'object'::text)))",
+  SaasOfferChange_shape_check:
+    "CHECK (COALESCE((((kind = 'ANNUAL_DISCOUNT'::text) AND ((\"annualDiscountPct\" >= 0) AND (\"annualDiscountPct\" <= 50)) AND (num_nonnulls(plan, \"sitePriceCents\", \"annualPublic\", \"launchEnabled\", \"launchStartsOn\", \"launchEndsOn\", \"launchPlans\", \"trialDays\") = 0)) OR ((kind = 'SITE_PRICE'::text) AND ((\"sitePriceCents\" >= 0) AND (\"sitePriceCents\" <= 2000000000)) AND (num_nonnulls(plan, \"annualDiscountPct\", \"annualPublic\", \"launchEnabled\", \"launchStartsOn\", \"launchEndsOn\", \"launchPlans\", \"trialDays\") = 0)) OR ((kind = 'ANNUAL_PUBLIC'::text) AND (\"annualPublic\" IS NOT NULL) AND (num_nonnulls(plan, \"annualDiscountPct\", \"sitePriceCents\", \"launchEnabled\", \"launchStartsOn\", \"launchEndsOn\", \"launchPlans\", \"trialDays\") = 0)) OR ((kind = 'LAUNCH_OFFER'::text) AND (\"launchEnabled\" IS NOT NULL) AND (\"launchPlans\" IS NOT NULL) AND (\"launchPlans\" <@ ARRAY['INDIVIDUAL'::text, 'CONSULTORIO'::text, 'CLINICA'::text]) AND (cardinality(\"launchPlans\") <= 3) AND (array_position(\"launchPlans\", NULL::text) IS NULL) AND ((NOT \"launchEnabled\") OR (cardinality(\"launchPlans\") >= 1)) AND ((\"launchStartsOn\" IS NULL) OR (\"launchEndsOn\" IS NULL) OR (\"launchEndsOn\" >= \"launchStartsOn\")) AND (num_nonnulls(plan, \"annualDiscountPct\", \"sitePriceCents\", \"annualPublic\", \"trialDays\") = 0)) OR ((kind = 'TRIAL_DAYS'::text) AND (plan IS NOT NULL) AND ((\"trialDays\" >= 0) AND (\"trialDays\" <= 90)) AND (num_nonnulls(\"annualDiscountPct\", \"sitePriceCents\", \"annualPublic\", \"launchEnabled\", \"launchStartsOn\", \"launchEndsOn\", \"launchPlans\") = 0))), false))",
+  SaasOfferConfig_annualDiscountPct_check:
+    "CHECK (((\"annualDiscountPct\" >= 0) AND (\"annualDiscountPct\" <= 50)))",
+  SaasOfferConfig_launchDates_check:
+    "CHECK (((\"launchStartsOn\" IS NULL) OR (\"launchEndsOn\" IS NULL) OR (\"launchEndsOn\" >= \"launchStartsOn\")))",
+  SaasOfferConfig_launchPlans_check:
+    "CHECK (((\"launchPlans\" <@ ARRAY['INDIVIDUAL'::text, 'CONSULTORIO'::text, 'CLINICA'::text]) AND (cardinality(\"launchPlans\") <= 3) AND (array_position(\"launchPlans\", NULL::text) IS NULL) AND ((NOT \"launchEnabled\") OR (cardinality(\"launchPlans\") >= 1))))",
+  SaasOfferConfig_singleton_check:
+    "CHECK ((id = 'default'::text))",
+  SaasOfferConfig_sitePriceCents_check:
+    "CHECK (((\"sitePriceCents\" >= 0) AND (\"sitePriceCents\" <= 2000000000)))",
+} as const;
+export const M41_FK_DEFS = {
+  SaasOfferChange_plan_fkey: "FOREIGN KEY (plan) REFERENCES \"SaasPlanConfig\"(plan) ON UPDATE CASCADE ON DELETE RESTRICT",
+} as const;
+export const M41_INDEX_DEFS = {
+  SaasOfferChange_appliedAt_effectiveFrom_idx:
+    "CREATE INDEX \"SaasOfferChange_appliedAt_effectiveFrom_idx\" ON public.\"SaasOfferChange\" USING btree (\"appliedAt\", \"effectiveFrom\")",
+  SaasOfferChange_kind_plan_effectiveFrom_idx:
+    "CREATE INDEX \"SaasOfferChange_kind_plan_effectiveFrom_idx\" ON public.\"SaasOfferChange\" USING btree (kind, plan, \"effectiveFrom\")",
+  SaasOfferChange_pkey:
+    "CREATE UNIQUE INDEX \"SaasOfferChange_pkey\" ON public.\"SaasOfferChange\" USING btree (id)",
+  SaasOfferConfig_pkey:
+    "CREATE UNIQUE INDEX \"SaasOfferConfig_pkey\" ON public.\"SaasOfferConfig\" USING btree (id)",
+} as const;
+export const M41_TRIGGER_DEFS = {
+  SaasOfferChange_guard:
+    "CREATE TRIGGER \"SaasOfferChange_guard\" BEFORE DELETE OR UPDATE ON public.\"SaasOfferChange\" FOR EACH ROW EXECUTE FUNCTION saas_offer_change_guard()",
+  SaasOfferChange_no_truncate:
+    "CREATE TRIGGER \"SaasOfferChange_no_truncate\" BEFORE TRUNCATE ON public.\"SaasOfferChange\" FOR EACH STATEMENT EXECUTE FUNCTION saas_offer_change_guard()",
+} as const;
+export const M41_CHECKS = Object.keys(M41_CHECK_DEFS) as (keyof typeof M41_CHECK_DEFS)[];
+export const M41_INDEXES = Object.keys(M41_INDEX_DEFS) as (keyof typeof M41_INDEX_DEFS)[];
+export const M41_TRIGGERS = Object.keys(M41_TRIGGER_DEFS) as (keyof typeof M41_TRIGGER_DEFS)[];
+/** Lo que siembra M41 (la oferta de hoy con el 15 % del 21-nov + etapa «lista»): `post.M41.seed` lo informa. */
+export const M41_SEED = { annualDiscountPct: 15, sitePriceCents: 14900000, annualPublic: false, launchEnabled: true, launchPlans: ["CONSULTORIO", "CLINICA"] } as const;
+
+export const M42_COLUMN_SHAPE = {
+  TenantSite: {
+    tenantId: "text NO -",
+    baseLayout: "text NO 'SPLIT'::text",
+    template: "text YES -",
+    instagram: "text YES -",
+    visitNote: "text YES -",
+    showPractitioners: "bool NO true",
+    showBios: "bool NO true",
+    showServices: "bool NO true",
+    showServiceDescriptions: "bool NO true",
+    showHours: "bool NO true",
+    showLocations: "bool NO true",
+    showCoverages: "bool NO true",
+    showVisitNote: "bool NO true",
+    showGallery: "bool NO true",
+    showPrices: "bool NO false",
+    requestedAt: "timestamp YES -",
+    requestedPayment: "text YES -",
+    requestedTemplate: "text YES -",
+    requestedByUserId: "text YES -",
+    requestThreadId: "text YES -",
+    previewNonce: "int4 NO 0",
+    showcaseListed: "bool NO false",
+    showcaseListedAt: "timestamp YES -",
+    showcaseListedByUserId: "text YES -",
+    showcaseLabel: "text YES -",
+    showcaseHiddenAt: "timestamp YES -",
+    showcaseHiddenReason: "text YES -",
+    showcaseHiddenById: "text YES -",
+    createdAt: "timestamp NO CURRENT_TIMESTAMP",
+    updatedAt: "timestamp NO CURRENT_TIMESTAMP",
+  },
+  TenantSiteGrant: {
+    id: "text NO -",
+    tenantId: "text NO -",
+    source: "text NO -",
+    startsAt: "timestamp NO CURRENT_TIMESTAMP",
+    endsAt: "timestamp YES -",
+    endsReason: "text YES -",
+    revokedAt: "timestamp YES -",
+    revokedReason: "text YES -",
+    revokedByUserId: "text YES -",
+    amountCents: "int4 YES -",
+    note: "text YES -",
+    grantedByUserId: "text YES -",
+    createdAt: "timestamp NO CURRENT_TIMESTAMP",
+    updatedAt: "timestamp NO CURRENT_TIMESTAMP",
+  },
+  TenantSiteImage: {
+    id: "text NO -",
+    tenantId: "text NO -",
+    kind: "text NO -",
+    position: "int4 NO 0",
+    storageKey: "text NO -",
+    thumbKey: "text NO -",
+    width: "int4 NO -",
+    height: "int4 NO -",
+    thumbWidth: "int4 NO -",
+    thumbHeight: "int4 NO -",
+    sizeBytes: "int4 NO -",
+    focusX: "int2 NO 50",
+    focusY: "int2 NO 50",
+    caption: "text YES -",
+    createdByUserId: "text NO -",
+    createdAt: "timestamp NO CURRENT_TIMESTAMP",
+    updatedAt: "timestamp NO CURRENT_TIMESTAMP",
+  },
+} as const;
+export const M42_CHECK_DEFS = {
+  Location_arrivalNote_check:
+    "CHECK (((\"arrivalNote\" IS NULL) OR (((char_length(\"arrivalNote\") >= 1) AND (char_length(\"arrivalNote\") <= 200)) AND (\"arrivalNote\" ~ '\\S'::text) AND (\"arrivalNote\" !~ '[[:cntrl:]]'::text))))",
+  Practitioner_bio_check:
+    "CHECK (((bio IS NULL) OR (((char_length(bio) >= 1) AND (char_length(bio) <= 400)) AND (bio ~ '\\S'::text))))",
+  SupportThread_topic_check:
+    "CHECK (((topic IS NULL) OR (topic = ANY (ARRAY['SITE_PRO'::text, 'SITE_REQUEST'::text]))))",
+  TenantSiteGrant_amount_check:
+    "CHECK (((\"amountCents\" IS NULL) OR ((\"amountCents\" >= 0) AND (source = 'PURCHASE'::text))))",
+  TenantSiteGrant_ends_check:
+    "CHECK ((((\"endsAt\" IS NULL) = (\"endsReason\" IS NULL)) AND ((\"endsAt\" IS NULL) OR (\"endsAt\" > \"startsAt\")) AND ((\"endsReason\" IS NULL) OR (\"endsReason\" = ANY (ARRAY['SUBSCRIPTION_CANCELLED'::text, 'SUBSCRIPTION_UNPAID'::text, 'PLAN_NOT_ELIGIBLE'::text, 'MANUAL'::text])))))",
+  TenantSiteGrant_note_check:
+    "CHECK (((note IS NULL) OR (length(note) <= 500)))",
+  TenantSiteGrant_permanent_check:
+    "CHECK (((source <> ALL (ARRAY['LEGACY'::text, 'PURCHASE'::text])) OR (\"endsAt\" IS NULL)))",
+  TenantSiteGrant_revoked_check:
+    "CHECK ((((\"revokedAt\" IS NULL) AND (\"revokedReason\" IS NULL) AND (\"revokedByUserId\" IS NULL)) OR ((\"revokedAt\" IS NOT NULL) AND (\"revokedByUserId\" IS NOT NULL) AND (\"revokedReason\" IS NOT NULL) AND ((char_length(btrim(\"revokedReason\")) >= 3) AND (char_length(btrim(\"revokedReason\")) <= 500)))))",
+  TenantSiteGrant_source_check:
+    "CHECK ((source = ANY (ARRAY['LEGACY'::text, 'PLATFORM'::text, 'PURCHASE'::text, 'ANNUAL_BONUS'::text])))",
+  TenantSiteImage_caption_check:
+    "CHECK (((caption IS NULL) OR ((kind = 'GALLERY'::text) AND ((char_length(caption) >= 1) AND (char_length(caption) <= 80)) AND (caption ~ '\\S'::text) AND (caption !~ '[[:cntrl:]]'::text))))",
+  TenantSiteImage_focus_check:
+    "CHECK ((((\"focusX\" >= 0) AND (\"focusX\" <= 100)) AND ((\"focusY\" >= 0) AND (\"focusY\" <= 100))))",
+  TenantSiteImage_keys_check:
+    "CHECK (((\"storageKey\" = (((\"tenantId\" || '/site/'::text) || id) || '/l.jpg'::text)) AND (\"thumbKey\" = (((\"tenantId\" || '/site/'::text) || id) || '/s.jpg'::text))))",
+  TenantSiteImage_kind_check:
+    "CHECK ((kind = ANY (ARRAY['BASE_SIDE'::text, 'COVER'::text, 'GALLERY'::text])))",
+  TenantSiteImage_position_check:
+    "CHECK ((((kind = 'GALLERY'::text) AND ((\"position\" >= 0) AND (\"position\" <= 5))) OR ((kind <> 'GALLERY'::text) AND (\"position\" = 0))))",
+  TenantSiteImage_size_check:
+    "CHECK ((((width >= 600) AND (width <= 2400)) AND ((height >= 450) AND (height <= 2400)) AND ((\"thumbWidth\" >= 300) AND (\"thumbWidth\" <= 1200)) AND ((\"thumbHeight\" >= 225) AND (\"thumbHeight\" <= 1200)) AND ((\"sizeBytes\" >= 1) AND (\"sizeBytes\" <= 2097152))))",
+  TenantSite_baseLayout_check:
+    "CHECK ((\"baseLayout\" = ANY (ARRAY['CENTERED'::text, 'SPLIT'::text])))",
+  TenantSite_instagram_check:
+    "CHECK (((instagram IS NULL) OR (instagram ~ '^[a-z0-9_]([a-z0-9._]{0,28}[a-z0-9_])?$'::text)))",
+  TenantSite_previewNonce_check:
+    "CHECK ((\"previewNonce\" >= 0))",
+  TenantSite_request_check:
+    "CHECK ((((\"requestedAt\" IS NULL) = (\"requestedPayment\" IS NULL)) AND ((\"requestedPayment\" IS NULL) OR (\"requestedPayment\" = ANY (ARRAY['ONE_TIME'::text, 'ANNUAL'::text]))) AND ((\"requestedTemplate\" IS NULL) OR (\"requestedTemplate\" = ANY (ARRAY['CALIDA'::text, 'PRECISA'::text, 'EDITORIAL'::text]))) AND ((\"requestedAt\" IS NOT NULL) OR ((\"requestedTemplate\" IS NULL) AND (\"requestedByUserId\" IS NULL) AND (\"requestThreadId\" IS NULL)))))",
+  TenantSite_showcaseHidden_check:
+    "CHECK ((((\"showcaseHiddenAt\" IS NULL) AND (\"showcaseHiddenReason\" IS NULL) AND (\"showcaseHiddenById\" IS NULL)) OR ((\"showcaseHiddenAt\" IS NOT NULL) AND (\"showcaseHiddenById\" IS NOT NULL) AND (\"showcaseHiddenReason\" IS NOT NULL) AND ((char_length(btrim(\"showcaseHiddenReason\")) >= 3) AND (char_length(btrim(\"showcaseHiddenReason\")) <= 500)))))",
+  TenantSite_showcaseLabel_check:
+    "CHECK (((\"showcaseLabel\" IS NULL) OR (((char_length(\"showcaseLabel\") >= 2) AND (char_length(\"showcaseLabel\") <= 60)) AND (\"showcaseLabel\" ~ '\\S'::text) AND (\"showcaseLabel\" !~ '[[:cntrl:]]'::text))))",
+  TenantSite_showcaseListed_check:
+    "CHECK (((NOT \"showcaseListed\") OR (\"showcaseListedAt\" IS NOT NULL)))",
+  TenantSite_template_check:
+    "CHECK (((template IS NULL) OR (template = ANY (ARRAY['CALIDA'::text, 'PRECISA'::text, 'EDITORIAL'::text]))))",
+  TenantSite_visitNote_check:
+    "CHECK (((\"visitNote\" IS NULL) OR (((char_length(\"visitNote\") >= 1) AND (char_length(\"visitNote\") <= 240)) AND (\"visitNote\" ~ '\\S'::text) AND (\"visitNote\" !~ '[[:cntrl:]]'::text))))",
+} as const;
+export const M42_FK_DEFS = {
+  TenantSiteGrant_tenantId_fkey: "FOREIGN KEY (\"tenantId\") REFERENCES \"Tenant\"(id) ON UPDATE CASCADE ON DELETE RESTRICT",
+  TenantSiteImage_tenantId_fkey: "FOREIGN KEY (\"tenantId\") REFERENCES \"Tenant\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+  TenantSite_tenantId_fkey: "FOREIGN KEY (\"tenantId\") REFERENCES \"Tenant\"(id) ON UPDATE CASCADE ON DELETE CASCADE",
+} as const;
+export const M42_INDEX_DEFS = {
+  TenantSiteGrant_live_key:
+    "CREATE UNIQUE INDEX \"TenantSiteGrant_live_key\" ON public.\"TenantSiteGrant\" USING btree (\"tenantId\", source) WHERE (\"revokedAt\" IS NULL)",
+  TenantSiteGrant_pkey:
+    "CREATE UNIQUE INDEX \"TenantSiteGrant_pkey\" ON public.\"TenantSiteGrant\" USING btree (id)",
+  TenantSiteGrant_tenantId_idx:
+    "CREATE INDEX \"TenantSiteGrant_tenantId_idx\" ON public.\"TenantSiteGrant\" USING btree (\"tenantId\")",
+  TenantSiteImage_pkey:
+    "CREATE UNIQUE INDEX \"TenantSiteImage_pkey\" ON public.\"TenantSiteImage\" USING btree (id)",
+  TenantSiteImage_single_key:
+    "CREATE UNIQUE INDEX \"TenantSiteImage_single_key\" ON public.\"TenantSiteImage\" USING btree (\"tenantId\", kind) WHERE (kind = ANY (ARRAY['BASE_SIDE'::text, 'COVER'::text]))",
+  TenantSiteImage_tenantId_kind_position_idx:
+    "CREATE INDEX \"TenantSiteImage_tenantId_kind_position_idx\" ON public.\"TenantSiteImage\" USING btree (\"tenantId\", kind, \"position\")",
+  TenantSite_pkey:
+    "CREATE UNIQUE INDEX \"TenantSite_pkey\" ON public.\"TenantSite\" USING btree (\"tenantId\")",
+} as const;
+export const M42_TABLES = ["TenantSite", "TenantSiteGrant", "TenantSiteImage"] as const;
+/** Las 2 columnas nuevas sobre tablas existentes: text, NULL, sin DEFAULT (solo catálogo). */
+export const M42_NEW_COLUMNS = ["Location.arrivalNote", "SupportThread.topic"] as const;
+/** Los 3 CHECK de M42 sobre tablas existentes (`pre.M42.absent` los busca por nombre en cualquier tabla). */
+export const M42_EXISTING_CHECKS = ["Location_arrivalNote_check", "Practitioner_bio_check", "SupportThread_topic_check"] as const;
+export const M42_CHECKS = Object.keys(M42_CHECK_DEFS) as (keyof typeof M42_CHECK_DEFS)[];
+export const M42_INDEXES = Object.keys(M42_INDEX_DEFS) as (keyof typeof M42_INDEX_DEFS)[];
+/** Los 2 únicos PARCIALES (drift aceptado: NO se borran si `migrate dev` lo propone). */
+export const M42_PARTIAL_INDEXES = M42_INDEXES.filter((n) => M42_INDEX_DEFS[n].includes(" WHERE "));
+/** Lo que M42 lockea (C6-H3): SHARE ROW EXCLUSIVE sobre Tenant por las 3 FK; ACCESS EXCLUSIVE breve sobre las otras 3. */
+export const M42_LOCK_TABLES = ["Tenant", "Practitioner", "Location", "SupportThread"] as const;
+/** Prefijo del id determinista del backfill D-GA-5 (`'sitegrant_legacy_' || Tenant.id`). */
+export const M42_LEGACY_PREFIX = "sitegrant_legacy_";
+
+export const M42B_COLUMN = "UserProfile.sessionsValidAfter";
+
+// ─── helpers comunes de M41 / M42 (definición exacta por catálogo) ─────────────────────────────────────────────────────
+type ColumnShapes = Readonly<Record<string, Readonly<Record<string, string>>>>;
+
+/** Cada tabla con sus columnas EXACTAS (`udt NULLABLE default`; los timestamp con precisión 3) y ninguna de más. */
+async function tablesShapeCheck(tx: Tx, shapes: ColumnShapes): Promise<Verdict> {
+  const tables = Object.keys(shapes);
+  const r = await rows<{ tb: string; c: string; t: string; nullable: string; d: string | null; prec: number | null }>(
+    tx,
+    `SELECT table_name AS tb, column_name AS c, udt_name AS t, is_nullable AS nullable, column_default AS d, datetime_precision::int AS prec
+       FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
+    tables
+  );
+  const bad: string[] = [];
+  let total = 0;
+  for (const tb of tables) {
+    const got = r.filter((x) => x.tb === tb);
+    if (got.length === 0) {
+      bad.push(`${tb} no existe`);
+      continue;
+    }
+    const want = shapes[tb];
+    total += Object.keys(want).length;
+    for (const [col, w] of Object.entries(want)) {
+      const x = got.find((y) => y.c === col);
+      const s = x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe";
+      if (s !== w) bad.push(`${tb}.${col}: ${s} (≠ ${w})`);
+      if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${tb}.${col}: precisión ${x.prec} (≠ 3)`);
+    }
+    const extra = got.filter((x) => !(x.c in want)).map((x) => `${tb}.${x.c}`);
+    if (extra.length) bad.push(`columnas de más: ${extra.join(", ")}`);
+  }
+  return bad.length ? fail(list(bad, 8)) : pass(`${tables.length} tablas con sus ${total} columnas exactas`);
+}
+/** Los CHECK por nombre, convalidados y con su definición EXACTA (`pg_get_constraintdef`); `tables`: sin ninguno de más. */
+async function checksExact(tx: Tx, defs: Readonly<Record<string, string>>, tables: readonly string[], expectedOnTables: number): Promise<Verdict> {
+  const names = Object.keys(defs);
+  return allOf(
+    () => constraintsByName(tx, names, "c"),
+    async () => {
+      const r = await rows<{ n: string; def: string }>(
+        tx,
+        `SELECT conname AS n, pg_get_constraintdef(oid) AS def FROM pg_constraint
+          WHERE contype = 'c' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+        names
+      );
+      const bad = names.filter((n) => r.find((x) => x.n === n)?.def !== defs[n]);
+      return bad.length === 0 ? pass("definiciones = las del SQL del repo") : fail(`definición distinta a la del repo (¿creado a mano?): ${list(bad)}`);
+    },
+    async () => {
+      const v = await checkCount(tx, tables, expectedOnTables);
+      return v.status === "PASS" ? pass(`las tablas nuevas con sus ${expectedOnTables} CHECK y ninguno de más`) : v;
+    }
+  );
+}
+/** Los índices de `tables` válidos, con su definición EXACTA (los parciales con su WHERE) y ninguno de más. */
+async function indexesExact(tx: Tx, defs: Readonly<Record<string, string>>, tables: readonly string[]): Promise<Verdict> {
+  const names = Object.keys(defs);
+  const r = await rows<{ n: string; def: string; v: boolean }>(
+    tx,
+    `SELECT c.relname AS n, pg_get_indexdef(i.indexrelid) AS def, i.indisvalid AS v
+       FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_class t ON t.oid = i.indrelid
+      WHERE t.relnamespace = 'public'::regnamespace AND t.relname = ANY($1::text[])`,
+    [...tables]
+  );
+  const missing = names.filter((n) => !r.find((x) => x.n === n && x.v));
+  if (missing.length) return fail(`faltan o quedaron inválidos (indisvalid = false): ${list(missing)}`);
+  const badDef = names.filter((n) => r.find((x) => x.n === n)?.def !== defs[n]);
+  if (badDef.length) return fail(`con otra definición (¿sin el WHERE?): ${list(badDef)}`);
+  const extra = r.filter((x) => !names.includes(x.n));
+  if (extra.length) return fail(`índices de más: ${list(extra.map((x) => x.n))}`);
+  const partial = names.filter((n) => defs[n].includes(" WHERE "));
+  return pass(`${names.length} índices válidos y exactos${partial.length ? ` (${partial.length} parciales con su WHERE: drift aceptado)` : ""}`);
+}
+/** Las FK de `tables` con su definición EXACTA (ON DELETE incluido), convalidadas, y ninguna de más. */
+async function fksExact(tx: Tx, defs: Readonly<Record<string, string>>, tables: readonly string[]): Promise<Verdict> {
+  const names = Object.keys(defs);
+  const r = await rows<{ n: string; def: string; v: boolean }>(
+    tx,
+    `SELECT c.conname AS n, pg_get_constraintdef(c.oid) AS def, c.convalidated AS v FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid
+      WHERE c.contype = 'f' AND t.relnamespace = 'public'::regnamespace AND t.relname = ANY($1::text[])`,
+    [...tables]
+  );
+  const bad = names.filter((n) => !r.find((x) => x.n === n && x.v && x.def === defs[n]));
+  if (bad.length || r.length !== names.length) return fail(`FK distinta, sin validar o de más: [${list(r.map((x) => x.n))}] (≠ ${names.join(", ")})`);
+  return pass(`${names.length} FK exactas`);
+}
+/** Los triggers de `table` habilitados, con su definición EXACTA, y ninguno de más. */
+async function triggersExact(tx: Tx, table: string, defs: Readonly<Record<string, string>>): Promise<Verdict> {
+  const names = Object.keys(defs);
+  const r = await rows<{ n: string; def: string }>(
+    tx,
+    `SELECT tgname AS n, pg_get_triggerdef(oid) AS def FROM pg_trigger
+      WHERE tgrelid = to_regclass('public.' || quote_ident($1)) AND NOT tgisinternal AND tgenabled <> 'D'`,
+    table
+  );
+  const bad = names.filter((n) => r.find((x) => x.n === n)?.def !== defs[n]);
+  if (bad.length) return fail(`faltan, deshabilitados o distintos: ${list(bad)}`);
+  return r.length === names.length ? pass(names.join(", ")) : fail(`${r.length} triggers en ${table} (≠ ${names.length})`);
+}
+/** Las policies de `table` con su USING / WITH CHECK EXACTOS (`pg_policies`). */
+async function policiesExact(tx: Tx, table: string, want: readonly { name: string; cmd: string; qual: string | null; check: string | null }[]): Promise<Verdict> {
+  const r = await rows<{ n: string; cmd: string; qual: string | null; wc: string | null }>(
+    tx,
+    `SELECT policyname AS n, cmd, qual, with_check AS wc FROM pg_policies WHERE schemaname = 'public' AND tablename = $1`,
+    table
+  );
+  const bad = want.filter((w) => !r.find((x) => x.n === w.name && x.cmd === w.cmd && x.qual === w.qual && x.wc === w.check)).map((w) => w.name);
+  if (bad.length || r.length !== want.length) return fail(`${table}: policies distintas a las del repo: ${list(bad.length ? bad : r.map((x) => x.n))}`);
+  return pass(`${table}: ${want.map((w) => `${w.name} (${w.cmd})`).join(", ") || "sin policies"}`);
+}
+/** CHECK por nombre en CUALQUIER tabla (el nombre es el contrato). */
+async function checksNamed(tx: Tx, names: readonly string[]): Promise<string[]> {
+  const r = await rows<{ n: string }>(tx, `SELECT conname AS n FROM pg_constraint WHERE contype = 'c' AND conname = ANY($1::text[]) ORDER BY 1`, [...names]);
+  return r.map((x) => x.n);
+}
+/** Índices de `public` por nombre. */
+async function indexesNamed(tx: Tx, names: readonly string[]): Promise<string[]> {
+  const r = await rows<{ n: string }>(
+    tx,
+    `SELECT relname AS n FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'i' AND relname = ANY($1::text[]) ORDER BY 1`,
+    [...names]
+  );
+  return r.map((x) => x.n);
+}
+/** Triggers por nombre (en cualquier tabla). */
+async function triggersNamed(tx: Tx, names: readonly string[]): Promise<string[]> {
+  const r = await rows<{ n: string }>(tx, `SELECT tgname AS n FROM pg_trigger WHERE NOT tgisinternal AND tgname = ANY($1::text[]) ORDER BY 1`, [...names]);
+  return r.map((x) => x.n);
+}
+/** Informativo con SAVEPOINT propio (molde `m39InfoCheck`): si la consulta tira, WARN con el motivo y la tx sigue viva. */
+async function infoCheck(tx: Tx, sp: string, fn: () => Promise<Verdict>): Promise<Verdict> {
+  await tx.$executeRawUnsafe(`SAVEPOINT ${sp}`);
+  try {
+    const v = await fn();
+    await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${sp}`);
+    return v;
+  } catch (e) {
+    await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${sp}`);
+    return warn(`no se pudo leer (informativo, no frena): ${errLine(e)}`);
+  }
+}
+
+// ─── M41 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** `pre.M41.absent`: no existen las 2 tablas, la función ni sus 2 triggers (por nombre, en cualquier tabla). */
+export async function m41AbsentCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const base = await absent(tx, { tables: M41_TABLES, procs: M41_PROCS });
+  const trg = (await triggersNamed(tx, M41_TRIGGERS)).map((n) => `trigger ${n}`);
+  const total = M41_TABLES.length + M41_PROCS.length + M41_TRIGGERS.length;
+  if (base.status !== "PASS") return trg.length ? fail(`${base.detail}; además: ${list(trg)}`) : base;
+  return trg.length === 0 ? pass(`ninguno de los ${total} objetos existe todavía`) : fail(`ya existen (alguien los creó a mano o la migración quedó a medias): ${list(trg)}`);
+}
+/** `pre.M41.planConfig`: SaasPlanConfig con sus 4 filas (los 4 valores del enum) y la PK sobre `plan` (destino de la FK). */
+export async function m41PlanConfigCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const [pk] = await rows<{ def: string; v: boolean; p: boolean }>(
+    tx,
+    `SELECT pg_get_indexdef(i.indexrelid) AS def, i.indisvalid AS v, i.indisprimary AS p FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relname = 'SaasPlanConfig_pkey'`
+  );
+  const wantPk = `CREATE UNIQUE INDEX "SaasPlanConfig_pkey" ON public."SaasPlanConfig" USING btree (plan)`;
+  if (!pk || !pk.v || !pk.p || pk.def !== wantPk) return fail("SaasPlanConfig_pkey falta, no es la PK sobre plan o quedó inválida: la FK de M41 no se puede crear");
+  const plans = (await rows<{ p: string }>(tx, `SELECT plan::text AS p FROM "SaasPlanConfig" ORDER BY 1`)).map((x) => x.p);
+  const want = ["CLINICA", "CONSULTORIO", "INDIVIDUAL", "LIBRE"];
+  return plans.join(",") === want.join(",")
+    ? pass(`SaasPlanConfig_pkey (plan) válida · 4 filas: ${plans.join(", ")}`)
+    : fail(`SaasPlanConfig tiene [${plans.join(", ") || "ninguna"}] (≠ ${want.join(", ")})`);
+}
+export type M41TrialDaysRow = { plan: string; trialDays: number; isPublic: boolean };
+/** Lo que `pre.M41.trialDays` lista: los días de prueba por plan que Martin va a ver y confirmar en Plataforma › Precios. */
+export async function m41TrialDays(tx: Tx): Promise<M41TrialDaysRow[]> {
+  const r = await rows<{ plan: string; d: unknown; pub: boolean }>(
+    tx,
+    `SELECT plan::text AS plan, "trialDays" AS d, "isPublic" AS pub FROM "SaasPlanConfig" ORDER BY "sortOrder", plan`
+  );
+  return r.map((x) => ({ plan: x.plan, trialDays: num(x.d), isPublic: x.pub }));
+}
+/** `pre.M41.trialDays` (informativo, nunca FAIL). */
+export async function m41TrialDaysCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return infoCheck(tx, "m41_trial", async () => {
+    const r = await m41TrialDays(tx);
+    return pass(
+      `${r.map((x) => `${x.plan} ${x.trialDays} días${x.isPublic ? "" : " (no público)"}`).join(" · ") || "sin planes"} ` +
+        `(después del deploy se confirman desde Plataforma › Precios; el default del código es 30)`
+    );
+  });
+}
+/** `post.M41.objects`: las 2 tablas con sus columnas exactas, la FK a SaasPlanConfig (RESTRICT) y los 4 índices exactos. */
+export async function m41ObjectsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(
+    () => tablesShapeCheck(tx, M41_COLUMN_SHAPE),
+    () => fksExact(tx, M41_FK_DEFS, M41_TABLES),
+    () => indexesExact(tx, M41_INDEX_DEFS, M41_TABLES)
+  );
+}
+/** `post.M41.checks`: los CHECK de las 2 tablas con su definición exacta y ninguno de más. */
+export async function m41ChecksCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return checksExact(tx, M41_CHECK_DEFS, M41_TABLES, M41_CHECKS.length);
+}
+/** `post.M41.guard`: md5 de saas_offer_change_guard() (INVOKER, search_path fijo) y sus 2 triggers exactos, los únicos. */
+export async function m41GuardCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(
+    () => md5Check(tx, "saas_offer_change_guard"),
+    () => invokerWithSearchPath(tx, M41_PROCS),
+    () => triggersExact(tx, "SaasOfferChange", M41_TRIGGER_DEFS),
+    async () => {
+      const v = await triggersExact(tx, "SaasOfferConfig", {});
+      return v.status === "PASS" ? pass("SaasOfferConfig sin triggers") : v;
+    }
+  );
+}
+/** `post.M41.rls`: ENABLE + FORCE en las 2; SaasOfferConfig con 1 policy SELECT USING (true); SaasOfferChange con 0. */
+export async function m41RlsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(
+    () => rlsAndPolicies(tx, { SaasOfferConfig: ["SaasOfferConfig_read:SELECT"], SaasOfferChange: [] }),
+    () => policiesExact(tx, "SaasOfferConfig", [{ name: "SaasOfferConfig_read", cmd: "SELECT", qual: "true", check: null }])
+  );
+}
+/** `post.M41.seed`: FAIL si no hay exactamente UNA fila `'default'`; los valores son informativos (Plataforma los cambia). */
+export async function m41SeedCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ id: string; pct: unknown; site: unknown; pub: boolean; on: boolean; s: unknown; e: unknown; plans: string[] }>(
+    tx,
+    `SELECT id, "annualDiscountPct" AS pct, "sitePriceCents" AS site, "annualPublic" AS pub, "launchEnabled" AS on,
+            "launchStartsOn"::text AS s, "launchEndsOn"::text AS e, "launchPlans" AS plans FROM "SaasOfferConfig"`
+  );
+  if (r.length !== 1 || r[0].id !== "default") return fail(`${r.length} filas en SaasOfferConfig (${list(r.map((x) => x.id))}); se espera UNA, 'default'`);
+  const x = r[0];
+  const seeded =
+    num(x.pct) === M41_SEED.annualDiscountPct && num(x.site) === M41_SEED.sitePriceCents && x.pub === M41_SEED.annualPublic &&
+    x.on === M41_SEED.launchEnabled && x.s === null && x.e === null && (x.plans ?? []).join(",") === M41_SEED.launchPlans.join(",");
+  return pass(
+    `una fila 'default': ${num(x.pct)} % · Sitio ${num(x.site)} centavos · pago anual ${x.pub ? "PRENDIDO" : "apagado (etapa «lista»)"} · ` +
+      `oferta ${x.on ? "prendida" : "apagada"} {${(x.plans ?? []).join(",")}} · fechas ${x.s ?? "—"} → ${x.e ?? "—"}` +
+      (seeded ? " (= la siembra de M41)" : " (distinta de la siembra: cambiada desde Plataforma, no es FAIL)")
+  );
+}
+
+// ─── M42 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/**
+ * `pre.M42.absent`: no existen las 3 tablas, las 2 columnas nuevas, los 3 CHECK sobre tablas existentes (por nombre, en
+ * cualquier tabla) ni los 2 únicos parciales (por nombre).
+ */
+export async function m42AbsentCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const base = await absent(tx, { tables: M42_TABLES, columns: M42_NEW_COLUMNS });
+  const more = [
+    ...(await checksNamed(tx, M42_EXISTING_CHECKS)).map((n) => `CHECK ${n}`),
+    ...(await indexesNamed(tx, M42_PARTIAL_INDEXES)).map((n) => `índice ${n}`),
+  ];
+  const total = M42_TABLES.length + M42_NEW_COLUMNS.length + M42_EXISTING_CHECKS.length + M42_PARTIAL_INDEXES.length;
+  if (base.status !== "PASS") return more.length ? fail(`${base.detail}; además: ${list(more)}`) : base;
+  return more.length === 0 ? pass(`ninguno de los ${total} objetos existe todavía`) : fail(`ya existen (alguien los creó a mano o la migración quedó a medias): ${list(more)}`);
+}
+/**
+ * `pre.M42.targets`: lo que M42 referencia y lee: `Tenant_pkey` (destino de las 3 FK), `Tenant.siteEnabled` boolean y
+ * `siteEnabledAt` timestamp(3) (el backfill), `Practitioner.bio` text (el CHECK), `Location` y `SupportThread` existen y
+ * `app_current_tenant_id()` (las policies).
+ */
+export async function m42TargetsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const [pk] = await rows<{ v: boolean; p: boolean }>(
+    tx,
+    `SELECT i.indisvalid AS v, i.indisprimary AS p FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relname = 'Tenant_pkey'`
+  );
+  if (!pk || !pk.v || !pk.p) return fail("Tenant_pkey falta, no es la PK o quedó inválida: las FK de M42 no se pueden crear");
+  const want: Record<string, string> = {
+    "Tenant.siteEnabled": "bool NO",
+    "Tenant.siteEnabledAt": "timestamp YES 3",
+    "Practitioner.bio": "text YES",
+  };
+  const r = await rows<{ n: string; t: string; nullable: string; prec: number | null }>(
+    tx,
+    `SELECT table_name || '.' || column_name AS n, udt_name AS t, is_nullable AS nullable, datetime_precision::int AS prec
+       FROM information_schema.columns WHERE table_schema = 'public' AND (table_name || '.' || column_name) = ANY($1::text[])`,
+    Object.keys(want)
+  );
+  const bad = Object.entries(want)
+    .filter(([n, w]) => {
+      const x = r.find((y) => y.n === n);
+      return !x || `${x.t} ${x.nullable}${x.t === "timestamp" ? ` ${x.prec}` : ""}` !== w;
+    })
+    .map(([n, w]) => `${n} (≠ ${w})`);
+  if (bad.length) return fail(`columnas con otra forma o faltantes: ${list(bad)}`);
+  const tables = await existingTables(tx, ["Location", "SupportThread"]);
+  if (tables.length !== 2) return fail(`faltan tablas: ${list(["Location", "SupportThread"].filter((t) => !tables.includes(t)))}`);
+  const procs = await existingProcs(tx, ["app_current_tenant_id"]);
+  if (procs.length !== 1) return fail("app_current_tenant_id() no existe: las policies de M42 no se pueden crear");
+  return pass("Tenant_pkey válida · Tenant.siteEnabled / siteEnabledAt, Practitioner.bio con su forma · Location, SupportThread y app_current_tenant_id() existen");
+}
+/**
+ * `pre.M42.bioShape`: ninguna presentación que rompa el CHECK nuevo (≤ 400, no vacía). M42 NO hace UPDATE: si da > 0 se
+ * corrige antes. Lista `tenantId:id` (NUNCA el texto: es contenido libre que escribió una persona).
+ */
+export async function m42BioShapeCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ t: string; id: string }>(
+    tx,
+    `SELECT "tenantId" AS t, id FROM "Practitioner"
+      WHERE bio IS NOT NULL AND (char_length(bio) NOT BETWEEN 1 AND 400 OR bio !~ '\\S') ORDER BY 1, 2`
+  );
+  return r.length === 0
+    ? pass("ninguna presentación (Practitioner.bio) rompe Practitioner_bio_check (≤ 400, no vacía)")
+    : fail(`${r.length} profesionales con una presentación vacía o de más de 400 (M42 no hace UPDATE; corregilas antes): ${list(r.map((x) => `${x.t}:${x.id}`), 20)}`);
+}
+export type M42LegacySite = { slug: string; tenantId: string; enabled: boolean; dated: boolean };
+/** A quién le queda el Sitio sin costo (backfill D-GA-5): el que publicó alguna vez, o tiene `siteEnabled` sin fecha. */
+export async function m42LegacySites(tx: Tx): Promise<M42LegacySite[]> {
+  return (
+    await rows<{ slug: string; id: string; on: boolean; dated: boolean }>(
+      tx,
+      `SELECT slug, id, "siteEnabled" AS on, "siteEnabledAt" IS NOT NULL AS dated FROM "Tenant"
+        WHERE "siteEnabledAt" IS NOT NULL OR "siteEnabled" ORDER BY slug`
+    )
+  ).map((x) => ({ slug: x.slug, tenantId: x.id, enabled: x.on, dated: x.dated }));
+}
+/** `pre.M42.legacySites` (informativo, nunca FAIL): slugs que reciben LEGACY, los apagados hoy y los publicados sin fecha. */
+export async function m42LegacySitesCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return infoCheck(tx, "m42_legacy_sites", async () => {
+    const r = await m42LegacySites(tx);
+    if (r.length === 0) return pass("ningún consultorio publicó su sitio: nadie recibe «Sitio» sin costo");
+    const off = r.filter((x) => !x.enabled).map((x) => x.slug);
+    const undated = r.filter((x) => !x.dated).map((x) => x.slug);
+    return pass(
+      `${r.length} reciben «Sitio» sin costo y sin vencimiento (LEGACY): ${list(r.map((x) => `«${x.slug}» → ${x.tenantId}`), 30)}` +
+        (off.length ? ` · apagados hoy: ${list(off)}` : "") +
+        (undated.length ? ` · publicados sin fecha: ${list(undated)}` : "")
+    );
+  });
+}
+/**
+ * `pre.M42.storage` (PASS / WARN, nunca FAIL): el bucket `practice-assets` (fotos del Sitio) existe, es privado, admite
+ * `image/jpeg` y su límite es ≥ 1 MB (o sin límite). Sin esquema `storage` (no es Supabase) → SKIP; si no se puede leer → WARN.
+ */
+export async function m42StorageCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const has = (await scalar(tx, `SELECT count(*) AS n FROM pg_class WHERE oid = to_regclass('storage.buckets')`)) > 0;
+  if (!has) return skip("sin schema storage (no es Supabase)");
+  return infoCheck(tx, "m42_storage", async () => {
+    const [b] = await rows<{ public: boolean; lim: unknown; mimes: string[] | null }>(
+      tx,
+      `SELECT public, file_size_limit AS lim, allowed_mime_types AS mimes FROM storage.buckets WHERE id = 'practice-assets'`
+    );
+    if (!b) return warn("practice-assets no existe (las fotos del Sitio no se van a poder subir; EXTERNAL-CONFIG §0.11)");
+    const problems: string[] = [];
+    if (b.public) problems.push("es PÚBLICO");
+    if (b.mimes && b.mimes.length && !b.mimes.includes("image/jpeg")) problems.push(`no admite image/jpeg [${b.mimes.join(", ")}]`);
+    if (b.lim !== null && b.lim !== undefined && num(b.lim) < 1024 * 1024) problems.push(`límite ${num(b.lim)} < 1 MB`);
+    return problems.length
+      ? warn(`practice-assets: ${problems.join(" · ")}`)
+      : pass(`practice-assets privado, admite image/jpeg, límite ${b.lim === null || b.lim === undefined ? "sin límite" : `${num(b.lim)} bytes`}`);
+  });
+}
+/**
+ * `pre.M42.activity` (WARN, nunca FAIL): transacciones abiertas hace más de 30 s con un lock sobre las tablas que M42 toma
+ * (Tenant por las FK, Practitioner, Location y SupportThread por los ALTER): candidatas a 55P03 / 40P01. Solo pid, tabla,
+ * modo y edad (nunca el texto de la query).
+ */
+export async function m42ActivityCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return infoCheck(tx, "m42_activity", async () => {
+    const r = await rows<{ pid: number; rel: string; mode: string; age: unknown }>(
+      tx,
+      `SELECT l.pid, c.relname AS rel, l.mode, extract(epoch FROM now() - a.xact_start)::int AS age
+         FROM pg_locks l JOIN pg_class c ON c.oid = l.relation JOIN pg_stat_activity a ON a.pid = l.pid
+        WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY($1::text[]) AND l.pid <> pg_backend_pid()
+          AND a.xact_start IS NOT NULL AND now() - a.xact_start > interval '30 seconds'
+        ORDER BY a.xact_start`,
+      [...M42_LOCK_TABLES]
+    );
+    return r.length === 0
+      ? pass(`sin transacciones de más de 30 s sobre ${M42_LOCK_TABLES.join(", ")}`)
+      : warn(`${r.length}: ${list(r.map((x) => `pid ${x.pid} ${x.rel} ${x.mode} ${num(x.age)} s`), 6)} (esperá a que terminen: M42 caería por lock_timeout)`);
+  });
+}
+/** `pre.SIT.reservedSlugs` (FAIL; corre siempre): ningún consultorio ni alias con un slug de `SIT_NEW_RESERVED_SLUGS`. */
+export async function sitReservedSlugsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await tenantSlugsInUse(tx, SIT_NEW_RESERVED_SLUGS);
+  return r.length === 0
+    ? pass(`ninguno de los ${SIT_NEW_RESERVED_SLUGS.length} slugs del Sitio (${SIT_NEW_RESERVED_SLUGS.join(", ")}) está en uso`)
+    : fail(
+        `${r.length} en uso (la vista previa del Sitio les taparía la sede, y el portal y la PWA los descartan): ` +
+          `${list(r.map((x) => `${x.src} «${x.slug}» → ${x.tenantId}`), 20)} → renombralos antes del deploy`
+      );
+}
+/** `post.M42.objects`: las 3 tablas con sus columnas exactas, las 2 columnas nuevas (text, NULL, sin DEFAULT) y las 3 FK. */
+export async function m42ObjectsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(
+    () => tablesShapeCheck(tx, M42_COLUMN_SHAPE),
+    async () => {
+      const r = await rows<{ n: string; s: string }>(
+        tx,
+        `SELECT table_name || '.' || column_name AS n, udt_name || ' ' || is_nullable || ' ' || coalesce(column_default, '-') AS s
+           FROM information_schema.columns WHERE table_schema = 'public' AND (table_name || '.' || column_name) = ANY($1::text[])`,
+        [...M42_NEW_COLUMNS]
+      );
+      const bad = M42_NEW_COLUMNS.filter((n) => r.find((x) => x.n === n)?.s !== "text YES -");
+      return bad.length === 0 ? pass(`${M42_NEW_COLUMNS.join(", ")}: text NULL sin DEFAULT`) : fail(`con otra forma o faltantes: ${list(bad)}`);
+    },
+    () => fksExact(tx, M42_FK_DEFS, M42_TABLES)
+  );
+}
+/** `post.M42.checks`: los CHECK de las 3 tablas y los 3 sobre tablas existentes, con su definición exacta; ninguno de más en las nuevas. */
+export async function m42ChecksCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return checksExact(tx, M42_CHECK_DEFS, M42_TABLES, M42_CHECKS.length - M42_EXISTING_CHECKS.length);
+}
+/** `post.M42.indexes`: los índices de las 3 tablas válidos y exactos; los 2 únicos parciales con su WHERE exacto. */
+export async function m42IndexesCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return indexesExact(tx, M42_INDEX_DEFS, M42_TABLES);
+}
+const TENANT_PREDICATE = `("tenantId" = app_current_tenant_id())`;
+/** `post.M42.rls`: ENABLE + FORCE en las 3; TenantSite / TenantSiteImage con la policy ALL de tenant; TenantSiteGrant solo SELECT. */
+export async function m42RlsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(
+    () =>
+      rlsAndPolicies(tx, {
+        TenantSite: ["TenantSite_tenant_isolation:ALL"],
+        TenantSiteGrant: ["TenantSiteGrant_tenant_select:SELECT"],
+        TenantSiteImage: ["TenantSiteImage_tenant_isolation:ALL"],
+      }),
+    () => policiesExact(tx, "TenantSite", [{ name: "TenantSite_tenant_isolation", cmd: "ALL", qual: TENANT_PREDICATE, check: TENANT_PREDICATE }]),
+    () => policiesExact(tx, "TenantSiteImage", [{ name: "TenantSiteImage_tenant_isolation", cmd: "ALL", qual: TENANT_PREDICATE, check: TENANT_PREDICATE }]),
+    () => policiesExact(tx, "TenantSiteGrant", [{ name: "TenantSiteGrant_tenant_select", cmd: "SELECT", qual: TENANT_PREDICATE, check: null }])
+  );
+}
+/**
+ * El instante en que terminó M42 en `_prisma_migrations`, como timestamp SIN zona en UTC (= los timestamps de Prisma), para
+ * usar adentro del SQL (`cut`). Se calcula en la base y no se pasa un Date por parámetro: así no depende de cómo el driver
+ * tipa el parámetro ni de la zona de la sesión.
+ */
+const M42_CUT_SQL = `(SELECT finished_at AT TIME ZONE 'UTC' FROM _prisma_migrations
+   WHERE migration_name = $1 AND finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY finished_at DESC LIMIT 1)`;
+async function m42Applied(tx: Tx): Promise<boolean> {
+  return (await scalar(tx, `SELECT count(*) AS n FROM (SELECT ${M42_CUT_SQL} AS c) x WHERE c IS NOT NULL`, migrationName("M42"))) > 0;
+}
+/**
+ * `post.M42.legacy`: todo consultorio que publicó ANTES de que terminara M42 (o tiene `siteEnabled` sin fecha) tiene su fila
+ * `sitegrant_legacy_<id>` LEGACY, sin fin ni revocación; y ninguna fila del backfill de más. Compara contra el instante de
+ * M42: lo publicado después lo mira `post.M42.legacyGap`. Una revocación posterior desde Plataforma la hace caer (como los
+ * backfills de M32/M33: es para el `--post` del día del push).
+ */
+export async function m42LegacyCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  if (!(await m42Applied(tx))) return fail("M42 no está aplicada (o quedó rolled back)");
+  const expected = `SELECT t.id, t.slug FROM "Tenant" t, (SELECT ${M42_CUT_SQL} AS c) cut
+     WHERE t."siteEnabledAt" <= cut.c OR (t."siteEnabled" AND t."siteEnabledAt" IS NULL)`;
+  const r = await rows<{ id: string; slug: string; ok: boolean }>(
+    tx,
+    `SELECT e.id, e.slug, EXISTS (SELECT 1 FROM "TenantSiteGrant" g WHERE g.id = $2 || e.id AND g."tenantId" = e.id
+              AND g.source = 'LEGACY' AND g."endsAt" IS NULL AND g."revokedAt" IS NULL) AS ok
+       FROM (${expected}) e ORDER BY e.slug`,
+    migrationName("M42"),
+    M42_LEGACY_PREFIX
+  );
+  const missing = r.filter((x) => !x.ok);
+  if (missing.length) return fail(`${missing.length} publicados sin su otorgamiento LEGACY vivo: ${list(missing.map((x) => `«${x.slug}» → ${x.id}`), 20)}`);
+  const extra = await rows<{ id: string }>(
+    tx,
+    `SELECT g.id FROM "TenantSiteGrant" g
+      WHERE left(g.id, length($2)) = $2 AND NOT EXISTS (SELECT 1 FROM (${expected}) e WHERE g.id = $2 || e.id)
+      ORDER BY 1`,
+    migrationName("M42"),
+    M42_LEGACY_PREFIX
+  );
+  if (extra.length) return fail(`${extra.length} filas del backfill de más (consultorio que no había publicado): ${list(extra.map((x) => x.id))}`);
+  return pass(`${r.length} consultorios publicados con su otorgamiento LEGACY (sin fin ni revocación) · ninguno de más`);
+}
+/**
+ * `post.M42.legacyGap` (informativo, nunca FAIL): consultorios que publicaron DESPUÉS de M42 y no tienen ningún
+ * otorgamiento. Solo sirve en el `--post` que se corre JUSTO después del deploy del código: lo que aparece publicó con el
+ * código viejo en la ventana migración → deploy y se le otorga «Ya lo tenía» desde Plataforma. Más adelante es ruido (un
+ * consultorio nuevo que publica su Base también aparece).
+ */
+export async function m42LegacyGapCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return infoCheck(tx, "m42_gap", async () => {
+    if (!(await m42Applied(tx))) return warn("M42 no está aplicada (o quedó rolled back)");
+    const r = await rows<{ slug: string; at: string }>(
+      tx,
+      `SELECT t.slug, to_char(t."siteEnabledAt", 'YYYY-MM-DD"T"HH24:MI"Z"') AS at FROM "Tenant" t, (SELECT ${M42_CUT_SQL} AS c) cut
+        WHERE t."siteEnabledAt" > cut.c AND NOT EXISTS (SELECT 1 FROM "TenantSiteGrant" g WHERE g."tenantId" = t.id)
+        ORDER BY t."siteEnabledAt"`,
+      migrationName("M42")
+    );
+    return r.length === 0
+      ? pass("ningún consultorio publicó después de M42 sin otorgamiento")
+      : warn(
+          `${r.length} publicaron después de M42 sin otorgamiento: ${list(r.map((x) => `«${x.slug}» ${x.at}`), 20)} ` +
+            `(justo después del deploy: publicaron con el código viejo → Plataforma › consultorio › «Sitio web» → Otorgar «Ya lo tenía»; más adelante es ruido: un consultorio nuevo con Base también aparece)`
+        );
+  });
+}
+/** `post.M42.rows` (informativo): filas en TenantSite y TenantSiteImage y tickets con tema (recién migrado: 0, 0 y 0). */
+export async function m42RowsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return infoCheck(tx, "m42_rows", async () => {
+    const [x] = await rows<Record<string, unknown>>(
+      tx,
+      `SELECT (SELECT count(*) FROM "TenantSite") AS s, (SELECT count(*) FROM "TenantSiteImage") AS i,
+              (SELECT count(*) FROM "SupportThread" WHERE topic IS NOT NULL) AS t,
+              (SELECT count(*) FROM "TenantSiteGrant") AS g`
+    );
+    return pass(`TenantSite ${num(x?.s)} · TenantSiteImage ${num(x?.i)} · tickets con tema ${num(x?.t)} · otorgamientos ${num(x?.g)} (recién migrado: 0 · 0 · 0 · los LEGACY)`);
+  });
+}
+
+// ─── M42b ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** `pre.M42b.absent`: la columna `UserProfile.sessionsValidAfter` no existe todavía. */
+export async function m42bAbsentCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return absent(tx, { columns: [M42B_COLUMN] });
+}
+/** `pre.M42b.target`: UserProfile existe con su PK sobre `id` y SIN RLS (una columna nueva no pide policy; si alguien le prendió RLS, se avisa). */
+export async function m42bTargetCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const [x] = await rows<{ e: boolean; pk: string | null }>(
+    tx,
+    `SELECT c.relrowsecurity AS e,
+            (SELECT pg_get_indexdef(i.indexrelid) FROM pg_index i WHERE i.indrelid = c.oid AND i.indisprimary AND i.indisvalid) AS pk
+       FROM pg_class c WHERE c.oid = to_regclass('public."UserProfile"')`
+  );
+  if (!x) return fail("UserProfile no existe");
+  if (x.pk !== `CREATE UNIQUE INDEX "UserProfile_pkey" ON public."UserProfile" USING btree (id)`) return fail("UserProfile sin su PK (id) válida");
+  return x.e ? warn("UserProfile tiene RLS prendida (no debería: el userId sale de la sesión); M42b igual es aditiva") : pass("UserProfile con su PK (id) y sin RLS");
+}
+/** `post.M42b.column`: `sessionsValidAfter` timestamptz(6), NULL, sin DEFAULT; sin CHECK, índice ni FK sobre ella. */
+export async function m42bColumnCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const [x] = await rows<{ t: string; nullable: string; d: string | null; prec: number | null }>(
+    tx,
+    `SELECT udt_name AS t, is_nullable AS nullable, column_default AS d, datetime_precision::int AS prec FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'UserProfile' AND column_name = 'sessionsValidAfter'`
+  );
+  if (!x) return fail(`${M42B_COLUMN} no existe`);
+  const s = `${x.t} ${x.nullable} ${x.d ?? "-"} ${x.prec}`;
+  if (s !== "timestamptz YES - 6") return fail(`${M42B_COLUMN}: ${s} (≠ timestamptz YES - 6)`);
+  const deps = await rows<{ n: string }>(
+    tx,
+    `SELECT c.conname AS n FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+      WHERE c.conrelid = to_regclass('public."UserProfile"') AND a.attname = 'sessionsValidAfter'
+     UNION ALL
+     SELECT ic.relname FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+      WHERE i.indrelid = to_regclass('public."UserProfile"') AND a.attname = 'sessionsValidAfter'`
+  );
+  return deps.length ? fail(`restricciones o índices sobre la columna (M42b no crea ninguno): ${list(deps.map((d) => d.n))}`) : pass(`${M42B_COLUMN}: timestamptz(6), NULL, sin DEFAULT; sin CHECK, índice ni FK`);
+}
+/** `post.M42b.rows` (informativo): cuentas con un corte de sesiones estampado (recién migrado: 0). */
+export async function m42bRowsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return infoCheck(tx, "m42b_rows", async () => {
+    const n = await scalar(tx, `SELECT count(*) AS n FROM "UserProfile" WHERE "sessionsValidAfter" IS NOT NULL`);
+    return pass(`${n} cuentas con corte de sesiones (recién migrado: 0)`);
+  });
+}
+
 /**
  * `post.M30.columns` (lista ACUMULADA): las 8 columnas de Patient y las de las 2 tablas de M30; con M40 aplicada,
  * `PatientImportRow` con 22 (`m30TableColumnShape`). Exportado para que [CF6D-MIG5] lo haga caer en ROLLBACK y muestre que
@@ -3857,7 +4659,7 @@ const M16_PARTIAL = ["SaasSubscription_pendingPlan_idx", "SaasSubscription_cance
 /** Tablas nuevas de la tanda: las que el rol de la app tiene que poder leer (DEFAULT PRIVILEGES) y anon nunca. */
 const NEW_TABLES = [
   ...M14_TABLES, ...M18_TABLES, "ReceptionDisplay", ...M15_TABLES, "SaasAdjustment", ...M21_TABLES, ...M27_TABLES, M28_TABLE,
-  ...M30_TABLES, M31_TABLE, ...M32_TABLES, ...M33_TABLES, ...M38_TABLES, M39_TABLE,
+  ...M30_TABLES, M31_TABLE, ...M32_TABLES, ...M33_TABLES, ...M38_TABLES, M39_TABLE, ...M41_TABLES, ...M42_TABLES,
 ] as const;
 
 /** Buckets privados que el código usa (EXTERNAL-CONFIG §0.11 y PL-2b). Límites solo donde el RUNBOOK los fija. */
@@ -3971,7 +4773,13 @@ async function commonChecks(c: Collector, tx: Tx, o: PrecheckOptions, phase: str
  * PatientImportRow va JUSTO DESPUÉS de Patient (las dos de M40 juntas), no al final: las regex de `cf6-sup-mig` y `cf6-psm-mig`
  * fijan la cola «…, Tenant, SupportThread)».
  */
-const ACTIVITY_LOCK_TABLES = ["Booking", "PatientFile", "Patient", "PatientImportRow", "Exercise", ...M38_LOCK_TABLES, "SupportThread"] as const;
+// GA corrida 6 (C6-MIG): M41 toma SHARE ROW EXCLUSIVE sobre SaasPlanConfig (FK de SaasOfferChange); M42, SHARE ROW EXCLUSIVE
+// sobre Tenant (ya está) y ACCESS EXCLUSIVE breve sobre Location, SupportThread (ya está) y Practitioner (ya está); M42b,
+// ACCESS EXCLUSIVE breve sobre UserProfile (se lee en cada request con sesión). Van AL FINAL: la cola de CF6 no cambia.
+const ACTIVITY_LOCK_TABLES = [
+  "Booking", "PatientFile", "Patient", "PatientImportRow", "Exercise", ...M38_LOCK_TABLES, "SupportThread",
+  "Location", "SaasPlanConfig", "UserProfile",
+] as const;
 
 async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState): Promise<void> {
   await c.check("pre.migrations.failed", "base", "_prisma_migrations: ninguna fallida", async () => {
@@ -4140,6 +4948,30 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
     m40InfoCheck(tx)
   );
 
+  // M41 · M42 · M42b (GA corrida 6 W0, C6-MIG; RUNBOOK «M41 en prod», «M42 en prod» y «M42b en prod»). FAIL frena el deploy;
+  // `trialDays` y `legacySites` son informativos (para Martin), `storage` y `activity` son WARN. `lastMigration` espera la
+  // anterior (M40, M41, M42), o M33b si van todas juntas en el push único con CF6.
+  await gate("pre.M41.absent", "M41", "M41: no existen SaasOfferConfig, SaasOfferChange, saas_offer_change_guard() ni sus 2 triggers", () => m41AbsentCheck(tx));
+  await gate("pre.M41.lastMigration", "M41", "M41: la última aplicada es M40 (o M33b si M36 → M41 van juntas)", lastMigrationGate("M41"));
+  await gate("pre.M41.planConfig", "M41", "M41: SaasPlanConfig con sus 4 filas y la PK sobre plan (destino de la FK)", () => m41PlanConfigCheck(tx));
+  await gate("pre.M41.trialDays", "M41", "M41 (informativo): días de prueba y visibilidad de cada plan (lo que se confirma en Plataforma › Precios)", () =>
+    m41TrialDaysCheck(tx)
+  );
+  await gate("pre.M42.absent", "M42", "M42: no existen TenantSite, TenantSiteGrant, TenantSiteImage, Location.arrivalNote, SupportThread.topic, sus 3 CHECK ni los 2 únicos parciales", () =>
+    m42AbsentCheck(tx)
+  );
+  await gate("pre.M42.lastMigration", "M42", "M42: la última aplicada es M41 (o M33b si M36 → M42 van juntas)", lastMigrationGate("M42"));
+  await gate("pre.M42.targets", "M42", "M42: Tenant_pkey, Tenant.siteEnabled / siteEnabledAt, Practitioner.bio, Location, SupportThread y app_current_tenant_id()", () =>
+    m42TargetsCheck(tx)
+  );
+  await gate("pre.M42.bioShape", "M42", "M42: ninguna presentación (Practitioner.bio) rompe el CHECK nuevo (≤ 400, no vacía; tiene que dar 0)", () => m42BioShapeCheck(tx));
+  await gate("pre.M42.legacySites", "M42", "M42 (informativo): consultorios que reciben «Sitio» sin costo (publicaron alguna vez; D-GA-5)", () => m42LegacySitesCheck(tx));
+  await gate("pre.M42.storage", "M42", "M42 (WARN): bucket practice-assets privado, con image/jpeg y límite ≥ 1 MB (fotos del Sitio)", () => m42StorageCheck(tx));
+  await gate("pre.M42.activity", "M42", `M42 (WARN): transacciones de más de 30 s sobre ${M42_LOCK_TABLES.join(", ")}`, () => m42ActivityCheck(tx));
+  await gate("pre.M42b.absent", "M42b", "M42b: no existe UserProfile.sessionsValidAfter", () => m42bAbsentCheck(tx));
+  await gate("pre.M42b.lastMigration", "M42b", "M42b: la última aplicada es M42 (o M33b si M36 → M42b van juntas)", lastMigrationGate("M42b"));
+  await gate("pre.M42b.target", "M42b", "M42b: UserProfile con su PK (id) y sin RLS", () => m42bTargetCheck(tx));
+
   // LEG (P0C-6 de CF6c): no depende de una migración, corre siempre (como `pre.M22.reservedSlugs`). `pre.LEG.notice` lo sumó
   // INT-W1 (handoff de LEG-K).
   await c.check("pre.LEG.portalTerms", "LEG", "LEG: las cuentas del portal con los legales aceptados tienen la versión vigente (lo que hace inerte al gate por versión)", () =>
@@ -4173,6 +5005,10 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
             `${r.length} en uso (se quedarían sin sede, portal ni PWA con el código de WEB-0): ${list(r.map((x) => `${x.src} «${x.slug}» → ${x.tenantId}`), 20)} → renombralos antes del deploy`
           );
     }
+  );
+  // GA (SIT, C-SIT19): `v` (vista previa del Sitio). No depende de M42 (lo reserva el CÓDIGO): corre siempre, en su grupo.
+  await c.check("pre.SIT.reservedSlugs", "SIT", `GA SIT: consultorios o alias con un slug del Sitio (${SIT_NEW_RESERVED_SLUGS.join(", ")}; tiene que dar 0)`, () =>
+    sitReservedSlugsCheck(tx)
   );
   // GA (WEB-0 ZF, hallazgo M1): con WEB-0E las salas bajan a Consultorio y las que dormían en un Consultorio despiertan con
   // el deploy del código. Informativo (WARN si alguno despierta, nunca FAIL): no depende de una migración y corre siempre.
@@ -5849,6 +6685,31 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   await c.check("post.M40.rows", "M40", "M40 (informativo): fichas con nota del consultorio y filas del import con nota (recién migrado, 0)", () =>
     m40RowsCheck(tx)
   );
+
+  // M41 · M42 · M42b (GA corrida 6 · C6-MIG; RUNBOOK «M41 en prod», «M42 en prod» y «M42b en prod»): definiciones EXACTAS,
+  // como M38/M39. `legacyGap` y los `rows` / `seed` (valores) son informativos.
+  await c.check("post.M41.objects", "M41", "M41: SaasOfferConfig y SaasOfferChange con sus columnas exactas, la FK a SaasPlanConfig (RESTRICT) y sus 4 índices", () =>
+    m41ObjectsCheck(tx)
+  );
+  await c.check("post.M41.checks", "M41", `M41: ${M41_CHECKS.length} CHECK validados con su definición exacta y ninguno de más`, () => m41ChecksCheck(tx));
+  await c.check("post.M41.guard", "M41", "M41: md5 de saas_offer_change_guard() (INVOKER, search_path fijo) y sus 2 triggers exactos", () => m41GuardCheck(tx));
+  await c.check("post.M41.rls", "M41", "M41: ENABLE + FORCE; SaasOfferConfig solo SELECT USING (true) (GLOBAL_READONLY), SaasOfferChange sin policies (SERVICE_ONLY)", () =>
+    m41RlsCheck(tx)
+  );
+  await c.check("post.M41.seed", "M41", "M41: una sola fila 'default' en SaasOfferConfig (los valores, informativos)", () => m41SeedCheck(tx));
+  await c.check("post.M42.objects", "M42", "M42: TenantSite, TenantSiteGrant, TenantSiteImage con sus columnas exactas, Location.arrivalNote / SupportThread.topic y las 3 FK", () =>
+    m42ObjectsCheck(tx)
+  );
+  await c.check("post.M42.checks", "M42", `M42: ${M42_CHECKS.length} CHECK validados con su definición exacta; las tablas nuevas sin CHECK de más`, () => m42ChecksCheck(tx));
+  await c.check("post.M42.indexes", "M42", `M42: ${M42_INDEXES.length} índices válidos y exactos (2 únicos parciales con su WHERE)`, () => m42IndexesCheck(tx));
+  await c.check("post.M42.rls", "M42", "M42: ENABLE + FORCE; TenantSite / TenantSiteImage con la policy de tenant, TenantSiteGrant solo SELECT", () => m42RlsCheck(tx));
+  await c.check("post.M42.legacy", "M42", "M42: todo consultorio publicado antes de M42 con su otorgamiento LEGACY (D-GA-5) y ninguno de más", () => m42LegacyCheck(tx));
+  await c.check("post.M42.legacyGap", "M42", "M42 (informativo, solo justo después del deploy): consultorios que publicaron después de M42 sin otorgamiento", () =>
+    m42LegacyGapCheck(tx)
+  );
+  await c.check("post.M42.rows", "M42", "M42 (informativo): filas en TenantSite, TenantSiteImage, tickets con tema y otorgamientos", () => m42RowsCheck(tx));
+  await c.check("post.M42b.column", "M42b", "M42b: UserProfile.sessionsValidAfter timestamptz NULL sin DEFAULT; sin CHECK, índice ni FK", () => m42bColumnCheck(tx));
+  await c.check("post.M42b.rows", "M42b", "M42b (informativo): cuentas con corte de sesiones (recién migrado, 0)", () => m42bRowsCheck(tx));
 }
 
 /**
@@ -6138,7 +6999,9 @@ export function formatPrecheckTable(r: PrecheckResult): string {
         ? 1 + TRACKED_MIGRATIONS.length
         : g === "WEB"
           ? 2 + TRACKED_MIGRATIONS.length
-          : 1 + TRACKED_MIGRATIONS.findIndex((m) => m.key === g);
+          : g === "SIT" // GA SIT (C6-MIG): `pre.SIT.reservedSlugs`, mismo motivo que WEB; va después de WEB.
+            ? 3 + TRACKED_MIGRATIONS.length
+            : 1 + TRACKED_MIGRATIONS.findIndex((m) => m.key === g);
   const sorted = r.rows.map((row, i) => ({ row, i })).sort((a, b) => rank(a.row.group) - rank(b.row.group) || a.i - b.i);
   const counts = { PASS: 0, WARN: 0, FAIL: 0, SKIP: 0 } as Record<CheckStatus, number>;
   let group = "";
