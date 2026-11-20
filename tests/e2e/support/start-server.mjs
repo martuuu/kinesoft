@@ -41,6 +41,7 @@ import {
   E2E_PORT,
   E2E_REPO_ROOT,
   E2E_USERS_FILE,
+  E2E_CRON_SECRET,
 } from "./e2e-constants.mjs";
 // TP-E (T5): los MISMOS literales del MP falso que `npm run dev:mpfake` y `tests/helpers/mp-connect-fake.ts`. Nunca de `.env*`.
 // INF-ENV (T6): ídem los del Meta falso (`DEV_WAFAKE_LITERALS`).
@@ -318,6 +319,10 @@ const childEnv = {
   WHATSAPP_SIGNUP_FEATURE: "",
   // Una pausa de 2FA del `.env` cambiaría el login de Plataforma en la suite.
   SUPERADMIN_2FA_BYPASS: "",
+  // C6-QA-2: secreto del cron LOCAL (literal de `e2e-constants.mjs`, nunca de `.env*`),
+  // para que una spec pueda llamar `/api/cron/daily` contra este server. Ninguna lo llama salvo con
+  // `E2E_RUN_DAILY_CRON=1` (el diario corre TODAS sus etapas, cobros incluidos, sobre la base local entera).
+  CRON_SECRET: E2E_CRON_SECRET,
   SENTRY_ORG: "",
   SENTRY_PROJECT: "",
 };

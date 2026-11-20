@@ -134,6 +134,12 @@ describe("[GA-SIT-K2] siteTierStatus", () => {
     expect(both).toMatchObject({ tier: "SITIO", source: "PURCHASE", paused: null, bonusPaused: "plan", keepsUntil: null });
     expect(siteTierStatus(b, NOW, ctx("CONSULTORIO", true), facts()).paused).toBeNull();
   });
+  it("[GA-C6-ZF-10] suspendido o dado de baja por Plataforma no se rotula «pago pendiente»: motivo propio «account»", () => {
+    const b = [grant("ANNUAL_BONUS")];
+    for (const accessReason of ["tenant_suspended", "tenant_closed"]) {
+      expect(siteTierStatus(b, NOW, ctx("CONSULTORIO", false), facts({ accessReason })).paused).toBe("account");
+    }
+  });
   it("keepsUntil: cortesía con fin = su último día AR; comprado y de antes sin fin", () => {
     // Fin a las 00:00 AR del 20-dic (03:00 UTC): el último día vivo es el 19.
     const courtesy = grant("PLATFORM", { endsAt: new Date("2026-12-20T03:00:00.000Z") });
@@ -346,6 +352,21 @@ describe("[GA-SIT-K5] showBios", () => {
     const s = assembleClinicSite(input({ tier: "SITIO", site: { ...PRECISA, showBios: false } }));
     expect(s.practitioners.map((p) => p.bio)).toEqual([null, null]);
     expect(JSON.stringify(s)).not.toContain("deportistas");
+  });
+});
+
+describe("[GA-C6-ZF-11] la foto del profesional viaja solo si el estilo la pinta (C-SIT3)", () => {
+  it("«Precisa» no la lleva; el clásico (template NULL) sí, igual que antes", () => {
+    const withPhoto = (over: Partial<ClinicSiteInput>) => {
+      const base = input(over);
+      const pros = base.clinic!.practitioners.map((p) => ({ ...p, photoUrl: `/api/public/pro-photo/${p.id}?v=1700000000000` }));
+      return { ...base, clinic: { ...base.clinic!, practitioners: pros } };
+    };
+    const precisa = assembleClinicSite(withPhoto({ tier: "SITIO", site: PRECISA }));
+    expect(precisa.practitioners.length).toBeGreaterThan(0);
+    expect(precisa.practitioners.every((p) => p.photoUrl === null)).toBe(true);
+    const classic = assembleClinicSite(withPhoto({ tier: "SITIO", site: site({ template: null }) }));
+    expect(classic.practitioners[0].photoUrl).toBe("/api/public/pro-photo/pro-a?v=1700000000000");
   });
 });
 

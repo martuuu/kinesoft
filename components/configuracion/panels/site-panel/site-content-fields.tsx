@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { IconAlert } from "@/components/ui/icons";
 import { LOCATION_ARRIVAL_NOTE_MAX, SITE_VISIT_NOTE_MAX, type SiteEditor } from "@/lib/clinic-site-settings-schemas";
 import type { AvailableSiteTemplate, SiteSectionToggle } from "@/lib/clinic-site-types";
-import { SITE_SECTION_ROWS, TEMPLATE_LABEL, type EditorFormState } from "./site-panel-logic";
+import { SITE_SECTION_ROWS, TEMPLATE_LABEL, sectionRowVisible, type EditorFormState } from "./site-panel-logic";
 import styles from "../site-panel.module.css";
 
 export const SITE_CONTENT_COPY = {
@@ -93,75 +93,84 @@ export function SiteContentFields({
         )}
       </section>
 
-      <section className={styles.section} aria-labelledby="site-sections-title" data-testid="site-sections">
-        <h3 id="site-sections-title" className={styles.sectionTitle}>
-          {SITE_CONTENT_COPY.sectionsTitle}
-        </h3>
-        <p className={styles.lead}>{SITE_CONTENT_COPY.sectionsLead}</p>
-        <ul className={styles.toggleList}>
-          {SITE_SECTION_ROWS.filter((r) => !r.parent || t[r.parent]).map((r) => (
-            <li key={r.key} className={`${styles.toggleRow} ${r.parent ? styles.toggleChild : ""}`}>
-              <Switch on={t[r.key]} onChange={() => onToggle(r.key, !t[r.key])} disabled={disabled} aria-label={r.label} />
-              <span>
-                <span className={styles.toggleLabel}>{r.label}</span>
-                {r.hint && <span className={styles.toggleHint}>{r.hint}</span>}
-                {r.key === "showBios" && <span className={styles.toggleHint}>{SITE_CONTENT_COPY.bios(editor.bios.written, editor.bios.total)}</span>}
-              </span>
-            </li>
-          ))}
-          <li className={styles.toggleRow}>
-            <Switch
-              on={t.showVisitNote}
-              onChange={() => onToggle("showVisitNote", !t.showVisitNote)}
-              disabled={disabled}
-              aria-label={SITE_CONTENT_COPY.visitNote}
-            />
-            <span>
-              <span className={styles.toggleLabel}>{SITE_CONTENT_COPY.visitNote}</span>
-              <span className={styles.toggleHint}>{SITE_CONTENT_COPY.visitNoteHint}</span>
-            </span>
-          </li>
-        </ul>
-        {t.showVisitNote && (
-          <FormField
-            as="textarea"
-            rows={2}
-            label={`Texto de «${SITE_CONTENT_COPY.visitNote}»`}
-            value={value.visitNote}
-            onChange={(v) => onText("visitNote", v.replace(/[\r\n]+/g, " "))}
-            hint={`Hasta ${SITE_VISIT_NOTE_MAX} caracteres. Una línea.`}
-            error={errors.visitNote}
-            disabled={disabled}
-          />
-        )}
-        {t.showLocations &&
-          editor.locations.map((l) => (
-            <FormField
-              key={l.id}
-              label={SITE_CONTENT_COPY.arrival(l.name)}
-              value={value.arrivalNotes[l.id] ?? ""}
-              onChange={(v) => onArrival(l.id, v.replace(/[\r\n]+/g, " "))}
-              hint={`${SITE_CONTENT_COPY.arrivalHint} Hasta ${LOCATION_ARRIVAL_NOTE_MAX} caracteres.`}
-              disabled={disabled}
-            />
-          ))}
-        {errors.arrivalNotes && (
-          <div role="alert" className={styles.fieldError}>
-            <IconAlert size={14} /> {errors.arrivalNotes}
-          </div>
-        )}
-      </section>
+      {/* C6-ZA-5: el diseño clásico (`template` NULL) no pinta secciones, Instagram ni indicaciones (C-SIT14: ahí no
+          rigen); se ofrecen recién al pasar a «Precisa» en este formulario. */}
+      {value.template !== null && (
+        <>
+          <section className={styles.section} aria-labelledby="site-sections-title" data-testid="site-sections">
+            <h3 id="site-sections-title" className={styles.sectionTitle}>
+              {SITE_CONTENT_COPY.sectionsTitle}
+            </h3>
+            <p className={styles.lead}>{SITE_CONTENT_COPY.sectionsLead}</p>
+            <ul className={styles.toggleList}>
+              {SITE_SECTION_ROWS.filter((r) => sectionRowVisible(r, t)).map((r) => (
+                <li key={r.key} className={`${styles.toggleRow} ${r.parent ? styles.toggleChild : ""}`}>
+                  <Switch on={t[r.key]} onChange={() => onToggle(r.key, !t[r.key])} disabled={disabled} aria-label={r.label} />
+                  <span>
+                    <span className={styles.toggleLabel}>{r.label}</span>
+                    {r.hint && <span className={styles.toggleHint}>{r.hint}</span>}
+                    {r.key === "showBios" && <span className={styles.toggleHint}>{SITE_CONTENT_COPY.bios(editor.bios.written, editor.bios.total)}</span>}
+                  </span>
+                </li>
+              ))}
+              {/* C6-ZA-5 / D-SIT-25: «Antes de venir» solo lo pinta «Cálida» (todavía no se construye). */}
+              {value.template === "CALIDA" && (
+                <li className={styles.toggleRow}>
+                  <Switch
+                    on={t.showVisitNote}
+                    onChange={() => onToggle("showVisitNote", !t.showVisitNote)}
+                    disabled={disabled}
+                    aria-label={SITE_CONTENT_COPY.visitNote}
+                  />
+                  <span>
+                    <span className={styles.toggleLabel}>{SITE_CONTENT_COPY.visitNote}</span>
+                    <span className={styles.toggleHint}>{SITE_CONTENT_COPY.visitNoteHint}</span>
+                  </span>
+                </li>
+              )}
+            </ul>
+            {value.template === "CALIDA" && t.showVisitNote && (
+              <FormField
+                as="textarea"
+                rows={2}
+                label={`Texto de «${SITE_CONTENT_COPY.visitNote}»`}
+                value={value.visitNote}
+                onChange={(v) => onText("visitNote", v.replace(/[\r\n]+/g, " "))}
+                hint={`Hasta ${SITE_VISIT_NOTE_MAX} caracteres. Una línea.`}
+                error={errors.visitNote}
+                disabled={disabled}
+              />
+            )}
+            {t.showLocations &&
+              editor.locations.map((l) => (
+                <FormField
+                  key={l.id}
+                  label={SITE_CONTENT_COPY.arrival(l.name)}
+                  value={value.arrivalNotes[l.id] ?? ""}
+                  onChange={(v) => onArrival(l.id, v.replace(/[\r\n]+/g, " "))}
+                  hint={`${SITE_CONTENT_COPY.arrivalHint} Hasta ${LOCATION_ARRIVAL_NOTE_MAX} caracteres.`}
+                  disabled={disabled}
+                />
+              ))}
+            {errors.arrivalNotes && (
+              <div role="alert" className={styles.fieldError}>
+                <IconAlert size={14} /> {errors.arrivalNotes}
+              </div>
+            )}
+          </section>
 
-      <FormField
-        label={SITE_CONTENT_COPY.instagram}
-        value={value.instagram}
-        onChange={(v) => onText("instagram", v)}
-        placeholder="@tuconsultorio"
-        hint={SITE_CONTENT_COPY.instagramHint}
-        error={errors.instagram}
-        disabled={disabled}
-        autoComplete="off"
-      />
+          <FormField
+            label={SITE_CONTENT_COPY.instagram}
+            value={value.instagram}
+            onChange={(v) => onText("instagram", v)}
+            placeholder="@tuconsultorio"
+            hint={SITE_CONTENT_COPY.instagramHint}
+            error={errors.instagram}
+            disabled={disabled}
+            autoComplete="off"
+          />
+        </>
+      )}
     </>
   );
 }

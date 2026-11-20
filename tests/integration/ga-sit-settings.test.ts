@@ -197,6 +197,75 @@ describe.skipIf(!RUN)("[GA-SIT-S] ajustes del sitio y «Pedir el Sitio»", () =>
     expect(await db.supportThread.count({ where: { tenantId: B.tenantId } })).toBe(1);
   });
 
+  it("[GA-C6-ZF-2] Plataforma cierra el ticket sin otorgar: el panel deja de decir «Pedido enviado» y se puede pedir de nuevo (ticket nuevo)", async () => {
+    const C = await createEphemeralTenant(db, { saasPlan: "CONSULTORIO" });
+    try {
+      asUser(C.userId);
+      const { requestSiteUpgrade } = await request();
+      const { getSiteSettings } = await settings();
+      const r1 = await requestSiteUpgrade({ payment: "ONE_TIME" });
+      expect(r1).toMatchObject({ ok: true, data: { alreadySent: false } });
+      const first = (r1 as { ok: true; data: { threadId: string } }).data.threadId;
+      const open = (await getSiteSettings()) as { ok: true; data: { editor: { panel: string; request: unknown } } };
+      expect(open.data.editor.panel).toBe("requested");
+
+      await db.supportThread.update({ where: { id: first }, data: { status: "CLOSED", closedAt: new Date() } });
+      const closed = (await getSiteSettings()) as { ok: true; data: { editor: { panel: string; request: unknown } } };
+      expect(closed.data.editor.panel).toBe("base");
+      expect(closed.data.editor.request).toBeNull();
+
+      const r2 = await requestSiteUpgrade({ payment: "ONE_TIME", message: "Otra vez." });
+      expect(r2).toMatchObject({ ok: true, data: { alreadySent: false } });
+      const second = (r2 as { ok: true; data: { threadId: string } }).data.threadId;
+      expect(second).not.toBe(first);
+      expect(await db.supportThread.count({ where: { tenantId: C.tenantId } })).toBe(2);
+      expect((await db.tenantSite.findUniqueOrThrow({ where: { tenantId: C.tenantId } })).requestThreadId).toBe(second);
+      expect(((await getSiteSettings()) as { ok: true; data: { editor: { panel: string } } }).data.editor.panel).toBe("requested");
+    } finally {
+      await C.cleanup();
+    }
+  });
+
+  it("[GA-C6-ZF-4] «Bonificado con el pago anual» solo si la oferta lanzamiento rige hoy para el plan del consultorio", async () => {
+    const cfg0 = await db.saasOfferConfig.findUniqueOrThrow({ where: { id: "default" } });
+    const C = await createEphemeralTenant(db, { saasPlan: "CONSULTORIO" });
+    const I = await createEphemeralTenant(db, { saasPlan: "INDIVIDUAL" });
+    try {
+      const { requestSiteUpgrade } = await request();
+      const { getSiteSettings } = await settings();
+      // Oferta apagada (etapa «lista»): ni la línea ni la opción, y el server rechaza ANNUAL.
+      await db.saasOfferConfig.update({ where: { id: "default" }, data: { annualPublic: false } });
+      asUser(C.userId);
+      const off = (await getSiteSettings()) as { ok: true; data: { editor: { annualBonus: unknown } } };
+      expect(off.data.editor.annualBonus).toBeNull();
+      expect(await requestSiteUpgrade({ payment: "ANNUAL" })).toMatchObject({ ok: false });
+      expect(await db.supportThread.count({ where: { tenantId: C.tenantId } })).toBe(0);
+
+      // Etapa «anual» con la oferta prendida para Consultorio y Clínica, sin fechas: rige para C, no para Individual.
+      await db.saasOfferConfig.update({
+        where: { id: "default" },
+        data: { annualPublic: true, launchEnabled: true, launchStartsOn: null, launchEndsOn: null, launchPlans: ["CONSULTORIO", "CLINICA"] },
+      });
+      const on = (await getSiteSettings()) as { ok: true; data: { editor: { annualBonus: { planLabels: string[] } | null } } };
+      expect(on.data.editor.annualBonus?.planLabels).toEqual(["Consultorio", "Clínica"]);
+      asUser(I.userId);
+      expect(((await getSiteSettings()) as { ok: true; data: { editor: { annualBonus: unknown } } }).data.editor.annualBonus).toBeNull();
+      expect(await requestSiteUpgrade({ payment: "ANNUAL" })).toMatchObject({ ok: false });
+      // Vencida (terminó ayer): tampoco.
+      await db.saasOfferConfig.update({ where: { id: "default" }, data: { launchEndsOn: new Date("2026-01-01T00:00:00Z") } });
+      asUser(C.userId);
+      expect(await requestSiteUpgrade({ payment: "ANNUAL" })).toMatchObject({ ok: false });
+      await db.saasOfferConfig.update({ where: { id: "default" }, data: { launchEndsOn: null } });
+      expect(await requestSiteUpgrade({ payment: "ANNUAL" })).toMatchObject({ ok: true, data: { alreadySent: false } });
+      expect((await db.tenantSite.findUniqueOrThrow({ where: { tenantId: C.tenantId } })).requestedPayment).toBe("ANNUAL");
+    } finally {
+      const { id: _id, updatedAt: _u, ...rest } = cfg0;
+      await db.saasOfferConfig.update({ where: { id: "default" }, data: rest });
+      await C.cleanup();
+      await I.cleanup();
+    }
+  });
+
   it("[GA-SIT-S6] la auditoría lleva las claves que cambiaron, nunca los valores", async () => {
     asUser(A.userId);
     const { getSiteSettings, updateSiteSettings } = await settings();

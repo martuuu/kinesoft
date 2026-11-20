@@ -41,10 +41,13 @@ import { SupportThreadError, createThreadInTx, ticketSubject } from "@/lib/suppo
 import { TICKET_TOPIC_LABEL } from "@/lib/support-ticket-sources";
 import { TENANT_ACCESS_SELECT, effectiveMode, publicSurfacesOpen, tenantAccessFor } from "@/lib/tenant-access";
 import { siteTierFor } from "@/lib/site-tier";
+import { getPublicOffer } from "@/lib/saas-offer-public";
+import { toARDateKey } from "@/lib/datetime-ar";
 import {
   SITE_REQUEST_PAYMENT_LABEL,
   SITE_SETTINGS_COPY,
   SiteRequestInput,
+  siteAnnualBonusOf,
   type SiteRequestResult,
   type SiteRequestValues,
 } from "@/lib/clinic-site-settings-schemas";
@@ -84,10 +87,13 @@ export async function requestSiteUpgrade(input: SiteRequestValues): Promise<Acti
     const tenantId = actor.tenantId;
     const userId = actor.userId;
     const now = new Date();
+    // Fuera de la tx de RLS: cache global de la oferta, nunca tira (respaldo «lista» = sin bonificación anual).
+    const offer = await getPublicOffer();
 
     let r:
       | { kind: "not-found" }
       | { kind: "has-site" }
+      | { kind: "no-annual" }
       | { kind: "done"; result: SiteRequestResult; subject: string };
     try {
       r = await runWithRls(tenantId, async (tx) => {
@@ -107,7 +113,13 @@ export async function requestSiteUpgrade(input: SiteRequestValues): Promise<Acti
           SELECT "requestedAt", "requestThreadId", "updatedAt" FROM "TenantSite" WHERE "tenantId" = ${tenantId} FOR UPDATE`;
         const cur = rows[0];
         if (!cur) return { kind: "not-found" as const };
-        if (cur.requestedAt) {
+        // C6-ZA-2 (`[GA-C6-ZF-2]`): el pedido vigente es el que tiene su ticket ABIERTO. Si Plataforma lo cerró sin otorgar
+        // (o el hilo no existe), el pedido está vencido y se abre uno nuevo; antes quedaba «Pedido enviado» para siempre.
+        // Se mira con la fila de `TenantSite` bloqueada: dos pedidos a la vez siguen dando un solo ticket.
+        const thread = cur.requestedAt && cur.requestThreadId
+          ? await tx.supportThread.findFirst({ where: { id: cur.requestThreadId, tenantId }, select: { status: true } })
+          : null;
+        if (cur.requestedAt && thread?.status === "OPEN") {
           return {
             kind: "done" as const,
             subject: "",
@@ -115,6 +127,11 @@ export async function requestSiteUpgrade(input: SiteRequestValues): Promise<Acti
           };
         }
 
+        // C6-ZA-4 (`[GA-C6-ZF-4]`): «Bonificado con el pago anual» solo si la oferta rige hoy para este plan (el panel ya
+        // no ofrece la opción; esto frena un cliente viejo o armado a mano).
+        if (v.payment === "ANNUAL" && !siteAnnualBonusOf(offer, t.saasPlan, toARDateKey(now))) {
+          return { kind: "no-annual" as const };
+        }
         const template = v.template ?? null;
         const subject = ticketSubject("PLAN_CHANGE", SITE_REQUEST_PAYMENT_LABEL[v.payment], "SITE_REQUEST");
         const body = [
@@ -164,6 +181,7 @@ export async function requestSiteUpgrade(input: SiteRequestValues): Promise<Acti
 
     if (r.kind === "not-found") return { ok: false as const, error: SITE_SETTINGS_COPY.notFound };
     if (r.kind === "has-site") return { ok: false as const, error: SITE_SETTINGS_COPY.requestAlreadySite };
+    if (r.kind === "no-annual") return { ok: false as const, error: SITE_SETTINGS_COPY.requestNoAnnual, fieldErrors: { payment: [SITE_SETTINGS_COPY.requestNoAnnual] } };
     if (!r.result.alreadySent && r.result.threadId) {
       revalidatePath("/configuracion");
       await notifyPlatform(actor.tenantId, actor.userId, actor.tenantName, r.result.threadId, r.subject);

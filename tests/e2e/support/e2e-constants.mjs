@@ -27,3 +27,8 @@ export const E2E_STATE_DIR = resolve(E2E_REPO_ROOT, "tests/e2e/.state");
 export const E2E_USERS_FILE = resolve(E2E_STATE_DIR, "users.json");
 export const E2E_FIXTURE_FILE = resolve(E2E_STATE_DIR, "fixture.json");
 export const E2E_PASSWORD = "e2e-Clave-123";
+/**
+ * C6-QA-2: secreto del cron del server del E2E (literal local, nunca de `.env*`). Lo pone `start-server.mjs` en el
+ * env del hijo y lo usa la spec que llama `/api/cron/daily` (`[GA-OFE-E2E3]`, solo con `E2E_RUN_DAILY_CRON=1`).
+ */
+export const E2E_CRON_SECRET = "e2e-cron-secret-solo-local";

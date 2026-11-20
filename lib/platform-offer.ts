@@ -67,7 +67,11 @@ export async function getOfferSettings(): Promise<OfferSettings> {
   const pub = row ? publicOfferOf(row) : null;
   const offer = pub?.offer ?? OFFER_DEFAULTS;
   const nextOf = (kind: OfferChangeKind, plan: string | null = null): OfferPendingChange | null => {
-    const p = pending.find((x) => x.kind === kind && x.plan === plan);
+    // El que va a regir (C6-ZA-1, `[GA-C6-ZF-1b]`): el de vigencia más temprana y, entre los de esa misma vigencia, el
+    // último programado (el cron los aplica por creación y el último gana; los anteriores quedan pisados ese mismo día).
+    const mine = pending.filter((x) => x.kind === kind && x.plan === plan);
+    const first = mine[0];
+    const p = first ? mine.filter((x) => x.effectiveFrom.getTime() === first.effectiveFrom.getTime()).at(-1) : undefined;
     const value = p ? offerChangeOfRow(p) : null;
     return p && value ? { changeId: p.id, value, effectiveFrom: toARDateKey(p.effectiveFrom) } : null;
   };

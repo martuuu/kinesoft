@@ -168,8 +168,8 @@ export function SiteTiers({ model }: { model: PricingModel }) {
             <p className={b.mono}>{model.sitePrice} por única vez</p>
             <h3>Sitio</h3>
             <p>
-              Una página completa: turnos, servicios, profesionales, horarios, sedes, obras sociales y contacto. Elegís
-              entre tres estilos y la editás desde Configuración.
+              Una página completa: turnos, servicios, profesionales, horarios, sedes, obras sociales y contacto, con un
+              diseño prolijo y tus colores. La editás desde Configuración.
             </p>
           </li>
           <li>

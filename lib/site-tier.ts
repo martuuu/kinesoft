@@ -71,7 +71,11 @@ export function siteTierFor(grants: ReadonlyArray<SiteGrantRow>, now: Date, ctx:
 // ──────────────────────────────────────────────────────────────────────
 
 /** Por qué una bonificación viva hoy no cuenta: falta de pago (o prueba vencida), baja, o plan Individual. */
-export type SitePausedReason = "unpaid" | "cancelled" | "plan";
+/**
+ * Por qué una bonificación viva hoy no cuenta. «account» (C6-ZA-10, `[GA-C6-ZF-10]`): Plataforma suspendió o dio de
+ * baja el consultorio. Antes caía en «unpaid» («pago pendiente») y aparecía en «Para revisar» como si debiera plata.
+ */
+export type SitePausedReason = "unpaid" | "cancelled" | "plan" | "account";
 
 /**
  * Datos de la suscripción que necesita el «hasta cuándo sigue». Todas las fechas son días AR `YYYY-MM-DD`. Se arman
@@ -182,7 +186,9 @@ export function siteTierStatus(
         ? "plan"
         : sub.accessReason === "cancelled"
           ? "cancelled"
-          : "unpaid"
+          : sub.accessReason === "tenant_suspended" || sub.accessReason === "tenant_closed"
+            ? "account"
+            : "unpaid"
       : null;
 
   let keepsUntil: string | null = null;

@@ -14,13 +14,20 @@
  */
 import { useState } from "react";
 import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { ACCESS_WALL_PLANS_HREF } from "@/components/ui/access-wall";
 import { Drawer } from "@/components/ui/drawer";
 import { FormField } from "@/components/ui/form-field";
 import { Tag } from "@/components/ui/tag";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { requestSiteUpgrade } from "@/lib/clinic-site-request";
-import { SITE_REQUEST_MESSAGE_MAX, SITE_REQUEST_PAYMENT_LABEL, type SiteEditor } from "@/lib/clinic-site-settings-schemas";
+import {
+  SITE_REQUEST_MESSAGE_MAX,
+  SITE_REQUEST_PAYMENT_LABEL,
+  planLabelsList,
+  type SiteAnnualBonus,
+  type SiteEditor,
+} from "@/lib/clinic-site-settings-schemas";
 import type { SiteRequestPayment } from "@/lib/clinic-site-types";
 import { siteSavedSummary, sitePriceLine } from "./site-panel-logic";
 import styles from "../site-panel.module.css";
@@ -37,13 +44,15 @@ export const SITE_UPGRADE_COPY = {
   siteName: "Sitio",
   siteItems: [
     "Todo lo de Base, y además:",
-    "Profesionales con foto, especialidad y «Sacar turno con…»",
+    // C6-ZA-3: «Precisa» no pinta fotos (C-SIT3: tampoco viajan); no se promete lo que el estilo no muestra.
+    "Profesionales con especialidad y «Sacar turno con…»",
     "Servicios con duración y, si querés, el valor",
     "Horarios, sedes con cómo llegar y obras sociales",
     "Contacto con WhatsApp e Instagram",
     "Lo dejamos listo nosotros: la puesta a punto inicial va incluida",
   ],
-  annual: "Bonificado si pagás el año: en los planes Consultorio o Clínica, pagando el año entero el Sitio no se cobra.",
+  // C6-ZA-4: los planes salen de la oferta vigente (`editor.annualBonus`), nunca escritos fijos.
+  annual: (plans: string) => `Bonificado si pagás el año: en los planes ${plans}, pagando el año entero el Sitio no se cobra.`,
   request: "Pedir el Sitio",
   requested: "Pedido enviado",
   proName: "Sitio PRO",
@@ -54,7 +63,7 @@ export const SITE_UPGRADE_COPY = {
   drawerTitle: "Pedir el Sitio",
   drawerLead: "No se cobra nada ahora. Te escribimos al mail del consultorio para coordinar el pago y la puesta a punto.",
   oneTimeHint: "Seguís con tu plan como hasta ahora.",
-  annualHint: "En Consultorio o Clínica, pagando el año entero, el Sitio no se cobra. Te mandamos el detalle antes de cambiar nada.",
+  annualHint: (plans: string) => `En ${plans}, pagando el año entero, el Sitio no se cobra. Te mandamos el detalle antes de cambiar nada.`,
   message: "¿Algo que quieras contarnos?",
   messageHint: "Opcional.",
   send: "Enviar pedido",
@@ -64,13 +73,18 @@ export const SITE_UPGRADE_COPY = {
   dirty: "Si cerrás ahora, el pedido no se envía.",
 } as const;
 
+/** Formas de pago del Drawer: ANNUAL solo si la bonificación rige hoy para el plan del consultorio (C6-ZA-4). */
+export function sitePaymentOptions(bonus: SiteAnnualBonus | null): SiteRequestPayment[] {
+  return bonus ? ["ONE_TIME", "ANNUAL"] : ["ONE_TIME"];
+}
+
 export function SiteUpgradeCard({
   editor,
   hasSideImage,
   disabled,
   onRequested,
 }: {
-  editor: Pick<SiteEditor, "panel" | "sitePriceCents" | "content">;
+  editor: Pick<SiteEditor, "panel" | "sitePriceCents" | "content" | "tier" | "annualBonus">;
   hasSideImage: boolean;
   disabled?: boolean;
   onRequested: (requestedAt: string) => void;
@@ -78,6 +92,10 @@ export function SiteUpgradeCard({
   const [open, setOpen] = useState(false);
   const requested = editor.panel === "requested";
   const price = sitePriceLine(editor.sitePriceCents);
+  const bonus = editor.annualBonus;
+  // C6-ZA-9: si volvió al Base porque la bonificación está en pausa (pago, baja, plan), lo que la recupera es la
+  // suscripción, no comprar el Sitio: «Recuperar» lleva a «Plan y uso».
+  const pausedBonus = editor.tier.paused !== null;
 
   return (
     <>
@@ -86,9 +104,15 @@ export function SiteUpgradeCard({
           <h3 className={styles.sectionTitle}>{SITE_UPGRADE_COPY.fallenTitle}</h3>
           <p className={styles.lead}>{siteSavedSummary(editor.content, hasSideImage)}</p>
           <div>
-            <Button type="button" variant="primary" onClick={() => setOpen(true)} disabled={disabled}>
-              {SITE_UPGRADE_COPY.recover}
-            </Button>
+            {pausedBonus ? (
+              <ButtonLink href={ACCESS_WALL_PLANS_HREF} variant="primary">
+                {SITE_UPGRADE_COPY.recover}
+              </ButtonLink>
+            ) : (
+              <Button type="button" variant="primary" onClick={() => setOpen(true)} disabled={disabled}>
+                {SITE_UPGRADE_COPY.recover}
+              </Button>
+            )}
           </div>
         </Card>
       ) : (
@@ -122,7 +146,7 @@ export function SiteUpgradeCard({
                   <li key={i}>{i}</li>
                 ))}
               </ul>
-              <p className={styles.toggleHint}>{SITE_UPGRADE_COPY.annual}</p>
+              {bonus && <p className={styles.toggleHint}>{SITE_UPGRADE_COPY.annual(planLabelsList(bonus.planLabels))}</p>}
               <Button
                 type="button"
                 variant="primary"
@@ -142,6 +166,7 @@ export function SiteUpgradeCard({
       <RequestSiteDrawer
         open={open}
         priceLine={price}
+        annualBonus={bonus}
         onClose={() => setOpen(false)}
         onSent={(at) => {
           setOpen(false);
@@ -155,11 +180,13 @@ export function SiteUpgradeCard({
 export function RequestSiteDrawer({
   open,
   priceLine,
+  annualBonus,
   onClose,
   onSent,
 }: {
   open: boolean;
   priceLine: string;
+  annualBonus: SiteAnnualBonus | null;
   onClose: () => void;
   onSent: (requestedAt: string) => void;
 }) {
@@ -184,12 +211,12 @@ export function RequestSiteDrawer({
         <p className={styles.lead}>{SITE_UPGRADE_COPY.drawerLead}</p>
         <fieldset className={styles.paletteField}>
           <legend className={styles.paletteLegend}>¿Cómo lo querés pagar?</legend>
-          {(["ONE_TIME", "ANNUAL"] as const).map((p) => (
+          {sitePaymentOptions(annualBonus).map((p) => (
             <label key={p} className={`${styles.radioRow} ${payment === p ? styles.radioRowOn : ""}`}>
               <input type="radio" name="site-payment" value={p} checked={payment === p} onChange={() => setPayment(p)} disabled={save.busy} />
               <span>
                 <span className={styles.toggleLabel}>{p === "ONE_TIME" ? `Pagar ${priceLine.split(" · ")[0]}` : SITE_REQUEST_PAYMENT_LABEL.ANNUAL}</span>
-                <span className={styles.toggleHint}>{p === "ONE_TIME" ? SITE_UPGRADE_COPY.oneTimeHint : SITE_UPGRADE_COPY.annualHint}</span>
+                <span className={styles.toggleHint}>{p === "ONE_TIME" || !annualBonus ? SITE_UPGRADE_COPY.oneTimeHint : SITE_UPGRADE_COPY.annualHint(planLabelsList(annualBonus.planLabels))}</span>
               </span>
             </label>
           ))}

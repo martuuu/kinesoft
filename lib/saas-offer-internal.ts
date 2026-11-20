@@ -192,11 +192,12 @@ export async function scheduleOfferChangeInTx(
 
   if (appliedNow) {
     await writeCurrentInTx(tx, v, p.actorId);
-    // C-OFE3 (regla PL-Z a1#4 de los precios): los pendientes del MISMO tipo (y plan) que ya entraron en vigencia y el
-    // cron todavía no aplicó quedan pisados por este, que es más nuevo: se marcan aplicados para que el cron de mañana
-    // no vuelva al valor viejo (`[GA-OFE-S3]`). Los de vigencia futura siguen pendientes; los de otro tipo, intactos.
+    // C-OFE3 (regla PL-Z a1#4 de los precios) + D-OFE-9: un cambio aplicado YA pisa todos los pendientes del MISMO tipo
+    // (y plan), vencidos o futuros: se marcan aplicados para que el cron no vuelva al valor viejo (`[GA-OFE-S3]`) ni
+    // reponga mañana uno programado antes (C6-ZA-1, `[GA-C6-ZF-1]`: el editor promete «pisa lo programado», y no hay
+    // «cancelar»). Los de otro tipo, intactos.
     await tx.saasOfferChange.updateMany({
-      where: { kind: v.kind, plan, appliedAt: null, effectiveFrom: { lte: p.now }, id: { not: id } },
+      where: { kind: v.kind, plan, appliedAt: null, id: { not: id } },
       data: { appliedAt: p.now },
     });
   }

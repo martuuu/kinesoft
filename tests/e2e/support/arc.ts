@@ -167,7 +167,22 @@ export async function expectNoPageScrollX(page: Page): Promise<void> {
  */
 const E2E_SERVICE_ROLE_KEY = "e2e-service-key";
 const RECOVERY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
-const ARC_RECOVERY_CODES = ["e2earcaaaa", "e2earcbbbb", "e2earccccc", "e2earcdddd", "e2earceeee"] as const;
+/**
+ * Códigos de recuperación del superadmin de la spec. Son de UN solo uso (la app los marca usados): C6-QA-1 (cierre de
+ * la corrida 6) encontró que `platformLogin` gastaba siempre el primero, así que el segundo login del mismo superadmin
+ * en una spec (ga-ofe hace varios) rebotaba en la 2FA. Ahora hay 16 y `platformLogin` rota con un contador por usuario.
+ */
+const ARC_RECOVERY_CODES: readonly string[] = "abcdefghjkmnpqrs".split("").map((ch) => `e2earc${ch.repeat(4)}`);
+/** Cuántos códigos gastó cada superadmin en este proceso (worker) de Playwright. */
+const recoveryUsed = new Map<string, number>();
+
+function nextRecoveryCode(userId: string): string {
+  const n = recoveryUsed.get(userId) ?? 0;
+  const code = ARC_RECOVERY_CODES[n];
+  if (!code) throw new Error(`e2e: el superadmin ${userId} ya gastó sus ${ARC_RECOVERY_CODES.length} códigos de recuperación`);
+  recoveryUsed.set(userId, n + 1);
+  return code;
+}
 
 function recoveryHash(userId: string, code: string): string {
   for (const ch of code) if (!RECOVERY_ALPHABET.includes(ch)) throw new Error(`código de recuperación inválido: ${code}`);
@@ -203,7 +218,7 @@ export async function platformLogin(browser: Browser, u: User, probe: string): P
   const page = await ctx.newPage();
   await page.goto(`/login?next=${encodeURIComponent(probe)}`);
   await submitLogin(page, u, { next: probe });
-  await passTwoFactorWithRecovery(page, ARC_RECOVERY_CODES[0]);
+  await passTwoFactorWithRecovery(page, nextRecoveryCode(u.id));
   await page.goto(probe);
   return { ctx, page };
 }

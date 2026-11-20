@@ -330,7 +330,8 @@ export const HOME_OFFER = {
     },
     sitio: {
       name: "Sitio",
-      text: "La página de tu consultorio: turnos, servicios, profesionales, horarios, sedes y contacto, en uno de tres estilos.",
+      // C6-ZA-3: un solo estilo («Precisa», recorte del 21-nov): no se prometen tres.
+      text: "La página de tu consultorio: turnos, servicios, profesionales, horarios, sedes y contacto, con un diseño prolijo y tus colores.",
       textLista: "Una página más completa para tu consultorio. Contanos qué necesitás.",
     },
     pro: {

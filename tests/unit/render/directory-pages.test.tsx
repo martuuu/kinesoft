@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({
   snapshot: null as unknown as DirectorySnapshot,
   snapshotCalls: 0,
   aliases: {} as Record<string, string>,
+  /** Sede que devuelve `getClinicSite` (null = sin sede publicada). */
+  site: null as null | { slug: string; tier: "base" | "sitio" },
 }));
 
 vi.mock("@/lib/directory-internal", () => ({
@@ -29,7 +31,7 @@ vi.mock("@/lib/public-booking-internal", () => ({
 }));
 // CF3 (SD-U): la ficha de consultorio pide la sede (canonical → `/<slug>` si está publicada). Acá ninguna lo está (el
 // caso con sede lo fija `tests/unit/render/cf3-sede-page.test.tsx`); mock explícito para que nunca toque la base.
-vi.mock("@/lib/clinic-site-internal", () => ({ getClinicSite: async () => null }));
+vi.mock("@/lib/clinic-site-internal", () => ({ getClinicSite: async () => state.site }));
 vi.mock("next/navigation", () => ({
   // El encabezado del sitio de la marca (isla `HeaderBar`) lee la ruta actual para `aria-current`.
   usePathname: () => "/",
@@ -262,6 +264,17 @@ describe("[DIR-3a] metadata según el modo (C-DIR2, C-DIR5)", () => {
     expect(c.title).toEqual({ absolute: `Kine Centro · Consultorios · ${BRAND_NAME}` });
     expect(c.alternates?.canonical).toBe("/consultorios/kine-centro");
     expect(c.robots).toEqual({ index: true, follow: true });
+
+    // [GA-C6-ZF-8] (C6-ZA-8): el canónico pasa a `/<slug>` solo si la sede está en nivel Sitio; una sede en Base (logo y
+    // «Sacar turno») no reemplaza la ficha del directorio, que tiene más contenido.
+    try {
+      state.site = { slug: "kine-centro", tier: "base" };
+      expect((await clinicMetadata({ params: { slug: "kine-centro" } })).alternates?.canonical).toBe("/consultorios/kine-centro");
+      state.site = { slug: "kine-centro", tier: "sitio" };
+      expect((await clinicMetadata({ params: { slug: "kine-centro" } })).alternates?.canonical).toBe("/kine-centro");
+    } finally {
+      state.site = null;
+    }
 
     const l = await listMetadata({ searchParams: { pagina: "2" } });
     expect(l.alternates?.canonical).toBe("/profesionales?pagina=2");

@@ -26,6 +26,9 @@
  *     decide la action contra la fila bloqueada: depende del valor guardado, no del input.
  */
 import { z } from "zod";
+import type { SaasPlan } from "@prisma/client";
+import { offerForStage, siteBonusApplies, type MarketingOffer, type PricingStage } from "@/lib/marketing/offer";
+import { PLAN_DEFAULTS, SAAS_PLANS } from "@/lib/saas-plans-logic";
 import { PUBLIC_DESCRIPTION_MAX } from "@/lib/directory-constants";
 import { normalizeArMobile } from "@/lib/phone-e164";
 import { ALL_PALETTES, type AppPalette } from "@/lib/brand-palettes";
@@ -73,6 +76,7 @@ export const SITE_SETTINGS_COPY = {
   supportPublish: "Soporte puede ayudar con el contenido del sitio, pero publicarlo o despublicarlo lo decide el consultorio.",
   requestSupport: "El pedido del Sitio lo hace el consultorio: soporte no lo puede pedir en su nombre.",
   requestAlreadySite: "Ya tenés el Sitio.",
+  requestNoAnnual: "La bonificación con el pago anual no rige hoy para tu plan. Podés pedirlo con el pago único.",
   requestMessageTooLong: "El mensaje puede tener hasta 1000 caracteres.",
   requestPayment: "Elegí cómo lo querés pagar.",
 } as const;
@@ -290,6 +294,31 @@ export const SITE_REQUEST_PAYMENT_LABEL: Record<SiteRequestPayment, string> = {
 
 export type SiteRequestResult = { requestedAt: string; threadId: string | null; alreadySent: boolean };
 
+/**
+ * «Bonificado con el pago anual» (C6-ZA-4, `[GA-C6-ZF-4]`): rige solo si la oferta lanzamiento rige HOY (etapa «anual»
+ * —en «lista» no se puede pagar el año—, interruptor prendido, dentro de sus fechas en hora de Argentina) y el plan del
+ * consultorio está entre los de la oferta. Antes la línea y la opción del Drawer estaban escritas fijas («Consultorio o
+ * Clínica») y se mostraban con la oferta apagada o vencida. Lo usan el panel (línea y opción ANNUAL) y el server
+ * (`requestSiteUpgrade` rechaza ANNUAL si no rige). null = no rige.
+ */
+export type SiteAnnualBonus = { planLabels: string[] };
+export function siteAnnualBonusOf(
+  pub: { offer: MarketingOffer; stage: PricingStage },
+  plan: SaasPlan,
+  todayKey: string
+): SiteAnnualBonus | null {
+  const offer = offerForStage(pub.offer, pub.stage);
+  if (!siteBonusApplies(offer, plan, todayKey)) return null;
+  const plans = SAAS_PLANS.filter((p) => offer.launch.plans.includes(p));
+  return { planLabels: plans.map((p) => PLAN_DEFAULTS[p].label) };
+}
+
+/** «Consultorio o Clínica» / «Consultorio, Clínica o Libre». */
+export function planLabelsList(labels: readonly string[]): string {
+  if (labels.length <= 1) return labels[0] ?? "";
+  return `${labels.slice(0, -1).join(", ")} o ${labels[labels.length - 1]}`;
+}
+
 // ── Estado del editor (lo que suma `getSiteSettings`) ─────────────────────────────────────────────────────────────
 
 /** Estados del panel de SIT-D §6.1. */
@@ -326,6 +355,8 @@ export type SiteEditor = {
   bios: { written: number; total: number };
   /** Precio del Sitio de la oferta vigente (`getPublicOffer`, D-SIT-23). */
   sitePriceCents: number;
+  /** La bonificación con el pago anual, si rige hoy para el plan del consultorio (`siteAnnualBonusOf`); null = no. */
+  annualBonus: SiteAnnualBonus | null;
   /** Tarjeta «Página de consultorios» (§4.10). */
   showcase: ShowcaseSettings;
   /** Imagen lateral de Base «Partida» ya subida (URL firmada de 60 s de la chica), o null. */

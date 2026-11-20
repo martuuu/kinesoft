@@ -64,7 +64,7 @@ sesiones antes de empezar. Manda sobre el brief de la corrida 5 donde se contrad
 3. Comparar contra el prototipo aprobado (`brand-kit/prototipos/…`) en las mismas posiciones.
 4. Arnés: copia aislada sin `.env*` en
    `/private/tmp/claude-501/-Users-martinnavarro-Documents-kinesoft/073e1d7d-a6e0-435e-8c86-0e06b3a3c46f/scratchpad/iso/app`
-   con `next dev` en http://localhost:3100 (base local de Docker). Después de editar:
+   con `next dev` en http://localhost:3200 (base local de Docker; **:3100 es de otro proyecto de Martin, no usarlo**). Después de editar:
    `/private/tmp/claude-501/-Users-martinnavarro-Documents-kinesoft/073e1d7d-a6e0-435e-8c86-0e06b3a3c46f/scratchpad/iso/sync.sh`.
    Scripts Playwright como `_tmp-<sesión>-*.mjs` en la raíz del repo (escribilos con la herramienta de archivos y
    borralos al final con su ruta literal). Capturas en el scratchpad, carpeta de la sesión.

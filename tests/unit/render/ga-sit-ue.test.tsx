@@ -30,7 +30,8 @@ import {
   siteTierLabel,
   SITE_TIER_COPY,
 } from "@/components/configuracion/panels/site-panel/site-panel-logic";
-import { SiteUpgradeCard, SITE_UPGRADE_COPY } from "@/components/configuracion/panels/site-panel/site-upgrade";
+import { SiteUpgradeCard, SITE_UPGRADE_COPY, sitePaymentOptions } from "@/components/configuracion/panels/site-panel/site-upgrade";
+import { SITE_SECTION_ROWS, sectionRowVisible } from "@/components/configuracion/panels/site-panel/site-panel-logic";
 import { ShowcaseCard, SHOWCASE_CARD_COPY, showcaseConfirmFor } from "@/components/configuracion/panels/site-panel/showcase-card";
 import { BASE_LAYOUT_COPY } from "@/components/configuracion/panels/site-panel/base-layout-field";
 import { SITE_CONTENT_COPY } from "@/components/configuracion/panels/site-panel/site-content-fields";
@@ -67,6 +68,7 @@ const editor = (over: Partial<SiteEditor> = {}): SiteEditor => ({
   ],
   bios: { written: 1, total: 3 },
   sitePriceCents: 14_900_000,
+  annualBonus: { planLabels: ["Consultorio", "Clínica"] },
   showcase: { listed: false, listedAt: null, label: null, defaultLabel: "Kinesiología y osteopatía", hiddenAt: null, hiddenReason: null },
   ...over,
 });
@@ -139,6 +141,56 @@ describe("[GA-SIT-UE] Configuración › Sitio web con niveles", () => {
     expect(fallen).toContain("Guardamos tu estilo (Precisa), la imagen de tu página y tus textos y qué secciones mostrar.");
     expect(fallen).toContain(SITE_UPGRADE_COPY.recover);
     expect(siteSavedSummary({ template: null, instagram: null, visitNote: null }, false)).toBe("Guardamos tu diseño y tus textos y qué secciones mostrar.");
+  });
+
+  it("[GA-C6-ZF-3] sin «con foto» ni «la foto de quien eligió mostrarla»: «Precisa» no pinta fotos", () => {
+    const out = renderToStaticMarkup(<SiteUpgradeCard editor={editor()} hasSideImage={false} onRequested={() => {}} />);
+    expect(out).not.toMatch(/foto/i);
+    expect(SITE_SECTION_ROWS.map((r) => r.hint ?? "").join(" ")).not.toMatch(/foto/i);
+  });
+
+  it("[GA-C6-ZF-4u] la bonificación anual sale de la oferta: sin oferta vigente no hay línea ni opción ANNUAL; los planes, de la oferta", () => {
+    const on = renderToStaticMarkup(<SiteUpgradeCard editor={editor({ annualBonus: { planLabels: ["Consultorio", "Clínica", "Libre"] } })} hasSideImage={false} onRequested={() => {}} />);
+    expect(on).toContain("en los planes Consultorio, Clínica o Libre");
+    expect(sitePaymentOptions({ planLabels: ["Consultorio"] })).toEqual(["ONE_TIME", "ANNUAL"]);
+    const off = renderToStaticMarkup(<SiteUpgradeCard editor={editor({ annualBonus: null })} hasSideImage={false} onRequested={() => {}} />);
+    expect(off).not.toContain("Bonificado");
+    expect(sitePaymentOptions(null)).toEqual(["ONE_TIME"]);
+  });
+
+  it("[GA-C6-ZF-5] con el diseño clásico no se ofrecen Secciones, Instagram ni indicaciones; «Antes de venir» solo con «Cálida»", () => {
+    const classic = html(settings(editor({ panel: "site", tier: tier({ tier: "SITIO", source: "LEGACY", hadSite: true }) })));
+    expect(classic).toContain(SITE_CONTENT_COPY.switchTo("Precisa"));
+    expect(classic).not.toContain(SITE_CONTENT_COPY.sectionsTitle);
+    expect(classic).not.toContain(SITE_CONTENT_COPY.instagram);
+    expect(classic).not.toContain(SITE_CONTENT_COPY.arrival("Fisherton"));
+    const precisa = html(settings(editor({ panel: "site", tier: tier({ tier: "SITIO", source: "PURCHASE", hadSite: true }), content: { ...editor().content, template: "PRECISA" } })));
+    expect(precisa).toContain(SITE_CONTENT_COPY.sectionsTitle);
+    expect(precisa).not.toContain(SITE_CONTENT_COPY.visitNote);
+  });
+
+  it("[GA-C6-ZF-6] Servicios cuelga de Profesionales (el DTO lo saca de ahí) y Horarios avisa que sin ellos queda el resumen; con Profesionales apagado no se ven sus hijos ni nietos", () => {
+    const row = (k: string) => SITE_SECTION_ROWS.find((r) => r.key === k)!;
+    expect(row("showServices").parent).toBe("showPractitioners");
+    // Horarios también gobierna `openingSummary`, que no depende de los profesionales: no cuelga, pero lo avisa.
+    expect(row("showHours").parent).toBeUndefined();
+    expect(row("showHours").hint).toContain("Sin Profesionales queda solo el resumen");
+    expect(row("showPractitioners").hint).toContain("tampoco se ven los servicios ni la grilla de horarios");
+    const t = { ...toggles, showPractitioners: false, showServices: true };
+    expect(sectionRowVisible(row("showServices"), t)).toBe(false);
+    expect(sectionRowVisible(row("showPrices"), t)).toBe(false);
+    expect(sectionRowVisible(row("showLocations"), t)).toBe(true);
+  });
+
+  it("[GA-C6-ZF-9] con la bonificación en pausa, «Recuperar mi Sitio» lleva a la suscripción, no al Drawer de compra", () => {
+    const paused = renderToStaticMarkup(
+      <SiteUpgradeCard editor={editor({ panel: "fallen", tier: tier({ hadSite: true, paused: "unpaid", bonusPaused: "unpaid" }) })} hasSideImage={false} onRequested={() => {}} />
+    );
+    expect(paused).toMatch(new RegExp(`<a[^>]*href="/configuracion\\?tab=plan"[^>]*>${SITE_UPGRADE_COPY.recover}</a>`));
+    const notPaused = renderToStaticMarkup(
+      <SiteUpgradeCard editor={editor({ panel: "fallen", tier: tier({ hadSite: true }) })} hasSideImage={false} onRequested={() => {}} />
+    );
+    expect(notPaused).toMatch(new RegExp(`<button[^>]*>${SITE_UPGRADE_COPY.recover}</button>`));
   });
 
   it("[GA-SIT-UE2] dejar el diseño clásico: «Pasar a Precisa» y confirmación solo de null → estilo", () => {

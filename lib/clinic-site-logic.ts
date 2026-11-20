@@ -472,7 +472,9 @@ export function assembleClinicSite(input: ClinicSiteInput): ClinicSite {
       hours: weeklyHoursOf(input.practitionerHours?.[p.id] ?? [], input.today),
       // CF3b PH-S: solo una URL de la ruta pública (lo que `getPublicClinic` decidió con opt-in Y foto); cualquier otra
       // cosa que llegara por acá (una URL de terceros, un `avatarUrl`) no sale.
-      photoUrl: sitePhotoUrl(p.id, p.photoUrl),
+      // C6-ZA-11 (C-SIT3, `[GA-C6-ZF-11]`): en un estilo nuevo solo viaja si el estilo pinta fotos («Precisa» no); el
+      // clásico la pinta como antes del deploy.
+      photoUrl: !fresh || (template !== null && templateUsesPhotos(template)) ? sitePhotoUrl(p.id, p.photoUrl) : null,
       bio: null as string | null,
     }))
     .filter((p) => p.services.length > 0);

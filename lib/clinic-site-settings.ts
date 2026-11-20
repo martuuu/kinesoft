@@ -66,6 +66,7 @@ import {
   SiteSettingsInput,
   siteEditorStamp,
   sitePanelState,
+  siteAnnualBonusOf,
   type SiteEditor,
   type SiteEditorContent,
   type SiteSettings,
@@ -92,6 +93,7 @@ import { logoNeedsBox, SITE_IMAGE_BUCKET } from "@/lib/site-image-logic";
 import { storageSign } from "@/lib/storage-internal";
 import type { SiteImageDTO } from "@/lib/clinic-site-images-internal";
 import { getPublicOffer } from "@/lib/saas-offer-public";
+import { toARDateKey } from "@/lib/datetime-ar";
 import type { Prisma } from "@prisma/client";
 import type { ActionResult } from "@/lib/validation";
 
@@ -131,6 +133,7 @@ type Tx = Prisma.TransactionClient;
 /** Columnas de `TenantSite` que lee el editor (y bloquea el guardado). */
 type SiteRow = SiteEditorContent & {
   requestedAt: Date | null;
+  requestThreadId: string | null;
   requestedPayment: string | null;
   requestedTemplate: string | null;
   showcaseListed: boolean;
@@ -149,6 +152,7 @@ const SITE_ROW_SELECT = {
   visitNote: true,
   ...(Object.fromEntries(SITE_SECTION_TOGGLES.map((k) => [k, true])) as Record<SiteSectionToggle, true>),
   requestedAt: true,
+  requestThreadId: true,
   requestedPayment: true,
   requestedTemplate: true,
   showcaseListed: true,
@@ -165,7 +169,7 @@ const asLayout = (v: string): SiteBaseLayout =>
 const asTemplate = (v: string | null): SiteTemplate | null =>
   v !== null && (SITE_TEMPLATES as readonly string[]).includes(v) ? (v as SiteTemplate) : null;
 
-function contentOf(row: Omit<SiteRow, "createdAt" | "updatedAt" | "requestedAt" | "requestedPayment" | "requestedTemplate"> | null): SiteEditorContent {
+function contentOf(row: Omit<SiteRow, "createdAt" | "updatedAt" | "requestedAt" | "requestThreadId" | "requestedPayment" | "requestedTemplate"> | null): SiteEditorContent {
   const src = row ?? { ...TENANT_SITE_DEFAULTS };
   const toggles = Object.fromEntries(SITE_SECTION_TOGGLES.map((k) => [k, src[k]])) as Record<SiteSectionToggle, boolean>;
   return {
@@ -253,19 +257,33 @@ export async function getSiteSettings(): Promise<ActionResult<SiteSettings>> {
         where: { tenantId: actor.tenantId, publicBookingEnabled: true },
         select: { bio: true },
       });
-      const vertical = await tx.tenant.findFirst({ where: { id: actor.tenantId }, select: { vertical: true } });
+      const vertical = await tx.tenant.findFirst({ where: { id: actor.tenantId }, select: { vertical: true, saasPlan: true } });
+      // C6-ZA-2 (`[GA-C6-ZF-2]`): un pedido cuyo ticket Plataforma cerró sin otorgar (o que no existe) está vencido: no
+      // es «Pedido enviado» (el botón quedaba trabado para siempre). `requestSiteUpgrade` aplica la misma regla.
+      const thread = site?.requestThreadId
+        ? await tx.supportThread.findFirst({ where: { id: site.requestThreadId, tenantId: actor.tenantId }, select: { status: true } })
+        : null;
       // GA SIT-UE (handoff W2b): la imagen lateral de Base «Partida» ya subida, para que el panel la muestre al recargar.
       const side = await tx.tenantSiteImage.findFirst({
         where: { tenantId: actor.tenantId, kind: "BASE_SIDE" },
         select: { id: true, width: true, height: true, focusX: true, focusY: true, thumbKey: true },
       });
-      return { tier, site, locations, pros, vertical: vertical?.vertical ?? "KINESIOLOGY", side };
+      return {
+        tier,
+        site,
+        locations,
+        pros,
+        vertical: vertical?.vertical ?? "KINESIOLOGY",
+        saasPlan: vertical?.saasPlan ?? null,
+        requestOpen: thread?.status === "OPEN",
+        side,
+      };
     }),
   ]);
   let editor: SiteEditor | undefined;
   if (ed.tier) {
     const request =
-      ed.site?.requestedAt && ed.site.requestedPayment
+      ed.site?.requestedAt && ed.site.requestedPayment && ed.requestOpen
         ? {
             requestedAt: ed.site.requestedAt.toISOString(),
             payment: ed.site.requestedPayment as SiteRequestPayment,
@@ -282,6 +300,7 @@ export async function getSiteSettings(): Promise<ActionResult<SiteSettings>> {
       locations: ed.locations,
       bios: { written: ed.pros.filter((p) => (p.bio ?? "").trim() !== "").length, total: ed.pros.length },
       sitePriceCents: offer.offer.sitePriceCents,
+      annualBonus: ed.saasPlan ? siteAnnualBonusOf(offer, ed.saasPlan, toARDateKey(now)) : null,
       showcase: showcaseSettingsOf(ed.site, ed.vertical),
       baseSide: ed.side ? await baseSideDto(ed.side) : null,
       logoBoxed: logoNeedsBox(row.logoStorageKey),

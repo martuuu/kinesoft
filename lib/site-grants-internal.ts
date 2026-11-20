@@ -313,7 +313,9 @@ export async function revokeSiteGrantInTx(
     action: "platform.site.revoke",
     entity: GRANT_ENTITY,
     entityId: g.id,
-    payload: { source: g.source, reason },
+    // El motivo es texto libre (puede nombrar personas o un reintegro): vive en la fila, no en la auditoría, que lleva
+    // solo su largo (C6-ZA-7, `[GA-C6-ZF-7]`; mismo criterio que el texto de Mensajes).
+    payload: { source: g.source, reasonLength: reason.length },
   });
   return { changed: true, grantId: g.id, slug };
 }
@@ -421,7 +423,9 @@ export async function listSiteGrantsToReviewInTx(tx: Tx, now: Date = new Date())
     const ctx = { saasPlan: tenant.saasPlan, subscriptionCurrent: publicSurfacesOpenFor(tenant, now) };
     if (grantCounts(g, now, ctx)) continue;
     const st = statusFor(tenant, [g], now);
-    if (st.bonusPaused) out.push({ kind: "bonus_paused", ...base, reason: st.bonusPaused, until: null });
+    // «account» (suspendido o dado de baja por Plataforma) no es algo para revisar: lo decidió Plataforma misma y no
+    // debe plata (C6-ZA-10, `[GA-C6-ZF-10]`).
+    if (st.bonusPaused && st.bonusPaused !== "account") out.push({ kind: "bonus_paused", ...base, reason: st.bonusPaused, until: null });
   }
   return out;
 }

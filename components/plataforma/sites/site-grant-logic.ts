@@ -48,6 +48,7 @@ export const PAUSED_REASON_TEXT: Record<SitePausedReason, string> = {
   plan: "el consultorio está en Individual",
   unpaid: "la suscripción tiene un pago pendiente fuera de la gracia",
   cancelled: "el consultorio dio de baja la suscripción",
+  account: "el consultorio está suspendido o dado de baja por Plataforma",
 };
 
 /** «Sitio · Cortesía, hasta el 30/6/2027» / «Base» / «Base · Bonificado · hoy no cuenta: …» ([GA-SIT-UP3]). */

@@ -179,6 +179,15 @@ describe.skipIf(!RUN)("[GA-SIT-G] otorgamientos del Sitio (Plataforma)", () => {
     expect(row.revokedAt).not.toBeNull();
     const [local, global] = await audits(C.tenantId, "platform.site.revoke");
     expect([local, global]).toEqual([1, 1]);
+    // [GA-C6-ZF-7] (C6-ZA-7): el motivo es texto libre y vive en la fila; la auditoría (las dos) lleva solo su largo.
+    const revokeRows = [
+      ...(await db.auditEvent.findMany({ where: { tenantId: C.tenantId, action: "platform.site.revoke" } })),
+      ...(await db.platformAuditEvent.findMany({ where: { tenantId: C.tenantId, action: "platform.site.revoke" } })),
+    ];
+    for (const ev of revokeRows) {
+      expect(JSON.stringify(ev)).not.toContain("Cortesía cargada por error");
+      expect(JSON.stringify(ev)).toContain('"reasonLength":26');
+    }
 
     // Revocada no se le pone fecha; otorgar de nuevo crea otra fila (la revocada queda como historia).
     expect(await m.setTenantSiteGrantEnd({ tenantId: C.tenantId, grantId: g.id, expectedUpdatedAt: row.updatedAt.toISOString(), endsOn: "2099-12-31" })).toMatchObject({ ok: false });

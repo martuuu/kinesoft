@@ -89,6 +89,11 @@ export function siteTierBand(t: SiteTierStatus, panel: SiteEditor["panel"]): Sit
         tone: "warn",
         text: "Tu Sitio volvió al Base porque la suscripción se dio de baja. Está todo guardado: si volvés, vuelve tal como estaba.",
       };
+    case "account":
+      return {
+        tone: "warn",
+        text: "Tu Sitio volvió al Base porque la cuenta del consultorio está suspendida. Está todo guardado: cuando se reactive, vuelve tal como estaba.",
+      };
     case "plan":
       return {
         tone: "warn",
@@ -171,12 +176,28 @@ export function editorInput(
 
 /** Interruptores de «Secciones» con su copy (prototipo aprobado de SIT-0). `parent` = solo se ve con el padre prendido. */
 export const SITE_SECTION_ROWS: { key: SiteSectionToggle; label: string; hint?: string; parent?: SiteSectionToggle }[] = [
-  { key: "showPractitioners", label: "Profesionales", hint: "Sale de Equipo: nombre, especialidad, matrícula y la foto de quien eligió mostrarla." },
+  // C6-ZA-3: sin «la foto»: «Precisa» no la pinta. C6-ZA-6: los servicios y la grilla semanal de horarios salen de cada
+  // profesional (el DTO los arma dentro de `practitioners`): apagar Profesionales los saca. Servicios cuelga de él; Horarios
+  // no, porque también gobierna el resumen de horarios del consultorio, que sigue sin profesionales: lo dice su pista.
+  { key: "showPractitioners", label: "Profesionales", hint: "Sale de Equipo: nombre, especialidad y matrícula. Si lo apagás, tampoco se ven los servicios ni la grilla de horarios." },
   { key: "showBios", label: "Mostrar la presentación de cada profesional", parent: "showPractitioners" },
-  { key: "showServices", label: "Servicios", hint: "Sale de Servicios: nombre y duración." },
+  { key: "showServices", label: "Servicios", hint: "Sale de los profesionales: nombre y duración de lo que atiende cada uno.", parent: "showPractitioners" },
   { key: "showServiceDescriptions", label: "Mostrar la descripción de cada servicio", parent: "showServices" },
   { key: "showPrices", label: "Mostrar los valores", hint: "Se muestran solo los de los profesionales que lo permiten.", parent: "showServices" },
-  { key: "showHours", label: "Horarios", hint: "Sale de las agendas de cada profesional. Se actualiza solo." },
+  { key: "showHours", label: "Horarios", hint: "Sale de las agendas de los profesionales. Se actualiza solo. Sin Profesionales queda solo el resumen." },
   { key: "showLocations", label: "Cómo llegar", hint: "Sale de Sedes: dirección y link al mapa." },
   { key: "showCoverages", label: "Obras sociales", hint: "Sale de las obras sociales activas del consultorio. Sin montos." },
 ];
+
+/** ¿Se ve la fila? Solo si toda su cadena de padres está prendida (Precios → Servicios → Profesionales). */
+export function sectionRowVisible(
+  row: { parent?: SiteSectionToggle },
+  toggles: Record<SiteSectionToggle, boolean>
+): boolean {
+  let parent = row.parent;
+  while (parent) {
+    if (!toggles[parent]) return false;
+    parent = SITE_SECTION_ROWS.find((r) => r.key === parent)?.parent;
+  }
+  return true;
+}

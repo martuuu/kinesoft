@@ -172,6 +172,36 @@ describe.skipIf(!RUN)("[GA-OFE-S] oferta editable desde Plataforma", () => {
     expect((await cfg()).annualDiscountPct).toBe(32);
   });
 
+  it("[GA-C6-ZF-1] un cambio aplicado ya pisa también los pendientes FUTUROS del mismo tipo y plan (D-OFE-9); los de otro tipo siguen", async () => {
+    const t0 = new Date();
+    const fut = await schedule({ kind: "ANNUAL_DISCOUNT", annualDiscountPct: 41 }, new Date(t0.getTime() + 3 * DAY), t0);
+    const other = await schedule({ kind: "SITE_PRICE", sitePriceCents: 16_100_000 }, new Date(t0.getTime() + 3 * DAY), t0);
+    expect(fut.ok && other.ok).toBe(true);
+    if (!fut.ok || !other.ok) return;
+    const now = await schedule({ kind: "ANNUAL_DISCOUNT", annualDiscountPct: 42 }, t0, t0);
+    expect(now.ok && now.appliedNow).toBe(true);
+    expect((await db.saasOfferChange.findUniqueOrThrow({ where: { id: fut.changeId } })).appliedAt).not.toBeNull();
+    expect((await db.saasOfferChange.findUniqueOrThrow({ where: { id: other.changeId } })).appliedAt).toBeNull();
+    const settings = await getOfferSettings();
+    expect(settings.pending.ANNUAL_DISCOUNT).toBeNull();
+    expect(settings.pending.SITE_PRICE).toMatchObject({ changeId: other.changeId });
+    // El cron del día 4 no vuelve al 41: el pendiente quedó pisado.
+    await runOfferChanges(new Date(t0.getTime() + 4 * DAY));
+    expect((await cfg()).annualDiscountPct).toBe(42);
+  });
+
+  it("[GA-C6-ZF-1b] el próximo pendiente que muestra Plataforma es el que va a regir: con dos de la misma vigencia, el último programado", async () => {
+    const t0 = new Date();
+    const eff = new Date(t0.getTime() + 5 * DAY);
+    const a = await schedule({ kind: "ANNUAL_DISCOUNT", annualDiscountPct: 43 }, eff, t0);
+    const b = await schedule({ kind: "ANNUAL_DISCOUNT", annualDiscountPct: 44 }, eff, new Date(t0.getTime() + 1000));
+    expect(a.ok && b.ok).toBe(true);
+    if (!b.ok) return;
+    expect((await getOfferSettings()).pending.ANNUAL_DISCOUNT).toMatchObject({ changeId: b.changeId, value: { annualDiscountPct: 44 } });
+    await runOfferChanges(new Date(t0.getTime() + 6 * DAY));
+    expect((await cfg()).annualDiscountPct).toBe(44);
+  });
+
   it("[GA-OFE-S4] dos tipos programados no se pisan: el porcentaje en D+1 y el precio del Sitio en D+2", async () => {
     const before = await cfg();
     const t0 = new Date();
@@ -261,8 +291,8 @@ describe.skipIf(!RUN)("[GA-OFE-S] oferta editable desde Plataforma", () => {
     expect(revalidateTagSpy).toHaveBeenCalledWith(SAAS_PLANS_TAG);
     expect(revalidatePathSpy).toHaveBeenCalledWith("/");
     expect(revalidatePathSpy).toHaveBeenCalledWith("/precios");
-    // El de D+3 sigue pendiente: el aplicado hoy no pisa a uno de vigencia futura (C-OFE3).
-    if (future.ok) expect((await db.saasOfferChange.findUniqueOrThrow({ where: { id: future.data.changeId } })).appliedAt).toBeNull();
+    // D-OFE-9 (C6-ZA-1, `[GA-C6-ZF-1]`): el aplicado hoy pisa también al de D+3 del mismo tipo.
+    if (future.ok) expect((await db.saasOfferChange.findUniqueOrThrow({ where: { id: future.data.changeId } })).appliedAt).not.toBeNull();
   });
 
   it("[GA-OFE-S11] con kinesoft_app y el GUC de un consultorio la oferta vigente se lee; getPublicOffer sigue el interruptor", async () => {

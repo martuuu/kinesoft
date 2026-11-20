@@ -771,7 +771,13 @@ export function SiteForm({
 
       {ed && panel && panel !== "site" && (
         <SiteUpgradeCard
-          editor={{ panel, sitePriceCents: ed.sitePriceCents, content: contentBase ? { ...ed.content, template: contentBase.template } : ed.content }}
+          editor={{
+            panel,
+            sitePriceCents: ed.sitePriceCents,
+            tier: ed.tier,
+            annualBonus: ed.annualBonus,
+            content: contentBase ? { ...ed.content, template: contentBase.template } : ed.content,
+          }}
           hasSideImage={sideImage !== null}
           disabled={pending}
           onRequested={() => setPanel((p) => (p === "site" ? p : "requested"))}

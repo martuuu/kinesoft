@@ -96,7 +96,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 async function canonicalFor(slug: string, path: string): Promise<string> {
   try {
     const site = await getClinicSite(slug);
-    return site && !("redirectTo" in site) ? `/${site.slug}` : path;
+    // C6-ZA-8 (`[GA-C6-ZF-8]`): solo con el nivel Sitio. Una sede en Base (logo, frase y «Sacar turno») tiene menos que
+    // la ficha del directorio: no la reemplaza en Google.
+    return site && !("redirectTo" in site) && site.tier === "sitio" ? `/${site.slug}` : path;
   } catch {
     return path;
   }
