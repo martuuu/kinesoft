@@ -117,7 +117,7 @@ function SiteTiersLista() {
     </a>
   );
   return (
-    <section id="sitio-web" aria-labelledby="sitio-web-title" className={cx(b.sec, b.claro)}>
+    <section id="sitio-web" aria-labelledby="sitio-web-title" className={cx(b.sec, b.claro)} data-tone="claro">
       <div className={b.w}>
         <div className={b.secHd}>
           <p className={cx(b.mono, b.kick)}>Sitio web</p>
@@ -150,7 +150,7 @@ function SiteTiersLista() {
 export function SiteTiers({ model }: { model: PricingModel }) {
   if (model.stage === "lista") return <SiteTiersLista />;
   return (
-    <section id="sitio-web" aria-labelledby="sitio-web-title" className={cx(b.sec, b.claro)}>
+    <section id="sitio-web" aria-labelledby="sitio-web-title" className={cx(b.sec, b.claro)} data-tone="claro">
       <div className={b.w}>
         <div className={b.secHd}>
           <p className={cx(b.mono, b.kick)}>Sitio web</p>
@@ -238,7 +238,7 @@ export function PlanCompare({ compare }: { compare: CompareModel }) {
     columns.findIndex((c) => c.plan === DEFAULT_TAB)
   );
   return (
-    <section id="comparacion" aria-labelledby="comparacion-title" className={cx(b.sec, b.app)}>
+    <section id="comparacion" aria-labelledby="comparacion-title" className={cx(b.sec, b.app)} data-tone="app">
       <div className={b.w}>
         <div className={b.secHd}>
           <p className={cx(b.mono, b.kick)}>Comparación</p>
@@ -306,7 +306,7 @@ export function PlanCompare({ compare }: { compare: CompareModel }) {
 
 export function PricingFaq({ items }: { items: readonly PricingFaqItem[] }) {
   return (
-    <section id="preguntas" aria-labelledby="preguntas-title" className={cx(b.sec, b.claro)}>
+    <section id="preguntas" aria-labelledby="preguntas-title" className={cx(b.sec, b.claro)} data-tone="claro">
       <div className={b.w}>
         <div className={b.grp}>
           <div className={b.grpH}>

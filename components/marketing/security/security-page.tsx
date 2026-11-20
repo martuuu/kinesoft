@@ -92,10 +92,14 @@ export function SecurityPage({ flags = NO_SECURITY_FLAGS }: { flags?: SecurityFl
         kicker={SECURITY_HERO.kicker}
         headline={SECURITY_HERO.headline}
         lead={SECURITY_HERO.lead}
+        // [GA WEB-PUL 5] La C de la Trama iba de arriba a abajo del encabezado: pasaba por detrás del menú del sitio (que
+        // es blanco sin fondo arriba de todo) y su última fila de círculos quedaba cortada al ras a 1728. Más chica y un
+        // poco más abajo, queda entre el menú y el borde inferior. En el celular se corre a la esquina de abajo, lejos
+        // de la bajada, que además lleva su velo.
         pattern={
           <>
-            <Pattern spec={{ kind: "trama", cx: 0.8, cy: 0.52, R: 0.36, dens: 20 }} width={1600} height={700} uid="sg-d" only="desktop" />
-            <Pattern spec={{ kind: "trama", cx: 0.92, cy: 0.78, R: 0.34, dens: 18 }} width={800} height={900} uid="sg-m" only="mobile" />
+            <Pattern spec={{ kind: "trama", cx: 0.8, cy: 0.56, R: 0.27, dens: 20 }} width={1600} height={700} uid="sg-d" only="desktop" />
+            <Pattern spec={{ kind: "trama", cx: 0.98, cy: 0.9, R: 0.3, dens: 18 }} width={800} height={900} uid="sg-m" only="mobile" />
           </>
         }
       />

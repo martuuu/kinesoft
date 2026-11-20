@@ -1,0 +1,98 @@
+/* GA WEB-PUL 3 · `/contacto` (form de lead) dentro del shell del sitio de la marca. Mismas reglas que las hojas de
+   `components/marketing/` (`pricing.module.css`): sin variables propias, sin hex (el blanco va como `white`), margen
+   lateral con `--k-gutter-x`, sin `backdrop-filter` y corte del celular en 899 px. Tono Claro: texto `--navy-900`,
+   secundario `--navy-500`, rótulos `--navy-400`, punto sky. */
+
+.sec {
+  padding: 150px var(--k-gutter-x) clamp(84px, 10vw, 150px);
+  background: var(--bg-app);
+  color: var(--navy-900);
+  font-size: 18px;
+  line-height: 1.5;
+}
+.w {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 56px;
+  align-items: start;
+  max-width: 1440px;
+  margin-inline: auto;
+}
+.hd {
+  position: sticky;
+  top: 110px;
+  display: grid;
+  gap: 22px;
+  align-content: start;
+}
+.kick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--navy-500);
+}
+.kick::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sky-700);
+}
+.title {
+  margin: 0 0 0 -0.04em;
+  font-size: clamp(40px, 5.6vw, 88px);
+  font-weight: 800;
+  letter-spacing: -0.055em;
+  line-height: 0.93;
+  text-wrap: balance;
+}
+.fin {
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+  background: var(--sky-700);
+  vertical-align: baseline;
+}
+.lead {
+  max-width: 26em;
+  margin: 0;
+  font-size: clamp(18px, 1.55vw, 22px);
+  font-weight: 450;
+  letter-spacing: -0.015em;
+  line-height: 1.42;
+  color: var(--navy-500);
+  text-wrap: pretty;
+}
+.card {
+  padding: clamp(24px, 3vw, 40px);
+  border-radius: var(--r-xl);
+  background: white;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--navy-900) 6%, transparent),
+    0 18px 50px color-mix(in srgb, var(--navy-900) 8%, transparent);
+  font-size: 16px;
+}
+
+@media (max-width: 899px) {
+  .sec {
+    padding: 112px 16px 72px;
+    font-size: 17px;
+  }
+  .w {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+  .hd {
+    position: static;
+  }
+  .title {
+    font-size: clamp(38px, 11.4vw, 64px);
+  }
+}

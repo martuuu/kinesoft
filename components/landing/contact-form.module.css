@@ -16,3 +16,67 @@
 @media (max-width: 639px) {
   .two { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* [GA WEB-PUL 3] El CTA lima del sitio de la marca (`.btn` de `features.module.css` / `blocks.module.css`, del kit de
+   LAB-4): pastilla lima, texto navy y la flecha en su círculo navy. Lo usa `/contacto` dentro de `MarketingShell`. El
+   foco es el anillo global de `:focus-visible`. */
+.cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 58px;
+  padding: 0 9px 0 26px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--lime-300);
+  color: var(--navy-900);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--t-ui) var(--e-salida),
+    transform var(--t-micro) var(--e-calma);
+}
+.ctaIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--navy-900);
+  color: var(--lime-300);
+  transition: transform 0.5s var(--e-salida);
+}
+.ctaIcon svg {
+  width: 16px;
+  height: 16px;
+}
+.cta:hover {
+  background: var(--navy-900);
+  color: white;
+}
+.cta:hover .ctaIcon {
+  background: var(--lime-300);
+  color: var(--navy-900);
+  transform: rotate(-45deg);
+}
+.cta:active {
+  transform: scale(0.98);
+}
+@media (max-width: 639px) {
+  .cta {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cta,
+  .ctaIcon {
+    transition: none;
+  }
+}

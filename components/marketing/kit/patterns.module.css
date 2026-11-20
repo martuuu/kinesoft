@@ -138,17 +138,6 @@
 }
 
 /* ── Movimiento ───────────────────────────────────────────────────────────── */
-/* Onda o eco que se enciende: el gemelo va de 0 a 0,36 y vuelve (lo que la base subía en el prototipo). */
-@keyframes patPulse {
-  0%,
-  52%,
-  100% {
-    opacity: 0;
-  }
-  20% {
-    opacity: 0.36;
-  }
-}
 /* El punto lima respira y suelta un aro. */
 @keyframes patBreath {
   0%,
@@ -233,12 +222,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .pulse {
-    animation: patPulse 8s ease-in-out infinite;
-  }
-  .pulseSlow {
-    animation-duration: 9s;
-  }
   .breath {
     transform-box: fill-box;
     transform-origin: center;

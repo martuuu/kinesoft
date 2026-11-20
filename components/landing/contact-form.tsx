@@ -9,6 +9,7 @@ import type { GaLeadType } from "@/lib/analytics/events";
 import { Field } from "@/components/ui/field";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { IconAlert, IconCheckCircle } from "@/components/ui/icons";
+import { ArrowIcon } from "@/components/marketing/kit/parts";
 import styles from "./contact-form.module.css";
 
 /**
@@ -27,7 +28,8 @@ import styles from "./contact-form.module.css";
  * - PV (§27, TK-U2): lo monta también `/contacto` (sin sesión). Ahí suma `source` oculto (el origen del ticket en
  *   /plataforma: Web · precios, Plan Libre…; `submitLeadForm` ignora uno inválido y cae en LANDING), el plan del link
  *   preseleccionado (`defaultPlan`), un `title` para nombrar el form (allá no está la `h2#contacto-title` de la
- *   landing) y `stacked` (una columna: la card de `AuthShell centered` mide 460 px y dos campos por fila no entran).
+ *   landing) y `stacked` (una columna; el éxito deja solo el aviso). Desde GA WEB-PUL, `/contacto` va en el shell del
+ *   sitio (`MarketingShell`) y pide el CTA lima del sistema (`submitLook="site"`).
  */
 
 export type PlanOption = { value: SaasPlan; label: string };
@@ -52,18 +54,26 @@ export function contactFieldError(state: LeadState, field: string): string | und
   return state.fieldErrors?.[field]?.[0];
 }
 
-function SubmitButton() {
+function SubmitButton({ look }: { look: "app" | "site" }) {
   const { pending } = useFormStatus();
+  // aria-disabled y no `disabled`: el botón no pierde el foco mientras envía; el doble click se corta acá.
+  const guard = (e: { preventDefault: () => void }) => {
+    if (pending) e.preventDefault();
+  };
+  if (look === "site") {
+    // [GA WEB-PUL 3] En `/contacto` (shell del sitio) el botón es el CTA lima del sistema, con la flecha en su círculo:
+    // el mismo `.btn` de las páginas de la marca. Mientras envía, el spinner ocupa el lugar de la flecha.
+    return (
+      <button type="submit" className={styles.cta} aria-disabled={pending || undefined} aria-busy={pending || undefined} onClick={guard}>
+        {pending ? "Enviando…" : "Enviar consulta"}
+        <span className={styles.ctaIcon} aria-hidden="true">
+          {pending ? <span className="k-spinner" /> : <ArrowIcon />}
+        </span>
+      </button>
+    );
+  }
   return (
-    <Button
-      type="submit"
-      size="lg"
-      aria-disabled={pending || undefined}
-      // aria-disabled y no `disabled`: el botón no pierde el foco mientras envía; el doble click se corta acá.
-      onClick={(e) => {
-        if (pending) e.preventDefault();
-      }}
-    >
+    <Button type="submit" size="lg" aria-disabled={pending || undefined} onClick={guard}>
       {pending ? (
         <>
           <span className="k-spinner" aria-hidden="true" />
@@ -86,6 +96,7 @@ export function ContactForm({
   stacked = false,
   gaLeadType = "contacto",
   gaLocation,
+  submitLook = "app",
 }: {
   startedAt: number;
   planOptions: PlanOption[];
@@ -104,6 +115,8 @@ export function ContactForm({
   gaLeadType?: GaLeadType;
   /** `location` del evento (un token). Default: `contacto` en `/contacto` (`stacked`), `home_contacto` en la home. */
   gaLocation?: string;
+  /** [GA WEB-PUL 3] `site` = el CTA lima del sitio de la marca (`/contacto`, dentro de `MarketingShell`). */
+  submitLook?: "app" | "site";
 }) {
   const [state, formAction] = useFormState(submitLeadForm, null);
   const [shownAt, setShownAt] = useState(startedAt);
@@ -226,7 +239,7 @@ export function ContactForm({
       {source && <input type="hidden" name="source" value={source} />}
 
       <div>
-        <SubmitButton />
+        <SubmitButton look={submitLook} />
       </div>
     </form>
   );

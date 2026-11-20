@@ -214,7 +214,9 @@
 .row::before {
   content: "";
   position: absolute;
-  inset: 0 calc(-1 * var(--k-gutter-x));
+  /* [GA WEB-PUL 10] El relleno salía todo el margen lateral (57 px a 1366) y tocaba el borde de la ventana: ahora
+     asoma a lo sumo 20 px a cada lado y queda dentro del margen de la sección. */
+  inset: 0 calc(-1 * min(var(--k-gutter-x), 20px));
   z-index: -1;
   background: var(--sky-700);
   transform: scaleY(0);
@@ -447,6 +449,16 @@
   }
   .n {
     font-size: clamp(44px, 13.4vw, 56px);
+  }
+  /* [GA WEB-PUL 9] «A medida» y «Consultá» son palabras: a 44-56 px competían con el nombre del plan (42 px) y el
+     renglón Libre leía título, precio y recién después la descripción. En el celular la palabra va a 30 px y, en el
+     renglón Libre, la descripción vuelve a su lugar (antes del precio). */
+  .nTxt {
+    font-size: 30px;
+    letter-spacing: -0.045em;
+  }
+  .rowWord .who {
+    order: 0;
   }
   /* Con el dedo, los links del renglón tienen 44 px de alto sin separar más los renglones. */
   .cta,

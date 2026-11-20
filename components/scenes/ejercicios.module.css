@@ -44,30 +44,33 @@
   letter-spacing: -0.02em;
 }
 
-/* ── Galería: fotos 4:5 (F1). La entera ocupa ~80 % del ancho y la siguiente asoma a la derecha ── */
+/* ── Fotos: miniaturas 4:5 (F1) en tres columnas, como `.exs` del prototipo ──
+   [GA WEB-PUL 2] Antes era el carrusel de la página (la foto entera al 80 % del ancho y la siguiente asomando): escalada
+   por `--sc-u`, la foto quedaba casi del alto de la ventana. Ahora la tarjeta es baja y el pictograma va proporcionado. */
 .gallery {
-  display: flex;
-  gap: calc(8 * var(--sc-u, 1px));
-  overflow: hidden;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(7 * var(--sc-u, 1px));
 }
 .photo {
-  flex: 0 0 80%;
   display: grid;
   place-items: center;
   aspect-ratio: 4 / 5;
-  border-radius: calc(12 * var(--sc-u, 1px));
+  border-radius: calc(9 * var(--sc-u, 1px));
   background: linear-gradient(160deg, var(--sky-50), color-mix(in srgb, var(--sky-500) 22%, var(--card-bg)));
   color: var(--sky-700);
 }
-.main {
-  opacity: clamp(0, calc((var(--p, 1) - 0.05) / 0.2), 1);
+.thumb1 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.05) / 0.15), 1);
 }
-/* La que asoma es del mismo tamaño y la corta el borde de la galería, como en el carrusel real. */
-.peek {
-  opacity: clamp(0, calc((var(--p, 1) - 0.25) / 0.2), 1);
+.thumb2 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.15) / 0.15), 1);
+}
+.thumb3 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.25) / 0.15), 1);
 }
 .glyph {
-  width: 34%;
+  width: 40%;
   height: auto;
   fill: none;
   stroke: currentColor;
@@ -75,22 +78,6 @@
   stroke-linecap: round;
   stroke-linejoin: round;
   opacity: 0.6;
-}
-
-.pager {
-  display: flex;
-  justify-content: center;
-  gap: calc(4 * var(--sc-u, 1px));
-}
-.page {
-  display: block;
-  width: calc(5 * var(--sc-u, 1px));
-  height: calc(5 * var(--sc-u, 1px));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--navy-900) 15%, transparent);
-}
-.pageOn {
-  background: var(--sky-700);
 }
 
 /* ── Cuánto hacer: fichitas como las de la página (rótulo arriba, valor abajo) ── */

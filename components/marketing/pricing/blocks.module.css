@@ -23,6 +23,13 @@
 .app {
   background: var(--bg-app);
 }
+/* [GA WEB-PUL 1] Dos secciones seguidas del mismo fondo no suman los dos rellenos: con la etapa «lista» los planes
+   (Claro) van pegados al Sitio (Claro) y entre la leyenda y el rótulo quedaban 228 px a 1366 y 288 a 1728. Cada
+   sección marca su tono con `data-tone`; la segunda arranca sin relleno arriba y el aire es el de abajo de la anterior. */
+:global([data-tone="claro"]) + .claro,
+:global([data-tone="app"]) + .app {
+  padding-top: 0;
+}
 .w {
   max-width: 1440px;
   margin-inline: auto;

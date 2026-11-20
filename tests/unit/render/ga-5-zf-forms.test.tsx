@@ -32,6 +32,8 @@ vi.mock("react-dom", async (orig) => ({
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }),
+  // GA WEB-PUL 3: `/contacto` monta `MarketingShell`, cuya barra (isla cliente) lee la ruta.
+  usePathname: () => "/contacto",
   redirect: (to: string) => {
     throw new Error(`REDIRECT:${to}`);
   },

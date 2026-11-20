@@ -83,9 +83,12 @@ function ondas({ W, H, u, m }: Ctx, o: OndasOptions): string {
     const sw = n(lerp(R0 * K_SW * 0.5, 2.2 * u, Math.pow(t, 0.55)));
     const op = n2(lerp(0.66, 0.1, Math.pow(t, 0.6)));
     const d = cArc(fx, fy, r);
+    // Anillos quietos (GA WEB-HOME-R2). El prototipo encendía cada anillo con un pulso de opacidad y la primera versión
+    // lo copió con un trazo gemelo animado encima. En Chrome con pantalla retina cada gemelo animado pasó a ser una capa
+    // de GPU de unos 2300×2900 px (98 capas contra 51 del prototipo, medido con `LayerTree`): con la memoria de tiles
+    // agotada, el fondo Sky del hero se pintaba por franjas de 512 px y el titular blanco quedaba sobre blanco (capturas
+    // de Martin del 20-nov). El movimiento queda en el punto lima (latido y ping), que invalida un área chica.
     b += `<path class="${s.kLow}" d="${d}" stroke-width="${sw}" stroke-linecap="round" opacity="${op}"/>`;
-    // El gemelo: en reposo no se ve; con movimiento, la onda se enciende de adentro hacia afuera.
-    b += `<path class="${s.kLow} ${s.pulse}" style="animation-delay:${n2(k * 0.34)}s" d="${d}" stroke-width="${sw}" stroke-linecap="round" opacity="0"/>`;
   }
   b += `<path class="${s.kMid}" d="${cArc(fx, fy, R0)}" stroke-width="${n(R0 * K_SW)}" stroke-linecap="round"/>`;
   return b + ping(fx + R0, fy, R0 * K_DOT, u) + dot(fx + R0, fy, R0 * K_DOT, s.breath);
@@ -215,8 +218,8 @@ function cadena({ W, H, u, uid }: Ctx, o: CadenaOptions): string {
     for (const sg of [-1, 1]) {
       if (sg < 0 && ym - i * pitch < -H * 0.45) continue;
       const tr = `translate(0 ${n(sg * i * pitch)})`;
+      // Ecos quietos: sin el gemelo animado, por lo mismo que las Ondas (capas de GPU gigantes, ver `ondas`).
       b += `<use href="#${id}" transform="${tr}" opacity="${op}"/>`;
-      b += `<use class="${s.pulse} ${s.pulseSlow}" style="animation-delay:${n2(i * 0.28)}s" href="#${id}" transform="${tr}" opacity="0"/>`;
     }
   }
   b += `</g><g class="${s.kLow}" opacity=".62" stroke-linecap="round"><use href="#${id}" stroke-width="${n(sw)}"/><path d="${mo}" stroke-width="${n(r * 0.5)}"/></g>`;

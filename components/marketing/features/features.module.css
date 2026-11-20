@@ -39,7 +39,8 @@
   color: inherit;
   text-decoration: none;
 }
-.page :where(svg) {
+/* Especificidad cero: que no le gane a las clases que eligen el formato del patrón (ver home.module.css, WEB-HOME-R2). */
+:where(.page) :where(svg) {
   display: block;
 }
 
@@ -99,7 +100,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--navy-300);
+  color: var(--navy-400);
 }
 .kick::before {
   content: "";
@@ -118,6 +119,16 @@
 .sky .kick::before,
 .navy .kick::before {
   background: var(--lime-300);
+}
+/* [GA WEB-PUL 7] Los rótulos mono (12 a 12,5 px) pedían AA y con `--navy-300` daban 4,07:1 sobre el Claro. Van en
+   `--navy-400` (5,1:1 sobre `--bg-panel`); sobre el degradé «App» el tono de arriba (`#c7dbef`) baja a 3,8:1 con él,
+   así que ahí van en `--navy-500` (6,0:1 en lo más oscuro del degradé). */
+.app .kick,
+.app .crumb,
+.app .ixN,
+.app .grpH .mono,
+.app .tri .mono {
+  color: var(--navy-500);
 }
 
 .d1,
@@ -349,7 +360,7 @@
   font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 1.5;
-  color: var(--navy-300);
+  color: var(--navy-400);
 }
 .crumb ol {
   display: contents;
@@ -456,10 +467,6 @@
   stroke: var(--sky-400);
   stroke-linecap: round;
 }
-/* El brillo que recorre las ondas: una copia del arco que aparece y se va encima del de base. */
-.ondaGlow {
-  opacity: 0;
-}
 .ondaDot {
   fill: var(--lime-300);
 }
@@ -475,16 +482,6 @@
   transform-origin: center;
 }
 
-@keyframes ondaGlow {
-  0%,
-  52%,
-  100% {
-    opacity: 0;
-  }
-  20% {
-    opacity: 0.36;
-  }
-}
 @keyframes ondaBreath {
   50% {
     transform: scale(1.09);
@@ -523,9 +520,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .ondaGlow {
-    animation: ondaGlow 8s ease-in-out infinite;
-  }
   .ondaDot {
     animation: ondaBreath 5s ease-in-out infinite;
   }
@@ -559,7 +553,9 @@
 .row::before {
   content: "";
   position: absolute;
-  inset: 0 calc(-1 * var(--k-gutter-x));
+  /* [GA WEB-PUL 10] El relleno salía todo el margen lateral (57 px a 1366) y tocaba el borde de la ventana: ahora
+     asoma a lo sumo 20 px a cada lado y queda dentro del margen de la sección. */
+  inset: 0 calc(-1 * min(var(--k-gutter-x), 20px));
   z-index: -1;
   background: var(--sky-700);
   transform: scaleY(0);
@@ -600,7 +596,7 @@
   font-family: var(--font-mono);
   font-size: 12px;
   letter-spacing: 0.06em;
-  color: var(--navy-300);
+  color: var(--navy-400);
   transition: color 0.45s var(--e-salida);
 }
 .ixName {
@@ -655,7 +651,7 @@
   justify-items: start;
 }
 .grpH .mono {
-  color: var(--navy-300);
+  color: var(--navy-400);
 }
 .grpSub {
   max-width: 20em;
@@ -862,7 +858,7 @@
   border-top-color: white;
 }
 .tri .mono {
-  color: var(--navy-300);
+  color: var(--navy-400);
 }
 .navy .tri .mono {
   color: var(--navy-200);

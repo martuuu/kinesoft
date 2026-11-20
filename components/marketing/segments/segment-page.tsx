@@ -47,10 +47,20 @@ const PLUS = <PlusIcon />;
 const ARROW = <ArrowIcon />;
 const two = nn;
 
+const MOBILE_CHAIN_Y = 1.0;
+
 /** Patrón del encabezado: las medidas y el foco son los del prototipo para cada uno. */
 function HeroPattern({ c }: { c: SegmentContent }) {
   if (c.pattern === "cadena") {
-    return <Pattern spec={{ kind: "cadena", y: 0.86, k: 1.3, ecos: 8, rot: -6 }} width={1600} height={640} uid="hero" />;
+    // [GA WEB-PUL 8] En el celular el cuadro de 1600 × 640 se recorta al centro y el punto lima (quieto con «reducir
+    // movimiento», y de paso en cada vuelta) caía sobre la bajada. El formato vertical lleva la cadena más abajo, a la
+    // altura de los botones: el punto queda fuera del texto, como en el prototipo.
+    return (
+      <>
+        <Pattern spec={{ kind: "cadena", y: 0.86, k: 1.3, ecos: 8, rot: -6 }} width={1600} height={640} uid="hero" only="desktop" />
+        <Pattern spec={{ kind: "cadena", y: MOBILE_CHAIN_Y, k: 1.3, ecos: 8, rot: -6 }} width={800} height={900} uid="hero-m" only="mobile" />
+      </>
+    );
   }
   return (
     <>

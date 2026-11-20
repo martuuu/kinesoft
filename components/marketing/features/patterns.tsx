@@ -8,8 +8,8 @@ import s from "./features.module.css";
  * Diferencias con el prototipo, a propósito:
  *  - El color no entra por variables del tono (`--p-low`, `--g0`…): un CSS module no puede declarar variables que
  *    `design-tokens` no conozca. Las dos piezas viven solo sobre Sky, así que llevan sus tokens directo.
- *  - El pulso de las ondas (`on-r`) sumaba 0,36 a la opacidad de cada arco con una variable por arco. Acá cada arco
- *    lleva encima una copia que aparece y se va: en reposo el dibujo es idéntico al del diseño.
+ *  - Sin el pulso de las ondas (`on-r`): los arcos van quietos. Animados, cada uno era una capa de GPU enorme y en
+ *    retina el fondo se pintaba por franjas (GA WEB-HOME-R2, ver `components/marketing/kit/patterns.tsx` `ondas`).
  *  - La deriva de la Bruma usaba una variable por círculo; acá son cuatro recorridos fijos.
  *  - Dos SVG por patrón (el corte de escritorio y el de celular), como el prototipo: el CSS muestra uno. Si pesan, la
  *    alternativa de NOTAS.md es servirlos como archivo estático; son unos 6 kB de HTML entre los dos.
@@ -50,7 +50,6 @@ function OndasSvg({ W, H, fx: fxk, fy: fyk, k = 1, className }: Frame & { classN
     rings.push(
       <g key={i}>
         <path className={s.ondaLow} d={d} strokeWidth={sw} opacity={n2(lerp(0.66, 0.1, Math.pow(t, 0.6)))} />
-        <path className={`${s.ondaLow} ${s.ondaGlow}`} d={d} strokeWidth={sw} style={{ animationDelay: `${n2(i * 0.34)}s` }} />
       </g>,
     );
   }

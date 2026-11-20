@@ -31,6 +31,8 @@ vi.mock("react-dom", async (orig) => ({
 }));
 
 vi.mock("next/navigation", () => ({
+  // GA WEB-PUL 3: el form de lead monta `MarketingShell`, cuya barra (isla cliente) lee la ruta.
+  usePathname: () => "/contacto",
   redirect: (to: string) => {
     throw new Error(`REDIRECT:${to}`);
   },
@@ -129,7 +131,9 @@ afterEach(() => {
 describe("[TK-20] /contacto sin sesión → form de lead (hilo LEAD)", () => {
   it("default: «Escribinos», form de la landing, source LANDING oculto, una sola h1", async () => {
     const html = await render();
-    expect(html).toContain('data-variant="centered"');
+    // GA WEB-PUL 3: el form de lead va en el shell del sitio (encabezado y pie), ya no en la card de AuthShell.
+    expect(html).not.toContain('data-variant="centered"');
+    expect(html).toContain('data-surface="marketing"');
     expect(h1s(html)).toHaveLength(1);
     expect(text(h1s(html)[0] ?? "")).toBe("Escribinos");
     expect(html).toContain('name="website"'); // honeypot del form de lead

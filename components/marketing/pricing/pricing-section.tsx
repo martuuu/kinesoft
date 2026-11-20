@@ -217,7 +217,8 @@ function PlanPriceCell({ row, titleId, model, location }: { row: PlanRow; titleI
 function PlanRowItem({ row, i, model, location }: { row: PlanRow; i: number; model: PricingModel; location: string }) {
   const titleId = `plan-${row.plan.toLowerCase()}`;
   return (
-    <li {...rv({ i, className: cx(s.row, s.hov) })} data-plan={row.plan}>
+    // [GA WEB-PUL 9] «A medida» no es un monto: en el celular su renglón lee título → descripción → precio (`.rowWord`).
+    <li {...rv({ i, className: cx(s.row, s.hov, row.price.kind === "custom" && s.rowWord) })} data-plan={row.plan}>
       <div className={s.hn}>
         <h3 id={titleId}>{row.label}</h3>
         <Seats row={row} fallback={model.maxSeats ?? 10} />
@@ -252,6 +253,7 @@ export function PricingSection({
       id={full ? undefined : "precios"}
       aria-labelledby="precios-title"
       className={cx(s.scope, s.section, full ? s.full : s.teaser)}
+      data-tone="claro"
       {...(full ? HEADER_ON_CLARO : {})}
     >
       <div className={s.w}>

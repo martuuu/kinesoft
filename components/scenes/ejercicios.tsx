@@ -6,16 +6,17 @@ import s from "./ejercicios.module.css";
 /**
  * GA WEB-1c · Escenas III · un ejercicio compartido por link (F1, `/e/<code>`): lo que abre el paciente desde
  * WhatsApp. Reconstruye `ejercicios()` de `brand-kit/prototipos/lab-4-sistema/_fuente/scenes.mjs` con la página real
- * (`components/exercise-link/view.tsx`): link, consultorio, nombre, la galería de fotos 4:5 y «Cuánto hacer».
+ * (`components/exercise-link/view.tsx`): link, consultorio, nombre, las fotos 4:5 (en miniatura) y «Cuánto hacer».
  *
  * Las fotos son MARCOS vacíos con la proporción 4:5 de F1 (`isExerciseImageAspectOk`) y un pictograma neutro: la cara
  * pública no muestra fotos de personas (ni de ejemplo). El diseño traía figuritas de palitos por ejercicio; F1 cambió
  * eso por fotos del profesional, y la escena dibuja lo que hay hoy.
  *
  * Contrato (`kit-b.tsx`): server, `aria-hidden` + `inert`, sin `href`, sin hex, medidas en `--sc-u`, `run` mueve
- * `--p`. Movimiento: entra la foto, asoma la siguiente y aparecen las fichitas de la dosis.
+ * `--p`. Movimiento: entran las miniaturas una por una y aparecen las fichitas de la dosis.
  */
 const STEP = [s.step1, s.step2, s.step3];
+const THUMB = [s.thumb1, s.thumb2, s.thumb3];
 
 /** Pictograma de «foto» (marco con montaña y sol), el mismo trazo de los íconos de la app. */
 function PhotoGlyph() {
@@ -42,20 +43,13 @@ export function EjerciciosScene({ className, run, soft }: SceneProps) {
         <b className={s.name}>{v.name}</b>
       </div>
 
-      {/* Carrusel como el de la página: la foto entera y la siguiente asomando; un punto por foto. */}
+      {/* [GA WEB-PUL 2] Las fotos del ejercicio como tres miniaturas 4:5 en fila, como el prototipo (`.exs`): la foto
+          entera al 80 % del ancho hacía la escena casi del alto de la ventana en `/para/kinesiologia`. */}
       <div className={s.gallery}>
-        <div className={cx(s.photo, s.main)}>
-          <PhotoGlyph />
-        </div>
-        {v.photos > 1 ? (
-          <div className={cx(s.photo, s.peek)}>
+        {Array.from({ length: Math.min(v.photos, 3) }, (_, i) => (
+          <div key={i} className={cx(s.photo, THUMB[i])}>
             <PhotoGlyph />
           </div>
-        ) : null}
-      </div>
-      <div className={s.pager}>
-        {Array.from({ length: v.photos }, (_, i) => (
-          <i key={i} className={cx(s.page, i === 0 && s.pageOn)} />
         ))}
       </div>
 

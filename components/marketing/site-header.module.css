@@ -37,12 +37,14 @@
   max-width: 2000px;
   border-radius: 999px;
   color: white;
+  /* [GA WEB-PUL 4] Solo se anima la forma (ancho y relleno) y la sombra. El fondo y el color del texto cambian al
+     instante: con `background-color 0.5s` la píldora pasaba ~400 ms casi transparente con el menú blanco pintado sobre
+     el hero (y al volver arriba en una página Claro, el texto navy sobre el navy que se iba). Así la barra se vuelve
+     navy de entrada y se angosta hasta la píldora ya legible. */
   transition:
     max-width 0.8s var(--e-salida),
     padding 0.8s var(--e-salida),
-    background-color 0.5s,
-    box-shadow 0.5s,
-    color 0.3s;
+    box-shadow 0.5s;
 }
 .header[data-stuck] .inner {
   max-width: 1040px;

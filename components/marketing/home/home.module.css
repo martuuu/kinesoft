@@ -47,7 +47,10 @@
   color: inherit;
   text-decoration: none;
 }
-.sx :where(svg) {
+/* Especificidad cero (GA WEB-HOME-R2): con `.sx :where(svg)` empataba con `.onlyMobile { display: none }` de los
+   patrones y, por venir después, le ganaba. El SVG vertical del celular quedaba visible en escritorio, ampliado encima
+   del de escritorio: un arco gigante y pálido tapaba la C y el punto lima (capturas de Martin del 20-nov). */
+:where(.sx) :where(svg) {
   display: block;
 }
 

@@ -336,6 +336,15 @@
   opacity: 0.72;
   pointer-events: none;
 }
+/* [GA WEB-PUL 5] En el celular la Trama queda debajo de la bajada (a 390, los círculos claros de `/seguridad` pasaban
+   por detrás del texto blanco): el velo se hace casi opaco y más ancho, para que el texto quede sobre navy. */
+@media (--k-tablet-down) {
+  .navy.hero .lead::before {
+    inset: -10% -6%;
+    background: radial-gradient(farthest-side, var(--navy-900) 62%, transparent);
+    opacity: 0.94;
+  }
+}
 
 /* ── Cierre común: Sky con Bruma, el Sello C y el llamado a crear la cuenta ── */
 /* GA WEB-Z VIS · capas explícitas. `isolation` hace del cierre su propio contexto: el grano (`mix-blend-mode: overlay`

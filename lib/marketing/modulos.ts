@@ -432,7 +432,8 @@ const MODULOS: Record<ModuleSlug, Modulo> = {
       {
         title: "Cada ficha lleva su autor",
         text: "Desde la primera consulta hasta el alta, cada ficha queda con su fecha, su autor y quién la ve: «Solo yo» o compartida con un colega.",
-        scene: "ficha",
+        // [GA WEB-PUL 6] La ficha ya es la escena del hero: acá va la sesión, lo que el profesional anota en cada consulta.
+        scene: "sesion",
       },
       {
         title: "Compartís con el paciente lo que elijas",
@@ -593,7 +594,8 @@ const MODULOS: Record<ModuleSlug, Modulo> = {
       {
         title: "Cobrás desde el turno",
         text: `Elegís el medio (${PAY_METHODS}) y el turno queda pagado. No hay una pantalla aparte para cargar la plata.`,
-        scene: "cobro",
+        // [GA WEB-PUL 6] El cobro ya es la escena del hero: acá va la agenda, que es donde está el turno que se cobra.
+        scene: "agenda",
       },
       {
         title: "Señas y pagos online",

@@ -4,6 +4,8 @@ import { GaMount } from "@/components/analytics/ga-mount";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { StatusHeading, StatusLink, StatusText } from "@/app/plataforma-mfa/shared";
 import { ContactForm } from "@/components/landing/contact-form";
+import { HEADER_ON_CLARO, MarketingShell } from "@/components/marketing/shell";
+import c from "./contacto.module.css";
 import { SessionTicketForm } from "@/components/contact/session-ticket-form";
 import { CONTACT_LIMITS, CONTACT_PLAN_OPTIONS, contactPlanOf } from "@/components/contact/contact-options";
 import { getAccessSnapshot, sessionBlockOf, type AccessSnapshot } from "@/lib/session";
@@ -49,8 +51,9 @@ import { absoluteUrl } from "@/lib/seo/metadata";
  * Si leer la sesión falla (base caída), se muestra el form de lead: dejar escribir es mejor que un 500 justo en la
  * página de «tengo un problema». El form de sesión no tiene esa red: la action relee la sesión y responde con error.
  *
- * Superficie pública (C-F3, grupo de bundle `public`): `AuthShell centered`, sin providers, Drawer, Modal, Toast ni
- * framer. Lo único cliente son los dos forms (`useFormState`, funcionan sin JS). `force-dynamic`: lee la cookie.
+ * Superficie pública (C-F3, grupo de bundle `public`): el form de lead va en `MarketingShell` (GA WEB-PUL) y las
+ * ramas con sesión en `AuthShell centered`; sin providers, Drawer, Modal, Toast ni framer. Lo único cliente son los
+ * dos forms (`useFormState`, funcionan sin JS) y la barra del encabezado del shell. `force-dynamic`: lee la cookie.
  *
  * GA4-MNT (plan «GA» §5.8; decisión de Martin del 21-nov: GA4 mide solo el sitio público y el alta): `GaMount` va SOLO
  * en la rama del form de lead (quien escribe sin sesión o sin consultorio, el embudo). Con sesión la página es de
@@ -119,25 +122,41 @@ export default async function ContactoPage({ searchParams }: { searchParams: Sea
 
   if (leadForm) {
     const copy = TICKET_PAGE_COPY[source];
+    // [GA WEB-PUL 3] El form de lead es la cara pública: va en el shell del sitio de la marca (encabezado, menú y pie,
+    // como `/precios` o `/seguridad`), sobre Claro (`HEADER_ON_CLARO`). Las ramas con sesión siguen en `AuthShell`: son
+    // de alguien bloqueado o sin consultorio, no del sitio.
     return (
       <>
-        <AuthShell variant="centered" introAs="p">
-          <StatusHeading title={copy.title} />
-          <StatusText last>{copy.sub}</StatusText>
-          <ContactForm
-            // Página dinámica: el instante del render es el de ahora (el anti-bot pide ≥ 3 s hasta el envío).
-            startedAt={Date.now()}
-            planOptions={CONTACT_PLAN_OPTIONS}
-            limits={CONTACT_LIMITS}
-            source={isTicketSourceAllowed("LEAD", source) ? source : undefined}
-            defaultPlan={contactPlanOf(first(searchParams.plan))}
-            title={copy.title}
-            stacked
-            // [GA-5-ZF M4] El pedido del Sitio PRO se mide aparte del contacto común (`generate_lead`, §5.8). Se mira el
-            // motivo crudo: `sitio-pro` es un alias de `precio` y `motivoOfSource` devuelve «precio».
-            gaLeadType={first(searchParams.motivo) === "sitio-pro" ? "sitio_pro" : "contacto"}
-          />
-        </AuthShell>
+        <MarketingShell surface="marketing">
+          <section className={c.sec} aria-labelledby="contacto-h1" {...HEADER_ON_CLARO}>
+            <div className={c.w}>
+              <div className={c.hd}>
+                <p className={c.kick}>Contacto</p>
+                <h1 id="contacto-h1" className={c.title}>
+                  {copy.title}
+                  <i className={c.fin} aria-hidden="true" />
+                </h1>
+                <p className={c.lead}>{copy.sub}</p>
+              </div>
+              <div className={c.card}>
+                <ContactForm
+                  // Página dinámica: el instante del render es el de ahora (el anti-bot pide ≥ 3 s hasta el envío).
+                  startedAt={Date.now()}
+                  planOptions={CONTACT_PLAN_OPTIONS}
+                  limits={CONTACT_LIMITS}
+                  source={isTicketSourceAllowed("LEAD", source) ? source : undefined}
+                  defaultPlan={contactPlanOf(first(searchParams.plan))}
+                  title={copy.title}
+                  stacked
+                  submitLook="site"
+                  // [GA-5-ZF M4] El pedido del Sitio PRO se mide aparte del contacto común (`generate_lead`, §5.8). Se mira el
+                  // motivo crudo: `sitio-pro` es un alias de `precio` y `motivoOfSource` devuelve «precio».
+                  gaLeadType={first(searchParams.motivo) === "sitio-pro" ? "sitio_pro" : "contacto"}
+                />
+              </div>
+            </div>
+          </section>
+        </MarketingShell>
         <GaMount />
       </>
     );
