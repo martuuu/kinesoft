@@ -20,8 +20,9 @@ import { VERTICAL_LABEL } from "@/lib/tenant-modules";
  * turnero depende de que el consultorio conecte su cuenta (T5, `lib/mp-connect-types.ts:14`). Con el flag prendido lo
  * cuentan los bloques de la home que sí lo reciben (HD-18), no esta respuesta.
  *
- * `trialDays`: la home nueva pasa `null` (brief de la corrida 5: el sitio no promete días de prueba hasta BIL); el
- * parámetro queda porque la respuesta con días es la que vuelve cuando BIL defina la prueba.
+ * `trialDays` [GA OFE-WEB, D-OFE-10]: la home pasa `uniformTrialDays(plans)` del catálogo: un número solo si
+ * Individual, Consultorio y Clínica tienen los mismos días y más de 0; si no, `null` y la respuesta no nombra días. Por
+ * eso el texto dice «en cualquier plan» (antes nombraba solo a Individual, que era el único con prueba).
  */
 export type FaqItem = { id: string; q: string; a: string };
 
@@ -40,7 +41,7 @@ export function faqItems({
       id: "tarjeta",
       q: "¿Necesito tarjeta para probar?",
       a: hasTrial
-        ? `No. El plan Individual tiene ${trialDays} días gratis y no te pedimos medio de pago.`
+        ? `No. Tenés ${trialDays} días gratis en cualquier plan y no te pedimos medio de pago.`
         : "No. Para crear tu cuenta no te pedimos medio de pago.",
     },
     {

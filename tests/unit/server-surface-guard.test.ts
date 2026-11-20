@@ -83,9 +83,6 @@ const ALLOWLIST: Record<string, string> = {
   // Plataforma › Legales (`legal-notice-actions.tsx`); las 7 de `lib/platform-privacy.ts`, el loader de
   // `/plataforma/mensajes/[id]` (las pasa por prop a la tarjeta, SUP-UI-D1); `archivePortalAccount`, Usuarios
   // (`user-actions.tsx`), y `requestAccountErasure`, la hoja «Eliminar mi cuenta» del portal (`delete-account.tsx`).
-  "lib/platform-offer.ts#getOfferSettings": "GA C6 W1a: la monta Plataforma › Precios en W2a (OFE-UP), que saca esta entrada. Gate requirePlatformPermission(billing.read).",
-  "lib/platform-offer.ts#listOfferHistory": "GA C6 W1a: el historial de Plataforma › Precios la monta en W2a (OFE-UP), que saca esta entrada. Gate billing.read.",
-  "lib/platform-offer.ts#updateOffer": "GA C6 W1a: la usan los Drawers de Plataforma › Precios en W2a (OFE-UP), que saca esta entrada. Gate billing.price + zod + auditoría en la tx.",
   "lib/platform-support.ts#listSupportSessionsForTenant": "PF2-d: la pestaña «Accesos de soporte» la carga configuracion-page-loader en su tx única; la action queda para tests. Gate getActor, rechaza soporte.",
   "lib/portal-vincular.ts#linkPortalByInvite": "Contrato §3.4 del portal (devuelve el slug); la página usa submitPortalInvite. Gate token firmado + getPortalUser no-staff + rate limit 10/h (linkByInvite).",
   "lib/portal.ts#getPortalAuth": "PP UI-CLI / UI-HUB (W4): el Inicio viejo del consultorio y el hub viejo eran sus únicos llamadores; el layout nuevo lee loadPortalClinicShell y el hub loadPortalHubContext. Queda para PP-Z (borrar con lib/portal.ts). Gate getPortalUser no-staff (C-PP1).",

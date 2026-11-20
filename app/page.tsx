@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { defaultPublicPlans, getPublicPlanCatalog } from "@/lib/saas-plans-public";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { env, mpConnectMode, saasBillingMode, saasBillingTransferInfo } from "@/lib/env";
-import { OFFER_DEFAULTS } from "@/lib/marketing/offer";
+import { getPublicOffer } from "@/lib/saas-offer-public";
+import { uniformTrialDays } from "@/lib/saas-offer-logic";
 import type { FeatureFlags } from "@/lib/marketing/modulos";
 import { PRECIOS_PATH, marketingRoute } from "@/lib/marketing/routes";
 import {
@@ -39,8 +40,12 @@ import { MarketingShell } from "@/components/marketing/shell";
  *   apagado la home no nombra esa función. Cambiar el env en Vercel implica redeploy, que regenera la home.
  * - **`startedAt`** = `Date.now()` del render ISR (C-VX-L): el form de contacto lo reemplaza al montar, y sin JS queda
  *   el del render, que siempre tiene más de 3 s de antigüedad (el anti-bot de `leadBotVerdict` lo acepta).
- * - **Sin días de prueba** (brief de la corrida 5): el CTA es «Creá tu cuenta» y la FAQ recibe `trialDays: null`. La
- *   prueba vuelve al copy cuando BIL la defina igual para todos los planes.
+ * - **Oferta y etapa** [GA OFE-WEB, C-OFE1/C-OFE4]: `getPublicOffer()` (fila `'default'` de `SaasOfferConfig`, mismo
+ *   tag `saas-plans` que el catálogo) en paralelo con los precios, y `offer` + `stage` van EXPLÍCITOS a `HomeContent`
+ *   (lo fija `[GA-OFE-WEB3]`). Con la etapa apagada («lista») el render es el de antes de M41; base caída → respaldo
+ *   «lista» (nunca tira). Dato de servidor: no suma JS a la home.
+ * - **Días de prueba** (D-OFE-10): el CTA sigue siendo «Creá tu cuenta»; la FAQ recibe `uniformTrialDays(plans)`, que
+ *   nombra días solo si son iguales y mayores que 0 en Individual, Consultorio y Clínica.
  * - **GA4** (§5.8): `GaMount` va acá y no en el root. Sin `NEXT_PUBLIC_GA_ID` no renderiza nada (ni script ni banner):
  *   así queda en producción hasta que la versión 2 de los legales esté vigente.
  * - **Superficie pública (C-F7):** sin providers ni framer. El marco es `MarketingShell`, el mismo de `(marketing)`.
@@ -52,7 +57,7 @@ export const metadata: Metadata = marketingPageMetadata("/", { ogImage: "segment
 
 export default async function HomePage() {
   // Base caída → los cuatro planes sin precio, no un «Libre» suelto (WEB-HOME-R2, `defaultPublicPlans`).
-  const catalog = await getPublicPlanCatalog();
+  const [catalog, publicOffer] = await Promise.all([getPublicPlanCatalog(), getPublicOffer()]);
   const plans = catalog.length > 0 ? catalog : defaultPublicPlans();
   const startedAt = Date.now();
   // HD-18: los cobros online solo si el turnero puede cobrar a la cuenta del consultorio (T5), y la pantalla de TV
@@ -64,7 +69,7 @@ export default async function HomePage() {
   // D-VX17 / MPS-4a: «¿Cómo pago?» aparece con `manual` o `mp` y su respuesta sigue al modo. ZF3: solo el booleano de
   // la transferencia (el alias no se imprime en una página pública).
   const faq = faqItems({
-    trialDays: null,
+    trialDays: uniformTrialDays(plans),
     billingMode: saasBillingMode(),
     hasTransfer: saasBillingTransferInfo() !== null,
   });
@@ -82,7 +87,8 @@ export default async function HomePage() {
       <HomeContent
         plans={plans}
         flags={flags}
-        offer={OFFER_DEFAULTS}
+        offer={publicOffer.offer}
+        stage={publicOffer.stage}
         today={toARDateKey(new Date())}
         faq={faq}
         startedAt={startedAt}

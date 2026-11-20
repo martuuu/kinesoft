@@ -1,7 +1,8 @@
 import { defaultPublicPlans, getPublicPlanCatalog } from "@/lib/saas-plans-public";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { env, mpConnectMode, saasBillingMode, saasBillingTransferInfo } from "@/lib/env";
-import { OFFER_DEFAULTS, PRICING_STAGE, type PricingStage } from "@/lib/marketing/offer";
+import type { PricingStage } from "@/lib/marketing/offer";
+import { getPublicOffer } from "@/lib/saas-offer-public";
 import { PageEnter } from "@/components/marketing/page-enter";
 import { Reveal } from "@/components/marketing/reveal";
 import {
@@ -28,9 +29,10 @@ import {
  *
  * - **Precios de lista:** `getPublicPlanCatalog()`, que trae su cache con el tag `saas-plans` (Plataforma lo revalida
  *   al editar un precio) y nunca tira: sin base, `[]` y la página queda con el contacto.
- * - **Oferta y descuento:** defaults de código (`lib/marketing/offer.ts`) hasta M41. `today` es la fecha de Argentina
- *   del render: solo importa cuando la oferta tenga fechas (hoy no las tiene), y con el ISR de la página se entera en
- *   una hora.
+ * - **Oferta, descuento y etapa** [GA OFE-WEB, C-OFE1/C-OFE4]: `getPublicOffer()` (fila `'default'` de
+ *   `SaasOfferConfig`, mismo tag `saas-plans` que el catálogo), en paralelo con los precios. Nunca tira: base caída →
+ *   respaldo «lista», el render de antes de M41. `today` es la fecha de Argentina del render: decide si la oferta
+ *   lanzamiento rige (C-OFE9); el cron revalida el día del borde y si no, el ISR de la página se entera en una hora.
  * - **Flags** (`onlinePayments`, `tvDisplay`, modo de cobro): env del server leído en el build y en cada regeneración,
  *   igual que la home (HD-18): no son APIs dinámicas y no sacan a la página de ISR. Con el flag apagado la página no
  *   nombra esa función.
@@ -39,14 +41,15 @@ import {
  *   de acá. `PageEnter` es además el ámbito del interruptor (`PRICING_SCOPE_CLASS`), y sus hijos directos son las
  *   secciones, como pide su contrato.
  *
- * [GA-5-ZF A1] `stage` (default `PRICING_STAGE`): «lista» hasta que BIL cobre el año y SIT habilite el Sitio. Llega por
- * prop para que el test monte las dos etapas sin mockear nada.
+ * [GA-5-ZF A1 → GA OFE-WEB] La etapa la decide Plataforma › Precios («Mostrar pago anual y oferta», M41 la siembra
+ * apagada). La prop `stage` queda SOLO para los tests (monta «anual» sin sembrar la base); la página no la pasa.
  */
-export async function PreciosContent({ stage = PRICING_STAGE }: { stage?: PricingStage } = {}) {
+export async function PreciosContent({ stage: stageForTest }: { stage?: PricingStage } = {}) {
+  const [catalog, publicOffer] = await Promise.all([getPublicPlanCatalog(), getPublicOffer()]);
   // Base caída → los cuatro planes sin precio, no un «Libre» suelto (WEB-HOME-R2, `defaultPublicPlans`).
-  const catalog = await getPublicPlanCatalog();
   const plans = catalog.length > 0 ? catalog : defaultPublicPlans();
-  const offer = OFFER_DEFAULTS;
+  const offer = publicOffer.offer;
+  const stage: PricingStage = stageForTest ?? publicOffer.stage;
   const today = toARDateKey(new Date());
   const flags: PricingFlags = {
     onlinePayments: mpConnectMode() !== "off",

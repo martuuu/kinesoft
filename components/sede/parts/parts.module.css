@@ -1,0 +1,66 @@
+/*
+ * GA SIT-R0 (corrida 6, §4.5 y SIT-D §4.5) · lo COMÚN de Base y del Sitio «Precisa». Cada diseño trae su módulo
+ * (`base/base.module.css`, `sitio/precisa/*.module.css`); acá va solo lo que todos repiten, para que la hoja de la ruta
+ * no lo cargue dos veces (R-14: el CSS del App Router se agrupa por ruta, ratchet de 25 kB gz).
+ *
+ * Sin variables CSS locales (guard `design-tokens`) y sin hex de marca: el color sale de --sky-* / --lime-*, que
+ * reasigna `[data-palette]` del contenedor (`SiteShell`). El clásico (`sede.module.css`) no se toca (C-SIT14).
+ */
+
+.shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--bg-panel);
+  color: var(--navy-900);
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
+  line-height: var(--lh-normal);
+}
+.shell :where(h1, h2, h3, p, ul, ol, dl, dd, figure) { margin: 0; }
+.list { list-style: none; padding: 0; margin: 0; }
+
+/* Horarios: la isla `sitio-live` marca la fila de hoy con `data-today` (sin JS no hay «hoy»: nada falso). */
+.hours { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.hours th,
+.hours td { text-align: left; padding: 10px 0; border-bottom: 1px solid var(--navy-100); font-weight: 400; }
+.hours th { font-weight: 600; padding-right: 16px; }
+.hours tr[data-today] th { color: var(--sky-700); }
+.closed { color: var(--navy-500); }
+
+.channels { display: flex; flex-wrap: wrap; gap: 8px; }
+.channel { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.channel svg { width: 20px; height: 20px; flex: none; }
+
+.locs { display: grid; gap: 16px; }
+.locName { font-weight: 600; }
+.locNote { color: var(--navy-700); font-size: var(--fs-sm); }
+.mapLink { display: inline-flex; align-items: center; min-height: 44px; color: var(--sky-700); font-weight: 600; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { padding: 6px 12px; border-radius: var(--r-2xl); border: 1px solid var(--navy-200); font-size: var(--fs-sm); }
+
+.foot { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; color: var(--navy-500); font-size: var(--fs-sm); }
+
+.mark { display: block; height: 100%; width: auto; max-width: 100%; object-fit: contain; }
+.mono {
+  display: inline-grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--r-md);
+  background: var(--sky-700);
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* «Sacar turno» fijo abajo en el celular. Sin JS se ve siempre; con la isla se esconde mientras el del encabezado está
+   en pantalla (`data-js` lo pone la isla al montar, `data-on` cuando el del encabezado ya pasó). */
+.dock { position: fixed; inset-inline: 0; bottom: 0; z-index: 45; padding-bottom: env(safe-area-inset-bottom, 0px); transition: transform 0.3s var(--ease-out, ease); }
+.dock[data-js]:not([data-on]) { transform: translateY(100%); visibility: hidden; transition: transform 0.3s var(--ease-out, ease), visibility 0s 0.3s; }
+@media (min-width: 1000px) { .dock { display: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .dock,
+  .dock[data-js]:not([data-on]) { transition: none; }
+}

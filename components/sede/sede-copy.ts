@@ -11,6 +11,8 @@
 import type { Metadata } from "next";
 import { BRAND_NAME } from "@/lib/brand";
 import { phoneActionsFor } from "@/lib/booking-share";
+import { formatARS } from "@/lib/format";
+import { clinicHome } from "@/lib/portal-paths";
 import type { ClinicSite, ClinicSiteLocation } from "@/lib/clinic-site-types";
 
 export const SEDE_COPY = {
@@ -125,4 +127,71 @@ export function sedeMetadata(site: ClinicSite, appUrl: string): Metadata {
     openGraph: { type: "website", locale: "es_AR", siteName: BRAND_NAME, title, description, url: path },
     twitter: { card: "summary_large_image", title, description },
   };
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// GA SIT-R0 (corrida 6, §4.5): copy y armado puro que comparten Base y el Sitio «Precisa» (`components/sede/parts/*`).
+// El clásico (`sede-page.tsx`, congelado por C-SIT14) sigue con `SEDE_COPY`: nada de arriba cambió.
+// ──────────────────────────────────────────────────────────────────────
+
+export const SITE_COPY = {
+  login: "Ingresar",
+  /** Base (prototipo `base.html`): la ayuda debajo de los dos botones. */
+  loginHelp: "¿Ya tenés un turno? Ingresá para verlo o cambiarlo.",
+  bookWith: (firstName: string) => `Sacar turno con ${firstName}`,
+  instagram: "Instagram",
+  arrival: "Cómo llegar",
+  durationMin: (min: number) => `${min} min`,
+} as const;
+
+/**
+ * «Ingresar» del sitio: el portal del paciente en el contexto de ESTE consultorio (`/portal/c/<slug>`, ADR-043/045):
+ * sin sesión, el portal pide el ingreso con la marca del consultorio. El DTO no dice si el consultorio usa el portal;
+ * por eso las piezas solo lo muestran con el turnero abierto (quien tiene un turno lo sacó por ahí).
+ */
+export function siteLoginHref(slug: string): string {
+  return clinicHome(slug);
+}
+
+export type SiteServiceItem = {
+  id: string;
+  name: string;
+  durationMin: number;
+  /** El más bajo entre los profesionales que lo dan; null = ninguno lo publica (C-SIT3: con `showPrices` apagado el DTO ya lo trae null). */
+  priceCents: number | null;
+  /** true = el precio cambia según el profesional («desde $»). */
+  priceFrom: boolean;
+  description: string | null;
+  practitionerIds: string[];
+};
+
+/**
+ * «Servicios» del consultorio (SIT-D §4.1, «lista de servicios con desde $»): un renglón por servicio aunque lo den
+ * varios, en el orden en que aparecen (profesionales ya ordenados por el builder). La duración es la del primero que lo
+ * da; la descripción, la primera no vacía (el extracto es el mismo `Service.description` en todos).
+ */
+export function siteServiceList(site: Pick<ClinicSite, "practitioners">): SiteServiceItem[] {
+  const byId = new Map<string, SiteServiceItem & { prices: Set<number> }>();
+  for (const p of site.practitioners) {
+    for (const svc of p.services) {
+      let item = byId.get(svc.id);
+      if (!item) {
+        item = { id: svc.id, name: svc.name, durationMin: svc.durationMin, priceCents: null, priceFrom: false, description: null, practitionerIds: [], prices: new Set() };
+        byId.set(svc.id, item);
+      }
+      if (!item.practitionerIds.includes(p.id)) item.practitionerIds.push(p.id);
+      if (svc.priceCents != null) item.prices.add(svc.priceCents);
+      item.description ??= svc.description;
+    }
+  }
+  return [...byId.values()].map(({ prices, ...item }) => {
+    const all = [...prices];
+    return { ...item, priceCents: all.length ? Math.min(...all) : null, priceFrom: all.length > 1 };
+  });
+}
+
+/** «$ 12.000» o «desde $ 12.000»; null sin precio publicado. */
+export function servicePriceLabel(item: Pick<SiteServiceItem, "priceCents" | "priceFrom">): string | null {
+  if (item.priceCents == null) return null;
+  return `${item.priceFrom ? "desde " : ""}${formatARS(item.priceCents)}`;
 }

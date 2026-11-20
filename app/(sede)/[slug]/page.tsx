@@ -4,7 +4,7 @@ import { env } from "@/lib/env";
 import { getClinicSite } from "@/lib/clinic-site-internal";
 import { clinicSiteJsonLd, isSiteSlugShape } from "@/lib/clinic-site-logic";
 import { jsonLdScript } from "@/lib/directory-logic";
-import { SedePage } from "@/components/sede/sede-page";
+import { SiteView } from "@/components/sede/site-view";
 import { sedeMetadata } from "@/components/sede/sede-copy";
 
 /**
@@ -24,6 +24,8 @@ import { sedeMetadata } from "@/components/sede/sede-copy";
  *     (`/wp-admin`, `/.env`); `getClinicSite` vuelve a validar y busca en memoria (una basura no crea entradas).
  *   • null → `notFound()` (inexistente, apagada, suspendida, slug reservado); `{redirectTo}` (alias viejo o
  *     mayúsculas) → `permanentRedirect` (308) sin la query (leer `searchParams` en ISR es DYNAMIC_SERVER_USAGE).
+ *   • GA SIT-R0 (corrida 6, C-SIT5): el diseño lo elige `SiteView` en el server (Base «Centrada»/«Partida», Sitio
+ *     «Precisa» o el clásico congelado con `template` NULL, C-SIT14). Este archivo no cambia de contrato.
  */
 export const revalidate = 600;
 export const dynamic = "force-static";
@@ -64,7 +66,7 @@ export default async function SedeDigitalPage({ params }: Props) {
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(clinicSiteJsonLd(r, env.NEXT_PUBLIC_APP_URL)) }} />
-      <SedePage site={r} />
+      <SiteView site={r} />
     </>
   );
 }
