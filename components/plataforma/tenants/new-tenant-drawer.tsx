@@ -33,7 +33,7 @@ import {
 } from "@/lib/platform-provisioning-schemas";
 import { SAAS_PLAN_VALUES, TENANT_VERTICAL_VALUES } from "@/lib/platform-tenants-schemas";
 import { PLAN_DEFAULTS } from "@/lib/saas-plans-logic";
-import { slugify } from "@/lib/onboarding-logic";
+import { autoSlugBase } from "@/lib/onboarding-logic";
 import { SAAS_PLAN_LABEL, VERTICAL_LABEL } from "@/lib/tenant-modules";
 import { tenantHref } from "@/components/plataforma/tenants/labels";
 import { CheckRow, ErrorBox, WarnBox } from "@/components/plataforma/tenants/detail-ui";
@@ -93,8 +93,9 @@ export function isNewTenantDirty(form: NewTenantFormState): boolean {
 export function slugPreview(form: Pick<NewTenantFormState, "clinicName" | "slug">): string {
   const typed = form.slug.trim().toLowerCase();
   if (typed) return typed;
-  // `slugify("")` cae a "consultorio": sin nombre no hay nada que previsualizar.
-  return form.clinicName.trim() ? slugify(form.clinicName) : "";
+  // `autoSlugBase` y no `slugify` (GA SLUG-UX): el alta de Plataforma esquiva la reserva con `pickFreeSlug`
+  // (`-consultorio` y después número), así que la vista previa tiene que mostrar esa misma base.
+  return form.clinicName.trim() ? autoSlugBase(form.clinicName) : "";
 }
 
 /**

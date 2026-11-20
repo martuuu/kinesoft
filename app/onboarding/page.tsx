@@ -10,6 +10,16 @@ import { StepLocation, StepMyHours } from "@/components/onboarding/steps-agenda"
 import { getSessionUser, loadOnboardingContext } from "@/lib/onboarding-internal";
 import { getAccessSnapshot } from "@/lib/session";
 import { maxReachableStep, resolveStep, STEP } from "@/lib/onboarding-logic";
+import { env } from "@/lib/env";
+
+/** GA · SLUG-UX: host público con el que se muestra «Tu dirección» (la sede vive en `/<slug>` del mismo deploy). */
+function publicHost(): string {
+  try {
+    return new URL(env.NEXT_PUBLIC_APP_URL).host;
+  } catch {
+    return "";
+  }
+}
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Alta del consultorio" };
@@ -98,7 +108,12 @@ export default async function OnboardingPage({
       platformExit={platformExit}
     >
       {step === STEP.clinic || !ctx.tenant ? (
-        <StepClinic tenant={ctx.tenant} patientIdentity={ctx.patientIdentity} legalAccepted={ctx.legalAccepted} />
+        <StepClinic
+          tenant={ctx.tenant}
+          patientIdentity={ctx.patientIdentity}
+          legalAccepted={ctx.legalAccepted}
+          siteHost={publicHost()}
+        />
       ) : step === STEP.location ? (
         <StepLocation location={ctx.location} />
       ) : step === STEP.hours ? (

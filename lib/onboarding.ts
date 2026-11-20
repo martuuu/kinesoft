@@ -30,7 +30,7 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { applyTenantEntitlementsInTx } from "@/lib/tenant-entitlements-internal";
 import { initialSubscriptionFor } from "@/lib/platform-provisioning-schemas";
 import { signupMode } from "@/lib/env";
-import { signupAssistedMessage } from "@/lib/onboarding-logic";
+import { SLUG_STATUS_MESSAGE, signupAssistedMessage, slugify } from "@/lib/onboarding-logic";
 import { tenantEntitlementTags } from "@/lib/cache-tags";
 import { prismaService } from "@/lib/db";
 import { runWithRls } from "@/lib/rls";
@@ -46,7 +46,8 @@ import { z } from "zod";
 import { ensurePrimaryLocation } from "@/lib/agenda-defaults";
 import { lockTenantLocations } from "@/lib/location-lock";
 import { LocationInput } from "@/lib/locations-schemas";
-import { bootstrapTenant, OpenOnboardingExistsError } from "@/lib/tenant-bootstrap";
+import { bootstrapTenant, OpenOnboardingExistsError, SlugUnavailableError } from "@/lib/tenant-bootstrap";
+import { slugAvailability, type SlugAvailability } from "@/lib/onboarding-slug-internal";
 import { getSessionUser, isPortalPatientIdentity, loadMemberships } from "@/lib/onboarding-internal";
 import { OnboardingClinicInput, type ActionResult, type OnboardingClinicInputType } from "@/lib/validation";
 import { LEGAL_ACCEPT_ERROR, legalAcceptedFromForm } from "@/lib/legal";
@@ -86,6 +87,52 @@ async function isUserDisabled(userId: string): Promise<boolean> {
 const OwnerClinicalInput = z.boolean({ invalid_type_error: "Respuesta inválida." }).optional().default(true);
 
 /**
+ * GA · SLUG-UX: «Tu dirección» del paso Consultorio. Aparte de `OnboardingClinicInput` (lib/validation.ts no es de esta
+ * sesión), como `ownerClinical`. Ausente = la que sale del nombre (`slugify`), sin agregarle nada.
+ */
+const SlugInput = z.string().max(120, "La dirección es demasiado larga.").optional();
+const VerticalInput = z.enum(["GENERAL", "KINESIOLOGY"]).nullish();
+
+/**
+ * Rechazo de una dirección tomada, reservada o inválida. Las sugerencias viajan en `fieldErrors.slugSuggestions`
+ * (`ActionResult` solo tiene `fieldErrors: Record<string, string[]>`): el paso las muestra como botones.
+ */
+function slugRejection(a: SlugAvailability): { ok: false; error: string; fieldErrors: Record<string, string[]> } {
+  const msg = a.status === "free" ? SLUG_STATUS_MESSAGE.taken : SLUG_STATUS_MESSAGE[a.status];
+  return { ok: false, error: msg, fieldErrors: { slug: [msg], slugSuggestions: a.suggestions } };
+}
+
+/** ¿El P2002 es del único de `Tenant.slug`? (el otro P2002 posible es el `UserProfile` de un pedido paralelo propio). */
+function isSlugUniqueViolation(e: Prisma.PrismaClientKnownRequestError): boolean {
+  const target = (e.meta as { target?: unknown } | undefined)?.target;
+  const t = Array.isArray(target) ? target.join(",") : String(target ?? "");
+  return /slug/i.test(t);
+}
+
+/**
+ * GA · SLUG-UX: aviso en línea de «Tu dirección» (debounce en el cliente). Responde si la dirección está libre y, si no,
+ * 2 o 3 sugerencias libres verificadas en la base. Solo para quien está por crear su consultorio (sesión verificada,
+ * mismas puertas que el alta) y con rate limit propio: no es un buscador público de slugs.
+ */
+export async function checkOnboardingSlug(raw: {
+  slug: string;
+  vertical?: "GENERAL" | "KINESIOLOGY" | null;
+}): Promise<ActionResult<SlugAvailability>> {
+  const user = await getSessionUser();
+  if (!user) return { ok: false, error: "Tu sesión expiró. Iniciá sesión de nuevo." };
+  if (!user.emailVerified) return { ok: false, error: "Confirmá tu email primero." };
+  const slug = SlugInput.safeParse(raw?.slug);
+  const vertical = VerticalInput.safeParse(raw?.vertical);
+  if (!slug.success || !vertical.success) return { ok: false, error: "Dirección inválida." };
+  // 60 consultas cada 10 minutos: el campo consulta con debounce (una por pausa al tipear), así que alcanza de sobra
+  // para elegir y corta un barrido.
+  const rl = await rateLimit(`onboarding:slug:${user.id}`, { limit: 60, windowMs: 600_000 });
+  if (!rl.ok) return { ok: false, error: rateLimitedMessage(rl.retryAfterMs) };
+  const a = await slugAvailability(prismaService, slug.data ?? "", { vertical: vertical.data ?? null });
+  return { ok: true, data: a };
+}
+
+/**
  * Paso 2: alta (o edición, si ya existe) del consultorio del usuario.
  *
  * PV (§27, LG-S): `acceptLegal` es la casilla de Términos y Privacidad. Opcional en el tipo (la UI llega después) y
@@ -95,7 +142,7 @@ const OwnerClinicalInput = z.boolean({ invalid_type_error: "Respuesta inválida.
  * `legalAccepted` del contexto (`loadOnboardingContext`).
  */
 export async function saveOnboardingClinic(
-  raw: OnboardingClinicInputType & { ownerClinical?: boolean; acceptLegal?: boolean | string }
+  raw: OnboardingClinicInputType & { ownerClinical?: boolean; acceptLegal?: boolean | string; slug?: string }
 ): Promise<ActionResult<{ tenantId: string; created: boolean }>> {
   const user = await getSessionUser();
   if (!user) return { ok: false, error: "Tu sesión expiró. Iniciá sesión de nuevo." };
@@ -108,21 +155,28 @@ export async function saveOnboardingClinic(
   if (await isUserDisabled(user.id)) return { ok: false, error: USER_DISABLED_ERROR };
   if (await twoFactorPending()) return { ok: false, error: TWO_FACTOR_PENDING_ERROR };
 
-  const { ownerClinical: rawOwnerClinical, acceptLegal: rawAcceptLegal, ...clinicRaw } = raw ?? ({} as typeof raw);
+  const {
+    ownerClinical: rawOwnerClinical,
+    acceptLegal: rawAcceptLegal,
+    slug: rawSlug,
+    ...clinicRaw
+  } = raw ?? ({} as typeof raw);
   const parsed = OnboardingClinicInput.safeParse(clinicRaw);
   const ownerClinicalParsed = OwnerClinicalInput.safeParse(rawOwnerClinical);
+  const slugParsed = SlugInput.safeParse(rawSlug);
   // LG-S: `recordLegalNow` = no la había aceptado y la tildó ahora → se registra en la tx que crea (o edita) el
   // consultorio. Sin aceptación previa ni casilla, no se escribe nada.
   const recordLegalNow = !(await hasAcceptedCurrentLegal(user.id));
   const legalMissing = recordLegalNow && !legalAcceptedFromForm(rawAcceptLegal);
-  if (!parsed.success || !ownerClinicalParsed.success || legalMissing) {
-    const onlyLegal = parsed.success && ownerClinicalParsed.success;
+  if (!parsed.success || !ownerClinicalParsed.success || !slugParsed.success || legalMissing) {
+    const onlyLegal = parsed.success && ownerClinicalParsed.success && slugParsed.success;
     return {
       ok: false,
       error: onlyLegal ? LEGAL_ACCEPT_ERROR : "Revisá los datos del consultorio.",
       fieldErrors: {
         ...(parsed.success ? {} : parsed.error.flatten().fieldErrors),
         ...(ownerClinicalParsed.success ? {} : { ownerClinical: ownerClinicalParsed.error.issues.map((i) => i.message) }),
+        ...(slugParsed.success ? {} : { slug: slugParsed.error.issues.map((i) => i.message) }),
         ...(legalMissing ? { acceptLegal: [LEGAL_ACCEPT_ERROR] } : {}),
       },
     };
@@ -213,6 +267,16 @@ export async function saveOnboardingClinic(
     };
   }
 
+  // GA · SLUG-UX (decisión de Martin del 20-nov): la dirección es la que eligió la persona (o, sin elegir, la del nombre
+  // tal cual): no se le agrega nada. Tomada, reservada o inválida → se rechaza en el campo con 2 o 3 sugerencias
+  // libres. Antes `freeSlugFor` la numeraba sola (`movare-2`) y `slugify` le pegaba `-consultorio` a un reservado.
+  // Este chequeo es el amable; la verdad es el único de `Tenant.slug` (P2002 abajo, carrera con otra alta).
+  const wanted = await slugAvailability(prismaService, slugParsed.data?.trim() ? slugParsed.data : slugify(d.name), {
+    vertical: d.vertical ?? null,
+  });
+  if (wanted.status !== "free") return slugRejection(wanted);
+  const slug = wanted.slug;
+
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt > 0) {
       // Doble click / dos pestañas: si el otro pedido ya creó el consultorio,
@@ -228,6 +292,7 @@ export async function saveOnboardingClinic(
           email: user.email,
           fullName: user.fullName,
           clinicName: contact.name,
+          slug,
           phone: contact.phone,
           whatsapp: contact.whatsapp,
           publicEmail: contact.publicEmail,
@@ -282,9 +347,18 @@ export async function saveOnboardingClinic(
       if (e instanceof OpenOnboardingExistsError) {
         return { ok: true, data: { tenantId: e.tenantId, created: false } };
       }
-      // P2002: slug tomado por otra alta simultánea (→ otro slug), o el
-      // UserProfile que insertó un pedido paralelo del mismo usuario (→ el
-      // chequeo del principio del loop devuelve ese tenant).
+      // GA · SLUG-UX: la dirección se la ganó otra alta entre el chequeo y el INSERT (el único de `Tenant.slug` decide),
+      // o es el alias de otro consultorio (`bootstrapTenant`). No se reintenta con otra: se le muestra «tomada» con
+      // sugerencias, que ya ven el consultorio que la ganó.
+      if (
+        e instanceof SlugUnavailableError ||
+        (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002" && isSlugUniqueViolation(e))
+      ) {
+        const now = await slugAvailability(prismaService, slug, { vertical: d.vertical ?? null });
+        return slugRejection(now.status === "free" ? { ...now, status: "taken" } : now);
+      }
+      // P2002 del UserProfile que insertó un pedido paralelo del mismo usuario (→ el chequeo del principio del loop
+      // devuelve ese tenant).
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") continue;
       logger.error("onboarding.tenant_create_failed", { error: e instanceof Error ? e.message : String(e) });
       return { ok: false, error: "No pudimos crear el consultorio. Probá de nuevo." };

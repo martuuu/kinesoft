@@ -55,8 +55,8 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   // GA (SEO-0, plan «GA» §5.7): los segmentos de primer nivel que va a usar el SEO (comparativas, contenido, casos de
   // clientes, landings por disciplina y por intención de búsqueda, soporte). Mismo motivo que los de WEB-0 A: se reservan
   // antes de que existan sus carpetas, porque un alta en el medio tomaría el slug. Varios son nombres plausibles de
-  // consultorio («Kinesiología», «Turnos», «Osteopatía»): `slugify` les agrega `-consultorio` y el alta sigue
-  // (`[GA-SEO-01]`, `[GA-SEO-02]`).
+  // consultorio («Kinesiología», «Turnos», «Osteopatía»): desde SLUG-UX el alta lo avisa y sugiere otras direcciones
+  // (una con `-consultorio`); el alta de Plataforma se las agrega sola (`autoSlugBase`, `[GA-SEO-01]`, `[GA-SEO-02]`).
   // Los cubre `pre.WEB.reservedSlugs` (lista literal `WEB_NEW_RESERVED_SLUGS`), que corre antes del push.
   "alternativas", "comparar", "blog", "guias", "recursos", "novedades", "demo",
   "clientes", "casos", "kinesiologia", "osteopatia", "turnos", "turnero", "soporte",
@@ -68,34 +68,137 @@ export function isValidSlug(slug: string): boolean {
 
 const RESERVED_SUFFIX = "-consultorio";
 
+/** `base` + `suffix` recortando la base para que el total quepa en 40 (sin guion colgando en el corte). */
+function withSlugSuffix(base: string, suffix: string): string {
+  return `${base.slice(0, 40 - suffix.length).replace(/-+$/g, "")}${suffix}`;
+}
+
 /**
- * "Centro Kinésico Movare" → "centro-kinesico-movare". Nunca devuelve algo
- * inválido: si el nombre no deja nada usable (emojis, "!!") cae a
- * "consultorio", y si cae en un slug reservado le agrega `-consultorio`
- * ("Osteopatía" → "osteopatia-consultorio").
- *
- * Sufijo (decisión de Martin del 20-nov, plan «GA» §2c): antes era `-kine`, y
- * un osteópata que se llamaba «Osteopatía» quedaba como `osteopatia-kine`.
- * `-consultorio` sirve para cualquier disciplina. Solo afecta altas nuevas:
- * `slugify` corre en `freeSlugFor` (alta) y en la vista previa del alta de
- * Plataforma; el slug guardado de un consultorio existente no se recalcula.
- * Largo: `SLUG_RE` admite 40; la base se recorta a 40 − 12 antes del sufijo
- * (hoy el reservado más largo tiene 18, pero no dependemos de eso). El único
- * reservado que termina en `-consultorio` es `elegir-consultorio`, y `elegir`
- * no es reservado: el resultado nunca es otro reservado (lo cubre `[GA-SEO-02]`).
+ * Lo que la persona escribe en «Tu dirección», normalizado: minúsculas, sin acentos, cualquier otra cosa → guion, sin
+ * guiones en las puntas, hasta 40. A diferencia de `slugify` NO tiene red: «ab» queda «ab» (inválido) para que el campo
+ * diga por qué, en vez de cambiarle la dirección por otra que no eligió.
  */
-export function slugify(name: string): string {
-  let s = name
+export function normalizeSlug(raw: string): string {
+  return raw
     .toLowerCase()
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 36)
+    .slice(0, 40)
     .replace(/-+$/g, "");
-  if (s.length < 3) return "consultorio";
-  if (RESERVED_SLUGS.has(s)) s = `${s.slice(0, 40 - RESERVED_SUFFIX.length).replace(/-+$/g, "")}${RESERVED_SUFFIX}`;
-  return s;
+}
+
+/**
+ * "Centro Kinésico Movare" → "centro-kinesico-movare": el nombre TAL CUAL, normalizado. Si el nombre no deja nada usable
+ * (emojis, "!!", menos de 3 letras) cae a "consultorio".
+ *
+ * GA · SLUG-UX (decisión de Martin del 20-nov, plan «GA», «Dirección pública»): «el nombre queda tal cual lo pone el
+ * consultorio. No le agregamos nada». Hasta acá, un nombre que caía en un slug reservado («Osteopatía», «Turnos»)
+ * recibía `-consultorio` sin que nadie lo eligiera (SEO-0b, `[GA-SEO-02]`). Ahora `slugify` puede devolver un
+ * reservado: el alta lo avisa en el campo y ofrece sugerencias (`slugSuggestionCandidates`); `-consultorio` es una de
+ * ellas. Los caminos automáticos sin persona delante (alta de Plataforma, script) usan `autoSlugBase`/`pickFreeSlug`,
+ * que sí siguen esquivando la reserva. Largo: hasta 40 (`SLUG_RE`), sin el recorte a 36 que dejaba lugar al sufijo.
+ */
+export function slugify(name: string): string {
+  const s = normalizeSlug(name);
+  return s.length < 3 ? "consultorio" : s;
+}
+
+/**
+ * Base del slug de un alta SIN persona que elija (Plataforma, `scripts/create-tenant.ts`): `slugify` y, si cae en un
+ * reservado, `-consultorio` (lo que hacía `slugify` hasta SLUG-UX). Es la vista previa de lo que va a hacer
+ * `pickFreeSlug` con el mismo nombre.
+ */
+export function autoSlugBase(name: string): string {
+  const s = slugify(name);
+  return RESERVED_SLUGS.has(s) ? withSlugSuffix(s, RESERVED_SUFFIX) : s;
+}
+
+/**
+ * Lo que queda en el campo «Tu dirección» MIENTRAS se tipea: como `normalizeSlug` pero sin comerse el guion del final
+ * (si no, «centro-» se borraría antes de escribir «kine»). Lo que se consulta y se guarda es `normalizeSlug` de esto.
+ */
+export function typingSlug(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-+/g, "")
+    .slice(0, 40);
+}
+
+/** Estado de una dirección pedida (GA · SLUG-UX). */
+export type SlugStatus = "free" | "taken" | "reserved" | "invalid";
+
+/** Copy del campo «Tu dirección» por estado: lo comparten el aviso en línea y el rechazo de la action. */
+export const SLUG_STATUS_MESSAGE: Record<Exclude<SlugStatus, "free">, string> = {
+  taken: "Esa dirección ya la usa otro consultorio. Elegí otra.",
+  reserved: "Esa dirección está reservada para una página del sitio. Elegí otra.",
+  invalid: "Usá de 3 a 40 letras, números o guiones.",
+};
+
+/** Por qué un slug no se puede usar, sin mirar la base: `null` = la forma es buena y no está reservado. */
+export type SlugProblem = "invalid" | "reserved";
+export function slugProblem(slug: string): SlugProblem | null {
+  if (!SLUG_RE.test(slug)) return "invalid";
+  if (RESERVED_SLUGS.has(slug)) return "reserved";
+  return null;
+}
+
+/** Palabra de la sugerencia por tipo de consultorio (la de `-consultorio` va siempre aparte). */
+const VERTICAL_SLUG_WORD: Record<"KINESIOLOGY" | "GENERAL", string> = { KINESIOLOGY: "kine", GENERAL: "salud" };
+
+/**
+ * Candidatas a sugerencia para una dirección tomada o reservada, en orden de preferencia (GA · SLUG-UX): con la ciudad
+ * (si se conoce), con `-consultorio`, con la palabra del tipo de consultorio y con un número (2..20). Todas válidas, no
+ * reservadas, distintas entre sí y distintas de la pedida. Puras: cuáles están libres lo decide el server
+ * (`pickSlugSuggestions` sobre lo que ya existe en la base).
+ *
+ * Si lo pedido ni siquiera tiene forma (menos de 3 letras), se parte de «consultorio» + lo que haya.
+ */
+export function slugSuggestionCandidates(
+  requested: string,
+  opts: { city?: string | null; vertical?: "KINESIOLOGY" | "GENERAL" | null } = {}
+): string[] {
+  const norm = normalizeSlug(requested);
+  const stem = norm.length >= 3 ? norm : norm ? `consultorio-${norm}` : "consultorio";
+  const words: string[] = [];
+  const city = opts.city ? normalizeSlug(opts.city) : "";
+  if (city.length >= 2) words.push(city);
+  words.push("consultorio");
+  if (opts.vertical) words.push(VERTICAL_SLUG_WORD[opts.vertical]);
+  const out: string[] = [];
+  const add = (c: string) => {
+    if (c !== norm && !out.includes(c) && slugProblem(c) === null) out.push(c);
+  };
+  for (const w of words) {
+    // «movare-consultorio» pedido → no sugerir «movare-consultorio-consultorio».
+    // «consultorio-ab» (pedida corta) → tampoco «consultorio-ab-consultorio».
+    if (stem === w || stem.endsWith(`-${w}`) || stem.startsWith(`${w}-`)) continue;
+    add(withSlugSuffix(stem, `-${w}`));
+  }
+  for (let n = 2; n <= 20; n++) add(withSlugSuffix(stem, `-${n}`));
+  return out;
+}
+
+/**
+ * Hasta `max` sugerencias LIBRES (no están en `taken`) de `candidates`, mezclando: primero hasta dos con palabra
+ * (ciudad, consultorio, tipo) y después la primera con número, así la persona ve opciones distintas y no «-2, -3, -4».
+ * Si no alcanzan, se completa con lo que quede en orden.
+ */
+export function pickSlugSuggestions(candidates: readonly string[], taken: Iterable<string>, max = 3): string[] {
+  const used = new Set(taken);
+  const free = candidates.filter((c) => !used.has(c));
+  const isNumbered = (c: string) => /-\d+$/.test(c);
+  const out: string[] = [];
+  for (const c of free.filter((c) => !isNumbered(c)).slice(0, Math.max(0, max - 1))) out.push(c);
+  const firstNumber = free.find(isNumbered);
+  if (firstNumber && out.length < max) out.push(firstNumber);
+  for (const c of free) if (out.length < max && !out.includes(c)) out.push(c);
+  return out.slice(0, max);
 }
 
 /**
@@ -104,12 +207,13 @@ export function slugify(name: string): string {
  * índice único de la DB sigue siendo la verdad: ante una carrera, el caller
  * reintenta (ver `lib/tenant-bootstrap.ts`).
  */
-export function pickFreeSlug(base: string, taken: Iterable<string>): string {
+export function pickFreeSlug(rawBase: string, taken: Iterable<string>): string {
+  // GA · SLUG-UX: `slugify` ya no esquiva la reserva; el camino automático (sin persona que elija) sí.
+  const base = RESERVED_SLUGS.has(rawBase) ? withSlugSuffix(rawBase, RESERVED_SUFFIX) : rawBase;
   const used = new Set(taken);
   if (!used.has(base)) return base;
   for (let n = 2; n < 10_000; n++) {
-    const suffix = `-${n}`;
-    const cand = `${base.slice(0, 40 - suffix.length).replace(/-+$/g, "")}${suffix}`;
+    const cand = withSlugSuffix(base, `-${n}`);
     if (!used.has(cand)) return cand;
   }
   // Inalcanzable en la práctica (10k consultorios con el mismo nombre).

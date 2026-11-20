@@ -248,3 +248,114 @@ a.railItem:hover {
   outline: 2px solid transparent;
   box-shadow: var(--focus-ring);
 }
+
+/* GA · SLUG-UX: «Tu dirección». El host va pegado al control (la URL se lee entera) y el input ocupa lo que queda; en
+   390 px el prefijo se achica antes que el campo. Mismo alto, borde y foco que `.k-input` (44 px, 16 px de letra: iOS
+   no hace zoom). */
+.slugBox {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 30, 51, 0.16);
+  background: #fff;
+  overflow: hidden;
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.slugBox:focus-within {
+  border-color: var(--sky-500);
+  box-shadow: var(--focus-ring);
+}
+.slugBoxBad {
+  border-color: var(--danger-fg);
+}
+.slugPrefix {
+  display: flex;
+  align-items: center;
+  /* Sin achicarse: WebKit lo recortaba a «localhost:310(» y se perdía la barra pegada al slug. */
+  flex: 0 0 auto;
+  padding: 0 2px 0 14px;
+  font-size: 16px;
+  color: var(--navy-400);
+  white-space: nowrap;
+}
+.slugInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  padding: 0 14px 0 0;
+  font-size: 16px;
+  font-family: inherit;
+  color: var(--navy-900);
+  background: transparent;
+}
+/* El anillo de foco lo pinta la caja (`.slugBox:focus-within`); el outline transparente sobrevive en forced-colors. */
+.slugInput:focus-visible {
+  outline: 2px solid transparent;
+}
+.slugStatus {
+  display: grid;
+  gap: 8px;
+  min-height: 20px;
+  font-size: 13px;
+}
+.slugChecking {
+  display: inline-flex;
+  align-items: center;
+}
+.slugFree {
+  color: var(--navy-700);
+  overflow-wrap: anywhere;
+}
+.slugUrl {
+  font-weight: 600;
+  color: var(--navy-900);
+  overflow-wrap: anywhere;
+}
+.slugSuggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.slugSuggestLabel {
+  color: var(--navy-500);
+  font-size: 13px;
+}
+.slugChip {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 30, 51, 0.14);
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--navy-700);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: left;
+  transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+.slugChip strong {
+  color: var(--sky-700);
+}
+.slugChip:hover {
+  border-color: var(--sky-500);
+  background: #fff;
+}
+.slugChip:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--focus-ring);
+}
+
+/* En el teléfono el host va más chico (le deja lugar al slug) y las sugerencias muestran solo «/slug»: la URL entera ya
+   está en la línea de estado de arriba. */
+@media (max-width: 480px) {
+  .slugPrefix {
+    font-size: 14px;
+  }
+  .slugChipHost {
+    display: none;
+  }
+}

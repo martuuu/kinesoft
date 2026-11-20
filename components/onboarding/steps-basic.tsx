@@ -5,7 +5,7 @@
  * Sede y Tu horario al resumen). Cada paso es idempotente del lado del
  * server: re-entrar edita, no duplica. Los números salen de `STEP`.
  */
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
 import { FormField } from "@/components/ui/form-field";
 import { IconCheck } from "@/components/ui/icons";
@@ -25,6 +25,7 @@ import { PathHintLink } from "@/components/ui/path-hint-link";
 import { PATH_HINTS, pathHintFor } from "@/lib/path-hints";
 import { useLightSave } from "@/hooks/use-light-save";
 import { InlineError, StepFooter, useOnboardingFlow, useStepNav } from "./step-nav";
+import { SlugField, type SlugFieldState, type SlugRejection } from "./slug-field";
 import css from "./onboarding.module.css";
 
 // ── Consultorio ────────────────────────────────────────────────────────────
@@ -85,20 +86,29 @@ export function clinicInputFrom(
     whatsapp: String(fd.get("whatsapp") ?? ""),
     publicEmail: String(fd.get("publicEmail") ?? ""),
     vertical: o.vertical,
-    ...(o.creating ? { ownerClinical: o.ownerClinical } : {}),
+    // GA · SLUG-UX: «Tu dirección» solo existe al crear (después el slug no se cambia desde el alta).
+    ...(o.creating ? { ownerClinical: o.ownerClinical, slug: String(fd.get("slug") ?? "") } : {}),
     acceptLegal: fd.get("acceptLegal") === "on",
   };
+}
+
+/** GA · SLUG-UX: ¿la dirección elegida frena el envío? Solo lo que ya se sabe malo; «revisando» o sin respuesta decide el server. */
+export function slugBlocksSubmit(s: SlugFieldState | null): boolean {
+  return !!s && !!s.slug && (s.status === "taken" || s.status === "reserved" || s.status === "invalid");
 }
 
 export function StepClinic({
   tenant,
   patientIdentity,
   legalAccepted,
+  siteHost = "",
 }: {
   tenant: OnboardingTenant | null;
   patientIdentity: boolean;
   /** LG-U: `OnboardingContext.legalAccepted` (¿aceptó la versión vigente?). false → se muestra la casilla. */
   legalAccepted: boolean;
+  /** GA · SLUG-UX: host público para mostrar «Tu dirección» entera (`NEXT_PUBLIC_APP_URL`, lo pasa la página). */
+  siteHost?: string;
 }) {
   const { go, refresh, label } = useStepNav();
   const flow = useOnboardingFlow();
@@ -109,6 +119,13 @@ export function StepClinic({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[] | undefined>>({});
   const [vertical, setVertical] = useState<OnboardingVertical>(tenant?.vertical ?? "KINESIOLOGY");
   const [ownerClinical, setOwnerClinical] = useState(true);
+  // GA · SLUG-UX: el nombre se sigue en vivo (el slug sale de ahí mientras no se edite) y el estado de la dirección
+  // frena el envío si ya se sabe tomada.
+  const [clinicName, setClinicName] = useState(tenant?.name ?? "");
+  const [slugState, setSlugState] = useState<SlugFieldState | null>(null);
+  const [slugRejection, setSlugRejection] = useState<SlugRejection | null>(null);
+  const onSlugState = useCallback((st: SlugFieldState) => setSlugState(st), []);
+  const slugRef = useRef<HTMLDivElement>(null);
 
   const onSubmit = (fd: FormData) => {
     // Enter envía aunque el botón esté ocupado: la compuerta del hook ignora el segundo envío, y acá no se borra el
@@ -116,11 +133,27 @@ export function StepClinic({
     if (save.busy) return;
     setError(null);
     setFieldErrors({});
+    if (!tenant && slugBlocksSubmit(slugState)) {
+      // El aviso ya está en el campo, con las sugerencias: se lleva el foco ahí en vez de mandar algo que va a rebotar.
+      slugRef.current?.querySelector("input")?.focus();
+      return;
+    }
     save.run("clinic", async () => {
-      const r = await saveOnboardingClinic(clinicInputFrom(fd, { vertical, ownerClinical, creating: !tenant }));
+      const input = clinicInputFrom(fd, { vertical, ownerClinical, creating: !tenant });
+      const r = await saveOnboardingClinic(input);
       if (!r.ok) {
-        setError(r.error);
+        setError(r.fieldErrors?.slug ? null : r.error);
         setFieldErrors(r.fieldErrors ?? {});
+        if (r.fieldErrors?.slug && slugState) {
+          // Carrera (otra alta se la ganó entre el aviso y el INSERT) o tomada sin aviso previo: el campo lo dice con las
+          // sugerencias que mandó el server.
+          setSlugRejection({
+            slug: slugState.slug,
+            message: r.fieldErrors.slug[0],
+            suggestions: r.fieldErrors.slugSuggestions ?? [],
+          });
+          slugRef.current?.querySelector("input")?.focus();
+        }
         return;
       }
       // Re-render (a): el paso siguiente lee de la DB (`refresh`), sin copia local.
@@ -149,9 +182,21 @@ export function StepClinic({
             required
             autoFocus={!tenant}
             defaultValue={tenant?.name ?? ""}
+            onChange={setClinicName}
             placeholder="Nombre de tu consultorio"
             error={fieldErrors.name?.[0]}
           />
+          {!tenant && (
+            <div ref={slugRef}>
+              <SlugField
+                name={clinicName}
+                vertical={vertical}
+                siteHost={siteHost}
+                rejection={slugRejection}
+                onState={onSlugState}
+              />
+            </div>
+          )}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
             <FormField
               label="Teléfono"

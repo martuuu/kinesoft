@@ -36,7 +36,7 @@ import SedeDigitalPage from "@/app/(sede)/[slug]/page";
 import { SEDE_HERO_PHOTO } from "@/components/sede/sede-hero";
 import { SEDE_OG_PALETTES, sedeOgColors, sedeOgScrim } from "@/components/sede/sede-og";
 import { SITE_PALETTES } from "@/lib/clinic-site-types";
-import { RESERVED_SLUGS, isValidSlug, slugify } from "@/lib/onboarding-logic";
+import { RESERVED_SLUGS, autoSlugBase, isValidSlug } from "@/lib/onboarding-logic";
 
 const ROOT = process.cwd();
 const CSS = readFileSync(join(ROOT, "components/sede/sede.module.css"), "utf8");
@@ -325,11 +325,12 @@ describe("[BR-H] imagen OG y slug reservado", () => {
     expect(src).toContain('readFile(join(process.cwd(), "public/sede/hero-consultorio-og.jpg"))');
   });
 
-  it("[BR-H-14] `public/sede/` crea el segmento /sede: el slug `sede` queda reservado y slugify no cae en él", () => {
+  // GA · SLUG-UX: el alta ya no esquiva la reserva sola (la avisa y sugiere); lo hace el camino automático, `autoSlugBase`.
+  it("[BR-H-14] `public/sede/` crea el segmento /sede: el slug `sede` queda reservado y el slug automático no cae en él", () => {
     expect(RESERVED_SLUGS.has("sede")).toBe(true);
     expect(isValidSlug("sede")).toBe(false);
-    expect(slugify("Sede")).not.toBe("sede");
-    expect(isValidSlug(slugify("Sede"))).toBe(true);
+    expect(autoSlugBase("Sede")).not.toBe("sede");
+    expect(isValidSlug(autoSlugBase("Sede"))).toBe(true);
     // La reserva es exacta: «sede-palermo» sigue libre.
     expect(isValidSlug("sede-palermo")).toBe(true);
   });

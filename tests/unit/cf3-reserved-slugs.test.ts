@@ -18,7 +18,7 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { RESERVED_SLUGS, SLUG_RE, isValidSlug, slugify } from "@/lib/onboarding-logic";
+import { RESERVED_SLUGS, SLUG_RE, autoSlugBase, isValidSlug, slugify } from "@/lib/onboarding-logic";
 
 const ROOT = process.cwd();
 const APP = join(ROOT, "app");
@@ -98,7 +98,9 @@ describe("[CF3-SDR] RESERVED_SLUGS cubre las rutas de primer nivel de app/ y pub
     expect(free, `segmentos que un consultorio podría tomar como slug: ${free.join(", ")}`).toEqual([]);
   });
 
-  it("los 21 de CF3 (Anexo R) están reservados y slugify no cae en ellos", () => {
+  // GA · SLUG-UX (20-nov): `slugify` ya no esquiva la reserva (el alta la avisa y sugiere); el que no cae en ella es el
+  // camino automático, `autoSlugBase` / `pickFreeSlug` (Plataforma, script).
+  it("los 21 de CF3 (Anexo R) están reservados y el slug automático no cae en ellos", () => {
     const CF3 = [
       "caja", "cobros", "planes", "sala", "pagar", "profesionales", "consultorios", "privacidad", "terminos", "contacto",
       "mantenimiento", "plataforma-mfa", "icons", "apple-icon", "opengraph-image", "icon", "favicon", "manifest",
@@ -106,7 +108,7 @@ describe("[CF3-SDR] RESERVED_SLUGS cubre las rutas de primer nivel de app/ y pub
     ];
     for (const s of CF3) {
       expect(RESERVED_SLUGS.has(s), s).toBe(true);
-      expect(isValidSlug(slugify(s)), `slugify(${s})`).toBe(true);
+      expect(isValidSlug(autoSlugBase(s)), `autoSlugBase(${s})`).toBe(true);
     }
   });
 
@@ -120,19 +122,20 @@ describe("[CF3-SDR] RESERVED_SLUGS cubre las rutas de primer nivel de app/ y pub
       expect(SLUG_RE.test(s), s).toBe(true);
       expect(RESERVED_SLUGS.has(s), s).toBe(true);
       expect(isValidSlug(s), s).toBe(false);
-      expect(isValidSlug(slugify(s)), `slugify(${s})`).toBe(true);
+      expect(isValidSlug(autoSlugBase(s)), `autoSlugBase(${s})`).toBe(true);
     }
     // La reserva es exacta: los que empiezan igual siguen libres (`para-consultorio` es lo que devuelve
-    // `slugify("Para")` desde [GA-SEO-02]; antes era `para-kine`).
+    // `autoSlugBase("Para")` desde [GA-SEO-02]/SLUG-UX; antes `slugify`, y antes de eso `para-kine`).
     for (const s of ["paraiso-kine", "para-kine", "para-consultorio", "precioso", "ayudarte", "seguridad-vial", "funcionalidades-kine"])
       expect(isValidSlug(s), s).toBe(true);
-    expect(slugify("Para")).toBe("para-consultorio");
+    expect(autoSlugBase("Para")).toBe("para-consultorio");
+    expect(slugify("Para")).toBe("para");
   });
 
   // [GA-SEO-01] Plan «GA» §5.7 (SEO-0): los slugs de primer nivel que va a usar el SEO (comparativas, contenido, casos,
   // landings por disciplina y por intención) se reservan YA, igual que [GA-WEB-0A-1]: sus carpetas no existen y un alta
   // en el medio tomaría el slug. Varios son nombres plausibles de consultorio («Kinesiología», «Turnos», «Osteopatía»):
-  // el alta no se rompe, `slugify` les agrega `-consultorio` (era `-kine` hasta [GA-SEO-02]) y `pickFreeSlug` numera
+  // el alta no se rompe: avisa y sugiere (SLUG-UX); el automático les agrega `-consultorio` (`-kine` hasta [GA-SEO-02]) y `pickFreeSlug` numera
   // después (`kinesiologia-consultorio-2`). En prod los
   // chequea `pre.WEB.reservedSlugs` ([GA-WEB-0A-5]).
   const SEO_SLUGS = [
@@ -144,13 +147,14 @@ describe("[CF3-SDR] RESERVED_SLUGS cubre las rutas de primer nivel de app/ y pub
       expect(SLUG_RE.test(s), s).toBe(true);
       expect(RESERVED_SLUGS.has(s), s).toBe(true);
       expect(isValidSlug(s), s).toBe(false);
-      expect(isValidSlug(slugify(s)), `slugify(${s})`).toBe(true);
+      expect(isValidSlug(autoSlugBase(s)), `autoSlugBase(${s})`).toBe(true);
     }
   });
 
-  it("[GA-SEO-01] un consultorio que se llama como uno de ellos recibe un slug válido con `-consultorio`, y la reserva es exacta", () => {
-    expect(slugify("KINESIOLOGIA")).toBe("kinesiologia-consultorio");
-    expect(slugify("Turnero")).toBe("turnero-consultorio");
+  it("[GA-SEO-01] un consultorio que se llama como uno de ellos: el alta lo ve reservado y el automático le suma `-consultorio`; la reserva es exacta", () => {
+    expect(slugify("KINESIOLOGIA")).toBe("kinesiologia");
+    expect(autoSlugBase("KINESIOLOGIA")).toBe("kinesiologia-consultorio");
+    expect(autoSlugBase("Turnero")).toBe("turnero-consultorio");
     // Con más palabras no choca: la reserva no es por prefijo.
     expect(slugify("Kinesiología Integral")).toBe("kinesiologia-integral");
     expect(slugify("Osteopatía del Sur")).toBe("osteopatia-del-sur");
@@ -161,7 +165,9 @@ describe("[CF3-SDR] RESERVED_SLUGS cubre las rutas de primer nivel de app/ y pub
 
   // [GA-SEO-02] Decisión de Martin del 20-nov (plan «GA» §2c): el sufijo para un nombre que cae en un slug reservado pasa
   // de `-kine` a `-consultorio`, porque «Osteopatía» → `osteopatia-kine` le queda mal a un osteópata. Solo cambia el
-  // slug que se propone en un alta nueva: el guardado de un consultorio existente no se recalcula.
+  // slug que se propone en un alta nueva: el guardado de un consultorio existente no se recalcula. Enmienda del mismo
+  // día (SLUG-UX): el sufijo ya no es automático en el alta (es una sugerencia, `[GA-SLUG-UX3]`); lo conserva solo el
+  // camino sin persona que elija, `autoSlugBase`.
   it("[GA-SEO-02] el sufijo de un slug reservado es `-consultorio`, el resultado es válido, cabe en 40 y nunca es otro reservado", () => {
     const cases: Array<[string, string]> = [
       ["Osteopatía", "osteopatia-consultorio"],
@@ -170,18 +176,18 @@ describe("[CF3-SDR] RESERVED_SLUGS cubre las rutas de primer nivel de app/ y pub
       ["Demo", "demo-consultorio"],
     ];
     for (const [name, slug] of cases) {
-      expect(slugify(name), name).toBe(slug);
+      expect(autoSlugBase(name), name).toBe(slug);
       expect(isValidSlug(slug), slug).toBe(true);
     }
-    // Un nombre largo no reservado no lleva sufijo: se recorta a 36 sin guion colgando, como siempre.
+    // Un nombre largo no reservado no lleva sufijo: se recorta a 40 sin guion colgando (36 hasta SLUG-UX).
     const long = slugify("Centro de Kinesiología y Osteopatía Integral del Sur de Buenos Aires");
-    expect(long).toBe("centro-de-kinesiologia-y-osteopatia");
+    expect(long).toBe("centro-de-kinesiologia-y-osteopatia-inte");
     expect(isValidSlug(long)).toBe(true);
-    // Todo reservado con forma de slug, pasado por `slugify`, da un slug válido (≤ 40, `SLUG_RE`) que no es reservado.
+    // Todo reservado con forma de slug, pasado por `autoSlugBase`, da un slug válido (≤ 40, `SLUG_RE`) que no es reservado.
     for (const r of RESERVED_SLUGS) {
-      const s = slugify(r);
+      const s = autoSlugBase(r);
       expect(s.length, r).toBeLessThanOrEqual(40);
-      expect(isValidSlug(s), `slugify(${r}) = ${s}`).toBe(true);
+      expect(isValidSlug(s), `autoSlugBase(${r}) = ${s}`).toBe(true);
       expect(s.endsWith("-kine"), r).toBe(false);
     }
     // `elegir-consultorio` es el único reservado que termina en el sufijo: su base (`elegir`) no es reservada, así que

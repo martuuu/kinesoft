@@ -25,6 +25,8 @@ import {
   pickFreeSlug,
   resolveStep,
   slugify,
+  autoSlugBase,
+  SLUG_RE,
   type AppGateInput,
   type AppGateBlock,
   type OnboardingProgress,
@@ -216,8 +218,10 @@ describe("decideAppGate", () => {
     expect(APP_GATE_DESTINATIONS).toContain("/cuenta-desactivada");
     expect(isValidSlug("suspendido")).toBe(false);
     expect(isValidSlug("cuenta-desactivada")).toBe(false);
-    // slugify nunca propone uno reservado.
-    expect(slugify("Suspendido")).not.toBe("suspendido");
+    // GA · SLUG-UX: `slugify` devuelve el nombre tal cual (el alta avisa que está reservado); el camino automático
+    // (`autoSlugBase`, Plataforma) nunca propone uno reservado.
+    expect(slugify("Suspendido")).toBe("suspendido");
+    expect(autoSlugBase("Suspendido")).not.toBe("suspendido");
   });
 });
 
@@ -381,11 +385,14 @@ describe("slug", () => {
     expect(slugify("  Ñandú & Cía.  ")).toBe("nandu-cia");
   });
 
-  it("slugify nunca devuelve algo inválido ni reservado", () => {
+  it("slugify nunca devuelve algo fuera de SLUG_RE; el camino automático (autoSlugBase) tampoco un reservado", () => {
     for (const n of ["!!", "🙂", "ab", "Agenda", "login", "x".repeat(80)]) {
-      const s = slugify(n);
+      expect(SLUG_RE.test(slugify(n)), `${n} → ${slugify(n)}`).toBe(true);
+      const s = autoSlugBase(n);
       expect(isValidSlug(s), `${n} → ${s}`).toBe(true);
     }
+    // GA · SLUG-UX: sin sufijo automático («Agenda» queda «agenda» y el alta lo avisa como reservada).
+    expect(slugify("Agenda")).toBe("agenda");
   });
 
   it("pickFreeSlug agrega sufijo y respeta el largo máximo", () => {
