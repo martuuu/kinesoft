@@ -1,0 +1,114 @@
+/* GA WEB-1c · Escenas III · plan de tratamiento. Medidas en `--sc-u` y movimiento con `--p` (ver `kit-b.module.css`). */
+
+.root {
+  width: calc(300 * var(--sc-u, 1px));
+  max-width: 100%;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: calc(8 * var(--sc-u, 1px));
+}
+.headMain {
+  display: grid;
+  gap: calc(2 * var(--sc-u, 1px));
+  min-width: 0;
+}
+.title {
+  font-size: calc(14 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.sub {
+  font-size: calc(10 * var(--sc-u, 1px));
+  font-style: normal;
+  color: var(--navy-500);
+}
+
+/* ── Sesiones: una marca por sesión; la hecha llena, la próxima con anillo, las que faltan vacías ── */
+.dots {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: calc(5 * var(--sc-u, 1px));
+}
+.dot {
+  display: block;
+  height: calc(8 * var(--sc-u, 1px));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--navy-900) 8%, transparent);
+}
+/* La hecha se llena desde la izquierda: el relleno es el fondo de un pseudo que crece con `--p`. */
+.done {
+  position: relative;
+  overflow: hidden;
+}
+.done::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--sky-700);
+  transform-origin: 0 50%;
+}
+.f1::after {
+  transform: scaleX(clamp(0, calc((var(--p, 1) - 0.1) / 0.1), 1));
+}
+.f2::after {
+  transform: scaleX(clamp(0, calc((var(--p, 1) - 0.2) / 0.1), 1));
+}
+.f3::after {
+  transform: scaleX(clamp(0, calc((var(--p, 1) - 0.3) / 0.1), 1));
+}
+.f4::after {
+  transform: scaleX(clamp(0, calc((var(--p, 1) - 0.4) / 0.1), 1));
+}
+.f5::after {
+  transform: scaleX(clamp(0, calc((var(--p, 1) - 0.5) / 0.1), 1));
+}
+.next {
+  background: transparent;
+  box-shadow: inset 0 0 0 calc(2 * var(--sc-u, 1px)) var(--sky-700);
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: calc(4 * var(--sc-u, 1px)) calc(10 * var(--sc-u, 1px));
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  color: var(--navy-500);
+}
+
+/* ── Pagos del plan ── */
+.money {
+  display: grid;
+  gap: calc(8 * var(--sc-u, 1px));
+  padding-top: calc(10 * var(--sc-u, 1px));
+  border-top: 1px solid var(--line);
+}
+.totals {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: calc(8 * var(--sc-u, 1px));
+}
+.total {
+  display: grid;
+  gap: calc(2 * var(--sc-u, 1px));
+}
+.totalLabel {
+  font-size: calc(10 * var(--sc-u, 1px));
+  color: var(--navy-500);
+}
+.totalAmount {
+  font-family: var(--font-mono);
+  font-size: calc(12.5 * var(--sc-u, 1px));
+  font-weight: 600;
+}
+/* Dos clases: le gana al `white-space: nowrap` de `.tag` del kit sin depender del orden entre módulos. */
+.money .deposit {
+  justify-self: start;
+  white-space: normal;
+  opacity: clamp(0, calc((var(--p, 1) - 0.7) / 0.2), 1);
+}

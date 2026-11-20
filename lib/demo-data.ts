@@ -9,6 +9,11 @@
  * Reglas:
  *  - **Nadie real.** Consultorio, personas, DNI y teléfonos son inventados (los teléfonos usan el rango 5555-01xx).
  *    Ningún nombre coincide con un consultorio cliente ni con el equipo. Sin mails: no hay dominio ficticio seguro.
+ *  - **Ni obras sociales ni DNI verosímiles** (decisión de Martin del 21-nov). La primera versión usaba OSDE, Swiss
+ *    Medical, PAMI y Galeno, y DNI de 8 dígitos creíbles: una captura de la landing mostraba una prepaga real y un
+ *    documento que podía ser de alguien. Las coberturas son nombres inventados (buscados el 21-nov: no aparecen como
+ *    prepagas ni obras sociales argentinas conocidas) y los DNI son `00000xxx`, que el importador acepta como DNI de 8
+ *    dígitos (`normalizeImportDni`) y que nadie lee como el documento de una persona. Lo custodia `[GA-WEB1-ESC1]`.
  *  - **Tipos del producto por `import type`.** Cada pieza es un recorte (`Pick`) del DTO real que la pantalla usa: si
  *    el DTO cambia un campo, esto deja de compilar y la escena no puede quedar mostrando algo que el producto ya no
  *    tiene. Solo tipos: este módulo no arrastra Prisma ni nada del server al bundle de quien lo importe.
@@ -136,11 +141,11 @@ export type DemoPatient = Pick<PatientRow, "id" | "firstName" | "lastName" | "ph
  * ratchet `demoPlaceholders` de `ui-ratchets.test.ts` (la escena de Recepción ya la muestra como Paula).
  */
 export const DEMO_PATIENTS = [
-  { id: "demo-pt-lucia", firstName: "Lucía", lastName: "Giménez", documentId: "31204118", phone: "11 5555-0142", obraSocial: "OSDE 210" },
-  { id: "demo-pt-nicolas", firstName: "Nicolás", lastName: "Herrera", documentId: "28904771", phone: "11 5555-0187", obraSocial: "Swiss Medical" },
-  { id: "demo-pt-olga", firstName: "Olga", lastName: "Ibáñez", documentId: null, phone: "11 5555-0119", obraSocial: "PAMI" },
-  { id: "demo-pt-ramiro", firstName: "Ramiro", lastName: "Quiroga", documentId: "35118902", phone: null, obraSocial: "Particular" },
-  { id: "demo-pt-valentina", firstName: "Valentina", lastName: "Ruiz", documentId: "40771356", phone: "11 5555-0163", obraSocial: "Galeno" },
+  { id: "demo-pt-lucia", firstName: "Lucía", lastName: "Giménez", documentId: "00000142", phone: "11 5555-0142", obraSocial: "Cobertura Río" },
+  { id: "demo-pt-nicolas", firstName: "Nicolás", lastName: "Herrera", documentId: "00000187", phone: "11 5555-0187", obraSocial: "Prestar Salud" },
+  { id: "demo-pt-olga", firstName: "Olga", lastName: "Ibáñez", documentId: null, phone: "11 5555-0119", obraSocial: "Mutual Arrayán" },
+  { id: "demo-pt-ramiro", firstName: "Ramiro", lastName: "Quiroga", documentId: "00000105", phone: null, obraSocial: "Particular" },
+  { id: "demo-pt-valentina", firstName: "Valentina", lastName: "Ruiz", documentId: "00000163", phone: "11 5555-0163", obraSocial: "Salud Ceibo" },
   { id: "demo-pt-sofia", firstName: "Sofía", lastName: "Acosta", documentId: null, phone: null, obraSocial: "Particular" },
   { id: "demo-pt-hector", firstName: "Héctor", lastName: "Molina", documentId: null, phone: null, obraSocial: "Particular" },
   { id: "demo-pt-paula", firstName: "Paula", lastName: "Duarte", documentId: null, phone: null, obraSocial: "Particular" },
@@ -297,6 +302,84 @@ export function demoBookingsOn(day: DemoDay): DemoBooking[] {
     return t >= from && t < to;
   });
 }
+
+// ─── Horarios ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Días y horarios de la Lic. Julia Paredes (la profesional de «Mi agenda»): de lunes a viernes, de 08:00 a 13:00 en la
+ * única sede. Todos sus turnos de `DEMO_BOOKINGS` caen adentro (lo afirma `[GA-WEB1-ESC2]`). `weekday` es 0 = lunes,
+ * como `DAYS` de la agenda.
+ */
+export const DEMO_JULIA_HOURS: readonly { weekday: number; from: string; to: string }[] = [0, 1, 2, 3, 4].map((weekday) => ({
+  weekday,
+  from: "08:00",
+  to: "13:00",
+}));
+
+// ─── Plan de tratamiento ────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * El plan de Lucía Giménez con Julia: 10 sesiones de kinesiología. La del jueves 19 a las 08:00 (`DEMO_BOOKINGS`, Hecho)
+ * es la 5.ª y la del viernes 20 a las 09:00 es la 6.ª: la próxima.
+ *
+ * Plata, en centavos y redonda: pactado = 10 sesiones al precio del servicio; la seña del plan (CF6b, `PlanDeposit`) es
+ * el 20 % y la pagó con Mercado Pago al empezar; pagado = las 5 sesiones hechas (la seña es crédito del plan y va
+ * adentro). Lo custodia `[GA-WEB1-ESC3]`: pactado − pagado = falta pagar.
+ */
+export const DEMO_PLAN = {
+  id: "demo-plan-lucia",
+  title: "Rehabilitación de rodilla",
+  patientId: "demo-pt-lucia",
+  practitionerId: "demo-pr-julia",
+  serviceId: "demo-sv-kine",
+  discipline: "KINESIOLOGY",
+  totalSessions: 10,
+  done: 5,
+  /** Turno de la sesión hecha más reciente (la 5.ª) y de la próxima (la 6.ª). */
+  lastSessionAt: demoInstant(DEMO_DAY, "08:00"),
+  nextSessionAt: demoInstant("2026-11-20", "09:00"),
+  agreedCents: 18_000_000,
+  depositCents: 3_600_000,
+  paidCents: 9_000_000,
+} as const satisfies {
+  patientId: DemoPatientId;
+  practitionerId: DemoPractitionerId;
+  serviceId: DemoServiceId;
+  discipline: Discipline;
+  [k: string]: unknown;
+};
+
+// ─── Ejercicios ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Ejercicios y maniobras del plan de Lucía. `photos` = cuántas fotos 4:5 tiene cargadas el ejercicio (F1): las escenas
+ * las dibujan como marcos vacíos con su proporción, nunca con una foto (no hay fotos de personas en la cara pública).
+ * Las maniobras (`MANUAL_THERAPY`) las hace el profesional: van en la sesión, no se comparten al paciente.
+ */
+export type DemoExercise = {
+  id: string;
+  name: string;
+  kind: "EXERCISE" | "MANUAL_THERAPY";
+  muscleGroups: string;
+  sets: number;
+  reps: number;
+  frequency: string | null;
+  restSeconds: number | null;
+  photos: number;
+};
+
+export const DEMO_EXERCISES = [
+  { id: "demo-ex-movilizacion", name: "Movilización de rótula", kind: "MANUAL_THERAPY", muscleGroups: "Rodilla", sets: 1, reps: 10, frequency: null, restSeconds: null, photos: 0 },
+  { id: "demo-ex-sentadilla", name: "Sentadilla asistida", kind: "EXERCISE", muscleGroups: "Cuádriceps · glúteos", sets: 3, reps: 12, frequency: "todos los días", restSeconds: 60, photos: 3 },
+  { id: "demo-ex-puente", name: "Puente de glúteos", kind: "EXERCISE", muscleGroups: "Glúteos · isquiotibiales", sets: 3, reps: 10, frequency: "todos los días", restSeconds: 45, photos: 2 },
+  { id: "demo-ex-elevacion", name: "Elevación de pierna recta", kind: "EXERCISE", muscleGroups: "Cuádriceps", sets: 3, reps: 15, frequency: "día por medio", restSeconds: 45, photos: 1 },
+] as const satisfies readonly DemoExercise[];
+
+/**
+ * Código del link corto `/e/<code>` del ejercicio compartido con Lucía. Tiene la forma de uno real
+ * (`isValidExerciseCode`: 12 caracteres del alfabeto sin 0, O, I ni l) pero no apunta a nada: la escena no lleva `href`.
+ */
+export const DEMO_EXERCISE_CODE = "7KQ2Mxp4aRtW";
 
 // ─── Montos ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 

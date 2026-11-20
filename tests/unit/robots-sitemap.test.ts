@@ -6,6 +6,7 @@ vi.mock("@/lib/clinic-site-internal", () => ({ listEnabledSiteSlugs: async () =>
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
 import { env } from "@/lib/env";
+import { MODULE_SLUGS, SEGMENT_SLUGS, findMarketingRoute, sitemapEntries } from "@/lib/marketing/routes";
 
 /**
  * [BO1-D] robots.txt y sitemap.xml (AUDIT `sin-sitemap-robots`). Se llama a las funciones reales de
@@ -121,10 +122,206 @@ describe("robots", () => {
   });
 });
 
-describe("sitemap", () => {
-  it("lista la landing, /login, los legales y /contacto (sin parámetros), con URLs absolutas", async () => {
-    const urls = (await sitemap()).map((e) => e.url);
-    expect(urls).toEqual([`${BASE}/`, `${BASE}/login`, `${BASE}/terminos`, `${BASE}/privacidad`, `${BASE}/contacto`]);
-    expect(urls.some((u) => u.includes("?"))).toBe(false);
+// ─── GA SEO-1 (plan «GA» §5.7, corrida 5) ─────────────────────────────────────────────────────────────────────────
+
+const APP = join(process.cwd(), "app");
+
+/** Rutas con `page.tsx` del árbol real, sin los grupos `(x)`; los segmentos dinámicos quedan como `[x]`. */
+function pageRoutes(dir = APP, prefix = ""): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) {
+      if (name.startsWith("_") || name.startsWith("@")) continue;
+      out.push(...pageRoutes(p, name.startsWith("(") ? prefix : `${prefix}/${name}`));
+    } else if (name === "page.tsx") out.push(prefix || "/");
+  }
+  return out;
+}
+
+/** ¿El path tiene página? `[x]` matchea un segmento cualquiera. */
+function hasPage(path: string, routes: string[]): boolean {
+  const segs = path === "/" ? [] : path.split("/").slice(1);
+  return routes.some((r) => {
+    const rs = r === "/" ? [] : r.split("/").slice(1);
+    // La sede `/[slug]` no cuenta: matchea cualquier primer segmento y no es una página fija del sitio.
+    if (r === "/[slug]") return false;
+    return rs.length === segs.length && rs.every((x, i) => /^\[[^.\]]+\]$/.test(x) || x === segs[i]);
+  });
+}
+
+/** Segmentos de primer nivel de la URL: los directorios de `app/` y de sus grupos (sin `_privados` ni `@slots`). */
+function firstLevelSegments(dir = APP): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(dir)) {
+    if (!statSync(join(dir, name)).isDirectory() || name.startsWith("_") || name.startsWith("@")) continue;
+    if (name.startsWith("(")) out.push(...firstLevelSegments(join(dir, name)));
+    else out.push(name);
+  }
+  return out;
+}
+
+type SegmentClass =
+  | { kind: "indexable" }
+  /** Privado (sesión, token o app) o de estado: robots lo bloquea exacto, en subrutas y con consulta… */
+  | { kind: "privado" | "estado" }
+  /** …o solo sus subrutas (`/booking/<id>`): el segmento pelado no tiene página y el disallow termina en `/`. */
+  | { kind: "privado"; subOnly: true }
+  /** …salvo que `noDisallow` diga por qué no (la página se cuida con `noindex` o no es una página). */
+  | { kind: "privado" | "estado"; noDisallow: string };
+
+/**
+ * [GA-SEO-1-3] Clasificación de TODO segmento de primer nivel de `app/`. Un segmento nuevo sin clasificar rompe acá:
+ * quien lo suma decide si se indexa (y entra al registro o al sitemap por su lado), si es privado o si es de estado
+ * (y va al disallow de `app/robots.ts`). Los de `app/(app)/*` los cubre además el test de TP-3i de arriba.
+ */
+const SEGMENTS: Record<string, SegmentClass> = {
+  // Indexables: sitio de la marca, legales, acceso, turnero, directorio y sedes.
+  funcionalidades: { kind: "indexable" },
+  para: { kind: "indexable" },
+  precios: { kind: "indexable" },
+  seguridad: { kind: "indexable" },
+  // Hoy `noindex` por metadata (esqueleto hasta AYU), pero robots no la bloquea: el buscador tiene que leer ese noindex.
+  ayuda: { kind: "indexable" },
+  contacto: { kind: "indexable" },
+  terminos: { kind: "indexable" },
+  privacidad: { kind: "indexable" },
+  login: { kind: "indexable" },
+  signup: { kind: "indexable" },
+  c: { kind: "indexable" },
+  consultorios: { kind: "indexable" },
+  profesionales: { kind: "indexable" },
+  "[slug]": { kind: "indexable" },
+  // Privados: app (los de `app/(app)/*`), Plataforma, portal, pantallas de sala, tokens y pasos detrás de sesión.
+  ...Object.fromEntries(
+    readdirSync(join(APP, "(app)"))
+      .filter((f) => statSync(join(APP, "(app)", f)).isDirectory() && !f.startsWith("("))
+      .map((f) => [f, { kind: "privado" } as SegmentClass])
+  ),
+  plataforma: { kind: "privado" },
+  "plataforma-mfa": { kind: "privado" },
+  portal: { kind: "privado" },
+  tv: { kind: "privado" },
+  api: { kind: "privado", subOnly: true },
+  auth: { kind: "privado", subOnly: true },
+  invite: { kind: "privado", subOnly: true },
+  booking: { kind: "privado", subOnly: true },
+  pagar: { kind: "privado", subOnly: true },
+  onboarding: { kind: "privado" },
+  "elegir-consultorio": { kind: "privado" },
+  cuenta: { kind: "privado" },
+  reset: { kind: "privado" },
+  forgot: { kind: "privado" },
+  e: {
+    kind: "privado",
+    noDisallow:
+      "link de ejercicios (C-EJ6): `noindex, nofollow` + X-Robots-Tag; sin Disallow a propósito, el crawler de la vista previa tiene que leer la página",
+  },
+  icons: {
+    kind: "privado",
+    noDisallow: "íconos del manifiesto (route handler, no una página): bloquearlos no saca nada del índice",
+  },
+  // De estado: pantallas a las que se llega por un bloqueo o un paso obligatorio; nada que buscar.
+  mantenimiento: { kind: "estado" },
+  suspendido: { kind: "estado" },
+  "cuenta-desactivada": { kind: "estado" },
+  "sin-acceso": { kind: "estado" },
+  "verificar-acceso": { kind: "estado" },
+  "aceptar-terminos": { kind: "estado" },
+};
+
+describe("[GA-SEO-1] sitemap desde el registro de rutas", () => {
+  it("[GA-SEO-1-1] el sitemap es `sitemapEntries()` (orden, prioridad y frecuencia), absoluto y sin consultas", async () => {
+    const entries = await sitemap();
+    const expected = sitemapEntries();
+    expect(entries.map((e) => e.url)).toEqual(expected.map((e) => (e.path === "/" ? `${BASE}/` : `${BASE}${e.path}`)));
+    entries.forEach((e, i) => {
+      expect(e.priority, e.url).toBe(expected[i].priority);
+      expect(e.changeFrequency, e.url).toBe(expected[i].changeFrequency);
+      expect(e.url, e.url).not.toMatch(/[?#]/);
+    });
+  });
+
+  it("[GA-SEO-1-1] entran las páginas de WEB-2 y los fijos de siempre; ayuda, consultorios y onboarding no", async () => {
+    const paths = (await sitemap()).map((e) => new URL(e.url).pathname);
+    for (const p of [
+      "/",
+      "/funcionalidades",
+      ...MODULE_SLUGS.map((m) => `/funcionalidades/${m}`),
+      ...SEGMENT_SLUGS.map((t) => `/para/${t}`),
+      "/precios",
+      "/seguridad",
+      "/contacto",
+      "/terminos",
+      "/privacidad",
+      "/login",
+      "/signup",
+    ])
+      expect(paths, p).toContain(p);
+    for (const p of ["/ayuda", "/consultorios", "/onboarding", "/para"]) expect(paths, p).not.toContain(p);
+    expect(new Set(paths).size).toBe(paths.length);
+  });
+
+  it("[GA-SEO-1-1] cada URL del sitemap tiene su page.tsx en app/ (nada de 404) y es indexable en el registro", async () => {
+    const routes = pageRoutes();
+    expect(hasPage("/funcionalidades/agenda", routes)).toBe(true); // sin falso verde: la dinámica matchea
+    expect(hasPage("/consultorios", routes)).toBe(false); // y lo que no existe, no (la sede `/[slug]` no cuenta)
+    expect(hasPage("/funcionalidades/agenda/x", routes)).toBe(false);
+    for (const e of await sitemap()) {
+      const path = new URL(e.url).pathname;
+      expect(hasPage(path, routes), path).toBe(true);
+      expect(findMarketingRoute(path)?.indexable, path).toBe(true);
+    }
+  });
+
+  it("[GA-SEO-1-2] robots no bloquea ninguna URL del sitemap", async () => {
+    const r = robots();
+    const star = (Array.isArray(r.rules) ? r.rules : [r.rules]).find((x) => x.userAgent === "*")!;
+    const allow = ([] as string[]).concat(star.allow ?? []);
+    const disallow = ([] as string[]).concat(star.disallow ?? []);
+    for (const e of await sitemap()) {
+      const path = new URL(e.url).pathname;
+      expect(isAllowed(path, allow, disallow), path).toBe(true);
+    }
+  });
+});
+
+describe("[GA-SEO-1-3] todo segmento de primer nivel de app/ está clasificado y robots lo respeta", () => {
+  const r = robots();
+  const star = (Array.isArray(r.rules) ? r.rules : [r.rules]).find((x) => x.userAgent === "*")!;
+  const allow = ([] as string[]).concat(star.allow ?? []);
+  const disallow = ([] as string[]).concat(star.disallow ?? []);
+  const segments = firstLevelSegments();
+
+  it("sin segmentos sin clasificar ni clasificaciones de segmentos que ya no existen", () => {
+    expect(segments.length).toBeGreaterThan(30);
+    expect(segments.filter((s) => !(s in SEGMENTS)), "segmento nuevo: clasificalo acá (y en robots si no se indexa)").toEqual([]);
+    expect(Object.keys(SEGMENTS).filter((s) => !segments.includes(s)), "ya no existe: sacalo").toEqual([]);
+  });
+
+  it("privados y de estado: bloqueados exacto, en subrutas y con consulta (salvo `noDisallow` con motivo)", () => {
+    for (const seg of segments) {
+      const c = SEGMENTS[seg];
+      if (!c || c.kind === "indexable" || "noDisallow" in c) continue;
+      const paths = "subOnly" in c ? [`/${seg}/x`, `/${seg}/x?a=1`] : [`/${seg}`, `/${seg}/x`, `/${seg}?a=1`];
+      for (const p of paths) expect(isAllowed(p, allow, disallow), p).toBe(false);
+    }
+    // Las de estado que sumó SEO-1, explícitas.
+    for (const p of ["/mantenimiento", "/suspendido", "/verificar-acceso", "/aceptar-terminos", "/forgot"])
+      expect(isAllowed(p, allow, disallow), p).toBe(false);
+  });
+
+  it("indexables y las excepciones: robots no las bloquea", () => {
+    for (const seg of segments) {
+      const c = SEGMENTS[seg];
+      if (!c || (c.kind !== "indexable" && !("noDisallow" in c))) continue;
+      const p = seg === "[slug]" ? "/movare" : seg === "c" ? "/c/movare/booking" : `/${seg}`;
+      expect(isAllowed(p, allow, disallow), p).toBe(true);
+    }
+  });
+
+  it("los disallow exactos no tapan sedes que empiezan igual (/suspendidos-kine, /mantenimiento-fisico)", () => {
+    for (const p of ["/suspendidos-kine", "/mantenimiento-fisico", "/forgotten", "/verificar", "/aceptar"])
+      expect(isAllowed(p, allow, disallow), p).toBe(true);
   });
 });

@@ -65,16 +65,19 @@ export function MappingStep({ batchId, version, header, fields: initial, samples
 
   const submit = async () => {
     if (!state.ready || busy) return;
-    const out = await save.run(() => setImportMapping(batchId, { header, fields }, version), { key: MAPPING_KEY });
+    // GA · LOAD-PAC2: a la vista previa con `navigateTo` (adentro de la transición del hook), así «Guardando…» dura
+    // hasta que se pinta la página nueva; antes el `router.push` iba después de que `run` resolvía y quedaba un hueco.
+    const out = await save.run(() => setImportMapping(batchId, { header, fields }, version), {
+      key: MAPPING_KEY,
+      navigateTo: (d) => (d.needsMapping ? null : `/pacientes/importar/${batchId}`),
+    });
     if (out.kind !== "ok") return;
     setLeaving(true);
     if (out.data.needsMapping) {
       // refresh-ok: `setImportMapping` no revalida; si el server todavía pide columnas, la página vuelve a leer el lote
       // y remonta este paso con lo guardado (clave `version`).
       router.refresh();
-      return;
     }
-    router.push(`/pacientes/importar/${batchId}`);
   };
 
   return (

@@ -7,7 +7,6 @@
  */
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { FormField } from "@/components/ui/form-field";
 import { IconCheck } from "@/components/ui/icons";
 import { useFormDirty } from "@/components/ui/use-form-dirty";
@@ -390,7 +389,6 @@ export function StepDone({
   insurers: { name: string; isParticular: boolean; copagoCents: number }[];
   invitationsCount: number;
 }) {
-  const router = useRouter();
   const { label } = useStepNav();
   const { ownerClinical } = useOnboardingFlow();
   // CF5-F: try/catch + busy (`useLightSave`, ver StepClinic).
@@ -401,14 +399,16 @@ export function StepDone({
 
   const finish = () => {
     setError(null);
-    save.run("finish", async () => {
+    // GA LOAD-PUB: `navigateTo` (no `router.replace` después): el botón sigue en «Guardando…» hasta que se pinta la
+    // agenda o el panel (antes volvía a «Ir a mi agenda» con la pantalla todavía quieta).
+    save.run("finish", async (navigateTo) => {
       const r = await completeOnboarding();
       if (!r.ok) {
         setError(r.error);
         return;
       }
       // VX2-e: sin agenda propia (y todavía sin profesionales), la agenda abriría vacía: va al panel.
-      router.replace(ownerClinical ? "/agenda" : "/dashboard");
+      navigateTo({ href: ownerClinical ? "/agenda" : "/dashboard", replace: true });
     });
   };
 

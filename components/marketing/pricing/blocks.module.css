@@ -1,0 +1,623 @@
+/* GA WEB-2 PRE · Los bloques de `/precios` que van debajo de los renglones de plan: oferta lanzamiento, el Sitio en
+   tres niveles, la comparación, las preguntas y el cierre. Traducción de `brand-kit/prototipos/lab-4-sistema/_fuente/
+   kit.css` («Precios: oferta, niveles del Sitio y comparación», «Preguntas», «Cierre común») a tokens.
+
+   Mismas reglas que `pricing.module.css`: sin variables propias (las tintas de cada tono van escritas), el margen
+   lateral del sistema con el token `--k-gutter-x`, sin hex, sin `backdrop-filter`, corte del celular en
+   899 px. Tintas por tono, las del kit:
+     Claro / App → texto `--navy-900`, secundario `--navy-500`, rótulos `--navy-400`, filete navy al 16 %, punto sky.
+     Lima        → texto `--navy-900`, secundario `--navy-700`, filete navy al 22 %, punto sky.
+     Sky         → texto blanco, punto lima. */
+
+/* ── Sección y tonos ──────────────────────────────────────────────────────────────────────────────────────────── */
+.sec {
+  position: relative;
+  padding: clamp(84px, 10vw, 150px) var(--k-gutter-x);
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--navy-900);
+}
+.claro {
+  background: var(--bg-panel);
+}
+.app {
+  background: var(--bg-app);
+}
+.w {
+  max-width: 1440px;
+  margin-inline: auto;
+}
+
+.secHd {
+  display: grid;
+  gap: 22px;
+  max-width: 1100px;
+}
+.mono {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.kick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--navy-400);
+}
+.kick::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sky-700);
+}
+.d3 {
+  margin: 0;
+  font-size: clamp(30px, 4vw, 60px);
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  line-height: 0.98;
+  text-wrap: balance;
+}
+.lead {
+  max-width: 34em;
+  margin: 0;
+  font-size: clamp(18px, 1.55vw, 22px);
+  font-weight: 450;
+  letter-spacing: -0.015em;
+  line-height: 1.42;
+  color: var(--navy-500);
+  text-wrap: pretty;
+}
+.fin {
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+  background: var(--sky-700);
+  vertical-align: baseline;
+}
+.tlink {
+  border-radius: 4px;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--sky-700);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.tlink:hover {
+  text-decoration-color: currentColor;
+}
+
+/* ── Oferta lanzamiento: el único bloque lima fuerte de la página ─────────────────────────────────────────────── */
+.offer {
+  padding-block: clamp(64px, 7vw, 100px);
+  background: var(--lime-300);
+}
+.of {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: 48px;
+  align-items: center;
+}
+.ofTag {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--navy-900);
+  font-weight: 700;
+  color: var(--lime-300);
+}
+.ofTitle {
+  margin: 20px 0 0 -0.04em;
+  font-size: clamp(36px, 5vw, 76px);
+  font-weight: 800;
+  letter-spacing: -0.055em;
+  line-height: 0.93;
+  text-wrap: balance;
+}
+/* «$ 0» en grande y el precio del Sitio al lado, más chico y sin tachar (la misma regla de los planes, §2c). */
+.ofN {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 22px;
+  margin: 26px 0 0;
+  font-family: var(--font-mono);
+  line-height: 1;
+}
+.ofN b {
+  font-size: clamp(64px, 7vw, 100px);
+  font-weight: 700;
+  letter-spacing: -0.07em;
+  white-space: nowrap;
+}
+.ofN span {
+  font-size: 15px;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+  color: var(--navy-700);
+}
+.ofC {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 3px solid var(--navy-900);
+}
+.ofC li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--navy-900) 22%, transparent);
+  font-size: 16.5px;
+  line-height: 1.42;
+}
+.ofC svg {
+  width: 16px;
+  height: 16px;
+  margin-top: 5px;
+}
+
+/* ── El Sitio, en tres niveles ────────────────────────────────────────────────────────────────────────────────── */
+.tri {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 36px;
+  margin: 44px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.tri li {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 18px 0 0;
+  border-top: 3px solid var(--navy-900);
+}
+/* El rótulo del nivel va en mono a 16 px: en el kit `.tri p` le gana en tamaño a `.mono` (12 px). */
+.tri .mono {
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--navy-400);
+}
+.tri h3 {
+  margin: 0;
+  font-size: clamp(22px, 2.2vw, 30px);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.08;
+}
+.tri li > p:last-child {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--navy-500);
+}
+
+/* ── Comparación: qué incluye cada plan ───────────────────────────────────────────────────────────────────────── */
+.cmpW {
+  margin-top: 48px;
+}
+.cmp {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 16px;
+}
+.cmp th,
+.cmp td {
+  padding: 15px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--navy-900) 16%, transparent);
+  line-height: 1.3;
+  text-align: center;
+  vertical-align: middle;
+}
+.cmp th:first-child,
+.cmp td:first-child {
+  width: 40%;
+  padding-left: 0;
+  font-weight: 500;
+  text-align: left;
+}
+.cmp thead th {
+  padding-bottom: 16px;
+  border-bottom: 3px solid var(--navy-900);
+  font-size: clamp(18px, 2vw, 26px);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  vertical-align: bottom;
+}
+.cmp thead th small {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--navy-500);
+}
+/* Título de grupo: un renglón de lado a lado. */
+.cmp .g th {
+  width: auto;
+  padding: 38px 0 10px;
+  border-bottom: 1px solid var(--navy-900);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+  color: var(--navy-400);
+}
+.cmp svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  margin-inline: auto;
+  color: var(--sky-700);
+}
+.no {
+  font-family: var(--font-mono);
+  color: var(--navy-100);
+}
+.cmp td small {
+  display: block;
+  font-size: 13.5px;
+  color: var(--navy-500);
+}
+.cmp td small b {
+  font-weight: 700;
+  color: var(--navy-900);
+}
+/* Las pestañas de plan son del celular (abajo). En escritorio no existen: sus radios tampoco toman foco. */
+.cmpTabs {
+  display: none;
+}
+
+/* ── Preguntas (`<details>` nativo, sin JS) ───────────────────────────────────────────────────────────────────── */
+.grp {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  gap: 40px;
+}
+.grpH {
+  position: sticky;
+  top: 110px;
+  display: grid;
+  gap: 12px;
+  align-self: start;
+  justify-items: start;
+}
+.grpH .mono {
+  color: var(--navy-400);
+}
+.grpH > p:last-child {
+  max-width: 20em;
+  margin: 0;
+  font-size: 16px;
+  color: var(--navy-500);
+}
+.faq {
+  border-top: 3px solid var(--navy-900);
+}
+.faq details {
+  border-bottom: 3px solid var(--navy-900);
+}
+.faq summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 20px;
+  align-items: center;
+  padding: 24px 0;
+  font-size: clamp(20px, 2.3vw, 32px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+  list-style: none;
+  cursor: pointer;
+}
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+.faq summary i {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  transition:
+    transform 0.5s var(--e-salida),
+    background 0.3s,
+    color 0.3s;
+}
+.faq summary i svg {
+  width: 16px;
+  height: 16px;
+}
+.faq details[open] summary i {
+  background: var(--navy-900);
+  color: var(--bg-panel);
+  transform: rotate(45deg);
+}
+.faq details > p {
+  max-width: 42em;
+  margin: 0;
+  padding: 0 64px 28px 0;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--navy-500);
+  text-wrap: pretty;
+}
+
+/* ── Cierre: Sky, con el CTA del alta ─────────────────────────────────────────────────────────────────────────── */
+.end {
+  position: relative;
+  padding: clamp(80px, 9vw, 130px) var(--k-gutter-x);
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--sky-700) 0%, var(--sky-800) 100%);
+  font-size: 18px;
+  line-height: 1.5;
+  color: white;
+}
+.endIn {
+  display: grid;
+  gap: 28px;
+}
+.endTitle {
+  margin: 0;
+  font-size: clamp(38px, 6.4vw, 100px);
+  font-weight: 800;
+  letter-spacing: -0.055em;
+  line-height: 0.93;
+  text-wrap: balance;
+}
+.endTitle .fin {
+  background: var(--lime-300);
+}
+.endB {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px 40px;
+}
+.endB .lead {
+  max-width: 22em;
+  color: white;
+}
+.endBtns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+/* El botón principal de la landing (lima, con la flecha en su círculo) y el secundario de borde. */
+.btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 58px;
+  padding: 0 9px 0 26px;
+  border-radius: 999px;
+  background: var(--lime-300);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--navy-900);
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    background var(--t-ui) var(--e-salida),
+    color var(--t-ui) var(--e-salida),
+    transform var(--t-micro) var(--e-calma);
+}
+.btn > i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--navy-900);
+  color: var(--lime-300);
+  transition: transform 0.5s var(--e-salida);
+}
+.btn > i svg {
+  width: 16px;
+  height: 16px;
+}
+.btn:hover {
+  background: white;
+}
+.btn:hover > i {
+  transform: rotate(-45deg);
+}
+.btn:active {
+  transform: scale(0.98);
+}
+.btnG {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 58px;
+  padding: 0 26px;
+  border: 2px solid currentColor;
+  border-radius: 999px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: inherit;
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    background var(--t-ui) var(--e-salida),
+    color var(--t-ui) var(--e-salida),
+    border-color var(--t-ui);
+}
+.btnG:hover {
+  border-color: white;
+  background: white;
+  color: var(--sky-700);
+}
+/* El foco es el anillo doble del sistema (`--focus-ring`, globals.css): el blanco de adentro lo separa del Sky. */
+
+@media (max-width: 899px) {
+  .sec,
+  .end {
+    font-size: 17px;
+  }
+  .d3 {
+    font-size: clamp(28px, 7.6vw, 48px);
+  }
+  .of {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 34px;
+  }
+  .ofN b {
+    font-size: 84px;
+  }
+  .tri {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 26px;
+  }
+
+  /* Comparación en el celular. Sin `:has()`, la tabla entera con scroll horizontal. */
+  .cmpScroll {
+    overflow-x: auto;
+  }
+  .cmp {
+    min-width: 640px;
+  }
+
+  .grp {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .grpH {
+    position: static;
+  }
+  .faq summary {
+    grid-template-columns: minmax(0, 1fr) 38px;
+    gap: 14px;
+    padding: 20px 0;
+  }
+  .faq summary i {
+    width: 38px;
+    height: 38px;
+  }
+  .faq details > p {
+    padding: 0 0 24px;
+    font-size: 16.5px;
+  }
+
+  .endIn {
+    gap: 22px;
+  }
+  .endBtns {
+    width: 100%;
+  }
+  .btn,
+  .btnG {
+    height: 54px;
+  }
+  .btn {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .btnG {
+    width: 100%;
+  }
+}
+
+/* Comparación en el celular con `:has()`: un plan por vez, elegido con las pestañas (radios, sin JS). Los radios
+   viven dentro de la barra pegajosa: al tocar otra pestaña el foco queda a la vista y la página no salta al comienzo
+   de la tabla (pasaba en el prototipo, con los radios sueltos arriba). */
+@supports selector(:has(*)) {
+  @media (max-width: 899px) {
+    .cmpScroll {
+      overflow-x: visible;
+    }
+    .cmp {
+      min-width: 0;
+      table-layout: auto;
+    }
+    .cmpTabs {
+      position: sticky;
+      top: 72px;
+      z-index: 5;
+      display: flex;
+      gap: 6px;
+      margin-bottom: 6px;
+      padding: 8px 0;
+      overflow-x: auto;
+      /* Tapa la tabla que pasa por debajo: el tono medio del degradé «App». */
+      background: color-mix(in srgb, var(--sky-200), var(--sky-100));
+    }
+    .tab {
+      position: relative;
+      display: grid;
+      flex: 1;
+      place-items: center;
+      height: 44px;
+      padding: 0 12px;
+      border: 1.5px solid color-mix(in srgb, var(--navy-900) 16%, transparent);
+      border-radius: 999px;
+      font-size: 14.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .tab input {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .tab:has(input:checked) {
+      border-color: var(--navy-900);
+      background: var(--navy-900);
+      color: white;
+    }
+    .tab:has(input:focus-visible) {
+      outline: 3px solid var(--sky-700);
+      outline-offset: 2px;
+    }
+    .cmp th:first-child,
+    .cmp td:first-child {
+      width: 60%;
+    }
+    .cmp :is(th, td):not(:first-child) {
+      display: none;
+      width: 40%;
+    }
+    .cmpW:has(.cp1:checked) .cmp :is(th, td):nth-child(2),
+    .cmpW:has(.cp2:checked) .cmp :is(th, td):nth-child(3),
+    .cmpW:has(.cp3:checked) .cmp :is(th, td):nth-child(4),
+    .cmpW:has(.cp4:checked) .cmp :is(th, td):nth-child(5) {
+      display: table-cell;
+    }
+    .cmp .g th {
+      display: table-cell;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .faq summary i,
+  .btn,
+  .btn > i,
+  .btnG {
+    transition: none;
+  }
+}

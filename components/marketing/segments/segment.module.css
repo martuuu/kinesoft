@@ -1,0 +1,387 @@
+/* GA WEB-2 SEG · Cuerpo de las páginas `/para/<tipo>`. Traducción de `landing-paginas.html` («Bloques texto + escena»,
+   `.tri`, `.checks`, «Preguntas» e «Índice de filas») a tokens. Mismas reglas que `kit.module.css`: sin hex, sin
+   variables propias, sin `backdrop-filter`, corte de tablet y celular por `(--k-tablet-down)`.
+
+   Cada pieza vive en un fondo fijo de la página (los bloques y los relacionados sobre Claro, la escalera sobre Navy,
+   las preguntas sobre App), así que las tintas van escritas para ese fondo. */
+
+/* ── Bloques texto + escena (sobre Claro) ─────────────────────────────────── */
+.blk {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  align-items: center;
+  gap: 56px;
+  padding: clamp(48px, 6vw, 84px) 0;
+  border-top: 1px solid rgba(15, 30, 51, 0.16);
+}
+.blk:first-child {
+  border-top: 0;
+}
+/* Los pares van con la escena a la izquierda. */
+.blk:nth-child(even) .blkText {
+  order: 2;
+}
+.blkText {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 18px;
+}
+.blkN {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--sky-700);
+}
+
+/* Lista corta con tilde (el bloque «todo lo demás»). */
+.checks {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.checks li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 10px;
+  font-size: 17px;
+  line-height: 1.42;
+  color: var(--navy-500);
+}
+.checks svg {
+  width: 16px;
+  height: 16px;
+  margin-top: 5px;
+  color: var(--sky-700);
+}
+
+/* Links al detalle de cada módulo: el resumen de arriba no repite lo que cuenta esa página. */
+.mods {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.modsLabel {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--navy-400);
+}
+.mods a {
+  /* 44 px de alto para el dedo, sin separar los renglones del texto. */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-block: -8px;
+}
+
+/* La escena, en su marco con el fondo App. */
+.sceneBox {
+  display: grid;
+  place-items: center;
+  min-height: 380px;
+  padding: 36px 24px;
+  border-radius: 28px;
+  background: var(--bg-app);
+}
+/* Dos clases a propósito: le ganan al ancho propio de la raíz de cada escena, sea cual sea el orden en que el bundler
+   emita los módulos ([GA-WEB-1A-12]). `--sc-u` es el `zoom` del prototipo (1,08; 0,94 en el celular). */
+.sceneBox .fit {
+  --sc-u: 1.08px;
+  width: 100%;
+  max-width: calc(420 * var(--sc-u));
+}
+/* La agenda trae tres profesionales: necesita más ancho que una tarjeta para que los estados no pisen los nombres. */
+.sceneBox .agenda {
+  width: 100%;
+  max-width: 600px;
+}
+/* Recepción se dibujó a 500 px: con menos, la fila se compacta sola. */
+.sceneBox .wide {
+  --sc-u: 1.08px;
+  width: 100%;
+  max-width: calc(500 * var(--sc-u));
+}
+/* La pantalla de TV tiene su ancho (230 px del diseño): solo se agranda. */
+.sceneBox .tv {
+  --sc-u: 1.5px;
+}
+
+/* ── Planes: el recomendado y la escalera (sobre Navy) ────────────────────── */
+.planHead {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  align-items: end;
+  gap: 32px 56px;
+}
+.planHead .planText {
+  display: grid;
+  justify-items: start;
+  gap: 18px;
+}
+.ladder {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 36px;
+  margin: 44px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.step {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 18px 0 0;
+  border-top: 3px solid white;
+}
+.stepKick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  color: var(--navy-200);
+}
+.step h3 {
+  margin: 0;
+  font-size: clamp(22px, 2.2vw, 30px);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+}
+.stepText {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--navy-100);
+}
+/* El escalón recomendado: el filete y su rótulo en lima. Es acento, no un bloque lima. */
+.stepOn {
+  border-top-color: var(--lime-300);
+}
+.stepTag {
+  color: var(--lime-300);
+}
+.note {
+  max-width: 44em;
+  margin-top: 36px;
+}
+
+/* ── Preguntas (sobre App): `<details>` nativo, sin JS ────────────────────── */
+.faq {
+  margin-top: 44px;
+  border-top: 3px solid var(--navy-900);
+}
+.faq details {
+  border-bottom: 3px solid var(--navy-900);
+}
+.faq summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 20px;
+  padding: 24px 0;
+  font-size: clamp(20px, 2.3vw, 32px);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  list-style: none;
+  cursor: pointer;
+}
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+.faqIcon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  transition:
+    transform 0.5s var(--e-salida),
+    background-color 0.3s,
+    color 0.3s;
+}
+.faqIcon svg {
+  width: 16px;
+  height: 16px;
+}
+.faq details[open] .faqIcon {
+  transform: rotate(45deg);
+  border-color: var(--navy-900);
+  background: var(--navy-900);
+  color: var(--sky-100);
+}
+.faq details > p {
+  max-width: 42em;
+  margin: 0;
+  padding: 0 64px 28px 0;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--navy-500);
+  text-wrap: pretty;
+}
+
+/* ── Otros segmentos (sobre Claro): filas finas que se llenan de Sky al pasar ── */
+.rel {
+  margin: 36px 0 0;
+  padding: 0;
+  border-top: 1px solid rgba(15, 30, 51, 0.16);
+  list-style: none;
+}
+.rel li {
+  border-bottom: 1px solid rgba(15, 30, 51, 0.16);
+}
+.relRow {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1.1fr) minmax(0, 1.6fr) auto;
+  align-items: center;
+  gap: 10px 20px;
+  padding: 20px 0;
+  color: inherit;
+  text-decoration: none;
+  transition: color 0.45s var(--e-salida);
+}
+.relRow::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc(-1 * var(--k-gutter-x));
+  z-index: -1;
+  background: var(--sky-700);
+  transform: scaleY(0);
+  transform-origin: 50% 100%;
+  transition: transform 0.55s var(--e-salida);
+}
+.relN {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--navy-400);
+  transition: color 0.45s var(--e-salida);
+}
+.relRow h3 {
+  margin: 0;
+  font-size: clamp(21px, 2vw, 28px);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+}
+.relRow p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.42;
+  color: var(--navy-500);
+  transition: color 0.45s var(--e-salida);
+}
+.relGo {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  transition: transform 0.5s var(--e-salida);
+}
+.relGo svg {
+  width: 14px;
+  height: 14px;
+}
+@media (hover: hover) {
+  .relRow:hover {
+    color: white;
+  }
+  .relRow:hover::before {
+    transform: scaleY(1);
+  }
+  .relRow:hover .relN,
+  .relRow:hover p {
+    color: white;
+  }
+  .relRow:hover .relGo {
+    transform: rotate(-45deg);
+  }
+}
+
+@media (--k-tablet-down) {
+  .blk {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 26px;
+    padding: 44px 0;
+  }
+  .blk:nth-child(even) .blkText {
+    order: 0;
+  }
+  .sceneBox {
+    min-height: 0;
+    padding: 22px 12px;
+    border-radius: 22px;
+  }
+  .sceneBox .fit,
+  .sceneBox .wide {
+    --sc-u: 0.94px;
+  }
+  /* GA WEB-Z VIS: en el celular y la tablet la agenda va con dos profesionales y entra entera en el marco (la grilla
+     se reacomoda sola). Antes conservaba las tres columnas y el marco la cortaba por la derecha, como en el diseño:
+     en el render real se leía como una escena rota, con la tercera profesional y sus estados por la mitad. Fuera del
+     flujo y no `display: none`: prender y apagar el `display` reinicia la entrada de esos turnos. */
+  .sceneBox {
+    overflow: hidden;
+  }
+  .sceneBox .agenda {
+    --sc-u: clamp(0.94px, calc((100vw - 56px) / 356), 1.3px);
+    max-width: calc(440 * var(--sc-u));
+  }
+  .sceneBox .agenda [data-col="3"] {
+    position: absolute;
+    visibility: hidden;
+  }
+  .sceneBox .tv {
+    --sc-u: 1.2px;
+  }
+  .planHead {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ladder {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 26px;
+  }
+  .faq summary {
+    grid-template-columns: minmax(0, 1fr) 38px;
+    gap: 14px;
+    padding: 20px 0;
+  }
+  .faqIcon {
+    width: 38px;
+    height: 38px;
+  }
+  .faq details > p {
+    padding: 0 0 24px;
+    font-size: 16.5px;
+  }
+  .relRow {
+    grid-template-columns: 34px minmax(0, 1fr) 34px;
+    gap: 4px 10px;
+    padding: 18px 0;
+  }
+  .relRow p {
+    grid-column: 2 / 3;
+    font-size: 15px;
+  }
+  .relGo {
+    grid-column: 3;
+    grid-row: 1;
+    width: 34px;
+    height: 34px;
+  }
+}

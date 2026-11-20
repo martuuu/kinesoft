@@ -1,0 +1,92 @@
+/* GA WEB-1c · Escenas III · agenda de la semana. Medidas en `--sc-u` y movimiento con `--p` (ver `kit-b.module.css`). */
+
+.root {
+  width: calc(420 * var(--sc-u, 1px));
+  max-width: 100%;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: calc(6 * var(--sc-u, 1px));
+  padding: calc(10 * var(--sc-u, 1px)) calc(12 * var(--sc-u, 1px));
+}
+.day {
+  display: grid;
+  gap: calc(6 * var(--sc-u, 1px));
+  min-width: 0;
+}
+.dayHead {
+  font-size: calc(10 * var(--sc-u, 1px));
+  font-weight: 700;
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--navy-500);
+}
+/* Hoy: el día de las escenas (jueves 19), como el día actual de la tira de la Semana. */
+.today {
+  color: var(--sky-700);
+}
+.col {
+  position: relative;
+  height: calc(150 * var(--sc-u, 1px));
+  border-radius: calc(8 * var(--sc-u, 1px));
+  background: color-mix(in srgb, var(--navy-900) 3%, transparent);
+}
+
+/* Un turno: `top`, `height`, `left` y `width` llegan en línea (hora, duración y carril del profesional). */
+.block {
+  position: absolute;
+  overflow: hidden;
+  border: 1px solid var(--card-bg);
+  border-radius: calc(4 * var(--sc-u, 1px));
+  background: var(--st-confirmed-bg);
+}
+.block[data-status="PENDING"] {
+  background: var(--st-pending-bg);
+}
+.block[data-status="COMPLETED"] {
+  background: var(--success-bg);
+}
+.block[data-status="NO_SHOW"] {
+  background: var(--warn-bg);
+}
+/* Barra del servicio (el color llega en línea, como en la agenda del día). */
+.bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(3 * var(--sc-u, 1px));
+}
+
+/* La semana se llena de a un día. */
+.d1 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.05) / 0.15), 1);
+}
+.d2 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.2) / 0.15), 1);
+}
+.d3 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.35) / 0.15), 1);
+}
+.d4 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.5) / 0.15), 1);
+}
+.d5 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.65) / 0.15), 1);
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6 * var(--sc-u, 1px));
+  padding: calc(10 * var(--sc-u, 1px)) calc(12 * var(--sc-u, 1px));
+  border-top: 1px solid var(--line);
+}
+/* «Ausente»: el ámbar del StatusTag (el kit no lo trae; ninguna otra escena lo usaba como pastilla suelta). */
+.foot .noshow {
+  background: var(--st-noshow-bg);
+  color: var(--st-noshow-fg);
+}

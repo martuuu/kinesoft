@@ -134,9 +134,11 @@ const LinkIcon = () => (
 /**
  * El turnero en el celular del paciente: elige el horario (0,10), se completa el resumen (0,20), se enciende el botón
  * (0,28) y sube la confirmación con la seña pagada (0,42 → 0,62). Los tiempos son los de LAB-4, en fracción de `--p`.
+ * `deposit={false}`: sin cobro online (botón «Confirmar turno» y confirmación sin seña), para el deploy con los cobros
+ * apagados.
  */
-export function TurneroScene(props: SceneProps) {
-  const v = turneroSceneView();
+export function TurneroScene({ deposit = true, ...props }: SceneProps & { deposit?: boolean }) {
+  const v = turneroSceneView({ deposit });
   return (
     <div {...sceneRootProps("turnero", props, { extra: PHONE })}>
       <PhoneScreen>

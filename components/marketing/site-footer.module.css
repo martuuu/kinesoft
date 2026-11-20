@@ -1,12 +1,12 @@
 /* GA WEB-1 «Shell» · Pie del sitio de la marca. Traducción de `brand-kit/prototipos/lab-4-sistema/_fuente/kit.css`
    (`.ft`, `.ft-top`, `.ft-brand`, `.ft-legal`) a tokens. Sin hex (el blanco va como `white`) y sin variables propias
-   (ver la cabecera de `site-header.module.css`): el margen lateral del sistema va escrito, `clamp(16px, 4.2vw, 64px)`.
+   (ver la cabecera de `site-header.module.css`): el margen lateral del sistema es el token `--k-gutter-x` (globals.css, INT-5).
 
    Tintas sobre Navy: texto `--navy-100` (el `--ink2` del kit, mismo valor) y secundario `--navy-200` (el `--ink3` del
    kit era un gris sin token, a 1 % de este; 6,9:1 sobre `--navy-900`). */
 
 .footer {
-  padding: 72px clamp(16px, 4.2vw, 64px) 0;
+  padding: 72px var(--k-gutter-x) 0;
   background: var(--navy-900);
   color: white;
 }

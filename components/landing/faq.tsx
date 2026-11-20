@@ -1,9 +1,13 @@
-import base from "./landing.module.css";
-import s from "./faq.module.css";
 import type { SaasBillingMode } from "@/lib/env";
+import { VERTICAL_LABEL } from "@/lib/tenant-modules";
 
 /**
- * [VX2-c1] Preguntas frecuentes (brief VX §3.1). `<details>` nativo: abre y cierra sin JS y con teclado.
+ * [VX2-c1 → GA WEB-2 HOME] Preguntas frecuentes de la home: `faqItems()` es la ÚNICA fuente. La pinta
+ * `components/marketing/home/faq.tsx` (`<details>` nativo: abre y cierra sin JS y con teclado) y la misma lista arma el
+ * `FAQPage` del JSON-LD (`faqPageJsonLd` de `lib/seo/jsonld.ts`), así lo que lee Google es lo que ve la persona.
+ *
+ * `id` (GA WEB-2 HOME) es el identificador corto que viaja a GA4 en `faq_open` (`data-ga-faq`): un token, nunca el
+ * texto de la pregunta.
  *
  * «¿Cómo pago?» solo con `SAAS_BILLING_MODE` ≠ `off` (D-VX17): con `off` (default en prod) no se cobra todavía y la
  * pregunta no aplica. La respuesta sigue al modo: con `manual` habla solo del pago manual (PL-F, M8c: comprobante desde
@@ -14,9 +18,12 @@ import type { SaasBillingMode } from "@/lib/env";
  *
  * «¿Cómo reservan turno mis pacientes?» no nombra Mercado Pago: la FAQ no recibe `mpConnectMode()` y el cobro del
  * turnero depende de que el consultorio conecte su cuenta (T5, `lib/mp-connect-types.ts:14`). Con el flag prendido lo
- * cuenta el tile «Cobrá la seña con tu Mercado Pago» de Funciones (HD-18), no esta respuesta.
+ * cuentan los bloques de la home que sí lo reciben (HD-18), no esta respuesta.
+ *
+ * `trialDays`: la home nueva pasa `null` (brief de la corrida 5: el sitio no promete días de prueba hasta BIL); el
+ * parámetro queda porque la respuesta con días es la que vuelve cuando BIL defina la prueba.
  */
-export type FaqItem = { q: string; a: string };
+export type FaqItem = { id: string; q: string; a: string };
 
 export function faqItems({
   trialDays,
@@ -30,39 +37,53 @@ export function faqItems({
   const hasTrial = trialDays != null && trialDays > 0;
   const items: FaqItem[] = [
     {
+      id: "tarjeta",
       q: "¿Necesito tarjeta para probar?",
       a: hasTrial
         ? `No. El plan Individual tiene ${trialDays} días gratis y no te pedimos medio de pago.`
         : "No. Para crear tu cuenta no te pedimos medio de pago.",
     },
     {
+      id: "otro-tipo",
       q: "¿Sirve si mi consultorio no es de kinesiología?",
-      a: "Sí. Con Clínica general tenés pacientes, turnos e historia clínica. Kinesiología suma planes de tratamiento, ejercicios, terapia manual y seguimiento.",
+      a: `Sí. Con el tipo ${VERTICAL_LABEL.GENERAL} tenés agenda, turnos online, pacientes, historia clínica, cobros y reportes. El tipo ${VERTICAL_LABEL.KINESIOLOGY} suma planes de tratamiento, ejercicios y terapia manual.`,
     },
     {
+      id: "reservar-turno",
       q: "¿Cómo reservan turno mis pacientes?",
       a: "Desde el link de tu consultorio: eligen profesional, servicio y horario.",
     },
     {
+      id: "quien-ve-historia",
       q: "¿Quién ve la historia clínica?",
       a: "Quien atiende. La secretaría y la administración manejan la agenda y los datos de contacto, sin entrar a la historia clínica.",
     },
     {
+      // BC1 (ADR-047): importar desde Excel o CSV, con revisión previa y «Deshacer importación».
+      id: "importar-pacientes",
+      q: "¿Puedo traer mis pacientes de otro sistema?",
+      a: "Sí. Importás una planilla de Excel o CSV, revisás los datos antes de confirmar y, si hace falta, deshacés la importación.",
+    },
+    {
+      id: "cambiar-plan",
       q: "¿Puedo cambiar de plan?",
       a: "Sí. Si pasás a un plan con menos usuarios, elegís quiénes dejan de tener acceso. Nadie se borra.",
     },
     {
+      id: "mis-datos",
       q: "¿Puedo llevarme mis datos?",
       a: "Sí. Desde Configuración exportás los datos de tu consultorio.",
     },
   ];
   if (billingMode === "manual") {
     items.push({
+      id: "como-pago",
       q: "¿Cómo pago?",
       a: "Con un pago manual: pagás por transferencia u otro medio e informás el pago con su comprobante desde la pestaña Facturación de la Configuración.",
     });
   } else if (billingMode === "mp") {
     items.push({
+      id: "como-pago",
       q: "¿Cómo pago?",
       // Es la suscripción del consultorio (T6), no el cobro del turnero de VX-Z. // claim-ok: lib/saas-billing-mp.ts:185
       a: hasTransfer
@@ -71,43 +92,4 @@ export function faqItems({
     });
   }
   return items;
-}
-
-export function Faq({
-  trialDays,
-  billingMode,
-  hasTransfer = true,
-}: {
-  trialDays: number | null;
-  billingMode: SaasBillingMode;
-  hasTransfer?: boolean;
-}) {
-  return (
-    <section className={base.section} id="preguntas" aria-labelledby="preguntas-title">
-      <div className="k-container">
-        <div className={`${base.sectionHead} ${base.center}`}>
-          <span className={base.eyebrow}>
-            <span className={base.eyebrowDot} aria-hidden="true" />
-            Preguntas
-          </span>
-          <h2 className={base.h2} id="preguntas-title">
-            Lo que más nos preguntan
-          </h2>
-        </div>
-        <div className={s.faq}>
-          {faqItems({ trialDays, billingMode, hasTransfer }).map((it, i) => (
-            <details key={it.q} className={s.item} open={i === 0}>
-              <summary>
-                {it.q}
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-                  <path d="M12 5v14M5 12h14" />
-                </svg>
-              </summary>
-              <div className={s.answer}>{it.a}</div>
-            </details>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
 }

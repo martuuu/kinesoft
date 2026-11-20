@@ -18,6 +18,8 @@ import type { CSSProperties, ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import { Tag } from "@/components/ui/tag";
 import { Button } from "@/components/ui/button";
+import { NavForm } from "@/components/ui/nav-form";
+import ff from "@/components/plataforma/filters-form.module.css";
 import { formatDateAR } from "@/lib/format";
 import { FiltersDrawer } from "@/components/plataforma/filters-drawer";
 import { activeFilterCount } from "@/components/plataforma/filters-logic";
@@ -81,18 +83,23 @@ function Filters({ filters }: { filters: PlatformAuditFilters }) {
   // Una acción exacta que vino de un link (no es uno de los grupos) se conserva como opción propia.
   const custom = filters.action && !groupValues.includes(filters.action) ? filters.action : null;
   return (
-    <form
-      method="get"
+    // GA LOAD-PLT: `NavForm` filtra dentro de la app (antes un GET que recargaba el documento, sin señal); sin JS sigue
+    // siendo un GET a la misma ruta. La grilla va en el `div` de adentro (`filters-form.module.css`).
+    <NavForm
       action="/plataforma/auditoria"
       role="search"
       aria-label="Filtros de auditoría"
-      style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(min(160px, 100%), 1fr))",
-        gap: 8,
-        alignItems: "end",
-      }}
+      className={ff.form}
+      pendingClassName={ff.pending}
     >
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(min(160px, 100%), 1fr))",
+          gap: 8,
+          alignItems: "end",
+        }}
+      >
       {/* Los filtros por consultorio y por usuario llegan desde los links de las filas; se conservan al refiltrar. */}
       {filters.tenantId && <input type="hidden" name="tenantId" value={filters.tenantId} />}
       {filters.targetUserId && <input type="hidden" name="targetUserId" value={filters.targetUserId} />}
@@ -137,7 +144,8 @@ function Filters({ filters }: { filters: PlatformAuditFilters }) {
           </Link>
         )}
       </div>
-    </form>
+      </div>
+    </NavForm>
   );
 }
 

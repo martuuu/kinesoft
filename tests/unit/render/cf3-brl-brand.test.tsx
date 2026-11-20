@@ -13,6 +13,12 @@ import { renderToStaticMarkup } from "react-dom/server";
  * Lo observable: el `<img>` con la URL del consultorio, tamaño fijo (sin salto de layout), `alt` vacío donde el nombre
  * ya está escrito y con el nombre donde no; sin logo, lo de hoy (iniciales / nombre / wordmark).
  */
+// GA LOAD-PUB: el botón de la server action es una isla con `useFormStatus` (el react-dom de node_modules es el 18
+// estable y no lo trae; en la app lo da el React canary de Next).
+vi.mock("react-dom", async (orig) => ({
+  ...(await orig<typeof import("react-dom")>()),
+  useFormStatus: () => ({ pending: false, data: null, method: null, action: null }),
+}));
 vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
   return { ...actual, default: actual, cache: <T,>(fn: T) => fn };

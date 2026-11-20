@@ -11,8 +11,9 @@
  * - «Aceptar» y «Rechazar» con el mismo peso visual (misma clase) y sin cruz para cerrar: no hay una tercera salida que
  *   cuente como aceptación.
  *
- * Se monta en las superficies de la lista blanca (GA4-MNT: `(marketing)/layout.tsx`, `app/page.tsx`, `/signup`,
- * `app/onboarding/layout.tsx` y `/contacto`), nunca en el root. El script es idempotente: dos montajes no duplican.
+ * Se monta en las superficies de la lista blanca (GA4-MNT, corrida 5: `(marketing)/layout.tsx`, `(ayuda)/ayuda/layout.tsx`,
+ * `app/page.tsx`, `/signup` y `/contacto`), nunca en el root. `/onboarding` salió de la lista blanca en GA4-MNT (ya no
+ * se monta ahí). El script es idempotente: dos montajes no duplican.
  */
 import { buildGaScript, GA_BANNER_ID, isGaMeasurementId } from "@/lib/analytics/inline-script";
 import { GA_CONSENT_ATTR } from "@/lib/analytics/events";

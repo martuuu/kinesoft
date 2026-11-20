@@ -1,0 +1,137 @@
+/* GA WEB-1c · Escenas III · tira del día. Medidas en `--sc-u` y movimiento con `--p` (ver `kit-b.module.css`). */
+
+.root {
+  position: relative;
+  display: grid;
+  gap: calc(6 * var(--sc-u, 1px));
+  width: calc(560 * var(--sc-u, 1px));
+  max-width: 100%;
+  padding: calc(10 * var(--sc-u, 1px)) calc(14 * var(--sc-u, 1px));
+}
+
+/* Cada fila: el avatar (o la fecha) en una columna fija y la pista de horas, que se reparte en %. */
+.axis,
+.row,
+.nowRow {
+  display: grid;
+  grid-template-columns: calc(40 * var(--sc-u, 1px)) 1fr;
+  align-items: center;
+  gap: calc(8 * var(--sc-u, 1px));
+}
+.track {
+  position: relative;
+  height: calc(26 * var(--sc-u, 1px));
+}
+.axis .track {
+  height: calc(14 * var(--sc-u, 1px));
+}
+.when {
+  font-family: var(--font-mono);
+  font-size: calc(9.5 * var(--sc-u, 1px));
+  font-weight: 600;
+  color: var(--navy-500);
+  white-space: nowrap;
+}
+.hour {
+  position: absolute;
+  top: 0;
+  font-family: var(--font-mono);
+  font-size: calc(9 * var(--sc-u, 1px));
+  color: var(--navy-300);
+  transform: translateX(-50%);
+}
+.hour:first-child {
+  transform: none;
+}
+.hour:last-child {
+  transform: translateX(-100%);
+}
+
+/* Un turno: `left` y `width` llegan en línea (hora y duración). */
+.block {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(3 * var(--sc-u, 1px));
+  overflow: hidden;
+  padding: 0 calc(4 * var(--sc-u, 1px)) 0 calc(7 * var(--sc-u, 1px));
+  border: 1px solid var(--card-bg);
+  border-radius: calc(6 * var(--sc-u, 1px));
+  background: linear-gradient(var(--st-confirmed-bg), var(--st-confirmed-bg)) var(--card-bg);
+  font-size: calc(9.5 * var(--sc-u, 1px));
+  color: var(--navy-900);
+  /* GA WEB-Z VIS: los turnos van por ENCIMA de la línea de «ahora» y con fondo opaco (el mismo tinte de estado,
+     pintado sobre el blanco de la tarjeta: se ve igual). La línea pasaba sobre los bloques y tachaba el nombre del
+     turno en curso («Nicolás H.», «Héctor M.»); ahora se ve entre fila y fila y en los huecos, como en la agenda. */
+  z-index: 1;
+}
+.block[data-status="PENDING"] {
+  background: linear-gradient(var(--st-pending-bg), var(--st-pending-bg)) var(--card-bg);
+}
+.block[data-status="COMPLETED"] {
+  background: linear-gradient(var(--success-bg), var(--success-bg)) var(--card-bg);
+  color: var(--success-fg);
+}
+.block[data-status="NO_SHOW"] {
+  background: linear-gradient(var(--warn-bg), var(--warn-bg)) var(--card-bg);
+}
+.bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(3 * var(--sc-u, 1px));
+}
+.name {
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Hora por hora: 08, 09, 10, 11 y 12. */
+.h0 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.05) / 0.12), 1);
+}
+.h1 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.2) / 0.12), 1);
+}
+.h2 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.35) / 0.12), 1);
+}
+.h3 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.5) / 0.12), 1);
+}
+.h4 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.65) / 0.12), 1);
+}
+
+/* «Ahora»: la línea roja de la agenda, de punta a punta de las filas, con la hora abajo. */
+.nowRow .track {
+  height: calc(14 * var(--sc-u, 1px));
+}
+.now {
+  position: absolute;
+  bottom: 0;
+  padding: calc(1 * var(--sc-u, 1px)) calc(5 * var(--sc-u, 1px));
+  border-radius: 999px;
+  background: var(--now-line);
+  font-family: var(--font-mono);
+  font-size: calc(9 * var(--sc-u, 1px));
+  font-weight: 600;
+  color: var(--card-bg);
+  transform: translateX(-50%);
+  opacity: clamp(0, calc((var(--p, 1) - 0.8) / 0.15), 1);
+}
+.now::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  width: calc(2 * var(--sc-u, 1px));
+  height: calc(100 * var(--sc-u, 1px));
+  background: var(--now-line);
+  transform: translateX(-50%);
+}

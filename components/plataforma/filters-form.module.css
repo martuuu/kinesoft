@@ -1,0 +1,21 @@
+/* GA · LOAD-PLT · los filtros GET de las listas de Plataforma (Consultorios, Facturación, Directorio, Tickets y
+   Auditoría) son `NavForm`: filtran dentro de la app en vez de recargar el documento. La grilla o el flex de cada form
+   va en un `div` de adentro: la región «Actualizando…» de `NavForm` está siempre montada y, como hija directa de la
+   grilla, sería otra celda (con su `gap`) aunque esté vacía (mismo criterio que «Filtros avanzados» de Pacientes).
+   El form es un bloque: la región vacía es un `span` sin texto y no genera línea (no se oculta con `display: none`,
+   que la sacaría del árbol de accesibilidad y no se anunciaría al llenarse). */
+.form {
+  display: block;
+  min-width: 0;
+}
+/* «Actualizando…» al pie del form mientras navega (sin texto no lleva la clase). */
+.pending {
+  display: block;
+  margin-top: 6px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--navy-500);
+}
+.form[data-pending] :where(input, select) {
+  opacity: 0.7;
+}

@@ -1,6 +1,7 @@
 /**
  * [PP-UI-HUB] Estados del hub (prototipo `design_source/pp0/hub.html`): carga, sin turnos, sin consultorios, pedido de
- * vínculo pendiente y cuenta rechazada. Server components sin JS (salvo el form de «Buscar», que es un POST).
+ * vínculo pendiente y cuenta rechazada. Server components sin JS (salvo el form de «Buscar», que es un POST con su
+ * botón isla `PortalFormSubmit`, GA LOAD-PUB).
  */
 import type { ReactNode } from "react";
 import type { PortalDenyReason } from "@/lib/portal-identity-internal";
@@ -9,6 +10,7 @@ import { portalLinkRequestedMessage } from "@/lib/portal-link-internal";
 import { searchMyPortalPatients } from "@/lib/portal";
 import { hubHome } from "@/lib/portal-paths";
 import { PortalSkeleton } from "@/components/portal/ui/skeleton";
+import { PortalFormSubmit } from "@/components/portal/ui/form-submit";
 import type { HubPendingLink } from "./hub-context";
 import { IconAlert, IconBuilding, IconCalendar, IconClock, IconLogout } from "./icons";
 import s from "./hub.module.css";
@@ -66,9 +68,10 @@ export function HubSearchClinics({ outcome }: { outcome: PortalSearchOutcome | n
           {PORTAL_SEARCH[outcome]}
         </p>
       ) : null}
-      <button type="submit" className={s.secAction}>
+      {/* GA LOAD-PUB: «Buscando…» con la A4 mientras corre el auto-vínculo (antes, sin señal). */}
+      <PortalFormSubmit className={s.secAction} busyText="Buscando…">
         {PORTAL_SEARCH.cta}
-      </button>
+      </PortalFormSubmit>
     </form>
   );
 }

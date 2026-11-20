@@ -109,10 +109,12 @@ describe("[GA-SEO-K1] registro de rutas: únicas, slugs del §5.7, reservadas, m
       expect(e.priority).toBeLessThanOrEqual(1);
     }
     expect(paths).not.toContain("/onboarding");
-    // Los esqueletos `noindex` (hasta WEB-3) tampoco: revisor 4a, B7.
-    for (const p of ["/funcionalidades", "/funcionalidades/agenda", "/para/clinicas", "/precios", "/seguridad", "/ayuda"]) {
-      expect(paths, p).not.toContain(p);
+    // [GA-SEO-1] Desde SEO-1 entran las páginas con contenido de WEB-2; las de bloques que todavía no existen (AYU, SIT),
+    // no (revisor 4a, B7: el registro no promete una página que dice lo contrario).
+    for (const p of ["/funcionalidades", "/funcionalidades/agenda", "/para/clinicas", "/precios", "/seguridad"]) {
+      expect(paths, p).toContain(p);
     }
+    for (const p of ["/ayuda", "/consultorios"]) expect(paths, p).not.toContain(p);
   });
 
   it("[GA-LOAD-ZF4-6] `indexable` del registro y el `robots` de la página coinciden en app/(marketing) y app/(ayuda)", () => {
@@ -135,7 +137,14 @@ describe("[GA-SEO-K1] registro de rutas: únicas, slugs del §5.7, reservadas, m
     // seguridad y ayuda).
     expect(covered.length).toBe(1 + MODULE_SLUGS.length + SEGMENT_SLUGS.length + 3);
     for (const { r, f } of covered) {
-      const noindex = /robots:\s*\{\s*index:\s*false\b/.test(readFileSync(join(ROOT, f), "utf8"));
+      // Sin comentarios (las cabeceras cuentan la historia del `noindex`) y sin las líneas del 404 de las dinámicas
+      // («Página no encontrada», `noindex` propio): son de otro slug.
+      const src = readFileSync(join(ROOT, f), "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .split("\n")
+        .filter((l) => !l.includes("Página no encontrada"))
+        .join("\n");
+      const noindex = /robots:\s*\{\s*index:\s*false\b/.test(src);
       expect(r.indexable, `${r.path} (${f}) dice ${noindex ? "noindex" : "index"}`).toBe(!noindex);
       if (!r.indexable) expect(r.sitemap, r.path).toBeNull();
     }
@@ -150,10 +159,11 @@ describe("[GA-SEO-K1] registro de rutas: únicas, slugs del §5.7, reservadas, m
 
   it("GA4: lista blanca exacta o por subárbol; la app, el login y los legales quedan afuera", () => {
     expect(ga4Routes().length).toBeGreaterThan(10);
-    for (const ok of ["/", "/precios", "/funcionalidades/caja", "/para/osteopatia", "/ayuda", "/ayuda/agenda/primer-turno", "/signup", "/onboarding", "/contacto"]) {
+    for (const ok of ["/", "/precios", "/funcionalidades/caja", "/para/osteopatia", "/ayuda", "/ayuda/agenda/primer-turno", "/signup", "/contacto"]) {
       expect(isGa4Path(ok), ok).toBe(true);
     }
-    for (const no of ["/agenda", "/pacientes/abc", "/portal", "/login", "/terminos", "/consultorios", "/ayudas", "/precios-x", "/mi-consultorio"]) {
+    // [GA-GA4-MNT1] /onboarding salió de la lista blanca (decisión de Martin, 21-nov: solo el sitio público y el alta).
+    for (const no of ["/agenda", "/pacientes/abc", "/portal", "/login", "/terminos", "/consultorios", "/ayudas", "/precios-x", "/mi-consultorio", "/onboarding"]) {
       expect(isGa4Path(no), no).toBe(false);
     }
   });

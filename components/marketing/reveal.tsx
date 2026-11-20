@@ -25,9 +25,16 @@ import { usePathname } from "next/navigation";
  * Dónde se monta: una vez por página pública, en el layout, el template o la página. Depende de la ruta
  * (`usePathname`) para volver a buscar piezas después de cada navegación aunque viva en un layout, que no se remonta.
  *
- * Límite conocido (igual que el prototipo): una pieza entra cuando asoma por encima del 12 % inferior de la ventana.
- * Lo último de una página tiene que poder subir hasta ahí; hoy lo garantiza el pie del sitio, que no lleva `data-rv`.
+ * Una pieza entra cuando asoma por encima de la franja de abajo de la ventana: el 12 % de su alto (igual que el
+ * prototipo), **con tope de 110 px** (`STRIP_MAX`, GA WEB-Z VIS). Lo último de una página tiene que poder subir hasta
+ * ahí, y eso lo garantiza el pie del sitio, que no lleva `data-rv` y mide más de 110. Con el 12 % a secas no alcanzaba
+ * en una ventana muy alta: una captura de página entera (o un robot que agranda la ventana al alto del documento en
+ * vez de scrollear) dejaba una franja de casi 2000 px, y el cierre de la home quedaba adentro, en su estado oculto: el
+ * título, el párrafo y los botones estaban en el DOM y no se veían.
  */
+
+/** Tope de la franja de abajo, en px (el 12 % de una ventana de 916 de alto). */
+const STRIP_MAX = 110;
 
 /** Lo que la isla observa y todavía no marcó. */
 const TARGETS = "[data-rv]:not([data-inview]),[data-play]:not([data-inview])";
@@ -59,7 +66,7 @@ export function watchReveal(): (() => void) | undefined {
         html.setAttribute("data-motion", "");
       }
     },
-    { rootMargin: "0px 0px -12% 0px" }
+    { rootMargin: `0px 0px -${Math.min(Math.round(window.innerHeight * 0.12), STRIP_MAX)}px 0px` }
   );
   document.querySelectorAll(TARGETS).forEach((el) => io.observe(el));
   return () => io.disconnect();

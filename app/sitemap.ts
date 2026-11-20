@@ -3,7 +3,7 @@ import { env } from "@/lib/env";
 import { directoryMode } from "@/lib/directory-mode";
 import { getDirectorySnapshot } from "@/lib/directory-internal";
 import { listEnabledSiteSlugs } from "@/lib/clinic-site-internal";
-import { PRIVACY_PATH, TERMS_PATH } from "@/lib/legal";
+import { sitemapEntries } from "@/lib/marketing/routes";
 
 /**
  * BO1-D — `/sitemap.xml`: las páginas públicas fijas (landing, login, desde LG-P `/terminos` y `/privacidad`, y desde PV `/contacto`). Los turneros `/c/<slug>` quedan afuera a
@@ -26,21 +26,22 @@ import { PRIVACY_PATH, TERMS_PATH } from "@/lib/legal";
  * es opt-in propio del consultorio, `Tenant.siteEnabled`). Salen del snapshot de la página (`listEnabledSiteSlugs`:
  * prendida, superficies abiertas, slug no reservado), así nunca se lista una sede que da 404. Si ese snapshot falla, se
  * sirve el resto y se loguea (mismo criterio que el directorio).
+ *
+ * GA SEO-1 (plan «GA» §5.7, corrida 5): lo fijo sale del registro único de rutas públicas (`sitemapEntries()` de
+ * `lib/marketing/routes.ts`: solo `indexable` con `sitemap`), en su orden y con su prioridad. Antes era una lista a mano
+ * (landing, login, legales y contacto) que no veía las páginas nuevas del sitio de la marca. `/contacto` va pelado: sus
+ * variantes `?motivo=`/`?plan=` dicen `noindex` en `generateMetadata`. `tests/unit/robots-sitemap.test.ts` exige que
+ * cada entrada tenga su `page.tsx` en `app/` (nada de 404 en el sitemap) y que no haya consultas.
  */
 export const revalidate = 600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
-  const fixed: MetadataRoute.Sitemap = [
-    { url: `${base}/`, changeFrequency: "weekly", priority: 1 },
-    { url: `${base}/login`, changeFrequency: "yearly", priority: 0.3 },
-    // LG-P (PV §27): los legales son públicos e indexables (quien evalúa contratar los busca).
-    { url: `${base}${TERMS_PATH}`, changeFrequency: "yearly", priority: 0.2 },
-    { url: `${base}${PRIVACY_PATH}`, changeFrequency: "yearly", priority: 0.2 },
-    // PV INT-c: `/contacto` pelado es la entrada pública única de contacto (TK-U2) y es lo único de esa página que se
-    // indexa (sus variantes `?motivo=`/`?plan=` dicen `noindex` en `generateMetadata`). Sin parámetros a propósito.
-    { url: `${base}/contacto`, changeFrequency: "yearly", priority: 0.3 },
-  ];
+  const fixed: MetadataRoute.Sitemap = sitemapEntries().map(({ path, priority, changeFrequency }) => ({
+    url: path === "/" ? `${base}/` : `${base}${path}`,
+    changeFrequency,
+    priority,
+  }));
   const siteSlugs = await enabledSiteSlugs();
   const sites = siteSlugs.map(
     (slug): MetadataRoute.Sitemap[number] => ({ url: `${base}/${slug}`, changeFrequency: "weekly", priority: 0.7 })

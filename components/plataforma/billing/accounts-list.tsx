@@ -14,6 +14,8 @@ import type { CSSProperties, ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import { Tag } from "@/components/ui/tag";
 import { Button } from "@/components/ui/button";
+import { NavForm } from "@/components/ui/nav-form";
+import ff from "@/components/plataforma/filters-form.module.css";
 import { SAAS_PLAN_LABEL } from "@/lib/tenant-modules";
 import { formatDateAR } from "@/lib/format";
 import { SAAS_PLANS } from "@/lib/saas-plans-logic";
@@ -108,7 +110,9 @@ function Filters({ query }: { query: AccountsQuery }) {
           ) : null
         }
       >
-      <form method="get" action={BILLING_PATH} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+      {/* GA LOAD-PLT: `NavForm` filtra dentro de la app (antes un GET que recargaba el documento, sin señal). */}
+      <NavForm action={BILLING_PATH} className={ff.form} pendingClassName={ff.pending}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         {viewParam(query.view) && <input type="hidden" name="ver" value={viewParam(query.view)!} />}
         <input
           type="search"
@@ -142,7 +146,8 @@ function Filters({ query }: { query: AccountsQuery }) {
             Limpiar
           </Link>
         )}
-      </form>
+        </div>
+      </NavForm>
       </FiltersDrawer>
     </div>
   );

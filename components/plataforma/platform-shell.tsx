@@ -10,6 +10,7 @@ import { IconArrow, IconLogout, IconMenu } from "@/components/ui/icons";
 import type { ActionResult } from "@/lib/validation";
 import { PlatformNav } from "./platform-nav";
 import { SwRegister } from "@/components/pwa/sw-register";
+import { navigateWith } from "@/hooks/use-navigate";
 import s from "./platform-shell.module.css";
 import h from "./hit.module.css";
 
@@ -208,7 +209,9 @@ function SupportChip({
         // PF1.0-a (C-PF4): sin `router.refresh()`. `endSupport` ya hace `revalidatePath("/", "layout")`, así que la
         // navegación sale con el layout re-leído (sin la cookie de soporte, sin el chip); el refresh era un segundo
         // render completo.
-        router.push(res.data.redirectTo);
+        // GA LOAD-PLT: `navigateWith` (no `router.push` pelado) prende la barra global; va ADENTRO de esta transición,
+        // así «Saliendo…» sigue hasta que se pinta la página nueva (relevamiento LOAD-0 §4.4).
+        navigateWith(router, res.data.redirectTo);
       } catch {
         setError("No se pudo salir de soporte. Probá de nuevo.");
       }
@@ -246,10 +249,12 @@ function SupportChip({
           variant="ghost"
           onClick={exit}
           disabled={pending}
+          busy={pending}
+          busyText="Saliendo…"
           className={h.hit}
           style={{ padding: "6px 12px", fontSize: 12.5 }}
         >
-          {pending ? "Saliendo…" : "Salir de soporte"}
+          Salir de soporte
         </Button>
       )}
       {error && (

@@ -1,0 +1,149 @@
+/* GA WEB-1c · Escenas III · ejercicio compartido por link. Medidas en `--sc-u` y movimiento con `--p` (`kit-b`). */
+
+.root {
+  width: calc(250 * var(--sc-u, 1px));
+  max-width: 100%;
+}
+
+.link {
+  overflow: hidden;
+  padding: calc(5 * var(--sc-u, 1px)) calc(9 * var(--sc-u, 1px));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--navy-900) 5%, transparent);
+  font-family: var(--font-mono);
+  font-size: calc(9.5 * var(--sc-u, 1px));
+  color: var(--navy-500);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.clinic {
+  display: flex;
+  align-items: center;
+  gap: calc(7 * var(--sc-u, 1px));
+}
+.clinicName {
+  font-size: calc(11 * var(--sc-u, 1px));
+  font-weight: 700;
+}
+
+.head {
+  display: grid;
+  gap: calc(2 * var(--sc-u, 1px));
+}
+.eyebrow {
+  font-size: calc(10 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lime-700);
+}
+.name {
+  font-size: calc(15 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+/* ── Galería: fotos 4:5 (F1). La entera ocupa ~80 % del ancho y la siguiente asoma a la derecha ── */
+.gallery {
+  display: flex;
+  gap: calc(8 * var(--sc-u, 1px));
+  overflow: hidden;
+}
+.photo {
+  flex: 0 0 80%;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 5;
+  border-radius: calc(12 * var(--sc-u, 1px));
+  background: linear-gradient(160deg, var(--sky-50), color-mix(in srgb, var(--sky-500) 22%, var(--card-bg)));
+  color: var(--sky-700);
+}
+.main {
+  opacity: clamp(0, calc((var(--p, 1) - 0.05) / 0.2), 1);
+}
+/* La que asoma es del mismo tamaño y la corta el borde de la galería, como en el carrusel real. */
+.peek {
+  opacity: clamp(0, calc((var(--p, 1) - 0.25) / 0.2), 1);
+}
+.glyph {
+  width: 34%;
+  height: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.6;
+}
+
+.pager {
+  display: flex;
+  justify-content: center;
+  gap: calc(4 * var(--sc-u, 1px));
+}
+.page {
+  display: block;
+  width: calc(5 * var(--sc-u, 1px));
+  height: calc(5 * var(--sc-u, 1px));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--navy-900) 15%, transparent);
+}
+.pageOn {
+  background: var(--sky-700);
+}
+
+/* ── Cuánto hacer: fichitas como las de la página (rótulo arriba, valor abajo) ── */
+.block {
+  display: grid;
+  gap: calc(6 * var(--sc-u, 1px));
+}
+.h2 {
+  font-size: calc(11 * var(--sc-u, 1px));
+  font-weight: 700;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: calc(6 * var(--sc-u, 1px));
+}
+.tile {
+  display: grid;
+  gap: calc(1 * var(--sc-u, 1px));
+  padding: calc(6 * var(--sc-u, 1px)) calc(8 * var(--sc-u, 1px));
+  border-radius: calc(9 * var(--sc-u, 1px));
+  background: var(--sky-50);
+}
+.tileLabel {
+  font-size: calc(9 * var(--sc-u, 1px));
+  color: var(--navy-500);
+}
+.tileValue {
+  font-family: var(--font-mono);
+  font-size: calc(13 * var(--sc-u, 1px));
+  font-weight: 600;
+  color: var(--sky-800);
+}
+.step1 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.45) / 0.15), 1);
+}
+.step2 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.55) / 0.15), 1);
+}
+.step3 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.65) / 0.15), 1);
+}
+.freq {
+  display: flex;
+  gap: calc(6 * var(--sc-u, 1px));
+  font-size: calc(10.5 * var(--sc-u, 1px));
+}
+.freqLabel {
+  font-weight: 600;
+  color: var(--navy-500);
+}
+
+.shared {
+  font-size: calc(9.5 * var(--sc-u, 1px));
+  color: var(--navy-500);
+}

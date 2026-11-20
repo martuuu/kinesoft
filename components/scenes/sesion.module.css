@@ -1,0 +1,159 @@
+/* GA WEB-1c · Escenas III · sesión del plan. Medidas en `--sc-u` y movimiento con `--p` (ver `kit-b.module.css`). */
+
+.root {
+  width: calc(320 * var(--sc-u, 1px));
+  max-width: 100%;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: calc(8 * var(--sc-u, 1px));
+}
+.headMain {
+  display: grid;
+  gap: calc(2 * var(--sc-u, 1px));
+  min-width: 0;
+}
+.title {
+  font-size: calc(13 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.when {
+  font-size: calc(10 * var(--sc-u, 1px));
+  font-style: normal;
+  color: var(--navy-500);
+}
+
+.h2 {
+  font-size: calc(11.5 * var(--sc-u, 1px));
+  font-weight: 700;
+}
+
+/* ── Ejercicios: orden, nombre y grupo, series, reps y el botón de estado ── */
+.list {
+  display: grid;
+}
+.list .h2 {
+  padding-bottom: calc(6 * var(--sc-u, 1px));
+}
+.row {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto auto;
+  align-items: center;
+  gap: calc(8 * var(--sc-u, 1px));
+  padding: calc(7 * var(--sc-u, 1px)) 0;
+  border-top: 1px solid var(--line);
+}
+.order {
+  font-family: var(--font-mono);
+  font-size: calc(10 * var(--sc-u, 1px));
+  font-weight: 700;
+  color: var(--sky-700);
+}
+.name {
+  display: grid;
+  min-width: 0;
+}
+.name b {
+  font-size: calc(11 * var(--sc-u, 1px));
+  font-weight: 600;
+}
+.name em {
+  font-size: calc(9.5 * var(--sc-u, 1px));
+  font-style: normal;
+  color: var(--navy-300);
+}
+.num {
+  display: grid;
+  justify-items: center;
+  min-width: calc(26 * var(--sc-u, 1px));
+}
+.num b {
+  font-family: var(--font-mono);
+  font-size: calc(11.5 * var(--sc-u, 1px));
+  font-weight: 600;
+}
+.num em {
+  font-size: calc(8.5 * var(--sc-u, 1px));
+  font-style: normal;
+  letter-spacing: 0.04em;
+  color: var(--navy-300);
+}
+/* El botón «Hecho» marcado: verde de «Hecho» del StatusTag, con el tilde. */
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(3 * var(--sc-u, 1px));
+  padding: calc(3 * var(--sc-u, 1px)) calc(8 * var(--sc-u, 1px));
+  border-radius: 999px;
+  background: var(--st-completed-bg);
+  font-size: calc(10 * var(--sc-u, 1px));
+  font-weight: 700;
+  color: var(--st-completed-fg);
+}
+.step1 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.15) / 0.12), 1);
+}
+.step2 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.32) / 0.12), 1);
+}
+.step3 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.49) / 0.12), 1);
+}
+.step4 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.66) / 0.12), 1);
+}
+
+/* ── Anotaciones: RPE y renglones vacíos (sin texto clínico, ni inventado) ── */
+.notes {
+  display: grid;
+  gap: calc(6 * var(--sc-u, 1px));
+  padding-top: calc(10 * var(--sc-u, 1px));
+  border-top: 1px solid var(--line);
+}
+.notesBody {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: calc(10 * var(--sc-u, 1px));
+}
+.rpe {
+  display: grid;
+  justify-items: center;
+  padding: calc(5 * var(--sc-u, 1px)) calc(10 * var(--sc-u, 1px));
+  border: 1px solid var(--line);
+  border-radius: calc(8 * var(--sc-u, 1px));
+}
+.rpe em {
+  font-size: calc(8.5 * var(--sc-u, 1px));
+  font-style: normal;
+  letter-spacing: 0.04em;
+  color: var(--navy-300);
+}
+.rpe b {
+  font-family: var(--font-mono);
+  font-size: calc(13 * var(--sc-u, 1px));
+  font-weight: 600;
+}
+.lines {
+  display: grid;
+  gap: calc(5 * var(--sc-u, 1px));
+}
+.lines i {
+  display: block;
+  height: calc(4 * var(--sc-u, 1px));
+  border-radius: calc(2 * var(--sc-u, 1px));
+  background: color-mix(in srgb, var(--navy-900) 10%, transparent);
+}
+.lines i:nth-child(1) {
+  width: 92%;
+}
+.lines i:nth-child(2) {
+  width: 74%;
+}
+.lines i:nth-child(3) {
+  width: 48%;
+}

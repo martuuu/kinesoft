@@ -1,58 +1,63 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { SkeletonPage } from "@/components/marketing/skeleton";
-import { BRAND_NAME } from "@/lib/brand";
+import { Reveal } from "@/components/marketing/reveal";
+import { SegmentPage } from "@/components/marketing/segments/segment-page";
+import { env, mpConnectMode } from "@/lib/env";
+import type { FeatureFlags } from "@/lib/marketing/modulos";
+import { breadcrumbTrail, isSegmentSlug, segmentPath, segmentStaticParams } from "@/lib/marketing/routes";
+import { segmentContent } from "@/lib/marketing/segmentos";
+import { breadcrumbJsonLd, faqPageJsonLd, jsonLdHtml } from "@/lib/seo/jsonld";
+import { marketingPageMetadata, siteOrigin } from "@/lib/seo/metadata";
 
 /**
- * GA WEB-0 B · `/para/<tipo>` (plan «GA» §5.7, mapa del SEO). Esqueleto: una página estática por tipo de profesional o
- * de consultorio, con título y un párrafo provisorio verdadero. El contenido (introducción, plan recomendado, resumen
- * que enlaza a cada módulo y preguntas propias, sin repetir los párrafos de `/funcionalidades/*`) lo escribe WEB-2
- * «Seguridad y tipos». `/para` sola no existe (404).
+ * GA WEB-2 SEG · `/para/<tipo>` (plan «GA» §5.2 y §5.7, mapa del SEO): una página estática por tipo de profesional o de
+ * consultorio (profesionales independientes, consultorios, clínicas, kinesiología y osteopatía). `/para` sola no
+ * existe (404).
  *
- * La lista es LOCAL a propósito: el registro único de rutas (`lib/marketing/routes.ts`) es de SEO-K, que corre en
- * paralelo. Handoff: cuando exista, esta lista se borra y `generateStaticParams` lee los tipos del registro (los slugs
- * no cambian: son los del §5.7). `[GA-WEB-0B-2]` fija los cinco. Kinesiología y osteopatía comparten la vertical en el
- * producto: si WEB-2 no encuentra contenido distinto, el §5.7 permite juntarlas (y esta lista se achica).
- *
- * `dynamicParams = false`: solo existen los cinco; otro slug es 404 sin renderizar nada. `noindex` hasta WEB-3.
+ * - Los cinco slugs salen del registro (`segmentStaticParams`); `dynamicParams = false`: otro slug es 404 sin
+ *   renderizar nada.
+ * - El contenido es `lib/marketing/segmentos.ts` y la página, `components/marketing/segments/segment-page.tsx`.
+ *   `<title>`, descripción, canónica y OG salen del registro por `marketingPageMetadata`.
+ * - Indexables desde SEO-1 (corrida 5): están en el sitemap y con `indexable` prendido en el registro; la página no
+ *   escribe su propio `robots` (`[GA-LOAD-ZF4-6]` cruza las dos cosas). Solo un slug que no existe devuelve `noindex`.
+ * - JSON-LD: las preguntas de la página (las mismas que se leen, sin agregar ninguna) y las migas.
+ * - `Reveal` es la isla de las entradas al hacer scroll (`data-rv` y las escenas). Se monta acá porque el layout del
+ *   grupo todavía no la monta; si el integrador la sube al layout, de acá se saca.
+ * - Flags del deploy (`mpConnectMode()`, `REALTIME_DRIVER`), leídos al generar el estático como en `/funcionalidades`:
+ *   con `REALTIME_DRIVER` apagado ningún segmento nombra la pantalla de TV (`lib/marketing/segmentos.ts`).
+ * - `segment_view` de la página lo manda el script de GA4 al entrar; los links a otro segmento llevan el suyo.
  */
 export const dynamic = "force-static";
 export const dynamicParams = false;
 
-const TIPOS: { slug: string; title: string; audience: string }[] = [
-  { slug: "profesionales-independientes", title: "Para profesionales independientes", audience: "los profesionales que atienden por su cuenta" },
-  { slug: "consultorios", title: "Para consultorios", audience: "los consultorios" },
-  { slug: "clinicas", title: "Para clínicas", audience: "las clínicas" },
-  { slug: "kinesiologia", title: "Para kinesiología", audience: "los consultorios de kinesiología" },
-  { slug: "osteopatia", title: "Para osteopatía", audience: "los consultorios de osteopatía" },
-];
-
 type Props = { params: { tipo: string } };
 
-const find = (slug: string) => TIPOS.find((t) => t.slug === slug);
-
 export function generateStaticParams(): Props["params"][] {
-  return TIPOS.map((t) => ({ tipo: t.slug }));
+  return segmentStaticParams();
 }
 
 export function generateMetadata({ params }: Props): Metadata {
-  const t = find(params.tipo);
-  return { title: t ? t.title : "Página no encontrada", robots: { index: false } };
+  if (!isSegmentSlug(params.tipo)) return { title: "Página no encontrada", robots: { index: false } };
+  return { ...marketingPageMetadata(segmentPath(params.tipo)) };
 }
 
 export default function ParaTipoPage({ params }: Props) {
-  const t = find(params.tipo);
   // Con `dynamicParams = false` no llega en prod; en dev (`next dev` renderiza igual) pinta el 404 estático del grupo.
-  if (!t) notFound();
+  if (!isSegmentSlug(params.tipo)) notFound();
+  const slug = params.tipo;
+  const flags: FeatureFlags = {
+    onlinePayments: mpConnectMode() !== "off",
+    tvDisplay: env.REALTIME_DRIVER === "supabase",
+  };
+  const jsonLd = jsonLdHtml(
+    faqPageJsonLd(segmentContent(slug, flags).faqs),
+    breadcrumbJsonLd(breadcrumbTrail(segmentPath(slug)), siteOrigin())
+  );
   return (
-    <SkeletonPage
-      eyebrow="Para quién es"
-      title={t.title}
-      lead={`Estamos preparando esta página con lo que ${BRAND_NAME} ofrece a ${t.audience}. Mientras tanto, si querés saber algo, escribinos.`}
-      links={[
-        { href: "/contacto", label: "Escribinos" },
-        { href: "/", label: "Ir al inicio" },
-      ]}
-    />
+    <>
+      <SegmentPage slug={slug} flags={flags} />
+      {jsonLd ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} /> : null}
+      <Reveal />
+    </>
   );
 }

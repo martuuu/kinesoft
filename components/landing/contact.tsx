@@ -14,11 +14,14 @@ import styles from "./contact.module.css";
  * `lib/support-threads-types`.
  *
  * Copy de §3.1. Sin «te llega un mail» (PL-D15: no hay respuesta automática al lead).
+ *
+ * GA WEB-2 HOME: el marcado y el copy son los mismos (C-VX-L); cambió la piel (`contact.module.css`), que ahora es la
+ * del sistema de LAB-4 (rótulo en mono, título en 800, columna de 1440) para que el bloque no desentone en la home nueva.
  */
 export function LandingContact({ startedAt }: { startedAt: number }) {
   return (
     <section id="contacto" aria-labelledby="contacto-title" className={styles.section}>
-      <div className="k-container">
+      <div className={styles.wrap}>
         <div className={styles.grid}>
           <div className={styles.aside}>
             <span className={styles.eyebrow}>

@@ -1,60 +1,56 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { SkeletonPage } from "@/components/marketing/skeleton";
-import { BRAND_NAME } from "@/lib/brand";
+import { ModulePage } from "@/components/marketing/features/module-page";
+import { env, mpConnectMode } from "@/lib/env";
+import { breadcrumbTrail, isModuleSlug, moduleStaticParams, modulePath } from "@/lib/marketing/routes";
+import { moduloView, type FeatureFlags } from "@/lib/marketing/modulos";
+import { breadcrumbJsonLd, faqPageJsonLd, jsonLdHtml } from "@/lib/seo/jsonld";
+import { marketingPageMetadata, siteOrigin } from "@/lib/seo/metadata";
 
 /**
- * GA WEB-0 B · `/funcionalidades/<modulo>` (plan «GA» §5.7, mapa del SEO). Esqueleto: una página estática por módulo,
- * con título y un párrafo provisorio verdadero; la descripción larga (que vive SOLO acá, sin duplicarse en `/para/*`) la
- * escribe WEB-2 «Funcionalidades» en `lib/marketing/modulos.ts`.
+ * GA WEB-2 «Funcionalidades» · `/funcionalidades/<modulo>` (plan «GA» §5.2 y §5.7, mapa del SEO): una página estática
+ * por módulo. El contenido (titular, descripción larga, bloques, planes, preguntas) vive en `lib/marketing/modulos.ts`,
+ * que es el ÚNICO lugar donde está la descripción larga de cada módulo (§5.7: sin párrafos repetidos entre URLs).
  *
- * La lista es LOCAL a propósito: el registro único de rutas (`lib/marketing/routes.ts`) es de SEO-K, que corre en
- * paralelo. Handoff: cuando exista, esta lista se borra y `generateStaticParams` lee los módulos del registro (los
- * slugs no cambian: son los del §5.7). `[GA-WEB-0B-2]` fija los ocho.
- *
- * `dynamicParams = false`: solo existen los ocho; otro slug es 404 sin renderizar nada (en prod lo responde Next antes
- * de la página). `noindex` hasta que WEB-3 lo saque con el contenido real.
+ * - Los ocho slugs salen del registro (`moduleStaticParams`); `dynamicParams = false`: otro slug es 404 sin renderizar
+ *   nada (en prod lo responde Next antes de la página).
+ * - `force-static`: los flags del deploy se leen al generar el estático (ver `../page.tsx`).
+ * - Indexables desde SEO-1 (corrida 5): sin `robots` propio, manda `indexable` del registro (`[GA-LOAD-ZF4-6]`). Solo
+ *   un slug que no existe devuelve `noindex` (es el 404).
+ * - Datos estructurados: migas (`BreadcrumbList`) y preguntas (`FAQPage`) con los constructores de `lib/seo/jsonld.ts`,
+ *   desde el mismo contenido que se ve (las preguntas del JSON-LD son las de la página, con los flags aplicados).
+ * - GA4: la vista del módulo (`feature_view`, `location: "pagina"`) la manda sola el script al entrar a la ruta; los
+ *   CTA y las preguntas llevan sus `data-ga-*` en el marcado.
  */
 export const dynamic = "force-static";
 export const dynamicParams = false;
 
-const MODULOS: { slug: string; title: string; about: string }[] = [
-  { slug: "agenda", title: "Agenda", about: "la agenda" },
-  { slug: "turnos-online", title: "Turnos online", about: "los turnos online" },
-  { slug: "historia-clinica", title: "Historia clínica", about: "la historia clínica" },
-  { slug: "planes-y-ejercicios", title: "Planes y ejercicios", about: "los planes de tratamiento y los ejercicios" },
-  { slug: "cobros", title: "Cobros", about: "los cobros" },
-  { slug: "caja", title: "Caja", about: "la caja" },
-  { slug: "reportes", title: "Reportes", about: "los reportes" },
-  { slug: "portal-del-paciente", title: "Portal del paciente", about: "el portal del paciente" },
-];
-
 type Props = { params: { modulo: string } };
 
-const find = (slug: string) => MODULOS.find((m) => m.slug === slug);
-
 export function generateStaticParams(): Props["params"][] {
-  return MODULOS.map((m) => ({ modulo: m.slug }));
+  return moduleStaticParams();
 }
 
 export function generateMetadata({ params }: Props): Metadata {
-  const m = find(params.modulo);
-  return { title: m ? m.title : "Página no encontrada", robots: { index: false } };
+  if (!isModuleSlug(params.modulo)) return { title: "Página no encontrada", robots: { index: false, follow: true } };
+  return {
+    ...marketingPageMetadata(modulePath(params.modulo)),
+  };
 }
 
 export default function ModuloPage({ params }: Props) {
-  const m = find(params.modulo);
   // Con `dynamicParams = false` no llega en prod; en dev (`next dev` renderiza igual) pinta el 404 estático del grupo.
-  if (!m) notFound();
+  if (!isModuleSlug(params.modulo)) notFound();
+  const flags: FeatureFlags = {
+    onlinePayments: mpConnectMode() !== "off",
+    tvDisplay: env.REALTIME_DRIVER === "supabase",
+  };
+  const m = moduloView(params.modulo, flags);
+  const jsonLd = jsonLdHtml(breadcrumbJsonLd(breadcrumbTrail(m.path), siteOrigin()), faqPageJsonLd(m.faqs));
   return (
-    <SkeletonPage
-      eyebrow="Funcionalidades"
-      title={m.title}
-      lead={`Estamos preparando esta página con el detalle de ${m.about} en ${BRAND_NAME}. Mientras tanto, si querés saber algo, escribinos.`}
-      links={[
-        { href: "/contacto", label: "Escribinos" },
-        { href: "/", label: "Ir al inicio" },
-      ]}
-    />
+    <>
+      {jsonLd ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} /> : null}
+      <ModulePage m={m} flags={flags} />
+    </>
   );
 }

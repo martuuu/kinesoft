@@ -7,7 +7,8 @@
  * en la fila; editar y fusionar, en el drawer.
  */
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { useRouter, usePathname } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useNavigate } from "@/hooks/use-navigate";
 import { Card } from "@/components/ui/card";
 import { usePlatformSave } from "@/components/plataforma/use-platform-save";
 import { IconSearch, IconChevL, IconChevR } from "@/components/ui/icons";
@@ -59,7 +60,9 @@ export function CatalogAdminClient({
   state: CatalogListState;
   data: CatalogAdminPage;
 }) {
-  const router = useRouter();
+  // GA LOAD-PLT: `useNavigate` y no `router.push`: el cambio de query no remonta el `loading.tsx`, así que la barra
+  // global es la única señal de que la lista se está pidiendo.
+  const { navigate } = useNavigate();
   const pathname = usePathname();
   const copy = ENTITY_COPY[entity];
   const [q, setQ] = useState(state.q);
@@ -79,7 +82,7 @@ export function CatalogAdminClient({
     const nextPage = next.page ?? 1;
     if (nextPage > 1) p.set("page", String(nextPage));
     const qs = p.toString();
-    router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    navigate(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
 
   // Freshest `apply` for the debounce timer (never fire with stale filters).
@@ -316,7 +319,10 @@ function Row({ entity, r, onEdit }: { entity: CatalogEntityKind; r: CatalogAdmin
           type="button"
           onClick={toggleArchive}
           disabled={pending}
-          style={{ ...linkBtn, color: "var(--navy-400)", cursor: pending ? "not-allowed" : "pointer" }}
+          // GA LOAD-PLT: la A4 de `.k-busy` mientras archiva/restaura (antes solo se apagaba la fila).
+          className="k-busy"
+          aria-busy={pending || undefined}
+          style={{ ...linkBtn, color: "var(--navy-400)", cursor: pending ? "progress" : "pointer" }}
         >
           {r.archived ? "Restaurar" : "Archivar"}
         </button>

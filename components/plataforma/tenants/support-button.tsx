@@ -12,6 +12,7 @@
  */
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { navigateWith } from "@/hooks/use-navigate";
 import type { TenantStatus } from "@prisma/client";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
@@ -114,8 +115,9 @@ export function SupportButton({
         setPending(false);
         return;
       }
-      // Sin `setPending(false)`: la navegación desmonta el Modal; así no se puede mandar dos veces.
-      router.push(res.data.redirectTo || "/dashboard");
+      // Sin `setPending(false)`: la navegación desmonta el Modal; así no se puede mandar dos veces (y «Entrando…»
+      // sigue hasta que llega el consultorio). GA LOAD-PLT: `navigateWith` prende además la barra global.
+      navigateWith(router, res.data.redirectTo || "/dashboard");
     } catch {
       setError("No se pudo abrir el soporte. Revisá la conexión y probá de nuevo.");
       setPending(false);

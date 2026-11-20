@@ -165,15 +165,21 @@
   padding: calc(3 * var(--sc-u)) calc(6 * var(--sc-u)) calc(3 * var(--sc-u)) calc(10 * var(--sc-u));
   border: calc(1 * var(--sc-u)) solid rgba(31, 79, 190, 0.14);
   border-radius: calc(8 * var(--sc-u));
-  background: rgba(255, 255, 255, 0.9);
+  background: var(--card-bg);
+}
+/* GA WEB-Z VIS: los turnos van por ENCIMA de la línea de «ahora» (`z-index` 3 contra 2) y con fondo opaco: la línea
+   pasaba sobre las cards y tachaba el nombre o el pill del turno en curso. El tinte de estado es el mismo token,
+   pintado sobre el blanco de la card (antes se transparentaba el blanco de la columna: se ve igual). */
+.ap {
+  z-index: 3;
 }
 .ap[data-status="COMPLETED"] {
   border-color: var(--success-border);
-  background: var(--success-bg);
+  background: linear-gradient(var(--success-bg), var(--success-bg)) var(--card-bg);
 }
 .ap[data-status="NO_SHOW"] {
   border-color: var(--warn-border);
-  background: var(--warn-bg);
+  background: linear-gradient(var(--warn-bg), var(--warn-bg)) var(--card-bg);
 }
 /* Barra del servicio. Es un elemento y no un `::before` para que el color llegue en línea, sin una variable propia. */
 .bar {
@@ -185,6 +191,7 @@
 }
 .name,
 .service {
+  flex: none;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -196,6 +203,20 @@
 .service {
   color: var(--navy-500);
   font-size: calc(10 * var(--sc-u));
+}
+/* Turno de una hora o más (nombre, servicio y pill). GA WEB-Z VIS: en el diseño el texto iba centrado en la card y el
+   pill, abajo a la derecha, compartía renglón con el servicio; alcanzaba mientras la columna fuera ancha (el hero del
+   prototipo), pero en el render real, con columnas de 130 a 200 px, «Hecho», «Confirmado» y «Pendiente» quedaban
+   montados sobre «Sesión de kinesiología». Ahora el texto va arriba y el pill tiene su renglón: en los 50 de alto
+   entran el nombre (4 → 17,2), el servicio (17,2 → 29,2) y el pill (29,75 → 45). El turno de media hora sigue
+   centrado, con el nombre solo. */
+.ap[data-full] {
+  justify-content: flex-start;
+  gap: 0;
+}
+.ap[data-full] .name,
+.ap[data-full] .service {
+  line-height: 1.2;
 }
 
 /* ── Pill de estado: mismos tonos que `StatusTag` y que Recepción ────────────────────────────────────────────── */

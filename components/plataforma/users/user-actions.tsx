@@ -174,8 +174,8 @@ function AccessLinkAction({ user, archived }: { user: PlatformUserDetail; archiv
       title="Link de acceso"
       hint="Le manda un mail para activar la cuenta o elegir una contraseña nueva."
       action={
-        <Button variant="ghost" onClick={onSend} disabled={busy || block !== null}>
-          {busy ? "Mandando…" : "Mandar link de acceso"}
+        <Button variant="ghost" onClick={onSend} disabled={busy || block !== null} busy={busy} busyText="Mandando…">
+          Mandar link de acceso
         </Button>
       }
     >
@@ -199,8 +199,11 @@ function DisableAction({ user, isSelf }: { user: PlatformUserDetail; isSelf: boo
   const [error, setError] = useState<string | null>(null);
   // Aviso persistente si la base quedó bien pero Auth no: con qué valor reintentar.
   const [pendingSync, setPendingSync] = useState<{ disabled: boolean; msg: ResultMessage } | null>(null);
+  // [GA-LOAD-PLT] Qué botón disparó `run` («Habilitar» o «Reintentá»): la A4 va solo en ese.
+  const [retrying, setRetrying] = useState(false);
 
-  async function run(disabled: boolean, why?: string): Promise<boolean> {
+  async function run(disabled: boolean, why?: string, retry = false): Promise<boolean> {
+    setRetrying(retry);
     setBusy(true);
     setError(null);
     try {
@@ -256,7 +259,7 @@ function DisableAction({ user, isSelf }: { user: PlatformUserDetail; isSelf: boo
       }
       action={
         user.disabled ? (
-          <Button variant="ghost" onClick={onEnable} disabled={busy}>
+          <Button variant="ghost" onClick={onEnable} disabled={busy} busy={busy && !retrying}>
             Habilitar
           </Button>
         ) : (
@@ -271,8 +274,8 @@ function DisableAction({ user, isSelf }: { user: PlatformUserDetail; isSelf: boo
       {pendingSync && (
         <ResultBox msg={pendingSync.msg}>
           <div style={{ marginTop: 8 }}>
-            <Button variant="ghost" onClick={() => run(pendingSync.disabled)} disabled={busy}>
-              {busy ? "Reintentando…" : "Reintentá"}
+            <Button variant="ghost" onClick={() => run(pendingSync.disabled, undefined, true)} disabled={busy} busy={busy && retrying} busyText="Reintentando…">
+              Reintentá
             </Button>
           </div>
         </ResultBox>
@@ -608,6 +611,7 @@ function SyncEmailAction({ user }: { user: PlatformUserDetail }) {
         <Button
           variant="ghost"
           disabled={busy}
+          busy={busy}
           onClick={async () => {
             setBusy(true);
             await syncEmail({ userId: user.id, profileEmail: user.email, authEmail });
@@ -634,6 +638,8 @@ function TwoFactorResetAction({ user, isSelf }: { user: PlatformUserDetail; isSe
   // PL-Z (FX2): el server ya rechaza resetear la 2FA de otro superadmin (`resetPlatformUserTwoFactor`,
   // RESET_OTHER_ADMIN); acá se deshabilita de entrada con el porqué en vez de dejar que choque al confirmar.
   const otherAdmin = !isSelf && user.isPlatformAdmin;
+  // [GA-LOAD-PLT] `run(false)` es el «Reintentá»: la A4 va en el botón que se tocó, no en los dos.
+  const [retrying, setRetrying] = useState(false);
 
   async function run(ask: boolean) {
     if (ask) {
@@ -645,6 +651,7 @@ function TwoFactorResetAction({ user, isSelf }: { user: PlatformUserDetail; isSe
       });
       if (!ok) return;
     }
+    setRetrying(!ask);
     setBusy(true);
     setError(null);
     try {
@@ -669,8 +676,14 @@ function TwoFactorResetAction({ user, isSelf }: { user: PlatformUserDetail; isSe
       title="Verificación en dos pasos"
       hint="Si perdió el teléfono y los códigos de recuperación, la reseteás para que pueda entrar y activarla de nuevo."
       action={
-        <Button variant="ghost" onClick={() => run(true)} disabled={busy || isSelf || otherAdmin}>
-          {busy ? "Reseteando…" : "Resetear verificación"}
+        <Button
+          variant="ghost"
+          onClick={() => run(true)}
+          disabled={busy || isSelf || otherAdmin}
+          busy={busy && !retrying}
+          busyText="Reseteando…"
+        >
+          Resetear verificación
         </Button>
       }
     >
@@ -692,8 +705,8 @@ function TwoFactorResetAction({ user, isSelf }: { user: PlatformUserDetail; isSe
           }}
         >
           <div style={{ marginTop: 8 }}>
-            <Button variant="ghost" onClick={() => run(false)} disabled={busy}>
-              {busy ? "Reintentando…" : "Reintentá"}
+            <Button variant="ghost" onClick={() => run(false)} disabled={busy} busy={busy && retrying} busyText="Reintentando…">
+              Reintentá
             </Button>
           </div>
         </ResultBox>

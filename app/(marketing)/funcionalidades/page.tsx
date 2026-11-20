@@ -1,30 +1,32 @@
 import type { Metadata } from "next";
-import { SkeletonPage } from "@/components/marketing/skeleton";
-import { BRAND_NAME } from "@/lib/brand";
+import { FeaturesIndex } from "@/components/marketing/features/features-index";
+import { env, mpConnectMode } from "@/lib/env";
+import { FUNCIONALIDADES_PATH } from "@/lib/marketing/routes";
+import type { FeatureFlags } from "@/lib/marketing/modulos";
+import { marketingPageMetadata } from "@/lib/seo/metadata";
 
 /**
- * GA WEB-0 B · `/funcionalidades` (plan «GA» §5.2 y §5.7). Esqueleto: título y un párrafo provisorio verdadero; el
- * contenido (índice de módulos con sus escenas) lo escribe WEB-2 «Funcionalidades».
+ * GA WEB-2 «Funcionalidades» · `/funcionalidades` (plan «GA» §5.2 y §5.7): los ocho módulos con su escena y el índice
+ * de funciones por tema. El contenido vive en `lib/marketing/modulos.ts` y el marcado en
+ * `components/marketing/features/`.
  *
- * `noindex` mientras el contenido sea provisorio (un buscador no tiene que guardar «Estamos preparando…»): lo saca WEB-3
- * cuando haya contenido real, junto con sumar la URL al sitemap (SEO-1).
+ * - `force-static`: no lee cookies ni headers. Los dos flags (`mpConnectMode()`, `REALTIME_DRIVER`) son env del
+ *   server que se leen al generar el estático, igual que en la landing (HD-18): cambiarlos en Vercel implica redeploy,
+ *   que regenera la página. Con los dos apagados la página no nombra los cobros online ni la pantalla de TV.
+ * - Indexable desde SEO-1 (corrida 5): `indexable` del registro de rutas está prendido y la página no escribe su propio
+ *   `robots` (`[GA-LOAD-ZF4-6]` cruza las dos cosas). Toda la metadata (título con la marca, canónica, OG) sale del
+ *   registro por `marketingPageMetadata`.
  */
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Funcionalidades",
-  robots: { index: false },
+  ...marketingPageMetadata(FUNCIONALIDADES_PATH),
 };
 
 export default function FuncionalidadesPage() {
-  return (
-    <SkeletonPage
-      title="Funcionalidades"
-      lead={`Estamos preparando esta página con el detalle de cada parte de ${BRAND_NAME}. Mientras tanto, si querés saber algo, escribinos.`}
-      links={[
-        { href: "/contacto", label: "Escribinos" },
-        { href: "/", label: "Ir al inicio" },
-      ]}
-    />
-  );
+  const flags: FeatureFlags = {
+    onlinePayments: mpConnectMode() !== "off",
+    tvDisplay: env.REALTIME_DRIVER === "supabase",
+  };
+  return <FeaturesIndex flags={flags} />;
 }

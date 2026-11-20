@@ -14,7 +14,7 @@ import { loadReportBookingsBlock } from "@/lib/reports/bookings-internal";
 import { loadReportPatientsBlock } from "@/lib/reports/patients-internal";
 import { loadReportReceivablesBlock } from "@/lib/reports/receivables-internal";
 import { PageHeader } from "@/components/ui/page-header";
-import { buttonClassName } from "@/components/ui/button";
+import { DownloadButton } from "@/components/ui/download-button";
 import { IconFile } from "@/components/ui/icons";
 import { ReportFilterBar, type ReportFilterBarProps } from "@/components/reportes/report-filter-bar";
 import { BlockSkeleton, type HeadingLevel } from "@/components/reportes/report-blocks";
@@ -35,6 +35,15 @@ export const metadata = { title: "Reportes" };
 export const dynamic = "force-dynamic";
 
 type SP = Record<string, string | string[] | undefined>;
+
+/**
+ * Status de `GET /api/reportes/export` → mensaje. La ruta responde 403/429 con cuerpo en inglés y el mapa por default de
+ * `DownloadButton` es el de las fichas (un 403 ahí habla de «esta nota»). 401, 500 y 503 quedan con el default.
+ */
+const EXPORT_STATUS_MESSAGES: Partial<Record<number, string>> = {
+  403: "Tu usuario no puede descargar los reportes.",
+  429: "Hiciste muchas descargas seguidas. Probá de nuevo en un minuto.",
+};
 
 /**
  * /reportes (BC1 · REP-U; diseño `wip-20/bc-design-rep.md` §Página, C-REP1..7, ADR-049).
@@ -126,16 +135,20 @@ export default async function ReportesPage({ searchParams }: { searchParams?: SP
     pro,
   };
 
+  // GA · LOAD-MISC: era `<a download>`; el Excel se arma en el server (varios segundos con un período largo) y el clic no
+  // mostraba nada hasta que llegaba, y un 429/403 bajaba un archivo roto. `DownloadButton` = fetch + blob con
+  // «Preparando…» y el error en castellano.
   const exportLink = scope.canExport ? (
-    <a
+    <DownloadButton
       href={reportExportHref(current, pro)}
-      download
-      className={buttonClassName({ variant: "ghost", size: "sm" })}
+      filename="reporte.xlsx"
+      size="sm"
       title={REPORTS_COPY.downloadHint}
+      statusMessages={EXPORT_STATUS_MESSAGES}
     >
       <IconFile size={16} />
       {REPORTS_COPY.download}
-    </a>
+    </DownloadButton>
   ) : undefined;
 
   const slot = (level: HeadingLevel) => ({ level, vs, retryHref });

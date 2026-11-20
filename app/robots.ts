@@ -5,8 +5,9 @@ import { directoryMode } from "@/lib/directory-mode";
 /**
  * BO1-D — `/robots.txt` (AUDIT `sin-sitemap-robots`).
  *
- * Se indexa solo lo público: la landing, el login/signup y el turnero (`/c/<slug>/booking`, que es lo que
- * un paciente busca). Todo lo demás está detrás de sesión o lleva un token en la URL, y un buscador no
+ * Se indexa solo lo público: la landing y el sitio de la marca (`/funcionalidades`, `/para/*`, `/precios`,
+ * `/seguridad`…, que lista el registro `lib/marketing/routes.ts`), los legales, el login/signup y el turnero
+ * (`/c/<slug>/booking`, que es lo que un paciente busca). Todo lo demás está detrás de sesión o lleva un token en la URL, y un buscador no
  * tiene nada que hacer ahí: `/invite/<token>`, `/auth/confirm?token_hash=…`, `/reset`, las páginas de
  * resultado de pago `/booking/<id>/*` y el portal. robots.txt NO es control de acceso (lo es la sesión);
  * sirve para que no aparezcan en resultados ni gasten crawl.
@@ -24,6 +25,13 @@ import { directoryMode } from "@/lib/directory-mode";
  *     alguien la linkea). En `off` dan 404.
  *   • El modo se lee al generar el archivo (robots es estático): cambiar `DIRECTORY_MODE` en Vercel implica redeploy,
  *     que lo regenera.
+ *
+ * GA SEO-1 (plan «GA» §5.7, corrida 5): se suman las rutas de ESTADO que faltaban (`/mantenimiento`, `/suspendido`,
+ * `/verificar-acceso`, `/aceptar-terminos`) y `/forgot` (paso del acceso, como `/reset`): ninguna tiene nada que
+ * buscar y algunas solo se ven con sesión. `tests/unit/robots-sitemap.test.ts` ([GA-SEO-1-3]) exige clasificar TODO
+ * segmento de primer nivel de `app/` (los de los grupos incluidos) como indexable, privado o de estado: un segmento
+ * nuevo que nadie clasifique rompe ahí, y uno privado o de estado sin su disallow también (salvo las excepciones con
+ * motivo de ese test, como `/e/<code>`, que necesita que el crawler de la vista previa lea su `noindex`).
  */
 const APP_SEGMENTS = [
   "/dashboard",
@@ -75,6 +83,12 @@ const ROBOTS_DISALLOW = [
     "/reset",
     "/cuenta",
     "/cuenta-desactivada",
+    // GA SEO-1: páginas de estado y del acceso (ver la cabecera).
+    "/mantenimiento",
+    "/suspendido",
+    "/verificar-acceso",
+    "/aceptar-terminos",
+    "/forgot",
     // TV-1c (plan §26.4): las pantallas de sala muestran nombres de pacientes detrás de una cookie de dispositivo; la
     // página además dice `noindex`. `/tv/` cubre `/tv/vincular` y cualquier subruta.
     "/tv",

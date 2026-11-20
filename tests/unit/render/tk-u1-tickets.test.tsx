@@ -120,7 +120,9 @@ describe("[TK-21] tags y tarjeta", () => {
     expect(html).toMatch(/aria-current="true"[^>]*>Nuevos</);
     expect(html).toContain('href="/plataforma/mensajes?estado=en-curso"');
     expect(html).toContain('href="/plataforma/mensajes"'); // «Abiertos» no ensucia la URL
-    expect(html).toMatch(/<form[^>]*method="get"[^>]*action="\/plataforma\/mensajes"/);
+    // GA LOAD-PLT: es `NavForm` (filtra dentro de la app); sin `method` el default del HTML es GET (sigue andando sin JS).
+    expect(html).toMatch(/<form[^>]*action="\/plataforma\/mensajes"/);
+    expect(html).not.toMatch(/<form[^>]*method="post"[^>]*action="\/plataforma\/mensajes"/);
     expect(html).toContain('name="estado" value="nuevos"');
     expect(t).toContain("Todos los orígenes");
     expect(html).toMatch(/<option value="precio"[^>]*>Web · precios<\/option>/);

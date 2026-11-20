@@ -426,3 +426,39 @@ describe("[MPS-4b] precio a medida atado a un plan (MPS-D14)", () => {
     expect(html).toContain("paga el precio de lista del plan nuevo");
   });
 });
+
+/**
+ * [GA-LOAD-PLT2] (GA · LOAD-PLT, relevamiento LOAD-0 §2.b) · la tarjeta de la suscripción: antes las cinco acciones
+ * solo se deshabilitaban con un `pending` común (se veían «no se puede»). Con `busyKey`, el botón tocado lleva la A4
+ * (`aria-busy`) y los demás quedan deshabilitados sin ella.
+ */
+describe("[GA-LOAD-PLT2] tarjeta de la suscripción: la A4 solo en el botón que trabaja", () => {
+  const button = (html: string, label: string) =>
+    html.match(new RegExp(`<button[^>]*>(?:(?!</button>).)*${label}(?:(?!</button>).)*</button>`))?.[0] ?? "";
+  const full = ledger({
+    anchorDay: 15,
+    pendingPlan: { planLabel: "Individual", effectiveOn: "2026-12-04", disableCount: 0 } as PlatformTenantLedger["pendingPlan"],
+    cancel: { effectiveOn: "2026-12-04", requestedAt: null },
+  });
+
+  it("«Bloquear débito» en vuelo: ese con aria-busy; los otros deshabilitados sin aria-busy", () => {
+    const html = renderToStaticMarkup(
+      <SubscriptionMpCardView ledger={full} ui={mpsUiFor("mp")} {...cardProps} pending busyKey="toggle" />
+    );
+    expect(button(html, "Bloquear débito")).toMatch(/aria-busy="true"/);
+    for (const l of ["Consultar en Mercado Pago", "Re-anclar al 4", "Anular bajada", "Deshacer baja"]) {
+      const b = button(html, l);
+      expect(b, l).not.toBe("");
+      expect(b, l).toMatch(/disabled/);
+      expect(b, l).not.toMatch(/aria-busy/);
+    }
+  });
+
+  it("consultando: «Consultando…» con aria-busy; en reposo nada ocupado (como antes)", () => {
+    const busy = renderToStaticMarkup(<SubscriptionMpCardView ledger={full} ui={mpsUiFor("mp")} {...cardProps} pending busyKey="consult" />);
+    expect(button(busy, "Consultando…")).toMatch(/aria-busy="true"/);
+    const idle = renderToStaticMarkup(<SubscriptionMpCardView ledger={full} ui={mpsUiFor("mp")} {...cardProps} />);
+    expect(idle).not.toMatch(/aria-busy/);
+    expect(idle).toContain("Consultar en Mercado Pago");
+  });
+});

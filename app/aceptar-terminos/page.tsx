@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { LegalAcceptCheckbox } from "@/components/legal/legal-accept";
-import { Button } from "@/components/ui/button";
+import { SubmitButton } from "@/components/ui/submit-button";
 import { SignOutButton, StatusHeading, StatusText } from "@/app/plataforma-mfa/shared";
 import { acceptLegalAndContinue } from "@/lib/legal-accept-action";
 import { LEGAL_ACCEPTED_KIND, hasAcceptedCurrentLegal } from "@/lib/legal-acceptance-internal";
@@ -76,9 +76,11 @@ export default async function AceptarTerminosPage({
         <input type="hidden" name="next" value={next} />
         <input type="hidden" name="via" value={via} />
         <LegalAcceptCheckbox id="activation-legal" error={error} />
-        <Button type="submit" size="lg" block>
+        {/* GA LOAD-PUB: `SubmitButton` (`useFormStatus`) dice «Guardando…» con la A4 mientras la action guarda la
+            aceptación y redirige; antes el botón no daba señal. */}
+        <SubmitButton size="lg" block busyText="Guardando…">
           Continuar
-        </Button>
+        </SubmitButton>
       </form>
       <SignOutButton />
     </AuthShell>

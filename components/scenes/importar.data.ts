@@ -1,5 +1,6 @@
 import type { ImportFieldKey, ImportTabKey } from "@/lib/patient-import/copy";
 import { DEMO_PATIENTS, type DemoPatientId } from "@/lib/demo-data";
+import { formatDocumentId } from "@/components/portal/profile/profile-format";
 
 /**
  * GA WEB-1 · Escenas II · lo propio de «Importá tus pacientes», armado con el elenco único (`lib/demo-data.ts`).
@@ -19,11 +20,11 @@ export const PLANILLA = {
   columns: ["APELLIDO Y NOMBRE", "DOC", "TEL", "OS"],
   /** `null` = celda vacía; `flag` marca las celdas que el import va a señalar. */
   rows: [
-    [{ v: "GIMENEZ LUCIA" }, { v: "31.204.118" }, { v: "11 5555-0142" }, { v: "OSDE 210" }],
-    [{ v: "Herrera, Nicolás" }, { v: "28904771" }, { v: "1155550187" }, { v: "Swiss Medical" }],
-    [{ v: "ibañez olga" }, { v: null, flag: true }, { v: "011 5555 0119" }, { v: "PAMI" }],
-    [{ v: "Quiroga Ramiro" }, { v: "35.118.902" }, { v: "s/d", flag: true }, { v: "particular" }],
-    [{ v: "RUIZ VALENTINA" }, { v: "40.771.356" }, { v: "11 5555-0163" }, { v: "Galeno" }],
+    [{ v: "GIMENEZ LUCIA" }, { v: "00.000.142" }, { v: "11 5555-0142" }, { v: "COBERTURA RIO" }],
+    [{ v: "Herrera, Nicolás" }, { v: "00000187" }, { v: "1155550187" }, { v: "Prestar Salud" }],
+    [{ v: "ibañez olga" }, { v: null, flag: true }, { v: "011 5555 0119" }, { v: "mutual arrayan" }],
+    [{ v: "Quiroga Ramiro" }, { v: "00.000.105" }, { v: "s/d", flag: true }, { v: "particular" }],
+    [{ v: "RUIZ VALENTINA" }, { v: "00.000.163" }, { v: "11 5555-0163" }, { v: "Salud Ceibo" }],
   ] as { v: string | null; flag?: boolean }[][],
 } as const;
 
@@ -64,7 +65,9 @@ export function importarRows(): ImportarRow[] {
       initials: p.firstName.charAt(0) + p.lastName.charAt(0),
       color: r.color,
       name: `${p.lastName}, ${p.firstName}`,
-      dni: p.documentId ? Number(p.documentId).toLocaleString("es-AR") : null,
+      // `formatDocumentId` es el formato del producto (perfil del portal): «00.000.142». `Number(…).toLocaleString` se
+      // comía los ceros de adelante de los DNI de ejemplo (`00000142` → «142»).
+      dni: p.documentId ? formatDocumentId(p.documentId) : null,
       coverage: p.obraSocial,
       tab: r.tab,
     };

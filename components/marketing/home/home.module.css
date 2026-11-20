@@ -1,0 +1,1871 @@
+/* GA WEB-2 HOME · La home (`/`). Traducción a tokens del diseño aprobado por Martin
+   (`brand-kit/prototipos/lab-4-sistema/landing-home.html`: `_fuente/kit.css` + el CSS de `_fuente/home.mjs`).
+
+   Reglas del archivo (las de `site-header.module.css`, WEB-1, y de las páginas de la ola A):
+   - Sin hex: colores por token; el blanco va como `white` y el negro de las máscaras como `black`. Los `rgba()` son los
+     del diseño que no tienen token (filetes y sombras sobre cada fondo).
+   - Sin variables propias: `[P0-S04a] tokens inexistentes` exige que toda variable que se LEE esté en `globals.css`. En
+     el diseño cada tono definía sus tintas (`--ink`, `--ink2`, `--rule`, `--fin`); acá cada pieza las escribe por tono
+     (`.sky .lead`, `.navy .kick`). El margen lateral del sistema es el token `--k-gutter-x` (globals.css, INT-5).
+   - `--sc-u` y `--t-escena` SÍ se asignan (son de globals): la unidad de las escenas (lo que en el diseño era `zoom`) y
+     lo que dura el recorrido de una escena.
+   - Sin `backdrop-filter` (D-VX9).
+   - Corte de escritorio a celular con `@media (--k-tablet-down)` (lo expande `scripts/postcss-ui-tier.cjs`). El diseño
+     cortaba en 899 px; entre 900 y 1023 va la composición apilada, que a ese ancho respira mejor que dos columnas.
+   - **Nada de acá pisa una clase de otro módulo de CSS** (las escenas, los patrones, los precios): el orden en que el
+     bundler emite los módulos no está garantizado ([GA-WEB-1A-12]). A una escena se le da tamaño con `--sc-u` en la
+     clase que recibe; cuando hay que cambiarle el ancho o la sombra, el selector lleva dos clases para ganar siempre.
+   - Movimiento: el de `components/marketing/motion.ts` (`rv`, `rise`, `play`). Acá hay transiciones de hover, las de
+     los radios (roles y módulos) y la entrada de los dos recortes del hero, todo dentro de
+     `prefers-reduced-motion: no-preference` o con el estado final como estado base. */
+
+/* ── Página ─────────────────────────────────────────────────────────────── */
+/* `clip` y no `hidden`: el sitio de la oferta asoma sobre la sección anterior y la chapa del hero cuelga de la agenda;
+   `hidden` en un eje vuelve `auto` el otro y cortaría lo que cuelga (y rompería los `position: sticky` de más abajo). */
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  overflow-x: clip;
+}
+
+/* Base de las secciones PROPIAS de la home. No va en `.page` porque adentro también viven piezas de otros módulos
+   (precios, contacto, cierre), que traen su base. `:where()` para no ganarle en especificidad a ninguna pieza. */
+.sx {
+  font-size: 18px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+.sx :where(h1, h2, h3, p, ul, ol, dl, dd) {
+  margin: 0;
+}
+.sx :where(ul, ol) {
+  padding: 0;
+  list-style: none;
+}
+.sx :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.sx :where(svg) {
+  display: block;
+}
+
+/* ── Tonos de sección ───────────────────────────────────────────────────── */
+.sky {
+  background: linear-gradient(135deg, var(--sky-700) 0%, var(--sky-800) 100%);
+  color: white;
+}
+.navy {
+  background: var(--navy-900);
+  color: white;
+}
+.claro {
+  background: var(--bg-panel);
+  color: var(--navy-900);
+}
+.app {
+  background: var(--bg-app);
+  color: var(--navy-900);
+}
+/* El lima: solo la oferta. Un bloque lima fuerte por página. */
+.lima {
+  background: var(--lime-300);
+  color: var(--navy-900);
+}
+
+.sec {
+  position: relative;
+  padding: clamp(84px, 10vw, 150px) var(--k-gutter-x);
+}
+.w {
+  position: relative;
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+}
+.secHd {
+  display: grid;
+  gap: 22px;
+  max-width: 1100px;
+}
+.secHd .lead {
+  max-width: 34em;
+}
+
+/* ── Tipografía ─────────────────────────────────────────────────────────── */
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.kick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--navy-400);
+}
+.kick::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sky-700);
+}
+.sky .kick {
+  color: var(--sky-300);
+}
+.navy .kick {
+  color: var(--navy-200);
+}
+.sky .kick::before,
+.navy .kick::before {
+  background: var(--lime-300);
+}
+
+.d1,
+.d2,
+.dayTitle,
+.pnTitle,
+.impTitle,
+.offerTitle,
+.sgdTitle,
+.qaTitle {
+  font-weight: 800;
+  text-wrap: balance;
+}
+.d1 {
+  font-size: clamp(40px, 6.7vw, 104px);
+  line-height: 0.93;
+  letter-spacing: -0.055em;
+}
+.d2 {
+  font-size: clamp(38px, 6vw, 92px);
+  line-height: 0.93;
+  letter-spacing: -0.055em;
+}
+.lead {
+  font-size: clamp(18px, 1.55vw, 22px);
+  font-weight: 450;
+  line-height: 1.42;
+  letter-spacing: -0.015em;
+  color: var(--navy-500);
+  text-wrap: pretty;
+}
+.body {
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--navy-500);
+  text-wrap: pretty;
+}
+.sky .lead {
+  color: var(--sky-200);
+}
+.navy .lead {
+  color: var(--navy-100);
+}
+
+/* El punto del logo como punto final: lima sobre Sky y Navy, sky sobre Claro, App y Lima. */
+.fin {
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+  background: var(--sky-700);
+  vertical-align: baseline;
+}
+.sky .fin,
+.navy .fin {
+  background: var(--lime-300);
+}
+
+/* Link de texto: subrayado con el color del punto. */
+.tlink {
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--sky-700);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  border-radius: 4px;
+}
+.sky .tlink,
+.navy .tlink {
+  text-decoration-color: var(--lime-300);
+}
+.lima .tlink {
+  text-decoration-color: var(--navy-900);
+}
+.tlink:hover {
+  text-decoration-color: currentColor;
+}
+
+/* ── Botones ────────────────────────────────────────────────────────────── */
+.ctas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 58px;
+  padding: 0 9px 0 26px;
+  border-radius: 999px;
+  background: var(--lime-300);
+  color: var(--navy-900);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  transition:
+    background-color var(--t-ui) var(--e-salida),
+    color var(--t-ui) var(--e-salida),
+    transform var(--t-micro) var(--e-calma);
+}
+.btnIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--navy-900);
+  color: var(--lime-300);
+  transition: transform 0.5s var(--e-salida);
+}
+.btnIcon svg {
+  width: 16px;
+  height: 16px;
+}
+.btn:hover {
+  background: white;
+}
+.btn:hover .btnIcon {
+  transform: rotate(-45deg);
+}
+.btn:active {
+  transform: scale(0.98);
+}
+/* El oscuro, para el lima (un botón lima sobre lima se pierde). Dos clases: le gana a `.sx :where(a)` y a `.btn`. */
+.btn.btnInk {
+  background: var(--navy-900);
+  color: white;
+}
+.btnInk .btnIcon {
+  background: var(--lime-300);
+  color: var(--navy-900);
+}
+.btn.btnInk:hover {
+  background: var(--sky-700);
+}
+.btnGhost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 58px;
+  padding: 0 26px;
+  border: 2px solid currentColor;
+  border-radius: 999px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  transition:
+    background-color var(--t-ui) var(--e-salida),
+    color var(--t-ui) var(--e-salida),
+    border-color var(--t-ui);
+}
+.btnGhost:hover {
+  border-color: white;
+  background: white;
+  color: var(--sky-700);
+}
+.lima .btnGhost:hover {
+  border-color: var(--navy-900);
+  background: var(--navy-900);
+  color: white;
+}
+
+/* Distintivo (alcance por plan o por tipo de consultorio). Solo se usa sobre Navy. */
+.bdg {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: white;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.bdgKine {
+  background: var(--sky-700);
+}
+
+/* ── Hero ───────────────────────────────────────────────────────────────── */
+/* El encabezado del shell flota encima (70 px en escritorio, 62 en el celular).
+   GA WEB-Z VIS: la banda Sky contiene la escena entera. En el prototipo la agenda colgaba 210 px sobre la franja de
+   hechos y salía por la derecha; en el render real se leía como una pieza rota (la banda terminaba antes que la
+   agenda y la tercera columna quedaba cortada). El aire de abajo deja lugar a la chapa «Cobrado hoy», que cuelga de
+   la esquina de la agenda. */
+.hero {
+  position: relative;
+  padding: 118px var(--k-gutter-x) clamp(92px, 8vw, 124px);
+}
+.heroTitle {
+  margin: 20px 0 0 -0.04em;
+}
+.heroRow {
+  display: grid;
+  grid-template-columns: minmax(0, 4.6fr) minmax(0, 7.4fr);
+  gap: 40px;
+  align-items: start;
+  margin-top: 66px;
+}
+.heroCopy {
+  display: grid;
+  gap: 24px;
+  align-content: start;
+  justify-items: start;
+  margin-top: -22px;
+}
+.hero .lead {
+  max-width: 21em;
+  color: white;
+}
+.note {
+  color: var(--sky-300);
+}
+/* La agenda viva, entera adentro de su columna. La columna mide (91,6vw − 40 px) × 7,4/12 mientras la página no llega
+   a su tope de 1440: la unidad sale de ahí, entre 1 px (a 1024 quedan tres columnas de 170, con lugar para el servicio
+   y su pill) y el 1,18 del diseño. */
+.board {
+  position: relative;
+  --sc-u: clamp(1px, calc((91.6vw - 40px) / 1026), 1.18px);
+}
+.board .boardAgenda {
+  width: 100%;
+  box-shadow:
+    0 2px 4px rgba(8, 16, 40, 0.2),
+    0 50px 110px rgba(6, 14, 40, 0.5);
+}
+/* Los dos recortes que flotan junto a la agenda, en una capa de adorno del tamaño de la agenda. Ninguno tapa un dato
+   (GA WEB-Z VIS; en el prototipo el aviso pisaba la barra de vistas y la chapa, dos turnos):
+   - el aviso se apoya en el borde de arriba y entra 10 px, que es el aire de la barra antes de su texto;
+   - la chapa cuelga de la esquina de abajo a la izquierda y entra 40 × 34 unidades: la columna de las horas, por debajo
+     de su último rótulo («12:00» termina a 38,6 del borde). */
+.frags {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.frag {
+  position: absolute;
+}
+.fragPush {
+  right: 28px;
+  bottom: calc(100% - 10px);
+  width: 300px;
+  --sc-u: 1.1px;
+  filter: drop-shadow(0 24px 50px rgba(6, 14, 40, 0.45));
+}
+.fragCash {
+  top: calc(100% - 34 * var(--sc-u));
+  right: calc(100% - 40 * var(--sc-u));
+  display: grid;
+  gap: 2px;
+  padding: 14px 18px 15px;
+  border-radius: 18px;
+  background: var(--lime-300);
+  color: var(--navy-900);
+  box-shadow: 0 24px 50px rgba(6, 14, 40, 0.4);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.fragCash small {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.fragCash strong {
+  font-family: var(--font-mono);
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.06em;
+}
+.fragCash span {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+/* Los dos recortes entran solos cuando la agenda ya se llenó. CSS puro (no espera a la isla) y `backwards`: el estado
+   base es el final, así que sin movimiento se ven puestos. */
+@keyframes fragIn {
+  from {
+    opacity: 0;
+    scale: 0.7;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .frag {
+    animation: fragIn 0.7s var(--e-resorte) 1.6s backwards;
+  }
+  .fragCash {
+    animation-delay: 1.85s;
+  }
+}
+
+/* ── Franja de hechos ───────────────────────────────────────────────────── */
+/* GA WEB-Z VIS: ya no deja 270 px para la agenda que colgaba del hero. */
+.facts {
+  position: relative;
+  padding: clamp(56px, 6vw, 84px) var(--k-gutter-x) 0;
+}
+.factsList {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 28px;
+  padding-top: 26px;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+}
+.factsList li {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.factsList b {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.factsList b::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lime-300);
+}
+.factsList span {
+  padding-left: 16px;
+  color: var(--navy-100);
+  font-size: 15px;
+}
+
+/* ── «Un día en tu consultorio» ─────────────────────────────────────────── */
+.dayIntro {
+  position: relative;
+  padding: 150px var(--k-gutter-x) 110px;
+}
+.dayTitle {
+  margin: 22px 0 0 -0.04em;
+  font-size: clamp(46px, 10.4vw, 160px);
+  line-height: 0.88;
+  letter-spacing: -0.055em;
+}
+/* El renglón en contorno. */
+.outline {
+  color: transparent;
+  -webkit-text-stroke: 2px white;
+}
+.dayFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 32px;
+  margin-top: 44px;
+}
+.dayFoot .lead {
+  max-width: 20em;
+  color: white;
+}
+.dayTimes {
+  display: flex;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 15px;
+}
+.dayTimes li {
+  padding: 9px 14px;
+  border: 1.5px solid rgba(255, 255, 255, 0.3);
+  border-radius: 999px;
+}
+.dayTimes li:last-child {
+  border-color: var(--lime-300);
+  background: var(--lime-300);
+  color: var(--navy-900);
+  font-weight: 700;
+}
+
+/* Un panel por momento del día, cada uno con su fondo. Alto de una pantalla, con tope: en un monitor alto no queda un
+   panel de 1400 px casi vacío. */
+.pn {
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-height: min(100svh, 820px);
+  padding: 120px var(--k-gutter-x) 84px;
+  overflow: hidden;
+}
+.pnIn {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 40px;
+  align-items: center;
+}
+/* La hora, enorme y en contorno, detrás de todo. */
+.pnHr {
+  position: absolute;
+  top: 0.34em;
+  right: -0.04em;
+  color: transparent;
+  font-family: var(--font-mono);
+  font-size: min(27vw, 440px);
+  font-weight: 700;
+  line-height: 0.8;
+  letter-spacing: -0.09em;
+  white-space: nowrap;
+  opacity: 0.11;
+  pointer-events: none;
+  -webkit-text-stroke: 2px var(--navy-900);
+}
+.sky .pnHr,
+.navy .pnHr {
+  -webkit-text-stroke-color: white;
+}
+.pnTxt {
+  position: relative;
+  display: grid;
+  gap: 20px;
+  align-self: end;
+  padding-bottom: 12px;
+}
+.pnK {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.pnK b {
+  display: inline-grid;
+  place-items: center;
+  min-width: 4.6em;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--navy-900);
+  color: white;
+  font-weight: 700;
+}
+.sky .pnK b {
+  background: white;
+  color: var(--sky-700);
+}
+.navy .pnK b {
+  background: white;
+  color: var(--navy-900);
+}
+.pnTitle {
+  margin-left: -0.04em;
+  font-size: clamp(40px, 5.7vw, 86px);
+  line-height: 0.92;
+  letter-spacing: -0.058em;
+}
+.pnText {
+  max-width: 22em;
+  color: var(--navy-500);
+  font-size: 19.5px;
+  font-weight: 450;
+  line-height: 1.42;
+  letter-spacing: -0.015em;
+}
+.sky .pnText,
+.navy .pnText {
+  color: white;
+}
+/* Las dos escenas del panel comparten reloj (`play()` en este contenedor). Cuentan varios pasos seguidos: a 2,6 s
+   cada estado dura medio segundo y no se llega a leer (mismo criterio que `paceMedium` de las escenas). */
+.pnSc {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  --t-escena: 4.2s;
+}
+/* La columna de las escenas mide (91,6vw − 40 px) × 7/12 mientras la página no llega a su tope de 1440. La unidad de
+   cada escena es una parte de esa columna, con el tamaño del diseño como máximo: el par entra entero desde 1024 y no
+   se monta sobre el texto.
+
+   GA WEB-Z VIS · cómo se compone cada par: la segunda escena va corrida respecto de la primera (el «offset» del
+   prototipo) pero **solo se le sube al aire del borde**, nunca a un dato. En el render real las escenas son las del
+   producto, más densas que las del prototipo, y el solape de allá (44 a 120 px) tapaba la confirmación del turno, el
+   texto del aviso, los botones de Recepción y el primer renglón de la Caja. Cuánto entra cada una:
+   - reserva: la tira de agenda, 8 px sobre el marco del teléfono (7 de marco);
+   - aviso: el mail, 12 px sobre el relleno de la pantalla bloqueada (12 de relleno);
+   - llegada: la pantalla de TV va DEBAJO de Recepción, a la derecha, y le sube 8 px (el aire del último renglón);
+   - cobro: «Registrar cobro», 12 px sobre el relleno de la Caja (14 de relleno). */
+.pnPhone {
+  flex: none;
+  --sc-u: min(1.26px, calc((91.6vw - 40px) / 964));
+}
+.pnSc .pnStrip {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  margin: 230px 0 0 -8px;
+  --sc-u: min(0.8px, calc((91.6vw - 40px) / 1660));
+}
+.pnLock {
+  flex: none;
+  --sc-u: min(1.28px, calc((91.6vw - 40px) / 942));
+}
+.pnSc .pnMail {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: calc(310 * var(--sc-u));
+  margin: 120px 0 0 -12px;
+  --sc-u: min(1.2px, calc((91.6vw - 40px) / 1004));
+}
+.pnSc[data-pair="llegada"] {
+  flex-direction: column;
+}
+.pnRecep {
+  flex: none;
+  --sc-u: min(1.14px, calc((91.6vw - 40px) / 858));
+}
+.pnTv {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  align-self: flex-end;
+  margin: -8px 0 0;
+  outline: 1px solid rgba(255, 255, 255, 0.18);
+  --sc-u: min(1.36px, calc((91.6vw - 40px) / 890));
+}
+.pnCobro {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  margin: 210px -12px 0 0;
+  --sc-u: min(1.14px, calc((91.6vw - 20px) / 1091));
+}
+.pnCaja {
+  flex: none;
+  --sc-u: min(1.14px, calc((91.6vw - 20px) / 1091));
+}
+
+/* ── Para cada rol: acordeón horizontal (radios nativos, sin JS) ────────── */
+/* 620 de alto (560 en el diseño): es lo que necesitan dos escenas en escalera sin taparse (ver `.rlSc`). */
+.rl {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  height: 620px;
+  margin-top: 56px;
+}
+.rlP {
+  position: relative;
+  flex: 0 0 96px;
+  overflow: hidden;
+  border-radius: 28px;
+  background: var(--sky-100);
+  color: var(--navy-900);
+}
+.rlTab {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 26px 0 28px;
+  cursor: pointer;
+}
+.rlN {
+  color: var(--navy-400);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+.rlTab b {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+.rlP:hover {
+  background: var(--sky-200);
+}
+.rlInput:checked + .rlP {
+  flex: 1 1 0;
+  background: linear-gradient(135deg, var(--sky-700) 0%, var(--sky-800) 100%);
+  color: white;
+}
+.rlInput:checked + .rlP .rlTab {
+  inset: 0 auto auto 0;
+  flex-direction: row;
+  gap: 14px;
+  padding: 30px 36px 0;
+  cursor: default;
+}
+.rlInput:checked + .rlP .rlN {
+  color: var(--sky-300);
+}
+.rlInput:checked + .rlP .rlTab b {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  writing-mode: horizontal-tb;
+  transform: none;
+}
+.rlInput:focus-visible + .rlP {
+  outline: 3px solid var(--sky-700);
+  outline-offset: 3px;
+}
+/* `min-width`: mientras el panel se abre, el contenido no se reacomoda a cada ancho intermedio. */
+.rlBody {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 4.6fr) minmax(0, 6.4fr);
+  gap: 36px;
+  align-items: center;
+  min-width: 640px;
+  padding: 84px 36px 36px;
+  opacity: 0;
+  visibility: hidden;
+}
+.rlInput:checked + .rlP .rlBody {
+  opacity: 1;
+  visibility: visible;
+}
+.rlTxt {
+  display: grid;
+  gap: 20px;
+  align-content: center;
+}
+.rlTxt h3 {
+  font-size: clamp(30px, 3.5vw, 52px);
+  font-weight: 800;
+  line-height: 0.98;
+  letter-spacing: -0.05em;
+  text-wrap: balance;
+}
+.rlTxt ul {
+  display: grid;
+  gap: 10px;
+}
+.rlTxt li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 10px;
+  color: var(--sky-100);
+  font-size: 16.5px;
+  line-height: 1.4;
+}
+.rlTxt li svg {
+  width: 16px;
+  height: 16px;
+  margin-top: 4px;
+  color: var(--lime-300);
+}
+/* GA WEB-Z VIS · Las escenas de un rol NO se tapan. En el prototipo las dos compartían celda y la segunda caía sobre
+   la primera (150 a 250 px de solape); con las escenas reales la historia clínica tapaba los servicios de «Mi
+   agenda», el reporte tapaba tres columnas de la Caja y el mail, la mitad del portal. Ahora:
+   - la celda ocupa todo el alto del panel (500 px) y las dos escenas van en ESCALERA: la primera arriba a la
+     izquierda y la segunda abajo a la derecha. Se cruzan en ancho pero no en alto (a lo sumo unos px de borde);
+   - el paciente va lado a lado (el teléfono mide 428 de alto: no hay escalera que entre), con el mail abajo.
+   La columna de la escena mide (91,6vw − 426 px) × 6,4/11 mientras la página no llega a su tope de 1440: el divisor
+   de cada unidad es el ancho de diseño de la escena sobre 0,5818, con el tamaño que entra en el alto como máximo
+   (362 de «Mi agenda» × 0,8 + 239 de la ficha × 0,86 = 495; 290 de la Caja × 0,96 + 234 del reporte × 0,9 = 489). */
+.rlSc {
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  min-width: 0;
+}
+.rlSc > * {
+  grid-area: 1 / 1;
+}
+.rlSc .rlMiAgenda {
+  justify-self: start;
+  align-self: start;
+  --sc-u: min(0.8px, calc((91.6vw - 426px) / 550));
+}
+.rlSc .rlFicha {
+  z-index: 2;
+  justify-self: end;
+  align-self: end;
+  --sc-u: min(0.86px, calc((91.6vw - 426px) / 464));
+}
+.rlSc .rlAgenda {
+  width: calc(540 * var(--sc-u));
+  max-width: 100%;
+  --sc-u: min(0.96px, calc((91.6vw - 426px) / 928));
+}
+.rlSc .rlCaja {
+  justify-self: start;
+  align-self: start;
+  --sc-u: min(0.96px, calc((91.6vw - 426px) / 722));
+}
+.rlSc .rlReportes {
+  z-index: 2;
+  justify-self: end;
+  align-self: end;
+  --sc-u: min(0.9px, calc((91.6vw - 426px) / 688));
+}
+/* Teléfono (236) + mail (290) + 8 de aire = la columna: 0,455 y 0,5175 de su ancho. */
+.rlSc .rlPortal {
+  justify-self: start;
+  --sc-u: min(0.9px, calc((91.6vw - 426px) / 892));
+}
+.rlSc .rlMail {
+  z-index: 2;
+  justify-self: end;
+  align-self: end;
+  width: calc(290 * var(--sc-u));
+  margin-bottom: 18px;
+  --sc-u: min(0.86px, calc((91.6vw - 426px) / 965));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rlP {
+    transition:
+      flex-grow 0.8s var(--e-io),
+      flex-basis 0.8s var(--e-io),
+      background-color 0.5s;
+  }
+  .rlInput:checked + .rlP .rlBody {
+    transition: opacity 0.5s var(--e-calma) 0.35s;
+  }
+}
+
+/* ── Módulos: índice + lámina fija (radios nativos, sin JS) ─────────────── */
+.mods {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  column-gap: 56px;
+  margin-top: 56px;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+}
+.mdRow {
+  position: relative;
+  display: grid;
+  grid-column: 1;
+  grid-template-columns: 54px minmax(0, 1fr);
+  gap: 0 8px;
+  padding: 22px 0 24px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+}
+/* La etiqueta del radio cubre la fila entera: el clic en cualquier parte elige la lámina. */
+.mdPick {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  cursor: pointer;
+}
+.mdN {
+  padding-top: 12px;
+  color: var(--navy-200);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+.mdName {
+  color: var(--navy-200);
+  font-size: clamp(25px, 2.9vw, 42px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.045em;
+}
+.mdText {
+  grid-column: 2;
+  max-width: 31em;
+  margin-top: 8px;
+  color: var(--navy-100);
+  font-size: 16.5px;
+  line-height: 1.45;
+}
+.mdBadges {
+  display: flex;
+  grid-column: 2;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+/* El link a la página del módulo va por encima de la etiqueta: el clic acá navega. */
+.mdGo {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  grid-column: 2;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+  margin-top: 14px;
+  padding: 4px 0;
+  border-radius: 4px;
+  color: var(--navy-100);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.mdGo svg {
+  width: 12px;
+  height: 12px;
+}
+.mdGo:hover {
+  color: var(--lime-300);
+}
+.mdRow::before {
+  content: "";
+  position: absolute;
+  top: 37px;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--lime-300);
+  transform: scale(0);
+}
+.mdRow:hover .mdName {
+  color: white;
+}
+.mdInput:checked + .mdRow {
+  padding-left: 22px;
+}
+.mdInput:checked + .mdRow .mdName {
+  color: white;
+}
+.mdInput:checked + .mdRow .mdN {
+  color: var(--lime-300);
+}
+.mdInput:checked + .mdRow::before {
+  transform: scale(1);
+}
+.mdInput:focus-visible + .mdRow {
+  border-radius: 8px;
+  outline: 3px solid var(--lime-300);
+  outline-offset: 4px;
+}
+/* La lámina: las ocho ocupan la misma celda, fija mientras se recorre el índice; se ve la del radio elegido. */
+.mf {
+  position: sticky;
+  top: 104px;
+  display: grid;
+  grid-row: 1 / span 8;
+  grid-column: 2;
+  gap: 14px;
+  align-content: center;
+  align-self: start;
+  justify-items: center;
+  height: 500px;
+  margin-top: 26px;
+  padding: 24px;
+  border-radius: 26px;
+  background: var(--bg-app);
+  opacity: 0;
+  visibility: hidden;
+  clip-path: inset(0 0 100% 0 round 26px);
+  /* El interior de la lámina mide (38,17vw − 71 px) mientras la página no llega a su tope: la unidad de cada escena
+     sale de ahí (su ancho de diseño abajo, por escena), con el tamaño del diseño como máximo. */
+  --sc-u: min(1.1px, calc((38.17vw - 71px) / 390));
+}
+.mdInput:checked + .mdRow + .mf {
+  z-index: 1;
+  opacity: 1;
+  visibility: visible;
+  clip-path: inset(0 0 0 0 round 26px);
+}
+/* Con mouse, pasar por una fila muestra su lámina por encima de la elegida (sin elegirla). */
+@media (hover: hover) {
+  .mdRow:hover + .mf {
+    z-index: 2;
+    opacity: 1;
+    visibility: visible;
+    clip-path: inset(0 0 0 0 round 26px);
+  }
+}
+.mf[data-scene="semana"] {
+  --sc-u: min(1.04px, calc((38.17vw - 71px) / 420));
+}
+.mf[data-scene="caja-corta"] {
+  --sc-u: min(1px, calc((38.17vw - 71px) / 420));
+}
+.mf[data-scene="ficha"] {
+  --sc-u: min(1.4px, calc((38.17vw - 71px) / 270));
+}
+.mf[data-scene="cobro"] {
+  --sc-u: 1.4px;
+}
+.mf[data-scene="plan"] {
+  --sc-u: min(1.3px, calc((38.17vw - 71px) / 300));
+}
+.mf[data-scene="portal"] {
+  --sc-u: min(1.2px, calc((38.17vw - 71px) / 300));
+}
+.mf[data-scene="reportes"] {
+  --sc-u: min(1.05px, calc((38.17vw - 71px) / 400));
+}
+.mfCap {
+  max-width: 32em;
+  color: var(--navy-500);
+  font-size: 11px;
+  text-align: center;
+}
+.modsAll {
+  margin-top: 36px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mdRow {
+    transition: padding 0.6s var(--e-salida);
+  }
+  .mdName {
+    transition: color 0.4s;
+  }
+  .mdRow::before {
+    transition: transform 0.5s var(--e-resorte);
+  }
+  .mf {
+    transition:
+      clip-path 0.7s var(--e-io),
+      opacity 0.3s linear 0.4s,
+      visibility 0s linear 0.7s;
+  }
+  .mdInput:checked + .mdRow + .mf,
+  .mdRow:hover + .mf {
+    transition:
+      clip-path 0.7s var(--e-io),
+      opacity 0.2s linear,
+      visibility 0s;
+  }
+}
+
+/* ── Importar ───────────────────────────────────────────────────────────── */
+.imp {
+  display: grid;
+  grid-template-columns: minmax(0, 5.4fr) minmax(0, 6.6fr);
+  gap: 56px;
+  align-items: center;
+}
+.impTxt {
+  display: grid;
+  gap: 24px;
+  align-content: start;
+}
+.impTitle {
+  font-size: clamp(34px, 4.7vw, 72px);
+  line-height: 0.98;
+  letter-spacing: -0.05em;
+}
+.impSteps {
+  display: grid;
+  margin-top: 6px;
+  border-top: 1px solid rgba(15, 30, 51, 0.16);
+}
+.impSteps li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 8px;
+  padding: 15px 0;
+  border-bottom: 1px solid rgba(15, 30, 51, 0.16);
+  font-size: 17px;
+  line-height: 1.4;
+}
+.impN {
+  padding-top: 3px;
+  color: var(--sky-700);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+.impSteps b {
+  font-weight: 700;
+}
+/* GA WEB-Z VIS: la planilla arriba a la izquierda y la revisión abajo a la derecha, en escalera. Compartían celda y la
+   revisión tapaba las columnas «TEL» y «OS» de la planilla; ahora solo le sube 5 px (el aire bajo el último renglón). */
+.impSc {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.impSc .impSheet {
+  flex: none;
+  align-self: flex-start;
+  --sc-u: 1.06px;
+}
+.impSc .impReview {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  align-self: flex-end;
+  margin-top: -5px;
+  --sc-u: 1.12px;
+}
+
+/* ── Sitio web + oferta lanzamiento: EL bloque lima de la página ────────── */
+.offer {
+  position: relative;
+  padding: clamp(72px, 8vw, 110px) var(--k-gutter-x) clamp(64px, 7vw, 96px);
+}
+.offerG {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: 48px;
+  align-items: start;
+}
+.offerMain {
+  min-width: 0;
+}
+.pillK {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--navy-900);
+  color: var(--lime-300);
+  font-weight: 700;
+}
+.offerTitle {
+  margin: 22px 0 0 -0.04em;
+  font-size: clamp(38px, 5.5vw, 84px);
+  line-height: 0.93;
+  letter-spacing: -0.055em;
+}
+.offerB {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 30px;
+  align-items: center;
+  margin-top: 34px;
+}
+/* El precio regular va al lado, más chico y SIN tachar (decisión de Martin, §2c). */
+.offerN {
+  display: grid;
+  gap: 10px;
+}
+.offerN b {
+  font-family: var(--font-mono);
+  font-size: clamp(64px, 7.2vw, 104px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.07em;
+}
+.offerN span {
+  max-width: 26ch;
+  color: var(--navy-700);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: -0.01em;
+}
+.offerText {
+  max-width: 24em;
+  font-size: 18.5px;
+  font-weight: 500;
+  line-height: 1.42;
+  letter-spacing: -0.012em;
+}
+.offerCtas {
+  margin-top: 32px;
+}
+/* El sitio asoma por arriba del bloque, sobre la sección anterior. */
+.offerSite {
+  position: relative;
+  z-index: 2;
+  margin-top: calc(-1 * clamp(72px, 8vw, 110px) - 60px);
+  --sc-u: 1.5px;
+}
+.lvls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 36px;
+  margin-top: 64px;
+  border-top: 3px solid var(--navy-900);
+}
+.lvls li {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 20px 0 0;
+}
+.lvls h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+.lvls h3 span {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.lvls p {
+  color: var(--navy-700);
+  font-size: 16px;
+  line-height: 1.45;
+}
+.offerLegal {
+  margin-top: 26px;
+  color: var(--navy-700);
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+
+/* ── Seguridad ──────────────────────────────────────────────────────────── */
+/* La Trama, muy baja y fundida hacia el texto: textura, no figura. La opacidad y la máscara van en este envoltorio y
+   no sobre la clase del patrón, que es de otro módulo. */
+.sgdPat {
+  position: absolute;
+  inset: 0 0 auto;
+  height: min(100%, 980px);
+  opacity: 0.34;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg, black 0%, rgba(0, 0, 0, 0.55) 30%, transparent 56%);
+  mask-image: linear-gradient(90deg, black 0%, rgba(0, 0, 0, 0.55) 30%, transparent 56%);
+}
+.sgdG {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 56px;
+  align-items: start;
+}
+.sgdHd {
+  position: sticky;
+  top: 120px;
+  display: grid;
+  gap: 24px;
+}
+.sgdTitle {
+  font-size: clamp(36px, 5vw, 76px);
+  line-height: 0.93;
+  letter-spacing: -0.055em;
+}
+.sgdRows {
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+}
+.sgdRows li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 4px 10px;
+  padding: 22px 0 24px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+}
+.sgdN {
+  padding-top: 9px;
+  color: var(--lime-300);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.sgdRows h3 {
+  font-size: clamp(22px, 2.3vw, 32px);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+}
+.sgdRows p {
+  grid-column: 2;
+  max-width: 34em;
+  color: var(--navy-100);
+  font-size: 16.5px;
+  line-height: 1.45;
+}
+
+/* ── Cómo empezás ───────────────────────────────────────────────────────── */
+/* Dos clases: el aire de abajo, que deja lugar a la Cadena, le gana al de `.sec`. */
+.sec.how {
+  padding-bottom: clamp(140px, 16vw, 230px);
+}
+.howPat {
+  position: absolute;
+  inset: auto 0 0;
+  height: min(100%, 460px);
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(transparent, black 70%);
+  mask-image: linear-gradient(transparent, black 70%);
+}
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 40px;
+  margin-top: 64px;
+}
+.steps li {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  padding-top: 18px;
+  border-top: 3px solid white;
+}
+.stepN {
+  margin-left: -0.05em;
+  color: transparent;
+  font-family: var(--font-mono);
+  font-size: clamp(90px, 11vw, 168px);
+  font-weight: 700;
+  line-height: 0.82;
+  letter-spacing: -0.09em;
+  -webkit-text-stroke: 2px white;
+}
+.steps li:last-child .stepN {
+  color: var(--lime-300);
+  -webkit-text-stroke: 0;
+}
+.steps h3 {
+  margin-top: 10px;
+  font-size: clamp(24px, 2.5vw, 34px);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+}
+.steps p {
+  max-width: 22em;
+  color: var(--sky-200);
+  font-size: 17px;
+  line-height: 1.45;
+}
+
+/* ── Preguntas ──────────────────────────────────────────────────────────── */
+.qa {
+  display: grid;
+  grid-template-columns: minmax(0, 4.4fr) minmax(0, 7.6fr);
+  gap: 56px;
+  align-items: start;
+}
+.qaHd {
+  position: sticky;
+  top: 120px;
+  display: grid;
+  gap: 22px;
+}
+.qaTitle {
+  font-size: clamp(34px, 4.6vw, 70px);
+  line-height: 0.98;
+  letter-spacing: -0.05em;
+}
+.faq {
+  border-top: 3px solid var(--navy-900);
+}
+.faq details {
+  border-bottom: 3px solid var(--navy-900);
+}
+.faq summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 20px;
+  align-items: center;
+  padding: 24px 0;
+  font-size: clamp(20px, 2.3vw, 32px);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  list-style: none;
+  cursor: pointer;
+}
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+.faq summary i {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  transition:
+    transform 0.5s var(--e-salida),
+    background-color 0.3s,
+    color 0.3s;
+}
+.faq summary i svg {
+  width: 16px;
+  height: 16px;
+}
+.faq details[open] summary i {
+  background: var(--navy-900);
+  color: white;
+  transform: rotate(45deg);
+}
+.faq details > p {
+  max-width: 42em;
+  padding: 0 64px 28px 0;
+  color: var(--navy-500);
+  font-size: 18px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* ── Escritorio angosto (1024 a 1180) ───────────────────────────────────── */
+@media (max-width: 1180px) {
+  /* Roles: la columna de la escena baja de 380 px. La agenda de la secretaría va con dos profesionales (con tres, el
+     texto quedaba en 6 px) y el paciente, con el teléfono solo. */
+  .rlSc .rlAgenda {
+    width: calc(400 * var(--sc-u));
+    --sc-u: min(0.96px, calc((91.6vw - 426px) / 688));
+  }
+  .rlSc .rlAgenda [data-col="3"] {
+    display: none;
+  }
+  .rlSc .rlPortal {
+    justify-self: center;
+    --sc-u: 0.9px;
+  }
+  .rlSc .rlMail {
+    display: none;
+  }
+  .impSc .impSheet {
+    --sc-u: 0.94px;
+  }
+  .impSc .impReview {
+    --sc-u: 1px;
+  }
+  .offerSite {
+    --sc-u: 1.25px;
+  }
+}
+
+/* ── Celular y tablet ───────────────────────────────────────────────────── */
+@media (--k-tablet-down) {
+  .hero {
+    padding-top: 92px;
+  }
+  .heroRow {
+    display: block;
+    margin-top: 24px;
+  }
+  .heroCopy {
+    gap: 20px;
+    margin-top: 0;
+  }
+  .ctas .btn {
+    flex: 1;
+    justify-content: space-between;
+  }
+  .ctas .btnGhost {
+    width: 100%;
+  }
+  .btn,
+  .btnGhost {
+    height: 54px;
+  }
+  .hero {
+    padding-bottom: 104px;
+  }
+  /* Apilado, la agenda ocupa el ancho de la página (91,6vw): tres columnas a ~700 de diseño. El margen de arriba es
+     el lugar del aviso, que se apoya en su borde. */
+  .board {
+    margin-top: 86px;
+    --sc-u: clamp(1px, calc(91.6vw / 700), 1.3px);
+  }
+  /* La sombra, más corta: la del escritorio caía entera sobre la barra de la agenda y la dejaba gris. */
+  .fragPush {
+    right: auto;
+    left: 12px;
+    width: 250px;
+    --sc-u: 0.92px;
+    filter: drop-shadow(0 10px 22px rgba(6, 14, 40, 0.38));
+  }
+  /* La chapa pasa a la esquina de abajo a la derecha y entra 22 unidades: ahí la grilla está libre (el último turno
+     de la última columna de `DEMO_BOOKINGS` termina a las 12:30, a 29 del borde). Si la demo suma un turno en esa
+     media hora, esto se revisa. */
+  .fragCash {
+    top: calc(100% - 22 * var(--sc-u));
+    right: -6px;
+    padding: 11px 14px;
+  }
+  .fragCash strong {
+    font-size: 24px;
+  }
+  .facts {
+    padding-top: 48px;
+  }
+  .factsList {
+    grid-template-columns: 1fr 1fr;
+    gap: 20px 16px;
+    padding-top: 22px;
+  }
+  .factsList b {
+    align-items: baseline;
+    font-size: 15.5px;
+  }
+  .factsList span {
+    font-size: 14px;
+  }
+
+  .dayIntro {
+    padding: 96px 16px 60px;
+  }
+  .dayTitle {
+    font-size: 15vw;
+  }
+  .dayFoot {
+    gap: 20px;
+    margin-top: 26px;
+  }
+  .dayTimes {
+    gap: 6px;
+    font-size: 12.5px;
+  }
+  .dayTimes li {
+    padding: 7px 10px;
+  }
+  .pn {
+    display: block;
+    min-height: 0;
+    padding: 84px 16px 0;
+  }
+  .pnIn {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 22px;
+  }
+  .pnHr {
+    top: auto;
+    right: -0.05em;
+    bottom: -0.02em;
+    font-size: min(46vw, 440px);
+    opacity: 0.09;
+  }
+  .pnTxt {
+    gap: 14px;
+    align-self: auto;
+    padding: 0;
+  }
+  .pnK {
+    font-size: 12px;
+  }
+  .pnK b {
+    height: 26px;
+  }
+  .pnTitle {
+    font-size: clamp(38px, 11.6vw, 64px);
+  }
+  .pnText {
+    font-size: 16.5px;
+    line-height: 1.4;
+  }
+  .pnSc {
+    align-items: flex-start;
+    min-height: 330px;
+    padding-bottom: 30px;
+  }
+  .pnPhone {
+    --sc-u: 0.8px;
+  }
+  .pnSc .pnStrip {
+    display: none;
+  }
+  /* El aviso y su mail, apilados: el mail va debajo de la pantalla bloqueada, corrido a la derecha, y le sube 14 px
+     (su relleno de abajo). Lado a lado no entran en un celular sin que el mail tape el aviso. */
+  .pnSc[data-pair="aviso"] {
+    flex-direction: column;
+    justify-content: flex-start;
+  }
+  .pnLock {
+    --sc-u: 0.86px;
+  }
+  .pnSc .pnMail {
+    width: calc(300 * var(--sc-u));
+    margin: -14px 0 0 min(112px, calc(100vw - 278px));
+    --sc-u: 0.82px;
+  }
+  .pnSc[data-pair="llegada"],
+  .pnSc[data-pair="cobro"] {
+    display: block;
+  }
+  /* La Recepción necesita 500 px de diseño y la Caja 420: la unidad sale del ancho de la pantalla. */
+  .pnRecep {
+    --sc-u: min(1.14px, calc((100vw - 32px) / 500));
+  }
+  /* En el celular los renglones de Recepción llegan más cerca del borde: la TV le sube 3 px. */
+  .pnTv {
+    margin: -3px -6px 0 auto;
+    --sc-u: 0.96px;
+  }
+  .pnCaja {
+    --sc-u: min(1.14px, calc((100vw - 32px) / 420));
+  }
+  .pnSc .pnCobro {
+    display: none;
+  }
+
+  .rl {
+    display: grid;
+    gap: 8px;
+    height: auto;
+    margin-top: 36px;
+  }
+  .rlP {
+    flex: none;
+    border-radius: 22px;
+  }
+  .rlTab {
+    position: relative;
+    inset: auto;
+    flex-direction: row;
+    gap: 14px;
+    justify-content: flex-start;
+    padding: 20px;
+  }
+  .rlTab b {
+    font-size: 22px;
+    writing-mode: horizontal-tb;
+    transform: none;
+  }
+  .rlInput:checked + .rlP .rlTab {
+    padding: 22px 20px 0;
+  }
+  .rlBody {
+    position: static;
+    display: none;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+    min-width: 0;
+    padding: 16px 20px 24px;
+  }
+  .rlInput:checked + .rlP .rlBody {
+    display: grid;
+  }
+  .rlTxt h3 {
+    font-size: 30px;
+  }
+  .rlSc {
+    justify-items: start;
+  }
+  /* En el celular va una escena por rol. «Mi agenda» a su ancho natural no entra entera en la tarjeta: queda la ficha. */
+  .rlSc .rlMiAgenda,
+  .rlSc .rlReportes,
+  .rlSc .rlMail {
+    display: none;
+  }
+  .rlSc .rlFicha {
+    justify-self: start;
+    --sc-u: min(1.3px, calc((100vw - 72px) / 270));
+  }
+  /* La agenda con dos profesionales (la grilla se reacomoda sola al esconder las celdas del tercero). */
+  .rlSc .rlAgenda {
+    width: calc(430 * var(--sc-u));
+    --sc-u: min(1px, calc((100vw - 72px) / 430));
+  }
+  .rlSc .rlAgenda [data-col="3"] {
+    display: none;
+  }
+  .rlSc .rlCaja {
+    --sc-u: min(1px, calc((100vw - 72px) / 420));
+  }
+  .rlSc .rlPortal {
+    justify-self: start;
+    --sc-u: 0.82px;
+  }
+
+  .mods {
+    display: block;
+    margin-top: 34px;
+  }
+  .mdRow {
+    grid-template-columns: 36px minmax(0, 1fr);
+    padding: 18px 0 20px;
+  }
+  .mdRow::before {
+    display: none;
+  }
+  .mdInput:checked + .mdRow {
+    padding-left: 0;
+    border-bottom-color: transparent;
+  }
+  .mdText {
+    font-size: 15.5px;
+  }
+  .mdName {
+    padding-right: 34px;
+    color: white;
+  }
+  /* El «+» del acordeón (pasa a «×» en la fila abierta). */
+  .mdRow::after {
+    content: "";
+    position: absolute;
+    top: 26px;
+    right: 4px;
+    width: 14px;
+    height: 14px;
+    background:
+      linear-gradient(white, white) 50% / 100% 2px no-repeat,
+      linear-gradient(white, white) 50% / 2px 100% no-repeat;
+    transition: transform 0.4s var(--e-salida);
+  }
+  .mdInput:checked + .mdRow::after {
+    transform: rotate(45deg);
+  }
+  .mf {
+    position: static;
+    display: none;
+    height: auto;
+    margin: 0 0 22px;
+    padding: 20px 14px;
+    border-radius: 20px;
+    opacity: 1;
+    visibility: visible;
+    clip-path: none;
+    transition: none;
+    --sc-u: 1px;
+  }
+  .mdInput:checked + .mdRow + .mf {
+    display: grid;
+    clip-path: none;
+  }
+  .mf[data-scene="semana"],
+  .mf[data-scene="caja-corta"] {
+    --sc-u: min(1px, calc((100vw - 60px) / 420));
+  }
+  .mf[data-scene="reportes"],
+  .mf[data-scene="cobros-online"] {
+    --sc-u: min(1px, calc((100vw - 60px) / 400));
+  }
+  .mf[data-scene="ficha"],
+  .mf[data-scene="cobro"],
+  .mf[data-scene="plan"],
+  .mf[data-scene="portal"] {
+    --sc-u: 1.1px;
+  }
+
+  .imp {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 36px;
+  }
+  .impSc .impSheet {
+    --sc-u: min(0.9px, calc((100vw - 60px) / 430));
+  }
+  .impSc .impReview {
+    margin-top: -2px;
+    --sc-u: min(1px, calc((100vw - 60px) / 350));
+  }
+
+  .offerG {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 40px;
+  }
+  .offerTitle {
+    font-size: clamp(36px, 10.6vw, 64px);
+  }
+  .offerB {
+    grid-template-columns: 1fr;
+    gap: 16px;
+    margin-top: 26px;
+  }
+  .offerN b {
+    font-size: 84px;
+  }
+  .offerText {
+    font-size: 17px;
+  }
+  .offerSite {
+    order: -1;
+    margin: -120px 6px 0;
+    --sc-u: min(1.3px, calc((100vw - 44px) / 320));
+  }
+  .lvls {
+    grid-template-columns: 1fr;
+    margin-top: 44px;
+    border-top: 0;
+  }
+  .lvls li {
+    padding: 16px 0 22px;
+    border-top: 3px solid var(--navy-900);
+  }
+
+  .sgdG,
+  .qa {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 34px;
+  }
+  .sgdHd,
+  .qaHd {
+    position: static;
+  }
+  .sgdPat {
+    height: 520px;
+    opacity: 0.46;
+    -webkit-mask-image: linear-gradient(200deg, black 10%, transparent 60%);
+    mask-image: linear-gradient(200deg, black 10%, transparent 60%);
+  }
+  .howPat {
+    height: 300px;
+  }
+  .steps {
+    grid-template-columns: 1fr;
+    gap: 34px;
+    margin-top: 40px;
+  }
+  .stepN {
+    font-size: 104px;
+  }
+  .faq summary {
+    grid-template-columns: minmax(0, 1fr) 38px;
+    gap: 14px;
+    padding: 20px 0;
+  }
+  .faq summary i {
+    width: 38px;
+    height: 38px;
+  }
+  .faq details > p {
+    padding: 0 0 24px;
+    font-size: 16.5px;
+  }
+}
+
+/* ── Celular (el corte del shell, 899 px) ───────────────────────────────── */
+@media (max-width: 899px) {
+  /* GA WEB-Z VIS: la agenda del hero con dos profesionales. Tres columnas en los 358 px de un celular dejan 105 por
+     turno y no entra ni el nombre del servicio; la grilla se reacomoda sola al esconder las dos celdas del tercero
+     (`components/scenes/agenda.tsx`). La unidad sale del ancho: 1 px en el celular, hasta 1,4 en una tablet. */
+  .board {
+    --sc-u: clamp(1px, calc(91.6vw / 360), 1.4px);
+  }
+  /* Fuera del flujo y no `display: none`: prender y apagar el `display` reinicia la entrada de esos turnos (pasa al
+     cruzar los 899 px y en una captura de página entera, que redimensiona la ventana: la columna salía vacía). */
+  .board .boardAgenda [data-col="3"] {
+    position: absolute;
+    visibility: hidden;
+  }
+}

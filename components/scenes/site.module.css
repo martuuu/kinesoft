@@ -1,0 +1,92 @@
+/* GA WEB-1c · Escenas III · sitio del consultorio (Base). Medidas en `--sc-u` y movimiento con `--p` (`kit-b`). */
+
+.root {
+  overflow: hidden;
+  width: calc(320 * var(--sc-u, 1px));
+  max-width: 100%;
+}
+
+/* ── Barra del navegador: tres puntos y la dirección ── */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: calc(5 * var(--sc-u, 1px));
+  padding: calc(8 * var(--sc-u, 1px)) calc(10 * var(--sc-u, 1px));
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--navy-900) 3%, var(--card-bg));
+}
+.bar i {
+  display: block;
+  width: calc(7 * var(--sc-u, 1px));
+  height: calc(7 * var(--sc-u, 1px));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--navy-900) 14%, transparent);
+}
+.url {
+  overflow: hidden;
+  flex: 1;
+  margin-left: calc(6 * var(--sc-u, 1px));
+  padding: calc(3 * var(--sc-u, 1px)) calc(9 * var(--sc-u, 1px));
+  border-radius: 999px;
+  background: var(--card-bg);
+  font-family: var(--font-mono);
+  font-size: calc(9.5 * var(--sc-u, 1px));
+  color: var(--navy-500);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ── Cabecera del sitio: el monograma grande, el nombre, la frase y los accesos ── */
+.hero {
+  display: grid;
+  justify-items: center;
+  gap: calc(6 * var(--sc-u, 1px));
+  padding: calc(26 * var(--sc-u, 1px)) calc(16 * var(--sc-u, 1px)) calc(24 * var(--sc-u, 1px));
+  text-align: center;
+  background: linear-gradient(180deg, var(--sky-50), var(--card-bg));
+}
+.mono {
+  display: grid;
+  place-items: center;
+  width: calc(54 * var(--sc-u, 1px));
+  height: calc(54 * var(--sc-u, 1px));
+  margin-bottom: calc(4 * var(--sc-u, 1px));
+  border-radius: calc(16 * var(--sc-u, 1px));
+  background: linear-gradient(135deg, var(--sky-700), var(--sky-500));
+  font-size: calc(20 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--card-bg);
+}
+.name {
+  font-size: calc(18 * var(--sc-u, 1px));
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  opacity: clamp(0, calc((var(--p, 1) - 0.1) / 0.2), 1);
+}
+.tagline {
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  color: var(--navy-500);
+  opacity: clamp(0, calc((var(--p, 1) - 0.25) / 0.2), 1);
+}
+.actions {
+  display: flex;
+  gap: calc(8 * var(--sc-u, 1px));
+  margin-top: calc(8 * var(--sc-u, 1px));
+  opacity: clamp(0, calc((var(--p, 1) - 0.5) / 0.25), 1);
+}
+.primary,
+.secondary {
+  padding: calc(7 * var(--sc-u, 1px)) calc(14 * var(--sc-u, 1px));
+  border-radius: 999px;
+  font-size: calc(11 * var(--sc-u, 1px));
+  font-weight: 700;
+}
+.primary {
+  background: var(--sky-700);
+  color: var(--card-bg);
+}
+.secondary {
+  border: 1px solid color-mix(in srgb, var(--sky-700) 35%, transparent);
+  color: var(--sky-700);
+}

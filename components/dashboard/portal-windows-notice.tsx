@@ -75,7 +75,14 @@ export function PortalWindowsNotice() {
         <ButtonLink href={PORTAL_WINDOWS_NOTICE_HREF} variant="primary" size="md">
           {COPY.setupCta}
         </ButtonLink>
-        <Button type="button" variant="ghost" size="md" onClick={() => void dismiss()} disabled={save.busy}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="md"
+          onClick={() => void dismiss()}
+          disabled={save.busy}
+          busy={save.isBusy("portalNotice")}
+        >
           {COPY.dismiss}
         </Button>
       </div>

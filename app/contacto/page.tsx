@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { GaMount } from "@/components/analytics/ga-mount";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { StatusHeading, StatusLink, StatusText } from "@/app/plataforma-mfa/shared";
 import { ContactForm } from "@/components/landing/contact-form";
@@ -22,6 +23,7 @@ import {
 } from "@/lib/tickets-types";
 import { LEAD_PHONE_MAX, SUPPORT_BODY_MAX } from "@/lib/support-threads-types";
 import { logger } from "@/lib/logger";
+import { absoluteUrl } from "@/lib/seo/metadata";
 
 /**
  * `/contacto?motivo=<slug>&plan=<SaasPlan>` (PV §27, TK-U2): la entrada pública ÚNICA de contacto. Reemplaza a los
@@ -49,6 +51,11 @@ import { logger } from "@/lib/logger";
  *
  * Superficie pública (C-F3, grupo de bundle `public`): `AuthShell centered`, sin providers, Drawer, Modal, Toast ni
  * framer. Lo único cliente son los dos forms (`useFormState`, funcionan sin JS). `force-dynamic`: lee la cookie.
+ *
+ * GA4-MNT (plan «GA» §5.8; decisión de Martin del 21-nov: GA4 mide solo el sitio público y el alta): `GaMount` va SOLO
+ * en la rama del form de lead (quien escribe sin sesión o sin consultorio, el embudo). Con sesión la página es de
+ * alguien que ya usa la app (redirect a Configuración, o el form de un consultorio bloqueado): ahí no se monta nada
+ * de Google. Sin `NEXT_PUBLIC_GA_ID` no renderiza nada.
  */
 export const dynamic = "force-dynamic";
 
@@ -66,7 +73,10 @@ export function generateMetadata({ searchParams }: { searchParams: SearchParams 
   // Solo `/contacto` pelado se indexa: las variantes por motivo son entradas desde otras pantallas (o de una sesión
   // bloqueada) y no tienen nada que buscar.
   const isDefault = !motivo && !first(searchParams.plan);
-  return isDefault ? { title } : { title, robots: { index: false, follow: true } };
+  // [GA-5-ZF B5] Canónica absoluta a `/contacto` sin consulta, en todas las variantes: `?motivo=` y `?plan=` son la
+  // misma página para un buscador.
+  const alternates = { canonical: absoluteUrl("/contacto") };
+  return isDefault ? { title, alternates } : { title, alternates, robots: { index: false, follow: true } };
 }
 
 async function readSnapshot(): Promise<AccessSnapshot | null> {
@@ -110,20 +120,26 @@ export default async function ContactoPage({ searchParams }: { searchParams: Sea
   if (leadForm) {
     const copy = TICKET_PAGE_COPY[source];
     return (
-      <AuthShell variant="centered" introAs="p">
-        <StatusHeading title={copy.title} />
-        <StatusText last>{copy.sub}</StatusText>
-        <ContactForm
-          // Página dinámica: el instante del render es el de ahora (el anti-bot pide ≥ 3 s hasta el envío).
-          startedAt={Date.now()}
-          planOptions={CONTACT_PLAN_OPTIONS}
-          limits={CONTACT_LIMITS}
-          source={isTicketSourceAllowed("LEAD", source) ? source : undefined}
-          defaultPlan={contactPlanOf(first(searchParams.plan))}
-          title={copy.title}
-          stacked
-        />
-      </AuthShell>
+      <>
+        <AuthShell variant="centered" introAs="p">
+          <StatusHeading title={copy.title} />
+          <StatusText last>{copy.sub}</StatusText>
+          <ContactForm
+            // Página dinámica: el instante del render es el de ahora (el anti-bot pide ≥ 3 s hasta el envío).
+            startedAt={Date.now()}
+            planOptions={CONTACT_PLAN_OPTIONS}
+            limits={CONTACT_LIMITS}
+            source={isTicketSourceAllowed("LEAD", source) ? source : undefined}
+            defaultPlan={contactPlanOf(first(searchParams.plan))}
+            title={copy.title}
+            stacked
+            // [GA-5-ZF M4] El pedido del Sitio PRO se mide aparte del contacto común (`generate_lead`, §5.8). Se mira el
+            // motivo crudo: `sitio-pro` es un alias de `precio` y `motivoOfSource` devuelve «precio».
+            gaLeadType={first(searchParams.motivo) === "sitio-pro" ? "sitio_pro" : "contacto"}
+          />
+        </AuthShell>
+        <GaMount />
+      </>
     );
   }
 

@@ -60,7 +60,8 @@ const cap = (t: string) => t.charAt(0).toLocaleUpperCase("es-AR") + t.slice(1);
 
 export type MailSceneView = ReturnType<typeof mailSceneView>;
 
-export function mailSceneView() {
+/** `deposit: false` (INT-5): el mail de un turno sin seña (deploy con los cobros online apagados). */
+export function mailSceneView({ deposit = true }: { deposit?: boolean } = {}) {
   const c = SCENE_STORY;
   const start = c.booking;
   const end = new Date(start.getTime() + c.service.durationMin * 60_000);
@@ -73,7 +74,7 @@ export function mailSceneView() {
     /** La tarjeta del turno del mail: día, horario, profesional y la seña. */
     box: {
       main: `${cap(bookingDayLongAR(start))} · ${bookingTimeAR(start)} a ${bookingTimeAR(end)}`,
-      sub: `${c.julia.name} · ${MAIL_COPIED.depositPaid(formatARS(c.depositCents))}`,
+      sub: deposit ? `${c.julia.name} · ${MAIL_COPIED.depositPaid(formatARS(c.depositCents))}` : c.julia.name,
     },
     policy: MAIL_COPIED.policy(windowPhrase(SCENE_WINDOWS.rescheduleMinMinutes), windowPhrase(SCENE_WINDOWS.cancelMinMinutes)),
     cta: MAIL_COPIED.cta,

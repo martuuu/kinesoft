@@ -37,6 +37,12 @@ const st = vi.hoisted(() => ({
 }));
 
 // React `cache()` solo existe en el build react-server que empaqueta Next: acá, pass-through (como integration-setup).
+// GA LOAD-PUB: el botón de la server action es una isla con `useFormStatus` (el react-dom de node_modules es el 18
+// estable y no lo trae; en la app lo da el React canary de Next).
+vi.mock("react-dom", async (orig) => ({
+  ...(await orig<typeof import("react-dom")>()),
+  useFormStatus: () => ({ pending: false, data: null, method: null, action: null }),
+}));
 vi.mock("react", async (orig) => ({ ...(await orig<typeof import("react")>()), cache: <T,>(fn: T) => fn }));
 vi.mock("@/lib/portal-identity-internal", async (orig) => ({
   ...(await orig<typeof import("@/lib/portal-identity-internal")>()),

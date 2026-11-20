@@ -241,7 +241,13 @@ export function EmailStep({
           </p>
         )}
       </div>
-      <button type="submit" className={`${s.btn} ${s.primary}`} aria-disabled={busy}>
+      {/* GA LOAD-PUB: `aria-busy` + `.k-busy` = la A4 en el botón que trabaja (antes solo el texto «Enviando…»). */}
+      <button
+        type="submit"
+        className={`${s.btn} ${s.primary} k-busy`}
+        aria-disabled={busy}
+        aria-busy={busyKey === (otp ? "send" : "link") || undefined}
+      >
         {busyKey === (otp ? "send" : "link") ? (
           C.sending
         ) : (
@@ -257,7 +263,13 @@ export function EmailStep({
       <p className={`${s.hint} ${s.center}`}>{otp ? C.codeLead : C.linkLead}</p>
       {otp && (
         // H-OTP «Prefiero un link»: el link mágico sigue disponible con el código prendido (mismo email).
-        <button type="button" className={`${s.btn} ${s.ghost}`} onClick={onLink} aria-disabled={busy}>
+        <button
+          type="button"
+          className={`${s.btn} ${s.ghost} k-busy`}
+          onClick={onLink}
+          aria-disabled={busy}
+          aria-busy={(otp && busyKey === "link") || undefined}
+        >
           {busyKey === "link" ? C.sending : C.preferLink}
         </button>
       )}
@@ -356,8 +368,9 @@ export function WaitStep({
           </div>
           <button
             type="submit"
-            className={`${s.btn} ${s.primary}`}
+            className={`${s.btn} ${s.primary} k-busy`}
             aria-disabled={code.length < PORTAL_CODE_MIN || busyKey !== null || undefined}
+            aria-busy={busyKey === "verify" || undefined}
           >
             {busyKey === "verify" ? C.verifying : C.verify}
           </button>
@@ -370,8 +383,9 @@ export function WaitStep({
       )}
       <button
         type="button"
-        className={`${s.btn} ${s.ghost}`}
+        className={`${s.btn} ${s.ghost} k-busy`}
         aria-disabled={secondsLeft > 0 || busyKey !== null || undefined}
+        aria-busy={busyKey === "resend" || undefined}
         onClick={onResend}
       >
         {busyKey === "resend" ? C.sending : portalResendLabel(secondsLeft, isCode ? C.resend : C.resendLink)}

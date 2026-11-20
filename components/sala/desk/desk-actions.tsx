@@ -469,6 +469,9 @@ export function DeskMenu({ entry }: { entry: DeskEntry }) {
             role="menuitem"
             className="desk-menu-item"
             disabled={api.pendingIds.has(b.id)}
+            // GA · LOAD-MISC: como los botones de la fila (CF4 ZF2): si se reabre el menú mientras la fila manda,
+            // «cargando» y no «no se puede».
+            aria-busy={api.pendingIds.has(b.id) || undefined}
             onClick={() => {
               close(true);
               api.run(entry, it.action);

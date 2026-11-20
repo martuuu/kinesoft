@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { GaMount } from "@/components/analytics/ga-mount";
 import { MarketingShell } from "@/components/marketing/shell";
 
 /**
@@ -12,7 +13,17 @@ import { MarketingShell } from "@/components/marketing/shell";
  *
  * WEB-1: el marco es el shell real (`components/marketing/shell.tsx`): encabezado, menú del celular y pie del sistema de
  * LAB-4. Su única isla es la barra del encabezado; el contenido de cada página sigue siendo provisorio hasta WEB-2.
+ *
+ * GA4-MNT (plan «GA» §5.8, corrida 5): `GaMount` va acá, fuera del shell y después de él (el banner de consentimiento
+ * es fijo abajo y el script en línea tiene que encontrarlo ya parseado). Server, sin JS de React; sin
+ * `NEXT_PUBLIC_GA_ID` no renderiza nada, así que la página estática sale idéntica con GA4 apagado. Nunca en el root
+ * ni en la app: `[GA-GA4-MNT2]` fija dónde se monta.
  */
 export default function MarketingLayout({ children }: { children: ReactNode }) {
-  return <MarketingShell surface="marketing">{children}</MarketingShell>;
+  return (
+    <>
+      <MarketingShell surface="marketing">{children}</MarketingShell>
+      <GaMount />
+    </>
+  );
 }

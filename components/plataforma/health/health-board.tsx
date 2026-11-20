@@ -42,6 +42,7 @@ function RowAction({ action }: { action: HealthRowAction }) {
   const toast = useToast();
   const runPlatform = usePlatformAction();
   const syncEmail = useSyncEmail();
+  // [GA-LOAD-PLT] Cada fila tiene un solo botón: `busy` le pone la A4 y `aria-busy` mientras repara.
   const [busy, setBusy] = useState(false);
 
   async function guarded(fn: () => Promise<void>) {
@@ -74,7 +75,7 @@ function RowAction({ action }: { action: HealthRowAction }) {
       return <span style={{ fontSize: 12, color: "var(--navy-500)", maxWidth: 240, lineHeight: 1.4 }}>{action.note}</span>;
     case "syncEmail":
       return (
-        <Button variant="ghost" disabled={busy} onClick={() => guarded(() => syncEmail(action))}>
+        <Button variant="ghost" disabled={busy} busy={busy} onClick={() => guarded(() => syncEmail(action))}>
           Sincronizar email
         </Button>
       );
@@ -83,6 +84,7 @@ function RowAction({ action }: { action: HealthRowAction }) {
         <Button
           variant="ghost"
           disabled={busy}
+          busy={busy}
           onClick={() =>
             guarded(async () => {
               const ok = await confirm({
@@ -115,6 +117,7 @@ function RowAction({ action }: { action: HealthRowAction }) {
         <Button
           variant="ghost"
           disabled={busy}
+          busy={busy}
           onClick={() =>
             guarded(async () => {
               const ok = await confirm({

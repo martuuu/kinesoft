@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { absoluteUrl } from "@/lib/seo/metadata";
+import { GaMount } from "@/components/analytics/ga-mount";
 import { SignupScreen } from "@/components/screens/signup-screen";
 import { getSessionUser } from "@/lib/onboarding-internal";
 import { signupMode } from "@/lib/env";
@@ -7,7 +10,8 @@ import { visibleOAuthProviders } from "@/lib/oauth-providers-public";
 import { getPublicPlanCatalog } from "@/lib/saas-plans-public";
 import { PLAN_DEFAULTS } from "@/lib/saas-plans-logic";
 
-export const metadata = { title: "Crear cuenta" };
+// [GA-5-ZF B5] Canónica absoluta sin consulta: `?invite=` (que igual redirige) o cualquier `?utm_*` no son otra página.
+export const metadata: Metadata = { title: "Crear cuenta", alternates: { canonical: absoluteUrl("/signup") } };
 export const dynamic = "force-dynamic";
 
 /**
@@ -18,6 +22,12 @@ export const dynamic = "force-dynamic";
  * `/invite/<token>` (IAM-2b: nombre + contraseña → cuenta confirmada + membresía), así que los links viejos
  * (mails de invitación anteriores a IAM-2, el «¿No tenés cuenta?» de versiones previas) se redirigen del
  * lado del server, antes de pintar nada y con o sin sesión: `/invite` decide qué mostrar en cada caso.
+ *
+ * GA4-MNT (plan «GA» §5.8; decisión de Martin del 21-nov: GA4 mide solo el sitio público y el alta): `GaMount` va en
+ * las dos variantes (form y alta asistida), DESPUÉS de los redirects: quien llega con sesión o con `?invite=` no ve
+ * nada de Google. Sin `NEXT_PUBLIC_GA_ID` no renderiza nada. Salir del alta hacia la app es navegación dura (§5.8
+ * barrera 4): el submit no navega (muestra «Revisá tu email» acá mismo; la app se abre desde el link del mail, en un
+ * documento nuevo) y el OAuth sale del sitio; los links a `/login` de la pantalla los fija `[GA-GA4-MNT4]`.
  */
 export default async function SignupPage({
   searchParams,
@@ -36,12 +46,22 @@ export default async function SignupPage({
   // alta el equipo. El copy se arma acá, del lado del server, con el mismo texto que el rechazo; el «Escribinos» va al
   // form de contacto con `motivo=alta` (PV §27, LG-U: todo contacto entra como ticket en Plataforma).
   if (signupMode() === "assisted") {
-    return <SignupScreen assisted={{ message: signupAssistedMessage() }} />;
+    return (
+      <>
+        <SignupScreen assisted={{ message: signupAssistedMessage() }} />
+        <GaMount />
+      </>
+    );
   }
   // VX2-a: los días de prueba del plan Individual salen del catálogo público (`SaasPlanConfig`, lo edita Plataforma);
   // sin base (`[]`, el catálogo nunca tira) caen al default del código, que es el mismo con el que nace la prueba.
   // Los dos lookups van en paralelo: cada uno tiene su propio tope y ninguno tira.
   const [catalog, providers] = await Promise.all([getPublicPlanCatalog(), visibleOAuthProviders()]);
   const trialDays = catalog.find((p) => p.plan === "INDIVIDUAL")?.trialDays ?? PLAN_DEFAULTS.INDIVIDUAL.trialDays;
-  return <SignupScreen providers={providers} trialDays={trialDays} />;
+  return (
+    <>
+      <SignupScreen providers={providers} trialDays={trialDays} />
+      <GaMount />
+    </>
+  );
 }

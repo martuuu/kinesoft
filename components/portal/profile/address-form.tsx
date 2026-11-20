@@ -15,7 +15,6 @@
  * - Todo por `useLightSave`; al terminar, de vuelta al Perfil (prototipo `data-go-submit="#perfil"`).
  */
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { useLightSave } from "@/hooks/use-light-save";
 import { addAddress, archiveAddress, updateAddress } from "@/lib/patient-user-profile";
 import { PortalSheet } from "@/components/portal/ui/sheet";
@@ -55,7 +54,6 @@ export type AddressFormProps = {
 const blank = (x: string) => (x.trim() === "" ? null : x);
 
 export function AddressForm(p: AddressFormProps) {
-  const router = useRouter();
   const save = useLightSave();
   const [v, setV] = useState(p.initial);
   const [primary, setPrimary] = useState(p.initialPrimary || p.lockedPrimary);
@@ -85,7 +83,8 @@ export function AddressForm(p: AddressFormProps) {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (p.atMax && !p.id) return;
-    save.run("save", async () => {
+    // GA LOAD-PUB: `navigateTo` de `useLightSave` (no `router.push` después): «Guardando…» sigue hasta que llega la lista.
+    save.run("save", async (navigateTo) => {
       setError(null);
       const r = p.id
         ? await updateAddress({
@@ -97,21 +96,21 @@ export function AddressForm(p: AddressFormProps) {
           })
         : await addAddress({ ...fields(), isPrimary: primary, propagateToSlugs: propagate });
       if (!r.ok) return fail(r);
-      router.push(p.doneHref);
+      navigateTo(p.doneHref);
     });
   };
 
   const remove = () => {
     if (!p.id) return;
     const id = p.id;
-    save.run("remove", async () => {
+    save.run("remove", async (navigateTo) => {
       setError(null);
       const r = await archiveAddress({ id, propagateToSlugs: propagate });
       if (!r.ok) {
         setConfirmOpen(false);
         return fail(r);
       }
-      router.push(p.doneHref);
+      navigateTo(p.doneHref);
     });
   };
 
@@ -206,7 +205,7 @@ export function AddressForm(p: AddressFormProps) {
         </p>
       ) : null}
       <div className={s.actions}>
-        <button type="submit" className={`${s.btn} ${s.primary}`} disabled={save.busy || blocked} aria-busy={saving || undefined}>
+        <button type="submit" className={`${s.btn} ${s.primary} k-busy`} disabled={save.busy || blocked} aria-busy={saving || undefined}>
           {saving ? C.saving : C.saveAddress}
         </button>
         {p.id ? (
@@ -224,7 +223,7 @@ export function AddressForm(p: AddressFormProps) {
           dismissible={!removing}
           footer={
             <div className={s.actions}>
-              <button type="button" className={`${s.btn} ${s.danger}`} disabled={save.busy} aria-busy={removing || undefined} onClick={remove}>
+              <button type="button" className={`${s.btn} ${s.danger} k-busy`} disabled={save.busy} aria-busy={removing || undefined} onClick={remove}>
                 {removing ? C.removing : C.removeConfirm}
               </button>
               <button type="button" className={`${s.btn} ${s.ghost}`} disabled={removing} onClick={() => setConfirmOpen(false)}>

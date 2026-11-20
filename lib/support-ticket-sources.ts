@@ -75,6 +75,22 @@ export const TICKET_MOTIVO = {
 
 export type TicketMotivo = keyof typeof TICKET_MOTIVO;
 
+/**
+ * Motivos ALIAS: entran por `/contacto?motivo=<slug>` y abren un ticket con un origen que ya existe, sin ser el slug
+ * propio de ese origen (`motivoOfSource` sigue devolviendo el de `TICKET_MOTIVO`, que es el que usan los filtros de
+ * Plataforma y los borradores de Configuración).
+ *
+ * `sitio-pro` (GA, plan §2c: el Sitio PRO es «a presupuesto» y su CTA de `/precios` y de la home va a
+ * `/contacto?motivo=sitio-pro`): hasta la corrida 5 caía en el default (`LANDING`, «Web · contacto») y el pedido de
+ * presupuesto se mezclaba con cualquier consulta. Va como `PRICING` («Web · precios»): es un pedido de precio. Un
+ * origen propio (`SITE_PRO`) exige sumar el valor al enum `SupportTicketSource` y al CHECK
+ * `SupportThread_source_check` de M19, o sea una migración: queda como handoff para la del bloque SIT (M42), con su
+ * slug en `TICKET_MOTIVO` y su etiqueta. Lo fija `[GA-GA4-MNT6]`.
+ */
+export const TICKET_MOTIVO_ALIAS = {
+  "sitio-pro": "PRICING",
+} as const satisfies Record<string, SupportTicketSourceValue>;
+
 const SOURCE_TO_MOTIVO = Object.fromEntries(
   Object.entries(TICKET_MOTIVO).map(([slug, source]) => [source, slug])
 ) as Record<SupportTicketSourceValue, TicketMotivo>;
@@ -93,7 +109,10 @@ export function isSupportTicketSource(v: unknown): v is SupportTicketSourceValue
 export function ticketSourceFromMotivo(raw: unknown): SupportTicketSourceValue {
   if (typeof raw !== "string") return "LANDING";
   const slug = raw.trim().toLowerCase();
-  return Object.prototype.hasOwnProperty.call(TICKET_MOTIVO, slug) ? TICKET_MOTIVO[slug as TicketMotivo] : "LANDING";
+  if (Object.prototype.hasOwnProperty.call(TICKET_MOTIVO, slug)) return TICKET_MOTIVO[slug as TicketMotivo];
+  if (Object.prototype.hasOwnProperty.call(TICKET_MOTIVO_ALIAS, slug))
+    return TICKET_MOTIVO_ALIAS[slug as keyof typeof TICKET_MOTIVO_ALIAS];
+  return "LANDING";
 }
 
 export function motivoOfSource(source: SupportTicketSourceValue): TicketMotivo {

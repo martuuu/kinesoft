@@ -25,16 +25,6 @@ const PERSON_PATTERNS: RegExp[] = [/[Kk]inesi[oó]log(?:o|a|os|as)\b/g, /(?<=["'
 
 const ALLOWLIST: { file: string; fragment: string; reason: string }[] = [
   {
-    file: "components/landing/specialty.tsx",
-    fragment: "Enfoque exclusivo para kinesiólogos y osteópatas",
-    reason: "Landing: describe a quién apunta el producto, no rotula a una persona del consultorio (§31.4: la landing no cambia).",
-  },
-  {
-    file: "components/landing/specialty.tsx",
-    fragment: '<span className={s.disc}>Kine</span>',
-    reason: "Landing: chip de disciplina (Kine/Osteo), no la persona.",
-  },
-  {
     file: "lib/plan-display.ts",
     fragment: 'KINESIOLOGY: "Kine"',
     reason: "Rótulo corto de la DISCIPLINA del plan (Kine · 3/10), no de la persona (§31.4: la disciplina no cambia).",

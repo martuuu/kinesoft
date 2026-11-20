@@ -287,7 +287,17 @@ describe("[GA-WEB-0D] isla Reveal", () => {
     const dom = fakeDom([el(100, 200)]);
     watchReveal();
     expect(dom.selector()).toBe("[data-rv]:not([data-inview]),[data-play]:not([data-inview])");
-    expect(dom.options()).toEqual({ rootMargin: "0px 0px -12% 0px" });
+    // La franja de abajo es el 12 % de la ventana (800 → 96 px)…
+    expect(dom.options()).toEqual({ rootMargin: "0px 0px -96px 0px" });
+  });
+
+  it("[GA-WEBZ-VIS-1] la franja de abajo tiene tope: en una ventana altísima (captura de página entera) no se traga el cierre", () => {
+    // Con el 12 % a secas, en una ventana de 16.000 px (el alto de la home) la franja medía 1.920 y las últimas piezas
+    // de la página (el cierre: título, párrafo y botones) nunca la cruzaban: quedaban ocultas con `data-motion`.
+    const dom = fakeDom([el(100, 200)]);
+    (window as unknown as { innerHeight: number }).innerHeight = 16000;
+    watchReveal();
+    expect(dom.options()).toEqual({ rootMargin: "0px 0px -110px 0px" });
   });
 
   it("[GA-WEB-0D-9] carga desde afuera: lo que ya se veía queda data-inview=\"0\" ANTES de data-motion; lo de abajo entra después con \"\"", () => {

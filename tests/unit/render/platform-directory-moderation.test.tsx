@@ -7,6 +7,8 @@ import { renderToStaticMarkup } from "react-dom/server";
  * reemplaza por un marcador que deja ver qué props reciben. `lib/platform-directory-read` se reemplaza por su
  * constante: es server-only (Prisma + sesión) y las listas solo toman de ahí el tope y los tipos.
  */
+// GA LOAD-PLT: la búsqueda es `NavForm` (isla cliente con `useNavigate`).
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {} }) }));
 vi.mock("@/lib/platform-directory-read", () => ({ PLATFORM_DIRECTORY_LIMIT: 200 }));
 vi.mock("@/components/plataforma/directory/moderation-actions", () => ({
   ClinicModerationActions: (p: { tenantId: string; hidden: unknown }) => (

@@ -21,9 +21,12 @@ vi.mock("@/lib/clinic-site-internal", () => ({ listEnabledSiteSlugs: async () =>
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
 import { env } from "@/lib/env";
+import { sitemapEntries } from "@/lib/marketing/routes";
 
 const BASE = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
-const FIXED = [`${BASE}/`, `${BASE}/login`, `${BASE}/terminos`, `${BASE}/privacidad`, `${BASE}/contacto`];
+// GA SEO-1: lo fijo sale del registro de rutas públicas (`sitemapEntries()`); el orden y el contenido los fija
+// `robots-sitemap.test.ts`. Acá importa qué suma cada modo del directorio encima de eso.
+const FIXED = sitemapEntries().map((e) => (e.path === "/" ? `${BASE}/` : `${BASE}${e.path}`));
 
 const SNAP: DirectorySnapshot = {
   version: 1,

@@ -139,10 +139,11 @@ export function HeaderBar({ logo, items, login, signup }: Props) {
               </li>
             </ul>
           </nav>
-          <Link href={signup.href} className={s.cta}>
+          {/* `<a>` plano (GA-5-ZF M3): al alta se entra con navegación dura, §5.8 barrera 4 (como «Ingresar»). */}
+          <a href={signup.href} className={s.cta}>
             <span className={s.ctaFull}>{signup.label}</span>
             <span className={s.ctaShort}>{signup.shortLabel}</span>
-          </Link>
+          </a>
           <button
             ref={toggleRef}
             type="button"
@@ -170,9 +171,9 @@ export function HeaderBar({ logo, items, login, signup }: Props) {
             <a href={login.href}>{login.label}</a>
           </li>
         </ul>
-        <Link href={signup.href} className={s.menuCta} onClick={close}>
+        <a href={signup.href} className={s.menuCta} onClick={close}>
           {signup.label} <i>{ARROW}</i>
-        </Link>
+        </a>
       </nav>
     </>
   );

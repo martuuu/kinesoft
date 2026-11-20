@@ -17,6 +17,7 @@ vi.mock("react", async (importOriginal) => {
 const h = vi.hoisted(() => ({ snapshot: null as unknown }));
 
 vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
   redirect: (to: string) => {
     throw new Error(`REDIRECT:${to}`);
   },
@@ -35,8 +36,10 @@ vi.mock("next/cache", () => ({ unstable_cache: (fn: unknown) => fn }));
 
 import { SupportContact } from "@/components/ui/support-contact";
 import { contactHref } from "@/lib/support-contact";
-import { SiteFooter } from "@/components/landing/site-footer";
-import { LandingPricing } from "@/components/landing/pricing";
+// INT-5 (GA corrida 5): el pie y las tarjetas de precios viejos de la landing se borraron; se prueba lo que los
+// reemplazó (shell del sitio de la marca y `PricingSection` de /precios y de la home).
+import { SiteFooter } from "@/components/marketing/site-footer";
+import { PricingSection } from "@/components/marketing/pricing";
 import { toPublicPlans } from "@/lib/saas-plans-public";
 import { PLAN_DEFAULTS, SAAS_PLANS } from "@/lib/saas-plans-logic";
 import SuspendidoPage from "@/app/suspendido/page";
@@ -117,25 +120,25 @@ describe("[TK-19] SupportContact → /contacto?motivo=… sin mailto", () => {
     expect(text(html)).not.toContain("desde el email de tu cuenta");
   });
 
-  it("footer de la landing → /contacto (con o sin email de soporte) y los links legales", () => {
+  it("pie del sitio de la marca → /contacto (con o sin email de soporte) y los links legales", () => {
     for (const email of ["", "soporte@ejemplo.com"]) {
       vi.stubEnv("NEXT_PUBLIC_SUPPORT_EMAIL", email);
       const html = renderToStaticMarkup(<SiteFooter />);
       expect(html).not.toContain("mailto:");
       expect(html).not.toContain('href="#contacto"');
-      expect(html).toMatch(/¿Dudas\? <a [^>]*href="\/contacto"[^>]*>Escribinos<\/a>\./);
       expect(html).toMatch(/<a href="\/contacto">Contacto<\/a>/);
-      expect(html).toContain('aria-label="Legales"');
+      expect(html).toMatch(/<h2[^>]*>Legales<\/h2>/);
       expect(html).toContain('href="/terminos"');
       expect(html).toContain('href="/privacidad"');
     }
   });
 
-  it("precios: «Pedinos el precio» → motivo=precio (con el plan); banda Libre → motivo=plan-libre&plan=LIBRE", () => {
+  it("precios: «Pedinos el precio» → motivo=precio (con el plan); Libre → motivo=plan-libre&plan=LIBRE", () => {
     const rows = SAAS_PLANS.map((plan) => ({ plan, ...PLAN_DEFAULTS[plan], priceCents: null }));
-    const html = renderToStaticMarkup(<LandingPricing plans={toPublicPlans(rows)} />);
+    const html = renderToStaticMarkup(<PricingSection plans={toPublicPlans(rows)} variant="full" />);
     expect(html).not.toContain('href="#contacto"');
-    expect(html).toMatch(/<a href="\/contacto\?motivo=precio&amp;plan=INDIVIDUAL"[^>]*>Pedinos el precio<\/a>/);
-    expect(html).toMatch(/<a class="[^"]*k-btn-lime[^"]*" href="\/contacto\?motivo=plan-libre&amp;plan=LIBRE">Escribinos/);
+    expect(html).not.toContain("mailto:");
+    expect(html).toMatch(/<a [^>]*href="\/contacto\?motivo=precio&amp;plan=INDIVIDUAL"[^>]*>Pedinos el precio<\/a>/);
+    expect(html).toMatch(/<a [^>]*href="\/contacto\?motivo=plan-libre&amp;plan=LIBRE"[^>]*>Escribinos<\/a>/);
   });
 });

@@ -69,3 +69,27 @@ describe("[FC-3g] BackupSetup", () => {
     expect(html).toContain(BACKUP_COPY.grant);
   });
 });
+
+describe("[GA-LOAD-MISC3] la acción en curso muestra la A4 en SU botón", () => {
+  const tag = (html: string, label: string) => new RegExp(`<button[^>]*>${label}</button>`).exec(html)?.[0] ?? "";
+
+  it("eligiendo carpeta: «Cambiar carpeta» con aria-busy; «Dejar de usar» solo deshabilitado", () => {
+    const html = view({ phase: "ready", folderName: "Respaldo HC", busy: true, busyAction: "choose" });
+    expect(tag(html, BACKUP_COPY.change)).toContain('aria-busy="true"');
+    const forget = tag(html, BACKUP_COPY.forget);
+    expect(forget).toContain("disabled");
+    expect(forget).not.toContain("aria-busy");
+  });
+
+  it("dejando de usarla: «Dejar de usar» con aria-busy", () => {
+    const html = view({ phase: "ready", folderName: "Respaldo HC", busy: true, busyAction: "forget" });
+    expect(tag(html, BACKUP_COPY.forget)).toContain('aria-busy="true"');
+    expect(tag(html, BACKUP_COPY.change)).not.toContain("aria-busy");
+  });
+
+  it("pidiendo permiso: «Dar permiso» con aria-busy; sin acción en curso, ninguno", () => {
+    const html = view({ phase: "needs-permission", folderName: "Respaldo HC", busy: true, busyAction: "grant" });
+    expect(tag(html, BACKUP_COPY.grant)).toContain('aria-busy="true"');
+    expect(view({ phase: "needs-permission", folderName: "Respaldo HC" })).not.toContain("aria-busy");
+  });
+});

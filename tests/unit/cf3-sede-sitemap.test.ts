@@ -15,6 +15,7 @@ vi.mock("@/lib/directory-internal", () => ({ getDirectorySnapshot: dir.fn }));
 
 import sitemap from "@/app/sitemap";
 import { env } from "@/lib/env";
+import { sitemapEntries } from "@/lib/marketing/routes";
 
 const BASE = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
 const prevMode = process.env.DIRECTORY_MODE;
@@ -45,7 +46,8 @@ describe("[CF3-SDU] sitemap de las sedes", () => {
     sites.fn.mockRejectedValueOnce(new Error("db down"));
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const urls = (await sitemap()).map((e) => e.url);
-    expect(urls).toEqual([`${BASE}/`, `${BASE}/login`, `${BASE}/terminos`, `${BASE}/privacidad`, `${BASE}/contacto`]);
+    // GA SEO-1: lo fijo sale del registro de rutas públicas (`sitemapEntries()`).
+    expect(urls).toEqual(sitemapEntries().map((e) => (e.path === "/" ? `${BASE}/` : `${BASE}${e.path}`)));
     expect(spy).toHaveBeenCalled();
   });
 });

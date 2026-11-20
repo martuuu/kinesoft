@@ -302,8 +302,8 @@ export const GA4_CSP_ROUTES = [
   { path: "/ayuda", subtree: true },
   { path: "/contacto", subtree: false },
   { path: "/signup", subtree: false },
-  // GA · 4b-ZF ([GA-4B-ZF-6a]): exacta, como en `ga4Routes()`: lo de abajo de /onboarding es app y no se mide.
-  { path: "/onboarding", subtree: false },
+  // GA4-MNT (decisión de Martin, 21-nov): GA4 mide solo el sitio público y el alta; `/onboarding` (detrás de sesión)
+  // salió de `ga4Routes()` y de acá. [GA-GA4-MNT1] lo fija.
 ];
 /** `source` de `headers()` de una entrada de la lista blanca (pura, exportada para el test). */
 export function ga4CspSources(routes) {

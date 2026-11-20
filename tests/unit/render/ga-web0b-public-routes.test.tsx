@@ -1,13 +1,18 @@
 /**
- * [GA-WEB-0B-1..7] Esqueleto de las rutas públicas de GA (plan «GA» §5.2 y §5.7, sesión WEB-0 B).
+ * [GA-WEB-0B-1..7] Rutas públicas de GA (plan «GA» §5.2 y §5.7): lo que sigue siendo contrato desde WEB-0 B, en la
+ * etapa WEB-2 (reescrito por SEO-1 en la corrida 5).
  *
- * Por qué: las páginas del sitio de la marca (`app/(marketing)/`) y la ayuda (`app/(ayuda)/ayuda/`) existen desde WEB-0 B
- * con contenido provisorio, para que las olas siguientes (WEB-1 shell, WEB-2 contenido, AYU, SEO-K/SEO-1) trabajen sobre
- * rutas reales con los guards ya puestos. Este test fija el contrato del esqueleto:
+ * Por qué: las páginas del sitio de la marca (`app/(marketing)/`) y la ayuda (`app/(ayuda)/ayuda/`) nacieron en WEB-0 B
+ * como esqueletos para que las olas siguientes trabajaran sobre rutas reales con los guards puestos. Con el contenido
+ * de WEB-2 adentro, lo que fijaba el esqueleto («Estamos…», el título como string suelto, `revalidate` prohibido) ya no
+ * es contrato: el contenido lo fijan los tests de cada sesión de WEB-2 (`ga-web2-*.test.tsx`), el título y la canónica
+ * salen del registro (`[GA-SEO-1-4]`) y `/precios` lleva ISR de 1 h como la home. Lo que queda acá:
  *   - el mapa del SEO (§5.7) completo, cada ruta `force-static` y las dinámicas con `dynamicParams = false`;
- *   - `noindex` en todas mientras el contenido sea provisorio (lo saca WEB-3: ese cambio reescribe [GA-WEB-0B-3]);
+ *   - ninguna página ni layout lee el request (cookies, headers, sesión, `searchParams`);
+ *   - `indexable` del registro = `robots` de la metadata real: indexables las de WEB-2, `noindex` la ayuda (hasta AYU);
  *   - un 404 estático por grupo (el del root lee la cookie → 500 en una página estática, DIR-Z-F1);
- *   - layouts server sin providers ni lectura del request, y registrados como shells de bundle.
+ *   - layouts server sin providers, con su `data-surface`, registrados como shells de bundle;
+ *   - slugs de primer nivel reservados (una sede `/<slug>` no puede tapar una página).
  * Lo que una superficie pública no puede importar (framer, toast, modal, drawer, providers) lo vigila, por el grafo
  * real, `tests/unit/public-surface-imports.test.ts`; los claims, `tests/unit/public-claims.test.ts`.
  */
@@ -16,8 +21,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
 import { RESERVED_SLUGS, isValidSlug } from "@/lib/onboarding-logic";
+import { findMarketingRoute } from "@/lib/marketing/routes";
 
 // Las sedes del sitemap salen de la base: acá no hay ninguna (como en `robots-sitemap.test.ts`).
 vi.mock("@/lib/clinic-site-internal", () => ({ listEnabledSiteSlugs: async () => [] }));
@@ -51,38 +56,19 @@ const MODULOS = [
 ];
 const TIPOS = ["profesionales-independientes", "consultorios", "clinicas", "kinesiologia", "osteopatia"];
 
-type StaticPage = { url: string; file: string; mod: { dynamic?: string; metadata?: Metadata; default: () => JSX.Element } };
-const STATIC_PAGES: StaticPage[] = [
-  { url: "/funcionalidades", file: "app/(marketing)/funcionalidades/page.tsx", mod: funcionalidades },
-  { url: "/precios", file: "app/(marketing)/precios/page.tsx", mod: precios },
-  { url: "/seguridad", file: "app/(marketing)/seguridad/page.tsx", mod: seguridad },
-  { url: "/ayuda", file: "app/(ayuda)/ayuda/page.tsx", mod: ayuda },
+type StaticMod = { dynamic?: string; metadata?: Metadata };
+const STATIC_PAGES: { url: string; mod: StaticMod }[] = [
+  { url: "/funcionalidades", mod: funcionalidades },
+  { url: "/precios", mod: precios },
+  { url: "/seguridad", mod: seguridad },
+  { url: "/ayuda", mod: ayuda },
 ];
 
-/** Las URLs concretas de las páginas dinámicas, con el render de cada una. */
-const DYNAMIC_URLS = [
-  ...MODULOS.map((m) => ({
-    url: `/funcionalidades/${m}`,
-    meta: () => modulo.generateMetadata({ params: { modulo: m } }),
-    el: () => modulo.default({ params: { modulo: m } }),
-    layout: MarketingLayout,
-  })),
-  ...TIPOS.map((t) => ({
-    url: `/para/${t}`,
-    meta: () => para.generateMetadata({ params: { tipo: t } }),
-    el: () => para.default({ params: { tipo: t } }),
-    layout: MarketingLayout,
-  })),
-];
-
-const ALL_RENDERS: { url: string; meta: () => Metadata | undefined; el: () => JSX.Element; layout: (p: { children: ReactNode }) => JSX.Element }[] = [
-  ...STATIC_PAGES.map((p) => ({
-    url: p.url,
-    meta: () => p.mod.metadata,
-    el: () => p.mod.default(),
-    layout: p.url === "/ayuda" ? AyudaLayout : MarketingLayout,
-  })),
-  ...DYNAMIC_URLS,
+/** Cada URL del mapa con su metadata real (la que Next sirve). */
+const ALL_META: { url: string; meta: () => Metadata | undefined }[] = [
+  ...STATIC_PAGES.map((p) => ({ url: p.url, meta: () => p.mod.metadata })),
+  ...MODULOS.map((m) => ({ url: `/funcionalidades/${m}`, meta: () => modulo.generateMetadata({ params: { modulo: m } }) })),
+  ...TIPOS.map((t) => ({ url: `/para/${t}`, meta: () => para.generateMetadata({ params: { tipo: t } }) })),
 ];
 
 function walkPages(dir: string, out: string[] = []): string[] {
@@ -106,7 +92,12 @@ function notFoundDigest(fn: () => unknown): string | null {
   }
 }
 
-describe("[GA-WEB-0B-1] cada ruta del esqueleto es estática", () => {
+const robotsIndex = (m: Metadata | undefined) => {
+  const r = m?.robots;
+  return r && typeof r === "object" ? r.index : undefined;
+};
+
+describe("[GA-WEB-0B-1] cada ruta del sitio de la marca es estática", () => {
   it("las cuatro sin parámetros son force-static", () => {
     for (const p of STATIC_PAGES) expect(p.mod.dynamic, p.url).toBe("force-static");
   });
@@ -119,18 +110,17 @@ describe("[GA-WEB-0B-1] cada ruta del esqueleto es estática", () => {
     }
   });
 
-  it("ninguna página ni layout lee el request (cookies, headers, sesión, searchParams) ni es async", () => {
+  it("ninguna página ni layout lee el request (cookies, headers, sesión, searchParams)", () => {
     const files = [
       ...walkPages("app/(marketing)"),
       ...walkPages("app/(ayuda)"),
       "app/(marketing)/layout.tsx",
       "app/(ayuda)/ayuda/layout.tsx",
-      "components/marketing/skeleton.tsx",
     ];
-    expect(files.length).toBeGreaterThanOrEqual(9);
+    expect(files.length).toBeGreaterThanOrEqual(8);
     for (const f of files)
       expect(noComments(read(f)), f).not.toMatch(
-        /next\/headers|cookies\(|headers\(|searchParams|getSessionUser|session-user|getActor|async function|revalidate\s*=/
+        /next\/headers|cookies\(|headers\(|searchParams|getSessionUser|session-user|getActor/
       );
   });
 });
@@ -158,7 +148,7 @@ describe("[GA-WEB-0B-2] el mapa del SEO (§5.7) está completo", () => {
     );
   });
 
-  it("los segmentos de primer nivel nuevos están reservados (un consultorio no puede tomarlos como slug)", () => {
+  it("los segmentos de primer nivel están reservados (un consultorio no puede tomarlos como slug)", () => {
     for (const s of ["funcionalidades", "precios", "seguridad", "para", "ayuda"]) {
       expect(RESERVED_SLUGS.has(s), s).toBe(true);
       expect(isValidSlug(s), s).toBe(false);
@@ -166,19 +156,19 @@ describe("[GA-WEB-0B-2] el mapa del SEO (§5.7) está completo", () => {
   });
 });
 
-describe("[GA-WEB-0B-3] noindex mientras el contenido sea provisorio (lo saca WEB-3)", () => {
-  it("las 17 URLs llevan robots index: false", () => {
-    expect(ALL_RENDERS).toHaveLength(4 + MODULOS.length + TIPOS.length);
-    for (const r of ALL_RENDERS) {
-      const robots = r.meta()?.robots;
-      expect(robots && typeof robots === "object" ? robots.index : undefined, r.url).toBe(false);
+describe("[GA-WEB-0B-3] robots de la metadata real = `indexable` del registro (WEB-2: se indexa; la ayuda, no)", () => {
+  it("las 16 de WEB-2 sin noindex; /ayuda con noindex hasta AYU", () => {
+    expect(ALL_META).toHaveLength(4 + MODULOS.length + TIPOS.length);
+    for (const r of ALL_META) {
+      const indexable = findMarketingRoute(r.url)?.indexable;
+      expect(indexable, r.url).toBe(r.url !== "/ayuda");
+      expect(robotsIndex(r.meta()), r.url).toBe(indexable ? undefined : false);
     }
   });
 
-  it("cada URL tiene su título (no cae en el default de la marca)", () => {
-    for (const r of ALL_RENDERS) expect(typeof r.meta()?.title, r.url).toBe("string");
-    expect(modulo.generateMetadata({ params: { modulo: "historia-clinica" } }).title).toBe("Historia clínica");
-    expect(para.generateMetadata({ params: { tipo: "clinicas" } }).title).toBe("Para clínicas");
+  it("las URLs indexables están en el sitemap; la ayuda no", async () => {
+    const paths = (await sitemap()).map((e) => new URL(e.url).pathname);
+    for (const r of ALL_META) expect(paths.includes(r.url), r.url).toBe(r.url !== "/ayuda");
   });
 });
 
@@ -218,53 +208,27 @@ describe("[GA-WEB-0B-4] 404 estático propio de cada grupo", () => {
     expect(ay).toMatch(/<a href="\/ayuda" class="k-link">Ir a la ayuda<\/a>/);
   });
 
-  it("un slug fuera de la lista corta con notFound() (lo atrapa el 404 del grupo si llega a renderizar)", () => {
+  it("un slug fuera de la lista corta con notFound() y su metadata es noindex", () => {
     expect(notFoundDigest(() => modulo.default({ params: { modulo: "facturacion" } }))).toBe("NEXT_NOT_FOUND");
     expect(notFoundDigest(() => para.default({ params: { tipo: "odontologia" } }))).toBe("NEXT_NOT_FOUND");
+    expect(robotsIndex(modulo.generateMetadata({ params: { modulo: "facturacion" } }))).toBe(false);
+    expect(robotsIndex(para.generateMetadata({ params: { tipo: "odontologia" } }))).toBe(false);
     // Anti verde falso: uno de la lista no corta.
     expect(notFoundDigest(() => modulo.default({ params: { modulo: "agenda" } }))).toBeNull();
   });
 });
 
-describe("[GA-WEB-0B-5] cada página renderiza su esqueleto dentro del marco", () => {
-  it("un h1 con su título, un párrafo y el salto al contenido", () => {
-    for (const r of ALL_RENDERS) {
-      const Layout = r.layout;
-      const html = renderToStaticMarkup(<Layout>{r.el()}</Layout>);
-      expect(html.match(/<h1/g), r.url).toHaveLength(1);
-      expect(html, r.url).toContain('<main id="main"');
-      expect(html, r.url).toContain('href="#main"');
-      expect(html, r.url).toContain("Estamos ");
-      const title = r.meta()?.title;
-      expect(html, r.url).toContain(`>${String(title)}</h1>`);
-    }
-  });
-
-  it("los párrafos de /funcionalidades/* y /para/* no se repiten entre sí (cada URL dice de qué es)", () => {
-    const leads = DYNAMIC_URLS.map((r) => renderToStaticMarkup(r.el()).match(/<p class="[^"]*">([^<]+)<\/p>/g)?.at(-1));
-    expect(new Set(leads).size).toBe(leads.length);
-  });
-});
-
 describe("[GA-WEB-0B-6] layouts: server, sin providers, registrados como shells de bundle", () => {
-  it("sin \"use client\", UIProviders, framer ni next/link (anclas planas: cero JS propio en el esqueleto)", () => {
-    for (const f of ["app/(marketing)/layout.tsx", "app/(ayuda)/ayuda/layout.tsx", "components/marketing/skeleton.tsx"]) {
+  it("sin \"use client\", UIProviders, framer ni primitivas pesadas", () => {
+    for (const f of ["app/(marketing)/layout.tsx", "app/(ayuda)/ayuda/layout.tsx"]) {
       const src = noComments(read(f));
       expect(src, f).not.toMatch(/["']use client["']/);
-      expect(src, f).not.toMatch(/ui-providers|UIProviders|framer-motion|lib\/motion|next\/link|components\/ui\/(toast|modal|drawer|confirm)/);
+      expect(src, f).not.toMatch(/ui-providers|UIProviders|framer-motion|lib\/motion|components\/ui\/(toast|modal|drawer|confirm)/);
     }
   });
 
   it("SHELL_LAYOUTS de next.config.mjs suma «(marketing)» y «(ayuda)/ayuda»", async () => {
     const { SHELL_LAYOUTS } = (await import("../../../next.config.mjs")) as unknown as { SHELL_LAYOUTS: string[] };
     expect(SHELL_LAYOUTS).toEqual(expect.arrayContaining(["(marketing)", "(ayuda)/ayuda"]));
-  });
-});
-
-describe("[GA-WEB-0B-7] fuera del sitemap hasta WEB-3 / SEO-1", () => {
-  it("el sitemap no lista ninguna de las URLs provisorias", async () => {
-    const paths = (await sitemap()).map((e) => new URL(e.url).pathname);
-    expect(paths.length).toBeGreaterThan(0);
-    for (const r of ALL_RENDERS) expect(paths, r.url).not.toContain(r.url);
   });
 });

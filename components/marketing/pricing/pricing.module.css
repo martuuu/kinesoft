@@ -1,0 +1,476 @@
+/* GA WEB-2 PRE · Precios del sitio de la marca (`PricingSection`). Traducción de `brand-kit/prototipos/lab-4-sistema/
+   _fuente/kit.css` («Renglones gigantes» y «Precios») a tokens.
+
+   Reglas del archivo (las del shell de WEB-1, `site-header.module.css`):
+   - Sin variables propias: `[P0-S04a] tokens inexistentes` exige que toda `var()` esté en `globals.css`. Las tintas del
+     tono «Claro» del kit van escritas: `--ink` = `--navy-900`, `--ink2` = `--navy-500`, `--rule` = navy al 16 %,
+     `--fin` = `--sky-700`. El `--ink3` del kit (`--navy-300`, 4,2:1 sobre el claro) se usa en textos de 12 a 13,5 px:
+     acá va `--navy-400` (5,3:1), que es el token que existe para eso.
+   - El margen lateral del sistema (el «gut» del kit) es el token `--k-gutter-x` de globals.css (INT-5).
+   - Sin hex (el blanco va como `white`), sin `backdrop-filter` (D-VX9).
+   - Corte del celular en 899 px, el del prototipo y el del encabezado del shell. No es un corte de «tier» de la app
+     (1023 / 1024, que van por `--k-*`): entre 900 y 1023 el diseño de escritorio entra.
+   - El movimiento de entrada no vive acá: lo ponen `rv()` y `rise()` (`components/marketing/motion.ts`). */
+
+/* ── Modos: anual (por defecto) y mensual ─────────────────────────────────────────────────────────────────────────
+   Los dos conviven en el HTML y el interruptor muestra uno. `.scope` es cualquier ancestro del interruptor: la sección
+   misma (la home) o el envoltorio de `/precios`, que así alcanza también a la comparación.
+   Sin soporte de `:has()` (navegadores de antes de 2023) queda el modo anual y el interruptor, que no podría hacer
+   nada, se esconde. Con una sola regla suelta, un navegador que no entiende el selector la descarta entera y mostraría
+   los dos precios a la vez. */
+@supports selector(:has(*)) {
+  .scope:not(:has(.bill:checked)) .mMes {
+    display: none;
+  }
+  .scope:has(.bill:checked) .mAnio {
+    display: none;
+  }
+}
+@supports not selector(:has(*)) {
+  .mMes,
+  .sw {
+    display: none;
+  }
+}
+
+/* ── Sección ──────────────────────────────────────────────────────────────────────────────────────────────────── */
+.section {
+  position: relative;
+  /* El relleno del renglón al pasar el mouse sale hasta el borde de la sección: que no asome scroll horizontal. */
+  overflow-x: clip;
+  background: var(--bg-panel);
+  color: var(--navy-900);
+  font-size: 18px;
+  line-height: 1.5;
+}
+/* Primera pantalla de /precios: 150 px arriba dejan pasar el encabezado flotante (70 px) con el aire del diseño. */
+.full {
+  padding: 150px var(--k-gutter-x) clamp(56px, 6vw, 84px);
+}
+.teaser {
+  padding: clamp(84px, 10vw, 150px) var(--k-gutter-x);
+}
+.w {
+  max-width: 1440px;
+  margin-inline: auto;
+}
+
+/* ── Encabezado: título a la izquierda, interruptor y leyenda a la derecha ────────────────────────────────────── */
+.hd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 32px;
+}
+.hdTitle {
+  display: grid;
+  gap: 22px;
+}
+.kick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--navy-400);
+}
+.kick::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sky-700);
+}
+.title {
+  margin: 0;
+  font-size: clamp(40px, 6.7vw, 104px);
+  font-weight: 800;
+  letter-spacing: -0.055em;
+  line-height: 0.93;
+  text-wrap: balance;
+}
+.full .title {
+  max-width: 15em;
+  margin-left: -0.04em;
+  font-size: clamp(40px, 6.2vw, 96px);
+}
+/* El punto del logo como punto final: sky sobre Claro. */
+.fin {
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+  background: var(--sky-700);
+  vertical-align: baseline;
+}
+
+.ctl {
+  display: grid;
+  gap: 12px;
+  justify-items: end;
+  padding-bottom: 10px;
+}
+.ctl > p {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--navy-500);
+  text-align: right;
+}
+
+/* ── Interruptor «Pagar mensual» ──────────────────────────────────────────────────────────────────────────────────
+   El `<input>` es el control real (foco y teclado); la pista es dibujo y los dos rótulos son la zona de clic, uno por
+   modo (ver la cabecera de `pricing-section.tsx`: GA4). El rótulo se estira sobre la pista (margen negativo + relleno)
+   y tiene 44 px de alto para el dedo sin mover el renglón de 32. */
+.sw {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 16px;
+  font-weight: 700;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.bill {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.swTrack {
+  position: relative;
+  flex: none;
+  width: 56px;
+  height: 32px;
+  border-radius: 999px;
+  background: var(--navy-900);
+  transition: background var(--t-ui) var(--e-io);
+}
+.swTrack::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--lime-300);
+  transition:
+    transform var(--t-ui) var(--e-io),
+    background var(--t-ui);
+}
+.bill:checked + .swTrack {
+  background: var(--sky-700);
+}
+.bill:checked + .swTrack::after {
+  transform: translateX(24px);
+  background: white;
+}
+.bill:focus-visible + .swTrack {
+  outline: 3px solid var(--sky-700);
+  outline-offset: 3px;
+}
+.swLabel {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -6px 0 -6px -68px;
+  padding-left: 68px;
+  cursor: pointer;
+}
+
+/* ── Renglones gigantes ───────────────────────────────────────────────────────────────────────────────────────── */
+.rows {
+  margin: 48px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 3px solid var(--navy-900);
+}
+.empty {
+  margin: 28px 0 0;
+  font-size: 18px;
+  color: var(--navy-500);
+}
+.row {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 3.6fr) minmax(0, 4.4fr);
+  gap: 32px;
+  align-items: center;
+  padding: 28px 0 30px;
+  border-bottom: 3px solid var(--navy-900);
+  transition: color 0.45s var(--e-salida);
+}
+/* El relleno que sube al pasar el mouse, de lado a lado de la sección. */
+.row::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc(-1 * var(--k-gutter-x));
+  z-index: -1;
+  background: var(--sky-700);
+  transform: scaleY(0);
+  transform-origin: 50% 100%;
+  transition: transform 0.55s var(--e-salida);
+}
+.row h3 {
+  margin: 0;
+  font-size: clamp(38px, 5vw, 72px);
+  font-weight: 800;
+  letter-spacing: -0.06em;
+  line-height: 0.95;
+}
+
+/* «Un punto por persona»: 1, 5, 10. */
+.pp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  max-width: 150px;
+  margin-top: 14px;
+}
+.pp i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.9;
+}
+.ppMore::after {
+  content: "+";
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 8px;
+}
+
+.who {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--navy-500);
+  transition: color 0.45s;
+}
+.who b {
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: var(--navy-900);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: white;
+}
+
+.price {
+  display: grid;
+  gap: 3px;
+  justify-items: end;
+  text-align: right;
+}
+/* El color del renglón al pasar el mouse cambia en `.row`, pero cuando el renglón ya entró en pantalla la transición
+   de `.row` es la de la entrada (`rv()`, más específica) y el texto saltaba de color mientras el relleno subía. Los
+   hijos heredan el color y lo acompañan con su propia transición. */
+.hn,
+.price {
+  transition: color 0.45s var(--e-salida);
+}
+/* El número grande: el mensual equivalente pagando el año (o el de lista con «Pagar mensual»). */
+.n {
+  font-family: var(--font-mono);
+  font-size: clamp(40px, 5.6vw, 82px);
+  font-weight: 500;
+  letter-spacing: -0.075em;
+  line-height: 1;
+  white-space: nowrap;
+}
+/* «A medida» y «Consultá»: palabra, no monto. */
+.nTxt {
+  font-family: var(--font-sans);
+  font-weight: 800;
+  letter-spacing: -0.06em;
+}
+.per {
+  font-size: 15px;
+  font-weight: 700;
+}
+/* Renglones chicos debajo del número: el total del año y el precio regular, sin tachar (§2c). */
+.sub {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: -0.01em;
+  color: var(--navy-500);
+  transition: color 0.45s;
+}
+.gift {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  margin-top: 8px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--lime-300);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--navy-900);
+  white-space: nowrap;
+}
+.giftOff {
+  border: 1.5px dashed color-mix(in srgb, var(--navy-900) 16%, transparent);
+  background: transparent;
+  font-weight: 600;
+  color: var(--navy-500);
+  transition:
+    color 0.45s,
+    border-color 0.45s;
+}
+
+.tlink {
+  border-radius: 4px;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--sky-700);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.tlink:hover {
+  text-decoration-color: currentColor;
+}
+.cta {
+  margin-top: 6px;
+}
+
+@media (hover: hover) {
+  .hov:hover {
+    color: white;
+  }
+  .hov:hover::before {
+    transform: scaleY(1);
+  }
+  .hov:hover .who,
+  .hov:hover .sub,
+  .hov:hover .giftOff {
+    color: rgba(255, 255, 255, 0.88);
+  }
+  .hov:hover .giftOff {
+    border-color: rgba(255, 255, 255, 0.5);
+  }
+  /* Sobre el relleno sky, el subrayado sky del link no se ve. */
+  .hov:hover .tlink {
+    text-decoration-color: currentColor;
+  }
+}
+
+.legal {
+  display: grid;
+  gap: 6px;
+  max-width: 70em;
+  margin-top: 26px;
+  font-size: 13.5px;
+  color: var(--navy-400);
+}
+.legal p {
+  margin: 0;
+}
+.more {
+  margin: 28px 0 0;
+}
+
+@media (max-width: 899px) {
+  .section {
+    font-size: 17px;
+  }
+  .full {
+    padding: 112px 16px 56px;
+  }
+  .title {
+    font-size: clamp(38px, 11.4vw, 76px);
+    line-height: 0.94;
+  }
+  .hd {
+    display: grid;
+    gap: 24px;
+  }
+  .ctl {
+    justify-items: start;
+    padding: 0;
+  }
+  .ctl > p {
+    text-align: left;
+  }
+  .rows {
+    margin-top: 30px;
+  }
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
+    padding: 22px 0 24px;
+  }
+  .row h3 {
+    font-size: 42px;
+  }
+  .hn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .pp {
+    max-width: none;
+    margin-top: 0;
+  }
+  .who {
+    order: 3;
+    margin-top: 4px;
+    font-size: 15.5px;
+  }
+  .price {
+    justify-items: start;
+    text-align: left;
+  }
+  .n {
+    font-size: clamp(44px, 13.4vw, 56px);
+  }
+  /* Con el dedo, los links del renglón tienen 44 px de alto sin separar más los renglones. */
+  .cta,
+  .more .tlink {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-top: 0;
+  }
+  .more {
+    margin-top: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row,
+  .row::before,
+  .hn,
+  .price,
+  .who,
+  .sub,
+  .giftOff,
+  .swTrack,
+  .swTrack::after {
+    transition: none;
+  }
+}

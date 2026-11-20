@@ -15,6 +15,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { IconAlert, IconArrow, IconCheckCircle } from "@/components/ui/icons";
 import type { OAuthProvider } from "@/lib/oauth-start";
 import { PLAN_DEFAULTS } from "@/lib/saas-plans-logic";
+import { track } from "@/lib/analytics/track";
 import { signupTrialCopy } from "@/components/screens/auth-feedback";
 import { ResendVerification } from "@/components/screens/resend-verification";
 import st from "./auth-screens.module.css";
@@ -51,11 +52,19 @@ export function SignupScreen({
   const [state, formAction] = useFormState<SignupFormState | undefined, FormData>(signupFormAction, null);
   // «¿Email equivocado? Volver» descarta ESTE estado (cada envío trae un objeto nuevo) sin perder lo tipeado.
   const [dismissed, setDismissed] = useState<SignupFormState>(null);
+  // [GA-5-ZF M4] `sign_up_start` una sola vez, al primer foco dentro del form (empezó a completarlo; llegar a la página
+  // ya es el `page_view`). `track` es un pasamanos al script de GA4: sin consentimiento o sin `GaMount` no sale nada.
+  const started = useRef(false);
+  const onFormFocus = () => {
+    if (started.current) return;
+    started.current = true;
+    track("sign_up_start", { location: "signup" });
+  };
 
   if (assisted) {
     // BO-Z (BO-D11): sin form ni sociales (el server rechaza el alta igual): una card centrada con el canal.
     return (
-      <AuthShell variant="centered" footerLinks={[{ label: "Ingresar", href: "/login" }]}>
+      <AuthShell variant="centered" footerLinks={[{ label: "Ingresar", href: "/login", hard: true }]}>
         <SignupAssisted message={assisted.message} />
       </AuthShell>
     );
@@ -104,7 +113,14 @@ export function SignupScreen({
             )}
 
             {/* `key`: tras un error o un «Volver» el form se vuelve a montar con lo tipeado como defaultValue. */}
-            <form key={state ? draft.email + draft.fullName : "new"} action={formAction} className={st.fields}>
+            {/* [GA-5-ZF M4] `data-ga-submit`: el script de GA4 manda `sign_up_submit` (sin parámetros, §5.8) al enviar. */}
+            <form
+              key={state ? draft.email + draft.fullName : "new"}
+              action={formAction}
+              className={st.fields}
+              data-ga-submit="sign_up_submit"
+              onFocusCapture={onFormFocus}
+            >
               {generalError && (
                 <div className="k-alert" role="alert">
                   <IconAlert size={18} />
@@ -154,9 +170,10 @@ export function SignupScreen({
 
             <p className={st.foot}>
               ¿Ya tenés cuenta?{" "}
-              <Link href="/login" className="k-link">
+              {/* `<a>` plano (los tres de esta pantalla): GA §5.8 barrera 4, salir del alta hacia la app es navegación dura. */}
+              <a href="/login" className="k-link">
                 Ingresá
-              </Link>
+              </a>
             </p>
           </>
         )}
@@ -218,9 +235,9 @@ export function SignupAssisted({ message }: { message: string }) {
       </p>
       <p className={st.foot}>
         ¿Ya tenés cuenta?{" "}
-        <Link href="/login" className="k-link">
+        <a href="/login" className="k-link">
           Ingresar
-        </Link>
+        </a>
       </p>
     </div>
   );
@@ -256,9 +273,9 @@ export function SignupSent({ email, message, onBack }: { email: string; message:
       <ResendVerification email={email} label="Reenviar el email" startCooling />
       <p className={`k-hint ${st.small}`} style={{ margin: 0 }}>
         ¿No llega? Revisá spam o promociones. Si ya tenías cuenta con ese email, no te llega un mail nuevo:{" "}
-        <Link href="/login" className="k-link">
+        <a href="/login" className="k-link">
           ingresá
-        </Link>{" "}
+        </a>{" "}
         o{" "}
         <Link href="/forgot" className="k-link">
           recuperá tu contraseña

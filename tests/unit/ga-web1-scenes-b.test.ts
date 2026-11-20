@@ -324,7 +324,7 @@ describe("[GA-WEB-1B] escenas de cobro, caja, ficha, recepción, importar y repo
       expect(shown).toContain(r.name);
       expect(shown).toContain(r.dni ? `${IMPORT_FIELD_LABELS.documentId} ${r.dni} · ${r.coverage}` : r.coverage);
     }
-    expect(rows[0].dni).toBe("31.204.118");
+    expect(rows[0].dni).toBe("00.000.142");
     expect(shown).toContain(IMPORT_BADGES.missingDni);
     expect(shown).toContain(`${IMPORTAR_SUMMARY.new} ${tab("new").toLowerCase()}`);
     expect(shown).toContain(`${IMPORTAR_SUMMARY.imported} ${tab("imported").toLowerCase()}`);
@@ -335,13 +335,15 @@ describe("[GA-WEB-1B] escenas de cobro, caja, ficha, recepción, importar y repo
     expect(PLANILLA_ROW_COUNT).toBe(IMPORTAR_SUMMARY.new + IMPORTAR_SUMMARY.review + IMPORTAR_SUMMARY.imported);
     expect(sheet).toContain(`${PLANILLA_ROW_COUNT} filas`);
     expect(PLANILLA.columns).toEqual(IMPORTAR_MAPPING.map((m) => m.column));
+    // El «0» de larga distancia del teléfono («011 …») se saca; el DNI se compara entero (los de ejemplo empiezan con 0).
     const digits = (v: string | null) => (v ?? "").replace(/\D/g, "").replace(/^0/, "");
+    const dniDigits = (v: string | null) => (v ?? "").replace(/\D/g, "");
     const fold = (v: string) => v.normalize("NFD").replace(/[^a-zA-Z]/g, "").toLowerCase();
     PLANILLA.rows.forEach((row, i) => {
       const p = DEMO_PATIENTS[i];
       expect(row.length).toBe(PLANILLA.columns.length);
       expect(fold(row[0].v ?? ""), p.id).toBe(fold(p.lastName + p.firstName));
-      expect(digits(row[1].v), `${p.id}: DNI`).toBe(p.documentId ?? "");
+      expect(dniDigits(row[1].v), `${p.id}: DNI`).toBe(p.documentId ?? "");
       expect(digits(row[2].v), `${p.id}: teléfono`).toBe(digits(p.phone));
       // Se marca exactamente lo que falta: el DNI de una, el teléfono de otro.
       expect(Boolean(row[1].flag), `${p.id}: marca DNI`).toBe(p.documentId === null);

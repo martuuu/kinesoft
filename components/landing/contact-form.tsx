@@ -5,6 +5,7 @@ import { useFormState, useFormStatus } from "react-dom";
 import type { SaasPlan } from "@prisma/client";
 import { submitLeadForm } from "@/lib/leads";
 import type { ActionResult } from "@/lib/validation";
+import type { GaLeadType } from "@/lib/analytics/events";
 import { Field } from "@/components/ui/field";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { IconAlert, IconCheckCircle } from "@/components/ui/icons";
@@ -83,6 +84,8 @@ export function ContactForm({
   defaultPlan,
   title,
   stacked = false,
+  gaLeadType = "contacto",
+  gaLocation,
 }: {
   startedAt: number;
   planOptions: PlanOption[];
@@ -93,6 +96,14 @@ export function ContactForm({
   /** Nombre accesible del form cuando no está en la landing (allá lo nombra `#contacto-title`). */
   title?: string;
   stacked?: boolean;
+  /**
+   * [GA-5-ZF M4] `generate_lead` de GA4 al enviar (`data-ga-submit`, lo manda el script en línea): `sitio_pro` si se
+   * llegó por `motivo=sitio-pro`, si no `contacto`. Los atributos van escritos a mano (y no con `gaSubmitAttrs`) para no
+   * sumar la tabla de eventos ni el registro de rutas al chunk de esta isla: de `events.ts` solo se importa el tipo.
+   */
+  gaLeadType?: GaLeadType;
+  /** `location` del evento (un token). Default: `contacto` en `/contacto` (`stacked`), `home_contacto` en la home. */
+  gaLocation?: string;
 }) {
   const [state, formAction] = useFormState(submitLeadForm, null);
   const [shownAt, setShownAt] = useState(startedAt);
@@ -141,6 +152,9 @@ export function ContactForm({
       action={formAction}
       className={stacked ? `${styles.form} ${styles.stacked}` : styles.form}
       {...(title ? { "aria-label": title } : { "aria-labelledby": "contacto-title" })}
+      data-ga-submit="generate_lead"
+      data-ga-lead-type={gaLeadType}
+      data-ga-location={gaLocation ?? (stacked ? "contacto" : "home_contacto")}
     >
       {feedback?.kind === "success" && (
         <div ref={messageRef} tabIndex={-1} role="status" className={`k-alert k-alert-success ${styles.message}`}>

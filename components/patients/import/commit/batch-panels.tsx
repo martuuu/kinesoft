@@ -2,9 +2,10 @@
  * BC1 · IMP-UI2b: los paneles de la página de un lote según su estado. Server-safe (sin "use client"): lo único que
  * escribe es la isla de deshacer (`UndoControl`).
  *
- * - COMMITTED: resumen, reporte CSV (`<a download>` a la ruta, sin fetch: la ruta audita antes del primer byte y no
- *   lleva nombre, DNI ni contacto), atajos a Pacientes con los filtros de IMP-UNQ y «Deshacer importación» con la
- *   ventana de 7 días.
+ * - COMMITTED: resumen, reporte CSV (`DownloadButton`, GA · LOAD-PAC2: fetch + blob con «Preparando…» y el error en
+ *   castellano; antes era `<a download>` y el clic no mostraba nada hasta que llegaba el archivo, y un 429 bajaba un
+ *   archivo con «Too many requests». La ruta audita antes del primer byte y no lleva nombre, DNI ni contacto), atajos a
+ *   Pacientes con los filtros de IMP-UNQ y «Deshacer importación» con la ventana de 7 días.
  * - UNDOING: «Retomar el deshacer» (IMP-UNDO-3).
  * - UNDONE: totales y quiénes se mantuvieron, con el motivo; lo que no se revierte.
  * - DISCARDED: nada se guardó; empezar de nuevo.
@@ -12,6 +13,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { ButtonLink } from "@/components/ui/button";
+import { DownloadButton } from "@/components/ui/download-button";
 import { Card } from "@/components/ui/card";
 import { IconCheckCircle, IconAlert, IconFile } from "@/components/ui/icons";
 import { formatDateAR } from "@/lib/format";
@@ -44,15 +46,31 @@ function Panel({ tone, icon, title, meta, children }: { tone?: "ok" | "warn" | "
   );
 }
 
+/**
+ * Los status de la ruta del reporte (`app/api/pacientes/importar/[batchId]/reporte/route.ts`) llegan con cuerpo en
+ * inglés («Forbidden», «Gone»): el mapa por default de `DownloadButton` es el de las fichas (un 403 ahí habla de «esta
+ * nota»), así que estos van propios. 401 y 503 quedan con el default (sesión vencida, no disponible).
+ */
+const REPORT_STATUS_MESSAGES: Partial<Record<number, string>> = {
+  403: "No tenés permiso para descargar el reporte de esta importación.",
+  404: "No encontramos esta importación. Actualizá la página.",
+  410: COMMIT_COPY.reportPurged,
+  429: "Descargaste el reporte muchas veces seguidas. Esperá un momento y probá de nuevo.",
+};
+
 function ReportLink({ batchId, purged }: { batchId: string; purged: boolean }) {
   if (purged) return <p className={s.note}>{COMMIT_COPY.reportPurged}</p>;
   return (
     <div className={s.reportRow}>
-      {/* Link directo a la ruta (no fetch): la descarga la maneja el navegador y la ruta audita antes del primer byte. */}
-      <a href={`/api/pacientes/importar/${encodeURIComponent(batchId)}/reporte`} download className={`k-btn k-btn-ghost ${s.reportButton}`}>
+      <DownloadButton
+        href={`/api/pacientes/importar/${encodeURIComponent(batchId)}/reporte`}
+        filename="importacion-pacientes.csv"
+        className={s.reportButton}
+        statusMessages={REPORT_STATUS_MESSAGES}
+      >
         <IconFile size={16} />
         {IMPORT_COPY.reportCta}
-      </a>
+      </DownloadButton>
       <p className={s.note}>{IMPORT_COPY.reportHint}</p>
     </div>
   );

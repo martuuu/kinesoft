@@ -9,6 +9,7 @@ import { VERTICAL_LABEL } from "@/lib/tenant-modules";
 import { TenantLogo } from "@/components/layout/tenant-logo";
 import { tenantInitials } from "@/lib/person-initials";
 import { chooseTenantAction } from "./choose-action";
+import { ChooseTenantButton, ChooseTenantList } from "./choose-button";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Elegí tu consultorio" };
@@ -62,7 +63,8 @@ export default async function ElegirConsultorioPage({
         </div>
       )}
 
-      <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 10 }}>
+      {/* [GA-5-ZF B3] `ChooseTenantList` pinta la `<ul>` y comparte «una tarjeta está entrando»: las otras se frenan. */}
+      <ChooseTenantList style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: 10 }}>
         {options.map((o) => {
           const isCurrent = o.tenantId === current;
           return (
@@ -70,9 +72,10 @@ export default async function ElegirConsultorioPage({
               <form action={chooseTenantAction}>
                 <input type="hidden" name="tenantId" value={o.tenantId} />
                 <input type="hidden" name="next" value={next} />
-                <button
-                  type="submit"
-                  aria-label={`Entrar a ${o.name}`}
+                {/* GA LOAD-PUB: `ChooseTenantButton` (isla con `useFormStatus`) muestra la A4 en lugar de la flecha
+                    mientras entra; antes la tarjeta no daba ninguna señal. */}
+                <ChooseTenantButton
+                  label={`Entrar a ${o.name}`}
                   style={{
                     width: "100%",
                     textAlign: "left",
@@ -114,15 +117,12 @@ export default async function ElegirConsultorioPage({
                       {isCurrent && <span style={{ fontSize: 12, color: "var(--sky-700)", fontWeight: 600 }}>· Actual</span>}
                     </span>
                   </span>
-                  <span aria-hidden style={{ color: "var(--navy-300)", fontSize: 18 }}>
-                    →
-                  </span>
-                </button>
+                </ChooseTenantButton>
               </form>
             </li>
           );
         })}
-      </ul>
+      </ChooseTenantList>
 
       <div style={{ marginTop: 8 }}>
         <SignOutButton />

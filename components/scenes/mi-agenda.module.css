@@ -1,0 +1,136 @@
+/* GA WEB-1c · Escenas III · Mi agenda. Medidas en `--sc-u` y movimiento con `--p` (ver `kit-b.module.css`). */
+
+.root {
+  width: calc(320 * var(--sc-u, 1px));
+  max-width: 100%;
+}
+.body {
+  gap: calc(12 * var(--sc-u, 1px));
+}
+.section {
+  display: grid;
+  gap: calc(6 * var(--sc-u, 1px));
+}
+.h2 {
+  font-size: calc(11.5 * var(--sc-u, 1px));
+  font-weight: 700;
+}
+
+/* ── Días y horarios: un chip por día ── */
+.week {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: calc(4 * var(--sc-u, 1px));
+}
+.dayChip {
+  display: grid;
+  justify-items: center;
+  gap: calc(1 * var(--sc-u, 1px));
+  padding: calc(5 * var(--sc-u, 1px)) calc(2 * var(--sc-u, 1px));
+  border-radius: calc(8 * var(--sc-u, 1px));
+  background: var(--sky-50);
+}
+.dayChip b {
+  font-size: calc(10 * var(--sc-u, 1px));
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--sky-800);
+}
+.dayChip em {
+  font-family: var(--font-mono);
+  font-size: calc(8 * var(--sc-u, 1px));
+  font-style: normal;
+  white-space: nowrap;
+  color: var(--navy-500);
+}
+
+/* ── Servicios y precios: la barra es el color del servicio (como en la agenda) ── */
+.service {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--sc-u, 1px));
+  padding: calc(6 * var(--sc-u, 1px)) 0 calc(6 * var(--sc-u, 1px)) calc(10 * var(--sc-u, 1px));
+  border-top: 1px solid var(--line);
+}
+.bar {
+  position: absolute;
+  top: calc(6 * var(--sc-u, 1px));
+  bottom: calc(6 * var(--sc-u, 1px));
+  left: 0;
+  width: calc(3 * var(--sc-u, 1px));
+  border-radius: 999px;
+}
+.serviceName {
+  flex: 1;
+  display: grid;
+  min-width: 0;
+}
+.serviceName b {
+  font-size: calc(11 * var(--sc-u, 1px));
+  font-weight: 600;
+}
+.serviceName em {
+  font-size: calc(9.5 * var(--sc-u, 1px));
+  font-style: normal;
+  color: var(--navy-500);
+}
+.step1 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.1) / 0.15), 1);
+}
+.step2 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.25) / 0.15), 1);
+}
+.step3 {
+  opacity: clamp(0, calc((var(--p, 1) - 0.4) / 0.15), 1);
+}
+
+/* ── Turnero online: el interruptor se prende con `--p` (sin `--p` animado queda prendido) ── */
+.switchRow {
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--sc-u, 1px));
+}
+.switchText {
+  flex: 1;
+  display: grid;
+  gap: calc(2 * var(--sc-u, 1px));
+}
+.switchText b {
+  font-size: calc(10.5 * var(--sc-u, 1px));
+  font-weight: 600;
+}
+.switchText em {
+  font-size: calc(9 * var(--sc-u, 1px));
+  font-style: normal;
+  color: var(--navy-500);
+}
+.switch {
+  position: relative;
+  flex: none;
+  width: calc(30 * var(--sc-u, 1px));
+  height: calc(18 * var(--sc-u, 1px));
+  border-radius: 999px;
+  background: var(--navy-100);
+}
+/* El fondo prendido va en una capa aparte que aparece con `--p` (un `color-mix` con porcentaje calculado no es
+   seguro en todos los navegadores). */
+.switch::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--sky-700);
+  opacity: clamp(0, calc((var(--p, 1) - 0.6) / 0.2), 1);
+}
+.knob {
+  position: absolute;
+  top: calc(2 * var(--sc-u, 1px));
+  left: calc(2 * var(--sc-u, 1px));
+  width: calc(14 * var(--sc-u, 1px));
+  height: calc(14 * var(--sc-u, 1px));
+  border-radius: 999px;
+  background: var(--card-bg);
+  transform: translateX(calc(clamp(0, calc((var(--p, 1) - 0.6) / 0.2), 1) * 12 * var(--sc-u, 1px)));
+}

@@ -33,7 +33,11 @@ export type AuthShellProps = {
   aside?: React.ReactNode;
   /** Arriba a la derecha (split/centered): p. ej. «¿Ya tenés cuenta? Ingresá». */
   topRight?: React.ReactNode;
-  footerLinks?: { label: string; href: string }[];
+  /**
+   * `hard`: `<a>` plano en vez de `next/link` (navegación dura). Lo usa el alta asistida para su «Ingresar»: §5.8 de GA,
+   * barrera 4 (salir del embudo con GA4 hacia la app no puede ser navegación blanda). El resto sigue con `next/link`.
+   */
+  footerLinks?: { label: string; href: string; hard?: boolean }[];
   /** Contenido de la card (form, estado). */
   children: React.ReactNode;
 };
@@ -57,11 +61,17 @@ function Footer({ links, className }: { links?: AuthShellProps["footerLinks"]; c
       <span>© 2026 {BRAND_NAME}</span>
       {/* PV ZF2 (M3): sin «·» entre items. Con el pie partido en dos líneas el separador quedaba huérfano al principio
           de la segunda («· Política de privacidad»); la separación la da el `gap` del flex, que no deja restos. */}
-      {all.map((l) => (
-        <Link key={l.href} href={l.href} className="k-link" prefetch={false}>
-          {l.label}
-        </Link>
-      ))}
+      {all.map((l) =>
+        "hard" in l && l.hard ? (
+          <a key={l.href} href={l.href} className="k-link">
+            {l.label}
+          </a>
+        ) : (
+          <Link key={l.href} href={l.href} className="k-link" prefetch={false}>
+            {l.label}
+          </Link>
+        )
+      )}
     </footer>
   );
 }

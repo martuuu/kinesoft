@@ -130,12 +130,15 @@ export function MpLiveStatusPanel({ status }: { status: PlatformMpSubscriptionSt
   );
 }
 
+export type MpCardBusyKey = "consult" | "toggle" | "reanchor" | "applyReanchor" | "cancelPlan" | "undoCancel";
+
 export function SubscriptionMpCardView({
   ledger,
   ui,
   live,
   liveError,
   pending,
+  busyKey = null,
   onConsult,
   onToggleAllowed,
   onReanchor,
@@ -147,6 +150,8 @@ export function SubscriptionMpCardView({
   live: PlatformMpSubscriptionStatus | null;
   liveError: string | null;
   pending: boolean;
+  /** [GA-LOAD-PLT] Qué botón está trabajando (A4 + `aria-busy` solo en ese); `pending` deshabilita los demás. */
+  busyKey?: MpCardBusyKey | null;
   onConsult: () => void;
   onToggleAllowed: (allowed: boolean) => void;
   onReanchor: () => void;
@@ -174,8 +179,8 @@ export function SubscriptionMpCardView({
       description="Cómo paga el consultorio y lo que está programado. El titular elige el medio desde su Configuración."
       action={
         ui.mercadoPago ? (
-          <Button type="button" variant="ghost" onClick={onConsult} disabled={pending}>
-            {pending ? "Consultando…" : "Consultar en Mercado Pago"}
+          <Button type="button" variant="ghost" onClick={onConsult} disabled={pending} busy={busyKey === "consult"} busyText="Consultando…">
+            Consultar en Mercado Pago
           </Button>
         ) : undefined
       }
@@ -190,7 +195,7 @@ export function SubscriptionMpCardView({
               : "Plataforma bloqueó el débito automático: el consultorio tiene que pagar por Mercado Pago cada mes o por transferencia."}
           </span>
           <span style={{ marginLeft: "auto" }}>
-            <Button type="button" variant="ghost" onClick={() => onToggleAllowed(!d.allowed)} disabled={pending}>
+            <Button type="button" variant="ghost" onClick={() => onToggleAllowed(!d.allowed)} disabled={pending} busy={busyKey === "toggle"}>
               {d.allowed ? "Bloquear débito" : "Permitir débito"}
             </Button>
           </span>
@@ -204,7 +209,7 @@ export function SubscriptionMpCardView({
             consultorios pasan a cobrar el 4.
           </span>
           <span style={{ marginLeft: "auto" }}>
-            <Button type="button" variant="ghost" onClick={onReanchor} disabled={pending}>
+            <Button type="button" variant="ghost" onClick={onReanchor} disabled={pending} busy={busyKey === "reanchor"}>
               Re-anclar al 4
             </Button>
           </span>
@@ -222,7 +227,7 @@ export function SubscriptionMpCardView({
             .
           </span>
           <span style={{ marginLeft: "auto" }}>
-            <Button type="button" variant="ghost" onClick={onCancelPendingPlan} disabled={pending}>
+            <Button type="button" variant="ghost" onClick={onCancelPendingPlan} disabled={pending} busy={busyKey === "cancelPlan"}>
               Anular bajada
             </Button>
           </span>
@@ -242,7 +247,7 @@ export function SubscriptionMpCardView({
               {ledger.cancel.requestedAt ? ` (la pidió el ${instantDayMonthAR(ledger.cancel.requestedAt)})` : ""}.
             </span>
             <span style={{ marginLeft: "auto" }}>
-              <Button type="button" variant="ghost" onClick={onUndoCancel} disabled={pending}>
+              <Button type="button" variant="ghost" onClick={onUndoCancel} disabled={pending} busy={busyKey === "undoCancel"}>
                 Deshacer baja
               </Button>
             </span>
@@ -268,7 +273,9 @@ export function SubscriptionMpCard({ ledger, ui }: { ledger: PlatformTenantLedge
   const confirm = useConfirm();
   const toast = useToast();
   const runPlatform = usePlatformAction();
-  const [busy, setBusy] = useState(false);
+  // [GA-LOAD-PLT] La clave del botón en vuelo (no un booleano): el tocado muestra la A4 y los demás quedan apagados.
+  const [busyKey, setBusyKey] = useState<MpCardBusyKey | null>(null);
+  const busy = busyKey !== null;
   const [live, setLive] = useState<PlatformMpSubscriptionStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reanchor, setReanchor] = useState<PlatformReanchorPreview | null>(null);
@@ -276,8 +283,13 @@ export function SubscriptionMpCard({ ledger, ui }: { ledger: PlatformTenantLedge
   const tenantId = ledger.tenantId;
 
   /** Corre una escritura; ante un error muestra el copy del server y refresca (suele ser «ya no estaba programada»). */
-  const write = async (fn: () => Promise<Result>, okMessage: string, onError: (e: string) => void = setError) => {
-    setBusy(true);
+  const write = async (
+    key: MpCardBusyKey,
+    fn: () => Promise<Result>,
+    okMessage: string,
+    onError: (e: string) => void = setError
+  ) => {
+    setBusyKey(key);
     try {
       const res = await runPlatform(fn);
       if (!res.ok) {
@@ -295,12 +307,12 @@ export function SubscriptionMpCard({ ledger, ui }: { ledger: PlatformTenantLedge
       onError("No se pudo guardar el cambio. Revisá la conexión y probá de nuevo.");
       return false;
     } finally {
-      setBusy(false);
+      setBusyKey(null);
     }
   };
 
   const onConsult = async () => {
-    setBusy(true);
+    setBusyKey("consult");
     try {
       const res = await runPlatform(() => getMpSubscriptionStatus({ tenantId }));
       if (!res.ok) {
@@ -313,7 +325,7 @@ export function SubscriptionMpCard({ ledger, ui }: { ledger: PlatformTenantLedge
     } catch {
       setError("No pudimos consultar Mercado Pago. Revisá la conexión y probá de nuevo.");
     } finally {
-      setBusy(false);
+      setBusyKey(null);
     }
   };
 
@@ -335,14 +347,14 @@ export function SubscriptionMpCard({ ledger, ui }: { ledger: PlatformTenantLedge
           }
     );
     if (!yes) return;
-    await write(async () => {
+    await write("toggle", async () => {
       const r = await setAutoDebitAllowed({ tenantId, allowed });
       return r.ok ? { ok: true } : r;
     }, allowed ? "Débito automático permitido" : "Débito automático bloqueado");
   };
 
   const onReanchor = async () => {
-    setBusy(true);
+    setBusyKey("reanchor");
     setReanchorError(null);
     try {
       const res = await runPlatform(() => previewReanchor({ tenantId }));
@@ -355,12 +367,13 @@ export function SubscriptionMpCard({ ledger, ui }: { ledger: PlatformTenantLedge
     } catch {
       setError("No pudimos calcular el re-anclaje. Revisá la conexión y probá de nuevo.");
     } finally {
-      setBusy(false);
+      setBusyKey(null);
     }
   };
 
   const onApplyReanchor = async () => {
     const ok = await write(
+      "applyReanchor",
       async () => {
         const r = await applyReanchor({ tenantId });
         return r.ok ? { ok: true } : r;
@@ -380,7 +393,7 @@ export function SubscriptionMpCard({ ledger, ui }: { ledger: PlatformTenantLedge
       cancelLabel: "Volver",
     });
     if (!yes) return;
-    await write(async () => {
+    await write("undoCancel", async () => {
       const r = await undoCancelFor({ tenantId });
       return r.ok ? { ok: true } : r;
     }, "Baja deshecha");
@@ -396,7 +409,7 @@ export function SubscriptionMpCard({ ledger, ui }: { ledger: PlatformTenantLedge
       cancelLabel: "Volver",
     });
     if (!yes) return;
-    await write(async () => {
+    await write("cancelPlan", async () => {
       const r = await cancelScheduledPlanFor({ tenantId });
       return r.ok ? { ok: true } : r;
     }, "Bajada de plan anulada");
@@ -410,6 +423,7 @@ export function SubscriptionMpCard({ ledger, ui }: { ledger: PlatformTenantLedge
         live={live}
         liveError={error}
         pending={busy}
+        busyKey={busyKey}
         onConsult={() => void onConsult()}
         onToggleAllowed={(a) => void onToggleAllowed(a)}
         onReanchor={() => void onReanchor()}

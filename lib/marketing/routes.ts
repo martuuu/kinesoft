@@ -18,14 +18,16 @@
  *   • `description` es el borrador de la meta descripción (≤ 160 caracteres, única por ruta). La escriben/ajustan las
  *     sesiones de WEB-2 con las palabras clave de `lib/seo/keywords.ts`; es copy público: sin cifras, testimonios ni
  *     funciones que no existen (guard `public-claims`, que `[GA-SEO-K5]` corre sobre este archivo).
- *   • **Esqueletos `noindex` (revisor de la corrida 4a, B7):** `/funcionalidades` y sus módulos, `/para/*`, `/precios`,
- *     `/seguridad` y `/ayuda` hoy son páginas provisorias («Estamos preparando…») con `robots: { index: false }`, así
- *     que acá van `indexable: false` y `sitemap: null` (`NOINDEX_UNTIL_WEB3`): el registro no puede prometer al sitemap
- *     ni a la metadata una página que dice lo contrario. WEB-3 (AYU para `/ayuda`) los prende cuando haya contenido
- *     real, con el `sitemap` que queda anotado en cada uno; `[GA-SEO-K1]` cruza `indexable` con el `robots` de cada
- *     página de `app/(marketing)` y `app/(ayuda)`.
- *   • `block` = qué bloque construye la página. Una ruta registrada antes de que exista su página (SIT, AYU) no tiene
- *     que entrar al sitemap todavía: SEO-1 cruza el registro con el árbol de `app/` y lista solo las que existen.
+ *   • **`indexable` manda sobre el `robots` de la página.** Las páginas del registro sacan su metadata de acá
+ *     (`marketingPageMetadata`): `indexable: false` → `robots: { index: false, follow: true }`; ninguna página lo
+ *     pisa con su propio `robots` (`[GA-LOAD-ZF4-6]` cruza las dos cosas en `app/(marketing)` y `app/(ayuda)`).
+ *     SEO-1 (corrida 5, 21-nov) prendió `/precios`, `/funcionalidades` y sus ocho módulos, los cinco `/para/*` y
+ *     `/seguridad`, que ya tienen el contenido de WEB-2. Siguen `NOINDEX_UNTIL_BLOCK` (sin indexar ni sitemap) las
+ *     de bloques que todavía no existen: `/ayuda` (AYU; hoy es un esqueleto «Estamos armando…») y `/consultorios`
+ *     (SIT; la página no existe). Las prende su bloque, con el `sitemap` anotado al lado.
+ *   • El sitemap (`app/sitemap.ts`) sale de `sitemapEntries()` tal cual; `[GA-SEO-1-1]` exige que cada entrada tenga su
+ *     `page.tsx` en el árbol de `app/` (una ruta indexable sin página sería un 404 en el sitemap).
+ *   • `block` = qué bloque construye la página (SIT, AYU, WEB o `existente`).
  *   • Slugs de los módulos y segmentos: literales del §5.7 (los fija `[GA-SEO-K1]`). Kinesiología y osteopatía comparten
  *     la vertical KINESIOLOGY del producto; van separadas porque su búsqueda es distinta (§5.7: solo si el contenido
  *     también lo es, lo vigila el test de párrafos repetidos de SEO-1).
@@ -235,10 +237,10 @@ const SEGMENTS: Record<SegmentSlug, SegmentDef> = {
 };
 
 /**
- * Esqueleto provisorio con `noindex` (ver «Esqueletos» arriba). Al prenderlo, WEB-3 cambia el spread por
- * `indexable: true` y el `sitemap` anotado al lado.
+ * Página de un bloque que todavía no existe (AYU, SIT), con `noindex` y fuera del sitemap (ver «`indexable` manda»
+ * arriba). Al prenderla, su bloque cambia el spread por `indexable: true` y el `sitemap` anotado al lado.
  */
-const NOINDEX_UNTIL_WEB3 = { indexable: false, sitemap: null } as const;
+const NOINDEX_UNTIL_BLOCK = { indexable: false, sitemap: null } as const;
 
 const STATIC_ROUTES: readonly MarketingRoute[] = [
   {
@@ -261,8 +263,8 @@ const STATIC_ROUTES: readonly MarketingRoute[] = [
     label: "Funcionalidades",
     title: "Funcionalidades",
     description: `Todo lo que hace ${BRAND_NAME}: agenda, turnero online, historia clínica, planes y ejercicios, cobros, caja, reportes y portal del paciente.`,
-    // WEB-3: sitemap { priority: 0.9, changeFrequency: "monthly" }.
-    ...NOINDEX_UNTIL_WEB3,
+    indexable: true,
+    sitemap: { priority: 0.9, changeFrequency: "monthly" },
     parent: "/",
     block: "WEB",
     ga4: "exact",
@@ -274,8 +276,8 @@ const STATIC_ROUTES: readonly MarketingRoute[] = [
     title: "Precios y planes",
     description:
       "Planes para un profesional solo, un consultorio con equipo o una clínica. Compará qué incluye cada uno y elegí el tuyo.",
-    // WEB-3: sitemap { priority: 0.9, changeFrequency: "weekly" }.
-    ...NOINDEX_UNTIL_WEB3,
+    indexable: true,
+    sitemap: { priority: 0.9, changeFrequency: "weekly" },
     parent: "/",
     block: "WEB",
     ga4: "exact",
@@ -287,8 +289,8 @@ const STATIC_ROUTES: readonly MarketingRoute[] = [
     title: "Seguridad y datos de tus pacientes",
     description:
       "Cómo se cuidan los datos de tu consultorio: quién ve la historia clínica, permisos por rol y cómo te llevás tus datos cuando quieras.",
-    // WEB-3: sitemap { priority: 0.6, changeFrequency: "monthly" }.
-    ...NOINDEX_UNTIL_WEB3,
+    indexable: true,
+    sitemap: { priority: 0.6, changeFrequency: "monthly" },
     parent: "/",
     block: "WEB",
     ga4: "exact",
@@ -299,8 +301,8 @@ const STATIC_ROUTES: readonly MarketingRoute[] = [
     label: "Ayuda",
     title: "Centro de ayuda",
     description: `Guías paso a paso para usar ${BRAND_NAME} según tu rol: agenda, turnero, historia clínica, cobros y portal del paciente.`,
-    // AYU / WEB-3: sitemap { priority: 0.7, changeFrequency: "weekly" }.
-    ...NOINDEX_UNTIL_WEB3,
+    // AYU: sitemap { priority: 0.7, changeFrequency: "weekly" }.
+    ...NOINDEX_UNTIL_BLOCK,
     parent: "/",
     block: "AYU",
     // Los artículos (`/ayuda/<area>/<slug>`, `/ayuda/rol/<rol>`) los lista AYU-1 desde `lib/ayuda/`: acá va el árbol.
@@ -312,8 +314,8 @@ const STATIC_ROUTES: readonly MarketingRoute[] = [
     label: "Consultorios",
     title: "Consultorios que atienden con turnos online",
     description: `Consultorios y profesionales que atienden con ${BRAND_NAME}. Encontrá el tuyo y sacá tu turno online.`,
-    indexable: true,
-    sitemap: { priority: 0.6, changeFrequency: "weekly" },
+    // SIT: sitemap { priority: 0.6, changeFrequency: "weekly" }. Hasta que exista la página, fuera del sitemap.
+    ...NOINDEX_UNTIL_BLOCK,
     parent: "/",
     // SIT (§2c): página de consultorios clientes con permiso propio. `/consultorios/<slug>` es del directorio (DIR).
     block: "SIT",
@@ -390,14 +392,14 @@ const STATIC_ROUTES: readonly MarketingRoute[] = [
     title: "Configurá tu consultorio",
     description:
       "Primeros pasos después de crear tu cuenta: los datos del consultorio, tu equipo y tus servicios para empezar a dar turnos.",
-    // Detrás de sesión (robots lo bloquea): no se indexa, pero es el final del embudo de la prueba (§5.8).
+    // Detrás de sesión (robots lo bloquea): no se indexa.
     indexable: false,
     sitemap: null,
     parent: null,
     block: "existente",
-    // GA · 4b-ZF ([GA-4B-ZF-6a]): exacta, no subárbol. El embudo termina en `/onboarding`; lo que cuelgue abajo es
-    // app detrás de sesión y la lista blanca de GA4 no la tiene que abrir por las dudas (lo mismo la CSP).
-    ga4: "exact",
+    // GA4-MNT (decisión de Martin, 21-nov): GA4 mide SOLO el sitio público y el alta (`/signup`). `/onboarding` es
+    // detrás de sesión y sale de la lista blanca (y de `GA4_CSP_ROUTES`); `[GA-GA4-MNT1]` lo fija.
+    ga4: false,
   },
 ];
 
@@ -409,8 +411,8 @@ const MODULE_ROUTES: readonly MarketingRoute[] = MODULE_SLUGS.map((slug): Market
     label: m.label,
     title: m.title,
     description: m.description,
-    // WEB-3: sitemap { priority: 0.8, changeFrequency: "monthly" }.
-    ...NOINDEX_UNTIL_WEB3,
+    indexable: true,
+    sitemap: { priority: 0.8, changeFrequency: "monthly" },
     parent: FUNCIONALIDADES_PATH,
     block: "WEB",
     ga4: "exact",
@@ -428,8 +430,8 @@ const SEGMENT_ROUTES: readonly MarketingRoute[] = SEGMENT_SLUGS.map((slug): Mark
     label: s.label,
     title: s.title,
     description: s.description,
-    // WEB-3: sitemap { priority: 0.8, changeFrequency: "monthly" }.
-    ...NOINDEX_UNTIL_WEB3,
+    indexable: true,
+    sitemap: { priority: 0.8, changeFrequency: "monthly" },
     // `/para` no tiene página propia (§5.7): las migas cuelgan de la home.
     parent: "/",
     block: "WEB",

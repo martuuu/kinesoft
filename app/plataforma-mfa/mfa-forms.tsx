@@ -9,6 +9,7 @@
  */
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { navigateWith } from "@/hooks/use-navigate";
 import { Button } from "@/components/ui/button";
 import { TotpCodeInput } from "@/components/account/totp-code-input";
 import { StepUpProvider, useStepUpAction } from "@/components/account/step-up-modal";
@@ -48,10 +49,13 @@ function MfaSetupFormInner({ next, startAction, confirmAction }: SetupProps) {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  // GA LOAD-PLT: qué disparó `pending` en el form del QR («Generar otro» o «Activar»): la A4 va solo en ese botón.
+  const [regenerating, setRegenerating] = useState(false);
 
   // A pedido (botón) y no al montar: un prefetch o un doble render no crea factores sueltos en GoTrue.
   const generate = async () => {
     if (pending) return;
+    setRegenerating(true);
     setPending(true);
     setError(null);
     try {
@@ -65,6 +69,7 @@ function MfaSetupFormInner({ next, startAction, confirmAction }: SetupProps) {
       setError(NETWORK);
     } finally {
       setPending(false);
+      setRegenerating(false);
     }
   };
 
@@ -85,8 +90,9 @@ function MfaSetupFormInner({ next, startAction, confirmAction }: SetupProps) {
         setPending(false);
         return;
       }
-      // Sin setPending(false): la navegación desmonta el form; así no se manda dos veces.
-      router.replace(next);
+      // Sin setPending(false): la navegación desmonta el form; así no se manda dos veces (y «Verificando…» sigue hasta
+      // que llega la página). GA LOAD-PLT: `navigateWith` prende además la barra global.
+      navigateWith(router, { href: next, replace: true });
       router.refresh();
     } catch {
       setError(NETWORK);
@@ -151,12 +157,20 @@ function MfaSetupFormInner({ next, startAction, confirmAction }: SetupProps) {
         type="submit"
         variant="primary"
         disabled={pending}
-        busy={pending}
+        busy={pending && !regenerating}
         style={{ width: "100%", justifyContent: "center", padding: "12px 18px" }}
       >
-        {pending ? "Verificando…" : "Activar verificación en dos pasos"}
+        {pending && !regenerating ? "Verificando…" : "Activar verificación en dos pasos"}
       </Button>
-      <Button type="button" variant="ghost" onClick={generate} disabled={pending} style={{ justifySelf: "center" }}>
+      <Button
+        type="button"
+        variant="ghost"
+        onClick={generate}
+        disabled={pending}
+        busy={pending && regenerating}
+        busyText="Generando…"
+        style={{ justifySelf: "center" }}
+      >
         Generar otro código QR
       </Button>
     </form>
@@ -186,7 +200,8 @@ export function MfaVerifyForm({ next, verifyAction }: { next: string; verifyActi
         setPending(false);
         return;
       }
-      router.replace(next);
+      // GA LOAD-PLT: `navigateWith` (barra global); `pending` sigue en true hasta que el form se desmonta.
+      navigateWith(router, { href: next, replace: true });
       router.refresh();
     } catch {
       setError(NETWORK);

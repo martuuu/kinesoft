@@ -19,7 +19,7 @@
  */
 import { PageHeader } from "@/components/ui/page-header";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@/hooks/use-navigate";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { usePlatformSave } from "@/components/plataforma/use-platform-save";
@@ -133,7 +133,9 @@ export function ExerciseAdminClient({
   /** BO3-E: la URL trajo estado de tabla. Sin él y con "device", se restaura la vista de este navegador. */
   hasUrlState?: boolean;
 }) {
-  const router = useRouter();
+  // GA LOAD-PLT: `useNavigate` y no `router.push|replace`: el cambio de query no remonta el `loading.tsx`, así que la
+  // barra global es la única señal de que la lista se está pidiendo.
+  const { navigate } = useNavigate();
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [q, setQ] = useState(state.filters.q);
@@ -157,7 +159,7 @@ export function ExerciseAdminClient({
     // Any filter/sort change resets to page 1 unless a page was requested.
     const nextPage = next.page ?? (next.filters || next.sortCol || next.sortDir || next.pageSize ? 1 : page);
 
-    router.push(catalogHref(nextState, nextPage), { scroll: false });
+    navigate(catalogHref(nextState, nextPage), { scroll: false });
     // Fire-and-forget: remember this view for the next visit. El `.catch` no es decorativo: un rechazo (sesión
     // vencida, consultorio en solo lectura) no puede quedar como unhandled rejection en la consola.
     if (prefsStore === "device") writeDeviceCatalogPrefs(nextState);
@@ -175,7 +177,7 @@ export function ExerciseAdminClient({
   useEffect(() => {
     if (prefsStore !== "device" || hasUrlState) return;
     const saved = readDeviceCatalogPrefs();
-    if (saved) router.replace(catalogHref(saved, 1), { scroll: false });
+    if (saved) navigate(catalogHref(saved, 1), { replace: true, scroll: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -622,6 +624,9 @@ function Row({ e, onEdit }: { e: GlobalExerciseAdminRow; onEdit: () => void }) {
           type="button"
           onClick={toggleArchive}
           disabled={pending}
+          // GA LOAD-PLT: la A4 de `.k-busy` mientras archiva/restaura (antes solo se apagaba la fila).
+          className="k-busy"
+          aria-busy={pending || undefined}
           title={e.archived ? "Restaurar" : "Archivar"}
           style={{
             border: "none",
@@ -629,7 +634,7 @@ function Row({ e, onEdit }: { e: GlobalExerciseAdminRow; onEdit: () => void }) {
             color: "var(--navy-400)",
             fontSize: 11.5,
             fontWeight: 600,
-            cursor: pending ? "not-allowed" : "pointer",
+            cursor: pending ? "progress" : "pointer",
             padding: "5px 2px",
           }}
         >

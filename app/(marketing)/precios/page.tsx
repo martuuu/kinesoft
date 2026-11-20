@@ -1,29 +1,28 @@
 import type { Metadata } from "next";
-import { SkeletonPage } from "@/components/marketing/skeleton";
-import { BRAND_NAME } from "@/lib/brand";
+import { PRECIOS_PATH } from "@/lib/marketing/routes";
+import { marketingPageMetadata } from "@/lib/seo/metadata";
+import { PreciosContent } from "./precios-content";
 
 /**
- * GA WEB-0 B · `/precios` (plan «GA» §5.2). Esqueleto: título y un párrafo provisorio verdadero, SIN montos (los precios
- * salen del catálogo de Plataforma y la tabla, con anual y oferta lanzamiento, la arma WEB-2 «Precios»).
+ * [GA WEB-2 PRE] `/precios` (plan «GA» §5.2). El contenido vive en `precios-content.tsx`; acá queda la configuración de
+ * la ruta.
  *
- * `noindex` mientras el contenido sea provisorio: lo saca WEB-3 junto con sumar la URL al sitemap (SEO-1).
+ * - **Estática con ISR de 1 h**, como la home (`app/page.tsx`): no lee cookies, headers ni `searchParams`. El catálogo
+ *   de precios trae su propio cache con tag (lo revalida Plataforma al editar un precio); la hora es la red, y es lo
+ *   que tarda en verse un cambio de flag o el vencimiento de una oferta con fecha. `force-static` por lo mismo que la
+ *   home (DIR-Z): sin él, el 404 del root, que lee la cookie de sesión, vuelve dinámica a la ruta.
+ * - **Metadata** desde el registro único (`lib/marketing/routes.ts` → `marketingPageMetadata`): título, descripción,
+ *   canónica absoluta, OG y Twitter.
+ * - Indexable desde SEO-1 (corrida 5): en el sitemap y con `indexable` prendido en el registro; sin `robots` propio
+ *   (`[GA-LOAD-ZF4-6]` cruza los dos lugares).
  */
+export const revalidate = 3600;
 export const dynamic = "force-static";
 
 export const metadata: Metadata = {
-  title: "Precios",
-  robots: { index: false },
+  ...marketingPageMetadata(PRECIOS_PATH),
 };
 
 export default function PreciosPage() {
-  return (
-    <SkeletonPage
-      title="Precios"
-      lead={`Estamos preparando esta página con los planes de ${BRAND_NAME} y lo que incluye cada uno. Mientras tanto, si querés saber algo, escribinos.`}
-      links={[
-        { href: "/contacto", label: "Escribinos" },
-        { href: "/", label: "Ir al inicio" },
-      ]}
-    />
-  );
+  return <PreciosContent />;
 }

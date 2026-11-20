@@ -14,6 +14,8 @@ import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { NavForm } from "@/components/ui/nav-form";
+import ff from "@/components/plataforma/filters-form.module.css";
 import { Tag } from "@/components/ui/tag";
 import { formatDateAR } from "@/lib/format";
 import type {
@@ -95,7 +97,9 @@ export function DirectoryFilters({ filters }: { filters: PlatformDirectoryView["
           );
         })}
       </div>
-      <form method="get" action={DIRECTORY_ADMIN_PATH} role="search" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+      {/* GA LOAD-PLT: `NavForm` busca dentro de la app (antes un GET que recargaba el documento, sin señal). */}
+      <NavForm action={DIRECTORY_ADMIN_PATH} role="search" className={ff.form} pendingClassName={ff.pending}>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         {filters.estado !== "todos" && <input type="hidden" name="estado" value={filters.estado} />}
         <input
           type="search"
@@ -114,7 +118,8 @@ export function DirectoryFilters({ filters }: { filters: PlatformDirectoryView["
             Limpiar
           </Link>
         )}
-      </form>
+        </div>
+      </NavForm>
     </div>
   );
 }

@@ -328,6 +328,7 @@ export function ExerciseShareWays({ share, dirty = false, justShared = false, on
                 onFocus={(e) => e.currentTarget.select()}
                 data-testid="exercise-share-link"
               />
+              {/* load-ok: con link (este botón solo se ve con `url`) copiar es solo portapapeles, no escribe; se deshabilita mientras OTRA acción trabaja (acompañante). */}
               <Button
                 type="button"
                 variant="ghost"

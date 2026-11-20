@@ -74,9 +74,10 @@ export function PushToast(props: SceneProps) {
 /**
  * El mail al paciente, como se ve en su casilla: quién lo manda, el turno y el botón para cambiarlo o cancelarlo.
  * Entra entero (0,30 → 0,56). `soft` = sombra baja, para fondos claros (Claro, App), como en las otras escenas.
+ * `deposit={false}`: la tarjeta del turno sin la seña (deploy con los cobros online apagados).
  */
-export function MailScene({ soft = false, ...props }: SceneProps & { soft?: boolean }) {
-  const v = mailSceneView();
+export function MailScene({ soft = false, deposit = true, ...props }: SceneProps & { soft?: boolean; deposit?: boolean }) {
+  const v = mailSceneView({ deposit });
   return (
     <div {...sceneRootProps("mail", props, { extra: s.mailRoot })}>
       <div className={s.mail} data-soft={soft ? "" : undefined}>

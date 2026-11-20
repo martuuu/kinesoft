@@ -1,0 +1,465 @@
+/* GA WEB-2 SEG · Piezas comunes de las páginas `/para/<tipo>` y `/seguridad`: fondos de sección, tipografía, botones,
+   encabezado de página y cierre. Traducción de `brand-kit/prototipos/lab-4-sistema/_fuente/kit.css` y de
+   `landing-paginas.html` («Encabezado de página», «Cierre común») a tokens.
+
+   Reglas del archivo (las mismas del shell, `components/marketing/site-header.module.css`):
+   - Sin hex: colores por token; el blanco va como `white`. Las rgba literales son las del prototipo sin token (filetes
+     sobre fondo oscuro, sombra del logo).
+   - Sin variables propias (`[P0-S04a]`). En el prototipo cada tono definía `--ink2`, `--ink3`, `--rule` y `--fin`;
+     acá son reglas por tono (`.sky`, `.navy`, `.claro`, `.app`) sobre cada pieza. El margen lateral del sistema (el
+     «gut» del kit) es el token `--k-gutter-x` de globals.css (INT-5).
+   - Sin `backdrop-filter` (D-VX9).
+   - El corte de tablet y celular es `(--k-tablet-down)` (C-MB2-TIER; el crudo de 1023 está en ratchet).
+   - Tintas: sobre Sky, texto secundario `--sky-200` y terciario `--sky-300`; sobre Navy, `--navy-100` y `--navy-200`
+     (los del pie); sobre los fondos claros, `--navy-500` y `--navy-400` (el `--ink3` del kit era `--navy-300`, que en
+     12 px no llega a AA sobre `--bg-panel`). */
+
+/* ── Fondos de sección ────────────────────────────────────────────────────── */
+.sky {
+  background: linear-gradient(135deg, var(--sky-700) 0%, var(--sky-800) 100%);
+  color: white;
+}
+.navy {
+  background: var(--navy-900);
+  color: white;
+}
+.claro {
+  background: var(--bg-panel);
+  color: var(--navy-900);
+}
+.app {
+  background: var(--bg-app);
+  color: var(--navy-900);
+}
+
+.section {
+  position: relative;
+  padding: clamp(84px, 10vw, 150px) var(--k-gutter-x);
+}
+/* Sección que sigue a un encabezado del mismo fondo: el encabezado ya trae su aire de abajo. */
+.section.tight {
+  padding-top: clamp(40px, 5vw, 72px);
+}
+.wrap {
+  position: relative;
+  max-width: 1440px;
+  margin-inline: auto;
+}
+.sectionHead {
+  display: grid;
+  gap: 22px;
+  max-width: 1100px;
+}
+.sectionHead .lead {
+  max-width: 34em;
+}
+
+/* ── Tipografía ───────────────────────────────────────────────────────────── */
+.mono {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+/* Rótulo con el punto del logo adelante. */
+.kick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.kick::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.sky .kick {
+  color: var(--sky-300);
+}
+.navy .kick {
+  color: var(--navy-200);
+}
+.claro .kick,
+.app .kick {
+  color: var(--navy-400);
+}
+.sky .kick::before,
+.navy .kick::before {
+  background: var(--lime-300);
+}
+.claro .kick::before,
+.app .kick::before {
+  background: var(--sky-700);
+}
+
+.d1,
+.d2,
+.d3 {
+  margin: 0;
+  font-weight: 800;
+  text-wrap: balance;
+}
+/* El cuerpo es el del encabezado de página del diseño (`.sh .d1`), que no crece en el celular. */
+.d1 {
+  font-size: clamp(40px, 6.2vw, 96px);
+  line-height: 0.93;
+  letter-spacing: -0.055em;
+}
+.d2 {
+  font-size: clamp(38px, 6.4vw, 100px);
+  line-height: 0.93;
+  letter-spacing: -0.055em;
+}
+.d3 {
+  font-size: clamp(30px, 4vw, 60px);
+  line-height: 0.98;
+  letter-spacing: -0.05em;
+}
+.lead {
+  margin: 0;
+  font-size: clamp(18px, 1.55vw, 22px);
+  font-weight: 450;
+  line-height: 1.42;
+  letter-spacing: -0.015em;
+  text-wrap: pretty;
+}
+.body {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.sky .lead,
+.sky .body {
+  color: var(--sky-200);
+}
+.navy .lead,
+.navy .body {
+  color: var(--navy-100);
+}
+.claro .lead,
+.claro .body,
+.app .lead,
+.app .body {
+  color: var(--navy-500);
+}
+
+/* El punto del logo como punto final: lima sobre Sky y Navy, sky sobre los fondos claros. */
+.fin {
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+  vertical-align: baseline;
+}
+.sky .fin,
+.navy .fin {
+  background: var(--lime-300);
+}
+.claro .fin,
+.app .fin {
+  background: var(--sky-700);
+}
+
+/* Link de texto: subrayado con el color del punto. */
+.tlink {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  border-radius: 4px;
+}
+.sky .tlink,
+.navy .tlink {
+  text-decoration-color: var(--lime-300);
+}
+.claro .tlink,
+.app .tlink {
+  text-decoration-color: var(--sky-700);
+}
+.tlink:hover {
+  text-decoration-color: currentColor;
+}
+
+/* ── Botones ──────────────────────────────────────────────────────────────── */
+.ctas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+/* Principal: píldora lima con la flecha en un círculo navy. */
+.btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 58px;
+  padding: 0 9px 0 26px;
+  border-radius: 999px;
+  background: var(--lime-300);
+  color: var(--navy-900);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    background-color var(--t-ui) var(--e-salida),
+    color var(--t-ui) var(--e-salida),
+    transform var(--t-micro) var(--e-calma);
+}
+.btnArrow {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--navy-900);
+  color: var(--lime-300);
+  transition: transform 0.5s var(--e-salida);
+}
+.btnArrow svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+.btn:hover {
+  background: white;
+}
+.btn:hover .btnArrow {
+  transform: rotate(-45deg);
+}
+.btn:active {
+  transform: scale(0.98);
+}
+/* Sobre los fondos claros el principal va en tinta (un lima sobre el App se pierde). */
+.claro .btn,
+.app .btn {
+  background: var(--navy-900);
+  color: white;
+}
+.claro .btn .btnArrow,
+.app .btn .btnArrow {
+  background: var(--lime-300);
+  color: var(--navy-900);
+}
+.claro .btn:hover,
+.app .btn:hover {
+  background: var(--sky-700);
+}
+
+/* Secundario: contorno. */
+.btnGhost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 58px;
+  padding: 0 26px;
+  border: 2px solid currentColor;
+  border-radius: 999px;
+  color: inherit;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    background-color var(--t-ui) var(--e-salida),
+    color var(--t-ui) var(--e-salida),
+    border-color var(--t-ui);
+}
+.btnGhost:hover {
+  border-color: white;
+  background: white;
+  color: var(--sky-700);
+}
+.claro .btnGhost:hover,
+.app .btnGhost:hover {
+  border-color: var(--navy-900);
+  background: var(--navy-900);
+  color: white;
+}
+/* El anillo de foco global es azul con separador blanco: sobre Sky y Navy se ve por el separador. */
+
+/* ── Encabezado de página ─────────────────────────────────────────────────── */
+/* El encabezado del shell flota encima (70 px en escritorio, 62 en el celular): el aire de arriba lo deja pasar. */
+.hero {
+  position: relative;
+  overflow: hidden;
+  padding: 150px var(--k-gutter-x) clamp(64px, 8vw, 110px);
+}
+.heroIn {
+  position: relative;
+  display: grid;
+  gap: 24px;
+  justify-items: start;
+  max-width: 1440px;
+  margin-inline: auto;
+}
+.hero .d1 {
+  max-width: 15em;
+  margin-left: -0.04em;
+}
+/* Titular de tres renglones largos (`/para/<tipo>`): un punto más chico que el de una página de una sola idea. */
+.hero .d1Long {
+  font-size: clamp(38px, 5.6vw, 86px);
+}
+.hero .lead {
+  max-width: 33em;
+}
+.sky.hero .lead,
+.navy.hero .lead {
+  color: white;
+}
+/* Velo bajo la bajada (el `.velo` del kit): mantiene la lectura cuando una forma del patrón pasa por debajo. Solo hace
+   falta sobre Navy, donde la Trama es de puntos llenos; en escritorio el patrón queda a la derecha del texto y el velo
+   no se nota. */
+.navy.hero .lead {
+  position: relative;
+  isolation: isolate;
+}
+.navy.hero .lead::before {
+  content: "";
+  position: absolute;
+  inset: -12% -8%;
+  z-index: -1;
+  background: radial-gradient(closest-side, var(--navy-900) 30%, transparent);
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+/* ── Cierre común: Sky con Bruma, el Sello C y el llamado a crear la cuenta ── */
+/* GA WEB-Z VIS · capas explícitas. `isolation` hace del cierre su propio contexto: el grano (`mix-blend-mode: overlay`
+   en la capa del patrón) se mezcla solo con el fondo y la Bruma de ESTA sección, y el contenido va con `z-index: 1`,
+   siempre por encima de esa capa. Antes el orden salía solo del orden del documento (los dos eran `position` sin
+   `z-index`): alcanzaba, pero cualquier `transform` u `opacity` de la entrada sobre un hijo lo dejaba librado al
+   navegador. El texto que «no se veía» en la revisión era otra cosa: en una captura de página entera las últimas
+   piezas no llegaban a cruzar la franja de la isla y quedaban en su estado oculto (ver `reveal.tsx`). */
+.end {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(80px, 9vw, 130px) var(--k-gutter-x);
+}
+.endIn {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 28px 40px;
+  max-width: 1440px;
+  margin-inline: auto;
+}
+/* Sello C con la baldosa en degradé (la geometría de `KineLogo`, sin tocar): 17,5/60 de radio. */
+.endLogo {
+  display: block;
+  flex: none;
+  width: clamp(64px, 7vw, 96px);
+  height: clamp(64px, 7vw, 96px);
+  filter: drop-shadow(0 18px 40px rgba(6, 14, 40, 0.4));
+}
+.endLogoFrom {
+  stop-color: var(--sky-700);
+}
+.endLogoTo {
+  stop-color: var(--sky-500);
+}
+.endLogoC {
+  fill: none;
+  stroke: white;
+  stroke-width: 6.5;
+  stroke-linecap: round;
+}
+.endLogoDot {
+  fill: var(--lime-300);
+}
+/* A1 «la pluma dibuja la C» (LAB-1; `_fuente/kit.css` de `lab-4-sistema`, `.lg-c` y `pen-a`), INT-5 de la corrida 5.
+   `--a` = grados que recorrió la pluma, registrada como número en globals.css (`@property --a`, inicial 305): sin eso
+   el `@keyframes` no la interpola. Una sola curva (`--e-trazo`) en vez de una por tramo como el prototipo: fuera del
+   bloque de movimiento no puede haber `animation*` (lo cuidan los contratos de cada página). 305 = la C entera: es el estado de reposo, el de movimiento reducido, el de sin JS y
+   el de un navegador sin `@property` (el `--a: 305` de `:root`). La C mide 52,36 (250° de un radio 12) y el punto
+   aparece al cerrar el trazo. Corre una vez, al entrar el cierre en pantalla (`data-inview=""`, la isla `Reveal`); el
+   que ya estaba a la vista (`data-inview="0"`) queda dibujado. */
+.endLogoC {
+  stroke-dasharray: 52.36 200;
+  stroke-dashoffset: max(0px, calc(54.36px - var(--a) * 0.20944px));
+}
+.endLogoDot {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(clamp(0, calc((var(--a) - 262) / 43), 1));
+}
+@keyframes endPen {
+  0% {
+    --a: 0;
+  }
+  87% {
+    --a: 310;
+  }
+  100% {
+    --a: 305;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :global(html[data-motion]) [data-rv]:not([data-inview="0"]) > .endLogo {
+    animation: endPen 1.6s var(--e-trazo) 0.3s both paused;
+  }
+  :global(html[data-motion]) [data-rv][data-inview=""] > .endLogo {
+    animation-play-state: running;
+  }
+}
+.endRow {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px 40px;
+}
+.end .endRow .lead {
+  max-width: 22em;
+  color: white;
+}
+
+@media (--k-tablet-down) {
+  .d1 {
+    line-height: 0.94;
+  }
+  .d3 {
+    font-size: clamp(28px, 7.6vw, 48px);
+  }
+  .btn,
+  .btnGhost {
+    height: 54px;
+  }
+  .ctas .btn {
+    flex: 1;
+    justify-content: space-between;
+  }
+  .ctas .btnGhost {
+    width: 100%;
+  }
+  .hero {
+    padding: 112px 16px 56px;
+  }
+  .endIn {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+  }
+  .endRow .btn {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .endRow .btnGhost {
+    width: 100%;
+  }
+}

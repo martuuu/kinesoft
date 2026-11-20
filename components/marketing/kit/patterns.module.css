@@ -1,0 +1,296 @@
+/* GA WEB-2 SEG · Patrones de marca (LAB-2) de las páginas `/para/<tipo>` y `/seguridad`. Traducción de
+   `brand-kit/prototipos/lab-4-sistema/_fuente/kit.css` («Patrones») a tokens; el dibujo lo arma `patterns.tsx`.
+
+   Reglas del archivo:
+   - Sin hex y sin variables propias (`[P0-S04a]`: toda variable leída con `var()` tiene que estar en `globals.css`).
+     La paleta de cada fondo son reglas por clase bajo el tono del contenedor (`.sky`, `.navy`, `.app`), y cada
+     parámetro de movimiento se resolvió sin variable (ver la cabecera de `patterns.tsx`).
+   - Todo el movimiento vive dentro de `prefers-reduced-motion: no-preference`: el estado base es el dibujo quieto y
+     completo.
+   - Sin `backdrop-filter` ni `filter: blur` (D-VX9): la Bruma son degradados pintados. */
+
+.clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.pat {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  /* En un encabezado el patrón acompaña: un punto por debajo del texto. */
+  opacity: 0.9;
+}
+.cadena {
+  opacity: 0.55;
+}
+.bruma {
+  opacity: 1;
+}
+.onlyMobile {
+  display: none;
+}
+
+/* ── Trazos: sin relleno; el color lo pone el tono ───────────────────────── */
+.kLow,
+.kMid,
+.kHi,
+.kAccS {
+  fill: none;
+}
+
+/* Sky: sobre el azul profundo, los trazos son celestes y el acento, lima. */
+.sky .kHi {
+  stroke: white;
+}
+.sky .kMid {
+  stroke: var(--sky-400);
+}
+.sky .kLow {
+  stroke: var(--sky-500);
+}
+.sky .kFaintF {
+  fill: var(--sky-600);
+}
+.sky .kAcc {
+  fill: var(--lime-300);
+  stroke: none;
+}
+.sky .kAccS {
+  stroke: var(--lime-300);
+}
+
+/* Navy. */
+.navy .kHi {
+  stroke: white;
+}
+.navy .kMid {
+  stroke: var(--sky-500);
+}
+.navy .kLow {
+  stroke: var(--sky-600);
+}
+.navy .kFaintF {
+  fill: var(--navy-500);
+}
+.navy .kAcc {
+  fill: var(--lime-300);
+  stroke: none;
+}
+.navy .kAccS {
+  stroke: var(--lime-300);
+}
+
+/* App (claro): los trazos pasan al azul y el lima baja un tono, con borde, para que se vea sobre el fondo claro. */
+.app .kHi {
+  stroke: var(--sky-700);
+}
+.app .kMid {
+  stroke: var(--sky-500);
+}
+.app .kLow {
+  stroke: var(--sky-400);
+}
+.app .kFaintF {
+  fill: var(--sky-300);
+}
+.app .kAcc {
+  fill: var(--lime-400);
+  stroke: var(--lime-500);
+}
+.app .kAccS {
+  stroke: var(--lime-400);
+}
+
+/* ── Bruma: colores de los degradados (el cierre va siempre sobre Sky) ────── */
+.gHi {
+  stop-color: var(--sky-500);
+}
+.gMid {
+  stop-color: var(--sky-400);
+}
+.gDeep {
+  stop-color: var(--navy-900);
+}
+.gAcc {
+  stop-color: var(--lime-300);
+}
+/* El azul del fondo a la altura de la luz, para apagar las ondas justo debajo de ella. */
+.gBase {
+  stop-color: color-mix(in srgb, var(--sky-700), var(--sky-800));
+}
+
+/* Grano de la Bruma: vive en píxeles de pantalla (mosaico de 200 px que no escala), con motas claras y oscuras. En el
+   prototipo anterior era un filtro en unidades del dibujo y al achicar la pieza quedaba un velo. */
+.grain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.4;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='a' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 3.4 0 0 0 -1.62'/%3E%3C/filter%3E%3Cfilter id='b' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.05' numOctaves='2' seed='23' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3.4 0 0 -1.62'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23a)'/%3E%3Crect width='200' height='200' filter='url(%23b)'/%3E%3C/svg%3E");
+  background-size: 200px 200px;
+}
+
+/* ── Movimiento ───────────────────────────────────────────────────────────── */
+/* Onda o eco que se enciende: el gemelo va de 0 a 0,36 y vuelve (lo que la base subía en el prototipo). */
+@keyframes patPulse {
+  0%,
+  52%,
+  100% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.36;
+  }
+}
+/* El punto lima respira y suelta un aro. */
+@keyframes patBreath {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.09);
+  }
+}
+@keyframes patPing {
+  0% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  75%,
+  100% {
+    transform: scale(2.7);
+    opacity: 0;
+  }
+}
+/* Trama: el punto engorda un quinto y se aclara. `1em` = su grosor (el `font-size` en línea). */
+@keyframes patBeat {
+  0%,
+  46%,
+  100% {
+    stroke-width: 1em;
+    opacity: 1;
+  }
+  16% {
+    stroke-width: 1.2em;
+    opacity: 0.82;
+  }
+}
+/* Bruma: cada mancha deriva unos píxeles y crece apenas. `1em` = 100 unidades del dibujo. */
+@keyframes patDriftA {
+  to {
+    transform: translate(0.6em, 0.4em) scale(1.06);
+  }
+}
+@keyframes patDriftB {
+  to {
+    transform: translate(-0.5em, -0.36em) scale(1.08);
+  }
+}
+@keyframes patDriftC {
+  to {
+    transform: translate(-0.14em, 0.1em) scale(1.04);
+  }
+}
+@keyframes patDriftD {
+  to {
+    transform: translate(0.12em, -0.08em) scale(1.05);
+  }
+}
+@keyframes patDriftE {
+  to {
+    transform: translate(-0.08em, 0.06em) scale(1.07);
+  }
+}
+@keyframes patDriftF {
+  to {
+    transform: scale(1.18);
+  }
+}
+/* Cadena: el trazo fino y el punto recorren los 1000 del camino. */
+@keyframes patRunHi {
+  from {
+    stroke-dashoffset: -385px;
+  }
+  to {
+    stroke-dashoffset: -1385px;
+  }
+}
+@keyframes patRunDot {
+  from {
+    stroke-dashoffset: -455px;
+  }
+  to {
+    stroke-dashoffset: -1455px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pulse {
+    animation: patPulse 8s ease-in-out infinite;
+  }
+  .pulseSlow {
+    animation-duration: 9s;
+  }
+  .breath {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: patBreath 5s ease-in-out infinite;
+  }
+  .ping {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: patPing 4.5s ease-out infinite;
+  }
+  .beat {
+    animation: patBeat 6.4s ease-in-out infinite;
+  }
+  .drift {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+    animation-direction: alternate;
+  }
+  .driftA {
+    animation-name: patDriftA;
+  }
+  .driftB {
+    animation-name: patDriftB;
+  }
+  .driftC {
+    animation-name: patDriftC;
+  }
+  .driftD {
+    animation-name: patDriftD;
+  }
+  .driftE {
+    animation-name: patDriftE;
+  }
+  .driftF {
+    animation-name: patDriftF;
+  }
+  .runHi {
+    animation: patRunHi 26s linear infinite;
+  }
+  .runDot {
+    animation: patRunDot 26s linear infinite;
+  }
+}
+
+/* Tablet y celular: el formato vertical del patrón. */
+@media (--k-tablet-down) {
+  .onlyDesktop {
+    display: none;
+  }
+  .onlyMobile {
+    display: block;
+  }
+}

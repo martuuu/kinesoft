@@ -43,11 +43,18 @@ function useModerationRun() {
   const router = useRouter();
   const toast = useToast();
   const runPlatform = usePlatformAction();
-  const [pending, setPending] = useState(false);
+  // [GA-LOAD-PLT] La clave del botón de la fila que disparó la action («show», «verify»…): ese muestra la A4 y los
+  // demás quedan apagados. Desde el Drawer va sin clave (su botón «Guardar» lleva su propio `busy`).
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const pending = busyKey !== null;
 
   /** Corre la action. Devuelve el resultado para que el Drawer pinte el error en el campo. */
-  const run = async (call: () => Promise<Result>, success: string, opts: { toastError: boolean }): Promise<Result> => {
-    setPending(true);
+  const run = async (
+    call: () => Promise<Result>,
+    success: string,
+    opts: { toastError: boolean; key?: string }
+  ): Promise<Result> => {
+    setBusyKey(opts.key ?? "drawer");
     try {
       const res: Result = await runPlatform(call);
       if (!res.ok) {
@@ -62,10 +69,10 @@ function useModerationRun() {
       if (opts.toastError) toast.error(NETWORK_ERROR);
       return { ok: false, error: NETWORK_ERROR };
     } finally {
-      setPending(false);
+      setBusyKey(null);
     }
   };
-  return { run, pending };
+  return { run, pending, busyKey };
 }
 
 /**
@@ -175,7 +182,7 @@ export function ClinicModerationActions({
   hidden: PlatformDirectoryModeration;
 }) {
   const confirm = useConfirm();
-  const { run, pending } = useModerationRun();
+  const { run, pending, busyKey } = useModerationRun();
   const [drawer, setDrawer] = useState(false);
   const [drawerKey, setDrawerKey] = useState(0);
   const openDrawer = () => {
@@ -192,7 +199,7 @@ export function ClinicModerationActions({
       cancelLabel: "Dejarlo oculto",
     });
     if (!ok) return;
-    await run(() => showDirectoryTenant({ tenantId }), "El consultorio vuelve a mostrarse", { toastError: true });
+    await run(() => showDirectoryTenant({ tenantId }), "El consultorio vuelve a mostrarse", { toastError: true, key: "show" });
   };
 
   return (
@@ -202,7 +209,7 @@ export function ClinicModerationActions({
           <Button type="button" variant="ghost" size="sm" onClick={openDrawer} disabled={pending}>
             Editar motivo
           </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => void show()} disabled={pending}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => void show()} disabled={pending} busy={busyKey === "show"}>
             Mostrar
           </Button>
         </>
@@ -248,7 +255,7 @@ export function ProfileModerationActions({
   license: { text: string; verified: boolean } | null;
 }) {
   const confirm = useConfirm();
-  const { run, pending } = useModerationRun();
+  const { run, pending, busyKey } = useModerationRun();
   const [drawer, setDrawer] = useState(false);
   const [drawerKey, setDrawerKey] = useState(0);
   const openDrawer = () => {
@@ -265,7 +272,7 @@ export function ProfileModerationActions({
       cancelLabel: "Dejarlo oculto",
     });
     if (!ok) return;
-    await run(() => showDirectoryProfile({ profileId }), "El perfil vuelve a mostrarse", { toastError: true });
+    await run(() => showDirectoryProfile({ profileId }), "El perfil vuelve a mostrarse", { toastError: true, key: "show" });
   };
 
   const verify = async () => {
@@ -278,7 +285,7 @@ export function ProfileModerationActions({
       cancelLabel: "Cancelar",
     });
     if (!ok) return;
-    await run(() => verifyDirectoryLicense({ profileId }), "Matrícula verificada", { toastError: true });
+    await run(() => verifyDirectoryLicense({ profileId }), "Matrícula verificada", { toastError: true, key: "verify" });
   };
 
   const unverify = async () => {
@@ -291,18 +298,18 @@ export function ProfileModerationActions({
       tone: "danger",
     });
     if (!ok) return;
-    await run(() => unverifyDirectoryLicense({ profileId }), "Verificación quitada", { toastError: true });
+    await run(() => unverifyDirectoryLicense({ profileId }), "Verificación quitada", { toastError: true, key: "unverify" });
   };
 
   return (
     <div style={rowActions}>
       {license &&
         (license.verified ? (
-          <Button type="button" variant="ghost" size="sm" onClick={() => void unverify()} disabled={pending}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => void unverify()} disabled={pending} busy={busyKey === "unverify"}>
             Quitar verificación
           </Button>
         ) : (
-          <Button type="button" variant="ghost" size="sm" onClick={() => void verify()} disabled={pending}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => void verify()} disabled={pending} busy={busyKey === "verify"}>
             Verificar matrícula
           </Button>
         ))}
@@ -311,7 +318,7 @@ export function ProfileModerationActions({
           <Button type="button" variant="ghost" size="sm" onClick={openDrawer} disabled={pending}>
             Editar motivo
           </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => void show()} disabled={pending}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => void show()} disabled={pending} busy={busyKey === "show"}>
             Mostrar
           </Button>
         </>

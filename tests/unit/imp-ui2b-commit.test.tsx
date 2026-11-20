@@ -414,7 +414,7 @@ describe("[IMP-U2b-5] asignación y obras sociales", () => {
 });
 
 describe("[IMP-U2b-6] paneles por estado", () => {
-  it("confirmada: reporte con <a download> a la ruta, atajos con los filtros de Pacientes y deshacer con la ventana", () => {
+  it("confirmada: reporte con el botón de descarga, atajos con los filtros de Pacientes y deshacer con la ventana", () => {
     const s = summary({
       status: "COMMITTED",
       counts: { ...summary().counts, byStatus: { APPLIED: 6000, SKIPPED: 40 } },
@@ -423,7 +423,10 @@ describe("[IMP-U2b-6] paneles por estado", () => {
       patientsCreated: 4480,
     });
     const html = wrap(<CommittedPanels summary={s} now={new Date("2026-11-13T14:00:00.000Z")} />);
-    expect(html).toMatch(/<a href="\/api\/pacientes\/importar\/cbatch000000000000000001\/reporte" download=""/);
+    // [GA-LOAD-PAC2-2] era `<a download>` (el clic no mostraba nada hasta que llegaba el CSV); ahora `DownloadButton`:
+    // un `<button>` que baja con fetch + blob y dice «Preparando…» mientras tanto.
+    expect(html).toMatch(/<button class="k-btn k-btn-ghost [^"]*" type="button">.*Descargar reporte<\/button>/);
+    expect(html).not.toMatch(/<a [^>]*download/);
     expect(html).toContain('href="/pacientes?origen=importados"');
     expect(html).toContain('href="/pacientes?dni=falta"');
     expect(html).toContain('href="/pacientes?asignado=comun"');

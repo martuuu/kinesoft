@@ -31,6 +31,8 @@ vi.mock("@/lib/public-booking-internal", () => ({
 // caso con sede lo fija `tests/unit/render/cf3-sede-page.test.tsx`); mock explícito para que nunca toque la base.
 vi.mock("@/lib/clinic-site-internal", () => ({ getClinicSite: async () => null }));
 vi.mock("next/navigation", () => ({
+  // El encabezado del sitio de la marca (isla `HeaderBar`) lee la ruta actual para `aria-current`.
+  usePathname: () => "/",
   notFound: () => {
     throw Object.assign(new Error("NEXT_NOT_FOUND"), { digest: "NEXT_NOT_FOUND" });
   },
@@ -54,8 +56,10 @@ import ConsultorioPage, {
   revalidate as clinicRevalidate,
 } from "@/app/(directory)/consultorios/[slug]/page";
 import DirectoryLayout from "@/app/(directory)/layout";
-import { SiteHeader } from "@/components/landing/site-header";
-import { SiteFooter } from "@/components/landing/site-footer";
+// INT-5 (GA corrida 5): el header y el pie viejos de la landing se borraron; el link al directorio vive ahora en el
+// shell del sitio de la marca (`components/marketing/site-header.tsx` / `site-footer.tsx`).
+import { SiteHeader } from "@/components/marketing/site-header";
+import { SiteFooter } from "@/components/marketing/site-footer";
 import { assembleDirectorySnapshot, type DirectoryProfileInput } from "@/lib/directory-logic";
 import { BRAND_NAME } from "@/lib/brand";
 
@@ -220,7 +224,7 @@ describe("[DIR-3a] DIRECTORY_MODE=off", () => {
   });
 
   it("la landing no linkea al directorio (header ni footer)", () => {
-    expect(html(<SiteHeader trialDays={14} />)).not.toContain('href="/profesionales"');
+    expect(html(<SiteHeader />)).not.toContain('href="/profesionales"');
     expect(html(<SiteFooter />)).not.toContain('href="/profesionales"');
   });
 });
@@ -270,7 +274,8 @@ describe("[DIR-3a] metadata según el modo (C-DIR2, C-DIR5)", () => {
 
   it("public: la landing suma «Buscá un profesional» en header y footer", () => {
     process.env[ENV_KEY] = "public";
-    expect(html(<SiteHeader />)).toMatch(/<a href="\/profesionales">Buscá un profesional<\/a>/);
+    // Menú de escritorio y menú del celular (los dos salen de `headerNavItems()`), y la columna «Producto» del pie.
+    expect(count(html(<SiteHeader />), /<a href="\/profesionales">Buscá un profesional<\/a>/g)).toBe(2);
     expect(html(<SiteFooter />)).toMatch(/href="\/profesionales"[^>]*>Buscá un profesional<\/a>/);
   });
 });

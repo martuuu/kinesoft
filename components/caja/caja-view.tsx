@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
+import { NavForm } from "@/components/ui/nav-form";
 import { IconChevL, IconChevR } from "@/components/ui/icons";
 import { cajaHref } from "@/lib/caja-logic";
 import { CAJA_CLINIC_ROW_ID, CAJA_PATH, type CajaPageData, type CajaScopeKind, type CollectedMethod, type PractitionerSettlement, type ShareFlow } from "@/lib/caja-types";
@@ -150,21 +151,31 @@ function PeriodNav({ data }: { data: CajaPageData }) {
             {isMonth ? "Este mes" : "Hoy"}
           </Link>
         ) : null}
-        {/* GET a /caja: el navegador arma `?vista=…&fecha=…` (o `mes=`), lo mismo que `cajaHref`. Sin JS. */}
-        <form action={CAJA_PATH} method="get" className={styles.jump}>
+        {/* GET a /caja: arma `?vista=…&fecha=…` (o `mes=`), lo mismo que `cajaHref`. Sin JS es un GET nativo.
+            GA · LOAD-MISC: era `<form method="get">` y cada «Ver» recargaba el documento entero sin señal; `NavForm`
+            navega dentro de la app (barra global + «Actualizando…» mientras llega el día o el mes). Los inputs son no
+            controlados y la navegación es blanda: la `key` con el valor vigente los vuelve a montar al cambiar de día
+            con las flechas o «Hoy» (mismo arreglo que `occupancy-view`, [GA-4B-ZF-3]). */}
+        <NavForm action={CAJA_PATH} className={styles.jump} pendingClassName={styles.jumpPending}>
           <input type="hidden" name="vista" value={p.view} />
           <label className={styles.jumpField}>
             <span className="k-sr-only">{isMonth ? "Elegí un mes" : "Elegí un día"}</span>
             {isMonth ? (
-              <input type="month" name="mes" defaultValue={p.monthKey} className={cn("k-input", styles.jumpInput)} />
+              <input key={p.monthKey} type="month" name="mes" defaultValue={p.monthKey} className={cn("k-input", styles.jumpInput)} />
             ) : (
-              <input type="date" name="fecha" defaultValue={p.dayKey ?? undefined} className={cn("k-input", styles.jumpInput)} />
+              <input
+                key={p.dayKey ?? ""}
+                type="date"
+                name="fecha"
+                defaultValue={p.dayKey ?? undefined}
+                className={cn("k-input", styles.jumpInput)}
+              />
             )}
           </label>
           <Button type="submit" variant="ghost" size="sm">
             Ver
           </Button>
-        </form>
+        </NavForm>
       </div>
     </nav>
   );

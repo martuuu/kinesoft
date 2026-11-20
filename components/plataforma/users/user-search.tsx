@@ -8,7 +8,7 @@
  * una búsqueda nueva mostraría una página vacía. Cada cambio vuelve a la página 1 (`buildUsersHref`).
  */
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useNavigate } from "@/hooks/use-navigate";
 import type { PlatformUserKindFilter } from "@/lib/platform-health-logic";
 import { USER_KIND_FILTER_OPTIONS, buildUsersHref } from "@/components/plataforma/users/users-logic";
 
@@ -26,7 +26,8 @@ const fieldStyle: React.CSSProperties = {
 };
 
 export function UserSearch({ q, kind }: { q: string; kind: PlatformUserKindFilter }) {
-  const router = useRouter();
+  // GA LOAD-PLT: con `useNavigate` cada búsqueda prende la barra global (un cambio de query no remonta el esqueleto).
+  const { navigate } = useNavigate();
   const [value, setValue] = useState(q);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastPushed = useRef(q);
@@ -49,7 +50,7 @@ export function UserSearch({ q, kind }: { q: string; kind: PlatformUserKindFilte
   function push(nextQ: string, nextKind: PlatformUserKindFilter) {
     if (timer.current) clearTimeout(timer.current);
     lastPushed.current = nextQ.trim();
-    router.replace(buildUsersHref({ q: nextQ, kind: nextKind }), { scroll: false });
+    navigate(buildUsersHref({ q: nextQ, kind: nextKind }), { replace: true, scroll: false });
   }
 
   return (

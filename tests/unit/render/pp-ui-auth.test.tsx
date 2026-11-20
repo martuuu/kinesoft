@@ -40,6 +40,12 @@ const ext = vi.hoisted(() => ({
   redirects: [] as string[],
 }));
 
+// GA LOAD-PUB: el botón de la server action es una isla con `useFormStatus` (el react-dom de node_modules es el 18
+// estable y no lo trae; en la app lo da el React canary de Next).
+vi.mock("react-dom", async (orig) => ({
+  ...(await orig<typeof import("react-dom")>()),
+  useFormStatus: () => ({ pending: false, data: null, method: null, action: null }),
+}));
 vi.mock("@/lib/env", async (orig) => ({
   ...(await orig<typeof import("@/lib/env")>()),
   portalAuthMode: () => ext.mode,

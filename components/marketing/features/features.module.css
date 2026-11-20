@@ -1,0 +1,1267 @@
+/* GA WEB-2 «Funcionalidades» · `/funcionalidades` y `/funcionalidades/<modulo>`. Traducción a tokens del diseño
+   aprobado (`brand-kit/prototipos/lab-4-sistema/_fuente/kit.css` + el CSS de `paginas.mjs`: `.sh`, `.grp`, `.ix-row`,
+   `.blk`, `.legend`, `.checks`, `.tri`, `.faq`, `.end`).
+
+   Reglas del archivo (las de `site-header.module.css`, WEB-1):
+   - Sin hex: colores por token; el blanco va como `white`. Los `rgba()` son los del diseño que no tienen token (filetes
+     y sombras sobre cada fondo).
+   - Sin variables propias: `[P0-S04a] tokens inexistentes` exige que toda variable que se LEE esté en `globals.css`. En
+     el diseño cada tono definía sus tintas (`--ink`, `--ink2`, `--rule`…); acá cada pieza las escribe por tono
+     (`.sky .lead`, `.navy .kick`). El margen lateral del sistema es el token `--k-gutter-x` (globals.css, INT-5).
+   - `--sc-u` SÍ se asigna (es de globals): es la unidad de las escenas, lo que en el diseño era `zoom`.
+   - Sin `backdrop-filter` (D-VX9).
+   - Corte de escritorio a celular con `@media (--k-tablet-down)` (lo expande `scripts/postcss-ui-tier.cjs`). El diseño
+     cortaba en 899 px; entre 900 y 1023 va la composición apilada, que a ese ancho respira mejor que dos columnas.
+   - Movimiento: el de `components/marketing/motion.ts` (`rv`, `rise`). Acá solo hay transiciones de hover y los loops
+     lentos de los patrones, todos dentro de `prefers-reduced-motion: no-preference`. */
+
+/* ── Página ─────────────────────────────────────────────────────────────── */
+/* `clip` y no `hidden`: la escena del hero cuelga 120 px sobre la sección siguiente; `hidden` en un eje vuelve `auto`
+   el otro y cortaría lo que cuelga. */
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  overflow-x: clip;
+  font-size: 18px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+/* Base de la página, con `:where()` para que no le gane en especificidad a ninguna pieza de más abajo. */
+.page :where(h1, h2, h3, p, ul, ol, dl, dd) {
+  margin: 0;
+}
+.page :where(ul, ol) {
+  padding: 0;
+  list-style: none;
+}
+.page :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+.page :where(svg) {
+  display: block;
+}
+
+/* ── Tonos de sección ───────────────────────────────────────────────────── */
+.claro {
+  background: var(--bg-panel);
+  color: var(--navy-900);
+}
+.app {
+  background: var(--bg-app);
+  color: var(--navy-900);
+}
+.sky {
+  background: linear-gradient(135deg, var(--sky-700) 0%, var(--sky-800) 100%);
+  color: white;
+}
+.navy {
+  background: var(--navy-900);
+  color: white;
+}
+
+.sec {
+  position: relative;
+  padding: clamp(84px, 10vw, 150px) var(--k-gutter-x);
+}
+.w {
+  position: relative;
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+}
+.secHd {
+  display: grid;
+  gap: 22px;
+  max-width: 1100px;
+}
+.secHd .lead {
+  max-width: 34em;
+}
+/* Dos secciones seguidas del mismo tono: la segunda no repite el aire de arriba. */
+.secJoin {
+  padding-top: 0;
+}
+.secHdGap {
+  margin-bottom: 56px;
+}
+
+/* ── Tipografía ─────────────────────────────────────────────────────────── */
+.mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.kick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--navy-300);
+}
+.kick::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sky-700);
+}
+.sky .kick {
+  color: var(--sky-300);
+}
+.navy .kick {
+  color: var(--navy-200);
+}
+.sky .kick::before,
+.navy .kick::before {
+  background: var(--lime-300);
+}
+
+.d1,
+.d2,
+.d3 {
+  font-weight: 800;
+  text-wrap: balance;
+}
+.d1 {
+  font-size: clamp(40px, 6.7vw, 104px);
+  line-height: 0.93;
+  letter-spacing: -0.055em;
+}
+.d2 {
+  font-size: clamp(38px, 6vw, 92px);
+  line-height: 0.93;
+  letter-spacing: -0.055em;
+}
+.d3 {
+  font-size: clamp(30px, 4vw, 60px);
+  line-height: 0.98;
+  letter-spacing: -0.05em;
+}
+.lead {
+  font-size: clamp(18px, 1.55vw, 22px);
+  font-weight: 450;
+  line-height: 1.42;
+  letter-spacing: -0.015em;
+  color: var(--navy-500);
+  text-wrap: pretty;
+}
+.navy .lead {
+  color: var(--navy-100);
+}
+.body {
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--navy-500);
+  text-wrap: pretty;
+}
+/* El punto del logo como punto final: lima sobre Sky y Navy, sky sobre Claro y App. */
+.fin {
+  display: inline-block;
+  width: 0.19em;
+  height: 0.19em;
+  margin-left: 0.05em;
+  border-radius: 50%;
+  background: var(--sky-700);
+  vertical-align: baseline;
+}
+.sky .fin,
+.navy .fin {
+  background: var(--lime-300);
+}
+
+/* ── Botones ────────────────────────────────────────────────────────────── */
+.btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 58px;
+  padding: 0 9px 0 26px;
+  border-radius: 999px;
+  background: var(--lime-300);
+  color: var(--navy-900);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  transition:
+    background-color var(--t-ui) var(--e-salida),
+    color var(--t-ui) var(--e-salida),
+    transform var(--t-micro) var(--e-calma);
+}
+.page .btn {
+  color: var(--navy-900);
+}
+.btnIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--navy-900);
+  color: var(--lime-300);
+  transition: transform 0.5s var(--e-salida);
+}
+.btnIcon svg {
+  width: 16px;
+  height: 16px;
+}
+.btn:hover {
+  background: white;
+}
+.btn:hover .btnIcon {
+  transform: rotate(-45deg);
+}
+.btn:active {
+  transform: scale(0.98);
+}
+.page .btnInk {
+  background: var(--navy-900);
+  color: white;
+}
+.btnInk .btnIcon {
+  background: var(--lime-300);
+  color: var(--navy-900);
+}
+.page .btnInk:hover {
+  background: var(--sky-700);
+}
+.btnGhost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 58px;
+  padding: 0 26px;
+  border: 2px solid currentColor;
+  border-radius: 999px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  transition:
+    background-color var(--t-ui) var(--e-salida),
+    color var(--t-ui) var(--e-salida),
+    border-color var(--t-ui);
+}
+.page .btnGhost:hover {
+  border-color: white;
+  background: white;
+  color: var(--sky-700);
+}
+.page .claro .btnGhost:hover,
+.page .app .btnGhost:hover {
+  border-color: var(--navy-900);
+  background: var(--navy-900);
+  color: white;
+}
+.ctas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.page .tlink {
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--sky-700);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.page .tlink:hover {
+  text-decoration-color: currentColor;
+}
+
+/* El foco del sistema (`--focus-ring`) es un anillo doble pensado para la app; sobre Sky y Navy se ve mejor el lima
+   del diseño, y sobre los claros el sky. */
+.page a:focus-visible,
+.page summary:focus-visible {
+  outline: 3px solid var(--sky-700);
+  outline-offset: 3px;
+  border-radius: 6px;
+  box-shadow: none;
+}
+.page .sky a:focus-visible,
+.page .navy a:focus-visible {
+  outline-color: var(--lime-300);
+}
+.page .btn:focus-visible,
+.page .btnGhost:focus-visible {
+  border-radius: 999px;
+}
+
+/* ── Distintivos ────────────────────────────────────────────────────────── */
+.bdg {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: rgba(15, 30, 51, 0.06);
+  color: var(--navy-900);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.bdgKine {
+  background: var(--sky-700);
+  color: white;
+}
+
+/* ── Encabezado de página (`.sh`) ───────────────────────────────────────── */
+.sh {
+  position: relative;
+  padding: 150px var(--k-gutter-x) clamp(64px, 8vw, 110px);
+  overflow: hidden;
+}
+.shIn {
+  position: relative;
+  display: grid;
+  gap: 24px;
+  justify-items: start;
+}
+.sh .d1 {
+  max-width: 15em;
+  margin-left: -0.04em;
+  font-size: clamp(40px, 6.2vw, 96px);
+}
+.sh .lead {
+  max-width: 33em;
+}
+.sky.sh .lead {
+  color: white;
+}
+.crumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--navy-300);
+}
+.crumb ol {
+  display: contents;
+}
+.crumb li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.page .crumb a {
+  /* 44 px de alto para el dedo sin mover el renglón. */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-block: -13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Hero de módulo: texto a la izquierda y la escena protagonista a la derecha, colgando sobre la sección siguiente. */
+.half {
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 6fr);
+  gap: 40px;
+  align-items: end;
+  padding-bottom: 0;
+  overflow: visible;
+}
+.half .shIn {
+  padding-bottom: clamp(64px, 8vw, 110px);
+}
+.half .d1 {
+  font-size: clamp(38px, 5.2vw, 80px);
+}
+.shSc {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  /* Pista acotada al contenedor: con `auto`, una escena de ancho fijo ensancha la pista y se sale del marco. */
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  min-width: 0;
+  margin-bottom: -120px;
+}
+/* La agenda, entera adentro de su columna (GA WEB-Z VIS). En el diseño era más ancha que la columna y se iba por el
+   borde derecho: en el render real la tercera profesional quedaba cortada, con sus pills por la mitad. La columna
+   mide (91,6vw − 40 px) / 2 mientras la página no llega a su tope de 1440: la unidad sale de ahí (a 1024 quedan tres
+   columnas de 150 de diseño, con lugar para el servicio y su pill), con el 1,12 del diseño como máximo. */
+.shSc[data-scene="agenda"] {
+  justify-items: start;
+  --sc-u: clamp(0.9px, calc((91.6vw - 40px) / 1180), 1.12px);
+}
+.shSc[data-scene="agenda"] > * {
+  width: 100%;
+}
+.shSc[data-scene="turnero"] {
+  --sc-u: 1.18px;
+}
+.shSc[data-scene="ficha"],
+.shSc[data-scene="cobro"],
+.shSc[data-scene="plan"] {
+  --sc-u: 1.5px;
+}
+.shSc[data-scene="caja"],
+.shSc[data-scene="reportes"] {
+  --sc-u: 1.24px;
+}
+.shSc[data-scene="portal"] {
+  --sc-u: 1.4px;
+}
+/* La sección que sigue al hero deja lugar a lo que cuelga. */
+.afterHero {
+  padding-top: clamp(150px, 15vw, 210px);
+}
+
+/* ── Patrones ───────────────────────────────────────────────────────────── */
+.patClip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.pat {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.sh .pat {
+  opacity: 0.9;
+}
+/* Con `.page` adelante: tiene que ganarle a `.page svg { display: block }`. */
+.page .patM {
+  display: none;
+}
+.ondaLow {
+  fill: none;
+  stroke: var(--sky-500);
+  stroke-linecap: round;
+}
+.ondaMid {
+  fill: none;
+  stroke: var(--sky-400);
+  stroke-linecap: round;
+}
+/* El brillo que recorre las ondas: una copia del arco que aparece y se va encima del de base. */
+.ondaGlow {
+  opacity: 0;
+}
+.ondaDot {
+  fill: var(--lime-300);
+}
+.ondaPing {
+  fill: none;
+  stroke: var(--lime-300);
+  opacity: 0;
+}
+.ondaDot,
+.ondaPing,
+.bruma circle {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes ondaGlow {
+  0%,
+  52%,
+  100% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.36;
+  }
+}
+@keyframes ondaBreath {
+  50% {
+    transform: scale(1.09);
+  }
+}
+@keyframes ondaPing {
+  0% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  75%,
+  100% {
+    transform: scale(2.7);
+    opacity: 0;
+  }
+}
+@keyframes brumaA {
+  to {
+    transform: translate(40px, 27px) scale(1.06);
+  }
+}
+@keyframes brumaB {
+  to {
+    transform: translate(-34px, -24px) scale(1.08);
+  }
+}
+@keyframes brumaC {
+  to {
+    transform: translate(-8px, 6px) scale(1.05);
+  }
+}
+@keyframes brumaLuz {
+  to {
+    transform: scale(1.18);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ondaGlow {
+    animation: ondaGlow 8s ease-in-out infinite;
+  }
+  .ondaDot {
+    animation: ondaBreath 5s ease-in-out infinite;
+  }
+  .ondaPing {
+    animation: ondaPing 4.5s ease-out infinite;
+  }
+  .bruma [data-drift="a"] {
+    animation: brumaA 23s ease-in-out infinite alternate;
+  }
+  .bruma [data-drift="b"] {
+    animation: brumaB 27s ease-in-out infinite alternate;
+  }
+  .bruma [data-drift="c"] {
+    animation: brumaC 26s ease-in-out infinite alternate;
+  }
+  .bruma [data-drift="luz"] {
+    animation: brumaLuz 7s ease-in-out infinite alternate;
+  }
+}
+
+/* ── Renglones (`.rows`, `.row`): el mismo gesto en el índice, los relacionados y las preguntas ───────── */
+.rows {
+  border-top: 1px solid rgba(15, 30, 51, 0.16);
+}
+.row {
+  position: relative;
+  isolation: isolate;
+  border-bottom: 1px solid rgba(15, 30, 51, 0.16);
+  transition: color 0.45s var(--e-salida);
+}
+.row::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc(-1 * var(--k-gutter-x));
+  z-index: -1;
+  background: var(--sky-700);
+  transform: scaleY(0);
+  transform-origin: 50% 100%;
+  transition: transform 0.55s var(--e-salida);
+}
+@media (hover: hover) {
+  .hov:hover {
+    color: white;
+  }
+  .hov:hover::before {
+    transform: scaleY(1);
+  }
+  .hov:hover .ixN,
+  .hov:hover .ixText {
+    color: rgba(255, 255, 255, 0.88);
+  }
+  .hov:hover .go {
+    transform: rotate(-45deg);
+  }
+  .hov:hover .bdg {
+    background: rgba(255, 255, 255, 0.2);
+    color: white;
+  }
+}
+
+/* ── Índice de filas (`.ix-row`) ────────────────────────────────────────── */
+.ixRow {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1.1fr) minmax(0, 1.6fr) 38px;
+  gap: 10px 20px;
+  align-items: center;
+  width: 100%;
+  padding: 20px 0;
+  text-align: left;
+}
+.ixN {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--navy-300);
+  transition: color 0.45s var(--e-salida);
+}
+.ixName {
+  font-size: clamp(21px, 2vw, 28px);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+}
+.ixName .bdg {
+  margin-left: 8px;
+  transform: translateY(-3px);
+}
+.ixText {
+  font-size: 16px;
+  line-height: 1.42;
+  color: var(--navy-500);
+  transition: color 0.45s var(--e-salida);
+}
+.go {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  transition: transform 0.5s var(--e-salida);
+}
+.go svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ── Índice por grupos (`.grp`) ─────────────────────────────────────────── */
+.grp {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  gap: 40px;
+  padding: 56px 0;
+  border-top: 3px solid var(--navy-900);
+}
+.grp:first-child,
+.grpFlat {
+  padding-top: 0;
+  border-top: 0;
+}
+.grpH {
+  position: sticky;
+  top: 110px;
+  display: grid;
+  gap: 12px;
+  align-self: start;
+  justify-items: start;
+}
+.grpH .mono {
+  color: var(--navy-300);
+}
+.grpSub {
+  max-width: 20em;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--navy-500);
+}
+.page .grpLink {
+  font-size: 15.5px;
+}
+.aboutGrp {
+  padding-bottom: clamp(48px, 6vw, 84px);
+}
+.grpBody {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+  max-width: 46em;
+}
+
+/* ── Los módulos, con su escena (índice) ────────────────────────────────── */
+.mods {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 56px 40px;
+  margin-top: 56px;
+}
+.mod {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 22px;
+  min-width: 0;
+}
+.modSc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  height: 400px;
+  padding: 28px 24px;
+  border-radius: 28px;
+  background: var(--bg-app);
+  overflow: hidden;
+  --sc-u: 1.08px;
+}
+.modSc > * {
+  max-width: 100%;
+}
+/* La agenda es la escena más alta: un punto menos para que respire dentro del marco. */
+.modSc[data-scene="agenda"] {
+  --sc-u: 0.94px;
+}
+.modT {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) 38px;
+  gap: 8px 20px;
+  align-items: start;
+  align-content: start;
+}
+.modT .ixN {
+  padding-top: 9px;
+}
+.modT .ixText {
+  grid-column: 2;
+}
+.modT .go {
+  grid-column: 3;
+  grid-row: 1;
+}
+.page .modLink {
+  /* El link ocupa toda la tarjeta: se toca la escena o el texto. */
+  position: static;
+}
+.modLink::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 28px;
+}
+.mod {
+  position: relative;
+}
+@media (hover: hover) {
+  .mod:hover .go {
+    transform: rotate(-45deg);
+  }
+  .mod:hover .modName {
+    color: var(--sky-700);
+  }
+}
+.modName {
+  transition: color var(--t-ui) var(--e-salida);
+}
+
+/* ── Bloques texto + escena (`.blk`) ────────────────────────────────────── */
+.blk {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 56px;
+  align-items: center;
+  padding: clamp(48px, 6vw, 84px) 0;
+  border-top: 1px solid rgba(15, 30, 51, 0.16);
+}
+.blkAlt .blkT {
+  order: 2;
+}
+.blkT {
+  display: grid;
+  gap: 18px;
+  align-content: center;
+  justify-items: start;
+}
+.blkN {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--sky-700);
+}
+.blkSc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  gap: 14px;
+  min-width: 0;
+  min-height: 380px;
+  padding: 36px 24px;
+  border-radius: 28px;
+  background: var(--bg-app);
+  --sc-u: 1.08px;
+}
+.blkSc > * {
+  max-width: 100%;
+}
+/* Tarjetas de ancho fluido del diseño (`.blk-sc > .sc { width: 100%; max-width: 420px }`). */
+.fluid {
+  width: calc(390 * var(--sc-u));
+  max-width: 100%;
+}
+/* La agenda fuera del hero: dos profesionales (la grilla se reacomoda sola al esconder las celdas del tercero). */
+.agenda2 {
+  width: calc(430 * var(--sc-u));
+  max-width: 100%;
+}
+.agenda2 [data-col="3"] {
+  display: none;
+}
+.portal {
+  width: calc(300 * var(--sc-u));
+  max-width: 100%;
+}
+
+/* Leyenda de estados de la agenda (`.legend`). Contenido real: la lee el lector de pantalla. */
+.legend {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px 16px;
+  align-items: center;
+  width: 100%;
+  max-width: 440px;
+  --sc-u: 1.19px;
+}
+.legend dt {
+  justify-self: start;
+}
+.legend dd {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--navy-500);
+}
+
+.checks {
+  display: grid;
+  gap: 10px;
+}
+.checks li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 10px;
+  font-size: 17px;
+  line-height: 1.42;
+  color: var(--navy-500);
+}
+.checks svg {
+  width: 16px;
+  height: 16px;
+  margin-top: 5px;
+  color: var(--sky-700);
+}
+
+/* ── Tres columnas (`.tri`) ─────────────────────────────────────────────── */
+.tri {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 36px;
+  margin-top: 44px;
+}
+.tri li {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 18px 0 0;
+  border-top: 3px solid var(--navy-900);
+}
+.navy .tri li {
+  border-top-color: white;
+}
+.tri .mono {
+  color: var(--navy-300);
+}
+.navy .tri .mono {
+  color: var(--navy-200);
+}
+.triTitle {
+  font-size: clamp(22px, 2.2vw, 30px);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+}
+.triText {
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--navy-500);
+}
+.navy .triText {
+  color: var(--navy-100);
+}
+
+/* ── Preguntas (`details` nativo, sin JS) ───────────────────────────────── */
+.faq summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 20px;
+  align-items: center;
+  padding: 24px 0;
+  font-size: clamp(20px, 2.3vw, 32px);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  list-style: none;
+  cursor: pointer;
+}
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+.faqIcon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  transition:
+    transform 0.5s var(--e-salida),
+    background-color 0.3s,
+    color 0.3s;
+}
+.faqIcon svg {
+  width: 16px;
+  height: 16px;
+}
+.faq details[open] .faqIcon {
+  background: var(--navy-900);
+  color: var(--bg-panel);
+  transform: rotate(45deg);
+}
+.faqA {
+  max-width: 42em;
+  padding: 0 64px 28px 0;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--navy-500);
+  text-wrap: pretty;
+}
+
+/* ── Cierre (`.end`): Sky con Bruma y grano ─────────────────────────────── */
+/* `isolation` (GA WEB-Z VIS): el grano se mezcla solo con esta sección y el contenido (`.endIn`, `z-index: 1`) queda
+   siempre encima, igual que en el cierre común (`segments/kit.module.css`). */
+.end {
+  position: relative;
+  isolation: isolate;
+  padding: clamp(80px, 9vw, 130px) var(--k-gutter-x);
+  overflow: hidden;
+}
+/* Grano de la Bruma, en píxeles de pantalla (mosaico de 200 px que no escala): receta de `.grain` del kit. */
+.end::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='a' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 3.4 0 0 0 -1.62'/%3E%3C/filter%3E%3Cfilter id='b' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.05' numOctaves='2' seed='23' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3.4 0 0 -1.62'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23a)'/%3E%3Crect width='200' height='200' filter='url(%23b)'/%3E%3C/svg%3E");
+  background-size: 200px 200px;
+  mix-blend-mode: overlay;
+  opacity: 0.4;
+  pointer-events: none;
+}
+.endIn {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 28px 40px;
+  align-items: center;
+}
+.end .d2 {
+  font-size: clamp(38px, 6.4vw, 100px);
+}
+.endLogo {
+  display: grid;
+  place-items: center;
+  width: clamp(64px, 7vw, 96px);
+  height: clamp(64px, 7vw, 96px);
+  /* 14/48 del lado, como `KineLogo`. */
+  border-radius: 29.17%;
+  background: linear-gradient(135deg, var(--sky-700), var(--sky-500));
+  filter: drop-shadow(0 18px 40px rgba(6, 14, 40, 0.4));
+}
+.endLogo svg {
+  width: 80%;
+  height: 80%;
+}
+.endLogoC {
+  stroke: white;
+  stroke-width: 6.5;
+  stroke-linecap: round;
+}
+.endLogoDot {
+  fill: var(--lime-300);
+}
+/* A1 «la pluma dibuja la C» (LAB-1; `_fuente/kit.css` de `lab-4-sistema`, `.lg-c` y `pen-a`), INT-5 de la corrida 5.
+   `--a` = grados que recorrió la pluma, registrada como número en globals.css (`@property --a`, inicial 305): sin eso
+   el `@keyframes` no la interpola. Una sola curva (`--e-trazo`) en vez de una por tramo como el prototipo: fuera del
+   bloque de movimiento no puede haber `animation*` (lo cuidan los contratos de cada página). 305 = la C entera: es el estado de reposo, el de movimiento reducido, el de sin JS y
+   el de un navegador sin `@property` (el `--a: 305` de `:root`). La C mide 52,36 (250° de un radio 12) y el punto
+   aparece al cerrar el trazo. Corre una vez, al entrar el cierre en pantalla (`data-inview=""`, la isla `Reveal`); el
+   que ya estaba a la vista (`data-inview="0"`) queda dibujado. */
+.endLogoC {
+  stroke-dasharray: 52.36 200;
+  stroke-dashoffset: max(0px, calc(54.36px - var(--a) * 0.20944px));
+}
+.endLogoDot {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(clamp(0, calc((var(--a) - 262) / 43), 1));
+}
+@keyframes endPen {
+  0% {
+    --a: 0;
+  }
+  87% {
+    --a: 310;
+  }
+  100% {
+    --a: 305;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :global(html[data-motion]) .endLogo[data-rv]:not([data-inview="0"]) {
+    animation: endPen 1.6s var(--e-trazo) 0.3s both paused;
+  }
+  :global(html[data-motion]) .endLogo[data-rv][data-inview=""] {
+    animation-play-state: running;
+  }
+}
+.endB {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px 40px;
+}
+.endB .lead {
+  max-width: 22em;
+  color: white;
+}
+
+/* ── Escritorio angosto (1024 a 1180): la columna chica de un bloque no llega a los 420 px de la caja ───── */
+@media (max-width: 1180px) {
+  .blkSc[data-scene="caja"],
+  .blkSc[data-scene="caja-corta"] {
+    --sc-u: 0.8px;
+  }
+}
+
+/* ── Celular y tablet ───────────────────────────────────────────────────── */
+@media (--k-tablet-down) {
+  .page {
+    font-size: 17px;
+  }
+  .page .patD {
+    display: none;
+  }
+  .page .patM {
+    display: block;
+  }
+  .btn,
+  .btnGhost {
+    height: 54px;
+  }
+  .d1 {
+    font-size: clamp(38px, 11.4vw, 76px);
+    line-height: 0.94;
+  }
+  .d2 {
+    font-size: clamp(36px, 10.6vw, 72px);
+  }
+  .d3 {
+    font-size: clamp(28px, 7.6vw, 48px);
+  }
+  .ctas .btn {
+    flex: 1;
+    justify-content: space-between;
+  }
+  .ctas .btnGhost {
+    width: 100%;
+  }
+
+  .sh {
+    padding: 112px 16px 56px;
+  }
+  .half {
+    display: block;
+    padding-bottom: 0;
+  }
+  .half .shIn {
+    padding-bottom: 40px;
+  }
+  .shSc {
+    margin-bottom: -90px;
+  }
+  /* Apilada, la agenda ocupa el ancho de la página (100vw − 32 px), sin salirse por la derecha. */
+  .shSc[data-scene="agenda"] {
+    --sc-u: clamp(0.92px, calc((100vw - 32px) / 640), 1.3px);
+  }
+  .shSc[data-scene="turnero"] {
+    --sc-u: 1.1px;
+  }
+  .shSc[data-scene="ficha"],
+  .shSc[data-scene="cobro"] {
+    --sc-u: 1.2px;
+  }
+  .shSc[data-scene="plan"] {
+    --sc-u: 1.1px;
+  }
+  .shSc[data-scene="caja"],
+  .shSc[data-scene="reportes"] {
+    --sc-u: 0.86px;
+  }
+  .shSc[data-scene="portal"] {
+    --sc-u: 1.14px;
+  }
+  .afterHero {
+    padding-top: 140px;
+  }
+
+  .ixRow {
+    grid-template-columns: 34px minmax(0, 1fr) 34px;
+    gap: 4px 10px;
+    padding: 18px 0;
+  }
+  .ixText {
+    grid-column: 2 / 3;
+    font-size: 15px;
+  }
+  .go {
+    grid-column: 3;
+    grid-row: 1;
+    width: 34px;
+    height: 34px;
+  }
+  .ixName .bdg {
+    display: flex;
+    width: max-content;
+    margin: 8px 0 0;
+    transform: none;
+  }
+
+  .grp {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    padding: 40px 0;
+  }
+  .grpH {
+    position: static;
+  }
+  .secHdGap {
+    margin-bottom: 34px;
+  }
+  .aboutGrp {
+    padding-bottom: 44px;
+  }
+
+  .mods {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+    margin-top: 34px;
+  }
+  .mod {
+    gap: 16px;
+  }
+  .modSc {
+    height: 320px;
+    padding: 20px 12px;
+    border-radius: 22px;
+    --sc-u: 0.94px;
+  }
+  .modSc[data-scene="agenda"] {
+    --sc-u: 0.78px;
+  }
+  .modLink::after {
+    border-radius: 22px;
+  }
+  .modT {
+    grid-template-columns: 34px minmax(0, 1fr) 34px;
+    gap: 4px 10px;
+  }
+  .modT .ixN {
+    padding-top: 6px;
+  }
+
+  .blk {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 26px;
+    padding: 44px 0;
+  }
+  .blkAlt .blkT {
+    order: 0;
+  }
+  .blkSc {
+    min-height: 0;
+    padding: 22px 12px;
+    border-radius: 22px;
+    --sc-u: 0.94px;
+  }
+  /* Las escenas anchas del diseño bajan un punto más para entrar enteras en 390 px. */
+  .blkSc[data-scene="agenda"],
+  .blkSc[data-scene="semana"] {
+    --sc-u: 0.76px;
+  }
+  .blkSc[data-scene="strip-agenda"] {
+    --sc-u: 0.59px;
+  }
+  /* La tabla de la caja necesita unos 346 px de diseño: a 0,72 entra en un celular de 360. */
+  .blkSc[data-scene="caja"],
+  .blkSc[data-scene="caja-corta"],
+  .modSc[data-scene="caja-corta"] {
+    --sc-u: 0.72px;
+  }
+  .legend {
+    --sc-u: 1.1px;
+  }
+
+  .tri {
+    grid-template-columns: 1fr;
+    gap: 26px;
+  }
+
+  .faq summary {
+    grid-template-columns: minmax(0, 1fr) 38px;
+    gap: 14px;
+    padding: 20px 0;
+  }
+  .faqIcon {
+    width: 38px;
+    height: 38px;
+  }
+  .faqA {
+    padding: 0 0 24px;
+    font-size: 16.5px;
+  }
+
+  .endIn {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+  }
+  .endB .btn {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .endB .btnGhost {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .btnIcon,
+  .btnGhost,
+  .row,
+  .row::before,
+  .go,
+  .faqIcon,
+  .ixN,
+  .ixText,
+  .modName {
+    transition: none;
+  }
+}
+
+/* ── Celular (el corte del shell, 899 px) ───────────────────────────────── */
+@media (max-width: 899px) {
+  /* GA WEB-Z VIS: la agenda del hero de módulo con dos profesionales (tres columnas en 358 px dejan 105 por turno).
+     La grilla se reacomoda sola. Fuera del flujo y no `display: none`: prender y apagar el `display` reinicia la
+     entrada de esos turnos (misma nota que en el hero de la home). */
+  .shSc[data-scene="agenda"] {
+    --sc-u: clamp(0.92px, calc((100vw - 32px) / 358), 1.4px);
+  }
+  .shSc[data-scene="agenda"] [data-col="3"] {
+    position: absolute;
+    visibility: hidden;
+  }
+}

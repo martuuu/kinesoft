@@ -116,6 +116,7 @@ vi.mock("@/lib/reports/receivables-internal", () => ({
 
 import ReportesPage from "@/app/(app)/reportes/page";
 import { BookingsSlot, MoneySlot, PatientsSlot, ReceivablesSlot } from "@/components/reportes/report-slots";
+import { DownloadButton } from "@/components/ui/download-button";
 
 const SLOTS = new Set<unknown>([MoneySlot, BookingsSlot, PatientsSlot, ReceivablesSlot]);
 
@@ -130,10 +131,37 @@ async function resolve(node: ReactNode): Promise<ReactNode> {
   return cloneElement(el, undefined, ...(Array.isArray(kids) ? kids : [kids]));
 }
 
+/**
+ * GA · LOAD-MISC: el Excel baja con `DownloadButton` (fetch + blob), que pinta un `<button>` sin `href`. La ruta se lee
+ * del árbol (props del botón, también adentro de `actions` del `PageHeader`) antes de renderizar.
+ */
+let exportHref: string | null = null;
+function findDownloadHref(node: unknown, depth = 0): string | null {
+  if (depth > 40 || node == null) return null;
+  if (Array.isArray(node)) {
+    for (const n of node) {
+      const r = findDownloadHref(n, depth + 1);
+      if (r) return r;
+    }
+    return null;
+  }
+  if (!isValidElement(node)) return null;
+  const props = (node as ReactElement<Record<string, unknown>>).props;
+  if (node.type === DownloadButton) return String(props.href);
+  for (const v of Object.values(props ?? {})) {
+    const r = findDownloadHref(v, depth + 1);
+    if (r) return r;
+  }
+  return null;
+}
+
 async function render(sp: Record<string, string> = {}) {
+  exportHref = null;
   const el = await ReportesPage({ searchParams: sp });
   if (el == null) return "";
-  return renderToStaticMarkup((await resolve(el)) as ReactElement);
+  const tree = await resolve(el);
+  exportHref = findDownloadHref(tree);
+  return renderToStaticMarkup(tree as ReactElement);
 }
 const text = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 const scopeOf = (name: string) => (h.calls[name]?.[0] as { scope: Record<string, unknown> }).scope;
@@ -177,8 +205,8 @@ describe("[REP-U7] Titular", () => {
     expect(scopeOf("bookings").operations).toEqual({ kind: "team", practitionerId: "p2" });
     expect(scopeOf("receivables").receivables).toEqual({ kind: "tenant", practitionerId: "p2", amounts: true });
 
-    expect(out).toContain('href="/api/reportes/export?fecha=2026-10-01&amp;pro=p2"');
-    expect(out).toContain(" download");
+    expect(exportHref).toBe("/api/reportes/export?fecha=2026-10-01&pro=p2");
+    expect(t).toContain("Descargar Excel");
     expect(out).toContain('name="pro"');
     expect(out).toContain('<option value="p2" selected="">Bruno Gómez</option>');
     expect(out).not.toContain("De otro consultorio");
@@ -192,7 +220,7 @@ describe("[REP-U7] Titular", () => {
     const out = await render({ pro: "px" });
     expect(scopeOf("money").practitionerFilter).toBeNull();
     // Mes en curso normalizado (`fecha` = día 1) y sin el `pro` ajeno, tampoco en las flechas.
-    expect(out).toContain('href="/api/reportes/export?fecha=2026-11-01"');
+    expect(exportHref).toBe("/api/reportes/export?fecha=2026-11-01");
     expect(out).not.toContain("pro=px");
     expect(text(out)).toContain("Todo el consultorio");
   });
@@ -231,7 +259,7 @@ describe("[REP-U9] Profesional", () => {
     // `?pro` de un colega no le cambia nada: su plata, su operación «clinic».
     expect(scopeOf("money").money).toEqual({ kind: "own", practitionerId: "p1" });
     expect(scopeOf("bookings").operations).toEqual({ kind: "clinic", practitionerId: "p1" });
-    expect(out).toContain('href="/api/reportes/export?fecha=2026-11-01"');
+    expect(exportHref).toBe("/api/reportes/export?fecha=2026-11-01");
     expect(out).not.toContain("pro=p2");
   });
 });
@@ -242,7 +270,8 @@ describe("[REP-U10] soporte, sin alcance y muro", () => {
     h.actor.support = { sessionId: "s1", superadminEmail: "x@y" };
     h.caps = SUPPORT_CAPS;
     const out = await render();
-    expect(out).not.toContain("/api/reportes/export");
+    expect(exportHref).toBeNull();
+    expect(out).not.toContain("Descargar Excel");
     expect(scopeOf("bookings").patientLists).toEqual({ kind: "none" });
   });
 

@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useNavigate } from "@/hooks/use-navigate";
 import { Button } from "@/components/ui/button";
 import { IconArrow, IconChevL } from "@/components/ui/icons";
 import { nextStep, prevStep, stepPosition } from "@/lib/onboarding-logic";
@@ -21,12 +22,20 @@ export function useOnboardingFlow() {
   return useContext(OnboardingFlowContext);
 }
 
-/** Navegación entre pasos: el paso vive en `?step=` (el estado se deriva de la DB). */
+/**
+ * Navegación entre pasos: el paso vive en `?step=` (el estado se deriva de la DB).
+ *
+ * GA LOAD-PUB: `go` pasa por `useNavigate` (no `router.push` pelado): cambiar `?step=` no remonta el `loading.tsx`
+ * (Next usa el segmento sin la query como key), así que sin la barra global la pantalla quedaba quieta hasta que llegaba
+ * el paso. `navigating` es su `pending`: true hasta que se pinta el paso nuevo (solo el de los `go` de ESTE hook).
+ */
 export function useStepNav() {
   const router = useRouter();
+  const { navigate, pending: navigating } = useNavigate();
   const flow = useContext(OnboardingFlowContext);
   return {
-    go: (n: number) => router.push(`/onboarding?step=${n}`),
+    go: (n: number) => navigate(`/onboarding?step=${n}`),
+    navigating,
     refresh: () => router.refresh(),
     /** Paso siguiente / anterior de ESTE alta (saltea «Tu horario» si el Titular no atiende). */
     next: (from: number) => nextStep(from, flow),
@@ -50,6 +59,7 @@ export function StepFooter({
   pending,
   busy,
   disabled,
+  busyText = "Guardando…",
   skip,
 }: {
   back?: number;
@@ -65,9 +75,20 @@ export function StepFooter({
    */
   busy?: boolean;
   disabled?: boolean;
-  skip?: { label: string; onClick: () => void };
+  /** Texto del principal mientras `busy` (default «Guardando…»; «Cargando…» si solo navega). */
+  busyText?: string;
+  /** `busy` (GA LOAD-PUB): el «Saltear» está trabajando (navega o guarda); A4 y `aria-busy` en ese botón. */
+  skip?: { label: string; onClick: () => void; busy?: boolean };
 }) {
-  const { go } = useStepNav();
+  // «Volver» con `back` navega con el `go` de ESTE hook. [GA-5-ZF B4] Igual se anota que fue él (como `leaving` de
+  // `step-team.tsx`): el router de Next entrelaza su transición con las que estén abiertas, y una navegación que
+  // disparó otro botón del paso podía dejar este `navigating` en true y mostrar «Volver» ocupado sin haberlo tocado.
+  const { go, navigating } = useStepNav();
+  const [backClicked, setBackClicked] = useState(false);
+  // Terminada la navegación se olvida: si el pie sigue montado, la próxima ajena no lo prende.
+  useEffect(() => {
+    if (!navigating) setBackClicked(false);
+  }, [navigating]);
   return (
     <div
       style={{
@@ -81,13 +102,25 @@ export function StepFooter({
       }}
     >
       {(back != null || onBack) && (
-        <Button type="button" variant="ghost" onClick={onBack ?? (() => go(back!))} disabled={pending}>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={
+            onBack ??
+            (() => {
+              setBackClicked(true);
+              go(back!);
+            })
+          }
+          disabled={pending || navigating}
+          busy={!onBack && navigating && backClicked}
+        >
           <IconChevL size={14} /> Volver
         </Button>
       )}
       <div style={{ flex: 1 }} />
       {skip && (
-        <Button type="button" variant="ghost" onClick={skip.onClick} disabled={pending}>
+        <Button type="button" variant="ghost" onClick={skip.onClick} disabled={pending} busy={skip.busy}>
           {skip.label}
         </Button>
       )}
@@ -98,8 +131,8 @@ export function StepFooter({
         variant="primary"
         onClick={onPrimary}
         busy={busy ?? pending}
-        busyText="Guardando…"
-        disabled={pending || disabled}
+        busyText={busyText}
+        disabled={pending || disabled || navigating}
         style={{ padding: "12px 18px" }}
       >
         {primaryLabel} <IconArrow size={14} />

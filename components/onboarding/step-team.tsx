@@ -66,8 +66,15 @@ export function StepTeam({
   /** Vertical del consultorio en alta (la recibe `roleLabel`; desde CF4 no cambia la etiqueta). */
   vertical?: TenantVertical | null;
 }) {
-  const { go, refresh, label } = useStepNav();
+  const { go, refresh, label, navigating } = useStepNav();
   const { ownerClinical } = useOnboardingFlow();
+  // GA LOAD-PUB: «Seguir» y «Ahora no» van al mismo paso con el mismo `go`; esto dice cuál se tocó para que la A4 vaya
+  // en ese botón y no en los dos (`navigating` dura hasta que se pinta «Listo»).
+  const [leaving, setLeaving] = useState<"primary" | "skip" | null>(null);
+  const leave = (via: "primary" | "skip") => {
+    setLeaving(via);
+    go(STEP.done);
+  };
   const confirm = useConfirm();
   const toast = useToast();
   // CF5-F: try/catch + busy por botón (`useLightSave`; ver `steps-basic.tsx`). Antes la transition async no tenía try:
@@ -171,10 +178,15 @@ export function StepTeam({
       <StepFooter
         back={STEP.insurers}
         primaryLabel="Seguir"
-        onPrimary={() => go(STEP.done)}
-        pending={pending}
-        busy={false}
-        skip={invitations.length === 0 ? { label: "Ahora no", onClick: () => go(STEP.done) } : undefined}
+        onPrimary={() => leave("primary")}
+        pending={pending || navigating}
+        busy={navigating && leaving === "primary"}
+        busyText="Cargando…"
+        skip={
+          invitations.length === 0
+            ? { label: "Ahora no", onClick: () => leave("skip"), busy: navigating && leaving === "skip" }
+            : undefined
+        }
       />
     </>
   );
@@ -189,14 +201,15 @@ export function PendingInvites({ invites }: { invites: PendingInvite[] }) {
 
   const accept = (id: string) => {
     setError(null);
-    save.run(`accept:${id}`, async () => {
+    // GA LOAD-PUB: `navigateTo` (no `router.push` después): «Abriendo…» sigue hasta que se pinta la invitación.
+    save.run(`accept:${id}`, async (navigateTo) => {
       const r = await openPendingInvitation(id);
       if (!r.ok) {
         setError(r.error);
         router.refresh();
         return;
       }
-      router.push(r.data.url);
+      navigateTo(r.data.url);
     });
   };
 

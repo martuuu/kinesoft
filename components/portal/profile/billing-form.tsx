@@ -9,7 +9,6 @@
  * contrato por props. No se guardan tarjetas (D-PP-14): lo dice el Perfil.
  */
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { useLightSave } from "@/hooks/use-light-save";
 import { updateBillingData } from "@/lib/patient-user-profile";
 import type { BillingTaxCondition, BillingTaxIdKind } from "@/lib/patient-user-profile-types";
@@ -35,7 +34,6 @@ export function BillingForm({
   conditions: readonly { value: BillingTaxCondition; label: string }[];
   doneHref: string;
 }) {
-  const router = useRouter();
   const save = useLightSave();
   const [v, setV] = useState(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -44,7 +42,8 @@ export function BillingForm({
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    save.run("save", async () => {
+    // GA LOAD-PUB: `navigateTo` de `useLightSave` (no `router.push` después): «Guardando…» sigue hasta que llega el perfil.
+    save.run("save", async (navigateTo) => {
       setError(null);
       const r = await updateBillingData({
         billingName: v.billingName,
@@ -59,7 +58,7 @@ export function BillingForm({
         setError(Object.keys(fe).length > 0 ? null : r.error);
         return;
       }
-      router.push(doneHref);
+      navigateTo(doneHref);
     });
   };
 
@@ -110,7 +109,7 @@ export function BillingForm({
           {err}
         </p>
       ) : null}
-      <button type="submit" className={`${s.btn} ${s.primary}`} disabled={save.busy} aria-busy={busy || undefined}>
+      <button type="submit" className={`${s.btn} ${s.primary} k-busy`} disabled={save.busy} aria-busy={busy || undefined}>
         {busy ? C.saving : C.save}
       </button>
     </form>

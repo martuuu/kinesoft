@@ -49,7 +49,10 @@ export function BackupSetup({ scope, variant, onClose, onConfigured }: BackupSet
   const [phase, setPhase] = useState<BackupSetupPhase>("checking");
   const [record, setRecord] = useState<StoredBackup | null>(null);
   const [soloUser, setSoloUser] = useState(false);
-  const [busy, setBusy] = useState(false);
+  // GA · LOAD-MISC: cuál de las tres acciones está en curso, para que ESE botón muestre la A4 (`busy`) y los otros
+  // queden solo deshabilitados. Antes era un booleano y los tres se veían «no se puede», sin señal de trabajo.
+  const [busyAction, setBusyAction] = useState<BackupBusyAction | null>(null);
+  const busy = busyAction !== null;
   const [error, setError] = useState<string | null>(null);
   const { tenantId, userId } = scope;
 
@@ -87,9 +90,9 @@ export function BackupSetup({ scope, variant, onClose, onConfigured }: BackupSet
     }
     const pending = chooseBackupFolder({ tenantId, userId }, soloUser, window as unknown as DirectoryPickerHost);
     setError(null);
-    setBusy(true);
+    setBusyAction("choose");
     void pending.then((r) => {
-      setBusy(false);
+      setBusyAction(null);
       if (r.ok) {
         setRecord(r.record);
         setPhase("ready");
@@ -109,6 +112,7 @@ export function BackupSetup({ scope, variant, onClose, onConfigured }: BackupSet
       pending = Promise.resolve("denied");
     }
     setError(null);
+    setBusyAction("grant");
     void pending
       .catch((): PermissionState => "denied")
       .then((p) => {
@@ -116,11 +120,12 @@ export function BackupSetup({ scope, variant, onClose, onConfigured }: BackupSet
           setPhase("ready");
           changed();
         } else setError(COPY.permissionDenied);
-      });
+      })
+      .finally(() => setBusyAction(null));
   };
 
   const onForget = () => {
-    setBusy(true);
+    setBusyAction("forget");
     setError(null);
     void clearBackup({ tenantId, userId })
       .then(() => {
@@ -129,7 +134,7 @@ export function BackupSetup({ scope, variant, onClose, onConfigured }: BackupSet
         changed();
       })
       .catch(() => setError(COPY.failed))
-      .finally(() => setBusy(false));
+      .finally(() => setBusyAction(null));
   };
 
   return (
@@ -139,6 +144,7 @@ export function BackupSetup({ scope, variant, onClose, onConfigured }: BackupSet
       folderName={record?.folderName ?? null}
       soloUser={soloUser}
       busy={busy}
+      busyAction={busyAction}
       error={error}
       onSoloUserChange={setSoloUser}
       onChoose={onChoose}
@@ -149,12 +155,17 @@ export function BackupSetup({ scope, variant, onClose, onConfigured }: BackupSet
   );
 }
 
+export type BackupBusyAction = "choose" | "grant" | "forget";
+
 export type BackupSetupViewProps = {
   variant: BackupSetupProps["variant"];
   phase: BackupSetupPhase;
   folderName: string | null;
   soloUser: boolean;
+  /** Alguna acción en curso: todo se deshabilita. */
   busy: boolean;
+  /** Cuál: ese botón lleva `busy` (A4 + `aria-busy`). */
+  busyAction?: BackupBusyAction | null;
   error: string | null;
   onSoloUserChange: (v: boolean) => void;
   onChoose: () => void;
@@ -193,7 +204,7 @@ export function BackupSetupView(p: BackupSetupViewProps) {
       {p.phase === "needs-permission" && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
           <p style={{ margin: 0, fontSize: 13, color: "var(--navy-700)", flex: "1 1 220px" }}>{COPY.needsPermission}</p>
-          <Button type="button" variant="ghost" size="sm" onClick={p.onGrant} disabled={p.busy}>
+          <Button type="button" variant="ghost" size="sm" onClick={p.onGrant} disabled={p.busy} busy={p.busyAction === "grant"}>
             {COPY.grant}
           </Button>
         </div>
@@ -237,7 +248,7 @@ export function BackupSetupView(p: BackupSetupViewProps) {
       {(pickable || p.onClose) && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "flex-end" }}>
           {configured && (
-            <Button type="button" variant="ghost" onClick={p.onForget} disabled={p.busy}>
+            <Button type="button" variant="ghost" onClick={p.onForget} disabled={p.busy} busy={p.busyAction === "forget"}>
               {COPY.forget}
             </Button>
           )}
@@ -247,9 +258,15 @@ export function BackupSetupView(p: BackupSetupViewProps) {
             </Button>
           )}
           {pickable && (
-            // busy-ok: no es una escritura al server: `busy` es el selector de carpetas del sistema abierto (o «Dejar
-            // de usarla» borrando del IndexedDB); el botón solo se bloquea mientras tanto.
-            <Button type="button" onClick={p.onChoose} disabled={p.busy} aria-describedby={hintId}>
+            // No es una escritura al server: `busy` es el selector de carpetas del sistema abierto (o «Dejar de usarla»
+            // borrando del IndexedDB). GA · LOAD-MISC: con el selector abierto, este botón muestra la A4.
+            <Button
+              type="button"
+              onClick={p.onChoose}
+              disabled={p.busy}
+              busy={p.busyAction === "choose"}
+              aria-describedby={hintId}
+            >
               {configured ? COPY.change : COPY.choose}
             </Button>
           )}

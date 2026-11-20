@@ -267,7 +267,16 @@ export function BookingCancelAction({
                   {sheetError ?? thrown}
                 </p>
               ) : null}
-              <button type="button" className={`${s.btn} ${s.block}`} data-variant="danger" onClick={confirmCancel} disabled={save.busy} data-confirm-cancel="">
+              {/* GA LOAD-PUB: la A4 de `.k-busy` con `aria-busy` en el botón que trabaja (antes solo cambiaba el texto). */}
+              <button
+                type="button"
+                className={`${s.btn} ${s.block} k-busy`}
+                data-variant="danger"
+                onClick={confirmCancel}
+                disabled={save.busy}
+                aria-busy={save.isBusy("cancel") || undefined}
+                data-confirm-cancel=""
+              >
                 {save.isBusy("cancel") ? MANAGE_BUSY_COPY.cancelling : forfeit ? forfeit.confirmLabel : texts.cancelConfirm}
               </button>
               <button type="button" className={`${s.btn} ${s.block}`} onClick={close} disabled={save.busy}>
@@ -299,8 +308,17 @@ export function BookingCancelAction({
                   {sheetError ?? thrown}
                 </p>
               ) : null}
-              <button type="button" className={`${s.btn} ${s.block}`} data-variant="primary" onClick={confirmNotify} disabled={save.busy} data-confirm-notify="">
-                <IconSend />
+              <button
+                type="button"
+                className={`${s.btn} ${s.block} k-busy`}
+                data-variant="primary"
+                onClick={confirmNotify}
+                disabled={save.busy}
+                aria-busy={save.isBusy("notify") || undefined}
+                data-confirm-notify=""
+              >
+                {/* GA LOAD-PUB: mientras avisa, la A4 ocupa el lugar del ícono (no los dos). */}
+                {save.isBusy("notify") ? null : <IconSend />}
                 {save.isBusy("notify") ? MANAGE_BUSY_COPY.notifying : texts.notifyConfirm}
               </button>
               <button type="button" className={`${s.btn} ${s.block}`} onClick={close} disabled={save.busy}>
@@ -455,7 +473,8 @@ export function BookingPayAction({
                 {error ?? save.thrown}
               </p>
             ) : null}
-            <button type="button" className={`${s.btn} ${s.block}`} data-variant="primary" onClick={go} disabled={busy}>
+            {/* GA LOAD-PUB: la A4 de `.k-busy` mientras pide el link y hasta que el navegador se va a Mercado Pago. */}
+            <button type="button" className={`${s.btn} ${s.block} k-busy`} data-variant="primary" onClick={go} disabled={busy} aria-busy={busy || undefined}>
               {busy ? PAY_SHEET_TEXT.busy : PAY_SHEET_TEXT.go}
               {busy ? null : <IconExternal />}
             </button>

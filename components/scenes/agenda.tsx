@@ -32,9 +32,13 @@ import s from "./agenda.module.css";
  * monta le pone al lado el texto que cuenta lo mismo).
  *
  * Tamaño: está dibujada en px del diseño multiplicados por `--sc-u` (1px por defecto, `app/globals.css`). Quien la
- * monta define el ancho y la escala desde su CSS: el hero la muestra a `--sc-u: 1.18px` en escritorio y a `1px` en el
- * celular (lo que en el prototipo era `zoom`). Para dejar dos columnas en pantallas angostas: `[data-col="3"] {
- * display: none }` desde el CSS de quien la monta (la grilla se reacomoda sola).
+ * monta define el ancho y la escala desde su CSS: el hero la muestra entre `1px` y `1.18px` según el ancho de su
+ * columna (lo que en el prototipo era `zoom`). Para dejar dos columnas en pantallas angostas, quien la monta saca del
+ * flujo las celdas del tercero (`[data-col="3"]`) y la grilla se reacomoda sola. Si la escena tiene entrada
+ * (`run="load"` o `"view"`), con `position: absolute; visibility: hidden` y no con `display: none`: prender y apagar
+ * el `display` reinicia la animación de esos turnos (GA WEB-Z VIS).
+ *
+ * Un turno de una hora o más lleva `data-full`: el texto va arriba y el pill tiene su renglón (ver el CSS).
  */
 
 /**
@@ -164,7 +168,7 @@ export function AgendaScene({ className, run = "view", soft = false }: AgendaSce
                   animationDelay: `${FILL_START_MS + i * FILL_STEP_MS}ms`,
                 };
                 return (
-                  <div key={b.id} className={s.ap} data-status={b.status} style={style}>
+                  <div key={b.id} className={s.ap} data-status={b.status} data-full={compact ? undefined : ""} style={style}>
                     <i className={s.bar} style={{ background: b.serviceColor }} />
                     <b className={s.name}>{b.patientName}</b>
                     {!compact && <span className={s.service}>{b.serviceName}</span>}

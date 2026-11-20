@@ -26,6 +26,8 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({
+  // GA · LOAD-MISC: el salto de fecha es `NavForm` (isla cliente con `useNavigate`).
+  useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {} }),
   redirect: (to: string) => {
     h.redirected = to;
     throw new Error(`NEXT_REDIRECT ${to}`);
@@ -265,5 +267,27 @@ describe("[CF2-PU2-6] la página", () => {
     h.wall = { disabled: true };
     expect(await CajaPage({ searchParams: {} })).toBeNull();
     expect(h.loadCalls).toEqual([]);
+  });
+});
+
+describe("[GA-LOAD-MISC2] el salto de fecha navega dentro de la app (NavForm)", () => {
+  it("sin GET nativo: form a /caja con su región de estado; los inputs se remontan con la fecha vigente", () => {
+    const html = render(data({ kind: "tenant" }, { vista: "dia", fecha: "2026-09-10" }));
+    const form = /<form[^>]*action="\/caja"[^>]*>[\s\S]*?<\/form>/.exec(html)?.[0] ?? "";
+    expect(form).not.toBe("");
+    // Era `<form method="get">`: cada «Ver» recargaba el documento. `NavForm` no lleva `method` (el default ya es GET sin
+    // JS) y frena el submit para navegar con `useNavigate`.
+    expect(form).not.toMatch(/method=/);
+    expect(form).toContain('name="vista"');
+    expect(form).toMatch(/<input[^>]*type="date"[^>]*name="fecha"[^>]*value="2026-09-10"/);
+    // Región «Actualizando…» siempre montada (vacía hasta que navega).
+    expect(form).toMatch(/<span role="status"><\/span>/);
+    expect(form).toContain(">Ver</button>");
+  });
+
+  it("vista mes: el input de mes con su valor", () => {
+    const html = render(data({ kind: "tenant" }, { vista: "mes", mes: "2026-09" }));
+    const form = /<form[^>]*action="\/caja"[^>]*>[\s\S]*?<\/form>/.exec(html)?.[0] ?? "";
+    expect(form).toMatch(/<input[^>]*type="month"[^>]*name="mes"[^>]*value="2026-09"/);
   });
 });

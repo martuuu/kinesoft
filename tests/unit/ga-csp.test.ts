@@ -102,7 +102,8 @@ const OUTSIDE = [
   // Bordes: el subárbol exige el separador y lo exacto no abre hijos.
   "/ayudas",
   "/onboardingx",
-  // [GA-4B-ZF-6a]: /onboarding es exacta (antes subárbol): lo de abajo es app y no se mide.
+  // [GA-GA4-MNT1] (decisión de Martin, 21-nov): GA4 mide solo el sitio público y el alta; /onboarding salió entero.
+  "/onboarding",
   "/onboarding/equipo",
   "/precios/x",
   "/signup/x",

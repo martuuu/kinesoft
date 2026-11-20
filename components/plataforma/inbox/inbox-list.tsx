@@ -12,6 +12,8 @@ import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { Tag } from "@/components/ui/tag";
 import { Button } from "@/components/ui/button";
+import { NavForm } from "@/components/ui/nav-form";
+import ff from "@/components/plataforma/filters-form.module.css";
 import { FormField } from "@/components/ui/form-field";
 import { TICKET_STAGE_LABEL, messageWhen, type TicketInboxPage } from "@/lib/support-threads-types";
 import { TICKET_SOURCE_LABEL, motivoOfSource } from "@/lib/support-ticket-sources";
@@ -73,12 +75,9 @@ function FilterLinks<T extends string>({
 function SourceFilter({ query }: { query: InboxQuery }) {
   const stageSlug = stageSlugOf(query.stage);
   return (
-    <form
-      method="get"
-      action={INBOX_PATH}
-      aria-label="Filtrar por origen"
-      style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}
-    >
+    // GA LOAD-PLT: `NavForm` filtra dentro de la app (antes un GET que recargaba el documento, sin señal).
+    <NavForm action={INBOX_PATH} aria-label="Filtrar por origen" className={ff.form} pendingClassName={ff.pending}>
+      <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
       {stageSlug && <input type="hidden" name="estado" value={stageSlug} />}
       <div style={{ minWidth: 220, flex: "1 1 220px" }}>
         <FormField
@@ -92,7 +91,8 @@ function SourceFilter({ query }: { query: InboxQuery }) {
       <Button type="submit" variant="ghost">
         Filtrar
       </Button>
-    </form>
+      </div>
+    </NavForm>
   );
 }
 

@@ -8,8 +8,8 @@
      la píldora) son las del prototipo y no tienen token.
    - Sin variables propias: `[P0-S04a] tokens inexistentes` exige que toda variable usada esté en `globals.css`, que en
      esta ola es de WEB-0 D. Las duraciones y curvas son las de LAB-4 que WEB-0 D ya dejó ahí (`--t-ui`, `--t-micro`,
-     `--e-salida`, `--e-io`, `--e-calma`). El margen lateral del sistema (el «gut» del kit) todavía no es token y va
-     escrito, `clamp(16px, 4.2vw, 64px)`: cuando exista, se reemplaza (handoff de WEB-1).
+     `--e-salida`, `--e-io`, `--e-calma`). El margen lateral del sistema (el «gut» del kit) es el token
+     `--k-gutter-x` de globals.css (INT-5, corrida 5).
    - El tono «claro» no es una prop: el layout es compartido y estático. Lo declara la página con `data-hd="claro"` en
      cualquier elemento de su contenido (`HEADER_ON_CLARO` de `shell.tsx`) y se lee con `:has()`. */
 
@@ -20,7 +20,7 @@
   left: 0;
   right: 0;
   z-index: 60;
-  padding: 14px clamp(16px, 4.2vw, 64px) 0;
+  padding: 14px var(--k-gutter-x) 0;
   pointer-events: none;
 }
 .header[data-live] {
@@ -320,7 +320,7 @@
     display: grid;
     align-content: start;
     gap: 2px;
-    padding: 96px clamp(16px, 4.2vw, 64px) 32px;
+    padding: 96px var(--k-gutter-x) 32px;
     overflow-y: auto;
     overscroll-behavior: contain;
     background: var(--sky-700);

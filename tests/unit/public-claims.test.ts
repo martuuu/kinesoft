@@ -190,6 +190,9 @@ describe("[VX2-c1] claims prohibidos en superficies públicas (§3.4)", () => {
   it("el alcance no está vacío y cubre la landing (sin falso verde)", () => {
     expect(files).toContain("app/page.tsx");
     expect(files.some((f) => f.startsWith("components/landing/"))).toBe(true);
+    // INT-5 (GA corrida 5): la home y las páginas del sitio de la marca viven en `components/marketing/**`.
+    for (const d of ["home", "pricing", "features", "segments", "security"])
+      expect(files.some((f) => f.startsWith(`components/marketing/${d}/`)), d).toBe(true);
     expect(files.some((f) => f.startsWith("app/(auth)/"))).toBe(true);
     expect(files.some((f) => f.startsWith("components/booking/"))).toBe(true);
     expect(files.length).toBeGreaterThan(20);
@@ -234,8 +237,16 @@ describe("[VX2-c1] claims prohibidos en superficies públicas (§3.4)", () => {
 
   it("[VX-Z] la landing no promete cobrar turnos con Mercado Pago (el cobro entra a la cuenta de la plataforma)", () => {
     // Solo landing: el turnero (`components/booking/**`) sí muestra MP al paciente, que es quien paga.
-    const landing = files.filter((f) => f.startsWith("components/landing/") || f === "app/page.tsx");
-    expect(landing.length).toBeGreaterThan(5);
+    // INT-5 (GA corrida 5): la landing ya no es solo `components/landing/**` (quedan el contacto y la FAQ); la home,
+    // /precios, /funcionalidades, /para/* y /seguridad salen de `components/marketing/**` (home, pricing, features,
+    // segments, security, el shell). Ahí los cobros online se nombran SOLO con el flag (`onlinePayments`, de
+    // `mpConnectMode()`), y cada «Mercado Pago» lleva su `claim-ok` con la evidencia.
+    const MARKETING_DIRS = ["home", "pricing", "features", "segments", "security"].map((d) => `components/marketing/${d}/`);
+    const landing = files.filter(
+      (f) => f.startsWith("components/landing/") || f.startsWith("components/marketing/") || f === "app/page.tsx",
+    );
+    for (const d of MARKETING_DIRS) expect(landing.some((f) => f.startsWith(d)), d).toBe(true);
+    expect(landing.length).toBeGreaterThan(30);
     // INT (T6): con `SAAS_BILLING_MODE=mp` la FAQ «¿Cómo pago?» nombra Mercado Pago para la SUSCRIPCIÓN del consultorio
     // (no el turnero). Se acepta solo con `// claim-ok: <archivo>:<línea>` en esa línea o la anterior, como el guard de
     // arriba: otro «Mercado Pago» en la landing sigue en rojo.

@@ -633,7 +633,15 @@ export function EvolucionesView({
           <span role="alert" style={{ fontSize: 13, color: "var(--danger-fg)" }}>
             {EVOLUCIONES_VIEW_COPY.loadFailed}
           </span>
-          <Button type="button" variant="ghost" size="sm" className={styles.headBtn} onClick={() => void loadFirst(activeQuery)}>
+          {/* GA · LOAD-PAC2: `busy` mientras relee (A4 en el botón); al pasar a «Cargando…» la tarjeta se va igual. */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={styles.headBtn}
+            busy={searching}
+            onClick={() => void loadFirst(activeQuery)}
+          >
             {EVOLUCIONES_VIEW_COPY.retry}
           </Button>
         </Card>
@@ -705,8 +713,17 @@ export function EvolucionesView({
 
       {status === "ready" && nextCursor && (
         <div style={{ display: "flex", justifyContent: "center", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-          <Button type="button" variant="ghost" size="sm" className={styles.headBtn} onClick={loadMore} disabled={loadingMore}>
-            {loadingMore ? EVOLUCIONES_VIEW_COPY.loadingMore : EVOLUCIONES_VIEW_COPY.loadMore}
+          {/* GA · LOAD-PAC2: era `disabled` + ternario (se veía «no se puede», sin A4); `busy` lo deshabilita igual. */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={styles.headBtn}
+            onClick={loadMore}
+            busy={loadingMore}
+            busyText={EVOLUCIONES_VIEW_COPY.loadingMore}
+          >
+            {EVOLUCIONES_VIEW_COPY.loadMore}
           </Button>
           {moreError && (
             <span role="alert" style={{ fontSize: 12, color: "var(--danger-fg)" }}>

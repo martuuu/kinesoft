@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BRAND_NAME } from "@/lib/brand";
+import { directoryMode } from "@/lib/directory-mode";
 import {
   AYUDA_PATH,
   CONSULTORIOS_PATH,
@@ -52,9 +53,19 @@ export function navItem(path: MarketingPath, text: "label" | "title" = "label"):
   return { href: r.path, label: r[text] };
 }
 
+/**
+ * DIR-3a (C-DIR2/C-DIR5), traído del header viejo de la landing por INT-5 (corrida 5): «Buscá un profesional» →
+ * `/profesionales`, SOLO con `DIRECTORY_MODE=public`. En `preview` las rutas viven pero sin link (DIR-D22); en `off`
+ * dan 404. No está en el registro de rutas (`lib/marketing/routes.ts`): es del directorio y depende del modo, no de
+ * GA. Va al final del menú (antes de «Ingresar») y en la columna «Producto» del pie, como en el header y el pie viejos.
+ */
+export function directoryNavItems(): ShellNavItem[] {
+  return directoryMode() === "public" ? [{ href: "/profesionales", label: "Buscá un profesional" }] : [];
+}
+
 /** Los items del encabezado y del menú del celular, en orden y sin los pendientes. */
 export function headerNavItems(): ShellNavItem[] {
-  return HEADER_NAV_PATHS.filter(isNavLive).map((p) => navItem(p));
+  return [...HEADER_NAV_PATHS.filter(isNavLive).map((p) => navItem(p)), ...directoryNavItems()];
 }
 
 /**
@@ -67,6 +78,16 @@ export function headerNavItems(): ShellNavItem[] {
  * BIL deje la prueba igual en todos, vuelve el número, leído del catálogo.
  */
 export const SIGNUP_CTA = { href: "/signup", label: "Creá tu cuenta", shortLabel: "Crear cuenta" } as const;
+
+/**
+ * [GA-5-ZF M3] ¿Ese link sale del sitio de la marca hacia el alta o la app? Entonces va como `<a>` plano y no como
+ * `next/link`: §5.8 barrera 4 de GA4 (la navegación dura descarga el script de medición; una blanda lo dejaría vivo
+ * dentro de `/signup` → `/onboarding`). Lo usan los botones de las páginas públicas que reciben el `href` por prop.
+ */
+export function isHardNavHref(href: string): boolean {
+  const path = href.split(/[?#]/)[0];
+  return path === SIGNUP_CTA.href || path === "/login";
+}
 
 /**
  * Sello C en negativo (baldosa blanca, C sky, punto lima 500): el del encabezado en el diseño, legible sobre Sky, sobre

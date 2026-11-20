@@ -15,6 +15,7 @@ import { clinicInitials } from "@/lib/portal-branding";
 import { toArMobileE164 } from "@/lib/phone-e164";
 import { PortalAuthFrame } from "@/components/portal/auth/auth-frame";
 import { PortalSignInOptions } from "@/components/portal/auth/portal-sign-in";
+import { PortalFormSubmit } from "@/components/portal/ui/form-submit";
 import { PortalDeniedBody } from "@/components/portal/auth/portal-denied";
 import { AuthClinicMark } from "@/components/portal/auth/clinic-brand";
 import { readExpiredInviteClaims } from "@/components/portal/auth/invite-claims";
@@ -170,9 +171,10 @@ export default async function PortalVincular({ searchParams }: { searchParams?: 
       )}
       <form action={submitPortalInvite}>
         <input type="hidden" name="t" value={token} />
-        <button type="submit" className={`${s.btn} ${s.primary}`}>
+        {/* GA LOAD-PUB: «Vinculando…» con la A4 mientras la action vincula y redirige (antes, sin señal). */}
+        <PortalFormSubmit className={`${s.btn} ${s.primary}`} busyText="Vinculando…">
           Aceptar invitación
-        </button>
+        </PortalFormSubmit>
       </form>
       <SignOut next={back} label="No soy yo · usar otra cuenta" />
       <p className={s.tiny}>La invitación vence el {EXPIRES.format(new Date(claims.exp * 1000)).replace(",", "")}.</p>

@@ -58,15 +58,18 @@ export function UploadPanel() {
     setChosen({ name: file.name, size: file.size });
     const fd = new FormData();
     fd.append("file", file);
-    const out = await save.run(() => createPatientImport(fd), { key: UPLOAD_KEY });
+    // GA · LOAD-PAC2: a la vista previa con `navigateTo` (adentro de la transición del hook: «Leyendo…» y la barra
+    // global siguen hasta que se pinta la página nueva).
+    const out = await save.run(() => createPatientImport(fd), {
+      key: UPLOAD_KEY,
+      navigateTo: ({ batchId, needsMapping }) => (needsMapping ? null : `/pacientes/importar/${batchId}`),
+    });
     if (out.kind === "ok") {
       setLeaving(true);
       if (out.data.needsMapping) {
         // refresh-ok: `createPatientImport` no revalida (no hay nada cacheado que invalidar); la página server vuelve a
         // leer el lote abierto y pinta el paso de columnas en lugar de esta zona.
         router.refresh();
-      } else {
-        router.push(`/pacientes/importar/${out.data.batchId}`);
       }
       return;
     }

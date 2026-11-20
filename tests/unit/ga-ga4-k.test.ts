@@ -184,10 +184,10 @@ describe("[GA-GA4-K3] fuera de la lista blanca: ga-disable y ningún page_view",
     expect(t.banner.hasAttribute("hidden")).toBe(true);
   });
 
-  it("[GA-GA4-K3] subárbol: /ayuda/<area>/<slug> sí, /onboarding exacta; tipo de página por la ruta", () => {
+  it("[GA-GA4-K3] subárbol: /ayuda/<area>/<slug> sí; tipo de página por la ruta", () => {
     const t = setupGa(`${ORIGIN}/ayuda/agenda/nuevo-turno`, { cookie: GRANTED });
     t.runGa();
-    t.go("/onboarding");
+    t.go("/signup");
     t.go("/funcionalidades/agenda");
     t.go("/para/clinicas");
     expect(t.events().map((e) => [e.name, e.params.page_type ?? e.params.feature ?? e.params.segment])).toEqual([
@@ -237,17 +237,16 @@ describe("[GA-GA4-K4] URL saneada", () => {
 });
 
 describe("[GA-4B-ZF-6] bajos del revisor de la 4b sobre el script de GA4", () => {
-  it("[GA-4B-ZF-6a] /onboarding se mide como ruta exacta: /onboarding/<algo> queda afuera (ga-disable, sin page_view)", () => {
-    expect(ga4Routes().find((r) => r.path === "/onboarding")).toMatchObject({ subtree: false, pageType: "alta" });
+  it("[GA-GA4-MNT1] /onboarding (ni exacta ni sus subrutas) no se mide: GA4 es solo el sitio público y el alta", () => {
+    // Decisión de Martin (21-nov). Antes ([GA-4B-ZF-6a]) /onboarding era exacta; ahora sale entera de la lista blanca.
+    expect(ga4Routes().find((r) => r.path === "/onboarding")).toBeUndefined();
     const t = setupGa(`${ORIGIN}/signup`, { cookie: GRANTED });
     t.runGa();
-    t.go("/onboarding");
-    expect(t.win[DIS]).toBe(false);
-    for (const u of ["/onboarding/equipo", "/onboarding/x/y"]) {
+    for (const u of ["/onboarding", "/onboarding/equipo", "/onboarding/x/y"]) {
       t.go(u);
       expect(t.win[DIS], u).toBe(true);
     }
-    expect(t.events().map((e) => e.params.page_location)).toEqual([`${ORIGIN}/signup`, `${ORIGIN}/onboarding`]);
+    expect(t.events().map((e) => e.params.page_location)).toEqual([`${ORIGIN}/signup`]);
   });
 
   it("[GA-4B-ZF-6b] utm_* solo con un token seguro: espacios, acentos, @, + o más de 64 caracteres se descartan", () => {

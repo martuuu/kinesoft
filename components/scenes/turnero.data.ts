@@ -104,15 +104,21 @@ const option = (p: (typeof DEMO_PRACTITIONERS)[number], chosen: boolean) => ({
 
 export type TurneroSceneView = ReturnType<typeof turneroSceneView>;
 
-/** Todo lo que pinta la escena del celular, ya resuelto: el componente solo arma el markup. */
-export function turneroSceneView() {
+/**
+ * Todo lo que pinta la escena del celular, ya resuelto: el componente solo arma el markup.
+ * `deposit: false` (INT-5, corrida 5): la variante sin cobro online, para cuando el deploy tiene los cobros apagados
+ * (`mpConnectMode() === "off"`): el botón es el que el producto pone sin cobro y la confirmación no muestra seña.
+ */
+export function turneroSceneView({ deposit = true }: { deposit?: boolean } = {}) {
   const c = SCENE_STORY;
   const when = bookingWhenAR(c.booking);
   const whenLabel = `${bookingShortDay(c.booking.toISOString())}, ${when.time}`;
   // El rótulo del botón lo decide el producto con los mismos datos: con seña obligatoria es «Pagar y reservar»; sin
   // cobro online sería «Confirmar turno». Así la escena no puede mostrar una seña pagada después de un botón que no cobra.
   const checkout = checkoutCopyFor({
-    payment: { mode: "REQUIRED", quote: { amountCents: c.depositCents, chargeKind: "DEPOSIT" }, cancellationNote: null },
+    payment: deposit
+      ? { mode: "REQUIRED", quote: { amountCents: c.depositCents, chargeKind: "DEPOSIT" }, cancellationNote: null }
+      : null,
     priceCents: c.service.priceCents,
   });
   return {
@@ -135,7 +141,7 @@ export function turneroSceneView() {
       rows: [
         { label: TURNERO_COPIED.rowPractitioner, value: c.julia.name },
         { label: TURNERO_COPIED.rowWhen, value: whenLabel },
-        { label: TURNERO_PAYMENT_COPY.depositPaid, value: formatARS(c.depositCents) },
+        ...(deposit ? [{ label: TURNERO_PAYMENT_COPY.depositPaid, value: formatARS(c.depositCents) }] : []),
       ],
     },
   };

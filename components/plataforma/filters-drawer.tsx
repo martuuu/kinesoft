@@ -51,7 +51,12 @@ export function FiltersDrawer({
       {open && (
         <Drawer open onClose={() => setOpen(false)} title={title}>
           <InFiltersDrawer.Provider value>
-            <div className={styles.tapScope}>{children}</div>
+            {/* GA LOAD-PLT: los filtros son `NavForm` (navegación dentro de la app): antes el GET recargaba el documento y
+                el Drawer se iba solo; ahora se cierra al mandar el form, como antes. En captura: el `onSubmit` del form
+                corre igual (el cierre se aplica en el render siguiente) y navega. */}
+            <div className={styles.tapScope} onSubmitCapture={() => setOpen(false)}>
+              {children}
+            </div>
           </InFiltersDrawer.Provider>
         </Drawer>
       )}

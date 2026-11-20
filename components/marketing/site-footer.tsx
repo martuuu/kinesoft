@@ -12,7 +12,7 @@ import {
   type MarketingPath,
 } from "@/lib/marketing/routes";
 import type { ShellNavItem } from "./mobile-nav";
-import { isNavLive, navItem } from "./site-header";
+import { directoryNavItems, isNavLive, navItem } from "./site-header";
 import s from "./site-footer.module.css";
 
 /**
@@ -45,7 +45,11 @@ export function footerColumns(): Column[] {
   return [
     {
       title: "Producto",
-      items: live([FUNCIONALIDADES_PATH, PRECIOS_PATH, SEGURIDAD_PATH, CONSULTORIOS_PATH]).map((p) => navItem(p)),
+      // DIR-3a: «Buscá un profesional» solo con `DIRECTORY_MODE=public` (`directoryNavItems`, ver site-header.tsx).
+      items: [
+        ...live([FUNCIONALIDADES_PATH, PRECIOS_PATH, SEGURIDAD_PATH, CONSULTORIOS_PATH]).map((p) => navItem(p)),
+        ...directoryNavItems(),
+      ],
     },
     {
       // El prototipo tenía dos segmentos; el mapa del SEO (§5.7) quedó en cinco: van los del registro, en su orden.

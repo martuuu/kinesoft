@@ -1342,12 +1342,22 @@ html:has([data-skeleton]) .k-navprog {
    - `--rv-i`: el turno de una pieza en una entrada escalonada (70 ms por paso; 90 ms entre renglones de un titular).
    Los defaults están en `:root` porque `design-tokens.test.ts` exige que toda variable que se lee con `var()` esté
    definida en esta hoja (por eso tampoco se nombra acá ninguna de ejemplo: ese test también lee los comentarios).
+   GA WEB-Z (INT-5, corrida 5) suma dos:
+   - `@property --a`: los grados que recorrió la pluma en la animación A1 del logo (LAB-1; `_fuente/kit.css` de
+     `lab-4-sistema`, mismo registro: número, hereda, inicial 305). La usa el Sello C del cierre de las páginas
+     públicas para dibujarse. 305 = la C terminada: es lo que se ve con movimiento reducido, sin JS y sin `@property`
+     (con el `--a: 305` de `:root` de respaldo).
+   - `--k-gutter-x`: el margen lateral del sitio de la marca (el «gut» del kit de LAB-4). Antes iba escrito en cada
+     hoja de las páginas públicas.
    ───────────────────────────────────────────────────────────────── */
 @property --p { syntax: "<number>"; inherits: true; initial-value: 1; }
+@property --a { syntax: "<number>"; inherits: true; initial-value: 305; }
 :root {
   --p: 1;
+  --a: 305;
   --sc-u: 1px;
   --rv-i: 0;
+  --k-gutter-x: clamp(16px, 4.2vw, 64px);
 }
 
 /* ─────────────────────────────────────────────────────────────────

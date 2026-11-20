@@ -20,6 +20,8 @@ import type { CSSProperties, ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import { Tag } from "@/components/ui/tag";
 import { Button } from "@/components/ui/button";
+import { NavForm } from "@/components/ui/nav-form";
+import ff from "@/components/plataforma/filters-form.module.css";
 import { SAAS_PLAN_LABEL, VERTICAL_LABEL } from "@/lib/tenant-modules";
 import {
   SUBSCRIPTION_STATUS_VALUES,
@@ -115,7 +117,10 @@ function Filters({ query }: { query: TenantListQuery }) {
 
 function FiltersForm({ query, active }: { query: TenantListQuery; active: boolean }) {
   return (
-    <form method="get" action={LIST_PATH} role="search" className={styles.filters}>
+    // GA LOAD-PLT: `NavForm` busca dentro de la app (antes un GET que recargaba el documento, sin señal). Los
+    // `AutoSubmitSelect` hacen `requestSubmit()`, que pasa por su `onSubmit`.
+    <NavForm action={LIST_PATH} role="search" className={ff.form} pendingClassName={ff.pending}>
+      <div className={styles.filters}>
       <div className={styles.searchRow}>
         <input
           type="search"
@@ -181,7 +186,8 @@ function FiltersForm({ query, active }: { query: TenantListQuery; active: boolea
           ))}
         </AutoSubmitSelect>
       </div>
-    </form>
+      </div>
+    </NavForm>
   );
 }
 

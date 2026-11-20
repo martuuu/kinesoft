@@ -21,6 +21,8 @@ import { portalSceneView } from "@/components/scenes/portal.data";
 import { MailScene, PushScene, PushToast } from "@/components/scenes/notification";
 import { MAIL_COPIED, SCENE_WINDOWS, mailSceneView, pushSceneView } from "@/components/scenes/notification.data";
 import { TurneroPickScene, TurneroScene } from "@/components/scenes/turnero";
+import { PlanScene } from "@/components/scenes/plan";
+import { planSceneView } from "@/components/scenes/plan.data";
 import { SCENE_STORY, TURNERO_COPIED, turneroPickView, turneroSceneView } from "@/components/scenes/turnero.data";
 
 import { RESULT_COPY, RESULT_MONEY_COPY, RESULT_OUTCOME_COPY } from "@/components/booking/booking-result";
@@ -374,5 +376,45 @@ describe("[GA-WEB-1A] escenas del turnero, del portal y de los avisos", () => {
     // Las tres escenas hablan del mismo consultorio y del mismo turno.
     expect(portalSceneView().clinic).toEqual(v.clinic);
     expect(mailSceneView().clinic).toEqual(v.clinic);
+  });
+});
+
+describe("[GA-INT5-DEP] variante sin seña (deploy con los cobros online apagados)", () => {
+  const seña = /seña/i;
+  const amount = formatARS(DEMO_DEPOSIT_CENTS).replace(/\s/g, " ");
+  const plain = (el: ReactElement) => renderToStaticMarkup(el).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+  it("turnero: el botón es el que el producto pone sin cobro y la confirmación no muestra la seña", () => {
+    const v = turneroSceneView({ deposit: false });
+    expect(v.cta).toBe(checkoutCopyFor({ payment: null, priceCents: SCENE_STORY.service.priceCents }).cta);
+    expect(v.cta).not.toBe(turneroSceneView().cta);
+    expect(v.result.rows.map((r) => r.label)).toEqual([TURNERO_COPIED.rowPractitioner, TURNERO_COPIED.rowWhen]);
+    const t = plain(createElement(TurneroScene, { deposit: false }));
+    expect(t).not.toMatch(seña);
+    expect(t).not.toContain(amount);
+    // Default: con la seña, como antes.
+    expect(plain(createElement(TurneroScene))).toContain(amount);
+  });
+
+  it("mail: la tarjeta del turno sin la seña", () => {
+    expect(mailSceneView({ deposit: false }).box.sub).toBe(SCENE_STORY.julia.name);
+    expect(plain(createElement(MailScene, { deposit: false }))).not.toMatch(seña);
+    expect(plain(createElement(MailScene))).toMatch(seña);
+  });
+
+  it("plan: sin la seña del plan pagada online", () => {
+    const tag = planSceneView().deposit;
+    expect(renderToStaticMarkup(createElement(PlanScene))).toContain(tag.replace(/\s/g, " ").split(" ")[0]);
+    expect(plain(createElement(PlanScene, { deposit: false }))).not.toMatch(seña);
+  });
+
+  it("las páginas pasan el flag: home (día y roles), /funcionalidades y /para/*", () => {
+    const src = (f: string) => readFileSync(join(process.cwd(), f), "utf8");
+    expect(src("components/marketing/home/day.tsx")).toMatch(/<TurneroScene run="off" deposit=\{flags\.onlinePayments\}/);
+    expect(src("components/marketing/home/day.tsx")).toMatch(/<MailScene run="off" deposit=\{flags\.onlinePayments\}/);
+    expect(src("components/marketing/home/roles.tsx")).toMatch(/<MailScene run="off" deposit=\{flags\.onlinePayments\}/);
+    const fun = src("components/marketing/features/scene-slot.tsx");
+    for (const c of ["TurneroScene", "MailScene", "PlanScene"]) expect(fun, c).toMatch(new RegExp(`<${c}[^>]*deposit=\\{flags\\.onlinePayments\\}`));
+    expect(src("components/marketing/segments/scene-slot.tsx")).toMatch(/<PlanScene soft deposit=\{deposit\}/);
   });
 });
