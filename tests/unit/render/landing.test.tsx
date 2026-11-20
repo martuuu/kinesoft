@@ -500,21 +500,24 @@ describe("[GA-WEB2-HOME11] sin JavaScript se usa todo; las escenas son adorno", 
     expect(radios).toHaveLength(4);
     expect(radios.filter((r) => /\schecked/.test(r))).toHaveLength(1);
     for (const id of ["profesional", "secretaria", "titular", "paciente"]) {
-      // El panel es el hermano inmediato del radio: así lo abre el CSS (`input:checked + .rlP`).
-      expect(roles, id).toMatch(new RegExp(`<input[^>]*id="rol-${id}"[^>]*/><article[^>]*data-role="${id}"`));
+      // GA WEB-HOME-R3: el radio es el primer hijo de su panel (`.rlP:has(> .rlInput:checked)`). Como hermano quedaba
+      // posicionado arriba del acordeón y al tocar un rol la página scrolleaba hasta ahí.
+      expect(roles, id).toMatch(new RegExp(`<article[^>]*data-role="${id}"[^>]*><input[^>]*id="rol-${id}"[^>]*/>`));
       expect(roles, id).toMatch(new RegExp(`<label[^>]*for="rol-${id}"`));
     }
     expect(text(roles)).toContain("Secretaría");
     expect(roles).toContain('role="radiogroup"');
   });
 
-  it("[GA-WEB2-HOME11] módulos: ocho radios; la fila, su etiqueta y la lámina son hermanos en ese orden", async () => {
+  it("[GA-WEB2-HOME11] módulos: ocho radios; cada radio va adentro de su fila, con su etiqueta, y la lámina sigue a la fila", async () => {
     const html = await render();
     const mod = html.slice(html.indexOf('id="modulos"'), html.indexOf('id="importar"'));
     expect(count(mod, /<input[^>]*type="radio"/g)).toBe(8);
     expect(count(mod, /<input[^>]*type="radio"[^>]*\schecked/g)).toBe(1);
     for (const slug of MODULE_SLUGS) {
-      expect(mod, slug).toMatch(new RegExp(`<input[^>]*id="mod-${slug}"[^>]*/><div class="[^"]*_mdRow_[^"]*"><label[^>]*for="mod-${slug}"`));
+      // GA WEB-HOME-R3: el radio va adentro de la fila (`.mdRow:has(> .mdInput:checked) + .mf`), por el mismo salto
+      // de scroll que en roles.
+      expect(mod, slug).toMatch(new RegExp(`<div class="[^"]*_mdRow_[^"]*"><input[^>]*id="mod-${slug}"[^>]*/><label[^>]*for="mod-${slug}"`));
     }
     expect(count(mod, /<div class="[^"]*_mf_[^"]*" data-scene="/g)).toBe(8);
   });
@@ -589,7 +592,11 @@ describe("[GA-WEB2-HOME12] contratos de superficie pública en los archivos de l
     // `position: absolute` + `visibility: hidden` porque prender y apagar el `display` reinicia la entrada de esos
     // turnos (`run="load"`) y la columna salía vacía en una captura de página entera.
     const hiding = [...css.matchAll(/([^{}]+)\{[^{}]*(?:opacity:\s*0;|visibility:\s*hidden)[^{}]*\}/g)].map((m) => m[1].trim());
-    expect(hiding.sort()).toEqual(['.board .boardAgenda [data-col="3"]', ".mf", ".rlBody", "from"].sort());
+    // GA WEB-HOME-R3: las dos caras del rótulo de un rol (`.rlH` cerrado, `.rlV` abierto) y la capa azul del panel
+    // (`.rlP::before`) también dependen del radio: se funden al abrir y cerrar.
+    expect(hiding.sort()).toEqual(
+      ['.board .boardAgenda [data-col="3"]', ".mf", ".rlBody", ".rlH", ".rlP::before", ".rlP:has(> .rlInput:checked) .rlV", "from"].sort(),
+    );
     // Y esa regla vive solo dentro del corte del celular: en escritorio las tres columnas se ven siempre.
     const phone = css.slice(css.lastIndexOf("@media (max-width: 899px)"));
     expect(phone).toContain('.board .boardAgenda [data-col="3"]');

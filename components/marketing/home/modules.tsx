@@ -44,8 +44,10 @@ export function Modules({ flags }: { flags: HomeFlags }) {
             const id = `mod-${m.slug}`;
             return (
               <Fragment key={m.slug}>
-                <input className={cx("k-sr-only", s.mdInput)} type="radio" name="home-modulo" id={id} defaultChecked={i === 0} />
+                {/* El radio va adentro de la fila (GA WEB-HOME-R3): como hermano quedaba posicionado arriba de la
+                    grilla y, al tocar una fila, el navegador scrolleaba hasta él. */}
                 <div className={s.mdRow}>
+                  <input className={cx("k-sr-only", s.mdInput)} type="radio" name="home-modulo" id={id} defaultChecked={i === 0} />
                   <label className={s.mdPick} htmlFor={id}>
                     <span className="k-sr-only">Mostrar {v.name}</span>
                   </label>

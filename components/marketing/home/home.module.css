@@ -802,7 +802,33 @@
   background: var(--sky-100);
   color: var(--navy-900);
 }
+/* GA WEB-HOME-R3 · El azul del panel abierto es una capa que se funde: un degradado no se puede animar como
+   `background`, y al cerrar el panel pasaba de azul a celeste de golpe. */
+.rlP::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, var(--sky-700) 0%, var(--sky-800) 100%);
+  opacity: 0;
+  pointer-events: none;
+}
+.rlP:hover {
+  background: var(--sky-200);
+}
+.rlP:has(> .rlInput:checked) {
+  flex: 1 1 0;
+  color: white;
+}
+.rlP:has(> .rlInput:checked)::before {
+  opacity: 1;
+}
+/* El rótulo tiene dos caras que se funden: la vertical (cerrado, toda la columna) y la horizontal (abierto, arriba a la
+   izquierda). Antes era una sola que cambiaba de orientación de golpe al abrir y al cerrar. Las dos son parte del
+   `<label>`, así que tocar cualquier parte de la columna cerrada elige el rol. */
 .rlTab {
+  cursor: pointer;
+}
+.rlV {
   position: absolute;
   inset: 0;
   z-index: 2;
@@ -811,7 +837,19 @@
   align-items: center;
   justify-content: space-between;
   padding: 26px 0 28px;
-  cursor: pointer;
+}
+.rlH {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 30px 36px 0;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
 }
 .rlN {
   color: var(--navy-400);
@@ -819,7 +857,7 @@
   font-size: 13px;
   letter-spacing: 0.08em;
 }
-.rlTab b {
+.rlV b {
   font-size: 26px;
   font-weight: 800;
   letter-spacing: -0.04em;
@@ -827,34 +865,24 @@
   writing-mode: vertical-rl;
   transform: rotate(180deg);
 }
-.rlP:hover {
-  background: var(--sky-200);
-}
-.rlInput:checked + .rlP {
-  flex: 1 1 0;
-  background: linear-gradient(135deg, var(--sky-700) 0%, var(--sky-800) 100%);
-  color: white;
-}
-.rlInput:checked + .rlP .rlTab {
-  inset: 0 auto auto 0;
-  flex-direction: row;
-  gap: 14px;
-  padding: 30px 36px 0;
-  cursor: default;
-}
-.rlInput:checked + .rlP .rlN {
-  color: var(--sky-300);
-}
-.rlInput:checked + .rlP .rlTab b {
+.rlH b {
   font-family: var(--font-mono);
   font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  writing-mode: horizontal-tb;
-  transform: none;
 }
-.rlInput:focus-visible + .rlP {
+.rlP:has(> .rlInput:checked) .rlV {
+  opacity: 0;
+  pointer-events: none;
+}
+.rlP:has(> .rlInput:checked) .rlH {
+  opacity: 1;
+}
+.rlP:has(> .rlInput:checked) .rlN {
+  color: var(--sky-300);
+}
+.rlP:has(> .rlInput:focus-visible) {
   outline: 3px solid var(--sky-700);
   outline-offset: 3px;
 }
@@ -871,7 +899,7 @@
   opacity: 0;
   visibility: hidden;
 }
-.rlInput:checked + .rlP .rlBody {
+.rlP:has(> .rlInput:checked) .rlBody {
   opacity: 1;
   visibility: visible;
 }
@@ -964,15 +992,47 @@
   margin-bottom: 18px;
   --sc-u: min(0.86px, calc((91.6vw - 426px) / 965));
 }
+/* Ida y vuelta (WEB-HOME-R3). Cada regla vale para la dirección que la declara: las de base, para el panel que se
+   CIERRA; las de `:checked`, para el que se ABRE. Las dos cosas pasan a la vez, así que se cruzan:
+   - el que se cierra: su contenido se va en 0,2 s, el azul se apaga mientras se achica y el rótulo vertical vuelve
+     cuando ya está angosto;
+   - el que se abre: el rótulo vertical se va enseguida, se ensancha, se prende el azul y entran el rótulo horizontal y
+     el contenido. */
 @media (prefers-reduced-motion: no-preference) {
   .rlP {
     transition:
       flex-grow 0.8s var(--e-io),
       flex-basis 0.8s var(--e-io),
-      background-color 0.5s;
+      background-color 0.4s,
+      color 0.4s 0.2s;
   }
-  .rlInput:checked + .rlP .rlBody {
-    transition: opacity 0.5s var(--e-calma) 0.35s;
+  .rlP::before {
+    transition: opacity 0.6s var(--e-io) 0.1s;
+  }
+  .rlP:has(> .rlInput:checked)::before {
+    transition: opacity 0.5s var(--e-io);
+  }
+  .rlV {
+    transition: opacity 0.35s var(--e-calma) 0.5s;
+  }
+  .rlP:has(> .rlInput:checked) .rlV {
+    transition: opacity 0.15s linear;
+  }
+  .rlH {
+    transition: opacity 0.15s linear;
+  }
+  .rlP:has(> .rlInput:checked) .rlH {
+    transition: opacity 0.4s var(--e-calma) 0.4s;
+  }
+  .rlBody {
+    transition:
+      opacity 0.2s linear,
+      visibility 0s linear 0.2s;
+  }
+  .rlP:has(> .rlInput:checked) .rlBody {
+    transition:
+      opacity 0.5s var(--e-calma) 0.35s,
+      visibility 0s;
   }
 }
 
@@ -1070,27 +1130,30 @@
 .mdRow:hover .mdName {
   color: white;
 }
-.mdInput:checked + .mdRow {
+.mdRow:has(> .mdInput:checked) {
   padding-left: 22px;
 }
-.mdInput:checked + .mdRow .mdName {
+.mdRow:has(> .mdInput:checked) .mdName {
   color: white;
 }
-.mdInput:checked + .mdRow .mdN {
+.mdRow:has(> .mdInput:checked) .mdN {
   color: var(--lime-300);
 }
-.mdInput:checked + .mdRow::before {
+.mdRow:has(> .mdInput:checked)::before {
   transform: scale(1);
 }
-.mdInput:focus-visible + .mdRow {
+.mdRow:has(> .mdInput:focus-visible) {
   border-radius: 8px;
   outline: 3px solid var(--lime-300);
   outline-offset: 4px;
 }
 /* La lámina: las ocho ocupan la misma celda, fija mientras se recorre el índice; se ve la del radio elegido. */
+/* Centrada en la ventana (WEB-HOME-R3, pedido de Martin): con `top: 104px` la lámina quedaba pegada arriba y, al
+   elegir una fila de abajo, lejos de ella. Con 500 de alto, `50vh − 250px` la deja a la altura del medio de la
+   pantalla, que es donde se mira; nunca más arriba que el encabezado (104). */
 .mf {
   position: sticky;
-  top: 104px;
+  top: max(104px, calc(50vh - 250px));
   display: grid;
   grid-row: 1 / span 8;
   grid-column: 2;
@@ -1110,19 +1173,40 @@
      sale de ahí (su ancho de diseño abajo, por escena), con el tamaño del diseño como máximo. */
   --sc-u: min(1.1px, calc((38.17vw - 71px) / 390));
 }
-.mdInput:checked + .mdRow + .mf {
+.mdRow:has(> .mdInput:checked) + .mf {
   z-index: 1;
   opacity: 1;
   visibility: visible;
   clip-path: inset(0 0 0 0 round 26px);
 }
-/* Con mouse, pasar por una fila muestra su lámina por encima de la elegida (sin elegirla). */
+/* Con mouse, pasar por una fila muestra su lámina por encima de la elegida (sin elegirla), y la fila se marca como la
+   elegida: número lima, punto y corrimiento (WEB-HOME-R3). Mientras se recorre otra fila, la elegida se apaga, así el
+   índice dice siempre qué lámina se está viendo. */
 @media (hover: hover) {
   .mdRow:hover + .mf {
     z-index: 2;
     opacity: 1;
     visibility: visible;
     clip-path: inset(0 0 0 0 round 26px);
+  }
+  .mdRow:hover {
+    padding-left: 22px;
+  }
+  .mdRow:hover .mdN {
+    color: var(--lime-300);
+  }
+  .mdRow:hover::before {
+    transform: scale(1);
+  }
+  .mods:has(.mdRow:hover) .mdRow:has(> .mdInput:checked):not(:hover) {
+    padding-left: 0;
+  }
+  .mods:has(.mdRow:hover) .mdRow:has(> .mdInput:checked):not(:hover) .mdName,
+  .mods:has(.mdRow:hover) .mdRow:has(> .mdInput:checked):not(:hover) .mdN {
+    color: var(--navy-200);
+  }
+  .mods:has(.mdRow:hover) .mdRow:has(> .mdInput:checked):not(:hover)::before {
+    transform: scale(0);
   }
 }
 .mf[data-scene="semana"] {
@@ -1159,7 +1243,8 @@
   .mdRow {
     transition: padding 0.6s var(--e-salida);
   }
-  .mdName {
+  .mdName,
+  .mdN {
     transition: color 0.4s;
   }
   .mdRow::before {
@@ -1171,7 +1256,7 @@
       opacity 0.3s linear 0.4s,
       visibility 0s linear 0.7s;
   }
-  .mdInput:checked + .mdRow + .mf,
+  .mdRow:has(> .mdInput:checked) + .mf,
   .mdRow:hover + .mf {
     transition:
       clip-path 0.7s var(--e-io),
@@ -1760,7 +1845,8 @@
     flex: none;
     border-radius: 22px;
   }
-  .rlTab {
+  /* En el celular el rótulo es una sola fila, abierto o cerrado: queda la cara `.rlV` acostada y la horizontal no va. */
+  .rlV {
     position: relative;
     inset: auto;
     flex-direction: row;
@@ -1768,24 +1854,36 @@
     justify-content: flex-start;
     padding: 20px;
   }
-  .rlTab b {
+  .rlV b {
     font-size: 22px;
     writing-mode: horizontal-tb;
     transform: none;
   }
-  .rlInput:checked + .rlP .rlTab {
-    padding: 22px 20px 0;
-  }
-  .rlBody {
-    position: static;
+  .rlH {
     display: none;
+  }
+  .rlP:has(> .rlInput:checked) .rlV {
+    padding: 22px 20px 0;
+    opacity: 1;
+    pointer-events: auto;
+  }
+  /* El contenido se despliega y se repliega (WEB-HOME-R3): antes era `display: none` ↔ `grid`, que no se anima, y la
+     tarjeta que se cerraba desaparecía de golpe. El tope de alto sobra para el rol más largo. */
+  /* `relative` y no `static`: la capa azul del panel (`.rlP::before`) está posicionada y, con el contenido estático, se
+     pintaba encima del texto (solo se veían las escenas, que sí están posicionadas). */
+  .rlBody {
+    position: relative;
+    inset: auto;
     grid-template-columns: minmax(0, 1fr);
     gap: 22px;
     min-width: 0;
-    padding: 16px 20px 24px;
+    max-height: 0;
+    padding: 0 20px;
+    overflow: hidden;
   }
-  .rlInput:checked + .rlP .rlBody {
-    display: grid;
+  .rlP:has(> .rlInput:checked) .rlBody {
+    max-height: 1400px;
+    padding: 16px 20px 24px;
   }
   .rlTxt h3 {
     font-size: 30px;
@@ -1818,6 +1916,26 @@
     justify-self: start;
     --sc-u: 0.82px;
   }
+  @media (prefers-reduced-motion: no-preference) {
+    .rlV,
+    .rlP:has(> .rlInput:checked) .rlV {
+      transition: padding 0.4s var(--e-io);
+    }
+    .rlBody {
+      transition:
+        max-height 0.5s var(--e-io),
+        padding 0.5s var(--e-io),
+        opacity 0.2s linear,
+        visibility 0s linear 0.5s;
+    }
+    .rlP:has(> .rlInput:checked) .rlBody {
+      transition:
+        max-height 0.6s var(--e-io),
+        padding 0.6s var(--e-io),
+        opacity 0.4s var(--e-calma) 0.15s,
+        visibility 0s;
+    }
+  }
 
   .mods {
     display: block;
@@ -1830,9 +1948,16 @@
   .mdRow::before {
     display: none;
   }
-  .mdInput:checked + .mdRow {
+  .mdRow:has(> .mdInput:checked),
+  .mdRow:hover,
+  .mods:has(.mdRow:hover) .mdRow:has(> .mdInput:checked):not(:hover) {
     padding-left: 0;
+  }
+  .mdRow:has(> .mdInput:checked) {
     border-bottom-color: transparent;
+  }
+  .mods:has(.mdRow:hover) .mdRow:has(> .mdInput:checked):not(:hover) .mdName {
+    color: white;
   }
   .mdText {
     font-size: 15.5px;
@@ -1854,7 +1979,7 @@
       linear-gradient(white, white) 50% / 2px 100% no-repeat;
     transition: transform 0.4s var(--e-salida);
   }
-  .mdInput:checked + .mdRow::after {
+  .mdRow:has(> .mdInput:checked)::after {
     transform: rotate(45deg);
   }
   .mf {
@@ -1870,7 +1995,7 @@
     transition: none;
     --sc-u: 1px;
   }
-  .mdInput:checked + .mdRow + .mf {
+  .mdRow:has(> .mdInput:checked) + .mf {
     display: grid;
     clip-path: none;
   }

@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { AgendaScene } from "@/components/scenes/agenda";
 import { CajaScene } from "@/components/scenes/caja";
 import { FichaScene } from "@/components/scenes/ficha";
@@ -16,9 +16,16 @@ import s from "./home.module.css";
  * GA WEB-2 HOME · «Para cada rol»: Profesional, Secretaría, Titular y Paciente, cada uno con lo que ve. Diseño:
  * `<section id="roles">` de `landing-home.html` (acordeón horizontal en escritorio, vertical en el celular).
  *
- * Sin JavaScript: son cuatro radios nativos y CSS (`input:checked + .rlP`). Con teclado se recorren con las flechas,
- * como cualquier grupo de radios; el foco se dibuja en el panel. El contenido de un rol cerrado queda fuera del árbol
- * accesible (`visibility: hidden` / `display: none`) y está a un radio de distancia, sin JS.
+ * Sin JavaScript: son cuatro radios nativos y CSS (`.rlP:has(> .rlInput:checked)`). Con teclado se recorren con las
+ * flechas, como cualquier grupo de radios; el foco se dibuja en el panel. El contenido de un rol cerrado queda fuera del
+ * árbol accesible (`visibility: hidden`) y está a un radio de distancia, sin JS.
+ *
+ * GA WEB-HOME-R3 (pedido de Martin, 20-nov):
+ *  - **El radio va DENTRO de su panel.** Antes era hermano y quedaba posicionado arriba del acordeón: al tocar un rol,
+ *    el navegador enfocaba el radio y scrolleaba hasta ahí (en el celular, al principio de la lista).
+ *  - **Se cierra tan prolijo como se abre.** El rótulo tiene dos caras que se funden (`.rlV` vertical, cerrado; `.rlH`
+ *    horizontal, abierto), el fondo azul es una capa que se funde (`::before`) y el contenido del que se cierra se va
+ *    antes de que el panel se achique.
  *
  * Las escenas van quietas (`run="off"`): tres de los cuatro paneles nacen cerrados y una escena que corre sin que se
  * la vea no cuenta nada.
@@ -64,34 +71,39 @@ export function Roles({ flags }: { flags: HomeFlags }) {
         </div>
         <div {...rv({ className: s.rl })} role="radiogroup" aria-labelledby="roles-titulo">
           {homeRoles(flags).map((r, i) => (
-            // El radio y su panel son hermanos: el CSS abre el panel con `input:checked + .rlP`.
-            <Fragment key={r.id}>
+            // El radio va adentro del panel (primer hijo): el CSS lo abre con `.rlP:has(> .rlInput:checked)`.
+            <article key={r.id} className={s.rlP} data-role={r.id}>
               <input className={cx("k-sr-only", s.rlInput)} type="radio" name="home-rol" id={`rol-${r.id}`} defaultChecked={i === 0} />
-              <article className={s.rlP} data-role={r.id}>
-                <label className={s.rlTab} htmlFor={`rol-${r.id}`}>
+              <label className={s.rlTab} htmlFor={`rol-${r.id}`}>
+                <span className={s.rlV}>
                   <span className={s.rlN} aria-hidden="true">
                     {nn(i)}
                   </span>
                   <b>{r.name}</b>
-                </label>
-                <div className={s.rlBody}>
-                  <div className={s.rlTxt}>
-                    <h3>{r.title}</h3>
-                    <ul>
-                      {r.items.map((it) => (
-                        <li key={it}>
-                          <CheckIcon />
-                          <span>{it}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div className={s.rlSc} aria-hidden="true">
-                    {scenes(r.id, flags)}
-                  </div>
+                </span>
+                {/* La cara abierta repite el nombre en horizontal: para el lector de pantalla basta con una. */}
+                <span className={s.rlH} aria-hidden="true">
+                  <span className={s.rlN}>{nn(i)}</span>
+                  <b>{r.name}</b>
+                </span>
+              </label>
+              <div className={s.rlBody}>
+                <div className={s.rlTxt}>
+                  <h3>{r.title}</h3>
+                  <ul>
+                    {r.items.map((it) => (
+                      <li key={it}>
+                        <CheckIcon />
+                        <span>{it}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-              </article>
-            </Fragment>
+                <div className={s.rlSc} aria-hidden="true">
+                  {scenes(r.id, flags)}
+                </div>
+              </div>
+            </article>
           ))}
         </div>
       </div>
