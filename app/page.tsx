@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getPublicPlanCatalog } from "@/lib/saas-plans-public";
+import { defaultPublicPlans, getPublicPlanCatalog } from "@/lib/saas-plans-public";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { env, mpConnectMode, saasBillingMode, saasBillingTransferInfo } from "@/lib/env";
 import { OFFER_DEFAULTS } from "@/lib/marketing/offer";
@@ -51,7 +51,9 @@ export const dynamic = "force-static";
 export const metadata: Metadata = marketingPageMetadata("/", { ogImage: "segment-file" });
 
 export default async function HomePage() {
-  const plans = await getPublicPlanCatalog();
+  // Base caída → los cuatro planes sin precio, no un «Libre» suelto (WEB-HOME-R2, `defaultPublicPlans`).
+  const catalog = await getPublicPlanCatalog();
+  const plans = catalog.length > 0 ? catalog : defaultPublicPlans();
   const startedAt = Date.now();
   // HD-18: los cobros online solo si el turnero puede cobrar a la cuenta del consultorio (T5), y la pantalla de TV
   // solo con realtime de Supabase (con `local` / `off` la TV no está en prod).

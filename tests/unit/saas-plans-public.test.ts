@@ -17,7 +17,7 @@ vi.mock("next/cache", () => ({
 }));
 vi.mock("@/lib/error-report", () => report);
 
-import { getPublicPlanCatalog, SAAS_PLANS_TAG, MAX_FEATURE_BULLETS, limitsLabelFor } from "@/lib/saas-plans-public";
+import { defaultPublicPlans, getPublicPlanCatalog, SAAS_PLANS_TAG, MAX_FEATURE_BULLETS, limitsLabelFor } from "@/lib/saas-plans-public";
 import { formatARS } from "@/lib/format";
 import { tags } from "@/lib/cache-tags";
 import { BRAND_NAME } from "@/lib/brand";
@@ -185,5 +185,24 @@ describe("[PL-1a] limitsLabelFor", () => {
     );
     expect(limitsLabelFor({ maxUsers: 10, maxProfessionals: null, maxStaff: null })).toBe("Hasta 10 usuarios, profesionales o no");
     expect(limitsLabelFor({ maxUsers: null, maxProfessionals: null, maxStaff: null })).toBe("Usuarios a medida");
+  });
+});
+
+// GA WEB-HOME-R2: con la base caída la home y `/precios` mostraban un «Libre» suelto. El respaldo son los cuatro planes
+// sin precio, en su orden, con los cupos de `PLAN_DEFAULTS`.
+describe("[GA-WEB-HOME-R2-1] defaultPublicPlans: respaldo de las páginas públicas", () => {
+  it("los cuatro planes, en orden, sin precio («Consultá») y Libre «A medida»", () => {
+    const plans = defaultPublicPlans();
+    expect(plans.map((p) => p.plan)).toEqual(["INDIVIDUAL", "CONSULTORIO", "CLINICA", "LIBRE"]);
+    expect(plans.every((p) => p.priceCents === null)).toBe(true);
+    expect(plans.slice(0, 3).map((p) => p.priceLabel)).toEqual(["Consultá", "Consultá", "Consultá"]);
+    expect(plans[3].priceLabel).toBe("A medida");
+    expect(plans[1].limits.maxUsers).toBe(5);
+    expect(plans[2].limits.maxUsers).toBe(10);
+  });
+  it("no toca la base", () => {
+    db.findMany.mockClear();
+    defaultPublicPlans();
+    expect(db.findMany).not.toHaveBeenCalled();
   });
 });

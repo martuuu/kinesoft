@@ -1,4 +1,4 @@
-import { getPublicPlanCatalog } from "@/lib/saas-plans-public";
+import { defaultPublicPlans, getPublicPlanCatalog } from "@/lib/saas-plans-public";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { env, mpConnectMode, saasBillingMode, saasBillingTransferInfo } from "@/lib/env";
 import { OFFER_DEFAULTS, PRICING_STAGE, type PricingStage } from "@/lib/marketing/offer";
@@ -43,7 +43,9 @@ import {
  * prop para que el test monte las dos etapas sin mockear nada.
  */
 export async function PreciosContent({ stage = PRICING_STAGE }: { stage?: PricingStage } = {}) {
-  const plans = await getPublicPlanCatalog();
+  // Base caída → los cuatro planes sin precio, no un «Libre» suelto (WEB-HOME-R2, `defaultPublicPlans`).
+  const catalog = await getPublicPlanCatalog();
+  const plans = catalog.length > 0 ? catalog : defaultPublicPlans();
   const offer = OFFER_DEFAULTS;
   const today = toARDateKey(new Date());
   const flags: PricingFlags = {

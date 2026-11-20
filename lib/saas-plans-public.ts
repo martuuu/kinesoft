@@ -22,7 +22,7 @@ import { formatARS } from "@/lib/format";
 import { reportError } from "@/lib/error-report";
 import { SAAS_PLANS_TAG, ttl } from "@/lib/cache-tags";
 import { BRAND_NAME } from "@/lib/brand";
-import { SAAS_PLANS } from "@/lib/saas-plans-logic";
+import { PLAN_DEFAULTS, SAAS_PLANS } from "@/lib/saas-plans-logic";
 import type { PlanLimits, SaasPlanConfigRow } from "@/lib/saas-plans-types";
 import { NO_MODULE_OVERRIDES, SAAS_PLAN_LABEL, modulesFor, type TenantModule } from "@/lib/tenant-modules";
 
@@ -206,6 +206,17 @@ const cachedCatalog = unstable_cache(async () => toPublicPlans(await loadRows())
   tags: [SAAS_PLANS_TAG],
   revalidate: ttl.long,
 });
+
+/**
+ * GA WEB-HOME-R2 · Respaldo de las páginas públicas (home y `/precios`) cuando `getPublicPlanCatalog()` vino vacío: los
+ * cuatro planes con los nombres y cupos de `PLAN_DEFAULTS` y sin precio («Consultá»). Sin esto, una base caída en el
+ * build o en la regeneración ISR dejaba la sección de precios con un «Libre» suelto durante la hora del `revalidate`
+ * (lo vio Martin el 20-nov con el Docker local apagado). No reemplaza al catálogo en el alta ni en Configuración: ahí
+ * `[]` sigue significando «no hay datos».
+ */
+export function defaultPublicPlans(): PublicPlan[] {
+  return toPublicPlans(SAAS_PLANS.map((plan) => ({ plan, ...PLAN_DEFAULTS[plan] })));
+}
 
 /** C-PL2: catálogo para la landing. Nunca tira: sin base → `[]` (y queda reportado). */
 export async function getPublicPlanCatalog(): Promise<PublicPlan[]> {
