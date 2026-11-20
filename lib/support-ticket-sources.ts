@@ -137,3 +137,66 @@ export function isTicketSourceAllowed(kind: "TENANT" | "LEAD", source: unknown):
   const list: readonly string[] = kind === "TENANT" ? TENANT_TICKET_SOURCES : LEAD_TICKET_SOURCES;
   return typeof source === "string" && list.includes(source);
 }
+
+// ──────────────────────────────────────────────────────────────────────
+// GA SIT-TK (corrida 6, M42; C-SIT18, D-SIT-13/32, C6-H1): TEMA del ticket
+// ──────────────────────────────────────────────────────────────────────
+
+/**
+ * `SupportThread.topic` (M42, TEXT + CHECK `SupportThread_topic_check`; NULL = sin tema). Por qué un TEMA y no un
+ * origen nuevo del enum (C6-H1): sumar `SITE_PRO` a `SupportTicketSource` pide `ALTER TYPE … ADD VALUE` (no usable en la
+ * misma transacción que el CHECK), DROP + ADD de `SupportThread_source_check`, y el cliente de Prisma viejo revienta al
+ * leer un valor de enum que no conoce si hay que volver atrás el código. El origen sigue siendo el de siempre:
+ *   • `SITE_PRO` = pedido de presupuesto del Sitio PRO (`/contacto?motivo=sitio-pro`): hilo LEAD con origen PRICING.
+ *   • `SITE_REQUEST` = «Pedir el Sitio» desde Configuración › «Sitio web»: hilo TENANT con origen PLAN_CHANGE.
+ * El enum, el CHECK de orígenes, `TICKET_MOTIVO_ALIAS` y las tres listas de arriba NO cambian ([GA-SIT-TK4]).
+ */
+export const TICKET_TOPICS = ["SITE_PRO", "SITE_REQUEST"] as const;
+export type TicketTopicValue = (typeof TICKET_TOPICS)[number];
+
+export const TICKET_TOPIC_LABEL: Record<TicketTopicValue, string> = {
+  SITE_PRO: "Sitio PRO",
+  SITE_REQUEST: "Pedido del Sitio",
+};
+
+/** El origen y el tipo de hilo con los que va cada tema (la regla la aplica el escritor antes de insertar). */
+export const TICKET_TOPIC_RULE: Record<TicketTopicValue, { kind: "TENANT" | "LEAD"; source: SupportTicketSourceValue }> = {
+  SITE_PRO: { kind: "LEAD", source: "PRICING" },
+  SITE_REQUEST: { kind: "TENANT", source: "PLAN_CHANGE" },
+};
+
+/** Slug de `?motivo=` → tema. Solo los motivos que lo llevan; el resto no tiene tema. */
+const TICKET_TOPIC_MOTIVO = {
+  "sitio-pro": "SITE_PRO",
+} as const satisfies Record<string, TicketTopicValue>;
+
+const TOPIC_SET: ReadonlySet<string> = new Set(TICKET_TOPICS);
+
+export function isTicketTopic(v: unknown): v is TicketTopicValue {
+  return typeof v === "string" && TOPIC_SET.has(v);
+}
+
+/**
+ * `?motivo=` crudo → tema, o null. Mismo criterio que `ticketSourceFromMotivo`: minúsculas, sin espacios, y
+ * `hasOwnProperty` (no `in`) para que `?motivo=constructor` no resuelva a `Object.prototype`.
+ */
+export function ticketTopicFromMotivo(raw: unknown): TicketTopicValue | null {
+  if (typeof raw !== "string") return null;
+  const slug = raw.trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(TICKET_TOPIC_MOTIVO, slug)
+    ? TICKET_TOPIC_MOTIVO[slug as keyof typeof TICKET_TOPIC_MOTIVO]
+    : null;
+}
+
+/** Tema efectivo de una fila: fuera del catálogo (código más nuevo que este bundle) se lee como null, sin romper la UI. */
+export function ticketTopicOf(raw: unknown): TicketTopicValue | null {
+  return isTicketTopic(raw) ? raw : null;
+}
+
+/** ¿Este tema va con este tipo de hilo y este origen? Sin tema siempre sí. Se valida ANTES de escribir. */
+export function isTicketTopicAllowed(kind: "TENANT" | "LEAD", source: unknown, topic: unknown): boolean {
+  if (topic === null || topic === undefined) return true;
+  if (!isTicketTopic(topic)) return false;
+  const rule = TICKET_TOPIC_RULE[topic];
+  return rule.kind === kind && rule.source === source;
+}

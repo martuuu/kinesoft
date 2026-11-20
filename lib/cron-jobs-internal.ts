@@ -38,6 +38,7 @@ import { toARDateKey } from "@/lib/datetime-ar";
 import { checkCronAuth } from "@/lib/cron-auth";
 import { maintenanceMode } from "@/lib/maintenance";
 import { runSaasBilling, type SaasBillingRunResult } from "@/lib/saas-billing-internal";
+import { runOfferChanges, type OfferRunResult } from "@/lib/saas-offer-internal";
 import { storageSweepPending } from "@/lib/storage-internal";
 import { runMpConnectMaintenance, type MpConnectCronResult } from "@/lib/mp-connect/cron-internal";
 import { runPortalOtpPurge } from "@/lib/portal-auth-internal";
@@ -140,6 +141,7 @@ async function stage<T>(name: string, fn: () => Promise<T>): Promise<DailyStage<
 
 /**
  * Etapas en orden: cobros (precios con vigencia → suscripciones → cargos del período → vencidos/al día → mails) →
+ * oferta (cambios programados de M41, GA OFE) →
  * invitaciones → recordatorios de prueba → resumen de salud → Mercado Pago de los consultorios (`mp_connect`, T5
  * C-TP13: refresh de tokens, vencidos, links de turnos cancelados, purga de credenciales) → recordatorio de 24 h al
  * paciente (PP, G2) → barrido de `pending/` del Storage → purga de los códigos del portal (PP, B-4 de M27) → purga del staging de importaciones (BC1, §B.10). Si los cobros agotan su presupuesto, cortan y siguen mañana (`truncated`); los demás jobs corren igual.
@@ -148,6 +150,7 @@ async function stage<T>(name: string, fn: () => Promise<T>): Promise<DailyStage<
  */
 export async function runDaily(now: Date): Promise<{
   billing: DailyStage<SaasBillingRunResult>;
+  offer: DailyStage<OfferRunResult>;
   invitations: DailyStage<InvitationsExpireResult>;
   trialReminders: DailyStage<TrialRemindersResult>;
   healthDigest: DailyStage<HealthDigestResult>;
@@ -160,6 +163,9 @@ export async function runDaily(now: Date): Promise<{
   // Reloj real (no `now`): el presupuesto es de la ejecución de la función, no del día lógico del cron.
   const deadlineAtMs = Date.now() + DAILY_BUDGET_MS;
   const billing = await stage("billing", () => runSaasBilling(now, BILLING_BUDGET_MS));
+  // GA OFE (M41, C-OFE3): cambios de la oferta con «rige desde» (descuento anual, Sitio, oferta lanzamiento, etapa
+  // pública y días de prueba). Revalida `saas-plans` si aplicó alguno o si hoy es un borde de la oferta (R-8).
+  const offer = await stage("offer", () => runOfferChanges(now));
   const invitations = await stage("invitations", () => runInvitationsExpire(now));
   const trialReminders = await stage("trial_reminders", () => runTrialReminders(now));
   const healthDigest = await stage("health_digest", () => runHealthDigest(now));
@@ -181,6 +187,7 @@ export async function runDaily(now: Date): Promise<{
   const patientImportPurge = await stage("patient_import_purge", () => runPatientImportPurge(now));
   return {
     billing,
+    offer,
     invitations,
     trialReminders,
     healthDigest,

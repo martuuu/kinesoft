@@ -108,11 +108,14 @@ describe("[CF3-SDK] assembleClinicSite", () => {
       [
         "bookingUrl", "contact", "coverages", "description", "locations", "logoUrl", "name", "online", "openingSummary",
         "palette", "practitioners", "slug", "tagline",
+        // GA SIT-K (§4.3): nivel, variante, estilo y lo nuevo del Sitio (revisión de privacidad en `clinic-site-types.ts`).
+        "tier", "baseLayout", "template", "instagram", "visitNote", "logoBoxed", "images",
       ].sort()
     );
     expect(Object.keys(site.practitioners[0]).sort()).toEqual(
       // CF3b PH-S: + `photoUrl` (revisión de privacidad: opt-in por consultorio, solo la ruta pública; [PH-S-c1]).
-      ["bookingUrl", "hours", "id", "license", "name", "photoUrl", "services", "specialty"].sort()
+      // GA SIT-K: + `bio` (la escribe cada profesional; null en el clásico, que es lo que arma esta entrada).
+      ["bio", "bookingUrl", "hours", "id", "license", "name", "photoUrl", "services", "specialty"].sort()
     );
   });
 
@@ -127,6 +130,7 @@ describe("[CF3-SDK] assembleClinicSite", () => {
       city: "Rosario",
       province: "Santa Fe",
       mapsUrl: "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent("Córdoba 1234, 2.º B, Rosario, Santa Fe, Argentina"),
+      arrivalNote: null, // GA SIT-K: el clásico no la publica
     });
     expect(site.locations[1].mapsUrl).toBeNull();
     expect(site.coverages).toEqual(["OSDE"]); // sin Particular ni la que no acepta nadie
@@ -141,10 +145,10 @@ describe("[CF3-SDK] assembleClinicSite", () => {
     const site = assembleClinicSite(input());
     const [ana, beto] = site.practitioners;
     expect(ana.services).toEqual([
-      { id: "svc-1", name: "Kinesiología", durationMin: 45, priceCents: 1_500_000 }, // precio propio
-      { id: "svc-2", name: "Osteopatía", durationMin: 60, priceCents: 800_000 }, // cae a Particular
+      { id: "svc-1", name: "Kinesiología", durationMin: 45, priceCents: 1_500_000, description: null }, // precio propio
+      { id: "svc-2", name: "Osteopatía", durationMin: 60, priceCents: 800_000, description: null }, // cae a Particular
     ]);
-    expect(beto.services).toEqual([{ id: "svc-1", name: "Kinesiología", durationMin: 60, priceCents: 800_000 }]);
+    expect(beto.services).toEqual([{ id: "svc-1", name: "Kinesiología", durationMin: 60, priceCents: 800_000, description: null }]);
   });
 
   it("[CF3-SDK4] precio oculto con showPublicPrice=false (aunque tenga precio propio) y null si da $0", () => {

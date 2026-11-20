@@ -91,6 +91,7 @@ export function ContactForm({
   planOptions,
   limits,
   source,
+  topic,
   defaultPlan,
   title,
   stacked = false,
@@ -103,6 +104,8 @@ export function ContactForm({
   limits: ContactFormLimits;
   /** Origen LEAD del ticket (`LEAD_TICKET_SOURCES`); sin él, el server usa LANDING. */
   source?: string;
+  /** GA SIT (C-SIT18): tema del ticket (hoy solo `SITE_PRO`, desde `/contacto?motivo=sitio-pro`); el server lo valida. */
+  topic?: string;
   defaultPlan?: SaasPlan;
   /** Nombre accesible del form cuando no está en la landing (allá lo nombra `#contacto-title`). */
   title?: string;
@@ -237,6 +240,7 @@ export function ContactForm({
       </div>
       <input type="hidden" name="startedAt" value={String(shownAt)} />
       {source && <input type="hidden" name="source" value={source} />}
+      {topic && <input type="hidden" name="topic" value={topic} />}
 
       <div>
         <SubmitButton look={submitLook} />

@@ -167,6 +167,7 @@ function pro(id: string, name: string, photoUrl: string | null): ClinicSitePract
     services: [],
     hours: [],
     photoUrl,
+    bio: null,
   };
 }
 function site(over: Partial<ClinicSite> = {}): ClinicSite {
@@ -184,6 +185,14 @@ function site(over: Partial<ClinicSite> = {}): ClinicSite {
     bookingUrl: "/c/tmp/booking",
     practitioners: [pro("p1", "Lic. Ana Pérez", PHOTO), pro("p2", "Lic. Beto Gómez", null)],
     online: { bookingOpen: true },
+    // GA SIT-K: campos del DTO por niveles (Sitio clásico = la sede de antes de los niveles).
+    tier: "sitio",
+    baseLayout: "partida",
+    template: "clasica",
+    instagram: null,
+    visitNote: null,
+    logoBoxed: false,
+    images: { baseSide: null, cover: null, gallery: [] },
     ...over,
   };
 }

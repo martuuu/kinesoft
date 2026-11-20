@@ -4,10 +4,10 @@
  *
  * Por qué existe: §2c del plan pide que el porcentaje del descuento anual, las fechas de la oferta lanzamiento y el
  * precio del Sitio se editen desde Plataforma › Precios. Eso llega con M41 (`ga_planes_oferta`), que va después del
- * push único de CF6. Para que `/precios` y la home no esperen a la migración, los mismos valores viven acá como
- * defaults en código (el patrón de `PLAN_DEFAULTS` en `lib/saas-plans-logic.ts`). Cuando M41 esté en prod,
- * `getPublicPlanCatalog()` devuelve un `MarketingOffer` leído de la base y este archivo queda como respaldo y como dueño
- * de la cuenta; las páginas ya reciben la oferta por props, así que no cambian.
+ * push único de CF6. Desde la corrida 6 (OFE, C-OFE1) la oferta vigente es la fila `'default'` de `SaasOfferConfig`,
+ * que lee `getPublicOffer()` (`lib/saas-offer-public.ts`). Lo de acá (`OFFER_DEFAULTS`, `PRICING_STAGE` y
+ * `FALLBACK_PUBLIC_OFFER`) queda SOLO como respaldo de cuando la base no responde, y este archivo sigue siendo el dueño
+ * de la cuenta del anual (C-OFE10): `/precios`, la home, la vista previa de Plataforma, la app y BIL usan estas funciones.
  *
  * Reglas:
  *   - Puro: sin `next/*`, sin env, sin Prisma en runtime (solo `import type`). Lo importan páginas de servidor y tests.
@@ -70,7 +70,21 @@ export const OFFER_DEFAULTS: MarketingOffer = Object.freeze({
  */
 export type PricingStage = "lista" | "anual";
 
+/**
+ * [GA OFE · C-OFE1/C-OFE4] Ya no decide la etapa: la decide `SaasOfferConfig.annualPublic` (interruptor de Plataforma ›
+ * Precios, M41 lo siembra apagado). Queda como el default de parámetro de los builders (para los tests) y como la etapa
+ * del respaldo. Es «lista» a propósito: ante la duda no se publica un precio anual que todavía no se puede cobrar.
+ */
 export const PRICING_STAGE: PricingStage = "lista";
+
+/**
+ * [GA OFE · C-OFE5] Lo que publica la cara pública cuando la base no responde (base caída en el build o en la
+ * regeneración ISR, fila ausente o que no valida). Siempre etapa «lista»: el render es el de antes de M41.
+ */
+export const FALLBACK_PUBLIC_OFFER: Readonly<{ offer: MarketingOffer; stage: PricingStage }> = Object.freeze({
+  offer: OFFER_DEFAULTS,
+  stage: PRICING_STAGE,
+});
 
 /**
  * La oferta tal como rige en una etapa: en `"lista"` no hay descuento anual ni oferta lanzamiento (no se puede pagar el

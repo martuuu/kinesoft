@@ -154,6 +154,7 @@ describe.skipIf(!RUN)("M19 support_tickets · objetos", () => {
       "SupportThread_source_check",
       "SupportThread_subject_check",
       "SupportThread_taken_check",
+      "SupportThread_topic_check",
     ]);
     expect(checks.SupportThread_taken_check).toBe(
       'CHECK ((("platformTakenAt" IS NULL) = ("platformTakenById" IS NULL)))'

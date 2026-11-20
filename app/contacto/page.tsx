@@ -15,6 +15,7 @@ import {
   isTicketSourceAllowed,
   motivoOfSource,
   ticketSourceFromMotivo,
+  ticketTopicFromMotivo,
   type SupportTicketSourceValue,
 } from "@/lib/support-ticket-sources";
 import {
@@ -145,6 +146,7 @@ export default async function ContactoPage({ searchParams }: { searchParams: Sea
                   planOptions={CONTACT_PLAN_OPTIONS}
                   limits={CONTACT_LIMITS}
                   source={isTicketSourceAllowed("LEAD", source) ? source : undefined}
+                  topic={ticketTopicFromMotivo(first(searchParams.motivo)) ?? undefined}
                   defaultPlan={contactPlanOf(first(searchParams.plan))}
                   title={copy.title}
                   stacked

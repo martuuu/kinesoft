@@ -170,7 +170,7 @@ describe.skipIf(!RUN)("[CF3-SDK] loader de la sede digital", () => {
     expect(site.practitioners.map((p) => p.id).sort()).toEqual([OK.practitionerId, hiddenPrice].sort());
     const ana = site.practitioners.find((p) => p.id === OK.practitionerId)!;
     expect(ana).toMatchObject({ name: `Ana Pérez ${s}`, license: "MN 1234", bookingUrl: `/c/${OK.slug}/booking?pro=${OK.practitionerId}` });
-    expect(ana.services).toEqual([{ id: OK.serviceId, name: "Consulta", durationMin: 45, priceCents: 1_500_000 }]);
+    expect(ana.services).toEqual([{ id: OK.serviceId, name: "Consulta", durationMin: 45, priceCents: 1_500_000, description: null }]);
     // showPublicPrice=false: el precio ni viaja.
     const hp = site.practitioners.find((p) => p.id === hiddenPrice)!;
     expect(hp.services.map((x) => x.priceCents)).toEqual([null]);

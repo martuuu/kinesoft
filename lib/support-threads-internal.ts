@@ -17,9 +17,12 @@ import type { Prisma } from "@prisma/client";
 import { displayUserName } from "@/lib/display-name";
 import {
   TICKET_SOURCE_LABEL,
+  TICKET_TOPIC_LABEL,
   isTicketSourceAllowed,
+  isTicketTopicAllowed,
   type SupportTicketSourceValue,
   type TenantTicketSourceValue,
+  type TicketTopicValue,
 } from "@/lib/support-ticket-sources";
 import {
   SUPPORT_MESSAGES_MAX,
@@ -60,9 +63,12 @@ const SUBJECT_PREFIX: Partial<Record<SupportTicketSourceValue, string>> = {
   TENANT_SUSPENDED: TICKET_SOURCE_LABEL.TENANT_SUSPENDED,
 };
 
-/** Asunto con el prefijo del origen, recortado al CHECK de M8 (1..200) con «…» en vez de reventar. */
-export function ticketSubject(source: SupportTicketSourceValue, base: string): string {
-  const prefix = SUBJECT_PREFIX[source];
+/**
+ * Asunto con el prefijo del origen, recortado al CHECK de M8 (1..200) con «…» en vez de reventar.
+ * GA SIT-TK (C-SIT18): con tema, el prefijo es el del tema («Sitio PRO · Consulta de Ana»): dice más que «Precio».
+ */
+export function ticketSubject(source: SupportTicketSourceValue, base: string, topic: TicketTopicValue | null = null): string {
+  const prefix = topic ? TICKET_TOPIC_LABEL[topic] : SUBJECT_PREFIX[source];
   const full = prefix ? `${prefix} · ${base}` : base;
   return full.length <= SUPPORT_SUBJECT_MAX ? full : `${full.slice(0, SUPPORT_SUBJECT_MAX - 1).trimEnd()}…`;
 }
@@ -189,12 +195,25 @@ export async function markReadInTx(tx: Tx, tenantId: string, userId: string, thr
  */
 export async function createThreadInTx(
   tx: Tx,
-  p: { tenantId: string; userId: string; subject: string; body: string; now: Date; source?: TenantTicketSourceValue }
+  p: {
+    tenantId: string;
+    userId: string;
+    subject: string;
+    body: string;
+    now: Date;
+    source?: TenantTicketSourceValue;
+    /** GA SIT-TK (C-SIT18): «Pedir el Sitio» = `SITE_REQUEST` con origen PLAN_CHANGE. Sin tema = NULL. */
+    topic?: TicketTopicValue | null;
+  }
 ): Promise<{ threadId: string; messageId: string }> {
   const source = p.source ?? "TENANT_SUPPORT";
+  const topic = p.topic ?? null;
   if (!isTicketSourceAllowed("TENANT", source)) throw new SupportThreadError(SUPPORT_SOURCE_INVALID);
+  // Un tema con un origen que no es el suyo (SITE_REQUEST fuera de PLAN_CHANGE) se corta antes de escribir: en la
+  // bandeja de Plataforma el filtro «Tema» y el origen tienen que decir lo mismo.
+  if (!isTicketTopicAllowed("TENANT", source, topic)) throw new SupportThreadError(SUPPORT_SOURCE_INVALID);
   const thread = await tx.supportThread.create({
-    data: { kind: "TENANT", tenantId: p.tenantId, subject: p.subject, createdById: p.userId, status: "OPEN", source },
+    data: { kind: "TENANT", tenantId: p.tenantId, subject: p.subject, createdById: p.userId, status: "OPEN", source, topic },
     select: { id: true },
   });
   const msg = await tx.supportMessage.create({

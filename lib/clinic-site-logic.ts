@@ -9,6 +9,13 @@
  *   • SD-U: `weeklyHoursOf` (franjas vigentes por profesional), `siteWeekTable` / `siteWhoByDay` (lo que pinta la
  *     página en «Horarios» y «Quién atiende cada día») y `hoursLabel` («8 a 14 h»).
  *
+ * GA SIT-K (corrida 6, §4.1–4.3, C-SIT1/3/13/14/15/16): niveles. `assembleClinicSite` recibe el nivel ya calculado
+ * (`lib/site-tier.ts`), la configuración de `TenantSite` y las fotos, y RECORTA antes de cachear (C-SIT3): en Base no
+ * viajan profesionales, coberturas, descripción, galería, portada, Instagram ni «Antes de venir»; en el clásico
+ * (`template` NULL) el DTO es el de antes del deploy y los interruptores no rigen (C-SIT14); en un estilo nuevo rigen
+ * los interruptores y solo viaja lo que ese estilo pinta. Sin nivel en la entrada (código anterior a W1b) = Sitio
+ * clásico: todo lo publicado hoy tiene su otorgamiento LEGACY (D-GA-5). `sitePublishable` es el gate de C-SIT13.
+ *
  * Quién es reservable NO se decide acá: llega resuelto por `getPublicClinic` (la regla del turnero, como el
  * directorio, DIR-D14). Si el turnero cambia, la sede lo sigue sin drift.
  */
@@ -19,8 +26,31 @@ import type { PublicClinic } from "@/lib/public-booking-types";
 import type { OpeningRange } from "@/lib/opening-hours-summary";
 import { PUBLIC_PRO_PHOTO_PATH } from "@/lib/user-photo-logic";
 import { personInitials } from "@/lib/person-initials";
+import { RESERVED_SLUGS } from "@/lib/onboarding-logic";
+import { tenantAccessFor, isTenantBlocked, type TenantAccessInput } from "@/lib/tenant-access";
+import type { SiteTier } from "@/lib/site-tier";
+import {
+  SITE_GALLERY_MAX,
+  clampFocus,
+  logoNeedsBox,
+  sitePhotoPath,
+  templateUsesPhotos,
+  visibleSiteImageKinds,
+  isSiteImageIdShape,
+} from "@/lib/site-image-logic";
 import {
   SITE_PALETTES,
+  SITE_SERVICE_EXCERPT_MAX,
+  SITE_TEMPLATES,
+  SITE_TEMPLATES_AVAILABLE,
+  SITE_TEMPLATE_DEFAULT,
+  TENANT_SITE_DEFAULTS,
+  type AvailableSiteTemplate,
+  type ClinicSiteImage,
+  type ClinicSiteRich,
+  type SiteBaseLayoutView,
+  type SiteTemplateView,
+  type TenantSiteSettings,
   type ClinicSite,
   type ClinicSiteLocation,
   type ClinicSiteLookup,
@@ -102,6 +132,20 @@ export type ClinicSiteLocationInput = {
   addressLine2: string | null;
   city: string | null;
   province: string | null;
+  /** GA SIT-K (M42): indicaciones para llegar. Ausente = null. */
+  arrivalNote?: string | null;
+};
+
+/** GA SIT-K: una fila de `TenantSiteImage` (sin las claves de Storage: no viajan, C-SIT7). */
+export type ClinicSiteImageInput = {
+  id: string;
+  kind: string;
+  position: number;
+  width: number;
+  height: number;
+  focusX: number;
+  focusY: number;
+  caption: string | null;
 };
 
 /** Obra social activa del consultorio, con el nombre del catálogo ya resuelto si está vinculada. */
@@ -141,6 +185,17 @@ export type ClinicSiteInput = {
   practitionerHours?: Record<string, OpeningRange[]>;
   /** SD-U: hoy en Argentina (`toARDateKey(now)` del builder) para las vigencias. Ausente = no se filtra por vigencia. */
   today?: string | null;
+  // ── GA SIT-K (corrida 6) ──
+  /** Nivel efectivo (`siteTierFor`). Ausente = "SITIO" (todo lo publicado antes de los niveles tiene LEGACY). */
+  tier?: SiteTier;
+  /** Fila de `TenantSite`. Ausente o null = sin fila = `TENANT_SITE_DEFAULTS` (la tabla es perezosa). */
+  site?: TenantSiteSettings | null;
+  /** Fotos del sitio (todas las del consultorio: el recorte por nivel y estilo lo hace el armado). */
+  images?: ClinicSiteImageInput[];
+  /** practitionerId → `Practitioner.bio`. */
+  practitionerBios?: Record<string, string | null>;
+  /** serviceId → `Service.description` (completa: el extracto lo hace el armado). */
+  serviceDescriptions?: Record<string, string | null>;
 };
 
 // ──────────────────────────────────────────────────────────────────────
@@ -274,8 +329,9 @@ function coveragesOf(input: ClinicSiteInput): string[] {
   return [...byKey.values()].sort(collator);
 }
 
-function servicesOf(input: ClinicSiteInput, practitionerId: string): ClinicSitePractitioner["services"] {
-  const showPrice = input.showPublicPrice[practitionerId] ?? true;
+function servicesOf(input: ClinicSiteInput, practitionerId: string, hidePrices: boolean): ClinicSitePractitioner["services"] {
+  // GA SIT-K (D-SIT-6): en un estilo nuevo, «Mostrar los valores» (`showPrices`) manda por encima del de cada uno.
+  const showPrice = !hidePrices && (input.showPublicPrice[practitionerId] ?? true);
   return (input.clinic?.services ?? [])
     .filter((s) => (s.practitionerIds ? s.practitionerIds.includes(practitionerId) : s.practitionerId === practitionerId))
     .map((s) => {
@@ -293,47 +349,225 @@ function servicesOf(input: ClinicSiteInput, practitionerId: string): ClinicSiteP
         name: s.name,
         durationMin: s.durationByPractitioner?.[practitionerId] ?? s.durationMin,
         priceCents: quote > 0 ? quote : null,
+        description: null,
       };
     });
 }
 
+// ──────────────────────────────────────────────────────────────────────
+// GA SIT-K: nivel, variante y estilo
+// ──────────────────────────────────────────────────────────────────────
+
+/** `TenantSite.baseLayout` → vista. Un valor fuera del CHECK cae al default (D-SIT-3, «Partida»). */
+export function siteBaseLayoutView(raw: string | null | undefined): SiteBaseLayoutView {
+  return raw === "CENTERED" ? "centrada" : "partida";
+}
+
+/**
+ * `TenantSite.template` → vista del Sitio. NULL = «clasica» (D-SIT-2). Un estilo del CHECK que todavía no se construyó
+ * (recorte del 21-nov: solo «Precisa») o un valor desconocido se pintan con el default: nunca con un estilo que no existe.
+ */
+export function siteTemplateView(raw: string | null | undefined): SiteTemplateView {
+  if (raw === null || raw === undefined) return "clasica";
+  const t = (SITE_TEMPLATES_AVAILABLE as readonly string[]).includes(raw) ? raw : SITE_TEMPLATE_DEFAULT;
+  return t.toLowerCase() as SiteTemplateView;
+}
+
+/** C-SIT16: el estilo con el que nace un Sitio nuevo (nunca NULL): el pedido, si está disponible, o el default. */
+export function templateForNewSite(requested: string | null | undefined): AvailableSiteTemplate {
+  return (SITE_TEMPLATES_AVAILABLE as readonly string[]).includes(requested ?? "")
+    ? (requested as AvailableSiteTemplate)
+    : SITE_TEMPLATE_DEFAULT;
+}
+
+export function isSiteTemplate(v: unknown): v is (typeof SITE_TEMPLATES)[number] {
+  return typeof v === "string" && (SITE_TEMPLATES as readonly string[]).includes(v);
+}
+
+/** Usuario de Instagram del consultorio (espejo de `TenantSite_instagram_check`). */
+const INSTAGRAM_RE = /^[a-z0-9_]([a-z0-9._]{0,28}[a-z0-9_])?$/;
+
+export function siteInstagramUrl(user: string): string {
+  return `https://www.instagram.com/${encodeURIComponent(user)}/`;
+}
+
+/** Segmenta en grafemas (un emoji con ZWJ o con tono es UNO): el extracto no parte un emoji. */
+function graphemes(s: string): string[] {
+  const Seg = (Intl as unknown as { Segmenter?: new (l: string, o: { granularity: "grapheme" }) => { segment(s: string): Iterable<{ segment: string }> } }).Segmenter;
+  return Seg ? Array.from(new Seg("es", { granularity: "grapheme" }).segment(s), (x) => x.segment) : Array.from(s);
+}
+
+/**
+ * D-SIT-9: extracto de `Service.description` de hasta `max` grafemas («…» incluido), en una línea, cortado en palabra.
+ * null si no hay texto. Una palabra más larga que el tope se corta a mano (no queda vacío).
+ */
+export function serviceExcerpt(raw: string | null | undefined, max: number = SITE_SERVICE_EXCERPT_MAX): string | null {
+  const text = (raw ?? "").replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  const g = graphemes(text);
+  if (g.length <= max) return text;
+  const head = g.slice(0, max - 1); // un lugar para «…»
+  const lastSpace = head.lastIndexOf(" ");
+  const cut = lastSpace > 0 ? lastSpace : head.length; // sin espacios: corte duro (nunca vacío)
+  return `${head.slice(0, cut).join("").replace(/[\s.,;:]+$/, "")}…`;
+}
+
+/**
+ * C-SIT13: ¿la sede se publica? `siteEnabled` ∧ slug con forma y no reservado ∧ el consultorio NO suspendido ni dado
+ * de baja, con el modo REAL (sin `effectiveMode`): el solo lectura por falta de pago NO despublica (§2c, D-SIT-15),
+ * y suspender o dar de baja cierra la sede con cualquier `TENANT_ACCESS_ENFORCEMENT`.
+ */
+export function sitePublishable(
+  t: { siteEnabled: boolean; slug: string } & TenantAccessInput,
+  now: Date
+): boolean {
+  return t.siteEnabled && isSiteSlugShape(t.slug) && !RESERVED_SLUGS.has(t.slug) && !isTenantBlocked(tenantAccessFor(t, now).mode);
+}
+
+function siteImageDto(slug: string, img: ClinicSiteImageInput, caption: boolean): ClinicSiteImage {
+  return {
+    url: sitePhotoPath(slug, img.id, "l"),
+    thumbUrl: sitePhotoPath(slug, img.id, "s"),
+    width: img.width,
+    height: img.height,
+    focusX: clampFocus(img.focusX),
+    focusY: clampFocus(img.focusY),
+    caption: caption ? cleanText(img.caption)?.slice(0, 80) ?? null : null,
+  };
+}
+
+const NO_IMAGES: ClinicSite["images"] = { baseSide: null, cover: null, gallery: [] };
+
 export function assembleClinicSite(input: ClinicSiteInput): ClinicSite {
   const { tenant, clinic } = input;
-  const locations: ClinicSiteLocation[] = input.locations.map((l) => {
+  const tier: SiteTier = input.tier ?? "SITIO";
+  const cfg: TenantSiteSettings = input.site ?? TENANT_SITE_DEFAULTS;
+  const baseLayout = siteBaseLayoutView(cfg.baseLayout);
+  const template: SiteTemplateView | null = tier === "SITIO" ? siteTemplateView(cfg.template) : null;
+  // Estilo nuevo: rigen los interruptores. El clásico es el de antes del deploy, tal cual (C-SIT14).
+  const fresh = template !== null && template !== "clasica";
+  const on = (k: keyof TenantSiteSettings) => !fresh || cfg[k] === true;
+
+  const allLocations: ClinicSiteLocation[] = input.locations.map((l) => {
     const address = [cleanText(l.address), cleanText(l.addressLine2)].filter(Boolean).join(", ") || null;
     const city = cleanText(l.city);
     const province = cleanText(l.province);
-    return { name: l.name, address, city, province, mapsUrl: locationMapsUrl({ address, city, province }) };
+    return {
+      name: l.name,
+      address,
+      city,
+      province,
+      mapsUrl: locationMapsUrl({ address, city, province }),
+      arrivalNote: fresh ? cleanText(l.arrivalNote)?.slice(0, 200) ?? null : null,
+    };
   });
-  const practitioners: ClinicSitePractitioner[] = (clinic?.practitioners ?? [])
+  const reservable: ClinicSitePractitioner[] = (clinic?.practitioners ?? [])
     .map((p) => ({
       id: p.id,
       name: p.name,
       specialty: cleanText(p.specialty),
       license: cleanText(p.licenseNumber),
       bookingUrl: bookingHref(tenant.slug, p.id),
-      services: servicesOf(input, p.id),
+      services: servicesOf(input, p.id, fresh && !cfg.showPrices),
       hours: weeklyHoursOf(input.practitionerHours?.[p.id] ?? [], input.today),
       // CF3b PH-S: solo una URL de la ruta pública (lo que `getPublicClinic` decidió con opt-in Y foto); cualquier otra
       // cosa que llegara por acá (una URL de terceros, un `avatarUrl`) no sale.
       photoUrl: sitePhotoUrl(p.id, p.photoUrl),
+      bio: null as string | null,
     }))
     .filter((p) => p.services.length > 0);
+  // Se calcula ANTES de cualquier recorte: Base y un Sitio sin la sección de profesionales igual ofrecen «Sacar turno».
+  const bookingOpen = reservable.length > 0;
+  const logoUrl = siteLogoUrl(tenant.slug, tenant.logoStorageKey, tenant.logoUpdatedAt);
+  const logoBoxed = logoUrl !== null && logoNeedsBox(tenant.logoStorageKey);
 
-  return {
+  // Fotos: solo las que el nivel, la variante y el estilo de HOY pintan (la ruta de fotos usa la misma regla).
+  const visible = visibleSiteImageKinds({
+    tier,
+    baseLayout: baseLayout === "centrada" ? "CENTERED" : "SPLIT",
+    template: template ?? "clasica",
+    showGallery: fresh && cfg.showGallery,
+  });
+  const imgs = (input.images ?? []).filter((i) => isSiteImageIdShape(i.id));
+  const single = (kind: "BASE_SIDE" | "COVER") => {
+    const row = visible.has(kind) ? imgs.find((i) => i.kind === kind) : undefined;
+    return row ? siteImageDto(tenant.slug, row, false) : null;
+  };
+  const images: ClinicSite["images"] = {
+    baseSide: single("BASE_SIDE"),
+    cover: single("COVER"),
+    gallery: visible.has("GALLERY")
+      ? imgs
+          .filter((i) => i.kind === "GALLERY")
+          .sort((a, b) => a.position - b.position)
+          .slice(0, SITE_GALLERY_MAX)
+          .map((i) => siteImageDto(tenant.slug, i, true))
+      : [],
+  };
+
+  const common = {
     slug: tenant.slug,
     name: tenant.name,
     palette: sitePalette(tenant.palette),
     tagline: cleanText(tenant.siteTagline),
-    description: cleanText(tenant.publicDescription),
-    logoUrl: siteLogoUrl(tenant.slug, tenant.logoStorageKey, tenant.logoUpdatedAt),
-    contact: { phone: cleanText(tenant.phone), whatsapp: cleanText(tenant.whatsapp) },
-    locations,
-    openingSummary: clinic?.openingSummary ?? null,
-    coverages: coveragesOf(input),
+    logoUrl,
     bookingUrl: bookingHref(tenant.slug),
+    online: { bookingOpen },
+    baseLayout,
+    logoBoxed,
+  };
+
+  if (tier === "BASE") {
+    // C-SIT3 + D-SIT-4: «Centrada» suma la dirección de la sede principal y el WhatsApp del consultorio; «Partida»,
+    // ninguno (y su imagen lateral). Nada más del consultorio viaja.
+    const centered = baseLayout === "centrada";
+    return {
+      ...common,
+      tier: "base",
+      template: null,
+      description: null,
+      contact: { phone: null, whatsapp: centered ? cleanText(tenant.whatsapp) : null },
+      locations: centered && allLocations[0] ? [{ ...allLocations[0], arrivalNote: null }] : [],
+      openingSummary: null,
+      coverages: [],
+      practitioners: [],
+      instagram: null,
+      visitNote: null,
+      images: { ...NO_IMAGES, baseSide: images.baseSide },
+    };
+  }
+
+  const bios = input.practitionerBios ?? {};
+  const descriptions = input.serviceDescriptions ?? {};
+  const practitioners = on("showPractitioners")
+    ? reservable.map((p) => ({
+        ...p,
+        hours: on("showHours") ? p.hours : [],
+        bio: fresh && cfg.showBios ? cleanText(bios[p.id])?.slice(0, 400) ?? null : null,
+        services: on("showServices")
+          ? p.services.map((svc) => ({
+              ...svc,
+              description: fresh && cfg.showServiceDescriptions ? serviceExcerpt(descriptions[svc.id]) : null,
+            }))
+          : [],
+      }))
+    : [];
+  const instagram = fresh && cfg.instagram && INSTAGRAM_RE.test(cfg.instagram) ? cfg.instagram : null;
+
+  return {
+    ...common,
+    tier: "sitio",
+    template,
+    description: cleanText(tenant.publicDescription),
+    contact: { phone: cleanText(tenant.phone), whatsapp: cleanText(tenant.whatsapp) },
+    locations: on("showLocations") ? allLocations : [],
+    openingSummary: on("showHours") ? clinic?.openingSummary ?? null : null,
+    coverages: on("showCoverages") ? coveragesOf(input) : [],
     practitioners,
-    online: { bookingOpen: practitioners.length > 0 },
+    instagram,
+    // D-SIT-25: «Antes de venir» solo lo pinta «Cálida».
+    visitNote: template === "calida" && cfg.showVisitNote ? cleanText(cfg.visitNote)?.slice(0, 240) ?? null : null,
+    images: template !== null && templateUsesPhotos(template) ? { ...images, baseSide: null } : NO_IMAGES,
   };
 }
 
@@ -374,11 +608,53 @@ export function compactClinicSite(site: ClinicSite): CompactClinicSite {
     online: site.online,
     services,
     practitioners,
+    tier: site.tier,
+    baseLayout: site.baseLayout,
+    template: site.template,
+    instagram: site.instagram,
+    visitNote: site.visitNote,
+    logoBoxed: site.logoBoxed,
+    // GA SIT-K (C-SIT4): el índice lleva solo las fotos únicas; galería, presentaciones y extractos van al detalle.
+    images: { baseSide: site.images.baseSide, cover: site.images.cover },
   };
 }
 
-export function expandClinicSite(c: CompactClinicSite): ClinicSite {
+/**
+ * GA SIT-K (C-SIT4): el DETALLE de un Sitio para su propia entrada del cache. null en Base o sin nada que guardar (el
+ * builder no pide ni cachea detalle para esos slugs).
+ */
+export function clinicSiteRichOf(site: ClinicSite): ClinicSiteRich | null {
+  if (site.tier !== "sitio") return null;
+  const bios: Record<string, string> = {};
+  const descriptions: Record<string, string> = {};
+  for (const p of site.practitioners) {
+    if (p.bio) bios[p.id] = p.bio;
+    for (const svc of p.services) if (svc.description) descriptions[svc.id] = svc.description;
+  }
+  const empty = Object.keys(bios).length === 0 && Object.keys(descriptions).length === 0 && site.images.gallery.length === 0;
+  return empty ? null : { slug: site.slug, bios, descriptions, gallery: site.images.gallery };
+}
+
+/**
+ * Suma el detalle a una sede expandida del índice. Solo si es el mismo slug y la sede está en nivel Sitio (C-SIT4: un
+ * detalle viejo de un Sitio que hoy está en Base no se pinta). Copia con `Object.hasOwn` (el detalle vuelve de JSON).
+ */
+export function withClinicSiteRich(site: ClinicSite, rich: ClinicSiteRich | null | undefined): ClinicSite {
+  if (!rich || rich.slug !== site.slug || site.tier !== "sitio") return site;
+  const own = (r: Record<string, string>, k: string) => (Object.hasOwn(r, k) ? r[k] : null);
   return {
+    ...site,
+    practitioners: site.practitioners.map((p) => ({
+      ...p,
+      bio: own(rich.bios, p.id),
+      services: p.services.map((svc) => ({ ...svc, description: own(rich.descriptions, svc.id) })),
+    })),
+    images: { ...site.images, gallery: rich.gallery.slice(0, SITE_GALLERY_MAX) },
+  };
+}
+
+export function expandClinicSite(c: CompactClinicSite, rich?: ClinicSiteRich | null): ClinicSite {
+  const site: ClinicSite = {
     slug: c.slug,
     name: c.name,
     palette: sitePalette(c.palette),
@@ -386,7 +662,14 @@ export function expandClinicSite(c: CompactClinicSite): ClinicSite {
     description: c.description,
     logoUrl: c.logoUrl,
     contact: { phone: c.contact.phone, whatsapp: c.contact.whatsapp },
-    locations: c.locations.map((l) => ({ name: l.name, address: l.address, city: l.city, province: l.province, mapsUrl: l.mapsUrl })),
+    locations: c.locations.map((l) => ({
+      name: l.name,
+      address: l.address,
+      city: l.city,
+      province: l.province,
+      mapsUrl: l.mapsUrl,
+      arrivalNote: l.arrivalNote ?? null,
+    })),
     openingSummary: c.openingSummary,
     coverages: [...c.coverages],
     bookingUrl: bookingHref(c.slug),
@@ -401,13 +684,25 @@ export function expandClinicSite(c: CompactClinicSite): ClinicSite {
         name: c.services[i].name,
         durationMin,
         priceCents,
+        description: null,
       })),
       hours: (p.h ?? []).map(([dow, startMin, endMin]) => ({ dow, startMin, endMin })),
       // `?? null`: un snapshot v2 (sin el campo) no llega acá (la clave del cache subió a v3), pero no cuesta nada.
       photoUrl: p.photoUrl ?? null,
+      bio: null,
     })),
     online: { bookingOpen: c.online.bookingOpen },
+    // GA SIT-K: `??` por una entrada del cache armada antes de los niveles (la clave sube a v4 en SIT-SNAP): se lee como
+    // el Sitio clásico de hoy, que es lo que era.
+    tier: c.tier ?? "sitio",
+    baseLayout: c.baseLayout ?? "partida",
+    template: c.template === undefined ? (c.tier === "base" ? null : "clasica") : c.template,
+    instagram: c.instagram ?? null,
+    visitNote: c.visitNote ?? null,
+    logoBoxed: c.logoBoxed ?? false,
+    images: { baseSide: c.images?.baseSide ?? null, cover: c.images?.cover ?? null, gallery: [] },
   };
+  return withClinicSiteRich(site, rich);
 }
 
 /** Slugs de las sedes publicadas (sitemap), en orden estable. */
@@ -459,21 +754,46 @@ function findSite(snapshot: ClinicSiteSnapshot, slug: string): ClinicSiteLookup 
  */
 export function clinicSiteJsonLd(site: ClinicSite, origin: string): Record<string, unknown> {
   const abs = (path: string) => new URL(path, origin).toString();
+  // GA SIT-K (SIT-D §4.6): el JSON-LD describe LO QUE SE VE. Base: nombre, URL y logo, la dirección solo en «Centrada»
+  // (el DTO ya la trae solo ahí) y la reserva. Sitio: lo de antes + portada (`image`), Instagram (`sameAs`) y, en un
+  // estilo nuevo, los horarios de la tabla semanal. El clásico queda como antes del deploy.
+  const base = site.tier === "base";
+  const fresh = site.tier === "sitio" && site.template !== null && site.template !== "clasica";
+  const week = fresh ? siteWeekTable(site) : null;
+  const image = !base && site.images.cover ? abs(site.images.cover.url) : site.logoUrl ? abs(site.logoUrl) : null;
   return {
     "@context": "https://schema.org",
     "@type": "MedicalClinic",
     name: site.name,
     url: abs(`/${encodeURIComponent(site.slug)}`),
-    ...(site.description ?? site.tagline ? { description: site.description ?? site.tagline } : {}),
+    ...(!base && (site.description ?? site.tagline) ? { description: site.description ?? site.tagline } : {}),
     ...(site.contact.phone ? { telephone: site.contact.phone } : {}),
-    ...(site.logoUrl ? { logo: abs(site.logoUrl), image: abs(site.logoUrl) } : {}),
-    address: site.locations.map((l) => ({
-      "@type": "PostalAddress",
-      ...(l.address ? { streetAddress: l.address } : {}),
-      ...(l.city ? { addressLocality: l.city } : {}),
-      ...(l.province ? { addressRegion: l.province } : {}),
-      addressCountry: "AR",
-    })),
+    ...(site.logoUrl ? { logo: abs(site.logoUrl) } : {}),
+    ...(image ? { image } : {}),
+    ...(!base || site.locations.length > 0
+      ? {
+          address: site.locations.map((l) => ({
+            "@type": "PostalAddress",
+            ...(l.address ? { streetAddress: l.address } : {}),
+            ...(l.city ? { addressLocality: l.city } : {}),
+            ...(l.province ? { addressRegion: l.province } : {}),
+            addressCountry: "AR",
+          })),
+        }
+      : {}),
+    ...(site.instagram ? { sameAs: [siteInstagramUrl(site.instagram)] } : {}),
+    ...(week
+      ? {
+          openingHoursSpecification: week.flatMap((d) =>
+            d.ranges.map((r) => ({
+              "@type": "OpeningHoursSpecification",
+              dayOfWeek: `https://schema.org/${SCHEMA_DAY[d.dow]}`,
+              opens: clockText(r.startMin),
+              closes: clockText(r.endMin),
+            }))
+          ),
+        }
+      : {}),
     ...(site.online.bookingOpen
       ? {
           potentialAction: {
@@ -483,4 +803,12 @@ export function clinicSiteJsonLd(site: ClinicSite, origin: string): Record<strin
         }
       : {}),
   };
+}
+
+const SCHEMA_DAY: Record<number, string> = {
+  0: "Sunday", 1: "Monday", 2: "Tuesday", 3: "Wednesday", 4: "Thursday", 5: "Friday", 6: "Saturday",
+};
+/** «08:00» (schema.org pide hh:mm); 1440 → «24:00». */
+function clockText(min: number): string {
+  return `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 }

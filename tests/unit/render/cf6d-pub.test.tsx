@@ -85,7 +85,7 @@ const PHONE = "(max-width: 767px)";
 const TURNERO_PHONE = "(max-width: 560px)";
 
 // ── Sede ────────────────────────────────────────────────────────────────────────────────────────────────────────────
-const svc = (id: string, name: string) => ({ id, name, durationMin: 45, priceCents: null });
+const svc = (id: string, name: string) => ({ id, name, durationMin: 45, priceCents: null, description: null });
 function pro(id: string, name: string, n: number): ClinicSitePractitioner {
   return {
     id,
@@ -96,6 +96,7 @@ function pro(id: string, name: string, n: number): ClinicSitePractitioner {
     services: Array.from({ length: n }, (_, i) => svc(`${id}-s${i}`, `Servicio ${i + 1} de ${id}`)),
     hours: [],
     photoUrl: null,
+    bio: null,
   };
 }
 function site(practitioners: ClinicSitePractitioner[]): ClinicSite {
@@ -113,6 +114,14 @@ function site(practitioners: ClinicSitePractitioner[]): ClinicSite {
     bookingUrl: "/c/tmp/booking",
     practitioners,
     online: { bookingOpen: true },
+    // GA SIT-K: campos del DTO por niveles (Sitio clásico = la sede de antes de los niveles).
+    tier: "sitio",
+    baseLayout: "partida",
+    template: "clasica",
+    instagram: null,
+    visitNote: null,
+    logoBoxed: false,
+    images: { baseSide: null, cover: null, gallery: [] },
   };
 }
 function prosOf(html: string): string {

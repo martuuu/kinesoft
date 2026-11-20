@@ -81,6 +81,9 @@ const ORPHAN_ACTIONS: Record<string, string> = {
   "lib/patients.ts#getPatientCore": LOADER("patient-profile-loader (patientCoreInTx)"),
   "lib/patients.ts#getPatientName": `${DIAG} (deep-link C10, su único llamador)`,
   "lib/plans-adopt.ts#adoptBookingSeries": "muerto, ver QF-GRD-H5: motor de adoptar una serie a un plan, testeado; su UI nunca llegó",
+  "lib/platform-offer.ts#getOfferSettings": "GA C6 W1a: la monta el editor de Plataforma › Precios en W2a (OFE-UP), que saca esta entrada",
+  "lib/platform-offer.ts#listOfferHistory": "GA C6 W1a: la monta el historial de Plataforma › Precios en W2a (OFE-UP), que saca esta entrada",
+  "lib/platform-offer.ts#updateOffer": "GA C6 W1a: la usan los Drawers de Plataforma › Precios en W2a (OFE-UP), que saca esta entrada",
   "lib/platform-support.ts#listSupportSessionsForTenant": LOADER("configuracion-page-loader («Accesos de soporte»)"),
   "lib/portal-profile.ts#submitPortalProfileChange":
     "muerto, ver QF-GRD-H4: su único llamador es profile-change-form.tsx (huérfano desde PP-W4); el portal usa requestPortalProfileChange",

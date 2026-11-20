@@ -52,12 +52,20 @@ function site(over: Partial<ClinicSite> = {}): ClinicSite {
     description: "Kinesiología y osteopatía.",
     logoUrl: null,
     contact: { phone: "011 4832-5517", whatsapp: null },
-    locations: [{ name: "Palermo", address: "Av. Santa Fe 3450", city: "Palermo", province: null, mapsUrl: null }],
+    locations: [{ name: "Palermo", address: "Av. Santa Fe 3450", city: "Palermo", province: null, mapsUrl: null, arrivalNote: null }],
     openingSummary: "Lun a vie 8 a 20",
     coverages: [],
     bookingUrl: "/c/tmp/booking",
     practitioners: [],
     online: { bookingOpen: true },
+    // GA SIT-K: campos del DTO por niveles (Sitio clásico = la sede de antes de los niveles).
+    tier: "sitio",
+    baseLayout: "partida",
+    template: "clasica",
+    instagram: null,
+    visitNote: null,
+    logoBoxed: false,
+    images: { baseSide: null, cover: null, gallery: [] },
     ...over,
   };
 }

@@ -13,7 +13,10 @@
  * `supportContactText` y `SUPPORT_FALLBACK_TEXT`: sin llamadores después de que el alta asistida
  * (`signupAssistedMessage`) pasó a apuntar a la página de contacto.
  */
-import type { TicketMotivo } from "@/lib/support-ticket-sources";
+import type { TICKET_MOTIVO_ALIAS, TicketMotivo } from "@/lib/support-ticket-sources";
+
+/** GA SIT-TK: un motivo propio de un origen o un alias (`sitio-pro`, que además lleva tema). */
+export type ContactMotivo = TicketMotivo | keyof typeof TICKET_MOTIVO_ALIAS;
 
 /** Validación simple (no RFC): algo@algo.tld, sin espacios ni `<>`/comillas que rompan el `href`. */
 const EMAIL_RE = /^[^\s@<>"'()]+@[^\s@<>"'()]+\.[^\s@<>"'()]+$/;
@@ -34,7 +37,7 @@ export function supportEmail(raw: string | undefined | null = process.env.NEXT_P
  * `motivo` sin validar acá a propósito: es un slug de `TICKET_MOTIVO` tipado en el llamador, y `/contacto` trata uno
  * desconocido como el default (`ticketSourceFromMotivo`).
  */
-export function contactHref(motivo?: TicketMotivo, plan?: string): string {
+export function contactHref(motivo?: ContactMotivo, plan?: string): string {
   const q = new URLSearchParams();
   if (motivo) q.set("motivo", motivo);
   if (plan) q.set("plan", plan);

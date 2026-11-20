@@ -25,6 +25,9 @@
  * armado nunca le muestra un error a quien quiere escribirnos, y el CHECK de M19 solo acepta orígenes de lead en un
  * hilo LEAD. El asunto lleva el prefijo del
  * origen («Precio · Consulta de Ana»), salvo LANDING (el de siempre).
+ *
+ * GA SIT-TK (C-SIT18, M42): `topic` (hidden, `ticketTopicFromMotivo(motivo)` en `/contacto`) marca el pedido de
+ * presupuesto del Sitio PRO (`SITE_PRO`, origen PRICING): el asunto y el mail dicen «Sitio PRO» y Plataforma lo filtra.
  */
 import { headers } from "next/headers";
 import { z } from "zod";
@@ -37,7 +40,13 @@ import { sendEmail } from "@/lib/email";
 import "@/lib/email/log";
 import { leadReceivedEmail } from "@/lib/email/templates-support";
 import { ticketSubject } from "@/lib/support-threads-internal";
-import { TICKET_SOURCE_LABEL, type LeadTicketSourceValue } from "@/lib/support-ticket-sources";
+import {
+  TICKET_SOURCE_LABEL,
+  TICKET_TOPIC_LABEL,
+  isTicketTopicAllowed,
+  type LeadTicketSourceValue,
+  type TicketTopicValue,
+} from "@/lib/support-ticket-sources";
 import { SAAS_PLAN_LABEL } from "@/lib/tenant-modules";
 import { logger } from "@/lib/logger";
 import type { ActionResult } from "@/lib/validation";
@@ -77,6 +86,13 @@ const PUBLIC_LEAD_SOURCES = [
   "PRIVACY",
 ] as const satisfies readonly LeadTicketSourceValue[];
 
+/**
+ * GA SIT-TK (C-SIT18): temas que puede traer el form PÚBLICO. Solo `SITE_PRO` (el pedido de presupuesto del Sitio PRO,
+ * `/contacto?motivo=sitio-pro`); `SITE_REQUEST` es del consultorio desde adentro. Va con origen PRICING: con otro
+ * origen se descarta en silencio (el ticket entra igual, sin tema), como cualquier otro hidden mal armado.
+ */
+const PUBLIC_LEAD_TOPICS = ["SITE_PRO"] as const satisfies readonly TicketTopicValue[];
+
 const LeadInput = z
   .object({
     name: z.string().trim().min(1, "Decinos tu nombre.").max(LEAD_NAME_MAX, `Hasta ${LEAD_NAME_MAX} caracteres.`),
@@ -102,6 +118,8 @@ const LeadInput = z
     // PV (TK-S1): origen del ticket. Basura → undefined → LANDING (nunca un error que la persona no puede arreglar).
     // ZF1a (ZA B1): solo los orígenes PÚBLICOS; uno de sesión también cae a LANDING.
     source: z.preprocess(blankToUndef, z.enum(PUBLIC_LEAD_SOURCES).optional()).catch(undefined),
+    // GA SIT-TK: tema del ticket. Basura → undefined (sin tema), nunca un error de campo.
+    topic: z.preprocess(blankToUndef, z.enum(PUBLIC_LEAD_TOPICS).optional()).catch(undefined),
   })
   .strict();
 
@@ -116,7 +134,7 @@ function subjectFor(name: string, clinicName: string | undefined): string {
  * PV (TK-S1): `SubmitLeadInput` (contrato C-PL2, en `support-threads-types.ts`) todavía no tiene `source`; se acepta
  * acá como string suelto porque el zod lo normaliza (inválido → LANDING).
  */
-type SubmitLeadWithSource = SubmitLeadInput & { source?: string | null };
+type SubmitLeadWithSource = SubmitLeadInput & { source?: string | null; topic?: string | null };
 
 function callerIp(): string {
   try {
@@ -165,7 +183,8 @@ export async function submitLead(input: SubmitLeadWithSource): Promise<ActionRes
   if (byEmail >= LEAD_EMAIL_LIMIT.limit) return { ok: false, error: LEAD_EMAIL_CAP_COPY };
 
   const source = d.source ?? "LANDING";
-  const subject = ticketSubject(source, subjectFor(d.name, d.clinicName));
+  const topic: TicketTopicValue | null = d.topic && isTicketTopicAllowed("LEAD", source, d.topic) ? d.topic : null;
+  const subject = ticketSubject(source, subjectFor(d.name, d.clinicName), topic);
   const thread = await prismaService.$transaction(async (tx) => {
     const t = await tx.supportThread.create({
       data: {
@@ -179,6 +198,7 @@ export async function submitLead(input: SubmitLeadWithSource): Promise<ActionRes
         leadClinicName: d.clinicName ?? null,
         leadPlanInterest: d.planInterest ?? null,
         source,
+        topic,
       },
       select: { id: true },
     });
@@ -203,7 +223,7 @@ export async function submitLead(input: SubmitLeadWithSource): Promise<ActionRes
         clinicName: d.clinicName ?? null,
         planLabel: d.planInterest ? SAAS_PLAN_LABEL[d.planInterest] : null,
         message: d.message,
-        sourceLabel: source === "LANDING" ? null : TICKET_SOURCE_LABEL[source],
+        sourceLabel: topic ? TICKET_TOPIC_LABEL[topic] : source === "LANDING" ? null : TICKET_SOURCE_LABEL[source],
         url: `${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}/plataforma/mensajes/${encodeURIComponent(thread.id)}`,
       }),
     });
@@ -236,5 +256,6 @@ export async function submitLeadForm(
     website: str("website") ?? "",
     startedAt: str("startedAt"),
     source: str("source"),
+    topic: str("topic"),
   });
 }
