@@ -36,11 +36,11 @@ import { CashTodayCard } from "@/components/dashboard/cash-today-card";
 import { PortalWindowsNotice } from "@/components/dashboard/portal-windows-notice";
 import { KPI_STAGGER_MS, dashboardKpis, type KpiIcon, type KpiView } from "@/components/dashboard/kpi-view";
 import styles from "@/components/dashboard/dashboard.module.css";
-import { ProfileMenu, SettingsModalLazy, preloadSettingsModal } from "@/components/global/profile-menu";
+import { HOME_INDICATORS_LABEL, ProfileMenu, SettingsModalLazy, preloadSettingsModal } from "@/components/global/profile-menu";
 
 /**
  * PF1.1-dashboard (C-PF1/C-PF2/C-PF5): sin framer en el primer render (las entradas de KPIs, barras e ingresos son CSS
- * de `dashboard.module.css`), «Ajustes», el «+ Agregar» y el menú «⋯» de recientes se bajan al abrirlos, y el layout
+ * de `dashboard.module.css`), «Indicadores de Inicio», el «+ Agregar» y el menú «⋯» de recientes se bajan al abrirlos, y el layout
  * es un CSS Module con una columna bajo 768 (D1) y container queries para 1024×768 con el sidebar abierto.
  *
  * Gráfico y calendario quedan ESTÁTICOS (no `next/dynamic`): el calendario está arriba del pliegue a 1366×768 (primero
@@ -143,7 +143,8 @@ export function DashboardScreen({
           </div>
         ) : (
           // PL-F (handoff 8): con la barra superior el `ProfileMenu` no se monta (lo reemplaza el menú de cuenta del
-          // topbar), y «Ajustes» (paleta y KPIs fijadas) quedaba sin entrada. Este botón abre el mismo modal.
+          // topbar), y «Ajustes» (paleta y KPIs fijadas) quedaba sin entrada. Este botón abre el mismo modal. GA SET-2M
+          // (D-SET-12): el modal es «Indicadores de Inicio» (la paleta se fue a Apariencia) y el botón dice lo mismo.
           <div className={`${styles.accountRow} ${styles.oAccount}`}>
             <DashSettingsButton preferences={preferences} revenueScope={data.revenueScope} seesPlans={seesPlans} />
           </div>
@@ -192,7 +193,7 @@ function DashSettingsButton({
           setOpen(true);
         }}
       >
-        <IconSettings size={14} /> Ajustes
+        <IconSettings size={14} /> {HOME_INDICATORS_LABEL}
       </Button>
       {mounted && (
         <SettingsModalLazy

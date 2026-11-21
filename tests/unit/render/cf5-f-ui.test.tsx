@@ -100,7 +100,9 @@ describe("[CF5-F5] copy sin separadores de ruta", () => {
     // GA C7 SET-1 (§2.4 `turnero.consultorio`): el interruptor de los turnos online salió de General.
     expect(t).toContain("Activalos en Turnero y portal de Configuración cuando termines el alta.");
     expect(t).not.toMatch(/Configuración\s*→/);
-    expect(h).not.toContain('href="/configuracion');
+    // GA SET-2M: el único link a Configuración es el de la firma (hogar `firma`, Mi perfil); las especialidades siguen
+    // sin link.
+    expect(h).not.toContain('href="/configuracion?tab=profesionales');
   });
 
   it("perfil público: «se cargan en Profesionales de Configuración», sin link y sin «→»", () => {
@@ -109,7 +111,9 @@ describe("[CF5-F5] copy sin separadores de ruta", () => {
     const t = text(h);
     expect(t).toContain("se cargan en Profesionales de Configuración.");
     expect(t).not.toMatch(/Configuración\s*→/);
-    expect(h).not.toContain('href="/configuracion');
+    // GA SET-2M: el único link a Configuración es el de la firma (hogar `firma`, Mi perfil); las especialidades siguen
+    // sin link.
+    expect(h).not.toContain('href="/configuracion?tab=profesionales');
   });
 });
 

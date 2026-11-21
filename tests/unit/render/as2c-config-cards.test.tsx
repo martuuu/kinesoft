@@ -182,13 +182,13 @@ describe("[AS-2c] Profesional › tope de turnos", () => {
 
   it("la ficha lo muestra en Horarios solo si la fila trae el tope", () => {
     const withCap = wrap(
-      <PractitionerPanel
+      <PractitionerPanel initialSub="turnero"
         summary={[{ ...ROW, bookingCap: { mode: "NONE", count: null, intervalMin: null, tenant: null } }]}
         locations={[]}
       />
     );
     expect(withCap).toContain("data-booking-cap-editor");
-    const without = wrap(<PractitionerPanel summary={[ROW]} locations={[]} />);
+    const without = wrap(<PractitionerPanel initialSub="turnero" summary={[ROW]} locations={[]} />);
     expect(without).not.toContain("data-booking-cap-editor");
   });
 });

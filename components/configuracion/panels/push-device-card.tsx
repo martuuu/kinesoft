@@ -46,6 +46,7 @@ export const PUSH_DEVICE_BUSY_COPY = {
   testing: "Enviando…",
   removing: "Quitando…",
   removed: "Dispositivo quitado",
+  retrying: "Reintentando…",
 } as const;
 type Devices = { status: "loading" } | { status: "error" } | { status: "ready"; rows: PushDeviceView[] };
 
@@ -81,13 +82,19 @@ export function PushDeviceCard({
   const busy = save.busy;
   const [testSent, setTestSent] = useState(false);
 
-  const loadDevices = useCallback(async () => {
-    setDevices({ status: "loading" });
+  // GA SET-2PA (carga, C-SET10.5): «Reintentar» no vuelve a «Cargando…» (el botón desaparecía bajo el dedo): deja el
+  // error a la vista con el botón en «Reintentando…» hasta que llega la lista.
+  const [retrying, setRetrying] = useState(false);
+  const loadDevices = useCallback(async (quiet = false) => {
+    if (quiet) setRetrying(true);
+    else setDevices({ status: "loading" });
     try {
       const r = await listMyPushDevices();
       setDevices(r.ok ? { status: "ready", rows: r.data } : { status: "error" });
     } catch {
       setDevices({ status: "error" });
+    } finally {
+      setRetrying(false);
     }
   }, []);
 
@@ -268,7 +275,7 @@ export function PushDeviceCard({
             <p role="alert" style={{ ...muted, color: "var(--danger-fg)" }}>
               {COPY.devicesError}
             </p>
-            <Button type="button" variant="ghost" size="sm" onClick={() => void loadDevices()}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => void loadDevices(true)} busy={retrying} busyText={PUSH_DEVICE_BUSY_COPY.retrying}>
               {COPY.retry}
             </Button>
           </div>

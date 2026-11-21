@@ -20,16 +20,30 @@
  *      una columna de 420 px). Dato del consultorio → se bloquea en modo lectura, como el switch de la foto.
  * Foto y matrícula lado a lado desde ~900 px; abajo de eso (390) una sobre otra, como estaban en «Tu perfil».
  *
+ * GA SET-2P (§2.2, D-SET-7, C-SET6): «Mis fichas» se disolvió. Lo que era suyo y es de Mi perfil:
+ *   - la matrícula IMPRESA (`Practitioner.licenseNumber`, «Cómo sale en tus fichas y en el turnero») entra a la tarjeta
+ *     «Matrícula», debajo de la de la persona, con «Usar MN 12345» (`PrintedLicenseForm`). Se ve para todo el que atiende:
+ *     sale también en el turnero y en el sitio, no solo en las fichas;
+ *   - «Cómo firmás» (título y firma escaneada) la monta el cliente debajo de este panel desde el chunk de las fichas
+ *     (`FichasPanel view="firma"`, C-SET10.1), solo con Evoluciones.
+ * Las dos escriben con la MISMA action (`updateOwnSignatureInfo`, título y matrícula juntos, sin CAS): cada una manda su
+ * borrador y lo GUARDADO del campo que no muestra, y se re-sincroniza cuando el server devuelve el árbol nuevo
+ * (`revalidatePath("/configuracion")`). Así guardar el título no pisa la matrícula impresa, y al revés.
+ * Cada tarjeta dice su alcance (`ScopeTag`, D-SET-6): la foto y la matrícula son tuyas en todos tus consultorios; la
+ * impresa y la presentación, de este consultorio.
+ *
  * Modo lectura del consultorio: la foto y la matrícula son de la PERSONA (no se bloquean acá; decide la action); el
  * switch sí, porque es un dato del consultorio (`PhotoSection`).
  */
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { FormField } from "@/components/ui/form-field";
 import { SaveButton } from "@/components/ui/save-button";
 import { useSaveAction } from "@/hooks/use-save-action";
+import { Button } from "@/components/ui/button";
 import { setOwnSiteBio } from "@/lib/practitioner-self-settings";
+import { updateOwnSignatureInfo } from "@/lib/practice-assets";
 import {
   SITE_BIO_COPY,
   SITE_BIO_MAX,
@@ -39,8 +53,10 @@ import {
 } from "@/lib/practitioner-self-settings-schemas";
 import type { ConfiguracionMiPerfilData } from "@/lib/configuracion-page-loader";
 import type { FichasPanelMe } from "./fichas-panel";
-import { USER_LICENSE_COPY as LICENSE_COPY } from "@/lib/user-license-logic";
+import { USER_LICENSE_COPY as LICENSE_COPY, printedLicenseOf, type UserLicense } from "@/lib/user-license-logic";
 import { LicenseSection } from "./license-section";
+import { normalizeLicenseInput } from "./mis-fichas-logic";
+import { ScopeTag, type ConfigScope } from "../scope-tag";
 import { PhotoSection } from "./photo-section";
 import { PHOTO_COPY } from "./mi-agenda-logic";
 import { MI_PERFIL_COPY } from "./mi-perfil-logic";
@@ -56,11 +72,32 @@ const personRow: React.CSSProperties = {
   alignItems: "start",
 };
 
-function Section({ id, title, introText, children }: { id: string; title: string; introText: string; children: React.ReactNode }) {
+const sectionHead: React.CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" };
+
+/**
+ * `id` = el ancla real (`mi-perfil#matricula` de `PATH_HINTS` llega acá; antes era solo un `data-*` y el link no
+ * bajaba a la tarjeta).
+ */
+function Section({
+  id,
+  title,
+  introText,
+  scope,
+  children,
+}: {
+  id: string;
+  title: string;
+  introText: string;
+  scope: ConfigScope;
+  children: React.ReactNode;
+}) {
   return (
-    <Card style={{ padding: 20, display: "grid", gap: 14, minWidth: 0 }} data-mi-perfil-section={id}>
+    <Card id={id} style={{ padding: 20, display: "grid", gap: 14, minWidth: 0, scrollMarginTop: 80 }} data-mi-perfil-section={id}>
       <div>
-        <EyebrowLabel as="h2">{title}</EyebrowLabel>
+        <div style={sectionHead}>
+          <EyebrowLabel as="h2">{title}</EyebrowLabel>
+          <ScopeTag scope={scope} />
+        </div>
         <p style={intro}>{introText}</p>
       </div>
       {children}
@@ -185,10 +222,140 @@ export function SiteBioSection({
   );
 }
 
+/**
+ * GA SET-2P (D-SET-7) · «Cómo sale en tus fichas y en el turnero»: la matrícula impresa de ESTE consultorio
+ * (`Practitioner.licenseNumber`). Editor en línea (molde de `LicenseSection`: `SaveButton`, sin toast, dirty propio).
+ *
+ * «Usar …» copia la matrícula de la persona (arriba) al campo y NO guarda: la de la persona no se publica, la impresa
+ * sí, y pasarla de un lado al otro es decisión de quien la carga (CF3b). El botón aparece solo si hay matrícula de la
+ * persona y el campo todavía no dice eso.
+ *
+ * El título (`honorific`) viaja con lo GUARDADO: la action escribe los dos juntos y el título se edita en «Cómo
+ * firmás». Cuando cambia lo guardado afuera (el server devuelve el árbol nuevo después de guardar el título), se toma
+ * como base nueva; el borrador se reemplaza solo si no había cambios sin guardar.
+ */
+export function PrintedLicenseForm({
+  me,
+  personLicense,
+  readOnly = false,
+  onDirtyChange,
+}: {
+  me: FichasPanelMe;
+  /** La matrícula de la persona, la última guardada (null = no cargó). */
+  personLicense: UserLicense | null;
+  readOnly?: boolean;
+  onDirtyChange: (dirty: boolean) => void;
+}) {
+  const fieldId = useId();
+  const [saved, setSaved] = useState({ honorific: me.honorific, licenseNumber: me.licenseNumber });
+  const [draft, setDraft] = useState(me.licenseNumber ?? "");
+  const save = useSaveAction({ errorTo: "inline" });
+  const dirty = normalizeLicenseInput(draft) !== saved.licenseNumber;
+
+  // Re-render (regla (b)): árbol nuevo del server (se guardó el título, otra pestaña, refresh).
+  const propHonorific = me.honorific;
+  const propLicense = me.licenseNumber;
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  useEffect(() => {
+    setSaved({ honorific: propHonorific, licenseNumber: propLicense });
+    if (!dirtyRef.current) setDraft(propLicense ?? "");
+  }, [propHonorific, propLicense]);
+
+  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
+
+  const proposal = personLicense ? printedLicenseOf(personLicense) : null;
+  const offersProposal = proposal !== null && normalizeLicenseInput(draft) !== proposal && !readOnly;
+
+  const submit = async () => {
+    if (!dirty || save.busy || readOnly) return;
+    const next = { honorific: saved.honorific, licenseNumber: normalizeLicenseInput(draft) };
+    const out = await save.run(() => updateOwnSignatureInfo(next), { key: "printed" });
+    if (out.kind !== "ok") return;
+    setSaved(next);
+    setDraft(next.licenseNumber ?? "");
+  };
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+      style={{ display: "grid", gap: 10, borderTop: "1px solid var(--navy-100)", paddingTop: 14 }}
+      noValidate
+      data-set-home="matricula.impresa"
+      data-printed-license={saved.licenseNumber ? "set" : "empty"}
+    >
+      <div>
+        <div style={sectionHead}>
+          <h3 id={fieldId} style={{ margin: 0, fontSize: 13.5, fontWeight: 700, color: "var(--navy-900)" }}>
+            {LICENSE_COPY.printedTitle}
+          </h3>
+          <ScopeTag scope="tuyo-aqui" />
+        </div>
+        <p style={{ ...intro, fontSize: 12.5 }}>{LICENSE_COPY.printedIntro}</p>
+      </div>
+      <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap", maxWidth: 680 }}>
+        <div style={{ flex: "1 1 240px", minWidth: 0 }}>
+          <FormField
+            label={LICENSE_COPY.printedLabel}
+            name="printedLicense"
+            value={draft}
+            onChange={(v) => {
+              setDraft(v);
+              save.markEdited("printed");
+            }}
+            hint={LICENSE_COPY.printedHint}
+            disabled={readOnly || save.isBusy("printed")}
+            autoComplete="off"
+          />
+        </div>
+        {offersProposal && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-printed-use={proposal}
+            title={LICENSE_COPY.printedUseHint}
+            disabled={save.busy}
+            onClick={() => {
+              setDraft(proposal);
+              save.markEdited("printed");
+            }}
+          >
+            {LICENSE_COPY.printedUse(proposal)}
+          </Button>
+        )}
+      </div>
+      <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        {save.error && (
+          <span role="alert" style={{ fontSize: 12.5, fontWeight: 600, color: "var(--danger-fg)" }}>
+            {save.error}
+          </span>
+        )}
+        {!readOnly && (
+          <SaveButton
+            type="submit"
+            variant="primary"
+            size="sm"
+            dirty={dirty}
+            busy={save.isBusy("printed")}
+            justSaved={save.justSaved("printed")}
+            label={LICENSE_COPY.save}
+          />
+        )}
+      </div>
+    </form>
+  );
+}
+
 export function MiPerfilPanel({
   data,
   readOnly = false,
   onDirtyChange,
+  fichas = null,
 }: {
   data: ConfiguracionMiPerfilData;
   /**
@@ -199,23 +366,25 @@ export function MiPerfilPanel({
   /** La matrícula y la presentación son formularios en línea: su dirty sube al dirty-guard de la página. */
   onDirtyChange?: (dirty: boolean) => void;
   /**
-   * GA SET-1 (Anexo D, precableado para 2-P): lo que era «Mis fichas» del que mira (la matrícula impresa, para proponer
-   * «Usar MN 12345», D-SET-7). Todavía no se usa; null = no atiende o sin Evoluciones.
+   * GA SET-1 (Anexo D) / SET-2P: lo que era «Mis fichas» del que mira. Con él, la tarjeta «Matrícula» suma la impresa
+   * («Cómo sale en tus fichas y en el turnero», D-SET-7). null = no tiene ficha de profesional en este consultorio.
    */
   fichas?: FichasPanelMe | null;
 }) {
   const [licenseDirty, setLicenseDirty] = useState(false);
+  const [printedDirty, setPrintedDirty] = useState(false);
   const [bioDirty, setBioDirty] = useState(false);
+  const [personLicense, setPersonLicense] = useState<UserLicense | null>(data.attending?.license.license ?? null);
   useEffect(() => {
-    onDirtyChange?.(licenseDirty || bioDirty);
-  }, [licenseDirty, bioDirty, onDirtyChange]);
+    onDirtyChange?.(licenseDirty || printedDirty || bioDirty);
+  }, [licenseDirty, printedDirty, bioDirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const attending = data.attending;
 
   return (
     <div style={{ display: "grid", gap: 14, minWidth: 0 }}>
       <div style={personRow}>
-        <Section id="foto" title={PHOTO_COPY.section} introText={attending ? PHOTO_COPY.intro : MI_PERFIL_COPY.photoIntroStaff}>
+        <Section id="foto" scope="tuyo" title={PHOTO_COPY.section} introText={attending ? PHOTO_COPY.intro : MI_PERFIL_COPY.photoIntroStaff}>
           <PhotoSection
             initial={{ url: data.photo.url, showPublic: attending?.showPhotoPublic ?? false }}
             name={data.name}
@@ -224,13 +393,25 @@ export function MiPerfilPanel({
           />
         </Section>
         {attending && (
-          <Section id="matricula" title={LICENSE_COPY.section} introText={LICENSE_COPY.intro}>
-            <LicenseSection initial={attending.license} onDirtyChange={setLicenseDirty} />
+          <Section id="matricula" scope="tuyo" title={LICENSE_COPY.section} introText={LICENSE_COPY.intro}>
+            <LicenseSection
+              initial={attending.license}
+              onDirtyChange={setLicenseDirty}
+              onSaved={(v) => setPersonLicense(v.license)}
+            />
+            {fichas && (
+              <PrintedLicenseForm
+                me={fichas}
+                personLicense={personLicense}
+                readOnly={readOnly}
+                onDirtyChange={setPrintedDirty}
+              />
+            )}
           </Section>
         )}
       </div>
       {attending && (
-        <Section id="presentacion" title={SITE_BIO_COPY.section} introText={SITE_BIO_COPY.intro}>
+        <Section id="presentacion" scope="tuyo-aqui" title={SITE_BIO_COPY.section} introText={SITE_BIO_COPY.intro}>
           <SiteBioSection
             initial={(attending as AttendingWithBio).bio ?? null}
             readOnly={readOnly}

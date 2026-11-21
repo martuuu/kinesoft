@@ -173,8 +173,14 @@ describe("[HCR-UCFG] Usuarios · «Transferir historia clínica» (C-HCR7)", () 
     const iRun = src.indexOf("save.run(");
     expect(iConfirm).toBeGreaterThan(0);
     expect(iRun).toBeGreaterThan(iConfirm);
+    // GA SET-2GE (§2.4 `hc.custodia`): la tarjeta se mudó de Usuarios a «Acceso a la historia clínica». El gate es el
+    // mismo (Titular principal o co-titular), ahora como prop `canTransferCustody` que arma el cliente.
     const users = readFileSync(join(__dirname, "../../../components/configuracion/panels/users-panel.tsx"), "utf8");
-    expect(users).toMatch(/canTransferCustody\(viewer\) && \(\s*<CustodyTransferCard/);
+    expect(users).not.toContain("<CustodyTransferCard");
+    const general = readFileSync(join(__dirname, "../../../components/configuracion/panels/general-panel.tsx"), "utf8");
+    expect(general).toMatch(/view === "acceso-hc" && sensitive && canTransferCustody && \(/);
+    const client = readFileSync(join(__dirname, "../../../components/configuracion/configuracion-client.tsx"), "utf8");
+    expect(client).toContain("canTransferCustody={!!props.custodyManager && !props.support}");
   });
 });
 

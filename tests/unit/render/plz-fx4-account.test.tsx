@@ -1,10 +1,10 @@
-import { beforeAll, describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
 /**
  * [PL-Z FX4] Cuenta y menú de perfil: copy del segundo paso por email (antes de mandar el código no es «te mandamos»),
  * links del segundo paso con foco visible y target de 44 px, «Activarla» que vuelve a la pantalla de origen,
- * «restableció» en la actividad de seguridad y el switch del propio turnero en el menú de perfil. Render real sin
+ * «restableció» en la actividad de seguridad y el turnero propio en el menú de perfil (GA SET-2M: estado con enlace). Render real sin
  * jsdom; se mockean solo las server actions (red) y el router.
  */
 const { proxy } = vi.hoisted(() => ({
@@ -30,7 +30,7 @@ import type { ReactElement } from "react";
 import { TwoFactorChallenge } from "@/components/account/two-factor-challenge";
 import { SECURITY_HREF, securityHrefWithNext } from "@/components/account/step-up-modal";
 import { SecuritySettings } from "@/components/account/security-settings";
-import { ProfileMenu, loadOwnSwitch } from "@/components/global/profile-menu";
+import { ProfileMenu } from "@/components/global/profile-menu";
 import { OWN_TURNERO_OFF_HINT, publicBookingHint } from "@/components/configuracion/panels/practitioners/public-booking-switch";
 import { TenantModulesProvider } from "@/components/layout/tenant-modules-context";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
@@ -119,11 +119,7 @@ describe("[PL-Z B7] actividad de seguridad", () => {
   });
 });
 
-describe("[PL-Z (a)] el profesional prende su propio turnero desde el menú de perfil", () => {
-  // [MB2-DASH] el switch baja aparte (idle / hover / al abrir): sin effects, el test lo espera antes de dibujar.
-  beforeAll(async () => {
-    await loadOwnSwitch();
-  });
+describe("[PL-Z (a)] el turnero propio desde el menú de perfil (GA SET-2M: estado con enlace, el interruptor está en Mi agenda)", () => {
   const inTenant = (ui: ReactElement, turnero: boolean) =>
     renderToStaticMarkup(
       <TenantModulesProvider modules={[...modulesFor({ vertical: "KINESIOLOGY", plan: "CONSULTORIO", publicBookingEnabled: turnero, moduleGrants: [], moduleRevokes: [] })]} vertical="KINESIOLOGY">
@@ -133,23 +129,25 @@ describe("[PL-Z (a)] el profesional prende su propio turnero desde el menú de p
   const menu = (own: { practitionerId: string; enabled: boolean } | null) => (
     <ProfileMenu name="Kine Tres" preferences={DEFAULT_PREFERENCES} ownPublicBooking={own} defaultOpen />
   );
+  const item = (html: string) => /<a[^>]*data-set-link="turnero.propio"[^>]*>[\s\S]*?<\/a>/.exec(html)?.[0] ?? "";
 
-  it("con el turnero del consultorio prendido: switch activo con su valor", () => {
+  it("con el turnero del consultorio prendido y el propio en sí: «Turnero online · Aparecés», enlace a Mi agenda, sin switch", () => {
     const html = inTenant(menu({ practitionerId: "pr-kin", enabled: true }), true);
-    expect(html).toContain("data-own-public-booking");
-    expect(html).toMatch(/aria-checked="true" aria-label="Aparece en el turnero online: Kine Tres"(?! disabled)/);
+    expect(item(html)).toContain('href="/configuracion?tab=mi-agenda#turnero"');
+    expect(item(html)).toContain('role="menuitem"');
+    expect(text(item(html))).toMatch(/Turnero online\s+Aparecés/);
+    expect(html).not.toContain('role="switch"');
+    expect(html).not.toContain("data-own-public-booking");
+  });
+
+  it("con el del consultorio apagado: «No aparecés» (nadie aparece), sin el hint del switch", () => {
+    const html = inTenant(menu({ practitionerId: "pr-kin", enabled: true }), false);
+    expect(text(item(html))).toMatch(/Turnero online\s+No aparecés/);
     expect(text(html)).not.toContain(OWN_TURNERO_OFF_HINT);
   });
 
-  it("con el del consultorio apagado: deshabilitado con «Primero el consultorio tiene que prender el turnero»", () => {
-    const html = inTenant(menu({ practitionerId: "pr-kin", enabled: true }), false);
-    expect(html).toMatch(/aria-label="Aparece en el turnero online: Kine Tres" disabled=""/);
-    expect(text(html)).toContain("Primero el consultorio tiene que prender el turnero.");
-    expect(text(html)).not.toContain("Primero prendé el turnero del consultorio");
-  });
-
-  it("quien no atiende (sin ficha) no ve el switch", () => {
-    expect(inTenant(menu(null), true)).not.toContain("Aparece en el turnero online");
+  it("quien no atiende (sin ficha) no ve «Turnero online»", () => {
+    expect(inTenant(menu(null), true)).not.toContain("Turnero online");
   });
 
   it("copy puro con el hint propio", () => {

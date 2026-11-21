@@ -149,7 +149,7 @@ describe("[PL-F1c] barra superior (chrome «Barra superior»)", () => {
     expect(render(true)).toMatch(/<a href="\/elegir-consultorio" role="menuitem"[^>]*>.*Cambiar de consultorio/);
   });
 
-  it("[PL-F] menú de cuenta: «Ayuda y soporte» para todos y el switch del turnero propio solo si atiende", async () => {
+  it("[PL-F] menú de cuenta: «Ayuda y soporte» para todos y el turnero propio solo si atiende", async () => {
     // [CF2-ZF4] el switch baja aparte (idle / hover / al abrir): sin effects, el test lo espera antes de dibujar.
     await loadSwitch();
     const render = (own: { practitionerId: string; enabled: boolean } | null) =>
@@ -162,11 +162,12 @@ describe("[PL-F1c] barra superior (chrome «Barra superior»)", () => {
       );
     const none = render(null);
     expect(none).toMatch(/<a href="\/configuracion\?tab=soporte" role="menuitem"[^>]*>.*Ayuda y soporte/);
-    expect(none).not.toContain("data-own-public-booking");
+    expect(none).not.toContain('data-set-link="turnero.propio"');
     const own = render({ practitionerId: "p1", enabled: true });
-    expect(own).toContain("data-own-public-booking");
-    // KINE sin turnero del consultorio: el switch dice quién tiene que prenderlo (no «Primero prendé…»).
-    expect(own).toContain("Primero el consultorio tiene que prender el turnero.");
+    // GA SET-2M (D-SET-8): el switch salió del menú; queda «Turnero online» con el estado y el enlace a Mi agenda. Con el
+    // turnero del consultorio apagado (KINE) no aparece, aunque lo propio esté prendido (el motivo se ve en Mi agenda).
+    expect(own).toContain('data-set-link="turnero.propio"');
+    expect(own).toContain('data-own-turnero="off"');
   });
 });
 

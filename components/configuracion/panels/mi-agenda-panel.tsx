@@ -24,11 +24,14 @@
  *   4b. BC3 AUS-U3 «Cancelaciones, seña y cargo por ausencia» (C-AUS1, decisión 33): sus plazos para cancelar y
  *      reprogramar desde la app, su seña y su cargo por ausencia, cada uno con «Usar la del consultorio», más «Así lo ve
  *      el paciente» (`PractitionerPolicySection`, chunk diferido). Solo si el loader manda `bookingPolicy`.
- *   5. «Avisos»: UNA línea con el link a Configuración › «Avisos» (CF4, D-CF4-5). El mail y la notificación de
- *      turnos online y «Este dispositivo» se mudaron a esa pestaña (`avisos-panel.tsx`), junto con los avisos nuevos.
- *   6. «Mi perfil»: UNA línea con el link a la pestaña «Mi perfil» (CF6d, C-QF-PRF). Hasta CF6d acá estaba la tarjeta
- *      «Tu perfil» (foto y matrícula, al final desde CF4): el Titular entra por General y no la encontraba, y quien no
- *      atiende no tiene esta pestaña. Foto y matrícula se mudaron a `mi-perfil-panel.tsx`, que ve todo el equipo.
+ *   5/6. Hasta GA SET-2F, al pie: una línea con el link a «Avisos» (CF4, D-CF4-5) y otra a «Mi perfil» (CF6d,
+ *      C-QF-PRF). Se fueron (C-SET7): con la barra nueva de Configuración las dos pestañas son vecinas de esta, en «Mi
+ *      cuenta», y las líneas repetían la barra.
+ *
+ * GA SET-2F (C-SET7, «La ficha del profesional, igual por las dos puertas»): los títulos y el orden son los de
+ * `FICHA_SECTIONS` (los mismos de Configuración › Profesionales: Servicios · Horarios · Excepciones · Turnero ·
+ * Cancelaciones y cobros) y arriba hay un índice con un enlace a cada sección (`#servicios`…`#cancelaciones`). El
+ * interruptor «Aparece en el turnero online» propio tiene su hogar acá (§2.4 `turnero.propio`).
  *
  * Bundle (techo de `/configuracion`): el panel ya es un chunk diferido; los tres editores pesados son además
  * `next/dynamic` propios (los mismos chunks que usa Profesionales: no se duplica código).
@@ -58,7 +61,6 @@ import type { RoomCatalogEntry } from "@/lib/schedule-editor-state";
 import { OWN_TURNERO_OFF_HINT, PublicBookingSwitch } from "./practitioners/public-booking-switch";
 import { PractitionerLeadEditor } from "./practitioners/lead-editor";
 import {
-  AVISOS_TAB_HREF,
   BOOKING_POLICY_UI_COPY as POLICY_COPY,
   MI_AGENDA_COPY as COPY,
   insuredContactUiOf,
@@ -76,7 +78,7 @@ import {
   type LeadContactErrors,
   type LeadContactSaved,
 } from "./mi-agenda-logic";
-import { MI_PERFIL_COPY, MI_PERFIL_TAB_HREF } from "./mi-perfil-logic";
+import { FICHA_SECTIONS } from "./practitioners/practitioner-panel-logic";
 import { ErrorBox } from "../controls";
 import styles from "../configuracion.module.css";
 
@@ -143,8 +145,6 @@ export function MiAgendaPanel({
   onDirtyChange,
   clinicName = "",
   agendaCatalog = null,
-  onGoToAvisos,
-  onGoToPerfil,
 }: {
   data: ConfiguracionMiAgendaData;
   /** Consultorio en modo lectura: se ve todo, no se guarda (las actions lo rechazan igual). */
@@ -154,15 +154,6 @@ export function MiAgendaPanel({
   clinicName?: string;
   /** CF3: sedes y salas del loader (quien tiene «Configuración»); null = se piden al montar. */
   agendaCatalog?: MiAgendaCatalog | null;
-  /**
-   * CF4 PNU: cambia a la pestaña «Avisos» sin recargar (con el dirty-guard del padre). Ausente = el link navega a
-   * `?tab=avisos` (la página arma la pestaña de nuevo).
-   */
-  onGoToAvisos?: () => void;
-  /**
-   * CF6d (C-QF-PRF): ídem con «Mi perfil» (la foto y la matrícula). Ausente = el link navega a `?tab=mi-perfil`.
-   */
-  onGoToPerfil?: () => void;
 }) {
   // Formularios en línea con dirty propio (servicios, anticipación, contacto): al padre sube el OR.
   const [servicesDirty, setServicesDirty] = useState(false);
@@ -181,8 +172,11 @@ export function MiAgendaPanel({
   }, []);
   const catalog = useAgendaCatalog(agendaCatalog);
 
+  const index = FICHA_SECTIONS.filter((s) => s.key !== "cancelaciones" || !!data.bookingPolicy);
+
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
+      <MiAgendaIndex items={index} />
       <Section id="servicios" title={COPY.sectionServices} introText={COPY.servicesIntro}>
         <ServicesEditor
           practitionerId={data.practitionerId}
@@ -221,13 +215,16 @@ export function MiAgendaPanel({
       </Section>
 
       <Section id="turnero" title={COPY.cardTurnero} introText={COPY.turneroIntro}>
-        <PublicBookingSwitch
-          practitionerId={data.practitionerId}
-          name={data.name}
-          enabled={data.publicBookingEnabled}
-          tenantOpen={data.tenantPublicBookingEnabled}
-          offHint={OWN_TURNERO_OFF_HINT}
-        />
+        {/* C-SET6 / §2.4: hogar del interruptor PROPIO (el de otro profesional vive en su ficha de Profesionales). */}
+        <div data-set-home="turnero.propio">
+          <PublicBookingSwitch
+            practitionerId={data.practitionerId}
+            name={data.name}
+            enabled={data.publicBookingEnabled}
+            tenantOpen={data.tenantPublicBookingEnabled}
+            offHint={OWN_TURNERO_OFF_HINT}
+          />
+        </div>
         <OwnBookingLink data={data} clinicName={clinicName} />
         <ShowPriceSwitch data={data} readOnly={readOnly} />
         <PractitionerLeadEditor
@@ -257,12 +254,39 @@ export function MiAgendaPanel({
           />
         </Section>
       )}
-
-      <AvisosLine onGoToAvisos={onGoToAvisos} />
-
-      {/* CF6d (C-QF-PRF): la tarjeta «Tu perfil» (foto y matrícula) se mudó a la pestaña «Mi perfil»; queda la línea. */}
-      <PerfilLine onGoToPerfil={onGoToPerfil} />
     </div>
+  );
+}
+
+/**
+ * GA SET-2F (C-SET7): índice arriba de la pestaña, un enlace por sección (`#servicios`…). Anclas nativas: sin JS, el
+ * navegador baja hasta el `id` de la `Section` (con `scrollMarginTop` debajo de la barra fija). Sin `aria-current`: no
+ * es navegación entre páginas. Cada enlace mide 44 de alto (área táctil, como el resto de Configuración).
+ */
+function MiAgendaIndex({ items }: { items: ReadonlyArray<{ key: string; label: string }> }) {
+  return (
+    <nav aria-label={COPY.indexLabel} data-mi-agenda-index>
+      <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexWrap: "wrap", gap: "0 16px" }}>
+        {items.map((it) => (
+          <li key={it.key}>
+            <a
+              href={`#${it.key}`}
+              data-mi-agenda-index-link={it.key}
+              style={{
+                color: "var(--sky-700)",
+                fontWeight: 600,
+                fontSize: 13,
+                display: "inline-flex",
+                alignItems: "center",
+                minHeight: 44,
+              }}
+            >
+              {it.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }
 
@@ -760,66 +784,3 @@ export function LeadContactForm({
   );
 }
 
-/**
- * CF4 PNU (D-CF4-5): la sección «Avisos» de CF2 pasa a ser una línea con el link a la pestaña «Avisos», donde viven el
- * mail y la notificación de turnos online, «Este dispositivo» y los avisos nuevos. `href` real (abre en otra pestaña
- * del navegador, sirve sin JS); con `onGoToAvisos` cambia de pestaña sin recargar.
- */
-function AvisosLine({ onGoToAvisos }: { onGoToAvisos?: () => void }) {
-  // CF5-R (E5): «… están en [Avisos].» (antes «Configuración › Avisos»: adentro de Configuración sobra).
-  return <TabLine section="avisos" text={COPY.avisosLine} href={AVISOS_TAB_HREF} link={COPY.avisosLink} onGo={onGoToAvisos} />;
-}
-
-/**
- * CF6d (C-QF-PRF): «Tu foto y tu matrícula están en [Mi perfil].» El mismo molde que «Avisos» (el nombre de la pestaña
- * es el link, sin «»: CF5-R E5). Va al final, donde antes estaba la tarjeta «Tu perfil»: quien la buscaba ahí la
- * encuentra.
- */
-function PerfilLine({ onGoToPerfil }: { onGoToPerfil?: () => void }) {
-  return (
-    <TabLine
-      section="mi-perfil"
-      text={MI_PERFIL_COPY.agendaLine}
-      href={MI_PERFIL_TAB_HREF}
-      link={MI_PERFIL_COPY.agendaLink}
-      onGo={onGoToPerfil}
-    />
-  );
-}
-
-/**
- * Una línea con el link a otra pestaña de Configuración. `href` real (abre en otra pestaña del navegador, sirve sin JS);
- * con `onGo` cambia de pestaña sin recargar (con el dirty-guard del padre).
- */
-function TabLine({ section, text, href, link, onGo }: { section: string; text: string; href: string; link: string; onGo?: () => void }) {
-  return (
-    <Card style={{ padding: "14px 20px", minWidth: 0 }} data-mi-agenda-section={section}>
-      <p style={{ ...intro, margin: 0, color: "var(--navy-700)" }}>
-        {text}{" "}
-        {/* MB2-CFG (R-MB-20): el link medía 17 px de alto. Caja de 44 con margen vertical negativo: se toca en 44 y la
-            línea de texto no crece (es el único renglón de la tarjeta, con 14 px de aire arriba y abajo). */}
-        <a
-          href={href}
-          onClick={(e) => {
-            if (!onGo || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-            e.preventDefault();
-            onGo();
-          }}
-          style={{
-            color: "var(--sky-700)",
-            fontWeight: 600,
-            display: "inline-flex",
-            alignItems: "center",
-            minHeight: 44,
-            minWidth: 44,
-            margin: "-12px 0",
-            verticalAlign: "middle",
-          }}
-        >
-          {link}
-        </a>
-        .
-      </p>
-    </Card>
-  );
-}

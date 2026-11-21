@@ -130,9 +130,10 @@ export function samePortalSettings(a: PortalSettingsView, b: PortalSettingsView)
 
 export const PORTAL_SETTINGS_COPY = {
   title: "Portal del paciente",
-  // ZB-1 (BC3, decisión 33): lo del consultorio; cada profesional puede tener sus plazos en «Por profesional».
+  // ZB-1 (BC3, decisión 33): lo del consultorio; cada profesional puede tener sus plazos. GA SET-2C (§2.6, C-SET7): los
+  // propios ya no se editan en «Por profesional» sino en la ficha de cada uno; ese resumen dice quién los tiene.
   intro:
-    "Lo que tus pacientes pueden hacer solos desde el portal con sus turnos. Es lo del consultorio: cada profesional puede tener sus propios plazos en «Por profesional».",
+    "Lo que tus pacientes pueden hacer solos desde el portal con sus turnos. Es lo del consultorio: un profesional puede tener sus propios plazos en su ficha, y en «Por profesional», más abajo, ves quién los tiene.",
   ...PORTAL_WINDOWS_NOTICE_COPY,
   cancelLabel: "Cancelar un turno",
   rescheduleLabel: "Cambiar día y horario",
@@ -194,7 +195,7 @@ export const PLAN_PAYMENT_COPY = {
   intro:
     "Cómo pueden pagar los planes tus pacientes desde el portal. Cada plan puede tener su propia forma, al crearlo o editarlo. Desde el consultorio siempre podés mandar el link de pago del plan.",
   clinicAccountTip:
-    "Tenés más de un profesional: un plan puede tener turnos con distintos profesionales y el pago del plan cubre los de cualquiera de ellos. Te recomendamos conectar el Mercado Pago del consultorio y prender «Usar la cuenta del consultorio para los profesionales sin Mercado Pago», en esta misma pestaña.",
+    "Tenés más de un profesional: un plan puede tener turnos con distintos profesionales y el pago del plan cubre los de cualquiera de ellos. Te recomendamos conectar la cuenta en Mercado Pago del consultorio y prender «Usar la cuenta del consultorio para los profesionales sin Mercado Pago» en la seña online, más arriba.",
   save: "Guardar cobro de planes",
 } as const;
 

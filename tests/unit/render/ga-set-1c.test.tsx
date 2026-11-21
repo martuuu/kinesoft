@@ -148,17 +148,19 @@ describe("[GA-SET-1C-1] cada clave monta su panel (Anexo D)", () => {
   });
 
   it.each([
-    ["general", "GeneralPanel", { view: "datos", seesPlan: true }],
+    // GA SET-2GE: sin la fila «Plan», `seesPlan` ya no llega a General (se borró la prop).
+    ["general", "GeneralPanel", { view: "datos" }],
     ["agenda", "GeneralPanel", { view: "agenda" }],
-    ["turnero", "GeneralPanel", { view: "turnero", portal: PORTAL, practitioners: SUMMARY, seesPlan: true }],
+    ["turnero", "GeneralPanel", { view: "turnero", portal: PORTAL, practitioners: SUMMARY }],
     ["acceso-hc", "GeneralPanel", { view: "acceso-hc", selfPractitionerId: "p_me", canTransferCustody: true }],
     ["politica", "MercadoPagoTab", { tab: "politica", portal: PORTAL, bookingPolicy: POLICY, settings: SETTINGS, previewServicePriceCents: 1000 }],
     ["cobros-online", "MercadoPagoTab", { tab: "cobros-online", settings: SETTINGS }],
     ["mercado-pago", "MercadoPagoTab", { tab: "mercado-pago" }],
-    ["usuarios", "UsersPanel", { showCustody: false }],
+    // GA SET-2E: la prop `showCustody` se borró (Usuarios nunca monta la custodia); se afirma solo el montaje.
+    ["usuarios", "UsersPanel", {}],
     ["profesionales", "PractitionerPanel", { bookingPolicy: POLICY }],
     ["mi-perfil", "MiPerfilPanel", { fichas: FICHAS.me }],
-    ["exportar", "ExportPanel", { canImport: true, showActive: true }],
+    ["exportar", "ExportPanel", { canImport: true, showActive: true, showExport: true }],
     ["accesos-soporte", "SupportAccessPanel", { sessions: [], canEnd: true }],
   ] as const)("%s → %s con %j", (t, name, props) => {
     page(t);
@@ -179,10 +181,10 @@ describe("[GA-SET-1C-1] cada clave monta su panel (Anexo D)", () => {
     expect(calls("FichasPanel")).toEqual([]);
   });
 
-  it("«Avisos» monta su panel y la tarjeta de la sala (`GeneralPanel view=\"sala\" tenant={null}`)", () => {
+  it("«Avisos» monta solo su panel (SET-2A: la sala es su sección `#sala`) y le pasa `support`", () => {
     page("avisos");
-    expect(calls("AvisosPanel")).toHaveLength(1);
-    expect(calls("GeneralPanel")).toEqual([expect.objectContaining({ view: "sala", tenant: null })]);
+    expect(calls("AvisosPanel")).toEqual([expect.objectContaining({ support: false })]);
+    expect(calls("GeneralPanel")).toEqual([]);
   });
 
   it("«Diagnósticos»: el catálogo del consultorio con «Configuración» y el módulo; los propios si atiende", () => {

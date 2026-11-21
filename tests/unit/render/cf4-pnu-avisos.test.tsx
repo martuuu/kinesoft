@@ -258,10 +258,12 @@ describe("[CF4-PNU] pestaña «Avisos» por rol", () => {
     }
   });
 
-  it("[CF4-PNU8] «Mi agenda» ya no tiene los switches de avisos: una línea con el link a la pestaña", () => {
+  it("[CF4-PNU8] «Mi agenda» ya no tiene los switches de avisos (ni, desde GA SET-2F / C-SET7, la línea del pie)", () => {
     const html = page({ role: "PRACTITIONER", access: NONE, miAgenda: MI_AGENDA, avisos: PRO_AVISOS, tab: "mi-agenda" });
     expect(activeConfigTab(html)).toBe("mi-agenda");
-    expect(html).toContain('href="/configuracion?tab=avisos"');
+    // «Avisos» es la pestaña vecina en la barra: la entrada queda ahí, no como línea al pie de la agenda.
+    expect(tabsOf(html)).toContain("Avisos");
+    expect(html).not.toContain('data-mi-agenda-section="avisos"');
     expect(html).not.toMatch(/aria-label="Avisarme por mail"/);
     expect(text(html)).not.toContain(MI_AGENDA_COPY.deviceTitle);
   });
@@ -301,11 +303,10 @@ describe("[CF4-ZF2] Avisos: copy y pie (cierre de CF4, revisor ZB)", () => {
     expect(AVISOS_COPY.footer).not.toContain("al celular");
   });
 
-  it("[CF4-ZF2-13] la línea de «Mi agenda» no dice «ahora» y el camino usa «›»", () => {
+  it("[CF4-ZF2-13] «Mi agenda» no dice «ahora están»: la línea del pie se fue con GA SET-2F (C-SET7)", () => {
     const html = page({ role: "PRACTITIONER", access: NONE, miAgenda: MI_AGENDA, avisos: PRO_AVISOS, tab: "mi-agenda" });
     const t = text(html);
     expect(t).not.toContain("ahora están");
-    // CF5-R (E5): adentro de Configuración, «en [Avisos]» (sin «Configuración ›»).
-    expect(t).toMatch(/Los avisos de turnos por mail y al celular están en Avisos\s*\./);
+    expect(t).not.toMatch(/Los avisos de turnos por mail y al celular están en/);
   });
 });

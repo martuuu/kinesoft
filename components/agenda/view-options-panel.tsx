@@ -1,11 +1,9 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { AGENDA_PLAN_SCOPES, AGENDA_PLAN_SCOPE_LABEL, type AgendaPlanScope, type AgendaVisibility } from "@/lib/agenda-filters";
 import type { AgendaViewZoom } from "@/lib/preferences-constants";
 import { useAlertPrefs } from "@/components/providers/arrival-alerts";
-import { SOUND_BLOCKED_NOTE } from "@/components/providers/arrival-alerts-constants";
 import { Switch } from "@/components/ui/switch";
 import styles from "./view-options-panel.module.css";
 
@@ -19,16 +17,16 @@ import styles from "./view-options-panel.module.css";
  * cada sección sigue en el comentario de `view-options-menu.tsx`).
  */
 
-// PF1-Z (C-PF2): el control de avisos es lo único con un chunk propio adentro del panel (lo comparte con Configuración
-// → General). Se sigue precargando en hover/foco del botón «Vista» (`preloadAlertControls`, lo llama el menú cuando
-// llega este módulo). El esqueleto tiene el alto del control compacto (segmentado + «Probar sonido») para que el menú
-// no salte.
-const loadAlertControls = () => import("@/components/realtime/alert-prefs-controls");
-export const preloadAlertControls = () => void loadAlertControls();
-const AlertModeControl = dynamic(() => loadAlertControls().then((m) => m.AlertModeControl), {
-  ssr: false,
-  loading: () => <div aria-hidden className="k-skel" style={{ height: 68, borderRadius: 8 }} />,
-});
+// GA SET-2A (D-SET-11, §2.4 `avisos.sala`): el menú ya no trae el control de avisos (su único hogar es Configuración ›
+// Avisos, sección «Avisos de la sala de espera»); queda el estado con un enlace. Con eso se fue el chunk del control
+// (`alert-prefs-controls`, que se bajaba en hover/foco del botón «Vista») y su precarga `preloadAlertControls`.
+
+/**
+ * Destino del enlace: `configTabHref("avisos", "sala")`. Literal y sin imports a propósito (C-SET10.4): este panel baja
+ * con el menú «Vista» de /agenda, que está en el borde del presupuesto (179,2 de 180 kB), y `lib/path-hints` arrastra el
+ * registro entero de Configuración. `tests/unit/render/ga-set-2a.test.tsx` lo ata al registro.
+ */
+export const SALA_ALERTS_HREF = "/configuracion?tab=avisos#sala";
 
 const ZOOMS: ReadonlyArray<AgendaViewZoom> = [15, 30, 60];
 
@@ -292,7 +290,7 @@ function ViewOptionsSheet({
           onChange={() => setVisibility({ ...visibility, showNoShow: !visibility.showNoShow })}
         />
       </div>
-      <AvisosMenuSection />
+      <AvisosMenuSection variant="sheet" />
       <div className={`k-sheet-group ${styles.group}`}>
         <Link href="/agenda/ocupacion" className="k-sheet-row">
           Ocupación
@@ -349,44 +347,58 @@ function SheetSwitch({ label, on, onChange }: { label: string; on: boolean; onCh
   );
 }
 
+/** Estado de los avisos de la sala que le aplican a quien mira (GA SET-2A): prendidos si alguno no está «Apagado». */
+export function salaAlertsStatus(a: {
+  appliesArrival: boolean;
+  appliesCall: boolean;
+  arrivalAlert: string;
+  callAlert: string;
+}): string {
+  const modes = [a.appliesArrival ? a.arrivalAlert : null, a.appliesCall ? a.callAlert : null].filter((m) => m !== null);
+  return modes.some((m) => m !== "off") ? "Avisos de la sala: prendidos." : "Avisos de la sala: apagados.";
+}
+
+const SALA_ALERTS_LINK = "Se cambian en Avisos.";
+
 /**
- * SV11b: «Avisos» del menú. Solo las filas que le aplican al usuario; ninguna
- * (BILLING, fuera del provider) → no se muestra. Sin canal realtime tampoco
- * (FX2b, M4): en el menú de la agenda sería un control que no hace nada; la
- * preferencia se puede dejar elegida en Configuración → General.
+ * SV11b: «Avisos» del menú. Solo si le aplica alguna fila al usuario; ninguna (BILLING, fuera del provider) → no se
+ * muestra. Sin canal realtime tampoco (FX2b, M4): el estado de algo que todavía no anda confundía.
+ *
+ * GA SET-2A (D-SET-11): ya no hay controles acá (eran un segundo hogar de la misma preferencia, con su chunk). Queda el
+ * estado y el enlace a `avisos#sala` (`data-set-link`, C-SET6). En la hoja «⋯» del celular, como fila de la hoja.
  */
-export function AvisosMenuSection() {
+export function AvisosMenuSection({ variant = "menu" }: { variant?: "menu" | "sheet" }) {
   const a = useAlertPrefs();
   if (!a.live || (!a.appliesArrival && !a.appliesCall)) return null;
+  const status = salaAlertsStatus(a);
+  if (variant === "sheet") {
+    return (
+      <>
+        <h4 className={styles.eyebrow}>Avisos</h4>
+        <div className={`k-sheet-group ${styles.group}`}>
+          <Link href={SALA_ALERTS_HREF} className="k-sheet-row" data-set-link="avisos.sala">
+            <span style={{ display: "grid", gap: 2, minWidth: 0 }}>
+              <span>{status}</span>
+              <span style={{ fontSize: 12.5, color: "var(--navy-500)", fontWeight: 500 }}>{SALA_ALERTS_LINK}</span>
+            </span>
+          </Link>
+        </div>
+      </>
+    );
+  }
   return (
     <>
       <div style={menuLabel}>Avisos</div>
-      <div style={{ display: "grid", gap: 8, marginBottom: 10 }}>
-        {a.appliesArrival && (
-          <div style={{ display: "grid", gap: 4 }}>
-            <div style={menuItemText}>Cuando llega un paciente mío</div>
-            <AlertModeControl
-              compact
-              label="Cuando llega un paciente mío"
-              value={a.arrivalAlert}
-              onChange={a.setArrivalAlert}
-            />
-          </div>
-        )}
-        {a.appliesCall && (
-          <div style={{ display: "grid", gap: 4 }}>
-            <div style={menuItemText}>Cuando un profesional llama a un paciente</div>
-            <AlertModeControl
-              compact
-              label="Cuando un profesional llama a un paciente"
-              value={a.callAlert}
-              onChange={a.setCallAlert}
-            />
-          </div>
-        )}
-        <div style={{ fontSize: 11, color: "var(--navy-500)", padding: "0 4px", lineHeight: 1.4 }}>
-          {SOUND_BLOCKED_NOTE}
-        </div>
+      <div data-set-link="avisos.sala" style={{ display: "grid", gap: 2, marginBottom: 10, padding: "0 4px" }}>
+        <div style={menuItemText}>{status}</div>
+        <Link
+          href={SALA_ALERTS_HREF}
+          role="menuitem"
+          className="k-tap-m"
+          style={{ fontSize: 12, fontWeight: 600, color: "var(--sky-700)", textDecoration: "underline", padding: "2px 0" }}
+        >
+          {SALA_ALERTS_LINK}
+        </Link>
       </div>
     </>
   );
@@ -437,5 +449,4 @@ const menuItemText: React.CSSProperties = {
   fontSize: 12,
   fontWeight: 600,
   color: "var(--navy-700)",
-  padding: "0 4px",
 };

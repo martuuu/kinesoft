@@ -33,6 +33,8 @@ export function PayerPickerModal({
   onClose: () => void;
 }) {
   const [q, setQ] = useState("");
+  // GA SET-2L (A4): `busy` es uno solo para todo el modal; el spinner va en la fila que se eligió, no en todas.
+  const [pickedId, setPickedId] = useState<string | null>(null);
   const { results, loading, error } = useCatalogSearch(searchPayers, q);
 
   return (
@@ -65,7 +67,11 @@ export function PayerPickerModal({
                 key={p.id}
                 type="button"
                 disabled={busy}
-                onClick={() => onPick(p)}
+                aria-busy={(busy && pickedId === p.id) || undefined}
+                onClick={() => {
+                  setPickedId(p.id);
+                  onPick(p);
+                }}
                 style={{
                   textAlign: "left",
                   padding: "10px 12px",

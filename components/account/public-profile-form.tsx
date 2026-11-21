@@ -43,6 +43,7 @@ import { honorificLabel, initials } from "@/lib/directory-logic";
 import type { ActionResult } from "@/lib/validation";
 import { PathHintLink } from "@/components/ui/path-hint-link";
 import { PATH_HINTS, pathHintFor } from "@/lib/path-hints";
+import { formatUserLicense, type UserLicense } from "@/lib/user-license-logic";
 import s from "./public-profile-form.module.css";
 
 const AR_TZ = "America/Argentina/Buenos_Aires";
@@ -141,11 +142,18 @@ export function PublicProfileForm({
   data,
   backHref,
   directoryOpen,
+  ownLicense = null,
 }: {
   data: MyPublicProfile;
   backHref: string;
   /** `DIRECTORY_MODE === "public"`: si no, se avisa que todavía no se ve (el formulario funciona igual). */
   directoryOpen: boolean;
+  /**
+   * GA SET-2M (§2.4 `matricula.persona`, D-SET-7): la matrícula de la PERSONA (Mi perfil, `UserProfile.license*`). Se
+   * PROPONE con «Usar la de Mi perfil» y nunca se copia sola: la de Mi perfil es un dato de seguridad que no se publica
+   * (CF3b); publicarla acá es una decisión de la persona, que la ve y toca el botón. null = no cargó ninguna.
+   */
+  ownLicense?: UserLicense | null;
 }) {
   const confirm = useConfirm();
   const toast = useToast();
@@ -252,6 +260,21 @@ export function PublicProfileForm({
   const jur = kind === "MP" ? provinceName(fields.licenseJurisdiction) : null;
   const licenseLine = kind && fields.licenseNumber.trim() ? `${kind} ${fields.licenseNumber.trim()}${jur ? ` · ${jur}` : ""}` : null;
   const busy = pending !== null;
+  // La propuesta solo si hay una en Mi perfil y no es la que ya está en el formulario.
+  const ownKey = ownLicense
+    ? licenseKey({ licenseKind: ownLicense.kind, licenseNumber: ownLicense.number, licenseJurisdiction: ownLicense.jurisdiction ?? "" })
+    : "";
+  const proposeOwn = ownLicense !== null && ownKey !== licenseKey(fields);
+  const useOwnLicense = () => {
+    if (!ownLicense) return;
+    setFields((f) => ({
+      ...f,
+      licenseKind: ownLicense.kind,
+      licenseNumber: ownLicense.number,
+      licenseJurisdiction: ownLicense.jurisdiction ?? "",
+    }));
+    setErrors((e) => ({ ...e, licenseKind: undefined, licenseNumber: undefined, licenseJurisdiction: undefined }));
+  };
 
   return (
     <form className={s.root} onSubmit={onSubmit} noValidate>
@@ -342,6 +365,28 @@ export function PublicProfileForm({
                 disabled={busy}
               />
             )}
+          </div>
+        )}
+        {/* GA SET-2M (§2.4 `firma`): este «Título» es el del directorio; el de las fichas tiene su hogar en Mi perfil. */}
+        <p className={s.muted} data-set-link="firma">
+          Este título es el que se ve en el directorio. El de tus fichas y tu firma se cambian en{" "}
+          <PathHintLink hint={PATH_HINTS["mi-perfil#firma"]} showWithin={false}>
+            Mi perfil
+          </PathHintLink>
+          .
+        </p>
+        {proposeOwn && ownLicense && (
+          // GA SET-2M (D-SET-7): enlace al hogar de la matrícula de la persona; el botón solo llena ESTE formulario (se
+          // guarda con «Guardar cambios» o «Publicar», como cualquier otro campo).
+          <div className={`${s.band} ${s.bandInfo}`} data-set-link="matricula.persona" data-own-license-proposal="">
+            <span>
+              En Mi perfil tenés cargada la matrícula {formatUserLicense(ownLicense)}. Si querés mostrar esa, usala acá.
+            </span>
+            <div style={{ marginTop: 8 }}>
+              <Button type="button" variant="ghost" size="sm" onClick={useOwnLicense} disabled={busy}>
+                Usar la de Mi perfil
+              </Button>
+            </div>
           </div>
         )}
         {kind && (

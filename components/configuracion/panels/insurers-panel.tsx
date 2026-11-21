@@ -97,7 +97,8 @@ export function InsurersPanel({ insurers }: { insurers: InsurerRow[] }) {
 
   const link = (insurer: Pick<InsurerRow, "id" | "name">, payer: PayerOption) =>
     save.run(() => linkInsurerToPayer(insurer.id, payer.id), {
-      key: "link",
+      // GA SET-2L (A4): clave por fila, así el spinner sale solo en el «Vincular a …» que se tocó.
+      key: `link:${insurer.id}`,
       errorTitle: "No pudimos vincular",
       success: `«${insurer.name}» quedó vinculada a ${payer.name}`,
     });
@@ -224,6 +225,7 @@ export function InsurersPanel({ insurers }: { insurers: InsurerRow[] }) {
                     <button
                       type="button"
                       disabled={busy}
+                      aria-busy={save.isBusy(`link:${i.id}`) || undefined}
                       onClick={(e) => {
                         e.stopPropagation();
                         void link(i, suggestion);
@@ -371,10 +373,18 @@ function InsurerModal({
   };
   // C-ARC5: el alta chocó con una ARCHIVADA homónima: [Restaurar] al lado del error.
   const archivedTwinId = save.fieldErrors?.archivedInsurerId?.[0] ?? null;
+  // GA SET-2L (A4): [Restaurar] corre la action del panel (`onRestoreArchived`), no la de este `save`: su propio «en
+  // vuelo» para el spinner y para no restaurar dos veces.
+  const [restoring, setRestoring] = useState(false);
   const restoreTwin = async () => {
-    if (!archivedTwinId || !onRestoreArchived) return;
-    const out = await onRestoreArchived(archivedTwinId);
-    if (out.kind === "ok") onClose();
+    if (!archivedTwinId || !onRestoreArchived || restoring) return;
+    setRestoring(true);
+    try {
+      const out = await onRestoreArchived(archivedTwinId);
+      if (out.kind === "ok") onClose();
+    } finally {
+      setRestoring(false);
+    }
   };
 
   return (
@@ -422,7 +432,7 @@ function InsurerModal({
         {error && <ErrorBox>{error}</ErrorBox>}
         {archivedTwinId && onRestoreArchived && !localError && (
           <div>
-            <Button type="button" variant="ghost" onClick={() => void restoreTwin()} disabled={pending}>
+            <Button type="button" variant="ghost" onClick={() => void restoreTwin()} disabled={pending || restoring} busy={restoring}>
               {ARCHIVE_COPY.restoreAction}
             </Button>
           </div>
@@ -491,7 +501,8 @@ function CatalogLinkSection({
 
   const setPayer = async (payer: PayerOption | null) => {
     const out = await save.run(() => linkInsurerToPayer(insurer.id, payer?.id ?? null), {
-      key: "link",
+      // GA SET-2L (A4): «Vincular a …» y «Desvincular» con su clave, para que el spinner salga en el que se tocó.
+      key: payer ? "link" : "unlink",
       errorTitle: payer ? "No pudimos vincular" : "No pudimos desvincular",
       success: payer ? `Vinculada a ${payer.name}` : "Desvinculada del catálogo",
     });
@@ -537,7 +548,13 @@ function CatalogLinkSection({
             <button type="button" disabled={pending} onClick={() => setPicking(true)} style={linkStyle}>
               Cambiar
             </button>
-            <button type="button" disabled={pending} onClick={() => void unlink()} style={{ ...linkStyle, color: "var(--danger-fg)" }}>
+            <button
+              type="button"
+              disabled={pending}
+              aria-busy={save.isBusy("unlink") || undefined}
+              onClick={() => void unlink()}
+              style={{ ...linkStyle, color: "var(--danger-fg)" }}
+            >
               Desvincular
             </button>
           </>
@@ -545,7 +562,13 @@ function CatalogLinkSection({
           <>
             <span style={{ color: "var(--navy-300)" }}>sin vincular</span>
             {suggestion && (
-              <button type="button" disabled={pending} onClick={() => void setPayer(suggestion)} style={linkStyle}>
+              <button
+                type="button"
+                disabled={pending}
+                aria-busy={save.isBusy("link") || undefined}
+                onClick={() => void setPayer(suggestion)}
+                style={linkStyle}
+              >
                 Vincular a {suggestion.name}
               </button>
             )}

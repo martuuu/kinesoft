@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
  * paciente» y de «Mis fichas». Render real (`renderToStaticMarkup`, sin jsdom): cada `view` / `part` monta exactamente sus
  * tarjetas, con los `id` de §2.2; sin la prop, el panel de siempre.
  *   [GA-SET-1D1-1] cada `view` de `GeneralPanel` pinta exactamente sus tarjetas;
- *   [GA-SET-1D1-2] `sala` anda sin `tenant` (y el soporte no la ve);
+ *   [GA-SET-1D1-2] (se borró en SET-2A: la vista `sala` ya no existe; la sala es `avisos#sala`);
  *   [GA-SET-1D1-3] el dirty de una vista no cuenta el de otra (cada vista monta solo lo suyo; el de una parte del portal
  *                  no cuenta los campos de la otra);
  *   [GA-SET-1D1-4] C-SET9: cada parte manda lo guardado de los campos que no muestra (guardar el aviso no cambia los
@@ -161,6 +161,7 @@ const CARDS = {
   hours: (h: string) => h.includes("Horario del consultorio"),
   cap: (h: string) => h.includes("Turnos por profesional"),
   rules: (h: string) => h.includes("Reglas de la agenda"),
+  // GA SET-2A (D-SET-11): la sala se mudó a Avisos › `#sala`. El detector queda para afirmar que General ya no la pinta.
   sala: (h: string) => h.includes("Avisos de la sala de espera"),
 } as const;
 type CardKey = keyof typeof CARDS;
@@ -178,7 +179,7 @@ describe("[GA-SET-1D1] General por pestaña", () => {
       "hc",
       "custody",
     ]);
-    // Compatibilidad mientras se integra la barra: todo junto, sin la custodia (sigue en Usuarios).
+    // Compatibilidad: todo junto, sin la custodia (solo en `acceso-hc`) y sin la sala (SET-2A: su hogar es Avisos).
     expect(mounted(wrap(<GeneralPanel {...full} canTransferCustody />))).toEqual([
       "basics",
       "logo",
@@ -188,7 +189,6 @@ describe("[GA-SET-1D1] General por pestaña", () => {
       "hours",
       "cap",
       "rules",
-      "sala",
     ]);
   });
 
@@ -208,16 +208,6 @@ describe("[GA-SET-1D1] General por pestaña", () => {
     // La Secretaría con «Configuración» entra por «Horarios y reglas» (§2.3, cambio 3): sin la nota de lo escondido.
     expect(wrap(<GeneralPanel view="agenda" {...noSens} />)).not.toContain("data-sensitive-note");
     expect(wrap(<GeneralPanel {...noSens} />)).toContain("data-sensitive-note");
-  });
-
-  it("[GA-SET-1D1-2] `sala` anda sin `tenant` y el soporte no la ve", () => {
-    const h = wrap(<GeneralPanel view="sala" tenant={null} />);
-    expect(mounted(h)).toEqual(["sala"]);
-    expect(h).toContain('id="sala"');
-    expect(text(h)).toContain("Cuando llega un paciente mío");
-    expect(text(h)).toContain("Cuando un profesional llama a un paciente");
-    expect(wrap(<GeneralPanel view="sala" />)).toContain('id="sala"');
-    expect(mounted(wrap(<GeneralPanel view="sala" tenant={null} support />))).toEqual([]);
   });
 
   it("[GA-SET-1D1-3] cada vista monta solo lo suyo: las tarjetas con borrador de otra vista no existen", () => {
@@ -313,7 +303,8 @@ describe("[GA-SET-1D1-6] «Mis fichas» repartida por `view`", () => {
     ].filter(Boolean);
 
   it("cada `view` monta sus tarjetas; sin `view`, las cuatro", () => {
-    expect(marks(wrap(<FichasPanel view="firma" me={FICHAS_ME} backupScope={SCOPE} />))).toEqual(["firma", "info"]);
+    // GA SET-2PA: la vista `firma` (Mi perfil) ya no repite la matrícula: su hogar es la sección de la persona.
+    expect(marks(wrap(<FichasPanel view="firma" me={FICHAS_ME} backupScope={SCOPE} />))).toEqual(["firma"]);
     expect(marks(wrap(<FichasPanel view="respaldo" me={FICHAS_ME} backupScope={SCOPE} />))).toEqual(["respaldo"]);
     expect(marks(wrap(<FichasPanel view="diagnosticos" me={FICHAS_ME} backupScope={SCOPE} />))).toEqual(["propios"]);
     expect(marks(wrap(<FichasPanel me={FICHAS_ME} backupScope={SCOPE} />))).toEqual(["firma", "info", "respaldo", "propios"]);
@@ -324,7 +315,6 @@ describe("[GA-SET-1D1-6] «Mis fichas» repartida por `view`", () => {
     const htmls = [
       wrap(<GeneralPanel {...full} />),
       ...views.map((v) => wrap(<GeneralPanel view={v} {...full} />)),
-      wrap(<GeneralPanel view="sala" />),
       wrap(<FichasPanel me={FICHAS_ME} backupScope={SCOPE} />),
     ];
     for (const h of htmls) {

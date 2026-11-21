@@ -89,15 +89,48 @@
   min-width: 0;
 }
 
-.contact {
+/* GA SET-2S (C-SET8): resumen de solo lectura del contacto (su hogar es «Datos del consultorio» › Contacto). */
+.contactSummary {
   display: grid;
-  gap: 14px;
-  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--navy-900) 6%, transparent);
 }
 
-@media (min-width: 640px) {
-  .contact {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+.contactList {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.contactRow {
+  display: grid;
+  grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
+  gap: 4px 12px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.contactRow dt {
+  color: var(--navy-500);
+}
+
+.contactRow dd {
+  margin: 0;
+  color: var(--navy-900);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.contactEmpty {
+  color: var(--navy-300);
+  font-weight: 400;
+}
+
+@media (--k-tablet-down) {
+  .contactRow {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

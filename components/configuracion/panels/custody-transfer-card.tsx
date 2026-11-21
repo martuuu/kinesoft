@@ -11,6 +11,11 @@
  *
  * La lista se pide al montar (como «Diagnósticos propios» de «Mis fichas»): la pestaña Usuarios ya es un chunk diferido
  * de /configuracion y la página no tiene que leer nada nuevo. Sin candidatos no se dibuja nada.
+ *
+ * GA SET-2GE (§2.2 `acceso-hc#custodia`, §2.4 `hc.custodia`): su hogar pasó a «Acceso a la historia clínica», donde es
+ * una de las dos secciones de la pestaña. Ahí se monta con `showEmpty`: sin candidatos se ve el título con «no hay
+ * nada que transferir» y, mientras carga, el lugar reservado (antes no había nada y la pestaña parecía cortada). Sin
+ * `showEmpty` sigue como siempre (nada sin candidatos), para quien la monte en otro lado.
  */
 import { useCallback, useEffect, useId, useState } from "react";
 import { Card } from "@/components/ui/card";
@@ -21,6 +26,7 @@ import { useSaveAction } from "@/hooks/use-save-action";
 import { listCustodyCandidates, transferClinicalCustody } from "@/lib/clinical-grants";
 import type { CustodyCandidateDTO, CustodyCandidatesView } from "@/lib/clinical-grants-types";
 import { ErrorBox } from "../controls";
+import { ScopeTag } from "../scope-tag";
 import {
   CUSTODY_COPY,
   candidateSummary,
@@ -32,7 +38,17 @@ import {
 
 type Load = { kind: "loading" } | { kind: "error" } | { kind: "ready"; view: CustodyCandidatesView };
 
-export function CustodyTransferCard({ selfPractitionerId }: { selfPractitionerId: string | null }) {
+/** Sin candidatos, con `showEmpty` (Acceso a la historia clínica). */
+export const CUSTODY_EMPTY_COPY = "Nadie dejó de atender con historia clínica a su cargo: no hay nada que transferir.";
+
+export function CustodyTransferCard({
+  selfPractitionerId,
+  showEmpty = false,
+}: {
+  selfPractitionerId: string | null;
+  /** GA SET-2GE: la sección se ve aunque no haya candidatos (y reserva su lugar mientras carga). */
+  showEmpty?: boolean;
+}) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const reload = useCallback(() => {
     listCustodyCandidates()
@@ -41,11 +57,14 @@ export function CustodyTransferCard({ selfPractitionerId }: { selfPractitionerId
   }, []);
   useEffect(() => reload(), [reload]);
 
-  if (load.kind === "loading") return null;
+  if (load.kind === "loading") {
+    // `aria-busy` y la altura de la tarjeta vacía: que no salte el resto de la pestaña cuando llega la lista.
+    return showEmpty ? <Card aria-busy="true" data-custody-transfer="loading" style={{ padding: 20, minHeight: 96 }}>{null}</Card> : null;
+  }
   if (load.kind === "error") {
     return (
       <Card style={{ padding: 20 }} data-custody-transfer="error">
-        <EyebrowLabel>{CUSTODY_COPY.eyebrow}</EyebrowLabel>
+        <CustodyHead />
         <div style={{ marginTop: 10, display: "grid", gap: 10, justifyItems: "start" }}>
           <ErrorBox>{CUSTODY_COPY.loadFailed}</ErrorBox>
           <Button variant="ghost" onClick={() => { setLoad({ kind: "loading" }); reload(); }}>
@@ -55,7 +74,19 @@ export function CustodyTransferCard({ selfPractitionerId }: { selfPractitionerId
       </Card>
     );
   }
-  return <CustodyTransferList view={load.view} selfPractitionerId={selfPractitionerId} onChanged={reload} />;
+  return <CustodyTransferList view={load.view} selfPractitionerId={selfPractitionerId} onChanged={reload} showEmpty={showEmpty} />;
+}
+
+/** Título con su alcance (D-SET-6): la historia clínica que se transfiere es del consultorio, no de quien la pasa. */
+function CustodyHead({ id }: { id?: string }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+      <EyebrowLabel>
+        <span id={id}>{CUSTODY_COPY.eyebrow}</span>
+      </EyebrowLabel>
+      <ScopeTag scope="consultorio" />
+    </div>
+  );
 }
 
 /** Presentación (exportada para el render test): una fila por profesional que se fue. Sin candidatos, nada. */
@@ -63,24 +94,32 @@ export function CustodyTransferList({
   view,
   selfPractitionerId,
   onChanged,
+  showEmpty = false,
 }: {
   view: CustodyCandidatesView;
   selfPractitionerId: string | null;
   onChanged: () => void;
+  showEmpty?: boolean;
 }) {
   const headingId = useId();
-  if (view.candidates.length === 0) return null;
+  const empty = view.candidates.length === 0;
+  if (empty && !showEmpty) return null;
   return (
-    <Card style={{ padding: 0, overflow: "hidden" }} data-custody-transfer>
+    // GA SET-2GE (C-SET6): el hogar de `hc.custodia` es esta tarjeta (vacía o con candidatos).
+    <Card style={{ padding: 0, overflow: "hidden" }} data-custody-transfer={empty ? "empty" : ""} data-set-home="hc.custodia">
       <section aria-labelledby={headingId}>
-        <header style={{ padding: "16px 20px", borderBottom: "1px solid rgba(15,30,51,0.06)" }}>
-          <EyebrowLabel>
-            <span id={headingId}>{CUSTODY_COPY.eyebrow}</span>
-          </EyebrowLabel>
+        <header style={{ padding: "16px 20px", borderBottom: empty ? undefined : "1px solid rgba(15,30,51,0.06)" }}>
+          <CustodyHead id={headingId} />
           <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--navy-500)", lineHeight: 1.45 }}>{CUSTODY_COPY.intro}</p>
-          <p style={{ margin: "6px 0 0", fontSize: 12, color: "var(--navy-500)", lineHeight: 1.45 }}>{CUSTODY_COPY.countsOnly}</p>
+          {empty ? (
+            <p data-custody-empty style={{ margin: "10px 0 0", fontSize: 13, color: "var(--navy-700)", lineHeight: 1.45 }}>
+              {CUSTODY_EMPTY_COPY}
+            </p>
+          ) : (
+            <p style={{ margin: "6px 0 0", fontSize: 12, color: "var(--navy-500)", lineHeight: 1.45 }}>{CUSTODY_COPY.countsOnly}</p>
+          )}
         </header>
-        <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+        {!empty && <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
           {view.candidates.map((c) => (
             <CustodyRow
               key={c.practitionerId}
@@ -89,7 +128,7 @@ export function CustodyTransferList({
               onChanged={onChanged}
             />
           ))}
-        </ul>
+        </ul>}
       </section>
     </Card>
   );

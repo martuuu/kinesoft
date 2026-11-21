@@ -61,9 +61,9 @@ import { bookingPolicyNotice, effectiveBookingPolicy, percentLabel, type RawPrac
 import type { ClinicBookingPolicy } from "@/lib/booking-policy-types";
 import type { ConfiguracionClinicBookingPolicy } from "@/lib/configuracion-page-loader";
 import type { PlanPolicyRuleView } from "@/lib/plan-policy-types";
+import { FICHA_LABEL } from "./practitioners/practitioner-panel-logic";
 
-/** CF4 PNU: la pestaña «Avisos» (el link de «Mi agenda»; los mails y el push de prueba usan la misma ruta). */
-export const AVISOS_TAB_HREF = "/configuracion?tab=avisos";
+// GA SET-2F: `AVISOS_TAB_HREF` se fue con la línea «Avisos» del pie (C-SET7); el href sale de `configTabHref("avisos")`.
 
 /**
  * CF4 ZF2 (ZB-7): baja a la sección del ancla (`#servicios`) una vez montado el panel. Sin `behavior: "smooth"`: el
@@ -87,12 +87,15 @@ export function scrollToHashSection(
   return true;
 }
 
+// GA SET-2F (C-SET7): los títulos de las cinco secciones son los de `FICHA_SECTIONS` (los mismos nombres y el mismo
+// orden que las sub-pestañas de Configuración › Profesionales). Antes: «Servicios y precios», «Días y horarios»,
+// «Vacaciones y días especiales», «Turnero online» y «Cancelaciones, seña y cargo por ausencia».
 export const MI_AGENDA_COPY = {
-  cardTurnero: "Turnero online",
+  cardTurnero: FICHA_LABEL.turnero,
   turneroIntro:
     "Si aparecés en el turnero, tu link para sacar turno, si se ve tu precio y con cuánta anticipación te pueden reservar.",
   // CF3 (D-CF3-13): las secciones nuevas, en el orden de la pestaña.
-  sectionServices: "Servicios y precios",
+  sectionServices: FICHA_LABEL.servicios,
   servicesIntro:
     "Los servicios que atendés, cuánto cobrás y cuáles se pueden reservar por el turnero. Si te falta uno, crealo con «Nuevo servicio».",
   // CF4 (§31.4 punto 3): foto y matrícula, al final de la pestaña.
@@ -100,12 +103,15 @@ export const MI_AGENDA_COPY = {
   profileIntro: "Tu foto y tu matrícula: son tuyas, no del consultorio, y valen en todos los consultorios donde atendés.",
   // CF4 PNU (D-CF4-5): lo que queda de la sección «Avisos» en «Mi agenda».
   // ZF2 (ZB-13): sin «ahora» (envejece).
+  // Sin uso en la UI desde GA SET-2F (C-SET7 sacó la línea del pie); `avisosLink` lo ata a PATH_HINTS `cf5-r-practitioners`.
   avisosLine: "Los avisos de turnos por mail y al celular están en",
   // CF5-R (E5): el nombre de la pestaña, que es lo que el link abre (adentro de Configuración «Configuración ›» sobraba).
   avisosLink: "Avisos",
-  sectionWeek: "Días y horarios",
+  sectionWeek: FICHA_LABEL.horarios,
   weekIntro: "Los días y horarios en que atendés cada semana, en cada sede.",
-  sectionExceptions: "Vacaciones y días especiales",
+  sectionExceptions: FICHA_LABEL.excepciones,
+  /** GA SET-2F: el índice de arriba (enlaces a las cinco secciones). */
+  indexLabel: "Secciones de Mi agenda",
   exceptionsIntro: "Los días que no atendés o que atendés en otro horario: vacaciones, feriados, congresos.",
   catalogLoading: "Cargando las sedes del consultorio…",
   catalogError: "No pudimos cargar las sedes del consultorio.",
@@ -558,7 +564,7 @@ export function photoSwitchUiOf(i: { hasPhoto: boolean; showPublic: boolean; rea
 //     apagado sin monto escrito, el último válido (el propio, el del consultorio o $1).
 
 export const BOOKING_POLICY_UI_COPY = {
-  sectionTitle: "Cancelaciones, seña y cargo por ausencia",
+  sectionTitle: FICHA_LABEL.cancelaciones,
   sectionIntroSelf:
     "Hasta cuándo te pueden cancelar o cambiar un turno desde la app, la seña que se cobra online y el cargo si el paciente no viene o cancela tarde. Lo que no cambies sale del consultorio.",
   sectionIntroClinic:
@@ -581,7 +587,7 @@ export const BOOKING_POLICY_UI_COPY = {
   depositKindCopago: "El valor del turno",
   depositKindFixed: "Una seña fija",
   depositKindPercent: "Un porcentaje del valor del turno",
-  depositAccountHint: "La plata entra a la misma cuenta que hoy: la tuya o la del consultorio, según «Cobros online».",
+  depositAccountHint: "La plata entra a la misma cuenta que hoy: la tuya o la del consultorio, según Mercado Pago del consultorio.",
   fixedMissing: "Poné el monto de la seña.",
   percentRange: "Poné un porcentaje de 0,01 a 100.",
   savePolicy: "Guardar plazos y seña",
@@ -609,6 +615,8 @@ export const BOOKING_POLICY_UI_COPY = {
   saveFeeInherit: "Usar el del consultorio",
   previewTitle: "Así lo ve el paciente",
   allInherited: "Todo como el consultorio",
+  // Sin uso en la UI desde GA SET-2F (el resumen «Por profesional» ya no edita); quedan para los tests que afirman que
+  // ya no aparecen (`ga-set-2f.test.tsx` [GA-SET-2F-5]).
   editPractitioner: "Personalizar",
   closePractitioner: "Cerrar",
   practitionersTitle: "Por profesional",

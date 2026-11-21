@@ -158,12 +158,16 @@ describe("[DIR-3c] pestaña Directorio", () => {
     expect(statics.join("\n")).not.toContain("directory-panel");
   });
 
-  it("`?tab=directorio` la abre pintada: switch, descripción con contador, estados y link de vista previa", () => {
+  it("`?tab=directorio` la abre pintada: switch, descripción de solo lectura con enlace, estados y link de vista previa", () => {
     const html = page(DIR, { initialTab: "directorio" });
     expect(html).toContain('aria-label="Mostrar el consultorio en el directorio"');
     expect(html).toContain('aria-checked="true"');
     expect(html).toContain("Kinesiología deportiva.");
-    expect(html).toContain("23 / 800");
+    // GA SET-2S (§2.4): la descripción se edita en Sitio web; acá, el texto y el enlace (sin textarea ni contador).
+    expect(html).not.toContain("23 / 800");
+    expect(html).not.toContain("<textarea");
+    expect(html).toContain('data-set-link="descripcion"');
+    expect(html).toContain('href="/configuracion?tab=sitio-web"');
     expect(html).toContain("Perfil publicado");
     expect(html).toContain("Sin perfil publicado");
     expect(html).toContain("Oculto por Plataforma");
@@ -171,7 +175,7 @@ describe("[DIR-3c] pestaña Directorio", () => {
     expect(html).toContain("Hoy aparece en el directorio.");
     expect(html).toContain('href="/consultorios/kine-centro"');
     expect(html).toContain("Ver la vista previa");
-    expect(html).toContain("Guardar descripción");
+    expect(html).not.toContain("Guardar descripción");
     // El perfil es personal: ningún control para editarlo desde el consultorio.
     expect(html).not.toMatch(/Editar perfil|Publicar perfil/);
     expect(html).not.toContain("@");
@@ -190,7 +194,7 @@ describe("[DIR-3c] DirectoryPanel", () => {
 
   it("turnero apagado: «El directorio necesita el turnero prendido»", () => {
     const html = wrap(<DirectoryPanel directory={{ ...DIR, turneroOn: false }} />);
-    expect(html).toContain("El directorio necesita el turnero prendido");
+    expect(html).toContain("El directorio necesita el turnero prendido. Prendelo en Turnero y portal.");
     expect(html).toContain("Hoy no aparece en el directorio.");
   });
 
@@ -200,11 +204,11 @@ describe("[DIR-3c] DirectoryPanel", () => {
     expect(html).not.toContain("vista previa");
   });
 
-  it("soporte: solo lectura (switch deshabilitado, textarea readonly, sin Guardar)", () => {
+  it("soporte: solo lectura (switch deshabilitado; la descripción, como para todos, sin editor)", () => {
     const html = wrap(<DirectoryPanel directory={DIR} support />);
     expect(html).toContain("Soporte no puede cambiar la publicación en el directorio.");
     expect(html).toMatch(/<button[^>]*role="switch"[^>]*disabled=""|<button[^>]*disabled=""[^>]*role="switch"/);
-    expect(html).toMatch(/<textarea[^>]*readOnly=""|<textarea[^>]*readonly=""/i);
+    expect(html).not.toContain("<textarea");
     expect(html).not.toContain("Guardar descripción");
   });
 

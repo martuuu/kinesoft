@@ -1,8 +1,10 @@
+import { ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { StepUpProvider } from "@/components/account/step-up-modal";
 import { ExportButton } from "./export-button";
 import { EXPORT_COPY } from "./export-download";
+import { ScopeTag } from "../scope-tag";
 
 /**
  * Configuración → «Exportar datos» (BO5-C, plan §19.5; BO-D4). Solo para el OWNER: el export completo es la vía
@@ -56,6 +58,8 @@ export function ExportPanel({
   blocked = [],
   requestedTenantId = null,
   showActive = true,
+  canImport = false,
+  showExport = true,
 }: {
   tenantId?: string | null;
   /**
@@ -69,17 +73,27 @@ export function ExportPanel({
   /** false = no es Titular ni co-titular del consultorio activo (solo ve los bloqueados). */
   showActive?: boolean;
   /**
-   * GA SET-1 (Anexo D, precableado para 2-P): quien tiene «Configuración» ve «Traer datos» (enlace a Importar pacientes).
-   * Todavía no se usa.
+   * GA SET-1 (Anexo D) / SET-2P (§2.2): quien tiene «Configuración» ve «Traer datos», el enlace a Importar pacientes. Es
+   * la otra mitad de «Respaldo y exportación»: lo que sale y lo que entra, en la misma pestaña.
    */
   canImport?: boolean;
+  /**
+   * GA SET-2P: false = solo «Traer datos» (quien tiene «Configuración» y atiende, pero no puede bajar el export). Default
+   * true: los que montaban el panel antes no cambian.
+   */
+  showExport?: boolean;
 }) {
   const ordered = orderExportBlocks(blocked, requestedTenantId);
   const requestedBlocked = !!requestedTenantId && blocked.some((b) => b.tenantId === requestedTenantId);
   return (
     <div style={{ display: "grid", gap: 14 }}>
+      {showExport && (
+      <>
       <Card style={{ padding: 20 }}>
-        <EyebrowLabel>Qué incluye</EyebrowLabel>
+        <div style={HEAD_STYLE}>
+          <EyebrowLabel>Qué incluye</EyebrowLabel>
+          <ScopeTag scope="consultorio" />
+        </div>
         <p style={{ margin: "10px 0 0", fontSize: 13.5, lineHeight: 1.5, color: "var(--navy-700)" }}>
           Un archivo con <strong>todos los datos de tu consultorio</strong>, para guardarlo o llevarlo a otro sistema:
         </p>
@@ -151,6 +165,35 @@ export function ExportPanel({
           hasta 3 veces por hora. Cada descarga queda registrada.
         </p>
       </Card>
+      </>
+      )}
+
+      {canImport && (
+        <Card id="traer" style={{ padding: 20, scrollMarginTop: 80 }} data-export-import>
+          <div style={HEAD_STYLE}>
+            <EyebrowLabel>{EXPORT_PANEL_COPY.importTitle}</EyebrowLabel>
+            <ScopeTag scope="consultorio" />
+          </div>
+          <p style={{ margin: "10px 0 12px", fontSize: 13.5, lineHeight: 1.5, color: "var(--navy-700)" }}>
+            {EXPORT_PANEL_COPY.importIntro}
+          </p>
+          <ButtonLink href={IMPORT_PATIENTS_HREF} variant="ghost" size="sm">
+            {EXPORT_PANEL_COPY.importLink}
+          </ButtonLink>
+        </Card>
+      )}
     </div>
   );
 }
+
+/** GA SET-2P: destino de «Traer datos» (la ruta de BC1, `app/(app)/pacientes/importar`). */
+export const IMPORT_PATIENTS_HREF = "/pacientes/importar";
+
+export const EXPORT_PANEL_COPY = {
+  importTitle: "Traer datos",
+  importIntro:
+    "¿Tenés tus pacientes en otro sistema o en una planilla? Subí el archivo (Excel o CSV) y los revisás antes de que entren.",
+  importLink: "Importar pacientes",
+} as const;
+
+const HEAD_STYLE: React.CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" };

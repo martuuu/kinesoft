@@ -13,7 +13,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 // sus fetchers por deps; el provider solo los cablea.
 vi.mock("@/lib/bookings", () => ({ listAgendaBookings: async () => [], listPractitioners: async () => [] }));
 vi.mock("@/lib/rooms", () => ({ listRoomOptions: async () => [] }));
-vi.mock("@/lib/preferences", () => ({ updateAgendaViewPrefs: async () => ({ ok: true, data: {} }) }));
+vi.mock("@/lib/preferences", () => ({
+  updateAgendaViewPrefs: async () => ({ ok: true, data: {} }),
+  updateNotificationPrefs: async () => ({ ok: true, data: {} }),
+}));
+// GA SET-2A: la sección de la sala vive en el panel de Avisos, que importa sus actions ("use server"): fuera.
+vi.mock("@/lib/practitioner-self-settings", () => ({ setOwnBookingNotifications: async () => ({ ok: true, data: {} }) }));
+vi.mock("@/lib/web-push-actions", () => ({
+  listMyPushDevices: async () => ({ ok: true, data: [] }),
+  savePushSubscription: async () => ({ ok: true, data: { deviceId: "d" } }),
+  deletePushSubscription: async () => ({ ok: true, data: { removed: true } }),
+  deleteMyPushDevice: async () => ({ ok: true, data: { removed: true } }),
+  sendTestPush: async () => ({ ok: true, data: {} }),
+}));
 vi.mock("@/lib/realtime-token", () => ({ mintRealtimeToken: async () => ({ ok: false, error: "realtime-off" }) }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: () => {}, refresh: () => {}, replace: () => {} }),
@@ -54,7 +66,8 @@ import {
   alertRadioKeyTarget,
 } from "@/components/realtime/alert-prefs-controls";
 import { AvisosMenuSection } from "@/components/agenda/view-options-panel";
-import { AlertPrefsCard } from "@/components/configuracion/panels/general-panel";
+// GA SET-2A: la tarjeta de la sala se mudó de General a Configuración › Avisos (`#sala`).
+import { SalaAlertsSection as AlertPrefsCard } from "@/components/configuracion/panels/avisos-panel";
 import { ToastProvider, type ToastOptions } from "@/components/ui/toast";
 import { effectivePrefs, type AlertPrefs, type AlertRow, type AlertViewer } from "@/lib/arrival-alert-state";
 import { readFileSync } from "node:fs";
@@ -384,16 +397,16 @@ describe("[SV11b] render", () => {
     expect(html).not.toContain("role=\"status\"");
   });
 
-  it("menú «Avisos»: el profesional ve solo la llegada, la Secretaria solo el llamado", () => {
-    const ap = wrap(AP, { arrivalAlert: "visual", callAlert: "visual" });
-    expect(ap).toContain("Cuando llega un paciente mío");
-    expect(ap).not.toContain("Cuando un profesional llama a un paciente");
-    const secre = wrap(SECRE, { arrivalAlert: "visual", callAlert: "sound" });
-    expect(secre).not.toContain("Cuando llega un paciente mío");
-    expect(secre).toContain("Cuando un profesional llama a un paciente");
-    // PF1-Z (C-PF2): en el menú «Vista» el control va con `next/dynamic` (se ve recién al abrir el menú); en SSR sale
-    // el esqueleto. El estado elegido del control lo cubre la Card de Configuración (abajo), que lo importa directo.
-    expect(secre).toContain('class="k-skel"');
+  it("menú «Avisos»: el estado cuenta solo lo que le aplica (el profesional la llegada, la Secretaria el llamado)", () => {
+    // GA SET-2A: en el menú «Vista» ya no hay controles (ni su esqueleto): el estado y el enlace a Configuración › Avisos.
+    // Llegada apagada y llamado prendido: para el profesional (no le aplica el llamado) es «apagados».
+    const ap = wrap(AP, { arrivalAlert: "off", callAlert: "visual" });
+    expect(ap).toContain("Avisos de la sala: apagados.");
+    expect(ap).not.toContain("Cuando llega un paciente mío");
+    const secre = wrap(SECRE, { arrivalAlert: "off", callAlert: "sound" });
+    expect(secre).toContain("Avisos de la sala: prendidos.");
+    expect(secre).not.toContain('class="k-skel"');
+    expect(secre).toContain('href="/configuracion?tab=avisos#sala"');
   });
 
   it("sin canal realtime (driver off) el menú «Vista» no muestra Avisos; fuera del provider tampoco", () => {
@@ -401,7 +414,7 @@ describe("[SV11b] render", () => {
     expect(renderToStaticMarkup(<AvisosMenuSection />)).toBe("");
   });
 
-  describe("[FX2b M4] Card de Configuración → General por rol, con y sin canal", () => {
+  describe("[FX2b M4] Sección de Configuración › Avisos (antes General) por rol, con y sin canal", () => {
     const OWNER_ATIENDE: AlertViewer = { practitionerId: "pO", canOperateAll: true };
     const BILLING: AlertViewer = { practitionerId: null, canOperateAll: false };
     const NOTE = "Los avisos se activan cuando la sala en vivo esté encendida en el consultorio.";

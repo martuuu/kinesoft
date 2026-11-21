@@ -25,6 +25,14 @@
  * `events: []` sin leer nada: sin eventos no hay nada que avisar al dispositivo, así que «Dispositivos», «Instalar la
  * app», «Avisos en tus dispositivos» y el pie no se pintan. Quien no atiende los ve solo con push en el server. Hoy
  * `events` nunca llega vacío y quien no atiende entra solo con VAPID: para los que ya veían la pestaña, nada cambia.
+ *
+ * GA SET-2A (D-SET-11, §2.4 `avisos.sala`): «Avisos de la sala de espera» es la cuarta sección (`id="sala"`), su único
+ * hogar. Antes era una tarjeta de General (que la Secretaría sin «Configuración» no abre) y un segundo juego de controles
+ * en el menú «Vista» de la agenda; ahí quedó el estado con un enlace a esta sección. Las preferencias son de la cuenta
+ * (`UserPreferences`, por usuario: valen en todos sus consultorios) y las guarda el provider (`useAlertPrefs`), no una
+ * action de este panel. Sin canal en vivo la sección se ve igual, con la nota: la preferencia rige el día que se
+ * prenda. El soporte no la ve (no le sirve al consultorio y no se guarda; BO3-F).
+ * Cada sección dice su alcance (`ScopeTag`, D-SET-6).
  */
 import { useCallback, useEffect, useId, useState } from "react";
 import { useSaveAction } from "@/hooks/use-save-action";
@@ -36,6 +44,10 @@ import { setOwnBookingNotifications } from "@/lib/practitioner-self-settings";
 import type { ConfiguracionAvisosData } from "@/lib/configuracion-page-loader";
 import type { NotificationPrefs, PushEventKey } from "@/lib/notification-prefs";
 import { PushDeviceCard } from "./push-device-card";
+import { useAlertPrefs } from "@/components/providers/arrival-alerts";
+import { AlertModeControl } from "@/components/realtime/alert-prefs-controls";
+import { ScopeTag, type ConfigScope } from "../scope-tag";
+import styles from "../configuracion.module.css";
 // MB2-CFG (handoff MB2-PWA → CFG, C-MB2-INSTALL): import estático a propósito. Este panel ya es un chunk diferido de
 // `/configuracion` (`next/dynamic` en configuracion-client), así que `InstallEntry` no entra al first load (E10).
 import { InstallEntry } from "@/components/layout/install-entry";
@@ -54,11 +66,32 @@ const switchRow = (disabled: boolean): React.CSSProperties => ({
   cursor: disabled ? "default" : "pointer",
 });
 
-function Section({ id, title, introText, children }: { id: string; title: string; introText?: string; children: React.ReactNode }) {
+const sectionHead: React.CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" };
+
+function Section({
+  id,
+  title,
+  introText,
+  scope,
+  children,
+}: {
+  id: string;
+  title: string;
+  introText?: string;
+  scope: ConfigScope;
+  children: React.ReactNode;
+}) {
   return (
-    <Card style={{ padding: 20, display: "grid", gap: 14, minWidth: 0 }} data-avisos-section={id}>
+    <Card
+      id={id}
+      style={{ padding: 20, display: "grid", gap: 14, minWidth: 0, scrollMarginTop: 80 }}
+      data-avisos-section={id}
+    >
       <div>
-        <EyebrowLabel as="h2">{title}</EyebrowLabel>
+        <div style={sectionHead}>
+          <EyebrowLabel as="h2">{title}</EyebrowLabel>
+          <ScopeTag scope={scope} />
+        </div>
         {introText && <p style={intro}>{introText}</p>}
       </div>
       {children}
@@ -101,13 +134,22 @@ export function avisosShowsPush(data: Pick<ConfiguracionAvisosData, "events" | "
   return data.events.length > 0 && (attends || data.pushConfigured);
 }
 
-export function AvisosPanel({ data, readOnly = false }: { data: ConfiguracionAvisosData; readOnly?: boolean }) {
+export function AvisosPanel({
+  data,
+  readOnly = false,
+  support = false,
+}: {
+  data: ConfiguracionAvisosData;
+  readOnly?: boolean;
+  /** Sesión de soporte: sin la sala (sus preferencias no se guardan ni le sirven al consultorio). */
+  support?: boolean;
+}) {
   const online = useOnlineBookingPrefs(data.onlineBooking, readOnly);
   const showsPush = avisosShowsPush(data);
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }} data-avisos-push={showsPush ? "on" : "off"}>
       {showsPush && (
-      <Section id="dispositivos" title={COPY.devicesSection} introText={COPY.intro}>
+      <Section id="dispositivos" scope="dispositivo" title={COPY.devicesSection} introText={COPY.intro}>
         <PushDeviceCard
           vapidPublicKey={data.vapidPublicKey}
           // CF2: activar un dispositivo con la notificación de turnos online apagada no avisaría nunca: se prende sola
@@ -123,13 +165,13 @@ export function AvisosPanel({ data, readOnly = false }: { data: ConfiguracionAvi
       {showsPush && <InstallEntry variant="settings" />}
 
       {showsPush && data.pushConfigured && (
-        <Section id="eventos" title={COPY.eventsTitle} introText={COPY.eventsIntro}>
+        <Section id="eventos" scope="tuyo" title={COPY.eventsTitle} introText={COPY.eventsIntro}>
           <EventSwitches data={data} readOnly={readOnly} />
         </Section>
       )}
 
       {data.onlineBooking && online.prefs && (
-        <Section id="turnos-online" title={COPY.onlineTitle} introText={COPY.onlineIntro}>
+        <Section id="turnos-online" scope="tuyo-aqui" title={COPY.onlineTitle} introText={COPY.onlineIntro}>
           <SwitchRow
             label={MI_AGENDA_COPY.emailLabel}
             hint={MI_AGENDA_COPY.emailHint}
@@ -150,11 +192,70 @@ export function AvisosPanel({ data, readOnly = false }: { data: ConfiguracionAvi
         </Section>
       )}
 
+      {!support && <SalaAlertsSection />}
+
       {showsPush && data.pushConfigured && (
         <p data-avisos-footer="" style={{ ...hintStyle, fontSize: 12.5, margin: "0 4px" }}>
           {COPY.footer}
         </p>
       )}
+    </div>
+  );
+}
+
+/** Copy de la sección de la sala (rioplatense; el de los controles es de `alert-prefs-controls`). */
+export const SALA_ALERTS_COPY = {
+  title: "Avisos de la sala de espera",
+  intro: "Un aviso arriba a la derecha (y en el título de la pestaña) aunque estés en otra pantalla.",
+  offNote: "Los avisos se activan cuando la sala en vivo esté encendida en el consultorio.",
+  arrival: "Cuando llega un paciente mío",
+  arrivalHint: "«Llegó María G. · 10:30», con el acceso a la sala.",
+  call: "Cuando un profesional llama a un paciente",
+  callHint: "«Pase María G. · Consultorio 2», para saber a quién hacer pasar.",
+} as const;
+
+/**
+ * GA SET-2A · «Avisos de la sala de espera» (`avisos#sala`, hogar único de `avisos.sala`). Movida desde General
+ * (`AlertPrefsCard`) sin cambio de regla: la llegada la ve quien atiende (sus pacientes), el llamado quien opera la
+ * agenda de todos (Secretaría, Titular, Admin); un Titular que atiende ve las dos y quien no tiene ninguna, nada. Sin
+ * canal en vivo, igual con la nota (FX2b, M4: ocultarla dejaba a la Secretaría sin saber dónde se configura).
+ */
+export function SalaAlertsSection() {
+  const a = useAlertPrefs();
+  if (!a.appliesArrival && !a.appliesCall) return null;
+  return (
+    // El marcador va literal en un contenedor (C-SET6: `homesOf` lee el atributo en la fuente).
+    <div data-set-home="avisos.sala" style={{ display: "grid", minWidth: 0 }}>
+    <Section id="sala" scope="tuyo" title={SALA_ALERTS_COPY.title} introText={SALA_ALERTS_COPY.intro}>
+      {!a.live && (
+        <p data-alerts-off-note style={{ ...hintStyle, fontSize: 12.5, margin: 0 }}>
+          {SALA_ALERTS_COPY.offNote}
+        </p>
+      )}
+      {a.appliesArrival && (
+        <SalaPrefRow label={SALA_ALERTS_COPY.arrival} hint={SALA_ALERTS_COPY.arrivalHint}>
+          <AlertModeControl label={SALA_ALERTS_COPY.arrival} value={a.arrivalAlert} onChange={a.setArrivalAlert} />
+        </SalaPrefRow>
+      )}
+      {a.appliesCall && (
+        <SalaPrefRow label={SALA_ALERTS_COPY.call} hint={SALA_ALERTS_COPY.callHint}>
+          <AlertModeControl label={SALA_ALERTS_COPY.call} value={a.callAlert} onChange={a.setCallAlert} />
+        </SalaPrefRow>
+      )}
+    </Section>
+    </div>
+  );
+}
+
+/** Fila de General (`prefRow` de `configuracion.module.css`): texto a la izquierda y el segmentado, que baja si no entra. */
+function SalaPrefRow({ label, hint, children }: { label: string; hint: string; children: React.ReactNode }) {
+  return (
+    <div className={styles.prefRow} data-wide="">
+      <div className={styles.prefText}>
+        <div style={{ fontSize: 14, fontWeight: 600, color: "var(--navy-900)" }}>{label}</div>
+        <div style={{ fontSize: 12.5, color: "var(--navy-500)", marginTop: 2, lineHeight: 1.4 }}>{hint}</div>
+      </div>
+      {children}
     </div>
   );
 }

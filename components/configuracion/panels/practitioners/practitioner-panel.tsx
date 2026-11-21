@@ -39,16 +39,33 @@
  * muestra. En Coberturas, para `tenant.sensitive`, «Ocultar su WhatsApp para obras sociales»
  * (`hidePractitionerInsuredContact`): el titular solo apaga, prenderlo es del profesional (consentimiento, Mi agenda).
  *
+ * GA SET-2F (C-SET7, «La ficha del profesional, igual por las dos puertas»): las sub-pestañas pasan al orden y los
+ * nombres de `FICHA_SECTIONS` (los mismos de Mi agenda): **Servicios · Horarios · Excepciones · Turnero · Cancelaciones y
+ * cobros**, y después **Coberturas · Especialidades · Reparto**. «Turnero» junta lo que estaba suelto arriba de las
+ * sub-pestañas (interruptor y link) y lo que colgaba de Horarios (anticipación, intervalos, «servicios distintos a la
+ * vez», tope): Horarios queda solo con la semana. «Cancelaciones y cobros» es el MISMO `PractitionerPolicySection` de Mi
+ * agenda para el profesional elegido, solo con `tenant.sensitive` (`bookingPolicy` llega null sin lo delicado; la action
+ * `setPractitionerBookingPolicy` exige lo mismo para la fila de otro): lo que antes se editaba en General › «Por
+ * profesional», que pasó a ser un resumen con un enlace a `#cancelaciones:<id>` de cada uno. La primera sub-pestaña
+ * (sin `#`) es «Servicios».
+ *
  * Layout: tarjetas que se acomodan solas (grid auto-fill) arriba y el detalle
  * abajo; en un celular quedan apiladas sin necesitar un breakpoint.
  */
 import { useCallback, useEffect, useId, useState } from "react";
+import dynamic from "next/dynamic";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { PathHintLink } from "@/components/ui/path-hint-link";
 import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
-import { subTabFromHash } from "./practitioner-panel-logic";
+import {
+  FICHA_COPY,
+  PRACTITIONER_SUB_TABS,
+  fichaHash,
+  fichaTargetFromHash,
+  type PractitionerSubTab,
+} from "./practitioner-panel-logic";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import { bookingHref } from "@/lib/public-booking-links";
 import { turneroInviteText, whatsAppShareUrl } from "@/lib/booking-share";
@@ -83,15 +100,16 @@ import { RevenueShareEditor } from "./revenue-share-editor";
 import { InlineSave } from "./inline-save";
 import type { TeamMemberRow } from "@/lib/invitations-types";
 
-type SubTab = "horarios" | "excepciones" | "servicios" | "coberturas" | "especialidades" | "reparto";
-const SUB_TABS: { key: SubTab; label: string }[] = [
-  { key: "horarios", label: "Horarios" },
-  { key: "excepciones", label: "Excepciones" },
-  { key: "servicios", label: "Servicios" },
-  { key: "coberturas", label: "Coberturas" },
-  { key: "especialidades", label: "Especialidades" },
-  { key: "reparto", label: "Reparto" },
-];
+type SubTab = PractitionerSubTab;
+
+// GA SET-2F (C-SET7): «Cancelaciones y cobros» es el mismo chunk que monta Mi agenda (`practitioner-policy-editor`, que
+// trae `AbsenceFeeEditor` y difiere `PlanPolicyEditor`): diferido, para que la pestaña Profesionales no lo cargue hasta
+// que alguien con lo delicado abre esa sub-pestaña. Opciones literales (el transform de Next lo pide). Excepción aceptada
+// a C-SET10.1 («sin `dynamic(` nuevos»): no suma un chunk, reusa el que ya existe para Mi agenda y `portal-settings-card`.
+const PractitionerPolicySection = dynamic(
+  () => import("../practitioner-policy-editor").then((m) => m.PractitionerPolicySection),
+  { loading: () => <div aria-busy="true" style={{ minHeight: 160, fontSize: 13, color: "var(--navy-300)" }}>Cargando…</div> }
+);
 
 /** DIR-3c: lo que necesita el editor de especialidades (del loader de `/configuracion`). */
 export type PractitionerSpecialtiesData = {
@@ -131,6 +149,8 @@ export function PractitionerPanel({
   support = false,
   sensitive = false,
   turnero = null,
+  bookingPolicy = null,
+  initialSub,
 }: {
   summary: PractitionerPanelRow[];
   locations: LocationRow[];
@@ -159,15 +179,27 @@ export function PractitionerPanel({
   /** CF3 (D-CF3-12): slug + nombre del consultorio para el link del turnero de cada profesional. Sin él, no hay link. */
   turnero?: PractitionerTurneroInfo | null;
   /**
-   * GA SET-1 (Anexo D, precableado para 2-F, C-SET7): plazos, seña y cargo de cada profesional para la sub-pestaña
-   * «Cancelaciones y cobros». Todavía no se usa; null = sin lo delicado.
+   * GA SET-2F (C-SET7): plazos, seña, cargo y regla del plan de cada profesional para la sub-pestaña «Cancelaciones y
+   * cobros». La página lo pasa SOLO con `tenant.sensitive` (Anexo D); null = sin la sub-pestaña. Se exige además
+   * `sensitive`: deny por default si un caller lo pasara sin el permiso.
    */
   bookingPolicy?: ConfiguracionBookingPolicyData | null;
+  /** Sub-pestaña inicial (render del server y tests); el `#` de la URL manda al montar. Default: la primera visible. */
+  initialSub?: SubTab;
 }) {
   const confirm = useConfirm();
   const tenantTurneroOpen = useTenantModules().has("turneroPublico");
   const [selectedId, setSelectedId] = useState<string | null>(summary[0]?.practitionerId ?? null);
-  const [sub, setSub] = useState<SubTab>("horarios");
+  const policyData = sensitive ? bookingPolicy : null;
+  const subTabs = PRACTITIONER_SUB_TABS.filter(
+    (t) =>
+      (t.key !== "especialidades" || !!specialties) &&
+      (t.key !== "reparto" || sensitive) &&
+      (t.key !== "cancelaciones" || !!policyData)
+  );
+  const [sub, setSub] = useState<SubTab>(() =>
+    initialSub && subTabs.some((t) => t.key === initialSub) ? initialSub : subTabs[0].key
+  );
   const [svcDirty, setSvcDirty] = useState(false);
   const [payDirty, setPayDirty] = useState(false);
   const [speDirty, setSpeDirty] = useState(false);
@@ -175,10 +207,8 @@ export function PractitionerPanel({
   const [rulesDirty, setRulesDirty] = useState(false);
   const [leadDirty, setLeadDirty] = useState(false);
   const [shareDirty, setShareDirty] = useState(false);
-  const dirty = svcDirty || payDirty || speDirty || capDirty || rulesDirty || leadDirty || shareDirty;
-  const subTabs = SUB_TABS.filter(
-    (t) => (t.key !== "especialidades" || !!specialties) && (t.key !== "reparto" || sensitive)
-  );
+  const [policyDirty, setPolicyDirty] = useState(false);
+  const dirty = svcDirty || payDirty || speDirty || capDirty || rulesDirty || leadDirty || shareDirty || policyDirty;
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -189,11 +219,23 @@ export function PractitionerPanel({
   // sub-pestaña inicial. En un efecto al montar y NO en el inicializador de `useState`: el hash no viaja al server, así
   // que leerlo en el primer render desincronizaba la hidratación cuando la pestaña llega con SSR. `goTo` de
   // Configuración deja el hash en la URL antes de montar este panel. Al montar no hay nada sin guardar: sin guard.
+  // GA SET-2F: `#cancelaciones:<id>` (resumen «Por profesional») elige además a esa persona, si está en la lista.
+  // `fichaTargetFromHash` es `subTabFromHash` (los mismos hashes: `#horarios`, `#excepciones`, `#servicios`, `#turnero`,
+  // `#cancelaciones`) más el profesional; `cf5-path-hints` busca ese nombre para saber que esta pestaña lee el `#`.
   const subKeys = subTabs.map((t) => t.key).join(",");
+  const personKeys = summary.map((s) => s.practitionerId).join(",");
   useEffect(() => {
-    const fromHash = subTabFromHash(window.location.hash, subKeys.split(",") as SubTab[]);
-    if (fromHash) setSub(fromHash);
+    const target = fichaTargetFromHash(window.location.hash, subKeys.split(",") as SubTab[], personKeys.split(","));
+    if (target.sub) setSub(target.sub);
+    if (target.practitionerId) setSelectedId(target.practitionerId);
+    // Solo al montar (y si cambian las sub-pestañas visibles): después, la sub-pestaña la elige quien la toca.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subKeys]);
+
+  // Si la sub-pestaña elegida deja de existir (un refresh sin lo delicado), cae en la primera.
+  useEffect(() => {
+    if (!subTabs.some((t) => t.key === sub)) setSub(subTabs[0].key);
+  }, [subKeys, sub]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Después de un router.refresh el profesional elegido puede no estar más
   // (membresía removida en otra pestaña): caer en el primero.
@@ -222,6 +264,7 @@ export function PractitionerPanel({
       setRulesDirty(false);
       setLeadDirty(false);
       setShareDirty(false);
+      setPolicyDirty(false);
       go();
     },
     [dirty, confirm]
@@ -232,6 +275,8 @@ export function PractitionerPanel({
   const selected = summary.find((s) => s.practitionerId === selectedId) ?? null;
   const selectedTeam =
     selected && sensitive ? team?.find((m) => m.practitionerId === selected.practitionerId) : undefined;
+  const selectedPolicy =
+    selected && policyData ? policyData.practitioners.find((r) => r.practitionerId === selected.practitionerId) ?? null : null;
 
   if (summary.length === 0) {
     return (
@@ -250,8 +295,8 @@ export function PractitionerPanel({
         <EyebrowLabel>Profesionales</EyebrowLabel>
         <div style={{ fontSize: 13, color: "var(--navy-500)", margin: "4px 0 12px" }}>
           {specialties
-            ? "Elegí un profesional para configurar sus horarios, días especiales, servicios, coberturas y especialidades."
-            : "Elegí un profesional para configurar sus horarios, días especiales, servicios y coberturas."}
+            ? "Elegí un profesional para configurar sus servicios, horarios, excepciones, turnero, coberturas y especialidades."
+            : "Elegí un profesional para configurar sus servicios, horarios, excepciones, turnero y coberturas."}
         </div>
         <ul
           aria-label="Profesionales"
@@ -314,39 +359,18 @@ export function PractitionerPanel({
       </Card>
 
       {selected && (
-        <Card style={{ padding: 0, overflow: "hidden" }}>
+        // GA SET-2F: `id` = `#<sub>:<id>` del resumen «Por profesional»: `scrollToConfigHash` baja hasta la ficha.
+        <Card id={fichaHash(sub, selected.practitionerId)} style={{ padding: 0, overflow: "hidden", scrollMarginTop: 80 }}>
           <header style={{ padding: "14px 18px 0", borderBottom: "1px solid rgba(15,30,51,0.06)" }}>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 16px", alignItems: "flex-start", justifyContent: "space-between" }}>
-              <div className="k-display" style={{ fontSize: 18, fontWeight: 700, minWidth: 0 }}>
-                {selected.name}
-              </div>
-              {selectedTeam && (
-                <div style={{ flex: "1 1 240px", maxWidth: 420 }}>
-                  <PublicBookingSwitch
-                    key={selected.practitionerId}
-                    practitionerId={selected.practitionerId}
-                    name={selected.name}
-                    enabled={selectedTeam.publicBookingEnabled}
-                  />
-                </div>
-              )}
+            <div className="k-display" style={{ fontSize: 18, fontWeight: 700, minWidth: 0 }}>
+              {selected.name}
             </div>
-            {turnero && (
-              <PractitionerTurneroLink
-                key={`link-${selected.practitionerId}`}
-                practitionerId={selected.practitionerId}
-                practitionerName={selected.name}
-                slug={turnero.slug}
-                clinicName={turnero.clinicName}
-                tenantOpen={tenantTurneroOpen}
-                practitionerOn={selected.publicBookingEnabled ?? selectedTeam?.publicBookingEnabled}
-              />
-            )}
             <div
               role="tablist"
               aria-label={`Configuración de ${selected.name}`}
               className="k-scroll"
               style={{ display: "flex", gap: 4, overflowX: "auto", marginTop: 8 }}
+              data-ficha-tabs
             >
               {subTabs.map((t) => {
                 const on = sub === t.key;
@@ -356,12 +380,13 @@ export function PractitionerPanel({
                     type="button"
                     role="tab"
                     aria-selected={on}
+                    data-ficha-tab={t.key}
                     onClick={() => {
                       if (!on) void guard(() => setSub(t.key));
                     }}
                     style={{
                       padding: "10px 12px",
-                      minHeight: 40,
+                      minHeight: 44,
                       border: "none",
                       borderBottom: on ? "2px solid var(--navy-900)" : "2px solid transparent",
                       background: "transparent",
@@ -379,45 +404,15 @@ export function PractitionerPanel({
               })}
             </div>
           </header>
-          <div role="tabpanel" style={{ padding: 18 }}>
+          {/* `id` = la sub-pestaña: `?tab=profesionales#horarios` (PATH_HINTS) baja hasta acá. */}
+          <div role="tabpanel" id={sub} style={{ padding: 18, scrollMarginTop: 80 }} data-ficha-panel={sub}>
             {/* `key`: al cambiar de profesional cada editor arranca de cero (sin estado del anterior). */}
-            {sub === "horarios" && selected.bookingCap && (
-              <BookingCapEditor
-                key={`cap-${selected.practitionerId}`}
+            {sub === "servicios" && (
+              <ServicesEditor
+                key={selected.practitionerId}
                 practitionerId={selected.practitionerId}
                 practitionerName={selected.name}
-                cap={selected.bookingCap}
-                onDirtyChange={setCapDirty}
-              />
-            )}
-            {/* CF-U4 (decisiones 1 y 3): «Atiende servicios distintos a la vez» y el intervalo propio de horarios. */}
-            {sub === "horarios" && selected.agendaRules && (
-              <PractitionerAgendaRulesEditor
-                key={`rules-${selected.practitionerId}`}
-                practitionerId={selected.practitionerId}
-                practitionerName={selected.name}
-                rules={selected.agendaRules}
-                onDirtyChange={setRulesDirty}
-              />
-            )}
-            {/* CF2 (D-CF2-8): anticipación propia del turnero («Usar la del consultorio» = NULL). */}
-            {sub === "horarios" && selected.publicLead && (
-              <PractitionerLeadEditor
-                key={`lead-${selected.practitionerId}`}
-                practitionerId={selected.practitionerId}
-                practitionerName={selected.name}
-                own={selected.publicLead.own}
-                tenant={selected.publicLead.tenant}
-                onDirtyChange={setLeadDirty}
-              />
-            )}
-            {/* CF2 (D-CF2-9): el titular solo apaga el contacto; prenderlo es del profesional (Mi agenda). */}
-            {/* CF3 (PR-U, B): soporte no lo ve; la action lo rechazaría. */}
-            {sub === "horarios" && sensitive && !support && selected.leadContactShown && (
-              <PractitionerLeadContactHide
-                key={`lead-contact-${selected.practitionerId}`}
-                practitionerId={selected.practitionerId}
-                practitionerName={selected.name}
+                onDirtyChange={setSvcDirty}
               />
             )}
             {sub === "horarios" && (
@@ -438,13 +433,94 @@ export function PractitionerPanel({
                 rooms={rooms}
               />
             )}
-            {sub === "servicios" && (
-              <ServicesEditor
-                key={selected.practitionerId}
-                practitionerId={selected.practitionerId}
-                practitionerName={selected.name}
-                onDirtyChange={setSvcDirty}
-              />
+            {sub === "turnero" && (
+              <div style={{ display: "grid", gap: 0, minWidth: 0 }} data-ficha-turnero>
+                {/* C-SET6 / §2.4: el interruptor del turnero de OTRO profesional vive acá (hogar único); el propio, en
+                    Mi agenda. Solo con lo delicado (T3d-1g): sin él no se muestra. */}
+                {selectedTeam && (
+                  <div data-set-home="turnero.profesional" style={{ margin: "0 0 16px", maxWidth: 520 }}>
+                    <PublicBookingSwitch
+                      key={selected.practitionerId}
+                      practitionerId={selected.practitionerId}
+                      name={selected.name}
+                      enabled={selectedTeam.publicBookingEnabled}
+                    />
+                  </div>
+                )}
+                {turnero && (
+                  <div style={{ margin: "0 0 16px" }}>
+                    <PractitionerTurneroLink
+                      key={`link-${selected.practitionerId}`}
+                      practitionerId={selected.practitionerId}
+                      practitionerName={selected.name}
+                      slug={turnero.slug}
+                      clinicName={turnero.clinicName}
+                      tenantOpen={tenantTurneroOpen}
+                      practitionerOn={selected.publicBookingEnabled ?? selectedTeam?.publicBookingEnabled}
+                    />
+                  </div>
+                )}
+                {/* CF2 (D-CF2-8): anticipación propia del turnero («Usar la del consultorio» = NULL). */}
+                {selected.publicLead && (
+                  <PractitionerLeadEditor
+                    key={`lead-${selected.practitionerId}`}
+                    practitionerId={selected.practitionerId}
+                    practitionerName={selected.name}
+                    own={selected.publicLead.own}
+                    tenant={selected.publicLead.tenant}
+                    onDirtyChange={setLeadDirty}
+                  />
+                )}
+                {/* CF2 (D-CF2-9): el titular solo apaga el contacto; prenderlo es del profesional (Mi agenda). */}
+                {/* CF3 (PR-U, B): soporte no lo ve; la action lo rechazaría. */}
+                {sensitive && !support && selected.leadContactShown && (
+                  <PractitionerLeadContactHide
+                    key={`lead-contact-${selected.practitionerId}`}
+                    practitionerId={selected.practitionerId}
+                    practitionerName={selected.name}
+                  />
+                )}
+                {/* CF-U4 (decisiones 1 y 3): «Atiende servicios distintos a la vez» y los intervalos de la agenda y del
+                    turnero. */}
+                {selected.agendaRules && (
+                  <PractitionerAgendaRulesEditor
+                    key={`rules-${selected.practitionerId}`}
+                    practitionerId={selected.practitionerId}
+                    practitionerName={selected.name}
+                    rules={selected.agendaRules}
+                    onDirtyChange={setRulesDirty}
+                  />
+                )}
+                {selected.bookingCap && (
+                  <BookingCapEditor
+                    key={`cap-${selected.practitionerId}`}
+                    practitionerId={selected.practitionerId}
+                    practitionerName={selected.name}
+                    cap={selected.bookingCap}
+                    onDirtyChange={setCapDirty}
+                  />
+                )}
+              </div>
+            )}
+            {sub === "cancelaciones" && policyData && (
+              <div style={{ display: "grid", gap: 12, minWidth: 0 }} data-ficha-cancelaciones>
+                <p style={{ fontSize: 13, color: "var(--navy-500)", margin: 0, lineHeight: 1.45, maxWidth: 640 }}>
+                  {FICHA_COPY.policyIntroOther(selected.name)}
+                </p>
+                {selectedPolicy ? (
+                  <PractitionerPolicySection
+                    key={selected.practitionerId}
+                    row={selectedPolicy}
+                    clinic={policyData.clinic}
+                    readOnly={support}
+                    onDirtyChange={setPolicyDirty}
+                  />
+                ) : (
+                  <div style={{ fontSize: 13, color: "var(--navy-500)" }} data-ficha-cancelaciones-empty>
+                    {FICHA_COPY.policyNotListed(selected.name)}
+                  </div>
+                )}
+              </div>
             )}
             {/* CF3 (D-CF3-5): el titular solo apaga el WhatsApp para OS; prenderlo es del profesional (Mi agenda). */}
             {sub === "coberturas" && sensitive && !support && selected.insuredContactShown && (

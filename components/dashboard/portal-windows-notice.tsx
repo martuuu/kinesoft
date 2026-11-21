@@ -28,8 +28,13 @@ import {
   PORTAL_WINDOWS_NOTICE_KEY,
 } from "@/lib/portal-windows-notice";
 
-/** Ancla de la tarjeta de Configuración (`PORTAL_SETTINGS_ANCHOR` de `portal-settings-card.tsx`, sin importar su chunk). */
-export const PORTAL_WINDOWS_NOTICE_HREF = configTabHref("general", "portal-paciente");
+/**
+ * Adónde lleva el aviso. GA SET-2X (§2.4, hogar `plazos`): los plazos del portal viven en «Cancelaciones, seña y
+ * ausencias» (`politica#plazos`, C-SET9); antes en la tarjeta del portal de General (`general#portal-paciente`, que
+ * queda como alias del cliente para los links viejos). Con `configTabHref` y no con `PATH_HINTS`: es el mismo módulo
+ * (`lib/path-hints`), ya en el chunk de Inicio, y el botón no nombra el lugar.
+ */
+export const PORTAL_WINDOWS_NOTICE_HREF = configTabHref("politica", "plazos");
 
 export function PortalWindowsNotice() {
   const [hidden, setHidden] = useState(false);
@@ -72,7 +77,8 @@ export function PortalWindowsNotice() {
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {/* INT-W3: `md` = 44 px de alto en todo tamaño (el `.k-btn` base mide 42): el audit de MB2 (`mb2-tap-audit`)
             no admite targets nuevos < 44 px en Inicio, que tenía 0. */}
-        <ButtonLink href={PORTAL_WINDOWS_NOTICE_HREF} variant="primary" size="md">
+        {/* C-SET6: enlace al hogar `plazos` (no lo cambia acá). */}
+        <ButtonLink href={PORTAL_WINDOWS_NOTICE_HREF} variant="primary" size="md" data-set-link="plazos">
           {COPY.setupCta}
         </ButtonLink>
         <Button

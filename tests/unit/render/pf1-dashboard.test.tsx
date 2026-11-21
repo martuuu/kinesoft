@@ -193,7 +193,8 @@ describe("[PF1.1-dashboard] tablero completo", () => {
       const html = screen();
       expect(html.match(/<h1\b/g)).toHaveLength(1);
       expect(html).not.toContain("Abrir búsqueda rápida");
-      expect(text(html)).toContain("Ajustes");
+      // GA SET-2M: el botón se rotula como el modal que abre, «Indicadores de Inicio».
+      expect(text(html)).toContain("Indicadores de Inicio");
     } finally {
       tweaks.chrome = "sidebar";
     }
@@ -303,20 +304,22 @@ describe("[PF1.1-dashboard] Ajustes y menú de perfil", () => {
         <SettingsModal preferences={DEFAULT_PREFERENCES} onClose={() => {}} />
       </ToastProvider>
     );
-    expect(html).toMatch(/role="dialog"[^>]*aria-modal="true"[^>]*aria-label="Ajustes"/);
+    // GA SET-2M (D-SET-12): «Ajustes» pasó a «Indicadores de Inicio» y la paleta se fue a Apariencia (queda un enlace).
+    expect(html).toMatch(/role="dialog"[^>]*aria-modal="true"[^>]*aria-label="Indicadores de Inicio"/);
     expect(html).toContain('aria-label="Cerrar"');
-    // Paletas y KPIs como toggles accesibles.
-    expect(html.match(/aria-pressed="true"/g)!.length).toBeGreaterThanOrEqual(2);
+    // KPIs como toggles accesibles (sin paletas).
+    expect(html.match(/aria-pressed="true"/g)!.length).toBeGreaterThanOrEqual(1);
     expect(html).toContain("Indicadores fijados en Inicio");
   });
 
-  it("handoff PF1.0-a: SUPPORT_HELP_HREF es el de shell-links y las paletas salen de appearance-options", () => {
+  it("handoff PF1.0-a: SUPPORT_HELP_HREF es el de shell-links y el modal ya no lleva paletas (GA SET-2M)", () => {
     expect(SUPPORT_HELP_HREF).toBe(SHELL_SUPPORT_HREF);
     const menu = src("components/global/profile-menu.tsx");
     expect(menu).toMatch(/export \{ SUPPORT_HELP_HREF \} from "@\/components\/layout\/shell-links"/);
     expect(menu).not.toMatch(/=\s*"\/configuracion\?tab=soporte"/);
     expect(menu).not.toContain("tweaks-panel");
-    expect(src("components/global/settings-modal.tsx")).toContain('from "@/components/layout/appearance-options"');
+    // GA SET-2M: el modal ya no tiene paletas (su hogar es Apariencia), así que tampoco importa `appearance-options`.
+    expect(src("components/global/settings-modal.tsx")).not.toContain('from "@/components/layout/appearance-options"');
   });
 
   it("el botón «+ Agregar» no pinta el selector hasta abrirlo", () => {

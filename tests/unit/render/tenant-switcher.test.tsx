@@ -127,7 +127,8 @@ describe("[IAM-3b] menú de perfil", () => {
 
   it("con uno solo, no", () => {
     const html = withChoice([A], A.tenantId, <ProfileMenu name="Ana" preferences={DEFAULT_PREFERENCES} defaultOpen />);
-    expect(html).toContain("Ajustes");
+    // GA SET-2M (D-SET-12): «Ajustes» del menú de perfil se llama «Indicadores de Inicio».
+    expect(html).toContain("Indicadores de Inicio");
     expect(html).not.toContain("Cambiar de consultorio");
   });
 });

@@ -6,7 +6,8 @@
  * `moreSheet`):
  *   0. quién y dónde: nombre, rol y consultorio activo (solo con `userName`);
  *   1. secciones: lo que NO está en la barra (`moreNavFor`) + Plataforma para el superadmin;
- *   2. ajustes: Configuración, Apariencia, «Instalar la app» (`InstallEntry`, PWA) y Ayuda y soporte;
+ *   2. ajustes: Configuración, Apariencia, «Instalar la app» (`InstallEntry`, PWA) y Ayuda y soporte; GA SET-2M
+ *      (D-SET-12): Apariencia es el único hogar de la paleta y de la vista semanal, y su bajada lo dice;
  *   3. cuenta: Cambiar de consultorio (2+), Mi perfil (CF6d), Mi perfil público y Cerrar sesión.
  *
  * Por qué una hoja y no el Drawer lateral con el `SidebarBody` de antes: con la barra abajo, la mitad del nav repetía
@@ -200,7 +201,7 @@ export function MobileNavDrawer({
               onOpenAppearance();
             }}
           >
-            <RowBody Icon={IconPalette} label="Apariencia" sub="Colores, barra inferior y diseño de pantalla" />
+            <RowBody Icon={IconPalette} label="Apariencia" sub="Colores, vista semanal, barra inferior y diseño" />
           </button>
         )}
         {/* «Instalar la app» (C-MB2-INSTALL): la fila la dibuja PWA (no aparece si ya está instalada). El clic cierra

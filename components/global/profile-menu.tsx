@@ -19,10 +19,18 @@ import { useUiTier } from "@/components/layout/ui-prefs-context";
 export { SUPPORT_HELP_HREF } from "@/components/layout/shell-links";
 import { MY_AGENDA_HREF, SUPPORT_HELP_HREF } from "@/components/layout/shell-links";
 import { MY_PROFILE_HREF } from "@/components/layout/my-profile-href";
+import { OwnTurneroMenuItem } from "@/components/layout/own-turnero-item";
 
 /**
- * PF1.1-dashboard (C-PF2): «Ajustes» (paleta + indicadores fijados) se baja al abrirlo. `ssr: false` es seguro: nunca
- * está abierto en el primer render. Lo usan este menú y el botón «Ajustes» del tablero con barra superior.
+ * GA SET-2M (D-SET-12): «Ajustes» del Inicio pasa a llamarse «Indicadores de Inicio» y se queda solo con los indicadores
+ * fijados; la paleta tiene un solo hogar, Apariencia. Mismo rótulo en el ítem del menú y en el título del modal
+ * (`settings-modal.tsx` lo escribe literal para no importar este módulo; `[GA-SET-2M-1]` fija que sean iguales).
+ */
+export const HOME_INDICATORS_LABEL = "Indicadores de Inicio";
+
+/**
+ * PF1.1-dashboard (C-PF2): «Indicadores de Inicio» (antes «Ajustes», con la paleta) se baja al abrirlo. `ssr: false` es seguro: nunca
+ * está abierto en el primer render. Lo usan este menú y el botón del tablero con barra superior.
  */
 const loadSettingsModal = () => import("./settings-modal");
 
@@ -54,26 +62,11 @@ function InstallEntry(props: { variant: InstallEntryVariant; onOpen?: () => void
   return Loaded ? <Loaded {...props} /> : null;
 }
 
-/**
- * [MB2-DASH] (E10) El switch «Aparece en el turnero online» (con su action y el `Switch`) también baja aparte, como en
- * `topbar-account-menu.tsx` (CF2-ZF4): solo se ve con el menú abierto y ficha propia. Era estático y con la entrada de
- * instalar de arriba `/dashboard` pasaba de 153,3 a 153,7 kB; sin él vuelve a bajar. Se pide junto con la entrada (idle
- * y hover/foco/toque del avatar); si se abre antes de que llegue, va un esqueleto del alto del switch.
+/*
+ * GA SET-2M (D-SET-8): el switch «Aparece en el turnero online» ya no está en este menú (lo bajaba aparte MB2-DASH E10,
+ * con su esqueleto). Queda «Turnero online · Aparecés / No aparecés», un enlace a Mi agenda (`own-turnero-item.tsx`):
+ * sin action ni `Switch`, no hace falta diferirlo.
  */
-type SwitchModule = typeof import("@/components/configuracion/panels/practitioners/public-booking-switch");
-let switchModule: SwitchModule | undefined;
-let switchLoad: Promise<SwitchModule> | undefined;
-/** Exportada para el render test (como `loadSwitch` del menú del topbar). */
-export function loadOwnSwitch(): Promise<SwitchModule> {
-  switchLoad ??= import("@/components/configuracion/panels/practitioners/public-booking-switch").then(
-    (m) => (switchModule = m),
-    (err) => {
-      switchLoad = undefined; // se reintenta en la próxima apertura
-      throw err;
-    }
-  );
-  return switchLoad;
-}
 
 /**
  * [MB2-ZF2] fila 54 (revisor B5 de W3) · pide los chunks del menú (la entrada «Instalar la app» y el switch del turnero)
@@ -126,9 +119,9 @@ export const SettingsModalLazy = dynamic(() => loadSettingsModal().then((m) => m
 /**
  * Profile menu — the avatar in the dashboard top-right.
  *
- * Click → dropdown with the practitioner name + "Ajustes" + "Cerrar
- * sesión". Ajustes opens a modal with palette picker (mirrors Tweaks,
- * but persisted server-side) + pinned KPIs picker.
+ * Click → dropdown with the practitioner name + «Indicadores de Inicio» + "Cerrar
+ * sesión". «Indicadores de Inicio» opens a modal with the pinned KPIs picker (GA SET-2M: the palette left it; its only
+ * home is Apariencia).
  *
  * SRZ-FX3 (B8): `revenueScope` (SR-D5I) decide si el picker ofrece la KPI de
  * ingresos y con qué rótulo (`kpiOptionsFor`). Default `tenant` = lo de antes.
@@ -161,7 +154,7 @@ export function ProfileMenu({
   name: string;
   preferences: Preferences;
   revenueScope?: KpiRevenueScope;
-  /** CF5-ZF3 (handoff CF5-D 4): sin `plans.manage`, «Ajustes» no ofrece las KPIs de planes (`DashboardData.seesPlans`). */
+  /** CF5-ZF3 (handoff CF5-D 4): sin `plans.manage`, «Indicadores de Inicio» no ofrece las KPIs de planes (`DashboardData.seesPlans`). */
   seesPlans?: boolean;
   /**
    * Ficha propia del usuario y su `publicBookingEnabled`. null = no atiende (sin switch). `myMp` (TP-3z): existe
@@ -178,19 +171,17 @@ export function ProfileMenu({
   const [settingsMounted, setSettingsMounted] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [, setLazyReady] = useState(0);
-  const hasSwitch = ownPublicBooking !== null;
   const tier = useUiTier();
   const preloadEntry = () => {
     void loadInstallEntry().catch(() => {});
-    if (hasSwitch) void loadOwnSwitch().catch(() => {});
   };
 
-  // «Instalar la app» y el switch del turnero: en un idle, y sí o sí al abrir (ver `loadInstallEntry`).
+  // «Instalar la app»: en un idle, y sí o sí al abrir (ver `loadInstallEntry`).
   useEffect(() => {
-    if (entryModule && (!hasSwitch || switchModule)) return;
+    if (entryModule) return;
     let alive = true;
     const go = () =>
-      loadMenuChunks([entryModule ? null : loadInstallEntry, hasSwitch && !switchModule ? loadOwnSwitch : null], () => {
+      loadMenuChunks([loadInstallEntry], () => {
         if (alive) setLazyReady((n) => n + 1);
       });
     if (open) {
@@ -207,7 +198,7 @@ export function ProfileMenu({
       if (ric) window.cancelIdleCallback(id);
       else window.clearTimeout(id);
     };
-  }, [open, hasSwitch, tier]);
+  }, [open, tier]);
 
   useEffect(() => {
     if (!open) return;
@@ -282,7 +273,7 @@ export function ProfileMenu({
           </div>
           <MenuItem
             icon={<IconSettings size={14} />}
-            label="Ajustes"
+            label={HOME_INDICATORS_LABEL}
             onPreload={preloadSettingsModal}
             onClick={() => {
               setOpen(false);
@@ -343,25 +334,7 @@ export function ProfileMenu({
               <IconSettings size={14} /> Mi Mercado Pago
             </a>
           )}
-          {ownPublicBooking && (
-            <div
-              role="none"
-              data-own-public-booking
-              style={{ padding: "10px 12px", margin: "4px 0", borderTop: "1px solid rgba(15,30,51,0.06)", borderBottom: "1px solid rgba(15,30,51,0.06)" }}
-            >
-              {switchModule ? (
-                <switchModule.PublicBookingSwitch
-                  practitionerId={ownPublicBooking.practitionerId}
-                  name={name}
-                  enabled={ownPublicBooking.enabled}
-                  offHint={switchModule.OWN_TURNERO_OFF_HINT}
-                />
-              ) : (
-                // Sin el chunk todavía (se abrió antes de que llegara la red): el alto del switch, sin control falso.
-                <div aria-hidden className="k-skel" style={{ height: 36, borderRadius: 8 }} />
-              )}
-            </div>
-          )}
+          {ownPublicBooking && <OwnTurneroMenuItem enabled={ownPublicBooking.enabled} style={menuLinkStyle} />}
           <form action="/api/auth/sign-out" method="post">
             <button
               type="submit"

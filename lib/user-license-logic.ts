@@ -42,7 +42,7 @@ export const USER_LICENSE_COPY = {
   section: "Matrícula",
   intro:
     "Tu matrícula profesional y dónde está registrada. Es de tu usuario: vale para todos los consultorios donde " +
-    "atendés. La que se imprime en tus fichas se carga en «Mis fichas».",
+    "atendés.",
   note: "Opcional. La ve el titular del consultorio; no se publica.",
   kindLabel: "Tipo de matrícula",
   kindNone: "Sin matrícula",
@@ -69,6 +69,17 @@ export const USER_LICENSE_COPY = {
   notPractitioner: "La matrícula es para quienes atienden en al menos un consultorio.",
   invalid: "Revisá los datos de la matrícula.",
   saveFailed: "No pudimos guardar tu matrícula. Probá de nuevo.",
+  // GA SET-2P (D-SET-7, §2.4 `matricula.impresa`): la matrícula IMPRESA (`Practitioner.licenseNumber`, de este
+  // consultorio y pública) se edita al lado de la de la persona. Antes vivía en «Mis fichas», que ya no existe. La de la
+  // persona se PROPONE con un botón y nunca se copia sola: es un dato de seguridad que no se publica (CF3b).
+  printedTitle: "Cómo sale en tus fichas y en el turnero",
+  printedIntro:
+    "La que se imprime al pie de tus fichas y se ve en el turnero y en el sitio de este consultorio. Si la dejás vacía, no sale.",
+  printedLabel: "Matrícula impresa",
+  printedHint: "Como la querés ver impresa, por ejemplo «MN 12345» o «MP 4567 (Córdoba)».",
+  /** Botón que copia la de arriba al campo, sin guardar: guardar sigue siendo un clic aparte. */
+  printedUse: (printed: string) => `Usar ${printed}`,
+  printedUseHint: "Copia tu matrícula de arriba al campo. Se guarda recién cuando tocás «Guardar».",
 } as const;
 
 const KINDS = new Set<string>(USER_LICENSE_KINDS);
@@ -153,6 +164,16 @@ export function formatUserLicense(l: UserLicense): string {
   if (l.kind === "MN") return `MN ${l.number}`;
   const where = provinceName(l.jurisdiction);
   return where ? `MP ${l.number} · ${where}` : `MP ${l.number}`;
+}
+
+/**
+ * GA SET-2P (D-SET-7): cómo se PROPONE la matrícula de la persona para imprimir: «MN 12345» · «MP 4567 (Córdoba)», el
+ * mismo molde que la ayuda del campo impreso. Sin la provincia (no debería pasar con MP) queda «MP 4567».
+ */
+export function printedLicenseOf(l: UserLicense): string {
+  if (l.kind === "MN") return `MN ${l.number}`;
+  const where = provinceName(l.jurisdiction);
+  return where ? `MP ${l.number} (${where})` : `MP ${l.number}`;
 }
 
 /**

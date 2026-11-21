@@ -292,7 +292,9 @@ describe("[BR-P-4] Apariencia: «TMP» solo para los miembros del consultorio co
     expect(html).not.toContain("Paleta TMP");
   });
 
-  it("«Ajustes» del menú de perfil: misma regla", () => {
+  // GA SET-2M (D-SET-12): «Ajustes» pasó a «Indicadores de Inicio» y ya no tiene la paleta (su único hogar es
+  // Apariencia, `paleta.app`): la regla de «TMP» la cubre el panel real de arriba; acá ninguna paleta, con o sin marca.
+  it("«Indicadores de Inicio» (antes «Ajustes») del menú de perfil: sin paleta, tampoco «TMP»", () => {
     const render = (p: string) =>
       renderToStaticMarkup(
         <TweaksProvider tenantPalette={p}>
@@ -301,8 +303,11 @@ describe("[BR-P-4] Apariencia: «TMP» solo para los miembros del consultorio co
           </TenantBrandProvider>
         </TweaksProvider>
       );
-    expect(render("tmp")).toContain(">TMP<");
-    expect(render("coral")).not.toContain(">TMP<");
+    for (const p of ["tmp", "coral"]) {
+      expect(render(p), p).not.toContain(">TMP<");
+      expect(render(p), p).not.toContain("Celeste");
+      expect(render(p), p).toContain('data-set-link="paleta.app"');
+    }
   });
 });
 

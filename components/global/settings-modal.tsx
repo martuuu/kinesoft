@@ -5,21 +5,19 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { IconCheck } from "@/components/ui/icons";
 import { updateUserPreferences } from "@/lib/preferences";
-import type { KpiKey, Palette, Preferences } from "@/lib/preferences-constants";
+import type { KpiKey, Preferences } from "@/lib/preferences-constants";
 import { effectivePinnedKpis, kpiOptionsFor, type KpiRevenueScope } from "@/lib/dashboard-kpi-options";
-import { useTweaks } from "@/components/layout/tweaks-context";
-// PL-F: las mismas paletas y rótulos que «Apariencia». PF1.0-a: desde `appearance-options` (sin dependencias),
-// no desde `tweaks-panel`, que arrastraba el panel entero de Apariencia a `/dashboard`.
-// BR-P: con la de marca del consultorio (solo para sus miembros), igual que Apariencia.
-import { paletteOptionsFor } from "@/components/layout/appearance-options";
-import { useTenantBrand } from "@/components/layout/tenant-brand-context";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
 import { useSaveAction } from "@/hooks/use-save-action";
 
 /**
- * «Ajustes» del menú de perfil: paleta (la misma de Apariencia, guardada en el server) + indicadores fijados.
+ * «Indicadores de Inicio» (antes «Ajustes») del menú de perfil y del botón del tablero: los indicadores fijados.
  *
- * PF1.1-dashboard (C-PF2): módulo aparte para que el menú de perfil y el botón «Ajustes» del tablero lo bajen con
+ * GA SET-2M (D-SET-12, §2.4 `paleta.app`): la paleta se fue de acá. Era una copia de la de Apariencia (PL-F, BR-P,
+ * CF3 ZF4b) con su propio estado y su propio guardado: dos hogares para la misma opción. Su único hogar es Apariencia
+ * (`tweaks-panel.tsx`), que además la muestra en vivo. Queda una línea que dice dónde está, sin control.
+ *
+ * PF1.1-dashboard (C-PF2): módulo aparte para que el menú de perfil y el botón «Indicadores de Inicio» del tablero lo bajen con
  * `next/dynamic` al abrirlo (`SettingsModalLazy` de `profile-menu.tsx`). Antes iba en el JS inicial de `/dashboard`.
  */
 /** Exportado para el test de render (tests/unit/render/kpi-picker.test.tsx). */
@@ -37,22 +35,15 @@ export function SettingsModal({
   revenueScope?: KpiRevenueScope;
   /**
    * CF5-ZF3 (handoff CF5-D punto 4, ZB-11): sin `plans.manage` no se ofrecen las KPIs de planes, igual que el «+ Agregar»
-   * de la fila. Antes «Ajustes» se las ofrecía a la Secretaria y las contaba en el tope de 6, y la fila no las dibujaba.
+   * de la fila. Antes «Ajustes» (hoy «Indicadores de Inicio») se las ofrecía a la Secretaria y las contaba en el tope de 6, y la fila no las dibujaba.
    */
   seesPlans?: boolean;
 }) {
-  const { t, set } = useTweaks();
-  // EV1-A: el picker de Ajustes ofrece y preselecciona lo mismo que la fila del dashboard
+  // EV1-A: el picker de Indicadores de Inicio ofrece y preselecciona lo mismo que la fila del dashboard
   // (`PinKpiModal`): en Clínica general sin las KPIs de planes y con los rótulos de turnos.
   // Antes ofrecía «Planes en curso»/«Cerca del alta», que en General valen 0 siempre.
   const modules = useTenantModules();
   const kpiOptions = kpiOptionsFor(revenueScope, modules, seesPlans);
-  const palettes = paletteOptionsFor(useTenantBrand().palette);
-  // CF3 (ZF4b, B de BR-P): arranca con la paleta EFECTIVA del TweaksProvider, la que se está viendo. `preferences.palette`
-  // es lo guardado y puede no ser lo pintado: «TMP» guardada en un consultorio que no la tiene se pinta «Celeste» (no
-  // quedaba ninguna marcada), y un cambio desde Apariencia no llega a `preferences` hasta recargar. Como el guardado
-  // compara contra `t.palette`, abrir y guardar sin tocar nada tampoco reescribe la paleta.
-  const [palette, setPalette] = useState<Palette>(t.palette);
   const [pinned, setPinned] = useState<KpiKey[]>(() =>
     effectivePinnedKpis(preferences.pinnedKpis, revenueScope, modules, seesPlans)
   );
@@ -66,12 +57,9 @@ export function SettingsModal({
   };
 
   const onSave = async () => {
-    // PL-F: la paleta se guardaba dos veces (acá y otra vez en `set("palette")`, que desde PL-F1c también la persiste).
-    // Ahora este guardado lleva solo las KPIs y la paleta la escribe `set` una vez, si cambió.
-    const o = await save.run(() => updateUserPreferences({ pinnedKpis: pinned }), { success: "Ajustes guardados" });
+    // Solo las KPIs (PL-F ya había sacado la paleta de este guardado; desde SET-2M no hay paleta en el modal).
+    const o = await save.run(() => updateUserPreferences({ pinnedKpis: pinned }), { success: "Indicadores guardados" });
     if (o.kind !== "ok") return;
-    // Aplica `data-palette` en vivo vía el contexto de Tweaks (y la guarda en el server).
-    if (palette !== t.palette) set("palette", palette);
     // C-PF4: `updateUserPreferences` hace `revalidatePath("/dashboard")`: sin `router.refresh()` (doble render).
     onClose();
   };
@@ -79,58 +67,15 @@ export function SettingsModal({
   return (
     // PF1.1-dashboard: era un overlay a mano (div fijo z 60, sin foco atrapado ni Esc, sin portal): ahora el `Modal`
     // del design system (portal, `--z-modal`, foco atrapado, Esc, scroll-lock y la X de `ModalCloseButton`).
-    <Modal open={open} onClose={onClose} width={540} title="Ajustes">
-        <section style={{ marginBottom: 18 }}>
-          <SectionLabel>Paleta</SectionLabel>
-          {/* BR-P: 4 o 5 (con la de marca); a lo ancho del modal entran en una fila y en un celular bajan solas. */}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(88px, 1fr))", gap: 8 }}>
-            {palettes.map((p) => {
-              const on = p.value === palette;
-              return (
-                <button
-                  key={p.value}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => setPalette(p.value)}
-                  style={{
-                    padding: 10,
-                    borderRadius: 12,
-                    cursor: "pointer",
-                    border: on
-                      ? "2px solid var(--sky-700)"
-                      : "1px solid rgba(15,30,51,0.08)",
-                    background: "rgba(255,255,255,0.7)",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 6,
-                  }}
-                >
-                  <div style={{ display: "flex", gap: 3 }}>
-                    {p.swatch.map((c) => (
-                      <span
-                        key={c}
-                        style={{
-                          flex: 1,
-                          height: 22,
-                          borderRadius: 6,
-                          background: c,
-                        }}
-                      />
-                    ))}
-                  </div>
-                  <span style={{ fontSize: 11, fontWeight: 600, color: "var(--navy-700)" }}>
-                    {p.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
+    <Modal open={open} onClose={onClose} width={540} title="Indicadores de Inicio">
         <section style={{ marginBottom: 14 }}>
           <SectionLabel>Indicadores fijados en Inicio</SectionLabel>
           <p style={{ fontSize: 11.5, color: "var(--navy-500)", margin: "0 0 10px" }}>
             Hasta 6. Elegí los que querés ver siempre.
+          </p>
+          {/* GA SET-2M: la paleta tiene su hogar en Apariencia; acá solo se dice dónde está (C-SET6, sin control). */}
+          <p data-set-link="paleta.app" style={{ fontSize: 11.5, color: "var(--navy-500)", margin: "0 0 10px" }}>
+            Los colores de la app se cambian en Apariencia.
           </p>
           <div
             style={{

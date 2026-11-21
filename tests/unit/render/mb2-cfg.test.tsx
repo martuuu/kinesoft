@@ -230,8 +230,10 @@ describe("[MB2-CFG] Mi agenda más corta y sin targets chicos", () => {
     }
   });
 
-  it("[MB2-CFG7] el link a «Avisos» es un target de 44 (antes 17 px en una línea de texto)", () => {
-    const a = html.match(/<a[^>]*href="[^"]*tab=avisos[^"]*"[^>]*>/)?.[0] ?? "";
+  // GA SET-2F (C-SET7): la línea «Avisos» del pie se fue (Avisos es vecina en la barra); el link de texto que queda en
+  // Mi agenda es el índice de secciones, y se le pide lo mismo.
+  it("[MB2-CFG7] los links del índice de Mi agenda son un target de 44 (antes 17 px la línea «Avisos»)", () => {
+    const a = html.match(/<a[^>]*data-mi-agenda-index-link="servicios"[^>]*>/)?.[0] ?? "";
     expect(a).toMatch(/display:inline-flex/);
     expect(a).toMatch(/min-height:44px/);
   });

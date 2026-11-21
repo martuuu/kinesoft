@@ -69,7 +69,7 @@ const html = (s: SiteSettings, extra: Partial<React.ComponentProps<typeof SiteFo
 const VERSION = "2026-11-05T12:00:00.000Z";
 
 describe("[CF3-SDC] Configuración → Sitio web", () => {
-  it("[CF3-SDC-1] render: switch con su nombre, la dirección, contadores y la nota del email", () => {
+  it("[CF3-SDC-1] render: switch con su nombre, la dirección, contadores y el contacto de solo lectura (GA SET-2S)", () => {
     const out = html(settings());
     expect(out).toContain(`aria-label="${SITE_PANEL_COPY.switchLabel}"`);
     expect(out).toMatch(/role="switch"[^>]*aria-checked="false"/);
@@ -79,7 +79,12 @@ describe("[CF3-SDC] Configuración → Sitio web", () => {
     expect(out).toContain(">Copiar<");
     // Apagado: no se ofrece «Ver mi sitio» (la página todavía no muestra nada).
     expect(out).not.toContain("Ver mi sitio");
-    expect(out).toContain(SITE_PANEL_COPY.emailNote);
+    // GA SET-2S (C-SET8): el contacto es un resumen con enlace a «Datos del consultorio» › Contacto, sin campos.
+    expect(out).toContain('data-set-link="contacto"');
+    expect(out).toContain(SITE_PANEL_COPY.contactEmailNote);
+    expect(out).toContain('href="/configuracion?tab=general#contacto"');
+    expect(out).not.toContain('type="tel"');
+    expect(out).not.toContain('type="email"');
     expect(out).toContain(`${codePointLength("Kinesiología en Rosario")} / ${SITE_TAGLINE_MAX}`);
     expect(out).toContain(`/ ${SITE_DESCRIPTION_MAX}`);
     expect(out).toContain("Sin cambios");
@@ -89,7 +94,7 @@ describe("[CF3-SDC] Configuración → Sitio web", () => {
     expect(out).not.toContain(SITE_PANEL_COPY.noLogo);
   });
 
-  it("[CF3-SDC-2] prendido: «Ver mi sitio» en pestaña nueva; avisos de slug reservado (sin link) y sin logo (link a General)", () => {
+  it("[CF3-SDC-2] prendido: «Ver mi sitio» en pestaña nueva; avisos de slug reservado (sin link) y sin logo (link a Datos del consultorio)", () => {
     const on = html(settings({ siteEnabled: true }));
     expect(on).toMatch(/<a[^>]*href="\/movare"[^>]*target="_blank"[^>]*rel="noopener noreferrer"[^>]*>Ver mi sitio<\/a>/);
     expect(on).toContain(SITE_PANEL_COPY.on);
@@ -98,25 +103,23 @@ describe("[CF3-SDC] Configuración → Sitio web", () => {
     expect(warn).toContain(SITE_PANEL_COPY.reserved);
     expect(warn).not.toContain("Ver mi sitio");
     expect(warn).toContain(SITE_PANEL_COPY.noLogo);
-    expect(warn).toContain('href="/configuracion?tab=general"');
+    // GA SET-2S (§2.6): «Subilo en Datos del consultorio», a la sección Marca.
+    expect(warn).toContain('data-set-link="logo"');
+    expect(warn).toContain('href="/configuracion?tab=general#marca"');
+    expect(warn).toContain(">Datos del consultorio</a>");
+    expect(warn).not.toContain("Subilo en General");
   });
 
   it("[CF3-SDC-3] errores por campo del server en cada campo, y dirty con «Descartar»", () => {
     const s = settings();
     const out = html(s, {
-      initialForm: { ...formFromSettings(s), whatsapp: "4555-1234" },
+      initialForm: { ...formFromSettings(s), siteTagline: "Otra frase" },
       initialErrors: {
-        error: SITE_SETTINGS_COPY.whatsapp,
-        fieldErrors: {
-          siteTagline: "E-tagline",
-          publicDescription: "E-desc",
-          phone: "E-phone",
-          whatsapp: "E-wa",
-          publicEmail: "E-mail",
-        },
+        error: SITE_SETTINGS_COPY.taglineTooLong,
+        fieldErrors: { siteTagline: "E-tagline", publicDescription: "E-desc" },
       },
     });
-    for (const m of ["E-tagline", "E-desc", "E-phone", "E-wa", "E-mail"]) expect(out).toContain(m);
+    for (const m of ["E-tagline", "E-desc"]) expect(out).toContain(m);
     expect(out).toContain("Tenés cambios sin guardar");
     expect(out).toContain(">Descartar<");
     expect(out).not.toMatch(/<button[^>]*disabled=""[^>]*>Guardar<\/button>/);
@@ -146,42 +149,43 @@ describe("[CF3-SDC] Configuración → Sitio web", () => {
     expect(out).toContain('value="Nueva frase"');
   });
 
-  it("[CF3-SDC-6] valida con el zod del server antes de mandar: WhatsApp fijo y frase multilínea no viajan", async () => {
+  it("[CF3-SDC-6] valida con el zod del server antes de mandar: frase larga o multilínea no viajan", async () => {
     const update = vi.fn();
     const base = formFromSettings(settings());
-    const o = await saveSiteForm({ ...base, whatsapp: "0341 455-1234", publicEmail: "no-es-mail" }, true, VERSION, update);
+    const o = await saveSiteForm({ ...base, siteTagline: "Hola\nchau" }, true, VERSION, update);
     expect(update).not.toHaveBeenCalled();
     expect(o.ok).toBe(false);
     if (o.ok) return;
     expect(o.stale).toBe(false);
-    expect(o.fieldErrors.whatsapp).toBe(SITE_SETTINGS_COPY.whatsapp);
-    expect(o.fieldErrors.publicEmail).toBe(SITE_SETTINGS_COPY.email);
+    expect(o.fieldErrors.siteTagline).toBe(SITE_SETTINGS_COPY.taglineOneLine);
 
     const o2 = await saveSiteForm({ ...base, siteTagline: "a".repeat(SITE_TAGLINE_MAX + 1) }, true, VERSION, update);
     expect(o2.ok).toBe(false);
     if (!o2.ok) expect(o2.fieldErrors.siteTagline).toBe(SITE_SETTINGS_COPY.taglineTooLong);
   });
 
-  it("[CF3-SDC-7] guardado ok: base nueva normalizada (WhatsApp en E.164, email en minúsculas) y versión nueva", async () => {
-    const update = vi.fn(async () => ({ ok: true as const, data: { updatedAt: "2026-11-05T12:01:00.000Z", changed: ["whatsapp"] } }));
+  it("[CF3-SDC-7] guardado ok: base nueva normalizada (recortada) y versión nueva; el contacto ya no viaja (GA SET-2S)", async () => {
+    const update = vi.fn(async (_i: unknown, _v: string) => ({ ok: true as const, data: { updatedAt: "2026-11-05T12:01:00.000Z", changed: ["siteTagline"] } }));
     const base = formFromSettings(settings());
-    const o = await saveSiteForm({ ...base, whatsapp: "341 555-9999", publicEmail: "Hola@Movare.TEST " }, true, VERSION, update);
+    const o = await saveSiteForm({ ...base, siteTagline: "  Nueva frase " }, true, VERSION, update);
     expect(o).toEqual({
       ok: true,
       updatedAt: "2026-11-05T12:01:00.000Z",
       siteEnabled: true,
-      saved: { ...base, whatsapp: "+5493415559999", publicEmail: "hola@movare.test" },
+      saved: { ...base, siteTagline: "Nueva frase" },
     });
+    const sent = update.mock.calls[0][0] as Record<string, unknown>;
+    for (const k of ["phone", "whatsapp", "publicEmail"]) expect(sent).not.toHaveProperty(k);
   });
 
   it("[CF3-SDC-8] errores por campo que devuelve el server; la red caída no rompe", async () => {
     const update = vi.fn(async () => ({
       ok: false as const,
-      error: "Revisá el teléfono",
-      fieldErrors: { phone: ["Revisá el teléfono", "otro"], ajeno: ["x"] },
+      error: "Revisá la frase",
+      fieldErrors: { siteTagline: ["Revisá la frase", "otro"], ajeno: ["x"] },
     }));
     const o = await saveSiteForm(formFromSettings(settings()), false, VERSION, update);
-    expect(o).toEqual({ ok: false, error: "Revisá el teléfono", fieldErrors: { phone: "Revisá el teléfono" }, stale: false });
+    expect(o).toEqual({ ok: false, error: "Revisá la frase", fieldErrors: { siteTagline: "Revisá la frase" }, stale: false });
     expect(pickFieldErrors(undefined)).toEqual({});
 
     const boom = vi.fn(async () => {
@@ -193,10 +197,10 @@ describe("[CF3-SDC] Configuración → Sitio web", () => {
 
   it("[CF3-SDC-9] dirty compara recortado y cuenta code points", () => {
     const a = formFromSettings(settings());
-    expect(siteFormDirty(a, { ...a, phone: `${a.phone} ` })).toBe(false);
-    expect(siteFormDirty(a, { ...a, phone: "" })).toBe(true);
+    expect(siteFormDirty(a, { ...a, siteTagline: `${a.siteTagline} ` })).toBe(false);
+    expect(siteFormDirty(a, { ...a, publicDescription: "" })).toBe(true);
     expect(codePointLength("😀😀")).toBe(2);
-    expect(formFromSettings(settings({ siteTagline: null, publicEmail: null }))).toMatchObject({ siteTagline: "", publicEmail: "" });
+    expect(formFromSettings(settings({ siteTagline: null, publicDescription: null }))).toEqual({ siteTagline: "", publicDescription: "" });
   });
 
   it("[CF3-SDC-10] SitePanel sin props: en el primer render muestra «Cargando» (lee con getSiteSettings al montar)", () => {

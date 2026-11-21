@@ -310,27 +310,25 @@ describe("[CF6D-PRF2] la foto para quien no atiende, sin el switch; la matrícul
   });
 });
 
-describe("[CF6D-PRF3] «Mi agenda»: sin «Tu perfil», con la línea que lleva a «Mi perfil»", () => {
-  it("no monta la foto ni la matrícula; la línea es la última, con el link a la pestaña", () => {
-    const html = wrap(<MiAgendaPanel data={AGENDA} agendaCatalog={{ locations: [], rooms: [] }} onGoToPerfil={() => {}} />);
+describe("[CF6D-PRF3] «Mi agenda»: sin «Tu perfil» (GA SET-2F, C-SET7: sin la línea del pie)", () => {
+  it("no monta la foto ni la matrícula; «Mi perfil» ya no es una línea al pie (es vecina en la barra)", () => {
+    const html = wrap(<MiAgendaPanel data={AGENDA} agendaCatalog={{ locations: [], rooms: [] }} />);
     const order = Array.from(html.matchAll(/data-mi-agenda-section="([^"]+)"/g), (x) => x[1]);
-    expect(order).toEqual(["servicios", "horarios", "excepciones", "turnero", "avisos", "mi-perfil"]);
+    expect(order.slice(0, 4)).toEqual(["servicios", "horarios", "excepciones", "turnero"]);
+    expect(order).not.toContain("mi-perfil");
+    expect(order).not.toContain("avisos");
     expect(html).not.toContain("data-photo-section");
     expect(fileInput(html)).toBeNull();
     expect(html).not.toContain("data-mi-agenda-subsection");
-    const line = /<div[^>]*data-mi-agenda-section="mi-perfil"[\s\S]*?<\/div>/.exec(html)?.[0] ?? "";
-    // `text()` separa cada etiqueta con un espacio: «… están en [Mi perfil].» se lee «… están en Mi perfil .».
-    expect(text(line)).toContain(`${MI_PERFIL_COPY.agendaLine} ${MI_PERFIL_COPY.agendaLink} .`);
-    expect(line).toMatch(new RegExp(`<a href="${MI_PERFIL_TAB_HREF.replace("?", "\\?")}"[^>]*>${MI_PERFIL_COPY.agendaLink}</a>`));
   });
 
-  it("la página pasa el cambio de pestaña con el dirty-guard (`onGoToPerfil`) cuando «Mi perfil» existe", () => {
+  it("la página abre «Mi agenda» y, con «Mi perfil», la foto vive en su pestaña", () => {
     const html = page(
       { ...ACCESS.Profesional },
       { miAgenda: AGENDA, miPerfil: perfil(true, PHOTO), initialTab: "mi-agenda" }
     );
     expect(activeConfigTab(html)).toBe("mi-agenda");
-    expect(html).toContain('data-mi-agenda-section="mi-perfil"');
+    expect(html).not.toContain('data-mi-agenda-section="mi-perfil"');
   });
 });
 

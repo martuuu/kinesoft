@@ -203,9 +203,11 @@ describe.skipIf(!RUN)("[BO2-E] sesión de soporte", () => {
     expect(mails[0].text).not.toContain(REASON);
     expect(mails[0].text).toContain("Accesos de soporte");
     expect(mails[0].text).toContain(`${S}@test.local`);
-    // BO3-F: el link lleva directo a la pestaña de soporte de Configuración.
-    expect(mails[0].text).toContain("/configuracion?tab=soporte");
-    expect(mails[0].html).toContain("/configuracion?tab=soporte");
+    // BO3-F: el link lleva directo a la pestaña de soporte de Configuración. [GA-SET-2X-1] desde SET-1 es la pestaña
+    // propia «Accesos de soporte» (`?tab=accesos-soporte`), sin el ancla vieja `?tab=soporte#accesos`.
+    expect(mails[0].text).toContain("/configuracion?tab=accesos-soporte");
+    expect(mails[0].html).toContain("/configuracion?tab=accesos-soporte");
+    expect(mails[0].text).not.toContain("#accesos");
     expect(await db.emailLog.count({ where: { tenantId: T.tenantId, kind: "support_access", entityId: sessionId, status: "sent" } })).toBe(1);
 
     expect(cookies().get(SUPPORT_COOKIE)?.value).toBe(makeSupportCookieValue(sessionId, S));

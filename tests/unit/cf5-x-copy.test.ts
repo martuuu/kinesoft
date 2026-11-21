@@ -68,9 +68,10 @@ const facturacion = url("facturacion");
 const MAILS: Array<{ name: string; mail: RenderedEmail; place: PathHintKey; placeUrl: string }> = [
   {
     name: "support_access",
-    mail: supportAccessEmail({ tenantName: "Kine Sur", superadminEmail: "s@x.com", startedAt: new Date(), url: url("soporte#accesos") }),
-    place: "soporte#accesos",
-    placeUrl: url("soporte#accesos"),
+    mail: supportAccessEmail({ tenantName: "Kine Sur", superadminEmail: "s@x.com", startedAt: new Date(), url: url("accesos-soporte") }),
+    // GA SET-2X: el mail lleva a la pestaña propia (la clave vieja `soporte#accesos` se borró de PATH_HINTS).
+    place: "accesos-soporte",
+    placeUrl: url("accesos-soporte"),
   },
   {
     name: "trial_reminder",

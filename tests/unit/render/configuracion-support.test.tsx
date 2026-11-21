@@ -168,7 +168,7 @@ describe("[BO3-F → PL-1d] Plan y uso", () => {
     charges: [],
   };
 
-  it("plan SaaS, estado al día, cupos «Total 3 de 5», turnero y botón «Cambiar de plan» (PL-3a)", () => {
+  it("plan SaaS, estado al día, cupos «Total 3 de 5», enlace al turnero y botón «Cambiar de plan» (PL-3a)", () => {
     const html = renderToStaticMarkup(
       <ToastProvider>
         <ConfirmProvider>
@@ -183,7 +183,10 @@ describe("[BO3-F → PL-1d] Plan y uso", () => {
     expect(html).toContain("$ 25.000 por mes");
     // PL-D3: la Secretaria ocupa lugar; ya no se dice lo contrario.
     expect(html).not.toMatch(/no ocupan lugar/);
-    expect(html).toContain("Activos");
+    // GA SET-2L (§2.4, hogar `turnero.consultorio`): la fila «Turnos online · Activos» se fue; queda el enlace a
+    // «Turnero y portal», sin estado (el estado y el interruptor viven allá).
+    expect(html).not.toContain("Activos");
+    expect(html).toContain('href="/configuracion?tab=turnero#funciones"');
     expect(html).toMatch(/<button[^>]*data-plan-change[^>]*>Cambiar de plan</);
     expect(html).not.toContain("mailto:");
   });

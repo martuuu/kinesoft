@@ -29,6 +29,7 @@ import { windowDuration } from "@/lib/window-duration";
 import type { AbsenceFeeRuleView } from "@/lib/practitioner-booking-policy-types";
 import type { ConfiguracionClinicBookingPolicy } from "@/lib/configuracion-page-loader";
 import { InlineSave } from "./practitioners/inline-save";
+import { ScopeTag } from "../scope-tag";
 import {
   BOOKING_POLICY_UI_COPY as COPY,
   feeDraftOf,
@@ -359,7 +360,11 @@ export function AbsenceFeeEditor({
   );
 }
 
-/** General › «Cargo por ausencia» del consultorio (debajo de «Portal del paciente»). */
+/**
+ * «Cargo por ausencia» del consultorio, con su historial. GA SET-2C (§2.2, §2.4): vive en «Cancelaciones, seña y
+ * ausencias» (`id="cargo"`, lo pone `PortalSettingsCard`), es el hogar único del cargo del consultorio (C-SET6, `cargo`)
+ * y dice su alcance. El editor y su guardado no cambian.
+ */
 export function AbsenceFeeCard({
   clinic,
   readOnly = false,
@@ -370,9 +375,12 @@ export function AbsenceFeeCard({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   return (
-    <Card style={{ padding: 20, display: "grid", gap: 12, minWidth: 0 }} data-absence-fee-card>
+    <Card style={{ padding: 20, display: "grid", gap: 12, minWidth: 0 }} data-absence-fee-card data-set-home="cargo">
       <div>
-        <EyebrowLabel>{COPY.feeTitle}</EyebrowLabel>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+          <EyebrowLabel>{COPY.feeTitle}</EyebrowLabel>
+          <ScopeTag scope="consultorio" />
+        </div>
         <div style={{ ...hint, fontSize: 13, marginTop: 4 }}>{COPY.feeClinicIntro}</div>
       </div>
       <div role="note" style={{ ...hint, color: "var(--navy-700)" }}>

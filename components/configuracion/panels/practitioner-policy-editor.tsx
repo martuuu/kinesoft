@@ -11,8 +11,11 @@
  *   - `PractitionerPolicySection`: el editor de plazos y seña + el del cargo (`AbsenceFeeEditor`) + «Así lo ve el
  *     paciente» (C-AUS10, `policyPreviewLines` = resolver único + copy único, sobre los borradores). Lo monta «Mi agenda»
  *     (el propio profesional, `self`) y la lista de Configuración.
- *   - `PractitionerPoliciesCard`: General › «Por profesional» (`tenant.sensitive`, D-AUS-15): una fila por profesional que
- *     atiende con el resumen de lo que personalizó y «Personalizar» que abre su sección en línea.
+ *   - `PractitionerPoliciesCard`: Cancelaciones, seña y ausencias › «Por profesional» (`tenant.sensitive`, D-AUS-15): una
+ *     fila por profesional que atiende con el resumen de lo que personalizó. GA SET-2F (C-SET7): **ya no edita**. Antes
+ *     «Personalizar» abría la sección en línea y la misma regla tenía dos hogares (esta tarjeta y Mi agenda); ahora cada
+ *     fila lleva a la ficha de esa persona (`profesionales#cancelaciones:<id>`), donde se monta el MISMO
+ *     `PractitionerPolicySection`. Las actions y su permiso (`tenant.sensitive` para la fila de otro) no cambian.
  *
  * CF6b PSM-U-CFG (C-PSM1, B18): la sección suma, en su propio chunk (`dynamic()`), «Planes: seña y multa» del
  * profesional (`PlanPolicyEditor`, «Usar la del consultorio» o propia EN BLOQUE). La regla viene del loader
@@ -25,10 +28,10 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import dynamic from "next/dynamic";
 import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { MoneyInput } from "@/components/ui/money-input";
-import { useConfirm } from "@/components/ui/confirm-dialog";
+import { PathHintLink } from "@/components/ui/path-hint-link";
+import { PATH_HINTS, configTabHref } from "@/lib/path-hints";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { setPractitionerBookingPolicy } from "@/lib/practitioner-booking-policy";
 import type { BookingChargeKind, BookingPaymentMode } from "@/lib/booking-payment-policy-types";
@@ -38,6 +41,7 @@ import type {
   ConfiguracionPractitionerBookingPolicy,
 } from "@/lib/configuracion-page-loader";
 import { InlineSave } from "./practitioners/inline-save";
+import { FICHA_COPY, fichaHash } from "./practitioners/practitioner-panel-logic";
 import { AbsenceFeeEditor } from "./absence-fee-card";
 import {
   BOOKING_POLICY_UI_COPY as COPY,
@@ -382,7 +386,13 @@ export function PractitionerPolicySection({
   const preview = policyPreviewLines({ practitionerId: row.practitionerId, form: policyDraft, fee: feeDraft, clinic });
 
   return (
-    <div style={{ display: "grid", gap: 14, minWidth: 0 }} data-practitioner-policy-section={row.practitionerId}>
+    // C-SET6 / §2.4 `politica.profesional`: el hogar de las reglas de UN profesional es esta sección, la misma por las dos
+    // puertas de su ficha (Mi agenda › Cancelaciones y cobros, Profesionales › Cancelaciones y cobros).
+    <div
+      style={{ display: "grid", gap: 14, minWidth: 0 }}
+      data-practitioner-policy-section={row.practitionerId}
+      data-set-home="politica.profesional"
+    >
       <PractitionerPolicyEditor
         row={row}
         clinic={clinic}
@@ -429,33 +439,31 @@ export function PractitionerPolicySection({
   );
 }
 
-/** General › «Por profesional»: resumen de cada uno y su sección en línea. */
+/**
+ * Cancelaciones, seña y ausencias › «Por profesional»: RESUMEN de cada uno, sin controles (GA SET-2F, C-SET7). Cada fila
+ * lleva a la sub-pestaña «Cancelaciones y cobros» de su ficha en Profesionales. `readOnly` y `onDirtyChange` quedan en la
+ * firma porque la tarjeta del portal (`portal-settings-card.tsx`) los pasa; un resumen nunca queda con cambios.
+ */
 export function PractitionerPoliciesCard({
   data,
-  readOnly = false,
   onDirtyChange,
 }: {
   data: ConfiguracionBookingPolicyData;
   readOnly?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const confirm = useConfirm();
-  const [open, setOpen] = useState<string | null>(null);
-  const [openDirty, setOpenDirty] = useState(false);
-  useEffect(() => { onDirtyChange?.(openDirty); }, [openDirty, onDirtyChange]);
-  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+  useEffect(() => { onDirtyChange?.(false); }, [onDirtyChange]);
   const depositEnabled = data.clinic.deposit !== null;
 
   return (
     <Card style={{ padding: 20, display: "grid", gap: 12, minWidth: 0 }} data-practitioner-policies>
       <div>
         <EyebrowLabel>{COPY.practitionersTitle}</EyebrowLabel>
-        <div style={{ ...hint, fontSize: 13, marginTop: 4 }}>{COPY.sectionIntroClinic}</div>
+        <div style={{ ...hint, fontSize: 13, marginTop: 4 }}>{FICHA_COPY.summaryIntro}</div>
       </div>
       {data.practitioners.length === 0 && <div style={hint}>{COPY.practitionersEmpty}</div>}
       <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
         {data.practitioners.map((p) => {
-          const isOpen = open === p.practitionerId;
           const effectiveMode: BookingPaymentMode = p.policy?.deposit?.mode ?? data.clinic.deposit?.mode ?? "OFF";
           const warning = depositEnabled ? depositAccountWarning(effectiveMode, p.depositAccountReady, { self: false }) : null;
           return (
@@ -465,38 +473,22 @@ export function PractitionerPoliciesCard({
                   <div style={{ fontSize: 14, fontWeight: 600, color: "var(--navy-900)" }}>{p.name}</div>
                   <div style={hint}>{practitionerPolicySummary(p, depositEnabled)}</div>
                 </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-expanded={isOpen}
-                  onClick={async () => {
-                    // Cambiar de profesional (o cerrar) con cambios sin guardar los perdería: se pregunta antes.
-                    if (open !== null && openDirty) {
-                      const ok = await confirm({
-                        title: "¿Descartar los cambios?",
-                        message: "Tenés cambios sin guardar en los plazos, la seña o el cargo de este profesional.",
-                        confirmLabel: "Descartar",
-                        cancelLabel: "Seguir editando",
-                        tone: "danger",
-                      });
-                      if (!ok) return;
-                    }
-                    setOpen(isOpen ? null : p.practitionerId);
-                    setOpenDirty(false);
-                  }}
-                >
-                  {isOpen ? COPY.closePractitioner : COPY.editPractitioner}
-                </Button>
+                {/* C-SET6: enlace al hogar (la ficha), sin controles propios. Dentro de Configuración el click cambia
+                    de pestaña con el dirty-guard (`goTo`) y la ficha elige a esta persona por el `#`. */}
+                <span data-set-link="politica.profesional" style={{ fontSize: 13, display: "inline-flex", alignItems: "center", minHeight: 44 }}>
+                  <PathHintLink
+                    hint={{
+                      label: FICHA_COPY.summaryLink(p.name),
+                      within: PATH_HINTS.profesionales.within,
+                      href: configTabHref("profesionales", fichaHash("cancelaciones", p.practitionerId)),
+                    }}
+                  />
+                </span>
               </div>
-              {/* ZB-17: abierta, el aviso ya sale adentro de «Seña online» (sin repetirlo en la cabecera). */}
-              {warning && !isOpen && (
+              {warning && (
                 <div role="note" style={warnStyle}>
                   {p.name}: {warning}
                 </div>
-              )}
-              {isOpen && (
-                <PractitionerPolicySection row={p} clinic={data.clinic} readOnly={readOnly} onDirtyChange={setOpenDirty} />
               )}
             </li>
           );

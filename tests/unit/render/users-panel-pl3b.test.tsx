@@ -212,37 +212,37 @@ describe("[PL-3b] invitar · el rol define si atiende", () => {
 });
 
 describe("[PL-3b] turnero por profesional", () => {
-  it("con el turnero del consultorio apagado: switches deshabilitados con «Primero prendé el turnero del consultorio»", () => {
+  // GA SET-2GE (D-SET-8, §2.4 `turnero.profesional`): Usuarios ya no tiene el interruptor; muestra «En el turnero:
+  // Aparece / No aparece» con enlace a la ficha (su único hogar, Profesionales › Turnero). El detalle lo fija
+  // `ga-set-2e.test.tsx` [GA-SET-2E-1]; acá, el mismo reparto de antes (solo quien atiende) con el estado nuevo.
+  const turneroStates = (html: string) => html.match(/data-member-turnero="(on|off)"/g) ?? [];
+  it("con el turnero del consultorio apagado: quien atiende «No aparece», con el motivo, y sin interruptor", () => {
     const html = inTenant(<UsersPanel team={TEAM} pending={[]} viewerRole="OWNER" />, { turnero: false });
-    // Quien atiende (Titular y Kine) tiene el switch; Admin, Secretaría y Facturación no.
-    const switches = html.match(/aria-label="Aparece en el turnero online: [^"]+"/g) ?? [];
-    expect(switches).toEqual([
-      'aria-label="Aparece en el turnero online: Titular Uno"',
-      'aria-label="Aparece en el turnero online: Kine Tres"',
-    ]);
-    expect(html).toMatch(/aria-checked="false" aria-label="Aparece en el turnero online: Kine Tres" disabled=""/);
-    expect(html).toContain(TURNERO_OFF_HINT);
+    // Quien atiende (Titular y Kine) tiene la línea; Admin, Secretaría y Facturación no.
+    expect(turneroStates(html)).toEqual(['data-member-turnero="off"', 'data-member-turnero="off"']);
+    expect(html).toContain("Los turnos online del consultorio están apagados.");
+    expect(html).not.toContain('aria-label="Aparece en el turnero online');
   });
 
-  it("con el turnero prendido: switch activo y refleja el valor del profesional", () => {
+  it("con el turnero prendido: el estado refleja el valor de cada profesional, sin interruptor", () => {
     const team = TEAM.map((m) => (m.membershipId === "kin" ? { ...m, publicBookingEnabled: false } : m));
     const html = inTenant(<UsersPanel team={team} pending={[]} viewerRole="OWNER" />, { turnero: true });
-    expect(html).toMatch(/aria-checked="true" aria-label="Aparece en el turnero online: Titular Uno"(?! disabled)/);
-    expect(html).toMatch(/aria-checked="false" aria-label="Aparece en el turnero online: Kine Tres"(?! disabled)/);
-    expect(html).not.toContain(TURNERO_OFF_HINT);
+    expect(turneroStates(html)).toEqual(['data-member-turnero="on"', 'data-member-turnero="off"']);
+    expect(html).not.toContain("Los turnos online del consultorio están apagados.");
+    expect(html).not.toContain('aria-label="Aparece en el turnero online');
   });
 
   it("Profesionales: la ficha muestra el switch y, apagado el consultorio, lo deshabilita con el aviso", () => {
     const summary = [
       { practitionerId: "pr-kin", name: "Kine Tres", summary: "Lun-Vie 8-13", isFallback: false, rangeCount: 5, locationIds: [] },
     ];
-    const off = inTenant(<PractitionerPanel summary={summary} locations={[]} team={TEAM} sensitive />, { turnero: false });
+    const off = inTenant(<PractitionerPanel initialSub="turnero" summary={summary} locations={[]} team={TEAM} sensitive />, { turnero: false });
     expect(off).toMatch(/aria-label="Aparece en el turnero online: Kine Tres" disabled=""/);
     expect(off).toContain(TURNERO_OFF_HINT);
-    const on = inTenant(<PractitionerPanel summary={summary} locations={[]} team={TEAM} sensitive />, { turnero: true });
+    const on = inTenant(<PractitionerPanel initialSub="turnero" summary={summary} locations={[]} team={TEAM} sensitive />, { turnero: true });
     expect(on).toMatch(/aria-checked="true" aria-label="Aparece en el turnero online: Kine Tres"(?! disabled)/);
     // Sin el equipo (prop opcional hasta el handoff de Configuración) no se inventa un valor: no hay switch.
-    expect(inTenant(<PractitionerPanel summary={summary} locations={[]} />)).not.toContain("Aparece en el turnero online");
+    expect(inTenant(<PractitionerPanel initialSub="turnero" summary={summary} locations={[]} />)).not.toContain("Aparece en el turnero online");
   });
 
   it("copy puro", () => {

@@ -4,8 +4,13 @@
  * Configuración → «Sitio web»: la página pública del consultorio `/<slug>`.
  *
  * CF3 (SD-C, D-CF3-9/D-CF3-10) armó el panel: publicar o no (apagar pide confirmación), la dirección con «Ver mi sitio»
- * y «Copiar», la frase, la descripción (la MISMA del directorio), el contacto (el email no se publica) y los colores
- * (BR-P; dejar la paleta de marca pide confirmación, CF3 ZF5).
+ * y «Copiar», la frase, la descripción (la MISMA del directorio; su único hogar es acá, el Directorio la muestra de
+ * solo lectura) y los colores (BR-P; dejar la paleta de marca pide confirmación, CF3 ZF5).
+ *
+ * GA SET-2S (C-SET8, §2.4 «un solo hogar»): el contacto (teléfono, WhatsApp, email) se mudó a «Datos del consultorio» ›
+ * Contacto (`clinic-contact-card.tsx`). Acá queda el RESUMEN de lo que el sitio muestra, con el enlace a su hogar
+ * (`data-set-link="contacto"`), y el aviso del logo lleva a «Datos del consultorio» › Marca (`data-set-link="logo"`).
+ * El formulario ya no manda el contacto (`updateSiteSettings` lo ignoraría igual).
  *
  * GA SIT-UE + SIT-UI (corrida 6, §4.1/§4.2/§4.6/§4.8/§4.10; recortes del 21-nov: un solo estilo «Precisa», sin vista
  * previa con link ni demos) suma los niveles:
@@ -56,6 +61,8 @@ import {
 } from "@/lib/clinic-site-settings-schemas";
 import type { SiteImageDTO } from "@/lib/clinic-site-images-internal";
 import type { ActionResult } from "@/lib/validation";
+import { PathHintLink } from "@/components/ui/path-hint-link";
+import { PATH_HINTS } from "@/lib/path-hints";
 import { SiteTierHeader } from "./site-panel/site-tier-header";
 import { BaseLayoutField } from "./site-panel/base-layout-field";
 import { SiteContentFields } from "./site-panel/site-content-fields";
@@ -79,12 +86,10 @@ const ShowcaseCard = dynamic(() => import("./site-panel/showcase-card").then((m)
 
 // ───────────────────────────── lógica pura (exportada para los tests) ─────────────────────────────
 
+/** Lo de texto que edita este panel (GA SET-2S: el contacto ya no, su hogar es «Datos del consultorio»). */
 export type SiteFormState = {
   siteTagline: string;
   publicDescription: string;
-  phone: string;
-  whatsapp: string;
-  publicEmail: string;
 };
 
 export type SiteFieldKey = keyof SiteFormState;
@@ -103,11 +108,11 @@ export const SITE_PANEL_COPY = {
   switchLabel: "Publicar el sitio del consultorio",
   on: "El sitio está publicado: cualquiera lo ve con el link y aparece en Google.",
   off: "El sitio no está publicado: la dirección todavía no muestra nada.",
-  emailNote: "El email no se publica en el sitio.",
   reserved:
     "La dirección de tu consultorio coincide con una página de la app, así que el sitio no se puede publicar con ella. Escribinos desde Soporte y te la cambiamos.",
   noLogo: "Tu consultorio todavía no tiene logo: el sitio muestra solo el nombre.",
-  noLogoLink: "Subilo en General",
+  // GA SET-2S (§2.6, Anexo C): el logo vive en «Datos del consultorio» › Marca.
+  noLogoLinkLead: "Subilo en",
   turnOffTitle: "¿Dejar de publicar el sitio?",
   turnOffMessage:
     "El link que compartiste deja de mostrar el consultorio y Google lo va a ir sacando. Lo que cargaste queda guardado y lo podés volver a publicar cuando quieras.",
@@ -125,6 +130,10 @@ export const SITE_PANEL_COPY = {
     `${label} son los colores de tu marca. Si elegís otros y guardás, para volver a ellos escribinos desde Soporte.`,
   contentTitle: "Lo que muestra tu página",
   contactTitle: "Contacto",
+  contactLead: "Lo que el sitio muestra para comunicarse con el consultorio.",
+  contactWhere: "El teléfono, el WhatsApp y el email se cambian en",
+  contactEmpty: "Sin cargar",
+  contactEmailNote: "No se publica en el sitio.",
   afterSave: "Los cambios se ven en tu página unos minutos después de guardar.",
 } as const;
 
@@ -182,13 +191,10 @@ export function formFromSettings(s: Pick<SiteSettings, SiteFieldKey>): SiteFormS
   return {
     siteTagline: s.siteTagline ?? "",
     publicDescription: s.publicDescription ?? "",
-    phone: s.phone ?? "",
-    whatsapp: s.whatsapp ?? "",
-    publicEmail: s.publicEmail ?? "",
   };
 }
 
-const FIELDS: SiteFieldKey[] = ["siteTagline", "publicDescription", "phone", "whatsapp", "publicEmail"];
+const FIELDS: SiteFieldKey[] = ["siteTagline", "publicDescription"];
 const ERROR_KEYS = [...FIELDS, "palette", "instagram", "visitNote", "arrivalNotes", "template", "baseLayout"] as const;
 
 /** Recortado, como lo compara el server: un espacio al final no es un cambio. */
@@ -295,13 +301,7 @@ export async function saveSiteForm(
     siteEnabled: v.siteEnabled,
     ...(v.palette !== undefined ? { palette: v.palette } : {}),
     ...(editor ? { siteUpdatedAt: r.data.siteUpdatedAt ?? editor.expectedSiteUpdatedAt, content } : {}),
-    saved: formFromSettings({
-      siteTagline: v.siteTagline,
-      publicDescription: v.publicDescription,
-      phone: v.phone,
-      whatsapp: v.whatsapp,
-      publicEmail: v.publicEmail,
-    }),
+    saved: formFromSettings({ siteTagline: v.siteTagline, publicDescription: v.publicDescription }),
   };
 }
 
@@ -609,8 +609,12 @@ export function SiteForm({
         {!settings.hasLogo && (
           <div role="note" className={styles.note}>
             <IconAlert size={16} />
-            <span>
-              {SITE_PANEL_COPY.noLogo} <a href="/configuracion?tab=general">{SITE_PANEL_COPY.noLogoLink}</a>.
+            <span data-set-link="logo">
+              {SITE_PANEL_COPY.noLogo} {SITE_PANEL_COPY.noLogoLinkLead}{" "}
+              <PathHintLink hint={PATH_HINTS["general#marca"]} showWithin={false}>
+                Datos del consultorio
+              </PathHintLink>
+              .
             </span>
           </div>
         )}
@@ -634,20 +638,24 @@ export function SiteForm({
             {taglineLen} / {SITE_TAGLINE_MAX}
           </div>
 
-          <FormField
-            as="textarea"
-            rows={5}
-            label="Descripción"
-            value={form.publicDescription}
-            onChange={(v) => set("publicDescription", v)}
-            placeholder="Contá en pocas líneas qué atienden y cómo trabajan."
-            hint="Es la misma descripción que usa el directorio."
-            error={fieldErrors.publicDescription}
-            describedBy="site-description-count"
-            disabled={pending}
-          />
-          <div id="site-description-count" className={`${styles.counter} ${descOver ? styles.counterOver : ""}`}>
-            {descLen} / {SITE_DESCRIPTION_MAX}
+          {/* GA SET-2S (C-SET6): el único editor de la descripción; el Directorio la muestra de solo lectura.
+              `display: contents` para no cambiar la grilla (el contador se pega al campo con su margen negativo). */}
+          <div data-set-home="descripcion" style={{ display: "contents" }}>
+            <FormField
+              as="textarea"
+              rows={5}
+              label="Descripción"
+              value={form.publicDescription}
+              onChange={(v) => set("publicDescription", v)}
+              placeholder="Contá en pocas líneas qué atienden y cómo trabajan."
+              hint="Es la misma descripción que muestra el directorio."
+              error={fieldErrors.publicDescription}
+              describedBy="site-description-count"
+              disabled={pending}
+            />
+            <div id="site-description-count" className={`${styles.counter} ${descOver ? styles.counterOver : ""}`}>
+              {descLen} / {SITE_DESCRIPTION_MAX}
+            </div>
           </div>
 
           {palette !== undefined && paletteOptions.length > 0 && (
@@ -692,40 +700,7 @@ export function SiteForm({
             />
           )}
 
-          {ed && <h3 className={styles.sectionTitle}>{SITE_PANEL_COPY.contactTitle}</h3>}
-          <div className={styles.contact}>
-            <FormField
-              label="Teléfono"
-              type="tel"
-              value={form.phone}
-              onChange={(v) => set("phone", v)}
-              placeholder="0341 455-1234"
-              error={fieldErrors.phone}
-              disabled={pending}
-              autoComplete="off"
-            />
-            <FormField
-              label="WhatsApp"
-              type="tel"
-              value={form.whatsapp}
-              onChange={(v) => set("whatsapp", v)}
-              placeholder="341 555-1234"
-              hint="Un celular. El sitio arma el botón de WhatsApp con él."
-              error={fieldErrors.whatsapp}
-              disabled={pending}
-              autoComplete="off"
-            />
-            <FormField
-              label="Email del consultorio"
-              type="email"
-              value={form.publicEmail}
-              onChange={(v) => set("publicEmail", v)}
-              hint={SITE_PANEL_COPY.emailNote}
-              error={fieldErrors.publicEmail}
-              disabled={pending}
-              autoComplete="off"
-            />
-          </div>
+          <SiteContactSummary settings={settings} />
         </div>
 
         {error && (
@@ -790,6 +765,45 @@ export function SiteForm({
 }
 
 /**
+ * GA SET-2S (C-SET8): el contacto que muestra el sitio, de solo lectura, con el enlace a su único hogar. Los valores son
+ * los que leyó `getSiteSettings` al abrir la pestaña (la tarjeta de Contacto revalida `/configuracion` al guardar).
+ * Exportado para el test de render.
+ */
+export function SiteContactSummary({ settings }: { settings: Pick<SiteSettings, "phone" | "whatsapp" | "publicEmail"> }) {
+  const rows: { label: string; value: string | null; note?: string }[] = [
+    { label: "Teléfono", value: settings.phone },
+    { label: "WhatsApp", value: settings.whatsapp },
+    { label: "Email del consultorio", value: settings.publicEmail, note: SITE_PANEL_COPY.contactEmailNote },
+  ];
+  return (
+    <section data-set-link="contacto" aria-labelledby="site-contact-title" className={styles.contactSummary}>
+      <h3 id="site-contact-title" className={styles.sectionTitle}>
+        {SITE_PANEL_COPY.contactTitle}
+      </h3>
+      <p className={styles.state}>{SITE_PANEL_COPY.contactLead}</p>
+      <dl className={styles.contactList}>
+        {rows.map((r) => (
+          <div key={r.label} className={styles.contactRow}>
+            <dt>{r.label}</dt>
+            <dd>
+              {r.value ?? <span className={styles.contactEmpty}>{SITE_PANEL_COPY.contactEmpty}</span>}
+              {r.note && r.value && <span className={styles.contactEmpty}> · {r.note}</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className={styles.state}>
+        {SITE_PANEL_COPY.contactWhere}{" "}
+        <PathHintLink hint={PATH_HINTS["general#contacto"]} showWithin={false}>
+          Datos del consultorio
+        </PathHintLink>
+        .
+      </p>
+    </section>
+  );
+}
+
+/**
  * BR-P: «Colores del sitio y del turnero». Botones con `aria-pressed` (mismo patrón que la paleta de Apariencia), con el
  * nombre visible además del swatch: el color solo no alcanza para elegir (WCAG 1.4.1). Exportado para el test de render.
  */
@@ -811,7 +825,7 @@ export function SitePaletteField({
   const savedBrand = saved ? brandPaletteFor(saved) : null;
   const leavingBrand = savedBrand !== null && value !== saved;
   return (
-    <fieldset className={styles.paletteField} aria-describedby="site-palette-hint">
+    <fieldset className={styles.paletteField} aria-describedby="site-palette-hint" data-set-home="paleta.publica">
       <legend className={styles.paletteLegend}>{SITE_PANEL_COPY.paletteLegend}</legend>
       <div className={styles.paletteGrid}>
         {options.map((p) => {

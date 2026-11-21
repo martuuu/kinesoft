@@ -8,14 +8,18 @@
  * `tenant.sensitive` (T3, C-AS1). La Secretaria con «Configuración» no la prende ni edita lo que dice.
  *
  * Soporte: desde GA SIT-S (D-SIT-18, D-GA-3) `updateSiteSettings` está en `SUPPORT_WRITABLE_ACTIONS` para el
- * CONTENIDO (textos, contacto, colores, estilo, secciones, indicaciones). Publicar sigue sin ser «ayudar a configurar»
+ * CONTENIDO (textos, colores, estilo, secciones, indicaciones). Publicar sigue sin ser «ayudar a configurar»
  * (default de SD-S): si el guardado de un soporte cambia el interruptor, se revierte entero (`SupportCannotPublish`);
  * el superadmin la prende o apaga desde Plataforma con doble audit (`setPlatformTenantSite`, `lib/platform-tenants.ts`).
  *
+ * GA SET-2S (C-SET8.6): el contacto (teléfono, WhatsApp, email) ya NO se escribe acá: su hogar es «Datos del consultorio»
+ * › Contacto (`lib/clinic-contact.ts#updateClinicContact`). El input todavía acepta las tres claves (un JS viejo las
+ * manda) y se ignoran; `getSiteSettings` las sigue devolviendo para el resumen con enlace del panel.
+ *
  * Escritura (una tx, `runWithRls`):
- *   1. `updateTenantProfileInTx` (núcleo de BO2-D compartido con /plataforma y `updateTenantBasics`): FOR UPDATE de la
- *      fila + CAS contra `expectedUpdatedAt` + diff del contacto (teléfono, WhatsApp, email). El CAS acá es
- *      OBLIGATORIO: el superadmin puede estar cambiando el mismo contacto o el switch desde Plataforma.
+ *   1. `updateTenantProfileInTx` (núcleo de BO2-D compartido con /plataforma y `updateTenantBasics`) con el patch VACÍO:
+ *      solo el FOR UPDATE de la fila + el CAS contra `expectedUpdatedAt`. El CAS acá es OBLIGATORIO: el superadmin
+ *      puede estar cambiando el switch desde Plataforma, y la tarjeta de contacto escribe la misma fila.
  *   2. Diff y write de lo propio de la sede (switch, frase, descripción) con `updatedAt` estrictamente mayor que el que
  *      dejó el paso 1 (dos writes en el mismo ms dejarían pasar un CAS viejo; mismo motivo que el núcleo).
  *      `siteEnabledAt` = ahora SOLO al pasar de apagada a prendida; apagar no lo borra (auditoría, M22).
@@ -25,8 +29,7 @@
  * Después del commit (nunca adentro: un rollback dejaría el cache invalidado contra datos viejos y otro request lo
  * llenaría con el estado previo): `CLINIC_SITES_TAG` (snapshot de la sede), `tags.directory()` (el directorio publica
  * la misma descripción y el mismo contacto, `lib/directory-internal.ts:52`), `/<slug>` (ISR de la sede),
- * `/configuracion` y, si cambió el contacto o los colores, el turnero (`clinicPhone` del turnero, PR-T; BR-P: el
- * turnero pinta `Tenant.palette`).
+ * `/configuracion` y, si cambiaron los colores, el turnero (BR-P: el turnero pinta `Tenant.palette`).
  *
  * BR-P · «Colores del sitio y del turnero» (`palette`): las cuatro generales o la de marca que el consultorio tenga
  * ASIGNADA (hoy = la que ya tiene guardada; la asigna Plataforma, `setPlatformTenantSite`). Se valida contra la fila
@@ -383,7 +386,8 @@ async function updateSiteSettingsImpl(
     r = await runWithRls(actor.tenantId, async (tx) => {
       const profile = await updateTenantProfileInTx(tx, {
         tenantId: actor.tenantId,
-        patch: { phone: v.phone, whatsapp: v.whatsapp, publicEmail: v.publicEmail },
+        // GA SET-2S: sin contacto (lo escribe `updateClinicContact`): el núcleo solo bloquea y compara la versión.
+        patch: {},
         expectedUpdatedAt: new Date(expected.data),
       });
       if (!profile.ok) return profile;
@@ -394,7 +398,8 @@ async function updateSiteSettingsImpl(
       });
       if (!cur) return { ok: false as const, reason: "not-found" as const };
 
-      const changed: SiteSettingsKey[] = [...profile.changed] as SiteSettingsKey[];
+      // Con el patch vacío el núcleo no cambia nada: lo de abajo es todo lo que este guardado puede tocar.
+      const changed: SiteSettingsKey[] = [];
       const data: {
         siteEnabled?: boolean;
         siteEnabledAt?: Date;
@@ -476,7 +481,7 @@ async function updateSiteSettingsImpl(
     revalidateTag(tags.directory());
     revalidatePath(`/${r.slug}`);
     revalidatePath("/configuracion");
-    if (r.changed.some((k) => k === "phone" || k === "whatsapp" || k === "publicEmail" || k === "palette")) {
+    if (r.changed.includes("palette")) {
       revalidatePath(`/c/${r.slug}/booking`);
     }
   }

@@ -20,8 +20,15 @@
  *   - `firma` → «Mi perfil» (`id="firma"`): cómo firmás y la firma escaneada;
  *   - `respaldo` → «Respaldo y exportación» (`id="respaldo"`): la carpeta de respaldo de este dispositivo;
  *   - `diagnosticos` → «Diagnósticos» (`id="propios"`): los diagnósticos propios.
+ *
+ * GA SET-2P (D-SET-7, C-SET6): la matrícula impresa dejó «Cómo firmás»: vive en «Mi perfil › Matrícula»
+ * («Cómo sale en tus fichas y en el turnero», `PrintedLicenseForm` de `mi-perfil-panel.tsx`). En la vista `firma` queda
+ * el título y la firma escaneada en una sola tarjeta; el título se guarda con la matrícula GUARDADA (la action escribe
+ * los dos juntos) y se re-sincroniza cuando el server devuelve el árbol nuevo. Sin `view` (la vista vieja de «Mis
+ * fichas», que ya no monta nadie en la app) el formulario sigue con los dos campos. Cada tarjeta lleva su marcador de
+ * hogar único (`data-set-home`) y su alcance (`ScopeTag`).
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -42,6 +49,7 @@ import type { TenantDiagnosisRow } from "@/lib/diagnoses-types";
 import { PracticeAssetField, type PracticeAssetState } from "./practice-asset-field";
 import { applyDiagnosisChange, normalizeLicenseInput, splitTenantDiagnoses } from "./mis-fichas-logic";
 import { ErrorBox } from "../controls";
+import { ScopeTag } from "../scope-tag";
 
 const BackupSetup = dynamic(() => import("@/components/fichas/backup-setup").then((m) => m.BackupSetup), {
   ssr: false,
@@ -93,30 +101,33 @@ export function FichasPanel({
   return (
     <div data-fichas-view={view ?? "all"} style={{ display: "grid", gridTemplateColumns: "1fr", gap: 14 }}>
       {shows("firma") && (
-      <>
-      <Card id="firma" style={{ padding: 20, scrollMarginTop: 80 }}>
-        <EyebrowLabel>{COPY.honorific}</EyebrowLabel>
-        <p style={{ fontSize: 13, color: "var(--navy-500)", margin: "6px 0 0", lineHeight: 1.45, maxWidth: 640 }}>
-          {COPY.signatureIntro}
-        </p>
-        <SignatureInfoForm me={me} readOnly={readOnly} onDirtyChange={onDirtyChange} />
-      </Card>
-
-      <Card style={{ padding: 20 }}>
-        <PracticeAssetField
-          kind="signature"
-          initial={me.signature}
-          label={COPY.signature}
-          hint={COPY.signatureHint}
-          formatHint={PRACTICE_ASSET_COPY.signatureFormat}
-          disabled={readOnly}
-        />
-      </Card>
-      </>
+        <Card id="firma" style={{ padding: 20, scrollMarginTop: 80, display: "grid", gap: 16 }} data-set-home="firma">
+          <div>
+            <div style={cardHead}>
+              <EyebrowLabel as="h2">{COPY.honorific}</EyebrowLabel>
+              <ScopeTag scope="tuyo-aqui" />
+            </div>
+            <p style={cardIntro}>{COPY.signatureIntro}</p>
+            <SignatureInfoForm me={me} readOnly={readOnly} onDirtyChange={onDirtyChange} withLicense={view === undefined} />
+          </div>
+          <div style={{ borderTop: "1px solid var(--navy-100)", paddingTop: 14 }}>
+            <PracticeAssetField
+              kind="signature"
+              initial={me.signature}
+              label={COPY.signature}
+              hint={COPY.signatureHint}
+              formatHint={PRACTICE_ASSET_COPY.signatureFormat}
+              disabled={readOnly}
+            />
+          </div>
+        </Card>
       )}
 
       {shows("respaldo") && (
-        <Card id="respaldo" style={{ padding: 20, scrollMarginTop: 80 }}>
+        <Card id="respaldo" style={{ padding: 20, scrollMarginTop: 80, display: "grid", gap: 10 }} data-set-home="respaldo">
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <ScopeTag scope="dispositivo" />
+          </div>
           <BackupSetup scope={backupScope} variant="panel" />
         </Card>
       )}
@@ -126,23 +137,47 @@ export function FichasPanel({
   );
 }
 
+const cardHead: React.CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" };
+const cardIntro: React.CSSProperties = { fontSize: 13, color: "var(--navy-500)", margin: "6px 0 0", lineHeight: 1.45, maxWidth: 640 };
+
 function SignatureInfoForm({
   me,
   readOnly,
   onDirtyChange,
+  withLicense,
 }: {
   me: FichasPanelMe;
   readOnly: boolean;
   onDirtyChange?: (dirty: boolean) => void;
+  /**
+   * GA SET-2P: false en la vista `firma` (la matrícula impresa se edita en Mi perfil › Matrícula). Sin el campo, se
+   * manda la matrícula GUARDADA (la action escribe título y matrícula juntos).
+   */
+  withLicense: boolean;
 }) {
   const [saved, setSaved] = useState({ honorific: me.honorific, licenseNumber: me.licenseNumber });
   const [honorific, setHonorific] = useState<Honorific | "">(me.honorific ?? "");
   const [license, setLicense] = useState(me.licenseNumber ?? "");
+  // GA SET-2P · re-render (regla (b)): el árbol nuevo del server (se guardó la matrícula impresa en Mi perfil, otra
+  // pestaña) es la base nueva; el borrador se reemplaza solo si no había cambios sin guardar. Sin esto, guardar el
+  // título después de cambiar la impresa en Mi perfil la volvía a la de antes.
+  const propHonorific = me.honorific;
+  const propLicense = me.licenseNumber;
+  const touched = useRef(false);
+  useEffect(() => {
+    setSaved({ honorific: propHonorific, licenseNumber: propLicense });
+    if (!touched.current) {
+      setHonorific(propHonorific ?? "");
+      setLicense(propLicense ?? "");
+    }
+  }, [propHonorific, propLicense]);
   // CF5-V (§32, §1d): editor en línea que queda abierto → `SaveButton` («Sin cambios» / «Guardando…» / «Guardado ✓»),
   // sin toast; el error de la action, inline. Re-render (regla (d)): lo guardado se copia a `saved`, que es contra lo
   // que se mide el dirty (la action no devuelve la fila; lo que mandamos es lo que quedó, ya normalizado).
   const save = useSaveAction({ errorTo: "inline" });
-  const dirty = (honorific || null) !== saved.honorific || normalizeLicenseInput(license) !== saved.licenseNumber;
+  const dirty =
+    (honorific || null) !== saved.honorific || (withLicense && normalizeLicenseInput(license) !== saved.licenseNumber);
+  touched.current = dirty;
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -153,7 +188,10 @@ function SignatureInfoForm({
   const submit = async () => {
     // Enter envía igual con el botón en `aria-disabled` (§1b): la guardia va acá.
     if (!dirty || save.busy || readOnly) return;
-    const next = { honorific: (honorific || null) as Honorific | null, licenseNumber: normalizeLicenseInput(license) };
+    const next = {
+      honorific: (honorific || null) as Honorific | null,
+      licenseNumber: withLicense ? normalizeLicenseInput(license) : saved.licenseNumber,
+    };
     const out = await save.run(() => updateOwnSignatureInfo(next), { key: "info" });
     if (out.kind !== "ok") return;
     setSaved(next);
@@ -181,18 +219,20 @@ function SignatureInfoForm({
           options={[{ value: "", label: COPY.honorificNone }, ...HONORIFIC_OPTIONS.map((o) => ({ value: o.value, label: o.label }))]}
           disabled={readOnly}
         />
-        <FormField
-          label={COPY.license}
-          name="licenseNumber"
-          value={license}
-          onChange={(v) => {
-            setLicense(v);
-            save.markEdited("info");
-          }}
-          hint={COPY.licenseHint}
-          disabled={readOnly}
-          autoComplete="off"
-        />
+        {withLicense && (
+          <FormField
+            label={COPY.license}
+            name="licenseNumber"
+            value={license}
+            onChange={(v) => {
+              setLicense(v);
+              save.markEdited("info");
+            }}
+            hint={COPY.licenseHint}
+            disabled={readOnly}
+            autoComplete="off"
+          />
+        )}
       </div>
       <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         {save.error && (
@@ -226,13 +266,20 @@ function OwnDiagnosesCard({ readOnly }: { readOnly: boolean }) {
   const save = useSaveAction();
   const confirm = useConfirm();
 
-  const load = useCallback(() => {
-    setList({ status: "loading" });
-    listTenantDiagnoses()
+  // GA SET-2PA (carga, C-SET10.5): «Reintentar» deja el error a la vista con el botón en «Reintentando…» (antes la
+  // tarjeta saltaba a «Cargando diagnósticos…» y el botón desaparecía bajo el dedo).
+  const [retrying, setRetrying] = useState(false);
+  const load = useCallback((quiet = false) => {
+    if (quiet) setRetrying(true);
+    else setList({ status: "loading" });
+    return listTenantDiagnoses()
       .then((rows) => setList({ status: "ready", rows }))
-      .catch(() => setList({ status: "error" }));
+      .catch(() => setList({ status: "error" }))
+      .finally(() => setRetrying(false));
   }, []);
-  useEffect(load, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const { live, archived } = useMemo(() => splitTenantDiagnoses(list.status === "ready" ? list.rows : []), [list]);
 
@@ -256,8 +303,11 @@ function OwnDiagnosesCard({ readOnly }: { readOnly: boolean }) {
   };
 
   return (
-    <Card id="propios" style={{ padding: 20, scrollMarginTop: 80 }}>
-      <EyebrowLabel>{COPY.ownDiagnoses}</EyebrowLabel>
+    <Card id="propios" style={{ padding: 20, scrollMarginTop: 80 }} data-set-home="diagnosticos.propios">
+      <div style={cardHead}>
+        <EyebrowLabel as="h2">{COPY.ownDiagnoses}</EyebrowLabel>
+        <ScopeTag scope="consultorio" />
+      </div>
       <p style={{ fontSize: 13, color: "var(--navy-500)", margin: "6px 0 12px", lineHeight: 1.45, maxWidth: 640 }}>
         {COPY.ownDiagnosesHint}
       </p>
@@ -269,7 +319,7 @@ function OwnDiagnosesCard({ readOnly }: { readOnly: boolean }) {
       {list.status === "error" && (
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <ErrorBox>{COPY.ownDiagnosesFailed}</ErrorBox>
-          <Button type="button" variant="ghost" size="sm" onClick={load}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => void load(true)} busy={retrying} busyText="Reintentando…">
             Reintentar
           </Button>
         </div>
@@ -286,7 +336,7 @@ function OwnDiagnosesCard({ readOnly }: { readOnly: boolean }) {
               busy={save.isBusy(`archive:${row.id}`)}
               locked={save.busy}
               readOnly={readOnly}
-              onRename={() => setEditing(row)}
+              onOpenRename={() => setEditing(row)}
               onArchive={() => void archive(row)}
             />
           ))}
@@ -325,7 +375,7 @@ export function DiagnosisRowItem({
   busy,
   locked = false,
   readOnly,
-  onRename,
+  onOpenRename,
   onArchive,
 }: {
   row: TenantDiagnosisRow;
@@ -334,7 +384,8 @@ export function DiagnosisRowItem({
   /** Hay otra escritura en vuelo en la lista: los botones se deshabilitan sin cambiar de texto. */
   locked?: boolean;
   readOnly: boolean;
-  onRename?: () => void;
+  /** Abre el Drawer de renombrar (no escribe: el Drawer tiene su propio botón con `busy`). */
+  onOpenRename?: () => void;
   onArchive?: () => void;
 }) {
   const manage = row.canManage && !row.archived && !readOnly;
@@ -370,7 +421,7 @@ export function DiagnosisRowItem({
       {manage && (
         <div style={{ display: "flex", gap: 8 }}>
           {/* [T4-Z] El nombre del diagnóstico en el `aria-label`: en la lista hay un «Renombrar»/«Archivar» por fila. */}
-          <Button type="button" variant="ghost" size="sm" onClick={onRename} disabled={busy || locked} aria-label={`${COPY.rename} «${row.title}»`}>
+          <Button type="button" variant="ghost" size="sm" onClick={onOpenRename} disabled={busy || locked} aria-label={`${COPY.rename} «${row.title}»`}>
             {COPY.rename}
           </Button>
           <Button

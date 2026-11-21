@@ -236,6 +236,7 @@ export function ExceptionsEditor({
         <div style={{ display: "grid", gap: 8 }}>
           <ErrorBox>{loadError}</ErrorBox>
           <div>
+            {/* load-ok: reintentar limpia el error y en su lugar aparece «Cargando…» al instante (el botón se va). */}
             <Button variant="ghost" onClick={() => void load()}>
               Reintentar
             </Button>

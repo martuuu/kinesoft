@@ -325,7 +325,7 @@ export function PlanChangeDrawer({
             <span>{error}</span>
             {canRefresh && to && (
               <div>
-                <Button type="button" variant="ghost" onClick={() => void load(to)} disabled={loading}>
+                <Button type="button" variant="ghost" onClick={() => void load(to)} disabled={loading} busy={loading}>
                   Actualizar
                 </Button>
               </div>

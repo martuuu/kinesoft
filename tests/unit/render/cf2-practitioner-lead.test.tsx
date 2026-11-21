@@ -144,27 +144,30 @@ describe("[CF2-TU2] PractitionerLeadEditor", () => {
   });
 });
 
-describe("[CF2-TU2] Profesionales › Horarios", () => {
-  it("[CF2-TU2-9] monta el editor de anticipación debajo de las reglas (y no sin `publicLead`)", () => {
-    const h = wrap(<PractitionerPanel summary={[ROW]} locations={[]} />);
+// GA SET-2F (C-SET7): la anticipación y las reglas se mudaron a la sub-pestaña «Turnero» de la ficha, con la
+// anticipación primero (es lo del turnero; las reglas de la agenda van después).
+describe("[CF2-TU2] Profesionales › Turnero", () => {
+  it("[CF2-TU2-9] monta el editor de anticipación antes de las reglas (y no sin `publicLead`)", () => {
+    const h = wrap(<PractitionerPanel initialSub="turnero" summary={[ROW]} locations={[]} />);
     const rules = h.indexOf("data-agenda-rules-editor");
     const lead = h.indexOf("data-lead-editor");
     expect(rules).toBeGreaterThan(-1);
-    expect(lead).toBeGreaterThan(rules);
+    expect(lead).toBeGreaterThan(-1);
+    expect(lead).toBeLessThan(rules);
     const { publicLead: _l, ...bare } = ROW;
-    expect(wrap(<PractitionerPanel summary={[bare]} locations={[]} />)).not.toContain("data-lead-editor");
+    expect(wrap(<PractitionerPanel initialSub="turnero" summary={[bare]} locations={[]} />)).not.toContain("data-lead-editor");
   });
 
   it("[CF2-TU2-10] «Ocultar su contacto del turnero» solo para `tenant.sensitive` y con el contacto prendido", () => {
     const on = { ...ROW, leadContactShown: true };
-    expect(text(wrap(<PractitionerPanel summary={[on]} locations={[]} sensitive />))).toContain(
+    expect(text(wrap(<PractitionerPanel initialSub="turnero" summary={[on]} locations={[]} sensitive />))).toContain(
       "Ocultar su contacto del turnero"
     );
-    expect(text(wrap(<PractitionerPanel summary={[on]} locations={[]} />))).not.toContain("Ocultar su contacto");
+    expect(text(wrap(<PractitionerPanel initialSub="turnero" summary={[on]} locations={[]} />))).not.toContain("Ocultar su contacto");
     expect(
-      text(wrap(<PractitionerPanel summary={[{ ...ROW, leadContactShown: false }]} locations={[]} sensitive />))
+      text(wrap(<PractitionerPanel initialSub="turnero" summary={[{ ...ROW, leadContactShown: false }]} locations={[]} sensitive />))
     ).not.toContain("Ocultar su contacto");
-    expect(text(wrap(<PractitionerPanel summary={[ROW]} locations={[]} sensitive />))).not.toContain("Ocultar su contacto");
+    expect(text(wrap(<PractitionerPanel initialSub="turnero" summary={[ROW]} locations={[]} sensitive />))).not.toContain("Ocultar su contacto");
   });
 
   it("[CF2-TU2-11] el botón de ocultar explica qué pasa y usa el confirm del design system", () => {

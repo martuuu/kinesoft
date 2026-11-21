@@ -2,7 +2,7 @@
 
 import type { CSSProperties } from "react";
 import { IconBell, IconCal, IconCheck, IconHome, IconLogout, IconSettings, IconUsers } from "@/components/ui/icons";
-import { PublicBookingSwitch, OWN_TURNERO_OFF_HINT } from "@/components/configuracion/panels/practitioners/public-booking-switch";
+import { OwnTurneroMenuItem } from "./own-turnero-item";
 import { MY_AGENDA_HREF, SUPPORT_HELP_HREF } from "./shell-links";
 import { preloadAppearance } from "./appearance-loader";
 import { CHOOSE_TENANT_HREF } from "./tenant-switcher";
@@ -18,9 +18,11 @@ import { UserAvatar } from "./user-photo-context";
  * existe abierto: con sus ítems, sus estilos inline, «Instalar la app» y el switch del turnero propio eran ~1,4 kB gz
  * en /agenda, que estaba en 179,8/180 (objetivo E10: ≤ 178,5).
  *
- * Por eso «Instalar la app» y el switch se importan directo acá (antes cada uno tenía su `import()` en el menú): el
- * panel entero ya baja aparte. El contenido, el orden y los destinos son los de antes (historia en
- * `topbar-account-menu.tsx`).
+ * Por eso «Instalar la app» se importa directo acá (antes tenía su `import()` en el menú): el panel entero ya baja
+ * aparte. El contenido, el orden y los destinos son los de antes (historia en `topbar-account-menu.tsx`).
+ *
+ * GA SET-2M (D-SET-8): el switch del turnero propio se fue; en su lugar «Turnero online · Aparecés / No aparecés», un
+ * enlace a Mi agenda, donde vive el interruptor (`own-turnero-item.tsx`).
  */
 export function AccountMenuPanel({
   name,
@@ -104,20 +106,7 @@ export function AccountMenuPanel({
       <a href={SUPPORT_HELP_HREF} role="menuitem" style={itemStyle}>
         <IconBell size={14} /> Ayuda y soporte
       </a>
-      {ownPublicBooking && (
-        <div
-          role="none"
-          data-own-public-booking
-          style={{ padding: "10px 12px", margin: "4px 0", borderTop: "1px solid rgba(15,30,51,0.06)", borderBottom: "1px solid rgba(15,30,51,0.06)" }}
-        >
-          <PublicBookingSwitch
-            practitionerId={ownPublicBooking.practitionerId}
-            name={name}
-            enabled={ownPublicBooking.enabled}
-            offHint={OWN_TURNERO_OFF_HINT}
-          />
-        </div>
-      )}
+      {ownPublicBooking && <OwnTurneroMenuItem enabled={ownPublicBooking.enabled} style={itemStyle} />}
       {canSwitch && (
         <a href={CHOOSE_TENANT_HREF} role="menuitem" style={itemStyle}>
           <IconHome size={14} /> Cambiar de consultorio

@@ -33,6 +33,7 @@ import type {
 } from "@/lib/plan-policy-types";
 import type { ConfiguracionClinicBookingPolicy } from "@/lib/configuracion-page-loader";
 import { InlineSave } from "./practitioners/inline-save";
+import { ScopeTag } from "../scope-tag";
 import {
   PLAN_POLICY_UI_COPY as COPY,
   planLateCancelLabel,
@@ -356,22 +357,41 @@ export function PlanPolicyEditor({
   );
 }
 
-/** General › «Planes: seña y multa» del consultorio (debajo de «Cargo por ausencia», B18). */
+/**
+ * «Planes: seña y multa» del consultorio (B18). GA SET-2C (§2.2): en «Cancelaciones, seña y ausencias» va `embedded`,
+ * como segunda pieza de la tarjeta «Planes» (la primera es «Cobro de planes»): sin tarjeta propia, con un subtítulo, y
+ * el alcance lo dice la tarjeta de afuera. Sin `embedded`, la tarjeta suelta de siempre, con su alcance. Es el hogar
+ * único de la regla del plan del consultorio (C-SET6, `planes.regla`); el editor y su guardado no cambian.
+ */
+const EMBEDDED_TITLE = "Seña y multa de los planes";
+
 export function PlanPolicyCard({
   clinic,
   readOnly = false,
   onDirtyChange,
+  embedded = false,
 }: {
   clinic: ConfiguracionClinicBookingPolicy;
   readOnly?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
+  embedded?: boolean;
 }) {
-  return (
-    <Card style={{ padding: 20, display: "grid", gap: 12, minWidth: 0 }} data-plan-policy-card>
-      <div>
-        <EyebrowLabel>{COPY.title}</EyebrowLabel>
-        <div style={{ ...hint, fontSize: 13, marginTop: 4 }}>{COPY.clinicIntro}</div>
-      </div>
+  const content = (
+    <div style={{ display: "grid", gap: 12, minWidth: 0 }} data-set-home="planes.regla">
+      {embedded ? (
+        <div>
+          <h3 style={{ margin: 0, fontSize: 14, fontWeight: 700, color: "var(--navy-900)" }}>{EMBEDDED_TITLE}</h3>
+          <div style={{ ...hint, fontSize: 13, marginTop: 4 }}>{COPY.clinicIntro}</div>
+        </div>
+      ) : (
+        <div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+            <EyebrowLabel>{COPY.title}</EyebrowLabel>
+            <ScopeTag scope="consultorio" />
+          </div>
+          <div style={{ ...hint, fontSize: 13, marginTop: 4 }}>{COPY.clinicIntro}</div>
+        </div>
+      )}
       <div role="note" style={{ ...hint, color: "var(--navy-700)" }}>
         {COPY.clinicNote}
       </div>
@@ -384,6 +404,18 @@ export function PlanPolicyCard({
         readOnly={readOnly}
         onDirtyChange={onDirtyChange}
       />
+    </div>
+  );
+  if (embedded) {
+    return (
+      <section style={{ minWidth: 0 }} data-plan-policy-card data-embedded="">
+        {content}
+      </section>
+    );
+  }
+  return (
+    <Card style={{ padding: 20, minWidth: 0 }} data-plan-policy-card>
+      {content}
     </Card>
   );
 }

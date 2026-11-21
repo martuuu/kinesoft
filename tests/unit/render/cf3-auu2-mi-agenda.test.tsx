@@ -260,20 +260,18 @@ describe("[CF3-AUU2] secciones de «Mi agenda»", () => {
     mounted.length = 0;
     const html = wrap(<MiAgendaPanel data={DATA} clinicName="TMP" agendaCatalog={{ locations: [], rooms: [] }} />);
     const order = Array.from(html.matchAll(/data-mi-agenda-section="([^"]+)"/g), (m) => m[1]);
-    // CF4 PNU (§31.4 punto 3): «Servicios y precios» vuelve a ser la PRIMERA; «Avisos» es una línea con el link a su
-    // pestaña. CF6d (C-QF-PRF): la tarjeta «Tu perfil» (foto y matrícula) se mudó a la pestaña «Mi perfil» y al final
-    // queda su línea (`ph-u1-photo-section.test.tsx` [PH-U1-8], `cf6d-prf.test.tsx` [CF6D-PRF3]).
-    expect(order).toEqual(["servicios", "horarios", "excepciones", "turnero", "avisos", "mi-perfil"]);
+    // CF4 PNU (§31.4 punto 3): «Servicios» vuelve a ser la PRIMERA. GA SET-2F (C-SET7): sin las líneas del pie
+    // («Avisos» y «Mi perfil»: son vecinas en la barra) y con los nombres de la ficha (`ga-set-2f.test.tsx`).
+    expect(order).toEqual(["servicios", "horarios", "excepciones", "turnero"]);
     const t = text(html);
     for (const title of [
       MI_AGENDA_COPY.sectionServices,
       MI_AGENDA_COPY.sectionWeek,
       MI_AGENDA_COPY.sectionExceptions,
       MI_AGENDA_COPY.cardTurnero,
-      MI_AGENDA_COPY.avisosLink,
-      MI_PERFIL_COPY.agendaLink,
     ])
       expect(t).toContain(title);
+    expect(t).not.toContain(MI_PERFIL_COPY.agendaLine);
     // Literal y no `MI_AGENDA_COPY.sectionProfile`: esa clave quedó sin uso y se puede borrar (QF-PRF-H2).
     expect(t).not.toContain("Tu perfil");
     expect(mounted.find((m) => m.editor === "services")?.props).toMatchObject({ practitionerId: "pr_1", scope: "self" });

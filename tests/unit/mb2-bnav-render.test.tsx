@@ -204,6 +204,8 @@ describe("[MB2-NAV] teclado, «Más» y aria-current", () => {
     expect(isRow(linkTag(html, "/configuracion"))).toBe(true);
     expect(isRow(linkTag(html, "/configuracion?tab=soporte"))).toBe(true);
     expect(html).toMatch(/<button [^>]*class="k-sheet-row[^"]*"[^>]*>[\s\S]*?Apariencia/);
+    // GA SET-2M (D-SET-12): Apariencia es el único hogar de la paleta y de la vista semanal; la bajada lo dice.
+    expect(html).toContain("Colores, vista semanal, barra inferior y diseño");
     expect(isRow(linkTag(html, "/elegir-consultorio"))).toBe(true);
     expect(html).toMatch(/Cambiar de consultorio/);
     expect(isRow(linkTag(html, "/cuenta/perfil-publico"))).toBe(true);

@@ -595,14 +595,14 @@ export function supportAccessEmail(p: {
     "Mientras dure el acceso, soporte ve lo mismo que un/a Secretario/a (nada de historia clínica) y solo puede cambiar la Configuración. Todo lo que hace queda registrado.";
   return compose({
     subject: `Soporte de ${BRAND_NAME} entró a ${tenant}`,
-    preheader: `Podés ver el detalle en ${pathHintText(PATH_HINTS["soporte#accesos"])}.`,
+    preheader: `Podés ver el detalle en ${pathHintText(PATH_HINTS["accesos-soporte"])}.`,
     context: tenant,
     title: "Soporte entró a tu consultorio",
     paragraphs: [lead, second],
     htmlParagraphs: [leadHtml, escapeHtml(second)],
     ctas: [{ label: "Ver accesos de soporte", url: p.url }],
     // CF5-X (E5, UX §4): sin «Configuración → …»; el lugar es el del botón (misma URL absoluta).
-    afterCta: [`Los vas a encontrar en ${pathHintText(PATH_HINTS["soporte#accesos"])}: cada uno con el motivo y cuándo terminó.`],
+    afterCta: [`Los vas a encontrar en ${pathHintText(PATH_HINTS["accesos-soporte"])}: cada uno con el motivo y cuándo terminó.`],
     footer: [
       `Te llegó este mail porque sos titular de ${tenant} en ${BRAND_NAME} y el equipo de soporte entró a ayudarte.`,
       "Si no pediste ayuda, respondé este mail y lo revisamos.",
@@ -717,7 +717,9 @@ export function tenantExportRequestEmail(p: { tenantName: string; url: string })
   const leadHtml = `El equipo de ${BRAND_NAME} te pide que descargues el export de los datos de ${strong(tenant)}.`;
   // BO-Z (B6): sin «el botón aparece en la pantalla que ves al entrar»: con varios consultorios esa pantalla podía
   // ser la de otro. El botón del mail lleva directo a ESTE consultorio (`&tenant=<id>`, lib/platform-export-request.ts).
-  const how = `Tocá el botón para ir directo a Exportar datos de este consultorio (también lo encontrás en ${pathHintText(PATH_HINTS.exportar)}).`;
+  // GA SET-2X: el texto decía «Exportar datos» (el rótulo viejo) y, entre paréntesis, «Respaldo y exportación» (el de
+  // `PATH_HINTS`, renombrado en SET-1): dos nombres para el mismo lugar. Ahora el lugar sale solo del registro.
+  const how = `Tocá el botón para ir directo al export de este consultorio (también lo encontrás en ${pathHintText(PATH_HINTS.exportar)}).`;
   const what = `El archivo trae pacientes, turnos, pagos, planes e historia clínica: lo descargás vos y el equipo de ${BRAND_NAME} no lo ve.`;
   return compose({
     subject: `Descargá el export de ${tenant}`,
@@ -726,7 +728,7 @@ export function tenantExportRequestEmail(p: { tenantName: string; url: string })
     title: "Descargá el export de tu consultorio",
     paragraphs: [lead, how, what],
     htmlParagraphs: [leadHtml, escapeHtml(how), escapeHtml(what)],
-    ctas: [{ label: "Ir a Exportar datos", url: p.url }],
+    ctas: [{ label: `Ir a ${PATH_HINTS.exportar.label}`, url: p.url }],
     footer: [
       `Te llegó este mail porque sos titular de ${tenant} en ${BRAND_NAME}.`,
       "Si no esperabas este pedido, respondé este mail.",

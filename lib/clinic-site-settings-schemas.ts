@@ -17,9 +17,14 @@
  *     `landline` = fijo válido) y se guarda como lo escribió la persona (recortado): para un fijo no hay forma
  *     canónica en `phone-e164` y `phoneActionsFor` arma el `tel:` de cualquiera de las dos formas.
  *   • `publicEmail`: email válido, en minúsculas, ≤ 120 (mismo tope que `TenantProfileFields` de /plataforma). Hoy la
- *     sede NO lo publica (D-CF3-9: «nunca el email de nadie»; `clinicSiteSchema` no tiene el campo); se edita acá
- *     porque es el único editor del consultorio para su contacto (antes solo onboarding y Plataforma).
+ *     sede NO lo publica (D-CF3-9: «nunca el email de nadie»; `clinicSiteSchema` no tiene el campo).
  *   • "" o null = borrar (el form manda vacío). Todos los campos van siempre: es un formulario entero, no un patch.
+ *
+ * GA SET-2S (C-SET8, D-SET-10): el contacto (teléfono, WhatsApp, email) tiene UN solo hogar, «Datos del consultorio» ›
+ * Contacto (`lib/clinic-contact.ts`, `ClinicContactInput`). Los tres validadores de arriba son los mismos de CF3 y viven
+ * acá para no duplicarlos. «Sitio web» dejó de escribirlo: `SiteSettingsInput` todavía ACEPTA las tres claves (un
+ * navegador con el JS de antes del deploy las sigue mandando y su guardado no tiene que romper) pero el server las
+ * ignora; ya no las exige.
  *   • BR-P · `palette` («Colores del sitio y del turnero», `Tenant.palette`): una de `ALL_PALETTES` (zod rechaza el
  *     resto). Es la única opcional (ausente = no tocar): el form de SD-C y sus tests no la mandaban. Que sea una de las
  *     que este consultorio puede elegir (las generales + la de marca que tenga ASIGNADA, `palettesForTenant`) lo
@@ -149,6 +154,31 @@ const email = z
   .refine((v) => v === null || z.string().email().safeParse(v).success, { message: SITE_SETTINGS_COPY.email });
 
 // ──────────────────────────────────────────────────────────────────────
+// GA SET-2S (C-SET8): contacto del consultorio, «Datos del consultorio» › Contacto
+// ──────────────────────────────────────────────────────────────────────
+
+export const CLINIC_CONTACT_COPY = {
+  // Mismo molde que el de Sitio web (lo que dice el gate `tenant.sensitive`, CF3 ZF2 B3).
+  forbidden:
+    "El contacto del consultorio lo maneja el titular, o un administrador o profesional con permiso de «Configuración». Secretaría y Facturación no tienen acceso.",
+  stale: SITE_SETTINGS_COPY.stale,
+  notFound: SITE_SETTINGS_COPY.notFound,
+  invalid: SITE_SETTINGS_COPY.invalid,
+} as const;
+
+/** El formulario entero del contacto (los tres campos van siempre; "" = borrar). `.strict()`: no escribe otras columnas. */
+export const ClinicContactInput = z.object({ phone, whatsapp, publicEmail: email }).strict();
+export type ClinicContactInputValues = z.input<typeof ClinicContactInput>;
+export type ClinicContactKey = keyof z.output<typeof ClinicContactInput>;
+export const CLINIC_CONTACT_KEYS: readonly ClinicContactKey[] = ["phone", "whatsapp", "publicEmail"];
+
+/** Lo que lee la tarjeta (`getClinicContact`). `updatedAt` = `Tenant.updatedAt` (ISO), el CAS del guardado. */
+export type ClinicContact = { phone: string | null; whatsapp: string | null; publicEmail: string | null; updatedAt: string };
+
+/** Ya no se guarda desde «Sitio web» (ver la cabecera): se acepta cualquier texto corto o null y se descarta. */
+const ignoredContact = z.string().max(200).nullable().optional();
+
+// ──────────────────────────────────────────────────────────────────────
 // GA SIT-S (corrida 6, M42): `TenantSite` y `Location.arrivalNote`
 // ──────────────────────────────────────────────────────────────────────
 
@@ -230,9 +260,11 @@ export const SiteSettingsInput = z
     siteEnabled: z.boolean(),
     siteTagline: tagline,
     publicDescription: description,
-    phone,
-    whatsapp,
-    publicEmail: email,
+    // GA SET-2S (C-SET8.6): aceptadas e IGNORADAS (ver la cabecera). Sin validar el contenido: un valor que ya no se
+    // guarda no puede frenar el guardado del resto. El contacto se edita con `ClinicContactInput`.
+    phone: ignoredContact,
+    whatsapp: ignoredContact,
+    publicEmail: ignoredContact,
     palette: z.enum(ALL_PALETTES, { message: SITE_SETTINGS_COPY.palette }).optional(),
     baseLayout: z.enum(SITE_BASE_LAYOUTS, { message: SITE_SETTINGS_COPY.invalid }).optional(),
     // Recorte del 21-nov: solo los estilos construidos. null = quedarse con el diseño clásico (solo si ya lo tiene).

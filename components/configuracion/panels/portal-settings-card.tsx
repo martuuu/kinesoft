@@ -35,6 +35,15 @@
  *  - `cargos` → «Cancelaciones, seña y ausencias»: cargo por ausencia (`id="cargo"`), regla del plan y «Por
  *    profesional» (`id="por-profesional"`).
  * `savePortalSettings` no cambia: cada parte manda lo guardado de los campos que no muestra (`portal-settings-parts.ts`).
+ *
+ * GA SET-2C (§2.2 orden final, §2.4, D-SET-6): «Cancelaciones, seña y ausencias» va en el orden en que pasan las cosas
+ * (plazos · seña online · cargo · planes · por profesional), así que el cargo y la regla del plan se montan por separado:
+ *  - `cargo` → solo «Cargo por ausencia» (`id="cargo"`);
+ *  - `plan-regla` → solo «Seña y multa de los planes», como pieza de la tarjeta «Planes» (la arma
+ *    `online-payments-panel.tsx`, junto al cobro de planes);
+ *  - `por-profesional` → solo el resumen «Por profesional» (`id="por-profesional"`; sin controles desde 2-F, C-SET7).
+ * Siguen diferidas: ningún `dynamic(` nuevo (C-SET10.1). `cargos` y la tarjeta sin parte quedan como estaban para quien
+ * los monte. Cada tarjeta de acá dice su alcance («Del consultorio»).
  */
 import { useEffect, useId, useState } from "react";
 import dynamic from "next/dynamic";
@@ -59,6 +68,7 @@ import {
 } from "@/lib/portal-settings-logic";
 import type { ConfiguracionBookingPolicyData } from "@/lib/configuracion-page-loader";
 import { portalPartDirty, portalPartFields, portalPartInput, type PortalSettingsPart } from "./portal-settings-parts";
+import { ScopeTag } from "../scope-tag";
 import styles from "../configuracion.module.css";
 
 // BC3 AUS-U3: diferidos (el primer render de General no los necesita; opciones literales, el transform de Next lo pide).
@@ -108,10 +118,46 @@ export function PortalSettingsCard({
   const windowsCard = portal && (fields.windows || fields.dayReminder) ? (
     <PortalWindowsCard part={part} portal={portal} onDirtyChange={setPortalDirty} />
   ) : null;
-  // Las anclas van literales (`[CF5-B1]` busca `id="plazos"` en este archivo): un wrapper por parte.
-  if (part === "plazos") return windowsCard && <div id="plazos" style={anchorBox}>{windowsCard}</div>;
-  if (part === "aviso") return windowsCard && <div id="aviso" style={anchorBox}>{windowsCard}</div>;
+  // Las anclas van literales (`[CF5-B1]` busca `id="plazos"` en este archivo): un wrapper por parte. Cada uno es el
+  // hogar único de su opción (C-SET6, §2.4): los plazos y el aviso del día solo se cambian acá.
+  if (part === "plazos") {
+    return (
+      windowsCard && (
+        <div id="plazos" style={anchorBox} data-set-home="plazos">
+          {windowsCard}
+        </div>
+      )
+    );
+  }
+  if (part === "aviso") {
+    return (
+      windowsCard && (
+        <div id="aviso" style={anchorBox} data-set-home="aviso-dia">
+          {windowsCard}
+        </div>
+      )
+    );
+  }
   if (!bookingPolicy) return windowsCard;
+  if (part === "cargo") {
+    return (
+      <div id="cargo" style={anchorBox}>
+        <AbsenceFeeCard clinic={bookingPolicy.clinic} readOnly={readOnly} onDirtyChange={setFeeDirty} />
+      </div>
+    );
+  }
+  if (part === "plan-regla") {
+    // `undefined` = un loader / fixture sin la regla: sin pieza (null = sin regla: se monta, apagada).
+    if (bookingPolicy.clinic.planRule === undefined) return null;
+    return <PlanPolicyCard clinic={bookingPolicy.clinic} readOnly={readOnly} onDirtyChange={setPlanDirty} embedded />;
+  }
+  if (part === "por-profesional") {
+    return (
+      <div id="por-profesional" style={anchorBox}>
+        <PractitionerPoliciesCard data={bookingPolicy} readOnly={readOnly} onDirtyChange={setPractitionersDirty} />
+      </div>
+    );
+  }
   if (part === "cargos") {
     return (
       <>
@@ -195,7 +241,10 @@ function PortalWindowsCard({
 
   return (
     <Card id={anchor} style={{ padding: 20, scrollMarginTop: 80 }} data-portal-settings-card data-portal-part={part}>
-      <EyebrowLabel>{title}</EyebrowLabel>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+        <EyebrowLabel>{title}</EyebrowLabel>
+        <ScopeTag scope="consultorio" />
+      </div>
       {/* La intro habla de los plazos (y de «Por profesional»): el aviso del día se explica solo en su fila. */}
       {fields.windows ? (
         <div style={{ fontSize: 13, color: "var(--navy-500)", marginTop: 4, marginBottom: 12, lineHeight: 1.45 }}>

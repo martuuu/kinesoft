@@ -210,16 +210,15 @@ describe("[CF3-ZF4b] «Ajustes» arranca con la paleta efectiva (t.palette), no 
       </TweaksProvider>
     );
 
-  it("[CF3-ZF4b4] «TMP» guardada en un consultorio sin esa paleta: marcada «Celeste» (la que se ve), no ninguna", () => {
-    expect(pressed(render("tmp", "sky", "tmp"))).toEqual(["Celeste"]);
-  });
-
-  it("[CF3-ZF4b4] preferences viejas (cambió en Apariencia sin recargar): marcada la que se ve", () => {
-    expect(pressed(render("mint", "sky", "sky"))).toEqual(["Verde"]);
-  });
-
-  it("[CF3-ZF4b4] en TMP con TMP: «TMP»", () => {
-    expect(pressed(render("tmp", "tmp", "tmp"))).toEqual(["TMP"]);
+  // GA SET-2M (D-SET-12): «Ajustes» pasó a «Indicadores de Inicio» y ya no tiene paleta (su único hogar es Apariencia,
+  // que es el que arranca con la paleta efectiva). Lo que queda de CF3-ZF4b4: el modal no marca ninguna, en ningún caso.
+  it("[CF3-ZF4b4] «Indicadores de Inicio» no tiene paletas (ni marcada ni sin marcar), con o sin TMP", () => {
+    for (const [i, t, p] of [["tmp", "sky", "tmp"], ["mint", "sky", "sky"], ["tmp", "tmp", "tmp"]] as const) {
+      const html = render(i, t, p);
+      expect(pressed(html), `${i}/${t}/${p}`).toEqual([]);
+      for (const l of PALETTE_LABELS) expect(text(html), l).not.toMatch(new RegExp(`\\b${l}\\b`));
+      expect(html).toContain('data-set-link="paleta.app"');
+    }
   });
 });
 
@@ -293,24 +292,24 @@ describe("[CF3-ZF4b] copy del upsell según quién lo lee", () => {
     bookingCapIntervalMin: null,
     updatedAt: "2026-10-18T12:00:00.000Z",
   } as unknown as TenantSettings;
-  const general = (seesPlan?: boolean) =>
+  const general = () =>
     text(
       renderToStaticMarkup(
         <ToastProvider>
           <ConfirmProvider>
             <TweaksProvider>
-              <GeneralPanel tenant={TENANT} admin sensitive seesPlan={seesPlan} />
+              <GeneralPanel tenant={TENANT} admin sensitive />
             </TweaksProvider>
           </ConfirmProvider>
         </ToastProvider>
       )
     );
 
-  it("[CF3-ZF4b5] General › «Plan»: a quien no ve «Plan y uso», «Pedile al titular…»", () => {
-    const ask = general(false);
-    expect(ask).toContain(ASK_OWNER);
-    expect(ask).not.toContain("Plan y uso");
-    expect(general(true)).toContain("en la pestaña «Plan y uso»");
-    expect(general()).toContain("en la pestaña «Plan y uso»");
+  // GA SET-2GE (§2.4, un solo hogar): la fila «Plan» se fue de General (su hogar es «Plan y uso»), y con ella la pista
+  // «Pedile al titular…» / «en la pestaña «Plan y uso»» y la prop `seesPlan`. Se afirma que no volvió.
+  it("[CF3-ZF4b5] General ya no tiene la fila «Plan» (ni su pista para quien no ve «Plan y uso»)", () => {
+    const g = general();
+    expect(g).not.toContain(ASK_OWNER);
+    expect(g).not.toContain("en la pestaña «Plan y uso»");
   });
 });

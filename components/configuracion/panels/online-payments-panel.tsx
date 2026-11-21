@@ -30,6 +30,15 @@
  *   - `cobros-online` («Mercado Pago del consultorio»): las cuentas (la del consultorio y el estado de cada profesional).
  *   - `mercado-pago` («Mi Mercado Pago»).
  * Son cortes: ninguna tarjeta cambia su action, su cálculo ni sus montos (`[GA-SET-1D2-4]`).
+ *
+ * GA SET-2C (§2.2 orden final, §2.4, §2.6, C-SET6/7, D-SET-6): `politica` queda en el orden en que pasan las cosas
+ * (cancelar, señar, faltar) y después lo de los planes y lo de cada profesional:
+ *   plazos (`id="plazos"`) · seña online (`id="sena"`) · cargo por ausencia (`id="cargo"`) · Planes (`id="planes"`: UNA
+ *   tarjeta con «Cobro de planes» y «Seña y multa de los planes») · Por profesional (`id="por-profesional"`).
+ * «Por profesional» es el RESUMEN sin controles de 2-F (`PractitionerPoliciesCard`, C-SET7): un enlace por fila a la
+ * ficha de cada uno; lo edita la ficha, con las mismas actions. La seña y las cuentas avisan si el turnero está apagado,
+ * con enlace a «Turnos online». Cada tarjeta dice su alcance. Ninguna action, monto ni cálculo cambia: `[GA-SET-2C-5]`
+ * compara la huella del AST de las funciones de plata y de guardado contra `14727f1`.
  */
 import { useEffect, useId, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
@@ -71,6 +80,9 @@ import { PlanPaymentModeCard } from "./plan-payment-mode-card";
 import { MyMpPanel, useDropMpReturnParam } from "./my-mp-panel";
 import { ErrorBox, Switch } from "../controls";
 import { formatPercentBps, parsePercentBps } from "./mi-agenda-logic";
+import { PathHintLink } from "@/components/ui/path-hint-link";
+import { CONFIG_TAB_LABEL, PATH_HINTS, configTabHref } from "@/lib/path-hints";
+import { ScopeTag } from "../scope-tag";
 
 // TP-3a: «Mi Mercado Pago» (TP-3b) viaja en este mismo chunk (ver `configuracion-client.tsx`: un chunk diferido menos).
 export { MyMpPanel } from "./my-mp-panel";
@@ -90,11 +102,14 @@ export const ONLINE_PAYMENTS_COPY = {
   percentLabel: "Porcentaje",
   percentRange: "Poné un porcentaje de 0,01 a 100.",
   fixedMissing: "Poné el monto de la seña.",
-  useClinicNeedsAccount: "Para usarla, primero conectá el Mercado Pago del consultorio (abajo).",
+  // GA SET-2C (§2.6): la cuenta del consultorio se conecta en otra pestaña; el texto sigue con el enlace (`PATH_HINTS`).
+  useClinicNeedsAccount: "Para usarla, primero conectá la cuenta en",
   noteLabel: "Nota de cancelación (opcional)",
   noteHint: "La ve el paciente en el turnero antes de pagar. Ej.: «Si cancelás con menos de 24 h, la seña no se reintegra».",
   noteTooLong: `La nota puede tener hasta ${CANCELLATION_NOTE_MAX} caracteres.`,
-  turneroOff: "El turnero online está apagado: los cobros se aplican cuando lo prendas en General.",
+  // GA SET-2C (§2.6): «General» ya no tiene el interruptor; el texto sigue con «Se prende en [Turnos online]».
+  turneroOff: "El turnero online está apagado: hasta que lo prendas, no se cobra nada online.",
+  turneroOffWhere: "Se prende en",
   withoutMpUsesClinic: "cobran con la cuenta del consultorio.",
   withoutMpNoCharge: "su turnero reserva sin cobro online.",
   previewNoPrice: "Cargá el precio de un servicio para ver un ejemplo.",
@@ -112,11 +127,19 @@ export const ONLINE_PAYMENTS_COPY = {
   unsaved: "Tenés cambios sin guardar.",
   practitionersEmpty: "Todavía no hay profesionales que atiendan.",
   linksAllowed: "Autorizó links de pago",
-  /** BC3 AUS-U3: la seña por profesional (General › «Por profesional» y «Mi agenda»). */
+  /** BC3 AUS-U3: la seña por profesional. GA SET-2C (C-SET7): se edita en la ficha; «Por profesional» dice quién la tiene. */
   perPractitionerHint:
-    "Es la seña de todo el consultorio. Cada profesional puede tener la suya: se configura en General, en «Por profesional», o cada uno desde «Mi agenda».",
+    "Es la seña de todo el consultorio. Cada profesional puede tener la suya, en su ficha: en «Por profesional», más abajo, ves quién tiene reglas propias.",
   particularZero:
     "Particular está en $ 0: el turnero no les cobra online a los pacientes particulares. Cargá su precio en Obras sociales.",
+} as const;
+
+/** GA SET-2C: títulos y textos propios de «Cancelaciones, seña y ausencias» (Anexo C: qué es + dónde se cambia). */
+export const POLITICA_COPY = {
+  senaTitle: "Seña online",
+  planesTitle: "Planes",
+  planesIntro: "Cómo pagan los planes tus pacientes desde el portal, y la seña y la multa que llevan los planes nuevos.",
+  senaWhere: "La seña online se cambia en",
 } as const;
 
 /** Lo que edita el formulario. El porcentaje va como texto (lo que tipeó); la plata, en centavos. */
@@ -274,6 +297,8 @@ const warnBox = { ...noteBox, background: "var(--warn-bg)", border: "1px solid v
 const infoBox = { ...noteBox, background: "var(--sky-50)", border: "1px solid var(--sky-200)", color: "var(--navy-700)" };
 const rowLabel = { fontSize: 14, fontWeight: 700, color: "var(--navy-900)" } as const;
 const hint = { fontSize: 12, color: "var(--navy-500)", margin: "2px 0 0", lineHeight: 1.45 } as const;
+// GA SET-2C (D-SET-6): título a la izquierda, etiqueta de alcance a la derecha; baja abajo cuando no entra (390 px).
+const headRow = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" } as const;
 
 /**
  * TP-ZF3: la ÚNICA entrada diferida de las dos pestañas de Mercado Pago (`configuracion-client.tsx` hace un solo
@@ -329,20 +354,24 @@ export function OnlinePaymentsPanel(props: OnlinePaymentsPanelProps & { view?: "
 }
 
 /**
- * GA SET-1D2: «Cancelaciones, seña y ausencias». El dirty-guard sube el OR de las tres piezas con estado propio (plazos,
- * seña online y cargos); «Cobro de planes» guarda al tocar y no tiene borrador.
+ * GA SET-1D2 / SET-2C: «Cancelaciones, seña y ausencias», en el orden final de §2.2. El dirty-guard sube el OR de las
+ * cuatro piezas con borrador (plazos, seña online, cargo y regla de planes); «Cobro de planes» guarda al tocar y no
+ * tiene borrador, y «Por profesional» es un resumen sin controles (no sube dirty).
  */
 function PoliticaPanel({ portal, bookingPolicy, settings, previewServicePriceCents, support = false, onDirtyChange }: PoliticaTabProps) {
   const [plazosDirty, setPlazosDirty] = useState(false);
   const [senaDirty, setSenaDirty] = useState(false);
-  const [cargosDirty, setCargosDirty] = useState(false);
-  const anyDirty = plazosDirty || senaDirty || cargosDirty;
+  const [cargoDirty, setCargoDirty] = useState(false);
+  const [planDirty, setPlanDirty] = useState(false);
+  const anyDirty = plazosDirty || senaDirty || cargoDirty || planDirty;
   const onDirtyRef = useRef(onDirtyChange);
   onDirtyRef.current = onDirtyChange;
   useEffect(() => {
     onDirtyRef.current?.(anyDirty);
   }, [anyDirty]);
   useEffect(() => () => onDirtyRef.current?.(false), []);
+  // «Planes» se dibuja si tiene al menos una pieza: el cobro (con cobros online) o la regla (si el loader la mandó).
+  const planRule = bookingPolicy !== null && bookingPolicy.clinic.planRule !== undefined;
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }} data-politica-panel="">
       {support && (
@@ -352,28 +381,60 @@ function PoliticaPanel({ portal, bookingPolicy, settings, previewServicePriceCen
       )}
       {portal && <PortalSettingsCard part="plazos" portal={portal} readOnly={support} onDirtyChange={setPlazosDirty} />}
       {settings && (
-        <div id="sena" style={{ scrollMarginTop: 80, minWidth: 0 }}>
+        <div id="sena" style={{ scrollMarginTop: 80, minWidth: 0 }} data-set-home="sena">
           <PolicyCard
             settings={settings}
             previewServicePriceCents={previewServicePriceCents}
             readOnly={support}
             onDirtyChange={setSenaDirty}
-          />
-        </div>
-      )}
-      {settings && (
-        <div id="planes" style={{ scrollMarginTop: 80, minWidth: 0 }}>
-          <PlanPaymentModeCard
-            mode={settings.planPaymentMode ?? "PER_BOOKING"}
-            practitionerCount={settings.practitioners.length}
-            usesClinicAccount={settings.policy.useClinicAccount && settings.clinicAccount.status === "ACTIVE"}
-            readOnly={support}
+            title={POLITICA_COPY.senaTitle}
           />
         </div>
       )}
       {bookingPolicy && (
-        <PortalSettingsCard part="cargos" bookingPolicy={bookingPolicy} readOnly={support} onDirtyChange={setCargosDirty} />
+        <PortalSettingsCard part="cargo" bookingPolicy={bookingPolicy} readOnly={support} onDirtyChange={setCargoDirty} />
       )}
+      {(settings || planRule) && (
+        <div id="planes" style={{ scrollMarginTop: 80, minWidth: 0 }}>
+          <Card style={{ padding: 18, display: "grid", gap: 16, minWidth: 0 }} data-politica-planes="">
+            <div>
+              <div style={headRow}>
+                <EyebrowLabel>{POLITICA_COPY.planesTitle}</EyebrowLabel>
+                <ScopeTag scope="consultorio" />
+              </div>
+              <p style={{ fontSize: 13, color: "var(--navy-500)", margin: "4px 0 0", lineHeight: 1.5 }}>{POLITICA_COPY.planesIntro}</p>
+            </div>
+            {settings && (
+              <PlanPaymentModeCard
+                mode={settings.planPaymentMode ?? "PER_BOOKING"}
+                practitionerCount={settings.practitioners.length}
+                usesClinicAccount={settings.policy.useClinicAccount && settings.clinicAccount.status === "ACTIVE"}
+                readOnly={support}
+                embedded
+              />
+            )}
+            {settings && planRule && <hr style={{ border: 0, borderTop: "1px solid var(--navy-100)", margin: 0 }} />}
+            {bookingPolicy && planRule && (
+              <PortalSettingsCard part="plan-regla" bookingPolicy={bookingPolicy} readOnly={support} onDirtyChange={setPlanDirty} />
+            )}
+          </Card>
+        </div>
+      )}
+      {/* C-SET7: el resumen sin controles es de la ficha (2-F, `PractitionerPoliciesCard`); viaja diferido con el portal. */}
+      {bookingPolicy && <PortalSettingsCard part="por-profesional" bookingPolicy={bookingPolicy} readOnly={support} />}
+    </div>
+  );
+}
+
+/**
+ * GA SET-2C (§2.4 `turnero.consultorio`): con el turnero apagado no se cobra nada online. Lo dicen la seña y las
+ * cuentas, con enlace al interruptor (su hogar es «Turnos online» de «Turnero y portal»). Es estado de solo lectura: sin
+ * controles.
+ */
+function TurneroOffNotice() {
+  return (
+    <div role="note" style={warnBox} data-set-link="turnero.consultorio">
+      {ONLINE_PAYMENTS_COPY.turneroOff} {ONLINE_PAYMENTS_COPY.turneroOffWhere} <PathHintLink hint={PATH_HINTS["turnero#funciones"]} />.
     </div>
   );
 }
@@ -396,6 +457,14 @@ function OnlinePaymentsPanelBody({
         <div role="note" style={warnBox}>
           {ONLINE_PAYMENTS_COPY.support}
         </div>
+      )}
+      {!withPolicy && !settings.publicBookingEnabled && <TurneroOffNotice />}
+      {/* GA SET-2C (§2.4 `sena`): las cuentas no editan la seña; dicen dónde se cambia. */}
+      {!withPolicy && (
+        <p style={{ ...hint, margin: 0 }} data-set-link="sena">
+          {POLITICA_COPY.senaWhere}{" "}
+          <PathHintLink hint={{ label: CONFIG_TAB_LABEL.politica, within: PATH_HINTS.politica.within, href: configTabHref("politica", "sena") }} />.
+        </p>
       )}
       {withPolicy && (
         <PolicyCard
@@ -430,11 +499,14 @@ function PolicyCard({
   previewServicePriceCents,
   readOnly,
   onDirtyChange,
+  title = MP_CONNECT_COPY.onlinePaymentsTab,
 }: {
   settings: OnlinePaymentsPanelProps["settings"];
   previewServicePriceCents: number | null;
   readOnly: boolean;
   onDirtyChange?: (dirty: boolean) => void;
+  /** GA SET-2C: en «Cancelaciones, seña y ausencias» se titula «Seña online». */
+  title?: string;
 }) {
   const confirm = useConfirm();
   // CF5-U (§1d): editor en línea que queda abierto → «Guardando…» / «Guardado ✓» / «Sin cambios» en el botón, sin
@@ -543,9 +615,15 @@ function PolicyCard({
   return (
     <Card style={{ padding: 18, display: "grid", gap: 16 }}>
       <div>
-        <EyebrowLabel>{MP_CONNECT_COPY.onlinePaymentsTab}</EyebrowLabel>
+        <div style={headRow}>
+          <EyebrowLabel>{title}</EyebrowLabel>
+          <ScopeTag scope="consultorio" />
+        </div>
         <p style={{ fontSize: 13, color: "var(--navy-500)", margin: "4px 0 0", lineHeight: 1.5 }}>{ONLINE_PAYMENTS_COPY.intro}</p>
       </div>
+
+      {/* GA SET-2C: también con la seña apagada (prenderla no alcanza mientras el turnero esté apagado). */}
+      {!settings.publicBookingEnabled && <TurneroOffNotice />}
 
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <Switch
@@ -559,11 +637,6 @@ function PolicyCard({
 
       {draft.on && (
         <>
-          {!settings.publicBookingEnabled && (
-            <div role="note" style={warnBox}>
-              {ONLINE_PAYMENTS_COPY.turneroOff}
-            </div>
-          )}
           {particularZero && (
             <div role="note" style={warnBox} data-particular-zero="">
               {particularZero}
@@ -667,7 +740,11 @@ function PolicyCard({
             />
             <div style={{ minWidth: 0 }}>
               <div style={rowLabel}>{MP_CONNECT_COPY.useClinicAccount}</div>
-              {!clinicActive && <p style={hint}>{ONLINE_PAYMENTS_COPY.useClinicNeedsAccount}</p>}
+              {!clinicActive && (
+                <p style={hint}>
+                  {ONLINE_PAYMENTS_COPY.useClinicNeedsAccount} <PathHintLink hint={PATH_HINTS["cobros-online"]} />.
+                </p>
+              )}
             </div>
           </div>
 

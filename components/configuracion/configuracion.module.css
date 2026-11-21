@@ -186,6 +186,130 @@
   color: var(--navy-500);
 }
 
+/* ── GA SET-2B (D-SET-5): buscador «¿Dónde cambio…?» (`config-search.tsx`) en las acciones del encabezado ─────────
+   Molde: el campo `.search` del prototipo de SET-0 (píldora de 44 px de vidrio, lupa a la izquierda, resultados en una
+   tarjeta flotante debajo). En el celular ocupa el ancho (las acciones del `PageHeader` ya van a lo ancho < 768) y el
+   texto va a 16 px: con menos, Safari de iOS hace zoom al enfocar y la página queda corrida. */
+.search {
+  position: relative;
+  width: 360px;
+  max-width: 100%;
+  min-width: 0;
+}
+.searchIcon {
+  position: absolute;
+  left: 15px;
+  top: 13px;
+  display: inline-flex;
+  color: var(--navy-400);
+  pointer-events: none;
+}
+.searchInput {
+  width: 100%;
+  height: 44px;
+  padding: 0 16px 0 42px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--glass-bg-strong);
+  box-shadow: var(--glass-shadow);
+  font: inherit;
+  font-size: 14px;
+  color: var(--navy-900);
+  -webkit-appearance: none;
+  appearance: none;
+}
+.searchInput::placeholder {
+  color: var(--navy-400);
+}
+.searchInput:focus-visible {
+  /* Transparente y no `none` (ratchet de UI): con colores forzados de Windows el contorno vuelve a verse. */
+  outline: 2px solid transparent;
+  border-color: var(--sky-700);
+  box-shadow: var(--focus-ring);
+}
+/* La cruz nativa de `type="search"` en WebKit: Escape ya borra, y la cruz chica no llega a 44 px. */
+.searchInput::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+.searchPopup {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 100%;
+  min-width: 300px;
+  max-height: min(60vh, 440px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border-radius: var(--r-md);
+  background: var(--card-bg);
+  box-shadow: var(--shadow-card-lg);
+}
+.searchPopup[hidden],
+.searchList[hidden] {
+  display: none;
+}
+.searchList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.searchOption {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.searchOption[aria-selected="true"] {
+  background: var(--sky-50);
+  box-shadow: inset 3px 0 0 var(--sky-700);
+}
+.searchOptionLabel {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--navy-900);
+}
+.searchOptionWhere {
+  font-size: 12px;
+  color: var(--navy-500);
+}
+.searchNone {
+  margin: 0;
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--navy-500);
+}
+
+/* Tablet (< 1024 y el modo forzado): el encabezado va en una fila de ≤ 56 px; el campo se achica para no comerse el
+   título. Los resultados, con filas de 48 px (toque). */
+@media (--k-tablet-down) {
+  .search {
+    width: 280px;
+  }
+  .searchOption {
+    min-height: 48px;
+  }
+}
+
+@media (max-width: 767px) {
+  .search {
+    width: 100%;
+  }
+  .searchInput {
+    font-size: 16px;
+  }
+  .searchPopup {
+    min-width: 0;
+    max-height: 60vh;
+  }
+}
+
 /* Esqueleto (`app/(app)/configuracion/loading.tsx`): filas grises con el mismo ritmo que la barra. */
 .cfgSkelGroup {
   display: flex;

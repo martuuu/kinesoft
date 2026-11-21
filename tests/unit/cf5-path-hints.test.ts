@@ -19,7 +19,6 @@ vi.mock("react", async (importOriginal) => {
 import {
   CONFIG_TAB_KEYS,
   CONFIG_TAB_LABEL,
-  LEGACY_PATH_HINT_KEYS,
   PATH_HINTS,
   configTabHref,
   configTabLocation,
@@ -50,8 +49,8 @@ const ANCHORS: Record<string, { file: string; test: (src: string, hash: string) 
   // GA SET-1 (§2.6): las anclas de las pestañas nuevas, cada una en su archivo dueño de esta ola.
   "mi-perfil#matricula": { file: `${PANELS}/mi-perfil-panel.tsx`, test: hasId, owner: "CF6d (QF-PRF)" },
   "mi-perfil#firma": { file: `${PANELS}/fichas-panel.tsx`, test: hasId, owner: "GA SET-1D1" },
-  "avisos#sala": { file: `${PANELS}/general-panel.tsx`, test: hasId, owner: "GA SET-1D1 (pasa a avisos-panel en 2-A)" },
-  "general#contacto": { file: `${PANELS}/general-panel.tsx`, test: hasId, owner: "GA SET-1D1 (la tarjeta, 2-S/2-G)" },
+  "avisos#sala": { file: `${PANELS}/avisos-panel.tsx`, test: hasId, owner: "GA SET-2A" },
+  "general#contacto": { file: `${PANELS}/clinic-contact-card.tsx`, test: hasId, owner: "GA SET-2S" },
   "general#marca": { file: `${PANELS}/general-panel.tsx`, test: hasId, owner: "GA SET-1D1" },
   "diagnosticos#propios": { file: `${PANELS}/fichas-panel.tsx`, test: hasId, owner: "GA SET-1D1" },
   "turnero#funciones": { file: `${PANELS}/general-panel.tsx`, test: hasId, owner: "CF5-G / GA SET-1D1" },
@@ -60,19 +59,10 @@ const ANCHORS: Record<string, { file: string; test: (src: string, hash: string) 
   "exportar#respaldo": { file: `${PANELS}/fichas-panel.tsx`, test: hasId, owner: "GA SET-1D1" },
 };
 /**
- * Todavía no existen: los pone su sesión dueña y el integrador da vuelta el `it.fails`. GA SET-1: `#contacto` llega con
- * la tarjeta del contacto (C-SET8, 2-S monta `ClinicContactCard` y 2-G la compone en «Datos del consultorio»).
+ * Todavía no existen: los pone su sesión dueña y el integrador da vuelta el `it.fails`. Vacío desde la ola 2 de SET
+ * (`general#contacto` lo puso 2-S en `ClinicContactCard`).
  */
-const PENDING = new Set<string>(["general#contacto"]);
-
-/**
- * GA SET-1: claves viejas que todavía usan emisores de SET-2 (`LEGACY_PATH_HINT_KEYS`). Su `href` ya es el lugar nuevo,
- * así que la clave no dice adónde va; se fija el destino.
- */
-const LEGACY_TARGET: Record<string, { tab: string; hash: string | null }> = {
-  "general#funciones": { tab: "turnero", hash: "funciones" },
-  "soporte#accesos": { tab: "accesos-soporte", hash: null },
-};
+const PENDING = new Set<string>([]);
 
 function hasId(src: string, hash: string): boolean {
   return new RegExp(`\\bid=(?:"${hash}"|\\{"${hash}"\\})`).test(src);
@@ -124,9 +114,8 @@ describe("[CF5-B1] cada href de PATH_HINTS apunta a algo que existe", () => {
       const target = configTabTarget(h.href);
       expect(target, key).not.toBeNull();
       expect(CONFIG_TABS, key).toContain(target!.tab);
-      // La clave dice adónde va: `<tab>` o `<tab>#<hash>` (salvo las viejas de GA SET-1, con su destino fijo).
-      if (LEGACY_PATH_HINT_KEYS.includes(key)) expect(target, key).toEqual(LEGACY_TARGET[key]);
-      else expect(key).toBe(target!.hash ? `${target!.tab}#${target!.hash}` : target!.tab);
+      // La clave dice adónde va: `<tab>` o `<tab>#<hash>` (las viejas de GA SET-1 se borraron en SET-2).
+      expect(key).toBe(target!.hash ? `${target!.tab}#${target!.hash}` : target!.tab);
     }
   });
 
@@ -139,9 +128,8 @@ describe("[CF5-B1] cada href de PATH_HINTS apunta a algo que existe", () => {
 
   it("toda sección con ancla sabe dónde está su ancla (no hay hashes sin dueño)", () => {
     const hashed = entries
-      .filter(([k, h]) => !LEGACY_PATH_HINT_KEYS.includes(k) && configTabTarget(h.href)?.hash)
+      .filter(([, h]) => configTabTarget(h.href)?.hash)
       .map(([k]) => k);
-    expect(Object.keys(LEGACY_TARGET).sort()).toEqual([...LEGACY_PATH_HINT_KEYS].sort());
     expect(hashed.sort()).toEqual(Object.keys(ANCHORS).sort());
   });
 

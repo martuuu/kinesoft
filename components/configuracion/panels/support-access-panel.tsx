@@ -7,6 +7,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { Tag } from "@/components/ui/tag";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
+import { ScopeTag } from "../scope-tag";
 import { formatDateAR } from "@/lib/format";
 import { toARMinutes } from "@/lib/datetime-ar";
 import type { SupportSessionRow } from "@/lib/support-session-internal";
@@ -66,12 +67,13 @@ export function SupportAccessPanel({
   canEnd?: boolean;
 }) {
   return (
-    // CF5-V (handoff 2 de CF5-B): ancla `#accesos` de `PATH_HINTS["soporte#accesos"]` («Accesos de soporte»: mails de
-    // soporte, términos/privacidad, Plataforma). `scrollMarginTop: 80` como el `Section` de Mi agenda (la barra de arriba
-    // no tapa el título al saltar).
-    <div id="accesos" style={{ display: "grid", gap: 14, scrollMarginTop: 80 }}>
-      <Card style={{ padding: 20 }}>
-        <EyebrowLabel>Qué puede hacer soporte</EyebrowLabel>
+    // CF5-V puso acá el ancla `#accesos` (de `PATH_HINTS["soporte#accesos"]`: la tarjeta vivía DENTRO de «Soporte»).
+    // GA SET-2GE (§2.2 `accesos-soporte`, C-SET2): desde SET-1 es su propia pestaña y los links viejos
+    // (`?tab=soporte#accesos`) los resuelve el alias de `lib/path-hints.ts`: el ancla ya no hace falta y se fue. El
+    // título de la pestaña lo pinta el cliente; acá quedan las dos secciones con su nombre. `data-set-home`: §2.4 (C-SET6).
+    <div data-support-access data-set-home="accesos-soporte" style={{ display: "grid", gap: 14 }}>
+      <Card style={{ padding: 20 }} data-support-access-section="que-puede">
+        <SectionHead title="Qué puede hacer soporte" />
         <ul
           style={{
             margin: "10px 0 0",
@@ -103,8 +105,8 @@ export function SupportAccessPanel({
         </ul>
       </Card>
 
-      <Card style={{ padding: 20 }}>
-        <EyebrowLabel>Accesos</EyebrowLabel>
+      <Card style={{ padding: 20 }} data-support-access-section="accesos">
+        <SectionHead title="Accesos" />
         {sessions.length === 0 ? (
           <p data-support-empty style={{ margin: "10px 0 0", fontSize: 13.5, color: "var(--navy-500)" }}>
             Soporte todavía no entró a tu consultorio.
@@ -157,6 +159,16 @@ export function SupportAccessPanel({
           </ul>
         )}
       </Card>
+    </div>
+  );
+}
+
+/** GA SET-2GE (D-SET-6): título con su alcance. Los accesos son del consultorio: los ve todo el equipo, igual. */
+function SectionHead({ title }: { title: string }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+      <EyebrowLabel>{title}</EyebrowLabel>
+      <ScopeTag scope="consultorio" />
     </div>
   );
 }

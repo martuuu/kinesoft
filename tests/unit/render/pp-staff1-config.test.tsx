@@ -216,7 +216,9 @@ describe("[PP-STAFF1] Inicio › aviso de R10", () => {
     const h = wrap(<PortalWindowsNotice />);
     const t = text(h);
     expect(t).toContain("Configurá los plazos del portal");
-    expect(PORTAL_WINDOWS_NOTICE_HREF).toBe(`/configuracion?tab=general#${PORTAL_SETTINGS_ANCHOR}`);
+    // GA SET-2X (§2.4, hogar `plazos`): el aviso lleva a los plazos de «Cancelaciones, seña y ausencias»; el link viejo
+    // (`general#portal-paciente`) queda como alias del cliente (Anexo B).
+    expect(PORTAL_WINDOWS_NOTICE_HREF).toBe("/configuracion?tab=politica#plazos");
     expect(h).toContain(`href="${PORTAL_WINDOWS_NOTICE_HREF}"`);
     expect(t).toContain("Ahora no");
   });

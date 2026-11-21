@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * CF3b CT-L (M23) — sección «Matrícula» de Configuración › «Mi agenda»: la matrícula de la PERSONA (número + dónde está
+ * CF3b CT-L (M23) — sección «Matrícula» de Configuración › «Mi perfil» (antes «Mi agenda»): la matrícula de la PERSONA (número + dónde está
  * registrada), opcional, como dato de seguridad. La ve el Titular en Usuarios antes de dar «Co-titular»; no se publica.
  *
  * Por qué acá y no en `/cuenta/seguridad` (decisión con default de CT-L): la matrícula es de quien atiende, y «Mi agenda»
@@ -55,9 +55,15 @@ function errorsOf(fieldErrors: Record<string, string[] | undefined> | undefined,
 export function LicenseSection({
   initial,
   onDirtyChange,
+  onSaved,
 }: {
   initial: UserLicenseView;
   onDirtyChange: (dirty: boolean) => void;
+  /**
+   * GA SET-2P (D-SET-7): lo guardado sube al panel, que con eso propone «Usar MN 12345» para la matrícula impresa (si
+   * no, el botón seguiría proponiendo la de antes de guardar).
+   */
+  onSaved?: (view: UserLicenseView) => void;
 }) {
   const [saved, setSaved] = useState<UserLicenseView>(initial);
   const [draft, setDraft] = useState<UserLicenseDraft>(() => licenseDraftOf(initial.license));
@@ -101,6 +107,7 @@ export function LicenseSection({
     else if (out.kind === "ok") {
       setSaved(out.data);
       setDraft(licenseDraftOf(out.data.license));
+      onSaved?.(out.data);
     }
   };
 
@@ -113,6 +120,7 @@ export function LicenseSection({
       style={{ display: "grid", gap: 12 }}
       noValidate
       data-license-form={saved.license ? saved.license.kind : "none"}
+      data-set-home="matricula.persona"
     >
       <div
         style={{

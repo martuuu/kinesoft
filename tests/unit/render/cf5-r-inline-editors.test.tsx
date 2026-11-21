@@ -83,8 +83,9 @@ const ROW = {
 };
 
 describe("[CF5-R2] editores en línea recién montados: «Sin cambios», sin aria-busy", () => {
-  it("Profesionales › Horarios: tope, reglas y anticipación dicen «Sin cambios» (no un «Guardar …» deshabilitado)", () => {
-    const h = wrap(<PractitionerPanel summary={[ROW]} locations={[]} />);
+  // GA SET-2F (C-SET7): tope, reglas y anticipación se mudaron de Horarios a la sub-pestaña «Turnero».
+  it("Profesionales › Turnero: tope, reglas y anticipación dicen «Sin cambios» (no un «Guardar …» deshabilitado)", () => {
+    const h = wrap(<PractitionerPanel summary={[ROW]} locations={[]} initialSub="turnero" />);
     const pies = h.match(/<div data-inline-save[^>]*>[\s\S]*?<\/button>/g) ?? [];
     expect(pies).toHaveLength(3);
     for (const p of pies) {
@@ -126,7 +127,12 @@ describe("[CF5-R3] los lugares como link, sin «Configuración → / ›»", () 
   // GA C7 SET-1 (§2.4 `turnero.consultorio`): el interruptor de los turnos online salió de General a «Turnero y portal».
   it("link del turnero con el consultorio apagado: «Se prenden en [Turnero y portal] de Configuración»", () => {
     const h = wrap(
-      <PractitionerPanel summary={[{ ...ROW, publicBookingEnabled: true }]} locations={[]} turnero={{ slug: "kine-sur", clinicName: "Kine Sur" }} />,
+      <PractitionerPanel
+        summary={[{ ...ROW, publicBookingEnabled: true }]}
+        locations={[]}
+        turnero={{ slug: "kine-sur", clinicName: "Kine Sur" }}
+        initialSub="turnero"
+      />,
       []
     );
     const reason = h.match(/<div[^>]*data-turnero-link-reason[^>]*>[\s\S]*?<\/div>/)?.[0] ?? "";

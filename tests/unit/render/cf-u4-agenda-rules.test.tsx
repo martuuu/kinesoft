@@ -252,10 +252,10 @@ describe("[CF-U4] Profesional › reglas de agenda", () => {
       locationIds: [],
       agendaRules: RULES,
     };
-    const h = wrap(<PractitionerPanel summary={[row]} locations={[]} />);
+    const h = wrap(<PractitionerPanel initialSub="turnero" summary={[row]} locations={[]} />);
     expect(h).toContain("data-agenda-rules-editor");
     const { agendaRules: _r, ...bare } = row;
-    expect(wrap(<PractitionerPanel summary={[bare]} locations={[]} />)).not.toContain("data-agenda-rules-editor");
+    expect(wrap(<PractitionerPanel initialSub="turnero" summary={[bare]} locations={[]} />)).not.toContain("data-agenda-rules-editor");
   });
 });
 

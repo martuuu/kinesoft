@@ -42,8 +42,6 @@ const DIAG = "dormido por decisión de Martin (CF4-NAV, 09-nov): /diagnostico re
 
 /** Módulos de `components/**` que nada alcanzable importa. */
 const ORPHAN_MODULES: Record<string, string> = {
-  "components/configuracion/scope-tag.tsx":
-    "GA C7 SET-1B: etiqueta de alcance; la montan las mudanzas de SET-2, que sacan esta entrada",
   "components/diagnostico/assign-plan-modal.tsx": DIAG,
   "components/diagnostico/body-map-panel.tsx": DIAG,
   "components/diagnostico/refinement-panel.tsx": DIAG,
@@ -72,6 +70,8 @@ const ORPHAN_ACTIONS: Record<string, string> = {
   "lib/dashboard.ts#getDashboardData": LOADER("getDashboardPageData (/dashboard)"),
   "lib/diagnosis.ts#loadCatalog":
     "endpoint de más, ver QF-GRD-H6: solo lo llama otro export del mismo archivo (y conditions.ts lo nombra en un comentario); diagnóstico dormido (QF-GRD-H1)",
+  "lib/directory-settings.ts#setPublicDescription":
+    "GA C7 SET-2S: el hogar de la descripción es Sitio web (C-SET6); la action queda para tests y la API vieja",
   "lib/invitations.ts#listPendingInvitations": LOADER("configuracion-page-loader (invitations-read)"),
   "lib/invitations.ts#listTeamMembers": LOADER("configuracion-page-loader (invitations-read)"),
   "lib/leads.ts#submitLead":

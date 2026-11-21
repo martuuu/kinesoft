@@ -7,8 +7,9 @@ import { existsSync, readFileSync } from "node:fs";
  * Avisos. Render real (`renderToStaticMarkup`, sin jsdom) de los componentes; se mockean `next/dynamic` (resuelto en
  * `beforeAll`), el router y las server actions (red).
  *   [GA-SET-1D2-1] `politica` («Cancelaciones, seña y ausencias») con y sin cobros online (`settings = null`), en el orden
- *                  provisorio plazos · seña online · cobro de planes · cargos; `cobros-online` sin la política;
- *   [GA-SET-1D2-2] `UsersPanel` sin custodia con `showCustody={false}` (y con ella sin la prop);
+ *                  final que dejó SET-2C (plazos · seña online · cargo · planes · por profesional; el detalle, en
+ *                  `ga-set-2c.test.tsx`); `cobros-online` sin la política;
+ *   [GA-SET-1D2-2] `UsersPanel` sin custodia (SET-2E la sacó del todo: su hogar es «Acceso a la historia clínica»);
  *   [GA-SET-1D2-3] Avisos sin eventos no pinta Dispositivos, Instalar, eventos ni el pie; los de hoy, igual;
  *   [GA-SET-1D2-4] ninguna action ni cálculo de plata cambia: los seis paneles importan las mismas server actions que en
  *                  `d5c00fe` y la vista previa de la seña es la misma en `politica` que en la pestaña de siempre.
@@ -126,7 +127,7 @@ const BP: ConfiguracionBookingPolicyData = {
 const SENA = { mode: "OPTIONAL", chargeKind: "PERCENT", percentBps: 3000 } as const;
 
 describe("[GA-SET-1D2-1] «Cancelaciones, seña y ausencias» y «Mercado Pago del consultorio»", () => {
-  it("con cobros online: plazos · seña online · cobro de planes · cargos, en ese orden, y sin las cuentas", () => {
+  it("con cobros online: plazos · seña online · cargo · planes · por profesional, en ese orden, y sin las cuentas", () => {
     const h = wrap(
       <MercadoPagoTab
         tab="politica"
@@ -136,7 +137,7 @@ describe("[GA-SET-1D2-1] «Cancelaciones, seña y ausencias» y «Mercado Pago d
         previewServicePriceCents={2_000_000}
       />
     );
-    const order = ['id="plazos"', 'id="sena"', 'id="planes"', 'id="cargo"', 'id="por-profesional"'].map((m) => pos(h, m));
+    const order = ['id="plazos"', 'id="sena"', 'id="cargo"', 'id="planes"', 'id="por-profesional"'].map((m) => pos(h, m));
     for (const p of order) expect(p).toBeGreaterThan(-1);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(h).toContain("data-plan-payment-card");
@@ -200,9 +201,9 @@ const member = (p: Partial<TeamMemberView> & Pick<TeamMemberView, "membershipId"
 const TEAM = [member({ membershipId: "own", fullName: "Titular Uno", role: "OWNER", isYou: true }), member({ membershipId: "kin", fullName: "Kine Dos", role: "PRACTITIONER" })];
 
 describe("[GA-SET-1D2-2] Usuarios sin la custodia de la HC", () => {
-  it("con `showCustody={false}` no la monta; sin la prop, como siempre (Titular principal)", () => {
-    expect(wrap(<UsersPanel team={TEAM} pending={[]} viewerRole="OWNER" />)).toContain("data-custody-mock");
-    const h = wrap(<UsersPanel team={TEAM} pending={[]} viewerRole="OWNER" showCustody={false} />);
+  // GA SET-2E: la prop `showCustody` se borró (un solo hogar, `acceso-hc#custodia`).
+  it("no la monta (GA SET-2E: un solo hogar, `acceso-hc#custodia`)", () => {
+    const h = wrap(<UsersPanel team={TEAM} pending={[]} viewerRole="OWNER" />);
     expect(h).not.toContain("data-custody-mock");
     // El resto de Usuarios sigue ahí.
     expect(text(h)).toContain("Kine Dos");

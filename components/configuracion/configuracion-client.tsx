@@ -29,6 +29,8 @@ import { SkelForm } from "@/components/ui/skeleton";
 import styles from "./configuracion.module.css";
 import { initialConfigTab, visibleConfigTabs, type ConfigTabAccess, type Tab } from "./controls";
 import { ConfigNav, ConfigShell, ConfigTabHeader } from "./config-nav";
+import { ConfigSearch } from "./config-search";
+import type { ConfigSearchFlag } from "./config-search-logic";
 import { initialConfigView, type ConfigView } from "./config-nav-logic";
 import { useTweaksOptional } from "@/components/layout/tweaks-context";
 import { ConfigTabNavProvider, focusActiveConfigTab, scrollToConfigHash, type ConfigTabNav } from "./config-tab-nav";
@@ -62,11 +64,12 @@ import type { MpAccountView, MpConnectReturn, OnlinePaymentsSettingsView } from 
  */
 const PANEL_LOADERS = {
   // GA SET-1 (C-SET10.1, Anexo D): las pestañas nuevas se montan desde chunks que YA existen (cero `dynamic(` nuevos):
-  // `general`, `agenda`, `turnero`, `acceso-hc` y la tarjeta de la sala de `avisos` desde `general-panel` (`view`);
+  // `general`, `agenda`, `turnero` y `acceso-hc` desde `general-panel` (`view`; la sala de `avisos` volvió a su panel en
+  // SET-2A);
   // `politica`, `cobros-online` y `mercado-pago` desde `online-payments-panel` (`tab`); las vistas de lo que era «Mis
   // fichas» (`firma`, `diagnosticos`, `respaldo`) desde `fichas-panel` (`view`). Cada clave precarga lo que monta.
   "mi-perfil": () => Promise.all([import("./panels/mi-perfil-panel"), import("./panels/fichas-panel")]),
-  avisos: () => Promise.all([import("./panels/avisos-panel"), import("./panels/general-panel")]),
+  avisos: () => import("./panels/avisos-panel"),
   "mi-agenda": () => import("./panels/mi-agenda-panel"),
   // TP-3a: el MISMO chunk que «Mercado Pago del consultorio» (ver abajo).
   "mercado-pago": () => import("./panels/online-payments-panel"),
@@ -466,6 +469,17 @@ export function ConfiguracionClient(props: Props) {
       canOpen: open,
     };
   }, [visibleKey, setTab]);
+  // GA SET-2B (D-SET-5): lo que el buscador necesita saber del lector además de las pestañas visibles (las opciones
+  // de §2.4 que viven dentro de una pestaña con un requisito propio). Las mismas condiciones que deciden cada montaje
+  // de abajo: el buscador no ofrece lo que la pestaña no va a pintar.
+  const searchFlags: ConfigSearchFlag[] = [];
+  if (props.access.tenantAdmin) searchFlags.push("tenantAdmin");
+  if (sensitive) searchFlags.push("sensitive");
+  if (props.custodyManager && !props.support) searchFlags.push("custody");
+  if (fichas) searchFlags.push("clinical");
+  if (hasModule("evoluciones")) searchFlags.push("evoluciones");
+  if (onlinePayments) searchFlags.push("onlinePayments");
+  if (tweaks) searchFlags.push("appearance");
   const overview = props.billingOverview ?? null;
   const group = configTabGroupOf(tab);
   // Acceso a la historia clínica: la custodia necesita el profesional propio (el de la fila del equipo, como Usuarios).
@@ -474,7 +488,20 @@ export function ConfiguracionClient(props: Props) {
     // MB-1e: `.page` = el mismo flex de antes + el ancla de los 44 px < 768 (configuracion.module.css).
     <ConfigTabNavProvider value={tabNav}>
     <div className={styles.page}>
-      <PageHeader eyebrow="Panel del consultorio" title="Configuración" />
+      <PageHeader
+        eyebrow="Panel del consultorio"
+        title="Configuración"
+        actions={
+          // GA SET-2B: elegir un resultado navega con el mismo `goTo` de los links de los paneles (el `setTab` de la
+          // barra, con el dirty-guard). El índice se baja recién al enfocar el campo (D-SET-24).
+          <ConfigSearch
+            visible={visible}
+            flags={searchFlags}
+            onSelect={tabNav.goTo}
+            onAppearance={tweaks ? () => tweaks.set("minimised", false) : undefined}
+          />
+        }
+      />
 
       {/*
         GA SET-1 (C-SET5): barra agrupada en la compu y lista para «entrar y volver» en el celular. El contenedor lleva
@@ -524,12 +551,9 @@ export function ConfiguracionClient(props: Props) {
         </>
       )}
       {tab === "avisos" && can("avisos") && avisos && (
-        <>
-          <AvisosPanel data={avisos} readOnly={!!props.readOnly} />
-          {/* D-SET-11: la tarjeta de la sala de espera, todavía desde `general-panel` (2-A la muda a `#sala`; INT-2b saca
-              este montaje). `tenant={null}`: la vista `sala` no lee el consultorio. */}
-          <GeneralPanel view="sala" tenant={null} admin={props.access.tenantAdmin} sensitive={sensitive} support={props.support} />
-        </>
+        // D-SET-11 (SET-2A): la sala de espera es la sección `#sala` del propio panel de Avisos (ya no se monta la vista
+        // `sala` de `general-panel`). `support`: la sesión de soporte no ve la sala (sus preferencias no se guardan).
+        <AvisosPanel data={avisos} readOnly={!!props.readOnly} support={!!props.support} />
       )}
       {tab === "mi-agenda" && can("mi-agenda") && miAgenda && (
         <MiAgendaPanel
@@ -540,10 +564,6 @@ export function ConfiguracionClient(props: Props) {
           // CF3: quien tiene «Configuración» ya trae sedes (y salas, con `schedule.configure`) en el loader; sin eso
           // (`tenantAdmin` false → `locations` vacío) el panel las pide al montar la semana.
           agendaCatalog={props.access.tenantAdmin ? { locations: props.locations, rooms: props.rooms } : null}
-          // CF4 PNU: la línea «Avisos» cambia de pestaña acá (con el dirty-guard), sin recargar la página.
-          onGoToAvisos={can("avisos") ? () => void setTab("avisos") : undefined}
-          // CF6d (C-QF-PRF): ídem la línea «Tu foto y tu matrícula están en Mi perfil».
-          onGoToPerfil={can("mi-perfil") ? () => void setTab("mi-perfil") : undefined}
         />
       )}
       {tab === "mercado-pago" && can("mercado-pago") && myMp && (
@@ -559,9 +579,6 @@ export function ConfiguracionClient(props: Props) {
           sensitive={sensitive}
           support={props.support}
           logo={sensitive ? props.logo ?? null : null}
-          // CF3b (ZF4b): quien no ve «Plan y uso» (sin `account.billing`: Admin sin «Planes y pagos», co-titular) lee
-          // «pedile al titular que amplíe el plan» en vez de un link a una pestaña que no tiene.
-          seesPlan={!!props.access.billing}
           onDirtyChange={setGeneralDirty}
         />
       )}
@@ -629,7 +646,6 @@ export function ConfiguracionClient(props: Props) {
           sensitive={sensitive}
           support={props.support}
           portal={sensitive ? props.portal ?? null : null}
-          seesPlan={!!props.access.billing}
           // Precableado para 2-G («3 de 4 profesionales aparecen en el turnero»).
           practitioners={props.scheduleSummary}
           onDirtyChange={setGeneralDirty}
@@ -664,8 +680,8 @@ export function ConfiguracionClient(props: Props) {
 
       {/* ── Equipo ────────────────────────────────────────────────────────────────────────────────── */}
       {tab === "usuarios" && can("usuarios") && (
-        // SET-1: la custodia de la historia clínica se mudó a «Acceso a la historia clínica».
-        <UsersPanel team={props.team} pending={props.pending} viewerRole={props.role} seats={props.planUsage?.seats} showCustody={false} />
+        // SET-1/SET-2E: la custodia de la historia clínica vive solo en «Acceso a la historia clínica» (`acceso-hc#custodia`).
+        <UsersPanel team={props.team} pending={props.pending} viewerRole={props.role} seats={props.planUsage?.seats} />
       )}
       {tab === "acceso-hc" && can("acceso-hc") && props.tenant && (
         <GeneralPanel
@@ -705,13 +721,15 @@ export function ConfiguracionClient(props: Props) {
       )}
       {tab === "exportar" && can("exportar") && (
         <>
-          {canExport && (
+          {/* GA SET-2P: el panel se monta también para quien solo trae datos (Configuración sin poder exportar):
+              `showExport` apaga el export y deja «Traer datos». Soporte no importa (solo mira). */}
+          {(canExport || (props.access.tenantAdmin && !props.support)) && (
             <ExportPanel
               blocked={exportBlocked}
               requestedTenantId={props.exportRequestedTenantId}
               showActive={exportActive}
-              // Precableado para 2-P («Traer datos»: enlace a Importar pacientes, quien tiene «Configuración»).
-              canImport={props.access.tenantAdmin}
+              showExport={canExport}
+              canImport={props.access.tenantAdmin && !props.support}
             />
           )}
           {/* Lo que era «Mis fichas», carpeta de respaldo (en este dispositivo), si atiende y hay Evoluciones. */}

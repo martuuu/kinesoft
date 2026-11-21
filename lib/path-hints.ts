@@ -288,19 +288,8 @@ const SECTION_HINTS = {
   "exportar#respaldo": { label: "Respaldo de tus fichas", within: CONFIG, href: configTabHref("exportar", "respaldo") },
 } satisfies Record<string, PathHint>;
 
-/**
- * GA SET-1: claves VIEJAS que todavía usan emisores de otras sesiones (`plan-usage-panel.tsx` → `general#funciones`, de
- * 2-L; `lib/email/templates.ts` → `soporte#accesos`, de 2-X). El `href` ya es el del lugar NUEVO (un mail o un link
- * nuevo va directo, sin pasar por el alias). Se borran cuando sus emisores pasen a `turnero#funciones` y
- * `accesos-soporte` (SET-2b); el alias de URL (`CONFIG_TAB_ALIASES`) queda para siempre.
- */
-const LEGACY_SECTION_HINTS = {
-  "general#funciones": { label: "Turnos online", within: CONFIG, href: configTabHref("turnero", "funciones") },
-  "soporte#accesos": { label: CONFIG_TAB_LABEL["accesos-soporte"], within: CONFIG, href: configTabHref("accesos-soporte") },
-} satisfies Record<string, PathHint>;
-
-/** Las claves de `LEGACY_SECTION_HINTS` (para el test: su clave no dice adónde va). */
-export const LEGACY_PATH_HINT_KEYS: readonly string[] = Object.keys(LEGACY_SECTION_HINTS);
+// GA SET-1/SET-2: las claves viejas (`general#funciones`, `soporte#accesos`) se borraron cuando sus emisores pasaron a
+// `turnero#funciones` y `accesos-soporte`; las URLs viejas las sigue resolviendo `CONFIG_TAB_ALIASES` (para siempre).
 
 /**
  * Fuera de Configuración. «Pantallas» es el botón de la Sala de espera (`sala-header.tsx`, abre un Drawer): el link
@@ -317,13 +306,11 @@ const APP_HINTS = {
 export type PathHintKey =
   | ConfigTabKey
   | keyof typeof SECTION_HINTS
-  | keyof typeof LEGACY_SECTION_HINTS
   | keyof typeof APP_HINTS;
 
 export const PATH_HINTS: Readonly<Record<PathHintKey, Readonly<PathHint>>> = Object.freeze({
   ...TAB_HINTS,
   ...SECTION_HINTS,
-  ...LEGACY_SECTION_HINTS,
   ...APP_HINTS,
 });
 

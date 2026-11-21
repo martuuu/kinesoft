@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { SaveButton } from "@/components/ui/save-button";
 import { PathHintLink } from "@/components/ui/path-hint-link";
 import { useSaveAction } from "@/hooks/use-save-action";
-import { PATH_HINTS } from "@/lib/path-hints";
+import { CONFIG_TAB_LABEL, PATH_HINTS } from "@/lib/path-hints";
 import { FormField } from "@/components/ui/form-field";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -23,7 +23,7 @@ import {
   setTenantBookingCap,
   setTenantAgendaRules,
 } from "@/lib/tenant-settings";
-import { PLAN_ASK_OWNER_HINT, SAAS_PLAN_LABEL, VERTICAL_LABEL } from "@/lib/tenant-modules";
+import { VERTICAL_LABEL } from "@/lib/tenant-modules";
 import {
   AGENDA_SLOT_OPTIONS,
   BUSINESS_HOUR_MIN,
@@ -38,14 +38,17 @@ import {
 import { Switch, ErrorBox } from "../controls";
 import { TENANT_BASICS_STALE_ERROR } from "../config-copy";
 import styles from "../configuracion.module.css";
-import { useAlertPrefs } from "@/components/providers/arrival-alerts";
-import { AlertModeControl } from "@/components/realtime/alert-prefs-controls";
+import { ScopeTag, type ConfigScope } from "../scope-tag";
 import type { PracticeAssetState } from "./practice-asset-field";
 import { PortalSettingsCard } from "./portal-settings-card";
 // GA SET-1D1 (C-SET10.1): import estático a propósito. «Acceso a la historia clínica» se monta desde ESTE chunk
 // (`general-panel` ya es un `dynamic` de configuracion-client): un `dynamic(` nuevo sumaría un wrapper de carga al JS
-// inicial de /configuracion. Usuarios la sigue bajando por su `dynamic` hasta que el cliente le pase `showCustody={false}`.
+// inicial de /configuracion. Desde SET-2E es su único hogar (Usuarios ya no la monta).
 import { CustodyTransferCard } from "./custody-transfer-card";
+// GA SET-2GE (C-SET8, §2.2 `general#contacto`): el contacto del consultorio (teléfono, WhatsApp, email) tiene su hogar en
+// «Datos del consultorio». La tarjeta y su action son de SET-2S (`lib/clinic-contact.ts`); acá solo se compone. Import
+// estático por la misma razón que la custodia (C-SET10.1: sin `dynamic(` nuevos): viaja en el chunk de esta pestaña.
+import { ClinicContactCard } from "./clinic-contact-card";
 import type { PortalSettingsView } from "@/lib/portal-settings-logic";
 import type { ConfiguracionBookingPolicyData } from "@/lib/configuracion-page-loader";
 import { HC_VISIBILITY_COPY as VIS_COPY, hcVisibilityChange, hcVisibilityOf, type HcVisibility } from "./fichas-settings-logic";
@@ -69,17 +72,59 @@ const LogoAssetField = dynamic(() => import("./fichas-panel").then((m) => m.Logo
 /**
  * GA SET-1D1 (C-SET10.1, diseño §2.2): qué tarjetas de este panel monta cada pestaña de la barra nueva. Son CORTES, no
  * reescrituras: cada tarjeta es la de siempre, con su action y su `useSaveAction`; la vista solo elige cuáles se montan.
- *   - `datos` («Datos del consultorio»): Datos (nombre, razón social, CUIT) y Marca (`id="marca"`, el logo).
+ * GA SET-2GE (ola 2) deja la composición final:
+ *   - `datos` («Datos del consultorio»): Datos (nombre, razón social, CUIT) · Contacto (`id="contacto"`, la tarjeta de
+ *     SET-2S) · Marca (`id="marca"`: el logo y, de solo lectura, el tipo de consultorio, que antes vivía en «Funciones
+ *     del consultorio»).
  *   - `agenda` («Horarios y reglas»): Horario del consultorio, Turnos por profesional y Reglas de la agenda.
- *   - `turnero` («Turnero y portal»): Turnos online (`id="funciones"`) y Portal del paciente (`id="aviso"`, solo el
- *     «Aviso el día del turno»; los plazos van a «Cancelaciones, seña y ausencias», C-SET9).
+ *   - `turnero` («Turnero y portal»): Turnos online (`id="funciones"`: el interruptor, el link y «N de M profesionales
+ *     aparecen», con enlace a Profesionales) y Portal del paciente (`id="aviso"`, solo el «Aviso el día del turno», con
+ *     enlace a los plazos, que viven en «Cancelaciones, seña y ausencias», C-SET9).
  *   - `acceso-hc` («Acceso a la historia clínica»): ¿Quién ve los datos? (`id="datos"`) y la custodia (`id="custodia"`).
- *   - `sala` (dentro de «Avisos»): «Avisos de la sala de espera» (`id="sala"`), sin datos del consultorio.
- * Sin `view` (compatibilidad mientras se integra la barra): todo junto, como era General, salvo «Mi vista de agenda»,
- * que se fue: su hogar es «Apariencia» (D-SET-12; el texto de la tarjeta ya lo decía).
+ * Se fueron: la fila «Plan» (su hogar es «Plan y uso»; repetirla acá era un tercer lugar para el mismo dato), la tarjeta
+ * «Funciones del consultorio» como tal (queda «Turnos online») y la vista `sala`: los avisos de la sala de espera son de
+ * la persona y su hogar es «Avisos» (`avisos#sala`, D-SET-11; la tarjeta vive en `avisos-panel.tsx` desde SET-2PA).
+ * Sin `view` (compatibilidad con los tests de render viejos): todo junto, como era General, salvo «Mi vista de agenda»
+ * (hogar: «Apariencia», D-SET-12) y la sala (hogar: «Avisos»).
  * Cada vista monta solo lo suyo, así el dirty-guard de una no cuenta el de otra ([GA-SET-1D1-3]).
  */
-export type GeneralPanelView = "datos" | "agenda" | "turnero" | "acceso-hc" | "sala";
+export type GeneralPanelView = "datos" | "agenda" | "turnero" | "acceso-hc";
+
+/**
+ * GA SET-2GE: un profesional del turnero, para el «N de M aparecen». La página manda `scheduleSummary`
+ * (`ConfiguracionScheduleRow`, que trae `publicBookingEnabled` del mismo select: 0 sentencias nuevas). El cliente lo
+ * tipa como `PractitionerScheduleSummaryRow` (sin el campo): por eso es opcional y, si falta en alguna fila, no se
+ * muestra el conteo en vez de contar mal (falla cerrado).
+ */
+export type TurneroPractitionerRow = { practitionerId: string; publicBookingEnabled?: boolean };
+
+/** Puro: cuántos aparecen en el turnero de cuántos atienden. null = no hay a quién contar o falta el dato. */
+export function turneroAppearCount(
+  rows: readonly TurneroPractitionerRow[] | null | undefined
+): { shown: number; total: number } | null {
+  if (!rows || rows.length === 0) return null;
+  if (rows.some((r) => typeof r.publicBookingEnabled !== "boolean")) return null;
+  return { shown: rows.filter((r) => r.publicBookingEnabled).length, total: rows.length };
+}
+
+/**
+ * GA SET-2GE (riesgo avisado por SET-2S): con qué versión del consultorio se arman los campos de «Datos». Los campos
+ * llevan `key` con esa versión para que, al guardar o recargar, los `defaultValue` vuelvan a leer lo del server. Pero
+ * guardar el CONTACTO (tarjeta vecina, misma fila `Tenant`) revalida `/configuracion` y trae un `updatedAt` nuevo: con
+ * `key={tenant.updatedAt}` directo, un nombre a medio escribir se remontaba y se perdía. Con borrador sucio la versión
+ * queda quieta; se pone al día cuando el borrador se guarda (o nunca estuvo sucio).
+ */
+export function basicsFieldsVersion(shown: string, latest: string, dirty: boolean): string {
+  return dirty ? shown : latest;
+}
+
+/** Puro: la frase del conteo (Anexo C: «3 de 4 profesionales aparecen en el turnero.»), con sus casos de borde. */
+export function turneroAppearText({ shown, total }: { shown: number; total: number }): string {
+  if (total === 1) return shown === 1 ? "El profesional del consultorio aparece en el turnero." : "El profesional del consultorio no aparece en el turnero.";
+  if (shown === 0) return `Ninguno de los ${total} profesionales aparece en el turnero.`;
+  if (shown === total) return `Los ${total} profesionales aparecen en el turnero.`;
+  return `${shown} de ${total} profesionales aparecen en el turnero.`;
+}
 
 type GeneralPanelBodyProps = {
   tenant: TenantSettings;
@@ -96,15 +141,10 @@ type GeneralPanelBodyProps = {
   /** BC3 AUS-U3: «Cargo por ausencia» y «Por profesional» debajo del portal (gate `tenant.sensitive` + `tenant.admin`); null = sin las tarjetas. */
   bookingPolicy?: ConfiguracionBookingPolicyData | null;
   /**
-   * CF3 (ZF4b): quien mira ve «Plan y uso» (`account.billing` y no co-titular, la misma regla que la pestaña en
-   * `controls.tsx`). Decide la pista de la fila «Plan». Ausente = true (la pista de siempre).
+   * GA SET-1D1 (Anexo D) / SET-2GE: los profesionales que atienden, para el «N de M aparecen en el turnero» de la vista
+   * `turnero`. Ausente o sin `publicBookingEnabled` = sin el conteo.
    */
-  seesPlan?: boolean;
-  /**
-   * GA SET-1D1 (Anexo D, precableado para 2-G): resumen de agenda de los profesionales, para el «N de M aparecen en el
-   * turnero» de la vista `turnero`. Todavía no se usa.
-   */
-  practitioners?: unknown;
+  practitioners?: readonly TurneroPractitionerRow[];
   /** GA SET-1D1 (`acceso-hc`): el `practitionerId` de quien mira, para la tarjeta de custodia (como en Usuarios). */
   selfPractitionerId?: string | null;
   /**
@@ -120,9 +160,7 @@ type GeneralPanelBodyProps = {
   onDirtyChange?: (dirty: boolean) => void;
 };
 
-export type GeneralPanelProps =
-  | ({ view?: Exclude<GeneralPanelView, "sala"> } & GeneralPanelBodyProps)
-  | ({ view: "sala"; tenant?: TenantSettings | null; support?: boolean } & Partial<Omit<GeneralPanelBodyProps, "tenant" | "support">>);
+export type GeneralPanelProps = { view?: GeneralPanelView } & GeneralPanelBodyProps;
 
 /**
  * Configuración → General. T3d-1g (C-AS1): por CAPACIDAD, no por rol (antes `role === OWNER || ADMIN`, que le
@@ -131,21 +169,7 @@ export type GeneralPanelProps =
  * consultorio» con el turnero y «quién ve la HC») es `tenant.sensitive` y sin él NO SE MUESTRA: una tarjeta
  * deshabilitada le hacía creer a la Secretaria que algo estaba roto. El server lo exige igual.
  */
-export function GeneralPanel(props: GeneralPanelProps) {
-  // `sala` no lee nada del consultorio (la tarjeta usa el contexto `useAlertPrefs`): se resuelve antes de los hooks del
-  // cuerpo, que sí necesitan `tenant`. Así «Avisos» la monta para la Secretaría sin pasarle datos de General.
-  if (props.view === "sala") {
-    if (props.support) return null;
-    return (
-      <div id="sala" data-general-view="sala" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, scrollMarginTop: 80 }}>
-        <AlertPrefsCard />
-      </div>
-    );
-  }
-  return <GeneralPanelBody {...props} />;
-}
-
-function GeneralPanelBody({
+export function GeneralPanel({
   view,
   tenant,
   admin = false,
@@ -154,20 +178,22 @@ function GeneralPanelBody({
   logo = null,
   portal = null,
   bookingPolicy = null,
-  seesPlan = true,
+  practitioners,
   selfPractitionerId = null,
   canTransferCustody = false,
   onDirtyChange,
-}: { view?: Exclude<GeneralPanelView, "sala"> } & GeneralPanelBodyProps) {
+}: GeneralPanelProps) {
   // Sin `view` se monta todo (General de siempre); con `view`, solo lo de esa pestaña.
-  const shows = (v: Exclude<GeneralPanelView, "sala">) => view === undefined || view === v;
+  const shows = (v: GeneralPanelView) => view === undefined || view === v;
   const router = useRouter();
   const [capDirty, setCapDirty] = useState(false);
   const [rulesDirty, setRulesDirty] = useState(false);
   const [portalDirty, setPortalDirty] = useState(false);
+  // GA SET-2GE: el contacto (tarjeta de SET-2S) se edita en línea como el tope: cuenta para el dirty-guard del shell.
+  const [contactDirty, setContactDirty] = useState(false);
   useEffect(() => {
-    onDirtyChange?.(capDirty || rulesDirty || portalDirty);
-  }, [capDirty, rulesDirty, portalDirty, onDirtyChange]);
+    onDirtyChange?.(capDirty || rulesDirty || portalDirty || contactDirty);
+  }, [capDirty, rulesDirty, portalDirty, contactDirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   // CF5-G (§32, diseño UX §2): un `useSaveAction` por tarjeta, cada uno con su `key` (`basics` / `hours` / `shared`;
   // `cap` y `rules` viven en sus tarjetas). Antes «Datos del consultorio», «Horario» y el radio de la HC compartían
@@ -183,6 +209,12 @@ function GeneralPanelBody({
   const [slotMinutes, setSlotMinutes] = useState(tenant.agendaSlotMinutes);
   const [basicsError, setBasicsError] = useState<string | null>(null);
   const [basicsStale, setBasicsStale] = useState(false);
+  // GA SET-2GE: borrador de «Datos» y la versión con la que están armados sus campos (ver `basicsFieldsVersion`).
+  const [basicsDirty, setBasicsDirty] = useState(false);
+  const [basicsVersion, setBasicsVersion] = useState(tenant.updatedAt);
+  useEffect(() => {
+    setBasicsVersion((shown) => basicsFieldsVersion(shown, tenant.updatedAt, basicsDirty));
+  }, [tenant.updatedAt, basicsDirty]);
 
   // Sync when the server re-renders the tenant prop (the action's `revalidatePath` brings the new tree, PF-0d).
   useEffect(() => { setHoursStart(tenant.businessHoursStart); }, [tenant.businessHoursStart]);
@@ -240,6 +272,9 @@ function GeneralPanelBody({
           setBasicsStale(true);
         } else if (out.kind === "rejected" || out.kind === "thrown") {
           setBasicsError(out.error);
+        } else if (out.kind === "ok") {
+          // Guardado: el borrador ya es lo del server; los campos se ponen al día con la versión nueva.
+          setBasicsDirty(false);
         }
         // CF5-G (decisión 7 de Martin, diseño §0): sin `router.refresh()` después de guardar. El comentario de antes
         // («la action no re-renderiza el layout `(app)`») era falso: en Next 14.2 la server action viaja sin el header
@@ -261,18 +296,22 @@ function GeneralPanelBody({
         </div>
       )}
       {shows("datos") && sensitive && (
-      <Card style={{ padding: 20 }}>
-        <EyebrowLabel>Datos del consultorio</EyebrowLabel>
+      <Card style={{ padding: 20 }} data-general-card="datos">
+        <CardHead title="Datos" scope="consultorio" />
         <form
           action={onBasicsSubmit}
-          onInput={() => basicsSave.markEdited("basics")}
+          onInput={() => {
+            basicsSave.markEdited("basics");
+            setBasicsDirty(true);
+          }}
           style={{ display: "grid", gap: 12, marginTop: 10 }}
         >
-          {/* `key` = updatedAt: al recargar (o después de guardar) los defaultValue vuelven a leer lo último del server. */}
-          <FormField key={`name-${tenant.updatedAt}`} label="Nombre del consultorio" name="name" defaultValue={tenant.name} required />
+          {/* `key` = versión: al recargar (o después de guardar) los defaultValue vuelven a leer lo último del server. GA
+              SET-2GE: la versión es `basicsVersion`, no `tenant.updatedAt` (guardar el contacto no pisa lo tipeado). */}
+          <FormField key={`name-${basicsVersion}`} label="Nombre del consultorio" name="name" defaultValue={tenant.name} required />
           <div className={styles.twoCol}>
-            <FormField key={`legal-${tenant.updatedAt}`} label="Razón social" name="legalName" defaultValue={tenant.legalName ?? ""} />
-            <FormField key={`tax-${tenant.updatedAt}`} label="CUIT / Identificador fiscal" name="taxId" defaultValue={tenant.taxId ?? ""} />
+            <FormField key={`legal-${basicsVersion}`} label="Razón social" name="legalName" defaultValue={tenant.legalName ?? ""} />
+            <FormField key={`tax-${basicsVersion}`} label="CUIT / Identificador fiscal" name="taxId" defaultValue={tenant.taxId ?? ""} />
           </div>
           {basicsStale && (
             <div
@@ -301,6 +340,8 @@ function GeneralPanelBody({
                 variant="ghost"
                 onClick={() => {
                   setBasicsStale(false);
+                  // GA SET-2GE: recargar descarta el borrador a propósito: los campos se rearman con lo último.
+                  setBasicsDirty(false);
                   // refresh-ok: «Recargar» explícito del usuario tras el rechazo por CAS (la action no cambió nada).
                   router.refresh();
                 }}
@@ -332,20 +373,65 @@ function GeneralPanelBody({
       </Card>
       )}
 
-      {shows("turnero") && sensitive && <FeaturesCard tenant={tenant} seesPlan={seesPlan} />}
+      {/* GA SET-2GE (§2.2, C-SET8): el contacto del consultorio, justo debajo de los datos. El ancla `#contacto` (de
+          `PATH_HINTS["general#contacto"]`, que usa Sitio web para mandar acá) y el marcador de hogar único
+          (`data-set-home="contacto"`) los lleva la tarjeta de SET-2S; el wrapper solo da el margen del salto. El soporte
+          la ve igual que los datos: la action decide si escribe (`SUPPORT_WRITABLE_ACTIONS`, como `updateTenantBasics`). */}
+      {shows("datos") && sensitive && (
+        <div data-general-slot="contacto" style={{ scrollMarginTop: 80, minWidth: 0 }}>
+          <ClinicContactCard onDirtyChange={setContactDirty} />
+        </div>
+      )}
+
+      {/* GA SET-2GE (§2.2 «Marca»): el logo y el tipo de consultorio juntos (lo que define cómo se ve el consultorio por
+          fuera y qué secciones tiene). El tipo vivía en «Funciones del consultorio», al lado del turnero, sin relación. */}
+      {shows("datos") && sensitive && (
+        <Card id="marca" data-general-card="marca" style={{ padding: 20, scrollMarginTop: 80 }}>
+          <CardHead title="Marca" scope="consultorio" />
+          {logo && (
+            <div data-set-home="logo" style={{ marginTop: 10 }}>
+              <LogoAssetField initial={logo} disabled={support} />
+            </div>
+          )}
+          <div style={{ marginTop: logo ? 4 : 8 }}>
+            <PrefRow
+              label="Tipo de consultorio"
+              hint={
+                <>
+                  Define qué secciones ves en {BRAND_NAME}. Para cambiarlo, escribinos desde{" "}
+                  <PathHintLink hint={PATH_HINTS.soporte} />.
+                </>
+              }
+            >
+              <ReadOnlyValue>{VERTICAL_LABEL[tenant.vertical]}</ReadOnlyValue>
+            </PrefRow>
+          </div>
+        </Card>
+      )}
+
+      {shows("turnero") && sensitive && <TurnosOnlineCard tenant={tenant} practitioners={practitioners} />}
 
       {/* [PP-STAFF1] Justo debajo del switch «Turnos online»: plazos del portal y aviso del mismo día (R10/G2). */}
       {view === undefined && sensitive && portal && (
         <PortalSettingsCard portal={portal} bookingPolicy={bookingPolicy} readOnly={support} onDirtyChange={setPortalDirty} />
       )}
       {/* GA SET-1D1 (C-SET9): en «Turnero y portal» queda solo el aviso del día; los plazos y los cargos son de
-          «Cancelaciones, seña y ausencias». El server guarda los tres juntos: la tarjeta manda lo guardado de los otros. */}
+          «Cancelaciones, seña y ausencias». El server guarda los tres juntos: la tarjeta manda lo guardado de los otros.
+          GA SET-2GE (§2.4 `plazos`): debajo, el enlace a los plazos. Es lo que el paciente más pregunta del portal
+          («¿hasta cuándo puedo cancelar?») y quien llega acá buscándolo no tiene que adivinar la otra pestaña. */}
       {view === "turnero" && sensitive && portal && (
-        <PortalSettingsCard part="aviso" portal={portal} readOnly={support} onDirtyChange={setPortalDirty} />
+        <div data-general-card="portal" style={{ display: "grid", gap: 8, minWidth: 0 }}>
+          <PortalSettingsCard part="aviso" portal={portal} readOnly={support} onDirtyChange={setPortalDirty} />
+          <p data-set-link="plazos" style={{ margin: 0, padding: "0 4px", fontSize: 12.5, color: "var(--navy-500)", lineHeight: 1.45 }}>
+            Los plazos para cancelar o cambiar un turno desde el portal se cambian en{" "}
+            <PathHintLink hint={PATH_HINTS["politica#plazos"]}>{CONFIG_TAB_LABEL.politica}</PathHintLink>.
+          </p>
+        </div>
       )}
 
+      {/* GA SET-2GE (§2.2 `acceso-hc`, §2.4 `hc.visibilidad`): el radio de siempre, con su alcance a la vista. */}
       {shows("acceso-hc") && sensitive && (
-        <div id="datos" style={{ scrollMarginTop: 80, minWidth: 0 }}>
+        <div id="datos" data-set-home="hc.visibilidad" style={{ scrollMarginTop: 80, minWidth: 0, display: "grid", gap: 8 }}>
           <HcVisibilityCard
             shared={shared}
             onApply={applyShared}
@@ -358,24 +444,20 @@ function GeneralPanelBody({
       )}
 
       {/* GA SET-1D1 (§2.2, `acceso-hc#custodia`): la misma tarjeta que estaba en Usuarios (BC2, C-HCR7), con su
-          `StepUpProvider` (transferir pide 2FA). Solo Titular principal o co-titular (`canTransferCustody`). */}
+          `StepUpProvider` (transferir pide 2FA). Solo Titular principal o co-titular (`canTransferCustody`).
+          GA SET-2GE: con `showEmpty` la sección se ve aunque nadie haya dejado de atender (en Usuarios desaparecía sin
+          candidatos; acá es el título de media pestaña y sin él la pestaña parecía rota). */}
       {view === "acceso-hc" && sensitive && canTransferCustody && (
         <div id="custodia" style={{ scrollMarginTop: 80, minWidth: 0 }}>
           <StepUpProvider>
-            <CustodyTransferCard selfPractitionerId={selfPractitionerId} />
+            <CustodyTransferCard selfPractitionerId={selfPractitionerId} showEmpty />
           </StepUpProvider>
         </div>
       )}
 
-      {shows("datos") && sensitive && logo && (
-        <Card id="marca" style={{ padding: 20, scrollMarginTop: 80 }}>
-          <LogoAssetField initial={logo} disabled={support} />
-        </Card>
-      )}
-
       {shows("agenda") && (
-      <Card style={{ padding: 20 }}>
-        <EyebrowLabel>Horario del consultorio</EyebrowLabel>
+      <Card style={{ padding: 20 }} data-general-card="hours">
+        <CardHead title="Horario del consultorio" scope="consultorio" />
         <div style={{ fontSize: 13, color: "var(--navy-500)", marginTop: 4, marginBottom: 14, lineHeight: 1.45 }}>
           Define la franja horaria visible en la agenda y en los turnos online, y cada
           cuánto se dibujan las filas de la agenda.
@@ -447,10 +529,8 @@ function GeneralPanelBody({
       {shows("agenda") && canAdmin && <AgendaRulesCard tenant={tenant} onDirtyChange={setRulesDirty} />}
 
       {/* GA SET-1D1: «Mi vista de agenda» (tira de días, sábado, domingo) se fue de acá: es de la persona y su hogar es
-          «Apariencia» (D-SET-12, §2.4 `vista-semanal`). La sala de espera, en el General de siempre; con la barra nueva
-          la monta «Avisos» con `view="sala"`. BO3-F: las preferencias son de la cuenta que mira; las del superadmin como
-          soporte no se guardan y no le sirven al consultorio. */}
-      {view === undefined && !support && <AlertPrefsCard />}
+          «Apariencia» (D-SET-12, §2.4 `vista-semanal`). GA SET-2GE: los avisos de la sala de espera también (hogar:
+          «Avisos», `avisos#sala`, D-SET-11). */}
     </div>
   );
 }
@@ -471,61 +551,6 @@ function InlineError({ children }: { children: ReactNode }) {
     >
       {children}
     </div>
-  );
-}
-
-/**
- * SV11b (§18.5 «Avisos», SV-D4 enmendada): «Avisos de la sala de espera», por
- * usuario. Cada fila aparece solo si le aplica: la llegada a quien atiende, el
- * llamado a quien opera la agenda de todos (Secretaria, OWNER/ADMIN); un OWNER
- * que atiende ve las dos. El mismo control está en Agenda → «Vista».
- * Default «Visual»: el sonido arranca apagado y cada uno lo prende.
- *
- * Sin canal realtime en el consultorio (driver `off`) la Card se muestra IGUAL,
- * con una nota (FX2b, M4): la preferencia se guarda y rige el día que se
- * encienda la sala en vivo. Ocultarla dejaba a la Secretaria sin saber dónde se
- * configura el llamado (Martin, §18.14: «desde SU configuración»).
- */
-export function AlertPrefsCard() {
-  const a = useAlertPrefs();
-  if (!a.appliesArrival && !a.appliesCall) return null;
-  return (
-    <Card style={{ padding: 20 }}>
-      <EyebrowLabel>Avisos de la sala de espera</EyebrowLabel>
-      <div style={{ fontSize: 13, color: "var(--navy-500)", marginTop: 4, marginBottom: 8, lineHeight: 1.45 }}>
-        Un aviso arriba a la derecha (y en el título de la pestaña) aunque estés en otra pantalla. Se
-        guarda en tu cuenta.
-      </div>
-      {!a.live && (
-        <div
-          data-alerts-off-note
-          style={{ fontSize: 12.5, color: "var(--navy-500)", marginBottom: 8, lineHeight: 1.45 }}
-        >
-          Los avisos se activan cuando la sala en vivo esté encendida en el consultorio.
-        </div>
-      )}
-      {a.appliesArrival && (
-        <PrefRow label="Cuando llega un paciente mío" hint="«Llegó María G. · 10:30», con el acceso a la sala.">
-          <AlertModeControl
-            label="Cuando llega un paciente mío"
-            value={a.arrivalAlert}
-            onChange={a.setArrivalAlert}
-          />
-        </PrefRow>
-      )}
-      {a.appliesCall && (
-        <PrefRow
-          label="Cuando un profesional llama a un paciente"
-          hint="«Pase María G. · Consultorio 2», para saber a quién hacer pasar."
-        >
-          <AlertModeControl
-            label="Cuando un profesional llama a un paciente"
-            value={a.callAlert}
-            onChange={a.setCallAlert}
-          />
-        </PrefRow>
-      )}
-    </Card>
   );
 }
 
@@ -584,7 +609,7 @@ function BookingCapCard({
 
   return (
     <Card style={{ padding: 20 }} data-booking-cap-card>
-      <EyebrowLabel>Turnos por profesional</EyebrowLabel>
+      <CardHead title="Turnos por profesional" scope="consultorio" />
       <div style={{ fontSize: 13, color: "var(--navy-500)", marginTop: 4, marginBottom: 14, lineHeight: 1.45 }}>
         Cuántos turnos puede tener cada profesional que empiecen en el mismo intervalo (10:00, 10:15…), de cualquier
         servicio. Desde el segundo turno, la agenda te avisa; pasado el tope, se carga como <strong>sobreturno</strong> si
@@ -777,7 +802,7 @@ function AgendaRulesCard({ tenant, onDirtyChange }: { tenant: TenantSettings; on
 
   return (
     <Card style={{ padding: 20 }} data-agenda-rules-card>
-      <EyebrowLabel>Reglas de la agenda</EyebrowLabel>
+      <CardHead title="Reglas de la agenda" scope="consultorio" />
       <div style={{ fontSize: 13, color: "var(--navy-500)", marginTop: 4, marginBottom: 14, lineHeight: 1.45 }}>
         Cada cuánto se ofrecen horarios al dar un turno y en el turnero online, y con cuánta anticipación se pueden
         pedir turnos online. Cada profesional puede tener sus propios intervalos en Profesionales y su propia
@@ -911,14 +936,22 @@ function HourSelect({
 }
 
 /**
- * "Funciones del consultorio" (EV0, EV-K). T3d-1g: solo se monta con `tenant.sensitive` (el turnero del consultorio). Lo que el consultorio puede prender
- * por su cuenta (hoy: los turnos online) y, de solo lectura, el tipo de
- * consultorio y el plan, que cambia /plataforma (EV-D5/D6). Futuros toggles del
- * consultorio van como otra `PrefRow` acá, cada uno con su action que pase por
- * `applyTenantEntitlementsInTx` (source `tenant-settings`) y su key en la
- * allowlist de C-EV5.
+ * «Turnos online» (era «Funciones del consultorio», EV0, EV-K). T3d-1g: solo se monta con `tenant.sensitive` (el turnero
+ * del consultorio). Futuros interruptores del consultorio van como otra `PrefRow` acá, cada uno con su action que pase
+ * por `applyTenantEntitlementsInTx` (source `tenant-settings`) y su key en la allowlist de C-EV5.
+ *
+ * GA SET-2GE (§2.2 `turnero#funciones`, §2.4 `turnero.consultorio`): el HOGAR del interruptor del consultorio. Se fueron
+ * el tipo de consultorio (a «Marca», en Datos del consultorio) y el plan (hogar: «Plan y uso»). Se suma el estado de
+ * los profesionales («3 de 4 aparecen»): prender el del consultorio sin que nadie tenga prendido el suyo parecía no hacer
+ * nada (PL-Z A1). El de cada uno se cambia en su ficha (`turnero.profesional`): acá solo el estado, con enlace.
  */
-function FeaturesCard({ tenant, seesPlan }: { tenant: TenantSettings; seesPlan: boolean }) {
+function TurnosOnlineCard({
+  tenant,
+  practitioners,
+}: {
+  tenant: TenantSettings;
+  practitioners?: readonly TurneroPractitionerRow[];
+}) {
   const router = useRouter();
   const confirm = useConfirm();
   // CF5-G: el switch es optimista (§1d): sin toast de éxito, solo el error en la tarjeta y la vuelta atrás. Antes
@@ -936,6 +969,7 @@ function FeaturesCard({ tenant, seesPlan }: { tenant: TenantSettings; seesPlan: 
   const [bookingUrl, setBookingUrl] = useState(path);
   useEffect(() => { setBookingUrl(`${window.location.origin}${path}`); }, [path]);
   useEffect(() => { setBooking(tenant.publicBookingEnabled); }, [tenant.publicBookingEnabled]);
+  const count = turneroAppearCount(practitioners);
 
   const toggleBooking = async () => {
     if (save.busy) return;
@@ -973,10 +1007,11 @@ function FeaturesCard({ tenant, seesPlan }: { tenant: TenantSettings; seesPlan: 
   };
 
   return (
-    // CF5-G (handoff de CF5-B): ancla de `PATH_HINTS["general#funciones"]` («Se prenden y se apagan en [Funciones del
-    // consultorio]», Plan y uso). `scrollMarginTop` como el `Section` de Mi agenda: que el encabezado no la tape.
-    <Card id="funciones" style={{ padding: 20, scrollMarginTop: 80 }}>
-      <EyebrowLabel>Funciones del consultorio</EyebrowLabel>
+    // CF5-G (handoff de CF5-B): ancla de `PATH_HINTS["turnero#funciones"]` (Plan y uso, Mercado Pago del consultorio).
+    // `scrollMarginTop` como el `Section` de Mi agenda: que el encabezado no la tape.
+    <Card id="funciones" data-set-home="turnero.consultorio" data-general-card="features" style={{ padding: 20, scrollMarginTop: 80 }}>
+      {/* El título no repite «Turnos online» (es el rótulo del interruptor, y su nombre accesible): dice de quién es. */}
+      <CardHead title="Turnero del consultorio" scope="consultorio" />
       <div style={{ marginTop: 8 }}>
         <PrefRow
           label="Turnos online"
@@ -1024,21 +1059,17 @@ function FeaturesCard({ tenant, seesPlan }: { tenant: TenantSettings; seesPlan: 
             </Button>
           </div>
         )}
-        <PrefRow
-          label="Tipo de consultorio"
-          hint={`Define qué secciones ves en ${BRAND_NAME}. Para cambiarlo, escribinos desde la pestaña Soporte.`}
-        >
-          <ReadOnlyValue>{VERTICAL_LABEL[tenant.vertical]}</ReadOnlyValue>
-        </PrefRow>
-        {/* CF3 (ZF4b, B de CT-I): esta tarjeta la ven también el co-titular y un Admin sin «Planes y pagos», que no
-            tienen la pestaña «Plan y uso»: mandarlos ahí era un callejón sin salida. */}
-        <PrefRow
-          label="Plan"
-          hint={seesPlan ? "Los usuarios que incluye y el uso, en la pestaña «Plan y uso»." : PLAN_ASK_OWNER_HINT}
-        >
-          {/* PL-1: plan SaaS (Individual/Consultorio/Clínica/Libre), de `Tenant.saasPlan`. */}
-          <ReadOnlyValue>{SAAS_PLAN_LABEL[tenant.saasPlan]}</ReadOnlyValue>
-        </PrefRow>
+        {/* GA SET-2GE (Anexo C): estado de solo lectura, sin interruptor; cada uno se cambia en su ficha. */}
+        {count && (
+          <div
+            data-set-link="turnero.profesional"
+            data-turnero-count={`${count.shown}/${count.total}`}
+            style={{ borderTop: "1px solid rgba(15,30,51,0.06)", paddingTop: 12, fontSize: 13, color: "var(--navy-700)", lineHeight: 1.45 }}
+          >
+            <strong style={{ fontWeight: 600, color: "var(--navy-900)" }}>{turneroAppearText(count)}</strong>{" "}
+            Se cambia en la ficha de cada uno, en <PathHintLink hint={PATH_HINTS.profesionales} />.
+          </div>
+        )}
       </div>
       {error && (
         <div style={{ marginTop: 8 }}>
@@ -1046,6 +1077,20 @@ function FeaturesCard({ tenant, seesPlan }: { tenant: TenantSettings; seesPlan: 
         </div>
       )}
     </Card>
+  );
+}
+
+/**
+ * GA SET-2GE (D-SET-6, regla 4 de §2.1): título de tarjeta con su etiqueta de alcance a la derecha. En una pestaña con
+ * tarjetas de alcances distintos (en Turnero y portal, el interruptor del consultorio al lado del estado de cada
+ * profesional) la etiqueta dice de quién es lo que se cambia.
+ */
+function CardHead({ title, scope }: { title: string; scope: ConfigScope }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+      <EyebrowLabel>{title}</EyebrowLabel>
+      <ScopeTag scope={scope} />
+    </div>
   );
 }
 
@@ -1157,6 +1202,10 @@ export function HcVisibilityCard({
         <legend style={{ padding: 0, fontSize: 15, fontWeight: 600, color: "var(--navy-900)" }}>
           {VIS_COPY.visibilityQuestion}
         </legend>
+        {/* GA SET-2GE (D-SET-6): la elección es del consultorio entero, no de quien la cambia. */}
+        <div style={{ marginTop: 6 }}>
+          <ScopeTag scope="consultorio" />
+        </div>
         {/* [T4-Z] Sin role/aria-label propios: el `fieldset` + `legend` ya agrupan y nombran los radios; un
             radiogroup adentro hacía que el lector leyera la pregunta dos veces. */}
         <div style={{ display: "grid", gap: 8, marginTop: 12 }}>

@@ -123,7 +123,9 @@ export function SupportMessagesPanel({
     <Card style={{ padding: 20, display: "grid", gap: 14 }}>
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
-          <EyebrowLabel>Mensajes con soporte</EyebrowLabel>
+          {/* GA SET-2GE (§2.2 `soporte`): «Mensajes con soporte» ya es el título de la pestaña (lo pinta el cliente);
+              repetirlo acá eran dos títulos iguales seguidos. La tarjeta es la lista de conversaciones. */}
+          <EyebrowLabel>Conversaciones</EyebrowLabel>
           <p style={{ margin: "6px 0 0", fontSize: 13.5, color: "var(--navy-700)", lineHeight: 1.5, maxWidth: 560 }}>
             Escribile al equipo de {BRAND_NAME} por dudas de la cuenta, el plan o los pagos. Te avisamos por mail cuando te
             respondamos. {NO_PATIENT_DATA_COPY}

@@ -25,7 +25,6 @@
  * cancelado del modal incluido— se muestran como el resto del panel, en el `role="alert"` de la tarjeta.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
@@ -34,6 +33,7 @@ import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { StepUpProvider, useStepUpAction } from "@/components/account/step-up-modal";
 import { useSaveAction } from "@/hooks/use-save-action";
+import { useNavigate } from "@/hooks/use-navigate";
 import {
   cancelPendingAutoDebit,
   cancelScheduledPlanChange,
@@ -102,7 +102,9 @@ const actions: React.CSSProperties = { display: "flex", gap: 8, flexWrap: "wrap"
 function SubscriptionInner({ overview: o, onChanged }: Props) {
   const runStepUp = useStepUpAction();
   const confirm = useConfirm();
-  const router = useRouter();
+  // GA SET-2L (ratchet `rawRouterNav`): el `router.replace` de la vuelta de Mercado Pago pasa por `useNavigate`, el único
+  // dueño de push/replace (avisa a la barra de navegación y espera el commit). Mismo `replace` + `scroll: false`.
+  const { navigate } = useNavigate();
   // CF5-U: las acciones pasan por `useSaveAction` (una `key` por botón: el que se tocó dice «Guardando…» desde el
   // clic; antes se apagaban todos iguales, sin texto). El error del server (o de red) queda en el `role="alert"` de la
   // tarjeta, como antes (`errorTo: "inline"`). `returning` = la vuelta de Mercado Pago que se procesa al montar;
@@ -129,7 +131,7 @@ function SubscriptionInner({ overview: o, onChanged }: Props) {
       ret = parseBillingReturn(window.location.search);
       // MPS-E: con `history.replaceState` Next volvía a poner la query en la próxima navegación del router (su estado
       // interno seguía con la URL vieja) y un refresh re-confirmaba. `router.replace` actualiza los dos.
-      if (ret) router.replace(stripBillingReturn(window.location.href), { scroll: false });
+      if (ret) navigate(stripBillingReturn(window.location.href), { replace: true, scroll: false });
     } catch {
       /* sin URL parseable: se procesa igual */
     }
@@ -154,7 +156,7 @@ function SubscriptionInner({ overview: o, onChanged }: Props) {
         setReturning(false);
       }
     })();
-  }, [mp, onChanged, router]);
+  }, [mp, onChanged, navigate]);
 
   /**
    * Corre una action (con step-up si `stepUp`) en `save.run`: su error va al `role="alert"` de la tarjeta, y si salió

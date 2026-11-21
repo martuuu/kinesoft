@@ -21,7 +21,8 @@
  *  - la EVA (`evol`, `evolucion-view.tsx`, «evolución de tu dolor» del portal): es la
  *    curva de dolor, otra cosa;
  *  - el refinamiento de diagnóstico (`refinement-panel.tsx`) y `dashboard-screen.tsx`, que
- *    hablan de la evolución clínica del paciente, no del documento.
+ *    hablan de la evolución clínica del paciente, no del documento;
+ *  - las palabras clave del buscador de Configuración (GA SET-2B): no se leen, se tipean.
  *
  * Baseline (FC-3h2, 19-oct, después de FC-3h1 `5d07636`): 7 apariciones en 5 archivos, todas de la lista de arriba.
  */
@@ -51,6 +52,12 @@ const ALLOW: Record<string, string[]> = {
   "components/diagnostico/refinement-panel.tsx": ['<Group label="Evolución">'],
   "components/screens/diagnostico-wizard.tsx": [
     '<div style={{ fontSize: 11, color: "var(--navy-300)", fontWeight: 700 }}>EVOLUCIÓN</div>',
+  ],
+  // GA SET-2B: palabras clave del buscador de Configuración, no copy que se lea. Llevan «evoluciones» porque es el
+  // nombre del módulo (Evoluciones) y alguien lo puede tipear buscando la firma o sus diagnósticos propios.
+  "components/configuracion/config-search-index.ts": [
+    'keywords: "firma firmar titulo lic licenciado dr honorifico evoluciones fichas",',
+    'keywords: "diagnosticos propios mios evoluciones",',
   ],
 };
 

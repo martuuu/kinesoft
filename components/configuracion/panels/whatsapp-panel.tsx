@@ -292,14 +292,19 @@ function WhatsAppPanelBody({
 }) {
   const [panel, setPanel] = useState<WaPanel | null | undefined>(initial === undefined ? undefined : initial);
   const [loadFailed, setLoadFailed] = useState(false);
+  // GA SET-2L (A4): «Reintentar» con spinner mientras vuelve a pedir el panel (antes el botón no mostraba nada).
+  const [reloading, setReloading] = useState(false);
 
   const reload = useCallback(async () => {
+    setReloading(true);
     try {
       const p = await getWhatsAppPanel();
       setPanel(p);
       setLoadFailed(false);
     } catch {
       setLoadFailed(true);
+    } finally {
+      setReloading(false);
     }
   }, []);
 
@@ -312,7 +317,7 @@ function WhatsAppPanelBody({
       <Card style={{ padding: 18, display: "grid", gap: 12 }}>
         <ErrorBox>{WA_U1_COPY.loadError}</ErrorBox>
         <div>
-          <Button type="button" size="sm" variant="ghost" onClick={() => void reload()}>
+          <Button type="button" size="sm" variant="ghost" onClick={() => void reload()} busy={reloading} disabled={reloading}>
             {WA_U1_COPY.retry}
           </Button>
         </div>

@@ -36,6 +36,7 @@ import { getVerifiedSessionUser } from "@/lib/session-user";
 import { sendEmail } from "@/lib/email";
 import "@/lib/email/log";
 import { supportAccessEmail } from "@/lib/email/templates";
+import { PATH_HINTS, pathHintUrl } from "@/lib/path-hints";
 import { isTwoFactorBypassed } from "@/lib/two-factor-bypass";
 import type { PlatformActor } from "@/lib/platform-actor";
 import type { PlatformActorRef } from "@/lib/platform-audit-types";
@@ -429,8 +430,12 @@ async function notifyOwners(p: {
       superadminEmail: p.superadminEmail,
       startedAt: p.startedAt,
       // BO3-F: directo a la pestaña «Accesos de soporte» (components/configuracion/controls.tsx lee `?tab=`).
-      // CF5 (H-X-1): baja directo a «Accesos de soporte» (ancla `#accesos`, CF5-V).
-      url: `${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}/configuracion?tab=soporte#accesos`,
+      // GA SET-2X: «Accesos de soporte» es pestaña propia desde SET-1 (`?tab=accesos-soporte`); antes era el ancla
+      // `#accesos` dentro de Soporte (CF5 H-X-1). Los mails viejos con `?tab=soporte#accesos` los resuelve el alias del
+      // cliente (C-SET2); los nuevos van directo, del registro único (`PATH_HINTS`), sin armar la URL a mano.
+      // `PATH_HINTS` tipa `href: string | null` (los de fuera de la app no llevan link), así que el overload devuelve
+      // `string | null` aunque una pestaña siempre tiene href: el `??` a la base de la app solo calma al tipo.
+      url: pathHintUrl(PATH_HINTS["accesos-soporte"], env.NEXT_PUBLIC_APP_URL) ?? env.NEXT_PUBLIC_APP_URL,
     });
     for (const o of owners) {
       await sendEmail({

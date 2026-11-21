@@ -19,6 +19,7 @@ import { restoreArchived } from "@/lib/archive";
 import { ARCHIVE_COPY } from "@/lib/archive-copy";
 import type { ArchiveDone } from "@/lib/archive-types";
 import styles from "../configuracion.module.css";
+import { ScopeTag } from "../scope-tag";
 import { ARCHIVE_BUSY_TEXT, CATALOG_SAVE_COPY, archiveConfirm, archivedToast, undoRefOf } from "./catalog-save-copy";
 
 // [PF1.1-config · C-PF4] Sin `router.refresh()` después de las actions de este archivo: todas revalidan `/configuracion`
@@ -35,13 +36,17 @@ export function DiagnosticosPanel({ conditions }: { conditions: CustomConditionR
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <Card style={{ padding: 20 }}>
-        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 14 }}>
-          <div>
-            <EyebrowLabel>Diagnósticos personalizados</EyebrowLabel>
+        {/* GA SET-2P (D-SET-13): esta tarjeta y «Diagnósticos propios» (los que nacen de una ficha) comparten pestaña.
+            El texto ya no dice «propios» (era el nombre de la otra) y pasa a voseo. `flexWrap`: a 390 el botón baja. */}
+        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 14, flexWrap: "wrap" }}>
+          <div style={{ flex: "1 1 280px", minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <EyebrowLabel as="h2">Diagnósticos personalizados</EyebrowLabel>
+              <ScopeTag scope="consultorio" />
+            </div>
             <p style={{ fontSize: 13, color: "var(--navy-500)", marginTop: 6, maxWidth: 640, lineHeight: 1.45 }}>
-              Crea diagnósticos propios cuando el catálogo CIE-10 base no alcanza.
-              Quedan disponibles para todo el consultorio y se pueden asignar como
-              diagnóstico del paciente desde su perfil.
+              Creá diagnósticos cuando el catálogo CIE-10 no alcanza. Quedan para todo el consultorio y se asignan
+              como diagnóstico del paciente desde su perfil.
             </p>
           </div>
           <Button variant="primary" onClick={() => setCreating(true)}>

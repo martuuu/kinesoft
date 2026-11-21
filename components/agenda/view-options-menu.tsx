@@ -10,15 +10,14 @@ import type { ViewOptionsPanelProps } from "./view-options-panel";
 // baja con `import()`: solo se ve después de un click y en el first load de /agenda pesaba ~1,5 kB gz (T3 arrancó en
 // 178,1/180, meta de T3a ≤ 173,1). Acá quedan el botón «Vista» y el punto de «filtros activos», que se ven al cargar
 // y salen del server igual que antes (sin CLS).
-// Precarga en hover/foco del botón (el patrón de `loadAlertControls` de PF1-Z, que se mudó al panel y se encadena
-// acá): al abrir ya está. El módulo queda en `panelModule` y, cargado, se dibuja directo: pasar por el `React.lazy` de
+// Precarga en hover/foco del botón (el patrón de `loadAlertControls` de PF1-Z; desde GA SET-2A el control de avisos
+// ya no está en el panel): al abrir ya está. El módulo queda en `panelModule` y, cargado, se dibuja directo: pasar por el `React.lazy` de
 // `next/dynamic` volvería a suspender un tick (su `import()` es otra promesa) y mostraría el esqueleto en cada
 // apertura. El esqueleto solo se ve si se abre antes de que llegue la red (táctil sin hover, red lenta).
 let panelModule: typeof import("./view-options-panel") | undefined;
 const loadPanel = () =>
   import("./view-options-panel").then((m) => {
     panelModule = m;
-    m.preloadAlertControls();
     return m;
   });
 const preloadPanel = () => void loadPanel().catch(() => {});

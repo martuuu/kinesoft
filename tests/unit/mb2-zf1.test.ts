@@ -171,7 +171,9 @@ describe("[MB2-ZF1] ZA-M1 · bundle de /agenda (filas 26/46/51)", () => {
     // El panel sí los trae (baja entero al abrir).
     const panel = code("components/layout/topbar-account-menu-panel.tsx");
     expect(panel).toMatch(/from "\.\/install-entry"/);
-    expect(panel).toMatch(/from "@\/components\/configuracion\/panels\/practitioners\/public-booking-switch"/);
+    // GA SET-2M (D-SET-8): el switch del turnero salió del menú (su hogar es Mi agenda); queda el enlace con el estado.
+    expect(panel).not.toContain("public-booking-switch");
+    expect(panel).toMatch(/from "\.\/own-turnero-item"/);
   });
 });
 

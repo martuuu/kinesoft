@@ -11,13 +11,19 @@ import { renderToStaticMarkup } from "react-dom/server";
  * Componentes REALES (`ConfiguracionClient` y sus paneles); se mockean `next/dynamic` (resuelto en `beforeAll`), el
  * router, `next/cache` y las server actions (red).
  */
-const { dynamicLoads } = vi.hoisted(() => ({ dynamicLoads: [] as Promise<unknown>[] }));
+// GA SET-2F (C-SET7): el interruptor del turnero de cada profesional se mudó a la sub-pestaña «Turnero» de su ficha.
+// En el SSR la ficha abre en la primera sub-pestaña (el `#turnero` lo resuelve el cliente al montar), así que el doble
+// de `next/dynamic` le pasa `initialSub` a `PractitionerPanel` cuando un test lo pide: el gate que se mira (el cliente
+// pasa `team` solo con `tenant.sensitive`) sigue siendo el real.
+const { dynamicLoads, ficha } = vi.hoisted(() => ({ dynamicLoads: [] as Promise<unknown>[], ficha: { sub: undefined as string | undefined } }));
 vi.mock("next/dynamic", () => ({
   default: (loader: () => Promise<React.ComponentType<Record<string, unknown>>>) => {
     let Loaded: React.ComponentType<Record<string, unknown>> | null = null;
     dynamicLoads.push(loader().then((C) => (Loaded = C)));
     return function DynamicMock(props: Record<string, unknown>) {
-      return Loaded ? <Loaded {...props} /> : null;
+      if (!Loaded) return null;
+      const extra = Loaded.name === "PractitionerPanel" && ficha.sub ? { initialSub: ficha.sub } : {};
+      return <Loaded {...props} {...extra} />;
     };
   },
 }));
@@ -235,6 +241,13 @@ describe("[AS-1g] Secretaria con «Configuración»: lo operativo sí, lo delica
     expect(html).toContain("Ana Pérez");
     expect(subTabs(html)).toContain("Horarios");
     expect(html).not.toContain("Aparece en el turnero online");
+    // Ni abriendo la sub-pestaña «Turnero» (GA SET-2F: ahí vive el interruptor).
+    ficha.sub = "turnero";
+    try {
+      expect(page("ASSISTANT", false, "profesionales")).not.toContain("Aparece en el turnero online");
+    } finally {
+      ficha.sub = undefined;
+    }
   });
 
   it("[AS-1g] Soporte: ve los accesos pero no «Terminar acceso»", () => {
@@ -260,7 +273,14 @@ describe("[AS-1g] Profesional con «Configuración» y Titular: lo delicado sí"
   });
 
   it("[AS-1g] con `tenant.sensitive` el switch del turnero de cada profesional aparece en su ficha", () => {
-    expect(page("PRACTITIONER", true, "profesionales")).toContain("Aparece en el turnero online");
+    // GA SET-2F: en la sub-pestaña «Turnero» de la ficha (la primera, la de horarios, ya no lo trae).
+    expect(page("PRACTITIONER", true, "profesionales")).not.toContain("Aparece en el turnero online");
+    ficha.sub = "turnero";
+    try {
+      expect(page("PRACTITIONER", true, "profesionales")).toContain("Aparece en el turnero online");
+    } finally {
+      ficha.sub = undefined;
+    }
   });
 
   it("[AS-1g] el Titular ve «Terminar acceso» solo en el acceso en curso", () => {

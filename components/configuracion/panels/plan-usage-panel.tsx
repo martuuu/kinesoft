@@ -236,20 +236,15 @@ export function PlanUsagePanel({
             </span>
           }
         />
-        {usage && (
-          <Row
-            label="Turnos online"
-            // CF5-U (UX §4): link a la card en vez de «General → Funciones…»; adentro de Configuración cambia de pestaña
-            // con el dirty-guard (si quien mira no ve «General», queda el texto sin link).
-            hint={
-              <>
-                Se prenden y se apagan en <PathHintLink hint={PATH_HINTS["general#funciones"]} />.
-              </>
-            }
-            value={<Tag tone={usage.publicBookingEnabled ? "lime" : "soft"}>{usage.publicBookingEnabled ? "Activos" : "Apagados"}</Tag>}
-          />
-        )}
       </div>
+      {/* GA SET-2L (§2.4, hogar `turnero.consultorio`): se fue la fila «Turnos online · Activos/Apagados». El estado y el
+          interruptor viven en «Turnero y portal» (`turnero#funciones`); acá queda solo el enlace, sin estado propio
+          (el plan no prende ni apaga el turnero). Adentro de Configuración cambia de pestaña con el dirty-guard; si
+          quien mira no ve «Turnero y portal», queda el texto sin link (CF5-U). */}
+      <p data-set-link="turnero.consultorio" style={{ margin: "12px 0 0", fontSize: 13, color: "var(--navy-700)", lineHeight: 1.45 }}>
+        El turnero online se prende y se apaga en{" "}
+        <PathHintLink hint={PATH_HINTS["turnero#funciones"]}>{PATH_HINTS.turnero.label}</PathHintLink>.
+      </p>
       {onGoToBilling && (
         <p style={{ margin: "12px 0 0", fontSize: 13, color: "var(--navy-700)", lineHeight: 1.45 }}>
           Cargos, pagos y comprobantes están en{" "}

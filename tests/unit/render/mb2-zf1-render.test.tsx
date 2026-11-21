@@ -139,8 +139,9 @@ describe("[MB2-ZF1] ZA-M1 · el panel del menú de cuenta baja aparte", () => {
     const open = inTenant(<TopbarAccountMenu name="Ana Pérez" onOpenAppearance={noop} defaultOpen ownPublicBooking={{ practitionerId: "p1", enabled: true }} />);
     expect(open).toContain('role="menu"');
     for (const t of ["Apariencia", "Mi agenda", "Ayuda y soporte", "Seguridad de la cuenta", "Cerrar sesión"]) expect(open, t).toContain(t);
-    expect(open).toContain("data-own-public-booking");
-    expect(open).toMatch(/role="switch"/);
+    // GA SET-2M (D-SET-8): «Turnero online» con el estado y el enlace a Mi agenda, en vez del switch.
+    expect(open).toContain('data-set-link="turnero.propio"');
+    expect(open).not.toMatch(/role="switch"/);
   });
 });
 

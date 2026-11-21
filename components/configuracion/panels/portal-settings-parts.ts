@@ -8,6 +8,9 @@
  *  - `aviso` («Turnero y portal»): el aviso el día del turno;
  *  - `cargos`: ningún campo de esta fila (cargo por ausencia, regla del plan y «Por profesional», cada uno con su
  *    propia action);
+ *  - `cargo`, `plan-regla` y `por-profesional` (GA SET-2C, orden final de §2.2): el cargo por ausencia, la regla del
+ *    plan y el resumen por profesional por separado, para que «Planes» junte sus dos piezas en una tarjeta. Tampoco
+ *    tocan esta fila;
  *  - sin parte: los tres, como fue siempre.
  *
  * Lógica pura, sin React: la usan la tarjeta y el test de integración `[GA-SET-1D1-5]` (dos guardados seguidos desde
@@ -16,7 +19,7 @@
 import type { PortalSettingsDraft, PortalSettingsView } from "@/lib/portal-settings-logic";
 import { portalSettingsInput, samePortalSettings } from "@/lib/portal-settings-logic";
 
-export type PortalSettingsPart = "plazos" | "aviso" | "cargos";
+export type PortalSettingsPart = "plazos" | "aviso" | "cargos" | "cargo" | "plan-regla" | "por-profesional";
 
 export type PortalPartFields = { windows: boolean; dayReminder: boolean };
 
@@ -24,7 +27,9 @@ export type PortalPartFields = { windows: boolean; dayReminder: boolean };
 export function portalPartFields(part: PortalSettingsPart | undefined): PortalPartFields {
   if (part === "plazos") return { windows: true, dayReminder: false };
   if (part === "aviso") return { windows: false, dayReminder: true };
-  if (part === "cargos") return { windows: false, dayReminder: false };
+  if (part === "cargos" || part === "cargo" || part === "plan-regla" || part === "por-profesional") {
+    return { windows: false, dayReminder: false };
+  }
   return { windows: true, dayReminder: true };
 }
 

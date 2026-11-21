@@ -6,6 +6,7 @@ import { getAccessSnapshot } from "@/lib/session";
 import { getMyPublicProfile } from "@/lib/public-profile";
 import { isClinicalMember } from "@/lib/roles";
 import { prismaService } from "@/lib/db";
+import { ownLicenseInTx } from "@/lib/user-license-internal";
 import { directoryMode } from "@/lib/directory-mode";
 import { verifyAccessHref } from "@/app/verificar-acceso/verify-access-logic";
 import { BRAND_NAME } from "@/lib/brand";
@@ -66,7 +67,9 @@ export default async function PerfilPublicoPage() {
     );
   }
 
-  const r = await getMyPublicProfile();
+  // GA SET-2M (D-SET-7): la matrícula de Mi perfil, para PROPONERLA en el formulario (nunca se copia sola). La lee el
+  // canal service con el `userId` de la sesión verificada (mismo criterio que `getOwnLicense`, sin volver a leer la foto).
+  const [r, own] = await Promise.all([getMyPublicProfile(), ownLicenseInTx(prismaService, snapshot.userId)]);
   if (!r.ok) {
     // Carrera (la sesión cambió entre la foto y la action): el mismo mensaje de la action, sin formulario.
     return (
@@ -88,7 +91,12 @@ export default async function PerfilPublicoPage() {
         desde ahí, sacan turno en el consultorio donde atendés. Es tuyo y vale para todos tus consultorios: se publica
         solo si vos lo aceptás.
       </StatusText>
-      <PublicProfileForm data={r.data} backHref={backHref} directoryOpen={directoryMode() === "public"} />
+      <PublicProfileForm
+        data={r.data}
+        backHref={backHref}
+        directoryOpen={directoryMode() === "public"}
+        ownLicense={own?.license ?? null}
+      />
     </AuthShell>
   );
 }

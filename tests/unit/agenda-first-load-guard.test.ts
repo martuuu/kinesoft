@@ -84,6 +84,16 @@ describe("[AS-0z] 0z3: UI de la agenda que no se ve al cargar va diferida", () =
     expect(read("components/agenda/view-options-menu.tsx")).toMatch(/import\(\s*["']\.\/view-options-panel["']\s*\)/);
   });
 
+  it("[GA-SET-2A-4] el panel del menú «Vista» no trae el registro de Configuración ni el control de avisos", () => {
+    // El estado de la sala va con un enlace literal (`SALA_ALERTS_HREF`): `lib/path-hints` arrastra todo el registro
+    // de pestañas y el control (`alert-prefs-controls`) ya no se dibuja en el menú (su hogar es Configuración › Avisos).
+    const src = read("components/agenda/view-options-panel.tsx");
+    const specs = staticValueSpecifiers(src);
+    expect(specs.some((s) => /(?:^|\/)lib\/path-hints$/.test(s))).toBe(false);
+    expect(src).not.toMatch(/import\(\s*["']@\/components\/realtime\/alert-prefs-controls["']\s*\)/);
+    expect(specs.some((s) => /alert-prefs-controls$/.test(s))).toBe(false);
+  });
+
   it("la leyenda de plan y los chips de profesional no son imports estáticos de la agenda", () => {
     const specs = staticValueSpecifiers(read("components/agenda/agenda-client.tsx"));
     expect(specs.some((s) => /\/plan-legend$/.test(s))).toBe(false);

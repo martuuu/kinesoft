@@ -2,7 +2,6 @@
 
 import { displayUserName } from "@/lib/display-name";
 import { useEffect, useId, useRef, useState } from "react";
-import dynamic from "next/dynamic";
 import type { Role, TenantVertical } from "@prisma/client";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -41,7 +40,8 @@ import { ROLE_ORDER, INVITABLE_ROLES, roleLabel, roleDescription, isClinicalMemb
 import { isCoOwner } from "@/lib/roles-core";
 import { canAddSeat, seatKindOf } from "@/lib/plan-catalog";
 import { useTenantModules } from "@/components/layout/tenant-modules-context";
-import { PublicBookingSwitch } from "./practitioners/public-booking-switch";
+import { PathHintLink } from "@/components/ui/path-hint-link";
+import { PATH_HINTS } from "@/lib/path-hints";
 import { ErrorBox, Switch } from "../controls";
 import {
   CO_OWNER_GRANTS_NOTE,
@@ -55,18 +55,25 @@ import {
   type TeamViewer,
 } from "./users-co-owner-logic";
 import { TEAM_BUSY_TEXT, TEAM_TOAST, activeTeamAction, emailToast, suspendNotice, type TeamActionKey } from "./users-actions-logic";
-import { canTransferCustody } from "./custody-transfer-logic";
 import styles from "../configuracion.module.css";
 
 /**
- * BC2 (C-HCR7): «Transferir historia clínica». Diferido y sin SSR: solo lo baja quien puede transferir (Titular /
- * co-titular), la lista se pide al montar (sin datos que pintar en el server) y así las actions de
- * `lib/clinical-grants` no entran al chunk de Usuarios.
+ * BC2 (C-HCR7) «Transferir historia clínica» estuvo acá (un `dynamic` sin SSR). GA SET-2GE (§2.4 `hc.custodia`): su
+ * hogar es «Acceso a la historia clínica» (`general-panel.tsx`, vista `acceso-hc`), que la importa estática desde su
+ * chunk. Se fue el montaje y su `dynamic`: dos lugares para transferir la misma historia clínica era el problema que SET
+ * vino a sacar.
  */
-const CustodyTransferCard = dynamic(() => import("./custody-transfer-card").then((m) => m.CustodyTransferCard), {
-  ssr: false,
-  loading: () => null,
-});
+
+/**
+ * GA SET-2GE (D-SET-8, §2.4 `turnero.profesional`): en Usuarios, el turnero de cada uno es un ESTADO con enlace, no un
+ * interruptor. Su hogar es la ficha del profesional (Profesionales › Turnero); acá estaba el mismo interruptor por
+ * segunda vez y no se sabía cuál mandaba. Con el turnero del consultorio apagado, nadie aparece aunque tenga el suyo
+ * prendido: se dice así, con el motivo (antes el interruptor se veía apagado y gris, sin explicar).
+ */
+export function memberTurneroStatus(publicBookingEnabled: boolean, tenantOpen: boolean): string {
+  if (!tenantOpen) return "En el turnero: No aparece. Los turnos online del consultorio están apagados.";
+  return publicBookingEnabled ? "En el turnero: Aparece." : "En el turnero: No aparece.";
+}
 
 // [PF1.1-config · C-PF4] Sin `router.refresh()` después de las actions de este archivo: todas revalidan `/configuracion`
 // y la respuesta de la action ya trae el árbol nuevo (un refresh era un segundo render entero, PF-0d).
@@ -143,18 +150,12 @@ export function UsersPanel({
   pending: pendingInvites,
   viewerRole = "OWNER",
   seats,
-  showCustody = true,
 }: {
   team: TeamMemberView[];
   pending: InvitationRow[];
   viewerRole?: Role;
   /** Cupos del plan (`planUsage.seats` de Configuración, `seatsSummary`). Sin él no se muestra el indicador. */
   seats?: TenantPlanUsageView["seats"];
-  /**
-   * GA SET-1D2 (§2.2, `hc.custodia`): con la barra nueva la custodia de la HC vive en «Acceso a la historia clínica»
-   * (`acceso-hc#custodia`) y el cliente pasa `false`. Ausente = true: Usuarios como siempre, mientras se integra.
-   */
-  showCustody?: boolean;
 }) {
   const [inviting, setInviting] = useState(false);
   const [inviteResult, setInviteResult] = useState<InvitationSendResult | null>(null);
@@ -225,12 +226,6 @@ export function UsersPanel({
         </ul>
       </Card>
 
-      {/* BC2 (C-HCR7): «Transferir historia clínica» de quien ya no atiende. Solo Titular / co-titular (`account.manage`;
-          el server lo exige igual, con 2FA por el `StepUpProvider` de arriba). Ve solo conteos, nunca contenido. */}
-      {showCustody && canTransferCustody(viewer) && (
-        <CustodyTransferCard selfPractitionerId={team.find((m) => m.isYou)?.practitionerId ?? null} />
-      )}
-
       {pendingInvites.length > 0 && (
         <Card style={{ padding: 0, overflow: "hidden" }}>
           <header style={{ padding: "16px 20px", borderBottom: "1px solid rgba(15,30,51,0.06)" }}>
@@ -284,8 +279,8 @@ const NOTICE_COLOR: Record<RowNotice["tone"], string> = { ok: "var(--navy-500)",
  * Fila de un miembro (IAM-4c → PL-3b). El rol se cambia con el <select> (salvo el del Titular, que se transfiere);
  * el resto de las acciones van en el menú «⋯»: «Transferir titularidad» (solo el Titular), «Suspender acceso» /
  * «Reactivar», «Mandar link para nueva contraseña» y «Archivar» (BC4: antes «Quitar del equipo»). Debajo, según corresponda: «Atiendo
- * pacientes» (fila propia del Titular), los permisos delegados (solo los ve el Titular) y «Aparece en el turnero
- * online» (quien atiende). Todo confirma con `useConfirm` y el resultado (o el rechazo del server) queda escrito
+ * pacientes» (fila propia del Titular), los permisos delegados (solo los ve el Titular) y, de quien atiende, «En el
+ * turnero: Aparece / No aparece» con enlace a su ficha (GA SET-2GE: antes era el interruptor). Todo confirma con `useConfirm` y el resultado (o el rechazo del server) queda escrito
  * debajo de la fila.
  */
 function TeamRow({
@@ -304,7 +299,10 @@ function TeamRow({
   onUndoArchive?: (done: ArchiveDone) => void;
 }) {
   const isOwnerRow = member.role === "OWNER";
-  const vertical = useTenantVertical();
+  const tenantModules = useTenantModules();
+  const vertical = tenantModules.vertical;
+  // GA SET-2GE: el turnero del consultorio (módulo `turneroPublico`), para decir por qué alguien no aparece.
+  const turneroOpen = tenantModules.has("turneroPublico");
   const label = (r: Role) => roleLabel(r, vertical);
   // CF5-U: un `useSaveAction` por fila con una `key` por acción (`users-actions-logic.ts`); antes era un solo
   // `useTransition` que deshabilitaba la fila sin decir nada y, al salir bien, tampoco. `stepUp` en todas: rol,
@@ -662,8 +660,15 @@ function TeamRow({
             </fieldset>
           )}
           {showTurnero && member.practitionerId && (
-            <div style={{ flex: "1 1 260px", minWidth: 0 }}>
-              <PublicBookingSwitch practitionerId={member.practitionerId} name={who} enabled={member.publicBookingEnabled} compact />
+            <div
+              data-set-link="turnero.profesional"
+              data-member-turnero={turneroOpen && member.publicBookingEnabled ? "on" : "off"}
+              style={{ flex: "1 1 260px", minWidth: 0, fontSize: 12.5, color: "var(--navy-700)", lineHeight: 1.45, alignSelf: "center" }}
+            >
+              <span style={{ fontWeight: 600, color: "var(--navy-900)" }}>{memberTurneroStatus(member.publicBookingEnabled, turneroOpen)}</span>{" "}
+              <span style={{ color: "var(--navy-500)" }}>
+                Se cambia en su ficha, en <PathHintLink hint={PATH_HINTS.profesionales} />.
+              </span>
             </div>
           )}
         </div>

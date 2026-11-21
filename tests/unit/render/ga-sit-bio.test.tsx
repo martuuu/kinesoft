@@ -22,6 +22,10 @@ vi.mock("@/lib/user-photo", () => ({
 vi.mock("@/lib/user-license", () => ({
   setOwnLicense: async () => ({ ok: true, data: { license: null, updatedAt: null } }),
 }));
+// GA SET-2PA: «Mi perfil» funde la firma (título y matrícula de la firma) y llama a esta action del server.
+vi.mock("@/lib/practice-assets", () => ({
+  updateOwnSignatureInfo: async () => ({ ok: true, data: {} }),
+}));
 const setOwnSiteBio = vi.fn(async (input: { bio: string | null }) => ({ ok: true as const, data: { bio: input.bio } }));
 vi.mock("@/lib/practitioner-self-settings", () => ({ setOwnSiteBio: (i: { bio: string | null }) => setOwnSiteBio(i) }));
 

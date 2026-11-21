@@ -247,12 +247,13 @@ describe("[FC-3i] lo que era «Mis fichas»", () => {
     expect(t).not.toContain(FICHAS_SETTINGS_COPY.ownDiagnoses);
     const html2 = firma;
     expect(t).toContain(FICHAS_SETTINGS_COPY.honorific);
-    expect(t).toContain(FICHAS_SETTINGS_COPY.license);
     expect(t).toContain(FICHAS_SETTINGS_COPY.signature);
     expect(t).toContain(PRACTICE_ASSET_COPY.signatureFormat);
-    // Lo guardado precarga el form: honorífico y matrícula.
+    // Lo guardado precarga el form: el honorífico. GA SET-2P (D-SET-7): la matrícula impresa ya no está acá, se edita en
+    // Mi perfil › Matrícula («Cómo sale en tus fichas y en el turnero», `ga-set-2p.test.tsx`).
     expect(html2).toMatch(/<option value="LIC"[^>]*selected="">Lic\.<\/option>/);
-    expect(html2).toContain('value="MN 1234"');
+    expect(html2).not.toContain('name="licenseNumber"');
+    expect(html2).not.toContain('value="MN 1234"');
     expect(html2).toContain('data-practice-asset="signature"');
     // La firma de otro no se carga desde acá: no hay selector de profesional.
     expect(html2).not.toContain('name="practitionerId"');

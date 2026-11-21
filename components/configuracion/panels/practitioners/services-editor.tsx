@@ -377,8 +377,10 @@ export function ServicesEditor({
   // que atendés, cuánto cobrás…»); acá queda solo lo que esa intro no dice (precio vacío y guardado por fila), dos
   // líneas en vez de cinco a 360.
 
+  // GA SET-2 (C-SET6, §2.4 `servicios.profesional`): un solo hogar, este editor; lo montan las dos puertas de la ficha
+  // (Mi agenda y Profesionales), que no se duplican porque el control es uno.
   return (
-    <Card style={{ padding: 0, overflow: "hidden" }} className="pse">
+    <Card style={{ padding: 0, overflow: "hidden" }} className="pse" data-set-home="servicios.profesional">
       <style>{PSE_CSS}</style>
       <header style={{ padding: "16px 20px", borderBottom: "1px solid rgba(15,30,51,0.06)" }}>
         <div className="pse-top">
@@ -789,6 +791,7 @@ export function ServiceRowEditor({
           <button
             type="button"
             className="pse-link"
+            // load-ok: abre el Drawer del servicio propio (no escribe; el Drawer tiene su propio «Guardando…»).
             onClick={() => onEditOwn(row)}
             disabled={saving}
             aria-label={`Editar o borrar ${n}`}

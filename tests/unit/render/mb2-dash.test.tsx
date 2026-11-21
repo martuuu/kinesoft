@@ -57,7 +57,7 @@ vi.mock("@/components/layout/install-entry", () => ({
   ),
 }));
 
-import { ProfileMenu, loadInstallEntry, loadOwnSwitch } from "@/components/global/profile-menu";
+import { ProfileMenu, loadInstallEntry } from "@/components/global/profile-menu";
 import { DashboardScreen } from "@/components/screens/dashboard-screen";
 import { RecentPatients } from "@/components/dashboard/recent-patients";
 import { MiniCalendar } from "@/components/dashboard/mini-calendar";
@@ -141,7 +141,8 @@ describe("[MB2-DASH] Inicio, menú de perfil y Caja (celular y tablet)", () => {
     expect(panel).not.toContain("k-glass");
     expect(panel).toContain("background:var(--card-bg)");
     const items = [...html.matchAll(/<(?:a|button)[^>]*role="menuitem"[^>]*>/g)].map((m) => m[0]);
-    // Ajustes, Seguridad, Mi agenda, Ayuda, Mi Mercado Pago, Cerrar sesión (la entrada de instalar todavía no bajó).
+    // Indicadores de Inicio, Seguridad, Mi agenda, Ayuda, Mi Mercado Pago, Turnero online, Cerrar sesión (la entrada de
+    // instalar todavía no bajó). GA SET-2M: «Ajustes» pasó a «Indicadores de Inicio» y el turnero propio es un menuitem.
     expect(items.length).toBeGreaterThanOrEqual(6);
     for (const it of items) expect(it).toContain("min-height:44px");
   });
@@ -159,22 +160,23 @@ describe("[MB2-DASH] Inicio, menú de perfil y Caja (celular y tablet)", () => {
     await loadInstallEntry();
     const html = menu();
     expect(html).toContain('data-install-entry="account-menu"');
-    // Va después de «Ajustes» y antes de «Seguridad de la cuenta», como en el menú del topbar (después de Apariencia).
+    // Va después de «Indicadores de Inicio» (antes «Ajustes», GA SET-2M) y antes de «Seguridad de la cuenta», como en el
+    // menú del topbar (después de Apariencia).
     const i = (s: string) => html.indexOf(s);
-    expect(i("Ajustes")).toBeLessThan(i('data-install-entry="account-menu"'));
+    expect(i("Indicadores de Inicio")).toBeGreaterThan(-1);
+    expect(i("Indicadores de Inicio")).toBeLessThan(i('data-install-entry="account-menu"'));
     expect(i('data-install-entry="account-menu"')).toBeLessThan(i("Seguridad de la cuenta"));
   });
 
-  it("[MB2-DASH2b] el switch «Aparece en el turnero online» también baja aparte (E10): esqueleto hasta que llega", async () => {
+  // GA SET-2M (D-SET-8): el switch «Aparece en el turnero online» salió del menú (su hogar es Mi agenda, sección
+  // Turnero): queda «Turnero online · Aparecés / No aparecés» como enlace, sin `import()` del switch (E10 ya no aplica).
+  it("[MB2-DASH2b] el menú no baja el switch del turnero: estado con enlace, sin esqueleto", () => {
     const code = strip(src("components/global/profile-menu.tsx")).replace(/\/\/.*$/gm, "");
-    expect(code).not.toMatch(/^import[^;]*from\s+"@\/components\/configuracion\/panels\/practitioners\/public-booking-switch"/m);
-    expect(code).toContain('import("@/components/configuracion/panels/practitioners/public-booking-switch")');
-    const own = { practitionerId: "pr1", enabled: true };
-    const before = menu(own);
-    expect(before).toMatch(/data-own-public-booking[^>]*><div aria-hidden="true" class="k-skel"/);
-    expect(before).not.toContain("Aparece en el turnero online");
-    await loadOwnSwitch();
-    expect(menu(own)).toContain('aria-label="Aparece en el turnero online: Laura Pérez"');
+    expect(code).not.toContain("public-booking-switch");
+    const html = menu({ practitionerId: "pr1", enabled: true });
+    expect(html).not.toContain("data-own-public-booking");
+    expect(html).not.toContain('role="switch"');
+    expect(html).toMatch(/<a[^>]*role="menuitem"[^>]*data-set-link="turnero.propio"/);
   });
 
   it("[MB2-DASH3] bajo 1024 y en tablet forzado el Inicio no repite avatar ni buscador; en tablet, 44 px y calendario de 44", () => {
@@ -183,7 +185,7 @@ describe("[MB2-DASH] Inicio, menú de perfil y Caja (celular y tablet)", () => {
     expect(withMenu).toMatch(/<div class="[^"]*accountMenuRow[^"]*"><div style="position:relative"><button[^>]*aria-label="Menú de perfil"/);
     expect(withMenu).toContain('aria-label="Abrir búsqueda rápida"');
     tweaks.chrome = "topbar";
-    // Con la barra superior la fila tiene «Ajustes» (no un avatar): esa no se oculta.
+    // Con la barra superior la fila tiene «Indicadores de Inicio» (antes «Ajustes»; no un avatar): esa no se oculta.
     expect(dashboard()).not.toContain("accountMenuRow");
     tweaks.chrome = "sidebar";
 

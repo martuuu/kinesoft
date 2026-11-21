@@ -104,7 +104,7 @@ describe("[CF3-PRU-3] link del turnero del profesional (puro)", () => {
 
 describe("[CF3-PRU-4] ficha del profesional en Configuración", () => {
   it("con `turnero`: muestra el link, Copiar y Compartir por WhatsApp", () => {
-    const h = wrap(<PractitionerPanel summary={[{ ...ROW, publicBookingEnabled: true }]} locations={[]} turnero={{ slug: "kine-sur", clinicName: "Kine Sur" }} />);
+    const h = wrap(<PractitionerPanel initialSub="turnero" summary={[{ ...ROW, publicBookingEnabled: true }]} locations={[]} turnero={{ slug: "kine-sur", clinicName: "Kine Sur" }} />);
     const t = text(h);
     expect(h).toContain("data-turnero-link");
     expect(t).toContain(TURNERO_LINK_COPY.title);
@@ -115,18 +115,18 @@ describe("[CF3-PRU-4] ficha del profesional en Configuración", () => {
   });
   it("turnero del consultorio apagado: link deshabilitado con el motivo", () => {
     const h = wrap(
-      <PractitionerPanel summary={[{ ...ROW, publicBookingEnabled: true }]} locations={[]} turnero={{ slug: "kine-sur", clinicName: "Kine Sur" }} />,
+      <PractitionerPanel initialSub="turnero" summary={[{ ...ROW, publicBookingEnabled: true }]} locations={[]} turnero={{ slug: "kine-sur", clinicName: "Kine Sur" }} />,
       []
     );
     expect(text(h)).toContain(TURNERO_LINK_COPY.tenantOff);
     expect(h).toContain('aria-disabled="true"');
   });
   it("profesional apagado: dice qué prender", () => {
-    const h = wrap(<PractitionerPanel summary={[{ ...ROW, publicBookingEnabled: false }]} locations={[]} turnero={{ slug: "kine-sur", clinicName: "Kine Sur" }} />);
+    const h = wrap(<PractitionerPanel initialSub="turnero" summary={[{ ...ROW, publicBookingEnabled: false }]} locations={[]} turnero={{ slug: "kine-sur", clinicName: "Kine Sur" }} />);
     expect(text(h)).toContain(TURNERO_LINK_COPY.practitionerOff("Ana Pérez"));
   });
   it("sin `turnero` (loader sin slug): no hay link", () => {
-    const h = wrap(<PractitionerPanel summary={[ROW]} locations={[]} />);
+    const h = wrap(<PractitionerPanel initialSub="turnero" summary={[ROW]} locations={[]} />);
     expect(h).not.toContain("data-turnero-link");
   });
 });
@@ -145,7 +145,7 @@ describe("[CF3-PRU-5] «Ocultar su WhatsApp para obras sociales»", () => {
 describe("[CF3-ZF3-7] link deshabilitado en Profesionales", () => {
   it("[CF3-ZF3-7a] motivo en navy con aria-describedby; sin --danger-fg ni --navy-300", () => {
     const h = wrap(
-      <PractitionerPanel summary={[{ ...ROW, publicBookingEnabled: true }]} locations={[]} turnero={{ slug: "kine-sur", clinicName: "Kine Sur" }} />,
+      <PractitionerPanel initialSub="turnero" summary={[{ ...ROW, publicBookingEnabled: true }]} locations={[]} turnero={{ slug: "kine-sur", clinicName: "Kine Sur" }} />,
       []
     );
     const link = h.slice(h.indexOf("data-turnero-link"));

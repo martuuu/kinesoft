@@ -4,9 +4,11 @@
  * Configuración → Directorio (DIR-3c, contrato C-DIR9; DIR-D9, DIR-D25).
  *
  * Qué hace el consultorio acá:
- *   • prende/apaga «Mostrar el consultorio en el directorio» (`setDirectoryListed`) y carga la descripción pública
- *     (`setPublicDescription`, ≤ 800 con contador). Las dos son de `tenant.admin`; **soporte las ve y no las cambia**
- *     (la action lo rechaza con su copy; acá ni se ofrece);
+ *   • prende/apaga «Mostrar el consultorio en el directorio» (`setDirectoryListed`, de `tenant.admin`; **soporte lo ve
+ *     y no lo cambia**: la action lo rechaza con su copy y acá ni se ofrece);
+ *   • ve la descripción pública DE SOLO LECTURA, con el enlace a «Sitio web» (GA SET-2S, §2.4 «un solo hogar»): es la
+ *     misma columna (`Tenant.publicDescription`) y tenía dos editores; el hogar quedó en Sitio web, que es donde se ve
+ *     con el resto de lo que muestra la página. `setPublicDescription` sigue existiendo (sin llamador en la UI);
  *   • ve si de verdad aparece: el directorio pide lo mismo que el turnero (C-DIR4: turnero del consultorio prendido y
  *     al menos un profesional reservable) y que Plataforma no lo haya ocultado. Cada condición se muestra con su
  *     estado en vez de un «no aparece» sin explicación;
@@ -19,21 +21,20 @@
  * nada se pide al abrir la pestaña. Las actions revalidan `/configuracion` y su respuesta trae el árbol nuevo (sin
  * `router.refresh()`, PF-0d).
  *
- * Formularios: el switch guarda al toque (como el del turnero en General); la descripción es un formulario en línea
- * con aviso de cambios sin guardar, «Descartar» con `useConfirm`, `beforeunload` y `onDirtyChange` (el shell frena el
- * cambio de pestaña).
+ * Formularios: el switch guarda al toque (como el de «Turnos online»). Sin formularios en línea desde SET-2S:
+ * `onDirtyChange` se sigue aceptando (lo pasa el cliente de Configuración) y nunca se levanta.
  */
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { Tag } from "@/components/ui/tag";
 import { IconAlert, IconCheck, IconX } from "@/components/ui/icons";
-import { useConfirm } from "@/components/ui/confirm-dialog";
-import { SAVE_BUTTON_COPY } from "@/components/ui/save-button";
+import { PathHintLink } from "@/components/ui/path-hint-link";
 import { useSaveAction } from "@/hooks/use-save-action";
-import { setDirectoryListed, setPublicDescription } from "@/lib/directory-settings";
-import { DIRECTORY_SUPPORT_DENIED, PUBLIC_DESCRIPTION_MAX } from "@/lib/directory-constants";
+import { setDirectoryListed } from "@/lib/directory-settings";
+import { DIRECTORY_SUPPORT_DENIED } from "@/lib/directory-constants";
+import { CONFIG_TAB_LABEL, PATH_HINTS } from "@/lib/path-hints";
 import { BRAND_NAME } from "@/lib/brand";
 import type {
   ConfiguracionDirectoryData,
@@ -61,7 +62,7 @@ export function directoryChecks(d: Pick<ConfiguracionDirectoryData, "listed" | "
       key: "turnero",
       ok: d.turneroOn,
       label: "El turnero online está prendido",
-      hint: d.turneroOn ? undefined : "El directorio necesita el turnero prendido. Prendelo en General.",
+      hint: d.turneroOn ? undefined : `El directorio necesita el turnero prendido. Prendelo en ${CONFIG_TAB_LABEL.turnero}.`,
     },
     {
       key: "pros",
@@ -97,11 +98,11 @@ export function practitionerDirectoryNote(p: Pick<DirectoryPractitionerRow, "sta
 export function DirectoryPanel({
   directory,
   support = false,
-  onDirtyChange,
 }: {
   directory: ConfiguracionDirectoryData;
   /** Sesión de soporte: todo en solo lectura (DIR-D9). */
   support?: boolean;
+  /** Sin formularios en línea desde SET-2S (ver la cabecera): se acepta y no se usa. */
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const d = directory;
@@ -152,7 +153,7 @@ export function DirectoryPanel({
       )}
 
       <ListedCard directory={d} support={support} checks={checks} visible={visible} publicPath={publicPath} />
-      <DescriptionCard initial={d.description} support={support} onDirtyChange={onDirtyChange} />
+      <DescriptionCard description={d.description} />
       <PractitionersCard practitioners={d.practitioners} />
     </div>
   );
@@ -275,159 +276,41 @@ function ListedCard({
   );
 }
 
-function DescriptionCard({
-  initial,
-  support,
-  onDirtyChange,
-}: {
-  initial: string | null;
-  support: boolean;
-  onDirtyChange?: (dirty: boolean) => void;
-}) {
-  const confirm = useConfirm();
-  const [baseline, setBaseline] = useState(initial ?? "");
-  const [value, setValue] = useState(initial ?? "");
-  // CF5-V (§32, §1d): editor en línea que queda abierto → el pie dice «Guardado ✓» (antes toast «Descripción
-  // guardada»); el error, inline (el del campo si vino). Re-render: (d) lo que devolvió el server pasa a ser la base, y
-  // (b) la base sigue a `initial` cuando llega el árbol nuevo (salvo cambios sin guardar).
-  const save = useSaveAction({ errorTo: "none" });
-  const [error, setError] = useState<string | null>(null);
-  const pending = save.busy;
-  const fieldId = useId();
-  const counterId = `${fieldId}-count`;
-  const errorId = `${fieldId}-error`;
+export const DIRECTORY_DESCRIPTION_COPY = {
+  title: "Descripción pública",
+  lead: "Es la misma que muestra el sitio del consultorio. Se ve en la página del consultorio en el directorio.",
+  empty: "Todavía no hay descripción.",
+  where: "La descripción se edita en",
+} as const;
 
-  const dirty = value.trim() !== baseline.trim();
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
-  // Cuando llega el árbol nuevo manda el server, salvo que haya algo sin guardar.
-  useEffect(() => {
-    if (dirtyRef.current) return;
-    setBaseline(initial ?? "");
-    setValue(initial ?? "");
-  }, [initial]);
-
-  const onDirtyRef = useRef(onDirtyChange);
-  onDirtyRef.current = onDirtyChange;
-  useEffect(() => {
-    onDirtyRef.current?.(dirty);
-  }, [dirty]);
-  useEffect(() => () => onDirtyRef.current?.(false), []);
-  useEffect(() => {
-    if (!dirty) return;
-    const h = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", h);
-    return () => window.removeEventListener("beforeunload", h);
-  }, [dirty]);
-
-  const len = descriptionLength(value);
-  const over = len > PUBLIC_DESCRIPTION_MAX;
-
-  const submit = async () => {
-    if (support || over || !dirty || save.busy) return;
-    setError(null);
-    const out = await save.run(() => setPublicDescription(value), { key: "description" });
-    if (out.kind === "rejected") setError(out.fieldErrors?.publicDescription?.[0] ?? out.error);
-    else if (out.kind === "thrown") setError(out.error);
-    else if (out.kind === "ok") {
-      const saved = out.data.description ?? "";
-      setBaseline(saved);
-      setValue(saved);
-    }
-  };
-
-  const discard = useCallback(async () => {
-    const ok = await confirm({
-      title: "¿Descartar los cambios?",
-      message: "La descripción vuelve a como estaba guardada.",
-      confirmLabel: "Descartar",
-      tone: "danger",
-    });
-    if (ok) {
-      setValue(baseline);
-      setError(null);
-    }
-  }, [confirm, baseline]);
-
+/**
+ * GA SET-2S (C-SET6, §2.4): la descripción de solo lectura, con el enlace a su hogar (`sitio-web`). Quien abre el
+ * Directorio siempre puede abrir Sitio web (las dos piden lo delicado), así que el enlace no se cae por permisos.
+ */
+function DescriptionCard({ description }: { description: string | null }) {
+  const text = (description ?? "").trim();
   return (
-    <Card style={{ padding: 18, display: "grid", gap: 10 }}>
+    <Card data-set-link="descripcion" style={{ padding: 18, display: "grid", gap: 8 }}>
       <div>
-        <label htmlFor={fieldId} className="k-label" style={{ display: "block" }}>
-          Descripción pública
-        </label>
-        <p style={{ fontSize: 12.5, color: "var(--navy-500)", margin: "2px 0 0", lineHeight: 1.45 }}>
-          Contá en pocas líneas qué atienden y cómo trabajan. Se muestra en la página del consultorio en el directorio.
+        <EyebrowLabel>{DIRECTORY_DESCRIPTION_COPY.title}</EyebrowLabel>
+        <p style={{ fontSize: 12.5, color: "var(--navy-500)", margin: "4px 0 0", lineHeight: 1.45 }}>
+          {DIRECTORY_DESCRIPTION_COPY.lead}
         </p>
       </div>
-      <textarea
-        id={fieldId}
-        className="k-input"
-        rows={5}
-        value={value}
-        onChange={(e) => {
-          setValue(e.target.value);
-          save.markEdited("description");
-        }}
-        readOnly={support}
-        aria-readonly={support || undefined}
-        aria-invalid={over || !!error || undefined}
-        aria-describedby={error ? `${errorId} ${counterId}` : counterId}
-        placeholder="Ej.: Kinesiología deportiva y rehabilitación postquirúrgica. Atendemos con turno, de lunes a sábado."
-        style={{ resize: "vertical", minHeight: 110, width: "100%" }}
-      />
-      <div
-        id={counterId}
-        aria-live="polite"
-        style={{ fontSize: 12, textAlign: "right", color: over ? "var(--danger-fg)" : "var(--navy-500)", fontWeight: over ? 700 : 400 }}
-      >
-        {len} / {PUBLIC_DESCRIPTION_MAX}
-        {over ? ` · Sacá ${len - PUBLIC_DESCRIPTION_MAX} para poder guardar` : ""}
-      </div>
-      {error && (
-        <div id={errorId} role="alert">
-          <ErrorBox>{error}</ErrorBox>
-        </div>
-      )}
-      {!support && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 10,
-            flexWrap: "wrap",
-            paddingTop: 6,
-            borderTop: "1px solid rgba(15,30,51,0.06)",
-          }}
+      {text ? (
+        <p
+          data-directory-description
+          style={{ margin: 0, fontSize: 13.5, color: "var(--navy-900)", lineHeight: 1.5, whiteSpace: "pre-line", overflowWrap: "anywhere" }}
         >
-          <span
-            role="status"
-            style={{ fontSize: 12, color: dirty ? "var(--warn-fg)" : "var(--navy-300)", fontWeight: dirty ? 600 : 400 }}
-          >
-            {dirty ? "Tenés cambios sin guardar" : save.justSaved("description") ? SAVE_BUTTON_COPY.saved : "Sin cambios"}
-          </span>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {dirty && (
-              <Button variant="ghost" type="button" onClick={discard} disabled={pending}>
-                Descartar
-              </Button>
-            )}
-            <Button
-              variant="primary"
-              type="button"
-              onClick={() => void submit()}
-              disabled={!dirty || over || pending}
-              busy={save.isBusy("description")}
-              busyText="Guardando…"
-            >
-              Guardar descripción
-            </Button>
-          </div>
-        </div>
+          {text}
+        </p>
+      ) : (
+        <p style={{ margin: 0, fontSize: 13, color: "var(--navy-300)" }}>{DIRECTORY_DESCRIPTION_COPY.empty}</p>
       )}
+      <p style={{ margin: 0, fontSize: 12.5, color: "var(--navy-500)" }}>
+        {DIRECTORY_DESCRIPTION_COPY.where}{" "}
+        <PathHintLink hint={PATH_HINTS["sitio-web"]} showWithin={false} />.
+      </p>
     </Card>
   );
 }

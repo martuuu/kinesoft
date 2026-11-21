@@ -282,7 +282,8 @@ function RoomsSectionBody({ locationId, locationName, rooms }: RoomsSectionProps
         }
         return { ok: true as const, data: undefined };
       },
-      { key: `move:${r.id}`, errorTitle: "No se pudo cambiar el orden" }
+      // GA SET-2L (A4): la clave lleva la dirección, así el spinner sale en «Subir» o en «Bajar», el que se tocó.
+      { key: `move:${r.id}:${dir}`, errorTitle: "No se pudo cambiar el orden" }
     );
   };
 
@@ -376,6 +377,7 @@ function RoomsSectionBody({ locationId, locationName, rooms }: RoomsSectionProps
                       style={linkBtn}
                       onClick={() => onMove(r, -1)}
                       disabled={pending}
+                      aria-busy={save.isBusy(`move:${r.id}:-1`) || undefined}
                       aria-label={`Subir ${r.name}`}
                     >
                       Subir
@@ -387,6 +389,7 @@ function RoomsSectionBody({ locationId, locationName, rooms }: RoomsSectionProps
                       style={linkBtn}
                       onClick={() => onMove(r, 1)}
                       disabled={pending}
+                      aria-busy={save.isBusy(`move:${r.id}:1`) || undefined}
                       aria-label={`Bajar ${r.name}`}
                     >
                       Bajar

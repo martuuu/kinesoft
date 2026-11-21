@@ -114,6 +114,7 @@ export function ScheduleEditor({
       <div style={{ display: "grid", gap: 8 }}>
         <ErrorBox>{loadError}</ErrorBox>
         <div>
+          {/* load-ok: reintentar limpia el error y en su lugar aparece «Cargando horario…» al instante (el botón se va). */}
           <Button variant="ghost" onClick={() => void load()}>
             Reintentar
           </Button>
@@ -145,8 +146,9 @@ export function ScheduleEditor({
           .sort((a, b) => a.startMin - b.startMin || (a.validFrom ?? "").localeCompare(b.validFrom ?? "")),
   }));
 
+  // GA SET-2 (C-SET6, §2.4 `horarios.profesional`): un solo hogar, este editor (las dos puertas de la ficha lo montan).
   return (
-    <div style={{ display: "grid", gap: 12 }}>
+    <div style={{ display: "grid", gap: 12 }} data-set-home="horarios.profesional">
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
         {!hideIntro && (
           <div style={{ fontSize: 13, color: "var(--navy-500)", flex: "1 1 240px" }}>

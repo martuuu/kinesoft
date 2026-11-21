@@ -14,6 +14,10 @@
  * Recomendación (P5): con más de un profesional y sin la cuenta del consultorio en uso, sugerimos cobrar con la del
  * consultorio: el pago del plan cubre turnos de cualquier profesional del plan y con cuentas separadas la plata entra
  * en la del responsable del plan.
+ *
+ * GA SET-2C (§2.2): en «Cancelaciones, seña y ausencias» va `embedded`, primera pieza de la tarjeta «Planes» (la otra es
+ * «Seña y multa de los planes»): sin tarjeta propia, con subtítulo; el alcance lo dice la tarjeta de afuera. Es el hogar
+ * único del cobro de planes (C-SET6, `planes.cobro`). `choose` y su action no cambian (`[GA-SET-2C-5]`).
  */
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
@@ -23,18 +27,22 @@ import { savePlanPaymentMode } from "@/lib/portal-settings";
 import { PLAN_PAYMENT_MODES, type PlanPaymentMode } from "@/lib/plan-payment-logic";
 import { PLAN_PAYMENT_COPY, PLAN_PAYMENT_MODE_COPY, recommendClinicAccount } from "@/lib/portal-settings-logic";
 import { ErrorBox } from "../controls";
+import { ScopeTag } from "../scope-tag";
 
 export function PlanPaymentModeCard({
   mode,
   practitionerCount,
   usesClinicAccount,
   readOnly,
+  embedded = false,
 }: {
   mode: PlanPaymentMode;
   practitionerCount: number;
   usesClinicAccount: boolean;
   /** Soporte: ve el valor, no lo cambia (la action lo rechaza igual). */
   readOnly: boolean;
+  /** GA SET-2C: pieza de la tarjeta «Planes» (sin tarjeta propia). */
+  embedded?: boolean;
 }) {
   const save = useSaveAction({ errorTo: "inline" });
   const [value, setValue] = useState<PlanPaymentMode>(mode);
@@ -53,10 +61,17 @@ export function PlanPaymentModeCard({
 
   const showTip = recommendClinicAccount({ practitionerCount, usesClinicAccount });
 
-  return (
-    <Card style={{ padding: 18, display: "grid", gap: 12 }} data-plan-payment-card="">
+  const content = (
+    <div style={{ display: "grid", gap: 12, minWidth: 0 }} data-set-home="planes.cobro">
       <div>
-        <EyebrowLabel>{PLAN_PAYMENT_COPY.title}</EyebrowLabel>
+        {embedded ? (
+          <h3 style={{ margin: 0, fontSize: 14, fontWeight: 700, color: "var(--navy-900)" }}>{PLAN_PAYMENT_COPY.title}</h3>
+        ) : (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+            <EyebrowLabel>{PLAN_PAYMENT_COPY.title}</EyebrowLabel>
+            <ScopeTag scope="consultorio" />
+          </div>
+        )}
         <p style={{ fontSize: 12.5, color: "var(--navy-500)", margin: "4px 0 0", lineHeight: 1.45 }}>
           {PLAN_PAYMENT_COPY.intro}
         </p>
@@ -122,6 +137,18 @@ export function PlanPaymentModeCard({
         </div>
       )}
       {save.error && <ErrorBox>{save.error}</ErrorBox>}
+    </div>
+  );
+  if (embedded) {
+    return (
+      <section style={{ minWidth: 0 }} data-plan-payment-card="" data-embedded="">
+        {content}
+      </section>
+    );
+  }
+  return (
+    <Card style={{ padding: 18 }} data-plan-payment-card="">
+      {content}
     </Card>
   );
 }

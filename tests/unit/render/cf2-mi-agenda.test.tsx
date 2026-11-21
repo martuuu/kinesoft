@@ -175,16 +175,21 @@ describe("[CF2-TU1] pestaña «Mi agenda»", () => {
     const t = text(html);
     expect(t).toContain(MI_AGENDA_COPY.cardTurnero);
     expect(t).toContain(MI_AGENDA_COPY.cardLeadContact);
-    // CF4 PNU: la tarjeta de avisos pasó a la pestaña «Avisos»; acá queda la línea con el link.
-    expect(t).toContain(MI_AGENDA_COPY.avisosLink);
-    expect(html).toContain('href="/configuracion?tab=avisos"');
+    // CF4 PNU: la tarjeta de avisos pasó a la pestaña «Avisos». GA SET-2F (C-SET7): la línea con el link también se fue
+    // (Avisos es vecina en la barra); arriba queda el índice de la pestaña.
+    expect(html).not.toContain('data-mi-agenda-section="avisos"');
+    expect(t).not.toContain(MI_AGENDA_COPY.avisosLine);
+    expect(html).toContain("data-mi-agenda-index");
     expect(t).toContain("Aparece en el turnero online");
   });
 
   it("[CF2-TU1-21] sin datos (Secretaria, soporte) no hay pestaña ni panel", () => {
     const html = page(null);
     expect(configNavKeys(html)).not.toContain("mi-agenda");
-    expect(text(html)).not.toContain(MI_AGENDA_COPY.cardTurnero);
+    // GA SET-2F: «Turnero» (el título de la sección, C-SET7) también es parte de «Turnero y portal» de la barra: se
+    // afirma que no hay ninguna sección de Mi agenda.
+    expect(html).not.toContain("data-mi-agenda-section");
+    expect(text(html)).not.toContain(MI_AGENDA_COPY.cardLeadContact);
   });
 
   it("[CF2-TU1-22] el editor de anticipación se monta en modo propio con lo del loader", () => {

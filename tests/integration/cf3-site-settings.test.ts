@@ -124,13 +124,15 @@ describe.skipIf(!RUN)("[CF3-SDS] «Sitio web» del consultorio", () => {
     const r = await updateSiteSettings(full, (read as { data: { updatedAt: string } }).data.updatedAt);
     expect(r).toMatchObject({ ok: true });
     const t = await row();
+    // GA SET-2S (C-SET8): el contacto (teléfono, WhatsApp, email) tiene su hogar en «Datos del consultorio»
+    // (`lib/clinic-contact.ts`, [GA-SET-2S-*]); «Sitio web» ya no lo escribe aunque llegue en el payload.
     expect(t).toMatchObject({
       siteEnabled: true,
       siteTagline: full.siteTagline,
       publicDescription: full.publicDescription,
-      phone: "0341 455-1234",
-      whatsapp: "+5493415551234",
-      publicEmail: `contacto-${s}@consultorio.test`,
+      phone: null,
+      whatsapp: null,
+      publicEmail: null,
     });
     expect(t.siteEnabledAt).toBeInstanceOf(Date);
     expect((r as { data: { updatedAt: string } }).data.updatedAt).toBe(t.updatedAt.toISOString());
@@ -138,14 +140,15 @@ describe.skipIf(!RUN)("[CF3-SDS] «Sitio web» del consultorio", () => {
     expect(audits).toHaveLength(1);
     expect(audits[0].payload).toMatchObject({ siteEnabled: true });
     expect(new Set((audits[0].payload as { changed: string[] }).changed)).toEqual(
-      new Set(["siteEnabled", "siteTagline", "publicDescription", "phone", "whatsapp", "publicEmail"])
+      new Set(["siteEnabled", "siteTagline", "publicDescription"])
     );
     // Sin valores en el log: solo las claves.
     expect(JSON.stringify(audits[0].payload)).not.toContain("Rosario");
     const tagsCalled = revalidateTagSpy.mock.calls.map((c) => c[0]);
     expect(tagsCalled).toEqual(expect.arrayContaining([SITES, DIRECTORY]));
     expect(revalidatePathSpy.mock.calls.map((c) => c[0])).toEqual(
-      expect.arrayContaining([`/${A.slug}`, "/configuracion", `/c/${A.slug}/booking`])
+      // Sin `/c/<slug>/booking`: lo que el turnero muestra del consultorio (el contacto) ya no cambia desde acá.
+      expect.arrayContaining([`/${A.slug}`, "/configuracion"])
     );
   });
 
@@ -179,11 +182,7 @@ describe.skipIf(!RUN)("[CF3-SDS] «Sitio web» del consultorio", () => {
     ["frase > 120", { siteTagline: "x".repeat(121) }, "siteTagline"],
     ["frase con salto de línea", { siteTagline: "Hola\nchau" }, "siteTagline"],
     ["descripción > 800", { publicDescription: "x".repeat(801) }, "publicDescription"],
-    ["WhatsApp fijo", { whatsapp: "0341 455-1234" }, "whatsapp"],
-    ["WhatsApp sin área", { whatsapp: "4555-1234" }, "whatsapp"],
-    ["teléfono sin área", { phone: "455-1234" }, "phone"],
-    ["teléfono con letras", { phone: "341 CALL-ME" }, "phone"],
-    ["email inválido", { publicEmail: "no-es-email" }, "publicEmail"],
+    // GA SET-2S: las 5 filas del contacto se mudaron con su action (las cubre [GA-SET-2S-2] en ga-set-contact).
   ])("[CF3-SDS14] %s → rechazo con el campo marcado", async (_n, patch, field) => {
     asUser(A.userId);
     const { updateSiteSettings } = await settings();
