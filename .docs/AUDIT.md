@@ -1239,13 +1239,19 @@ en niveles, `/consultorios`). **Tres migraciones solo en local:** M41 `ga_planes
 · `3d1b76f` (W2a) · `cc6045b` (W2b) · `ac2ae32` (Z), sin push. ADR-056. Hallazgos C6-ZA-1..11 y C6-QA-1..3 ✅, defaults
 sin confirmar y pendientes en [«Ronda GA · corrida 6»](#ronda-ga-c6).
 
+**Ronda 59 · GA corrida 7 (21-nov-2026):** SET (Configuración en 8 secciones, hogar único, buscador, portal «Mi cuenta» /
+«Mis datos» y seguridad de la cuenta con corte de sesiones en el acto) + MKT-3 (videos). **Sin migración nueva:** usa M42b
+de la corrida 6. Commits `14727f1` (SET-1 + MKT-3) · `b760182` (SET-2) · `fff3a04` (SET-3a) · `43efb03` (SET-3b) ·
+`5828c67` (Z), sin push. ADR-061. Hallazgos C7-ZA-1..11 y C7-QA-1..6 ✅; defaults, pendientes y el
+[recap de decisiones de las corridas 6 y 7](#ga-c67-recap) en [«Ronda GA · corrida 7»](#ronda-ga-c7).
+
 > **Estado en prod (18-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24), y CF4 → CZ desde el 16-nov (push único M25 → M35 + M33b; 63 migraciones en prod,
 > `origin/main` = `f843f84`). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
 > **CF6 + CF6d** (§36 y §37 del plan maestro): CF6a, CF6b, CF6c y CF6d ✅ en `develop` (M36 → M40 solo en local, 68);
 > falta el push único, guiado por chat, y después los pushes A y B de legales con el abogado. **GA** (§38, 19-nov) corre en
-> la rama `refactor-landing-social-manual`, sin push: M41, M42 y M42b escritas y aplicadas solo en local (corrida 6), M43-M45
-> reservadas; todas van después de M36 → M40.
+> la rama `refactor-landing-social-manual`, sin push: M41, M42 y M42b escritas y aplicadas solo en local (corrida 6; la 7
+> no suma migraciones), M43-M45 reservadas; todas van después de M36 → M40.
 
 ## Cómo leer la severidad
 
@@ -6034,6 +6040,99 @@ fixer).
   Individual» a 30 (la fila de la base dice 14), y cuando quiera, etapa anual y precios de lista.
 - Diferidos (recortes del 21-nov): demos y vista previa con link (`previewNonce` queda sin uso), estilos «Cálida» y
   «Editorial», portada y galería, manual (AYU).
+
+### <a id="ronda-ga-c7"></a>Ronda GA · corrida 7 (21-nov): SET y MKT-3 (sin migración nueva; usa M42b; ADR-061)
+
+Diseño `wip-20/ga-set-design.md` (contratos C-SET1..24, defaults D-SET-1..27, supuestos S20..S28) con la enmienda de Martin
+del 21-nov: **cierre de sesiones en el acto** (M42b) en vez de «hasta una hora» (C-SET19). Commits locales, sin push:
+`14727f1` SET-1 + MKT-3 · `b760182` SET-2 · `fff3a04` SET-3a · `43efb03` SET-3b · `5828c67` Z (E2E, specs viejos
+migrados a la barra nueva, revisor, QA y fixer).
+
+- **Configuración (SET-1/2).** 8 secciones (Mi cuenta, Consultorio, Agenda y turnos, Cobros, Equipo, Suscripción, Datos,
+  Ayuda) y 26 pestañas (con `seguridad`), registro único en `lib/path-hints.ts` (`CONFIG_TAB_KEYS` / `CONFIG_TAB_GROUPS`).
+  `ConfigNav`: barra lateral en compu, lista → panel en el celular. Los links viejos siguen andando (`CONFIG_TAB_ALIASES`;
+  `mis-fichas` se resuelve en el server, los que dependen del `#` en el cliente). Cada opción tiene **un solo hogar**
+  (`data-set-home`, test del diseño §2.4); el contacto del consultorio vive en `lib/clinic-contact.ts`; la ficha del
+  profesional es la misma por Mi agenda y por Profesionales (C-SET7). Buscador «¿Dónde cambio…?» con el índice diferido (se
+  pide en el primer foco), «Indicadores de Inicio» (antes «Ajustes», sin la paleta) y «Turnero online · Aparecés / No
+  aparecés» en los dos menús de cuenta.
+- **Portal (SET-3P).** «Mi cuenta» (hub, `/portal/perfil`: Mis datos · Avisos · App · Legales · Cuenta) y «Mis datos en
+  <consultorio>» (`/portal/c/<slug>/perfil`). Las URL no cambian; `/portal/ajustes` redirige a `/portal/perfil#cuenta`.
+- **Seguridad de la cuenta (SET-3K/3A/3U).** Cambio de contraseña y de email con la sesión iniciada, «Cerrar sesión en los
+  otros dispositivos» y la pestaña Seguridad (también en `/cuenta/seguridad`). Corte de sesiones con
+  `UserProfile.sessionsValidAfter` (`lib/session-cutoff.ts`). Detalle en [SECURITY §37](SECURITY.md#seguridad-cuenta).
+- **MKT-3.** 10 videos MP4 sin audio en `brand-kit/out/video/` (3 reels de 26-28 s y promos de 16 s en 9:16 y 4:5), con
+  los puntos de corte para la música (`brand-kit/video/cortes/`); textos a 30 días y 15 % ([README](../brand-kit/video/README.md)).
+
+<a id="ga-c7-hallazgos"></a>**Hallazgos del revisor (C7-ZA) y de la QA (C7-QA)**, todos ✅ en `5828c67` (tests
+`[GA-C7-ZF-1..12]` y los E2E de abajo):
+
+| ID | Qué | Arreglo |
+|---|---|---|
+| C7-ZA-1 | La pestaña no decía por qué no se puede cambiar el email: un paciente del portal o un Auth caído se pintaban como «Entrás con …» | `emailLocked` = `oauth` / `portal` / `unknown` con su texto; `unknown` ofrece «Reintentar» (amplía C-SET22; `-3`, `-10`) |
+| C7-ZA-2 | Sin el sello del corte (`cutoff: null`) la pantalla igual decía «cerramos las otras sesiones» | `othersClosed: false` y se ofrece reintentar (`-1`, `-2`) |
+| C7-ZA-3 | `/reset` por la rama de [S28] (puerto admin) no revocaba en GoTrue | Pasa el token de la sesión y revoca con `signOut(jwt, "global")` (`-8`) |
+| C7-ZA-4 | Al confirmar el email, el evento del corte no sabía si GoTrue revocó | Se revoca en GoTrue (con reintento) **antes** de la tx del perfil y el evento dice `othersClosed` de verdad (`-5`) |
+| C7-ZA-5 | La actividad duplicaba «Cerraste las otras sesiones» en cada cambio de contraseña o email | Ese renglón solo sale por el botón (`-6`) |
+| C7-ZA-6 | Sin esta sesión (corte global) no había destino claro | Al login con `reason=session_closed` (`-11`) |
+| C7-ZA-7 | Buscar el email en GoTrue cortaba en el acierto: «tomado» tardaba menos que «libre» (oráculo por tiempo) | Recorre siempre todas las páginas (`-9`) |
+| C7-ZA-8 | Cerrar las otras sesiones no quita sus avisos al celular y no se decía | La tarjeta lo dice y enlaza a «Dispositivos de Avisos» (`-11`) |
+| C7-ZA-9 | El resumen de seguridad no tenía tope y el tope del pedido de email contaba después de leer GoTrue | 30 por minuto al resumen; el tope del pedido va antes de la elegibilidad (`-7`) |
+| C7-ZA-10 | Margen de reloj entre Postgres (corte) y GoTrue (`iat`) | Corte = `now()` + 1 s, documentado en `lib/account-security-internal.ts` |
+| C7-ZA-11 | Comentarios internos que todavía daban `/portal/ajustes` como lugar de «Eliminar mi cuenta» | Corregidos (incorporación del portal, `lib/portal-paths.ts`) |
+| C7-QA-1 | El GoTrue falso del E2E no aplicaba el cambio de contraseña ni de email por el puerto admin | Implementado en `start-server.mjs`; `[GA-SET-E2E-5b]` ✅ (el de email sigue en fixme, abajo) |
+| C7-QA-2 | `?tab=seguridad#sesiones` no bajaba: el ancla aparece después de cargar el panel | El panel reintenta el salto al pasar a `ready` (`[GA-SET-SEG-3]`) |
+| C7-QA-3 | Texto bajo el email con el proveedor vacío (portal o Auth caído) | Igual que C7-ZA-1 |
+| C7-QA-4 | Con 2FA, después de «Guardar contraseña» la sesión caía en «Confirmá que sos vos» | Era del GoTrue falso del E2E (emitía un `session_id` nuevo al renovar), no de la app (`-4`, `[GA-SET-SEG-2]`) |
+| C7-QA-5 | Cambiar de pestaña con el nombre del consultorio a medio tipear lo perdía sin avisar | «Datos del consultorio» cuenta para el dirty-guard |
+| C7-QA-6 | Recién llegado a la lista del celular, «Datos del consultorio» se veía marcada sin abrirla | Ninguna marcada hasta entrar a una pestaña (`-12`) |
+
+<a id="ga-c7-defaults"></a>**Decisiones con default tomadas en la corrida (sin confirmar por Martin):**
+- Una sesión de soporte que abre `?tab=seguridad` va a `/cuenta/seguridad` (D-SET-27).
+- Cambiar la contraseña o el email anda aun con el consultorio en solo lectura y en sesión de soporte (es la cuenta de la
+  persona, no del consultorio).
+- `/reset` en modo cambio con 2FA responde «cambiá la contraseña desde Seguridad de la cuenta».
+- Al confirmar un email se revoca en GoTrue **antes** de la tx del perfil: si la tx falla y se compensa, las sesiones ya
+  quedaron revocadas (lado seguro: la persona vuelve a entrar).
+- El interruptor «Usar la cuenta del consultorio para los profesionales sin Mercado Pago» quedó en la seña online
+  (`politica#sena`), no en `cobros-online`.
+- El `dynamic(` de la ficha del profesional reusa el chunk que ya existía (excepción a C-SET10.1).
+- «Mis datos» del portal con `<title>` fijo.
+- El texto legal vigente sigue enlazando `/portal/ajustes` (redirige): cambiarlo rompe su sha256 y es versión nueva con el
+  abogado.
+- Reels con «Tus datos, cuidados» en vez de «seguros» («seguros» promete de más).
+- Cerrar las otras sesiones no borra sus `PushSubscription` (nada se borra en duro, BC4): se indica en pantalla con el
+  enlace a «Dispositivos de Avisos».
+
+**Baseline de bundle regrabado en el gate (21-nov, orquestador):** `/portal/perfil` 104,4 → 118,2 kB (tope 125: absorbió
+lo de Ajustes, que medía 114,7, al volverse «Mi cuenta») y `/cuenta/seguridad` 123,2 → 140 kB (tope 180: tarjetas de
+contraseña, email y sesiones con sus Drawers). Si se quiere bajar `/cuenta/seguridad`, los Drawers pueden ir diferidos.
+Dos tests de integración se actualizaron a reglas de la corrida: `[CF4-ZF2-2]` (el Titular que no atiende ve «Avisos»
+solo con la sala, D-SET-11) y `[TK-10]` (la pestaña se llama «Mensajes con soporte»).
+
+<a id="ga-c7-pendientes"></a>**Pendientes:**
+- `[GA-SET-E2E-6]` y `-6b` (cambio de email de punta a punta) en `test.fixme`: el fixture crea usuarios con ids
+  `test-user-<sufijo>` y supabase-js rechaza un id que no es UUID antes del pedido. No es bug de la app (en Supabase son
+  UUID); lo cubre la integración (`ga-set-3a-email.test.ts`, `[GA-C7-ZF-5]`). Se da vuelta cuando el fixture use UUID.
+- QA en **WebKit con sesión**: imposible sobre http (las cookies `Secure` de `next start` no se guardan). Sigue de la
+  corrida 6; va con staging (ENT-1).
+- La suite E2E entera no se corrió: solo los specs de la corrida y los migrados a la barra nueva.
+- **Tareas de Martin antes del push** ([EXTERNAL-CONFIG §0.23](EXTERNAL-CONFIG.md#ga-c7)): `diagnose-auth` S20..S28 y
+  «Secure password change» apagado (S22). **Si S20 o S21 fallan, el cambio de email no sale a prod.** Confirmar los precios
+  anuales recalculados de las guías de redes y las fechas de la promo de la oferta lanzamiento (le faltan al video).
+
+### <a id="ga-c67-recap"></a>Decisiones pendientes de Martin · corridas 6 y 7
+
+Martin pidió resolverlas todas juntas. Cada una tiene su default ya implementado; confirmar o cambiar:
+- **Corrida 6** (OFE y SIT): las ocho de [«Ronda GA · corrida 6» › defaults](#ga-c6-defaults) (foto del sitio, pedido en
+  solo lectura, «Precisa» sin «Ahora», OG sobre color, tarjeta del Sitio en Suscripción, «Ingresar» al portal, sin
+  bonificación anual en «lista», Horarios suelto).
+- **Corrida 7** (SET y MKT-3): las diez de [«Ronda GA · corrida 7» › defaults](#ga-c7-defaults) (soporte a
+  `/cuenta/seguridad`, credenciales en solo lectura y soporte, `/reset` con 2FA, orden revocar → tx del email, interruptor de
+  la cuenta del consultorio en la seña, chunk de la ficha, `<title>` de «Mis datos», link legal a `/portal/ajustes`, «Tus
+  datos, cuidados», `PushSubscription` sin borrar).
+- **Datos y textos de Martin:** días de prueba de Individual a 30 en Plataforma (C6-QA-3), precios anuales de las guías de
+  redes y fechas de la oferta lanzamiento.
 
 ### Resumen del checklist (al 2026-09-29)
 

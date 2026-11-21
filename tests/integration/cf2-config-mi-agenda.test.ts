@@ -245,11 +245,13 @@ describe.skipIf(!RUN)("[CF4-ZF2-2] /configuracion: «Avisos» del Titular que no
     return loadConfiguracionPage(actor, await capabilitiesForActor(actor));
   }
 
-  it("sin VAPID: `avisos` null (sin pestaña vacía); con VAPID: la pestaña con «Paciente nuevo» del consultorio", async () => {
+  // GA SET-1A (D-SET-11): la sala de espera vive en «Avisos» (`#sala`), así que quien opera todo el consultorio ve la
+  // pestaña aunque no haya VAPID; sin claves no hay eventos push (las secciones de push no se pintan, `avisosShowsPush`).
+  it("sin VAPID: «Avisos» solo con la sala (sin eventos push); con VAPID: la pestaña con «Paciente nuevo» del consultorio", async () => {
     stubVapid(false);
     const off = await loadOwner();
     expect(off.miAgenda).toBeNull();
-    expect(off.avisos).toBeNull();
+    expect(off.avisos).toMatchObject({ events: [], pushConfigured: false });
 
     stubVapid(true);
     const on = await loadOwner();

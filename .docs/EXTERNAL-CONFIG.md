@@ -55,6 +55,8 @@ Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 >    protegida, Upstash, Mercado Pago de staging y Talo) van en el orden de [ENT-0 §4](plannings-claude/ga-ent0-auditoria.md).
 >    **Corrida 6 (OFE y SIT, M41/M42/M42b):** después del deploy, Plataforma › Precios (días de prueba de Individual a 30,
 >    etapa anual y precios de lista cuando quiera); detalle en [§0.22](#ga-c6).
+>    **Corrida 7 (SET, sin migración nueva):** antes del push, `diagnose-auth` S20..S28 contra Supabase y «Secure password
+>    change» apagado (S22); si S20 o S21 fallan, el cambio de email no sale. Detalle en [§0.23](#ga-c7).
 >
 > Las guías viejas del día del push (T3-T7) y del reset quedaron en [historico/](historico/PUSH-DIA.md).
 
@@ -104,7 +106,7 @@ en Supabase y las plantillas de Supabase ya no hacen falta:** la app manda los m
    `generateLink(signup)` y el login rechaza un email sin confirmar (`email_not_confirmed`); con la opción OFF GoTrue
    deja entrar sin verificar.
    - **"Secure password change" OFF** (misma pantalla). Si está ON, `updateUser({ password })` exige un nonce
-     por mail y el `/reset` de A3c falla.
+     por mail y fallan el `/reset` de A3c y «Cambiar contraseña» de Seguridad (GA SET; lo verifica `diagnose-auth` S22, §0.23).
 5. **Upstash Redis** en **sa-east-1**, una DB para **prod** y otra para **staging** (§4). Las claves ya llevan
    prefijo por entorno, pero bases separadas evitan que un QA agote la cuota de prod.
 6. **`SENTRY_DSN`** (§5) en Production y en Preview/staging, scope **build + runtime**.
@@ -719,6 +721,17 @@ de M40. No hay variables ni flags nuevos: la etapa de precios ya no es `PRICING_
 | Pedidos de Sitio PRO | Plataforma › Tickets, filtro «Tema» = «Sitio PRO» | Entran por `/contacto?motivo=sitio-pro` (origen `PRICING`, tema `SITE_PRO`); «Pedir el Sitio» desde Configuración entra con tema «Pedido del Sitio». Se otorga desde Plataforma › Sitios |
 | Bucket `practice-assets` | Supabase → Storage | Lo mira `pre.M42.storage` (WARN): privado, con `image/jpeg` y límite ≥ 1 MB (las imágenes del sitio) |
 | `/consultorios` | — | Visible desde el día 1; se indexa sola con 3 consultorios listados o más (`SHOWCASE_INDEX_MIN`). Moderación desde Plataforma › Sitios |
+
+### <a id="ga-c7"></a>0.23 GA corrida 7 — Configuración y seguridad de la cuenta (21-nov-2026) 🔴 antes del push
+
+No trae migración nueva (usa M42b de §0.22) ni variables. Lo que tiene que estar antes de pushear la rama:
+
+| Qué | Dónde | Cuándo / cómo |
+|---|---|---|
+| **`diagnose-auth` S20..S28** | Local, Node ≥ 22, contra el Supabase real | `npx dotenv -e <env del proyecto> -- npx tsx --conditions=react-server scripts/diagnose-auth.ts --email <descartable> --confirm=<ref>`; **S25** pide `--oauth-user-id <id>` de una cuenta de prueba creada con Google (sin él, SKIP) y **S26** es manual (entrar con Google después de S20: mismo usuario, email sin pisar). S27 avisa si el access token dura más de 3.600 s. En seco antes: `… --fake`. **Si S20 o S21 dan FAIL, el cambio de email no sale a prod** (avisar: se rediseña) |
+| **«Secure password change» = OFF** | Supabase → Authentication → Providers → Email | Antes del push. Lo afirma **S22**: con ON, cambiar la contraseña con la sesión pide un nonce por mail y falla |
+| Precios anuales de las guías de redes | `brand-kit/guidelines/` (`BRAND.md`, `investigacion-redes.md`) | Confirmar los recalculados con el 15 % |
+| Fechas de la promo de la oferta lanzamiento | `brand-kit/video/_fuente/videos.mjs` (`DATOS`) | El video `promo-oferta-lanzamiento` no las tiene: pasarlas y regenerar ([README](../brand-kit/video/README.md)) |
 
 ### 1. Hosting / plataforma de despliegue — Vercel
 - **Qué configura:** proyecto en Vercel (región `gru1` ya fijada en `vercel.json`); env vars de prod;

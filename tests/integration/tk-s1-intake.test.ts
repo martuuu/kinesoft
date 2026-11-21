@@ -355,7 +355,7 @@ describe.skipIf(!RUN)("[TK-S1] intake de tickets", () => {
     asUser(A.userId);
     const r = await submitSessionTicket(null, fd({ motivo: "suspendido", message: "Hola" }));
     expect(r).toEqual({ ok: false, error: TICKET_ERROR_COPY.usableTenant });
-    expect(TICKET_ERROR_COPY.usableTenant).toBe("Escribinos desde Soporte, en Configuración."); // CF5-X
+    expect(TICKET_ERROR_COPY.usableTenant).toBe("Escribinos desde Mensajes con soporte, en Configuración."); // CF5-X; GA SET-1 (Anexo C): la pestaña se llama «Mensajes con soporte»
     expect(await threadsBy(A.userId)).toEqual([]);
     expect(mail.sent).toEqual([]);
   });

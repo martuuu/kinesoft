@@ -5337,6 +5337,47 @@ presupuesto, sin producto).
 (D-OFE-9, C6-ZA-1). La etapa «lista» / «anual» reemplaza a `PRICING_STAGE` (queda como fallback) y **nace en «lista»**: prenderla es de Martin,
 con el cobro del año resuelto (C-OFE4).
 
+## GA corrida 7 (21-nov-2026): Configuración por secciones y seguridad de la cuenta (ADR-061; usa M42b)
+
+Plan `~/.claude/plans/necesito-que-asumas-el-nifty-flask.md` (SET); diseño `wip-20/ga-set-design.md` (C-SET1..24,
+D-SET-1..27); AUDIT «Ronda GA · corrida 7»; seguridad en [SECURITY §37](SECURITY.md#seguridad-cuenta). Sin migración nueva:
+M42b (corrida 6) sale en el push único después de M42.
+
+### ADR-061 — Configuración por secciones y seguridad de la cuenta (status: ACCEPTED, GA corrida 7, 21-nov-2026)
+
+**Contexto.** Configuración era una barra de pestañas planas, con la misma opción editable en dos o tres lugares (contacto,
+turnero propio, plazos, matrícula) y la ficha del profesional distinta según la puerta. Cambiar la contraseña o el email
+con sesión no existía, y cerrar las otras sesiones «tardaba hasta una hora» (PF-0b, SECURITY §11.1).
+
+**Decisión.**
+- **Registro único** (`lib/path-hints.ts`): `CONFIG_TAB_KEYS` (26 claves), `CONFIG_TAB_GROUPS` (8 secciones: Mi cuenta,
+  Consultorio, Agenda y turnos, Cobros, Equipo, Suscripción, Datos, Ayuda), rótulos y descripciones. Server, barra,
+  path-hints, buscador y tests leen de ahí; quién ve cada pestaña sigue en `components/configuracion/controls.tsx`.
+- **Barra** (`components/configuracion/config-nav.tsx`): barra lateral en compu; en el celular, lista → panel con
+  «‹ Configuración». Reemplaza a la barra de pestañas planas.
+- **Alias** (`CONFIG_TAB_ALIASES`): ninguna URL vieja se rompe. Los que no dependen del hash los resuelve el server con
+  `redirect()` (hoy `mis-fichas`); los que dependen del `#`, el cliente al montar. Un alias nunca abre una pestaña que el
+  lector no ve.
+- **Hogar único:** cada opción se edita en una sola pestaña, marcada con `data-set-home`; las otras puertas muestran el
+  estado con un enlace (`data-set-link`). Lo custodia un test. El contacto del consultorio tiene un solo módulo
+  (`lib/clinic-contact.ts`) y la ficha del profesional es la misma por Mi agenda y por Profesionales (mismas filas y
+  actions).
+- **Buscador «¿Dónde cambio…?»:** el índice (`config-search-index`) se pide con `import()` en el primer foco; el JS inicial de
+  `/configuracion` no lo lleva.
+- **Seguridad de la cuenta:** siete actions en `lib/account-security.ts` sobre el núcleo `lib/account-security-internal.ts`,
+  sin `getActor` (sirven a un superadmin sin consultorio). La pestaña `seguridad` y `/cuenta/seguridad` montan las mismas
+  piezas de `components/account/`.
+- **Corte de sesiones** (`UserProfile.sessionsValidAfter`, `lib/session-cutoff.ts`): todo token con `iat` anterior al corte
+  no entra. Se lee en la misma sentencia de las membresías (`getAccessSnapshot`) y, donde no hay foto, con una lectura por
+  PK memoizada por request. Falla cerrado.
+- **Portal:** «Mi cuenta» (hub, `/portal/perfil`) y «Mis datos en <consultorio>» (`/portal/c/<slug>/perfil`); las URL no
+  cambian y `/portal/ajustes` redirige a `/portal/perfil#cuenta`.
+
+**Consecuencias.** Sumar una pestaña = una clave, su grupo y su rótulo en el registro, más su visibilidad en
+`controls.tsx`. Mover una opción = mover su `data-set-home` y dejar un alias si cambia la URL. El cambio de email depende de
+S20/S21 contra el Supabase real (EXTERNAL-CONFIG §0.23). Si GoTrue no revoca, el corte frena las otras sesiones solo hasta
+que renueven el token (`othersClosed: false`, la pantalla ofrece reintentar). «Ayuda» del portal la hace AYU.
+
 ## Cache & cookies (what is implemented — updated 30-sep-2026)
 
 **Data cache** — `unstable_cache` in 9 loaders, **every key carries the

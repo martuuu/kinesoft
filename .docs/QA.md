@@ -2582,3 +2582,66 @@ el script de WebKit no logró loguearse), a 390 y a 1728. Nunca en TMP; en prod,
 - [ ] `/consultorios/<slug>` (directorio): el canónico apunta a `/<slug>` solo si la sede está en Sitio *(C6-ZA-8)*.
 - [ ] Presentación del profesional en el sitio: el texto respeta el largo del CHECK; la foto solo si el estilo la pinta
   («Precisa» no) *(C6-ZA-11)*.
+
+## GA C7 · Configuración por secciones y seguridad de la cuenta (21-nov-2026)
+
+Corrida 7 de GA (SET + MKT-3, sin migración nueva; usa M42b; ADR-061). Hallazgos y defaults en
+[AUDIT «Ronda GA · corrida 7»](AUDIT.md#ronda-ga-c7). Cubierto por E2E: `[GA-SET-E2E-2..5b]`, `[GA-SET-E2E-7]` y
+`[GA-SET-SEG-1..3]` (`-6`/`-6b`, el email de punta a punta, en fixme). A mano en Chrome con ventana, a 390 y a 1728; WebKit
+con sesión recién en staging (sobre http las cookies `Secure` no quedan). Nunca en TMP; en prod, en el consultorio de QA.
+
+### Barra por rol
+- [ ] **Compu:** barra lateral con las 8 secciones; cada rol (Titular, Co-titular, Profesional, Secretaría con y sin
+  «Configuración», Facturación) ve solo sus pestañas; sin `?tab=` entra en su inicial (`general` → `mi-agenda` → `agenda`).
+  Teclado: Tab recorre la barra, Enter abre y el foco queda en la pestaña *(E2E3)*.
+- [ ] **Celular:** sin `?tab=` muestra la lista, sin ninguna marcada *(C7-QA-6)*; entrar → «‹ Configuración» vuelve a la
+  lista; con cambios sin guardar, el dirty-guard frena la vuelta *(E2E2)*.
+- [ ] Links viejos (`?tab=mis-fichas`, `?tab=soporte#accesos`, `?tab=general#funciones`, `?tab=general#portal-paciente`)
+  llegan a su pestaña nueva; la Secretaría con `?tab=general` cae en su inicial *(E2E4)*. Una sesión de soporte con
+  `?tab=seguridad` va a `/cuenta/seguridad`.
+
+### Buscador «¿Dónde cambio…?»
+- [ ] Buscar «contraseña», «logo», «seña», «turnero», «WhatsApp»: cada resultado abre su pestaña y baja al ancla; solo
+  ofrece lo que el rol ve. El índice baja en el primer foco del campo, no con la página.
+
+### Hogares únicos, contacto y ficha
+- [ ] Cada opción se edita en un solo lugar; las otras puertas muestran el estado con un enlace (matrícula, firma, turnero
+  propio y de otros, plazos, seña, logo, avisos de la sala).
+- [ ] Contacto del consultorio (teléfono, WhatsApp, email) en «Datos del consultorio»: guardar y verlo en el sitio, el
+  turnero y «Mis datos» del portal. «Sitio web» lo muestra como resumen con enlace.
+- [ ] «Datos del consultorio»: cambiar de pestaña con el nombre a medio tipear pide confirmar *(C7-QA-5)*.
+- [ ] Ficha del profesional: lo guardado en Mi agenda (Servicios, Horarios, Excepciones, Turnero, Cancelaciones y cobros)
+  se ve igual en Profesionales › esa persona, y al revés.
+- [ ] Menús de cuenta (barra superior y lateral): «Turnero online · Aparecés / No aparecés» lleva a Mi agenda › Turnero;
+  «Indicadores de Inicio» (antes «Ajustes») elige solo los indicadores; la paleta está en Apariencia.
+
+### Cobros y avisos
+- [ ] Cobros: «Política» (plazos, seña, cargo por ausencia, planes) y «Mercado Pago del consultorio»; el interruptor «Usar
+  la cuenta del consultorio para los profesionales sin Mercado Pago» está en la seña.
+- [ ] Avisos (Mi cuenta): push por evento, avisos de la sala y «Dispositivos de Avisos»; el menú «Vista» de la agenda
+  muestra el estado con enlace.
+
+### Seguridad con dos dispositivos (A = este, B = otro navegador)
+- [ ] Cambiar la contraseña en A (con la actual mal: «La contraseña actual no es correcta.»): A sigue, B se corta en el
+  próximo clic y va al login; se entra con la nueva y no con la vieja *(E2E5, E2E5b)*. Llega el mail «Cambiaste tu
+  contraseña».
+- [ ] Con 2FA: pide el código antes del cambio y después A sigue verificada *(SEG-2)*. Con app de autenticación y sesión que
+  entró por código de email: cierra todas y el login dice «Cambiaste tu contraseña. Entrá de nuevo.».
+- [ ] «Cerrar sesión en los otros dispositivos»: confirma, A sigue y B se corta en el acto *(SEG-1)*; la tarjeta avisa que
+  los avisos al celular siguen y enlaza a «Dispositivos de Avisos». Actividad: un solo renglón «Cerraste las otras
+  sesiones» (no aparece por cada cambio de contraseña) *(C7-ZA-5)*.
+- [ ] `?tab=seguridad#sesiones` y `#dos-pasos` bajan al ancla cuando el panel termina de cargar *(SEG-3)*.
+
+### Confirmación de email
+- [ ] Pedir el cambio: «Te mandamos un link a j***@… Vence en una hora.», mail al nuevo con el link y aviso al actual. Con
+  un email tomado, la pantalla dice lo mismo (no lo delata) y el buzón pedido recibe «No cambió nada».
+- [ ] Abrir el link sin sesión → login y vuelve *(E2E7)*; confirmar → todas las sesiones se cierran, al login con «Listo.
+  Entrá con tu email nuevo.»; el viejo no entra; el link usado o vencido da el mensaje único. Mails a los dos buzones.
+- [ ] Cuenta de Google: «Entrás con Google…», sin «Cambiar email»; paciente del portal: «escribinos»; Auth caído: «No
+  pudimos ver tu cuenta» con «Reintentar» *(C7-ZA-1)*.
+
+### Portal «Mi cuenta» y «Mis datos»
+- [ ] Hub: barra «Inicio · Consultorios · Mi cuenta»; `/portal/perfil` con Mis datos, Avisos, App, Legales y Cuenta (email
+  solo lectura, cerrar sesión, en todos lados, eliminar). `/portal/ajustes` redirige a `#cuenta`.
+- [ ] Dentro de un consultorio: «Mis datos en <consultorio>» con «Pedir un cambio», WhatsApp, contacto del consultorio y
+  «Cerrar sesión» (también desde la PWA instalada del consultorio).

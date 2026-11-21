@@ -456,7 +456,8 @@
     - **Ejecutado (commits locales, sin push):** `4c88899` LAB-1, LAB-2, LAB-3, SET-0, ENT-0 y MKT-0 (investigación de
       redes) · `1ff0d31` WEB-0 A, C y E (+ revisor y ZF), AYU-0, BIL-0 y TRF-0 · `0f567ec` SIT-0 · `2292b8c` ronda 2
       (LAB-4 sistema y landing v2, patrones, planes v2, diseño SIT-D y relevamiento LOAD-0) · corridas 3-5 · corrida 6
-      `b2fe601..ac2ae32` (OFE + SIT). Lo que sigue (corrida 7 = SET; AYU diferido): plan §9b y ROADMAP fila 25.
+      `b2fe601..ac2ae32` (OFE + SIT) · corrida 7 `14727f1..5828c672` (SET + MKT-3). Lo que sigue (AYU lo hace Martin;
+      diferidos de SIT, después corrida 8 = ENT-1 → BIL → TRF): plan §9b y ROADMAP fila 25.
     - **Migraciones y ADR (renumeradas el 20-nov).** Escritas en la corrida 6, solo en local: «M41» = `ga_planes_oferta`
       (OFE), «M42» = `ga_sitio_niveles` (SIT; con el permiso propio de `/consultorios`) y **«M42b» =
       `ga_sesiones_revocadas`** (solo `UserProfile.sessionsValidAfter`; la usa SET). Reservadas: «M43» =
@@ -489,6 +490,16 @@
       **«nivel»** = Base o Sitio, calculado (Sitio PRO es a presupuesto, sin nivel propio); **«otorgamiento»** =
       `TenantSiteGrant` (`LEGACY` / `PLATFORM` / `PURCHASE` / `ANNUAL_BONUS`); **«clásico»** = el diseño de la sede de CF3
       (`template` NULL, congelado, lo de los ya publicados); **«Precisa»** = el único estilo del Sitio construido.
+    - **Corrida 7 (21-nov; SET + MKT-3, AUDIT «Ronda GA · corrida 7», diseño `wip-20/ga-set-design.md`, ADR-061).**
+      Sesiones «SET-1AC», «SET-1B», «SET-1D», «SET-2GE», «SET-2C», «SET-2F», «SET-2S», «SET-2PA», «SET-2MLX», «SET-2B»,
+      «SET-3K», «SET-3P», «SET-3A», «SET-3U» y «MKT-3». Hallazgos «C7-ZA-1..11» (revisor) y «C7-QA-1..6» (QA), de esta
+      corrida. Contratos «C-SET1..24», defaults «D-SET-1..27»; «S20..S28» son los supuestos de seguridad de la cuenta de
+      `scripts/diagnose-auth.ts` (no los del OTP ni los de T5). IDs de test `[GA-SET-<sesión>-<n>]`, `[GA-SET-3K-REV*]`
+      (corte), `[GA-C7-ZF-*]` (fixer), `[GA-SET-E2E-*]` y `[GA-SET-SEG-*]`. Vocabulario: **«hogar único»** = la única
+      pestaña donde se edita una opción (`data-set-home`; las demás puertas son enlaces o solo lectura); **«alias»** = URL
+      vieja → pestaña nueva (`CONFIG_TAB_ALIASES`); **«corte»** = `UserProfile.sessionsValidAfter` (M42b): todo token con
+      `iat` anterior no entra; **«Mi cuenta»** del portal = `/portal/perfil` (hub), no la sección «Mi cuenta» de
+      Configuración.
     - **IDs de test** `[GA-<BLOQUE>-<sesión>-<n>]`: `[GA-WEB-0A-1..7]`, `[GA-WEB-0C-1..6]`, `[GA-WEB-0E-1..9]` y
       `[GA-WEB-ZF-1..2]` (fixer), más `[GA-LOAD-<sesión><n>]`, `[GA-TRX-A1..3]` / `[GA-TRX-W1..2]`, `[GA-SEO-…]`,
       `[GA-GA4-…]` y los de la corrida 6 (arriba). Chequeos

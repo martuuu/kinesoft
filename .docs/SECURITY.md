@@ -569,8 +569,10 @@ tenant reads) and its tags.
   propio) deja la app como antes de PF-0b en vez de desloguear a todos. Nunca se acepta un token por descarte. Se
   loguea `session.jwt_local_fallback {reason}` una vez por proceso y motivo (nunca el token): **si aparece en Vercel,
   el camino rápido no está andando** (revisar `SUPABASE_JWT_SECRET` y la URL).
-- **Lo que se acepta perder: revocación inmediata.** Un access token vale hasta su `exp` (≤ 1 h en Supabase) aunque
-  la sesión se cierre en GoTrue o se borre el usuario. Lo cubren: `UserProfile.disabledAt` (se lee en cada request
+- **Lo que se acepta perder: revocación inmediata (salvo el corte de §37).** Un access token vale hasta su `exp` (≤ 1 h en
+  Supabase) aunque la sesión se cierre en GoTrue o se borre el usuario. **No aplica al cambio de contraseña ni de email ni
+  a «Cerrar sesión en los otros dispositivos»:** desde GA SET-3K (M42b) cortan en el acto con
+  `UserProfile.sessionsValidAfter` ([§37](#seguridad-cuenta)). El resto lo cubren: `UserProfile.disabledAt` (se lee en cada request
   en la misma sentencia de las membresías: deshabilitar corta al instante), las membresías y el estado del
   consultorio (también por request), y `getStrictSessionUser()` (GoTrue) en los puntos sensibles: invitación, alta,
   portal y turnero (piden `email_confirmed_at`, que el JWT no trae), reset/cambio de contraseña, elección de
@@ -1846,3 +1848,44 @@ barrido AST propio: sin bloqueantes; ZA-1 (media) quedó arreglada en ZF1.
   `expectNoLeak` (antes 410 contaban como limpias). Desde ZF2, el barrido del centinela mira además lo leído desde el último
   documento de la página (`documentEntries`): un RSC prefetcheado antes del `reset()` y mostrado por un clic después también
   se revisa.
+
+## <a id="seguridad-cuenta"></a>37. Seguridad de la cuenta y corte de sesiones (GA corrida 7, 21-nov-2026; en la rama `refactor-landing-social-manual`, sin push)
+
+> Usa M42b (`UserProfile.sessionsValidAfter`, corrida 6), que sale en el push único después de M42. Diseño
+> `wip-20/ga-set-design.md` §4 (C-SET11..22); ADR-061; hallazgos en [AUDIT «Ronda GA · corrida 7»](AUDIT.md#ronda-ga-c7).
+
+- **Superficie (C-SET11).** Siete actions en `lib/account-security.ts` (`getAccountSecurityOverview`, `changeOwnPassword`,
+  `sendOwnPasswordSetupLink`, `requestOwnEmailChange`, `cancelOwnEmailChange`, `confirmOwnEmailChange`,
+  `signOutOtherSessions`); el núcleo en `lib/account-security-internal.ts` (único que cambia el email por el puerto admin,
+  guard `[GA-SET-3K-9]`). No usan `getActor`: la sesión sale de `resolveTwoFactorSession()` sin 2FA pendiente ni perfil
+  archivado. Orden fijo: sesión → zod → rate limit → step-up → contraseña actual → efecto → evento → mail.
+- **Contraseña actual sin tocar la sesión (C-SET12).** `verifyCurrentPassword` (`lib/identity/password-check.ts`) usa un
+  cliente sin persistencia y cierra esa sesión descartable; `signInWithPassword(` solo vive en el login, la invitación y
+  ese módulo (`[GA-SET-3K-2]`).
+- **Step-up (C-SET13).** Con algún método de 2FA, código fresco de esta sesión antes de verificar la clave
+  (`requireStepUpIfEnrolled`); sin 2FA, sigue. Cuentas con TOTP y sesión AAL1: `updateUser` da `insufficient_aal` [S28] y
+  se escribe por el puerto admin, que corta todas (al login con `reason=password_changed`).
+- **Email (C-SET15..18).** Token `v1.<payload>.<firma>` HMAC, una hora, atado al email viejo (`f`) y a un nonce del libro
+  de eventos (sin tabla nueva): **un solo uso** por construcción y nunca guardado ni logueado. **Sin oráculo:** libre o
+  tomado responden igual (mails distintos a cada buzón), y buscar en GoTrue recorre siempre todas las páginas (C7-ZA-7).
+  Auth primero, perfil después en tx con compensación. Al confirmar se revoca en GoTrue antes de la tx y se corta todo
+  (al login con `reason=email_changed`). **Sin cambio de email** (`emailLocked`): cuentas con Google o Facebook (`oauth`) y
+  pacientes del portal (`portal`); si Auth no responde, `unknown` con «Reintentar».
+- **Corte de sesiones (M42b, `lib/session-cutoff.ts`).** Una marca por usuario: todo token con `iat` anterior se trata
+  como «sin sesión» (`isIssuedBeforeCutoff`). La estampa solo el núcleo (`now()` de Postgres + 1 s de margen de reloj con
+  GoTrue, C7-ZA-10). «Conservar la actual» usa el `iat` del token renovado. **Costo:** 0 sentencias nuevas para el
+  equipo y Plataforma (la columna viaja en la sentencia de las membresías de `getAccessSnapshot`); +1 lectura por PK por
+  request en portal, turnero, `/invite` y `/onboarding` (memoizada por request). **Falla cerrado:** si la lectura falla, la
+  sesión no vale. El middleware (Edge) no lo mira: no decide acceso. Medido en `ga-set-3k-revoke.test.ts`
+  (`[GA-SET-3K-REV*]`).
+- **Límite: `othersClosed: false`.** Si GoTrue no revoca las otras, el corte las frena en el acto pero solo hasta que su
+  refresh token (vivo) les dé un access token nuevo, con `iat` posterior al corte (≤ 1 h). Si el que falla es el sello del
+  corte (C7-ZA-2), al revés: siguen entrando hasta el `exp` del token aunque GoTrue haya revocado. En los dos casos la
+  pantalla no dice «cerramos» y ofrece reintentar. Cerrar las otras sesiones no borra sus `PushSubscription` (BC4): se
+  avisa y se enlaza a «Dispositivos de Avisos».
+- **Login (`LOGIN_REASON`).** `session_closed`, `password_changed` y `email_changed`: lista cerrada, sin texto reflejado.
+- **Supuestos de GoTrue (C-SET21, `scripts/diagnose-auth.ts` S20..S28).** S20/S21 = el cambio de email por el puerto (en el
+  acto, sin mail de Supabase; `email_exists` con otra cuenta), S22 = `updateUser({ password })` sin nonce («Secure password
+  change» apagado), S23 = `signOut("others")`, S24 = el cliente sin persistencia, S25/S26 = cuentas de Google, S27 = vida
+  del access token, S28 = TOTP + AAL1. Los corre Martin contra su Supabase antes del push
+  ([EXTERNAL-CONFIG §0.23](EXTERNAL-CONFIG.md#ga-c7)); **con S20 o S21 en FAIL el cambio de email no sale a prod.**
