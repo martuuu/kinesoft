@@ -1,28 +1,33 @@
 # Videos cortos para reels y promos
 
-MKT-2 · 19-nov-2026 · Plan «GA» §5.4. Diez videos compuestos por código, **sin sonido** (la música se suma después: §5),
-con la estética de la grilla B «Ondas sobre Navy» y las escenas de producto de LAB-4.
+MKT-2 · 19-nov-2026 y MKT-3 · 20-nov-2026 · Plan «GA» §5.4. Diez videos compuestos por código, **sin sonido** (la música
+se suma después en un editor: §5), con la estética de la grilla B «Ondas sobre Navy» y las escenas de producto de LAB-4.
+Cada uno tiene **aire** al principio y al final y dura un número entero de compases de 120 BPM, para que la pista entre,
+salga con un fundido y no corte nada.
 
 Se ven todos juntos, en loop y con pausa, en
 [`prototipos/mkt-2-videos/index.html`](../prototipos/mkt-2-videos/index.html). Los guiones de los reels están en
-[`guidelines/SOCIAL.md` §4](../guidelines/SOCIAL.md).
+[`guidelines/SOCIAL.md` §4](../guidelines/SOCIAL.md) (con los tiempos de antes del aire: acá mandan los de `cortes/`).
 
 ## 1. Qué hay
 
+Los MP4 quedan en `brand-kit/out/video/<video>.mp4` (ignorado por git: se regeneran con `render.mjs`, §3).
+
 | Video | Formato | Dura | Leyenda | Qué es |
 |---|---|---|---|---|
-| `r1-turnos-online` | 9:16 · 1080 × 1920 | 24,5 s | últimos 5,5 s | R1 · «Tus turnos entran solos, desde tu link». Abre A5, cierra A6. |
-| `r2-consultorio-en-el-celular` | 9:16 | 26 s | no lleva | R2 · «Tu consultorio, en el celular». Abre A5, cierra A6. |
-| `r3-datos-cuidados` | 9:16 | 26,5 s | no lleva | R3 · «Tus datos, cuidados». Abre A5, cierra con C2 sobre Navy. |
-| `promo-oferta-lanzamiento` | 9:16 | 10 s | todo el video | Oferta lanzamiento: el Sitio bonificado pagando el año. **Le faltan las fechas.** |
-| `promo-prueba-14-dias` | 9:16 | 8 s | todo el video | Prueba gratis de 14 días, sin tarjeta. |
-| `promo-sitio-web` | 9:16 | 9 s | no lleva | El sitio web del consultorio y sus tres niveles (sin precio). |
-| `promo-toda-la-gestion` | 9:16 | 8 s | no lleva | «Toda la gestión de tu consultorio, en un solo lugar.» |
-| `promo-oferta-lanzamiento-4x5` | 4:5 · 1080 × 1350 | 10 s | todo el video | La oferta, para el feed. |
-| `promo-prueba-14-dias-4x5` | 4:5 | 8 s | todo el video | La prueba gratis, para el feed. |
-| `promo-toda-la-gestion-4x5` | 4:5 | 8 s | no lleva | La pieza de marca, para el feed. |
+| `r1-turnos-online` | 9:16 · 1080 × 1920 | 26 s (13 compases) | de 19,5 a 26 (6,5 s) | R1 · «Tus turnos entran solos, desde tu link» (el «Tu agenda se llena sola» del plan). Abre A5, cierra A6. |
+| `r2-consultorio-en-el-celular` | 9:16 | 28 s (14) | no lleva | R2 · «Tu consultorio, en el celular». Abre A5, cierra A6. |
+| `r3-datos-cuidados` | 9:16 | 28 s (14) | no lleva | R3 · «Tus datos, cuidados» (el «Tus datos, seguros» del plan: «seguros» promete de más). Abre A5, cierra con C2 sobre Navy. |
+| `promo-oferta-lanzamiento` | 9:16 | 16 s (8) | todo el video | Oferta lanzamiento: el Sitio bonificado pagando el año, con **15 %** menos. **Le faltan las fechas.** |
+| `promo-prueba-30-dias` | 9:16 | 16 s (8) | todo el video | Prueba gratis de **30 días**, sin tarjeta. |
+| `promo-sitio-web` | 9:16 | 16 s (8) | no lleva | El sitio web del consultorio y sus tres niveles (sin precio). |
+| `promo-toda-la-gestion` | 9:16 | 16 s (8) | no lleva | «Toda la gestión de tu consultorio, en un solo lugar.» |
+| `promo-oferta-lanzamiento-4x5` | 4:5 · 1080 × 1350 | 16 s (8) | todo el video | La oferta, para el feed. |
+| `promo-prueba-30-dias-4x5` | 4:5 | 16 s (8) | todo el video | La prueba gratis, para el feed. |
+| `promo-toda-la-gestion-4x5` | 4:5 | 16 s (8) | no lleva | La pieza de marca, para el feed. |
 
-Todos a 30 cuadros por segundo. La promo del sitio no tiene versión 4:5: depende de la pantalla alta.
+Todos a 30 cuadros por segundo, H.264 (perfil High), BT.709, sin pista de audio. La promo del sitio no tiene versión 4:5:
+depende de la pantalla alta.
 
 ```
 video/
@@ -30,9 +35,10 @@ video/
   cortes/<video>.json   los cortes y acentos de cada una, para calzar la música
   render.mjs            HTML → cuadros PNG → MP4
   _fuente/
-    videos.mjs          QUÉ dice cada video: planos, textos, tiempos y los datos a completar (DATOS)
+    videos.mjs          QUÉ dice cada video: planos, textos, tiempos, el aire (AIRE) y los datos a completar (DATOS)
     kit-video.mjs       el reloj (`seek`), el CSS y las piezas compartidas
     build.mjs           arma los HTML, los cortes y el prototipo
+    png-a-mp4.swift     el codificador de MP4 de macOS, para cuando no hay ffmpeg (§3)
 ```
 
 Nada se copia de LAB-4 ni de `logo-motion/`: las escenas, los patrones, `kit.css` y los SVG de A5, A6 y C2 se **importan**.
@@ -59,6 +65,10 @@ node brand-kit/video/_fuente/build.mjs        # desde la raíz del repo (o: npm 
 
 - **Una línea de tiempo determinística.** Todas las animaciones son CSS y están en pausa; `seek(ms)` las lleva a mano a
   ese instante. Un cuadro depende solo de `ms`: dos renders dan exactamente lo mismo.
+- **Aire (MKT-3).** El reloj del video (`now`) y el de la composición (`t`) están corridos: los primeros 0,5 s muestran
+  el primer cuadro quieto y, al terminar la composición, el último cuadro queda quieto hasta el final (`AIRE` en
+  `videos.mjs`; el motor en `kit-video.mjs`). Los planos se escriben en el tiempo de la composición; `cortes/` y el
+  prototipo usan el del video entero.
 - **Planos con corte seco** (`data-at` / `data-end`). Las únicas transiciones de marca son el iris de A5 y el aro de A6.
 - **El gancho va escrito sobre A5 desde el primer cuadro:** blanco sobre el azul y, cuando la pantalla se encoge al
   sello, navy sobre el fondo claro. El iris lima lo borra.
@@ -72,9 +82,12 @@ node brand-kit/video/_fuente/build.mjs        # desde la raíz del repo (o: npm 
 
 | Tema | Qué se hizo | Por qué |
 |---|---|---|
-| Tiempos del guion | Corridos al pulso: A5 termina en 4,0 (no 3,7), los planos cortan en 7 / 10 / 12,5… | Para que la música calce sin editar (§5). R1 sigue durando 24,5 s. |
+| Tiempos del guion | Corridos al pulso: A5 termina en 4,0 (no 3,7), los planos cortan en 7 / 10 / 12,5… | Para que la música calce sin editar (§5). Con el aire, todo corre medio segundo: el iris cae en 3,5. |
 | Leyenda en 9:16 | La banda navy **llega hasta el pie** (de y 1400 a 1920) y el texto va arriba, entre y 1430 y 1545. | Una banda de 112 px pegada al pie queda debajo de la descripción y los botones de Instagram: no se leería. **Lo valida el abogado**, igual que el resto de la leyenda. |
-| Leyenda en las promos | Todo el video (8 y 10 s), no solo el final. | La norma pide 5 s o más; en un video tan corto es más simple y más seguro dejarla siempre. |
+| Leyenda en las promos | Todo el video (16 s), no solo el final. | La norma pide 5 s o más; en un video corto es más simple y más seguro dejarla siempre. |
+| Promos de 16 s (MKT-3) | Eran de 8 a 10 s. No se sumaron pantallas: cada plano tiene más tiempo de lectura y el cierre queda quieto 5 s. | El plan pide piezas de 15 a 30 s, y la letra chica de la oferta no se leía en 10 s. |
+| Prueba gratis (MKT-3) | 30 días (eran 14) y ya no dice «en todos los planes». | Decisión de Martin del 21-nov. Por defecto la prueba es la del plan Individual y Plataforma la configura por plan: hasta confirmar que vale en todos, no se promete. |
+| El contador de la prueba | Llega a 30, entra con un fundido (no muestra un «1» quieto durante el aire) y pasó de JetBrains Mono a Onest 800 con cifras tabulares. | El 0 de la mono trae un punto adentro: a 560 px se leía «3O·», y la variante sin punto no viene en Google Fonts. |
 | «Datos ficticios» | En el renglón de la marca, arriba a la derecha (en las piezas quietas va abajo a la izquierda). | Abajo lo pisa el celular que entra desde el pie. |
 | R1, plano de la agenda | La tira del día donde cae el turno nuevo (`stripAgenda`), no la semana. | El guion decía `semana`; a tamaño de celular la tira se lee y la semana no. |
 | R1, plano del turnero | El celular con día y horario (`phoneTurnero`), sin la pantalla «¡Turno confirmado!». | Esa pantalla ya muestra la seña pagada, que es el plano siguiente. |
@@ -83,42 +96,38 @@ node brand-kit/video/_fuente/build.mjs        # desde la raíz del repo (o: npm 
 ## 3. Cómo se exportan
 
 ```
-node brand-kit/video/render.mjs                    # los diez            (npm run video:render)
+node brand-kit/video/_fuente/build.mjs             # primero: arma los HTML y los cortes   (npm run video)
+node brand-kit/video/render.mjs                    # los diez MP4                           (npm run video:render)
 node brand-kit/video/render.mjs r1 promo-prueba    # solo los que empiecen así
 node brand-kit/video/render.mjs r1 --hoja          # suma una hoja de cuadros, uno cada medio segundo
-node brand-kit/video/render.mjs r1 --desde=10 --hasta=13 --hoja    # solo un tramo, para revisar un plano
-node brand-kit/video/render.mjs --limpiar          # borra los PNG de cada video cuando su MP4 salió bien
+node brand-kit/video/render.mjs r1 --desde=10 --hasta=13 --hoja    # solo un tramo, para revisar un plano (sin MP4)
+node brand-kit/video/render.mjs r1 --cuadros       # además del MP4, la secuencia PNG entera
 ```
 
 Se corre desde la raíz del repo (usa el Playwright de ahí) y **necesita internet** para las tipografías: si no cargan,
-avisa y ese render no sirve. Deja todo en `brand-kit/out/video/`, que git ignora:
+avisa y ese render no sirve. Tarda unos 0,4 s por cuadro (un reel, unos 6 minutos; los diez, unos 35 minutos en serie).
+Se pueden correr dos o tres a la vez, con nombres distintos, en terminales separadas (el 20-nov se hizo así, en tres
+tandas de unos 15 minutos). Deja todo en `brand-kit/out/video/`, que git ignora:
 
-- **Siempre:** `<video>/<video>-0001.png`… un PNG por cuadro. Tarda un tercio de segundo por cuadro (un reel, unos 4
-  minutos) y **pesa**: un cuadro va de 0,8 MB (Navy) a más de 2 MB (Bruma, por el grano). Un reel entero son 1 a 1,5 GB;
-  los diez, del orden de 5 GB. Por eso `--limpiar`.
+- **`<video>.mp4`**: H.264 perfil High, `yuv420p`, BT.709, 30 cuadros por segundo, sin pista de audio. Una promo pesa
+  de 10 a 16 MB y un reel de 35 a 40 MB.
 - **Con `--hoja`:** `<video>-hoja.jpg`.
-- **Si hay ffmpeg:** `<video>.mp4` en H.264, `yuv420p`, 30 cuadros por segundo, CRF 20, sin audio.
+- **Con `--cuadros`** (o si no hay con qué codificar): `<video>/<video>-0001.png`… Pesan: un cuadro va de 0,8 MB (Navy)
+  a más de 2 MB (Bruma, por el grano); un reel entero son 1 a 1,5 GB.
 
-**En esta máquina no hay ffmpeg** (`which ffmpeg` no lo encuentra; el que trae Playwright solo sabe hacer WebM): el
-19-nov quedaron **solo las secuencias PNG** de `r1-turnos-online` y `promo-prueba-14-dias`. Para tener los MP4:
+**Con qué codifica.** Los cuadros van de la captura al codificador por un caño, sin pasar por el disco:
 
-```
-brew install ffmpeg
-node brand-kit/video/render.mjs --limpiar
-```
+1. **ffmpeg**, si está en el PATH (libx264, CRF 20; `--crf=18` para más calidad).
+2. Si no, **en macOS, el codificador del sistema** (AVFoundation y VideoToolbox): `render.mjs` compila
+   [`_fuente/png-a-mp4.swift`](_fuente/png-a-mp4.swift) con `swiftc` la primera vez (unos 10 s) y deja el binario en
+   `out/video/.bin/`. Necesita las herramientas de línea de comandos de Xcode, que ya estaban en esta máquina: **no se
+   instaló nada**. Pide 16 Mb/s (`--mbps=20` para más); VideoToolbox usa menos en los planos lisos (las promos salieron a
+   5-7 Mb/s y los reels a 11 Mb/s promedio, sin bloques visibles).
+3. Si no hay ninguno de los dos, quedan las secuencias PNG. El ffmpeg que trae Playwright no sirve: solo sabe hacer WebM.
 
-O a mano, desde una secuencia ya capturada:
-
-```
-ffmpeg -y -framerate 30 -i brand-kit/out/video/r1-turnos-online/r1-turnos-online-%04d.png \
-  -vf "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" -c:v libx264 -preset slow -crf 20 \
-  -colorspace bt709 -color_primaries bt709 -color_trc bt709 -movflags +faststart -an \
-  brand-kit/out/video/r1-turnos-online.mp4
-```
-
-Ese comando **no se probó** (no había ffmpeg para correrlo): mirar el primer MP4 que salga, sobre todo los colores (el
-navy y el lima tienen que verse igual que en el prototipo). Si salen lavados, sacar el `-vf …` y los tres `-color*` y
-dejar `-pix_fmt yuv420p`.
+Los diez MP4 del 20-nov se hicieron con el codificador de macOS (no hay ffmpeg en esta máquina). Se revisaron abriéndolos
+con AVFoundation (códec, tamaño, duración, sin audio) y comparando un cuadro decodificado con el HTML: mismo navy, mismo
+lima, texto nítido.
 
 **No se suben videos ni secuencias a git**: lo que se versiona es el código que los genera.
 
@@ -132,19 +141,35 @@ orden, lo que pasa en cada pulso:
 ```
 
 - `tipo`: **`corte`** (cambia el plano) · **`acento`** (cambia algo adentro del plano: entra un aviso, un turno pasa a
-  «Pagado») · **`marca`** (animación del logo: A5, el iris, A6).
+  «Pagado») · **`marca`** (animación del logo: A5, el iris, A6) · **`aire`** (empieza o termina un tramo quieto).
+- `aire_inicio_s` y `aire_final_s`: cuánto dura el cuadro quieto del principio y del final.
 - `codigo` es minutos : segundos : cuadros. `pulso` es el número de pulso contando desde 1 (el 1 es el cuadro 0).
 - `leyenda`: desde y hasta cuándo se ve, y cuántos segundos.
 - Los únicos tiempos fuera del medio segundo son los seis números del código de R3 (uno cada 0,25 s).
 
-Los cortes fuertes de cada reel:
+### Puntos de corte sugeridos para la música
 
-| Video | Cortes (s) | Cierre |
-|---|---|---|
-| R1 | 0 · iris 3 · 7 · 10 · 12,5 · 15,5 | A6 en 19 |
-| R2 | 0 · iris 3 · 7,5 · 11 · 14,5 · 18,5 | A6 en 21 |
-| R3 | 0 · iris 3 · 7,5 · 11,5 · 15 · 18,5 | C2 en 21,5 |
-| Promos | 0 · 3 (o 2,5 / 3,5) · 5,5 o 6,5 | logo con A1 en el último plano |
+Tiempos del video entero (con el aire), en segundos. **Entrada:** el primer golpe de la pista en el cuadro 0; el medio
+segundo de aire es para que la música arranque antes del primer movimiento. **Golpes fuertes:** donde conviene que la
+pista tenga un acento (un cambio de sección, un platillo). **Fundido:** desde dónde bajar la música; el video ya está
+quieto y termina en una barra entera.
+
+| Video | Dura | Golpes fuertes (cortes de plano) | Logo | Todo quieto desde | Fundido sugerido |
+|---|---|---|---|---|---|
+| R1 | 26 s · 13 compases | 3,5 (iris) · 7,5 · 10,5 · 13 · 16 | A6 en 19,5 (entra la leyenda) | 24 | 24 → 26 |
+| R2 | 28 s · 14 compases | 3,5 (iris) · 8 · 11,5 · 15 · 19 | A6 en 21,5 | 26 | 26 → 28 |
+| R3 | 28 s · 14 compases | 3,5 (iris) · 8 · 12 · 15,5 · 19 | C2 en 22 (el punto se enciende en 23,5) | 26 | 26 → 28 |
+| Oferta (9:16 y 4:5) | 16 s · 8 compases | 4 · 8 | A1 en 7,7 | 11,5 | 13,5 → 16 |
+| Prueba 30 días (9:16 y 4:5) | 16 s · 8 compases | 4,5 · 8,5 | A1 en 8,2 | 11 | 13,5 → 16 |
+| Sitio web | 16 s · 8 compases | 3,5 · 8,5 | A1 en 8,2 | 11 | 13,5 → 16 |
+| Toda la gestión (9:16 y 4:5) | 16 s · 8 compases | 5 · 9 | A1 en 8,7 | 11 | 13,5 → 16 |
+
+- **Corte limpio:** los videos no tienen fundido a negro ni de entrada ni de salida; el primer y el último cuadro son
+  cuadros de verdad. Si el editor agrega una transición al principio o al final, sacarla.
+- Si la pista dura más que el video, **cortarla en la barra del final** (26 o 28 s en los reels, 16 en las promos) con
+  el fundido de la tabla. No estirar el video para que entre la música.
+- En los reels, los primeros 3,5 s son A5 con el gancho escrito: conviene que la pista no tenga ahí su parte más fuerte,
+  y que el iris (3,5) coincida con el arranque de la sección principal.
 
 ## 5. La música: cómo sumarla sin que se vea el cartel de la canción
 
@@ -172,9 +197,9 @@ Otra opción, igual de válida: publicarlos **sin música**.
 2. Agregar el audio **desde el archivo que bajaste** (no desde la biblioteca de sonidos de CapCut, salvo que esa pista
    diga expresamente que sirve para uso comercial).
 3. Alinear el **primer golpe de la pista con el cuadro 0** del video. Con una pista de **120 BPM** todos los cortes caen
-   solos; revisar dos o tres de `cortes/<video>.json` (por ejemplo, el iris del segundo 3 y el corte del 7).
-4. Bajar el volumen si hace falta, cortar la pista al largo del video y hacerle un **fundido de salida de medio
-   segundo**.
+   solos; revisar dos o tres de la tabla de §4 (por ejemplo, el iris del segundo 3,5 y el corte del 7,5 en R1).
+4. Bajar el volumen si hace falta, cortar la pista al largo del video y hacerle el **fundido de salida** de la tabla de
+   §4 (unos 2 s, sobre el cuadro quieto del final).
 5. Exportar a **1080p, 30 cuadros por segundo**. Antes, **borrar el clip final con el logo de CapCut** que la app agrega
    sola: Instagram le baja el alcance a un video con la marca de otra aplicación.
 
@@ -192,8 +217,8 @@ Otra opción, igual de válida: publicarlos **sin música**.
   a la música** (un 2 o 3 % no se nota), nunca al video.
 - **Sin voz** y sin cambios bruscos: tiene que acompañar durante la leyenda, que es lo último que se ve.
 - **Una sola pista para todo** (o dos): que los reels suenen a la misma marca.
-- Duraciones, en compases de 4 tiempos a 120 BPM (2 s cada uno): R1 12 compases y un golpe · R2 13 · R3 13 y un
-  golpe · promos de 8 s, 4 · de 9 s, 4 y medio · de 10 s, 5.
+- Duraciones, en compases de 4 tiempos a 120 BPM (2 s cada uno): R1 13 compases · R2 y R3 14 · las promos 8. Todos
+  terminan en una barra entera.
 
 ### Derechos: lo que hay que cuidar
 
@@ -235,6 +260,8 @@ subirlas.
 - [ ] No queda ningún dato punteado (`render.mjs` lo avisa) y el dominio es el final.
 - [ ] Si nombra la prueba gratis, un precio o la oferta: la leyenda se ve 5 s o más y la página de condiciones existe.
 - [ ] La oferta tiene fecha de inicio y de fin a la vista.
+- [ ] La prueba de **30 días** y el **15 %** anual son los que muestra la página de precios ese día (Plataforma ›
+      Precios), y la prueba vale en el plan que se nombra.
 - [ ] Mirado **en un celular**, con la vista previa de Instagram: nada importante debajo de la descripción ni de los
       botones de la derecha.
 - [ ] R3: cada frase contrastada otra vez con `.docs/SECURITY.md`.
@@ -243,11 +270,18 @@ subirlas.
 
 ## 7. Verificado y sin verificar
 
-- **Verificado (19-nov, Chromium de Playwright):** los diez videos mirados en hojas de cuadros cada medio segundo;
-  `r1-turnos-online` y `promo-prueba-14-dias` renderizados enteros a PNG y mirados en su hoja; una pasada automática
-  cada 0,25 s sobre los diez midiendo que ningún texto salga de la zona segura; la leyenda, 5,3 s o más en R1 y todo el
-  video en las dos promos que la llevan; el mismo cuadro sale igual yendo directo o volviendo desde el final; el
-  prototipo, sin errores de consola ni scroll horizontal a 1500 y a 390 px.
-- **Sin verificar:** los MP4 (no hay ffmpeg) · Safari y Firefox (el reloj usa `document.getAnimations()`, `@property`
-  y máscaras animadas; el prototipo se mira en Chrome) · cómo se ven en un celular de verdad y con la interfaz de
-  Instagram encima · las licencias de música (§5).
+- **Verificado (20-nov, MKT-3):** los diez MP4 renderizados enteros con el codificador de macOS y abiertos con
+  AVFoundation (H.264, 1080 × 1920 o 1080 × 1350, 30 cuadros por segundo, la duración exacta, sin pista de audio); un
+  cuadro decodificado del MP4 comparado con el HTML (colores y nitidez); las hojas de cuadros de los diez, mirando
+  cortes, saltos y el primer y el último cuadro; cuadros clave de cada plano con la zona segura dibujada; una pasada
+  automática cada 0,25 s sobre los diez midiendo que ningún texto salga de x 56 a 1024 ni del cuadro (lo único que
+  sale es la leyenda de R1 mientras sube, en 19,5 s); la leyenda, 6,5 s en R1 y todo el video en las cuatro promos que
+  la llevan. El primer cuadro ya no sale a medio pintar (antes de capturar se recorre un segundo y se vuelve a 0).
+- **Verificado (19-nov, MKT-2):** el mismo cuadro sale igual yendo directo o volviendo desde el final; el prototipo, sin
+  errores de consola ni scroll horizontal a 1500 y a 390 px.
+- **Sin verificar:** el camino con ffmpeg (no hay ffmpeg en esta máquina; el comando es el mismo de MKT-2, ahora por
+  caño) · Safari y Firefox para el prototipo (el reloj usa `document.getAnimations()`, `@property` y máscaras animadas)
+  · cómo se ven en un celular de verdad y con la interfaz de Instagram encima · las licencias de música (§5).
+- **Pendiente de otra sesión:** en la escena `agendaBoard` de LAB-4 (promos de la prueba y de «Toda la gestión»), la
+  etiqueta «✓ Hecho» / «Confirmado» pisa el renglón del servicio («Sesión de kinesiología») en las tarjetas angostas; se
+  arregla en `prototipos/lab-4-sistema/_fuente/` y se vuelve a correr `build.mjs`.

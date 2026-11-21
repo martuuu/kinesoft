@@ -49,7 +49,7 @@ export function motion(file, pfx, web) {
 export const CSS = `
 @property --fs{syntax:"<number>";inherits:true;initial-value:1}
 @property --ir{syntax:"<number>";inherits:true;initial-value:0}
-@property --n{syntax:"<integer>";inherits:true;initial-value:14}
+@property --n{syntax:"<integer>";inherits:true;initial-value:30}
 html,body{height:100%;margin:0;overflow:hidden;background:#04070d}
 #fit{position:fixed;left:0;top:0;transform-origin:0 0}
 .v-st{position:relative;overflow:hidden;isolation:isolate;background:#0f1e33;color:#fff;font-family:var(--font);font-size:32px;line-height:1.4;font-weight:450;letter-spacing:-.01em;text-align:left}
@@ -193,9 +193,13 @@ html,body{height:100%;margin:0;overflow:hidden;background:#04070d}
 .v-file i{font-style:normal;font-family:var(--mono);font-size:9px;font-weight:700;padding:4px 6px;border-radius:5px;background:#1b704b;color:#fff}
 .v-file em{margin-left:auto;font-style:normal;font-size:10px;font-weight:700;color:#1b704b}
 .v-path{font-family:var(--mono);font-size:10px;color:var(--navy-500);display:flex;align-items:center;gap:6px}
-.v-num{font-family:var(--mono);font-weight:500;letter-spacing:-.08em;line-height:.8;font-size:var(--ns,560px);color:var(--ink);animation:v-n 1.5s steps(13,end) calc(var(--d,0)*1s) both;margin-left:-.04em;flex:none}
+.v-num{font-family:var(--font);font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.06em;line-height:.8;font-size:var(--ns,560px);color:var(--ink);animation:v-n 1.5s steps(29,end) calc(var(--d,0)*1s) both,v-nin .3s cubic-bezier(.2,.7,.2,1) calc(var(--d,0)*1s) both;margin-left:-.04em;flex:none}
 .v-num::before{counter-reset:n var(--n);content:counter(n)}
-@keyframes v-n{from{--n:1}to{--n:14}}
+@keyframes v-n{from{--n:1}to{--n:30}}
+/* MKT-3: el contador pasó de JetBrains Mono a Onest 800 (cifras tabulares): el 0 de la mono trae un punto adentro que a
+   560 px se leía «3O·», y Google Fonts no sirve la variante sin punto ("zero" no la cambia: probado el 20-nov).
+   El contador entra con un fundido: no arranca mostrando un «1» quieto durante el aire del principio. */
+@keyframes v-nin{from{opacity:0;translate:0 40px}}
 .v-numrow{display:flex;align-items:flex-end;gap:26px;flex:none}
 .v-numrow .v-cap{padding-bottom:.1em}
 .v-two{position:relative;width:100%;align-self:stretch}
@@ -262,14 +266,19 @@ export const ENGINE = `
   const origin = new WeakMap(), reg = new Set();
   const t0 = (el) => { if (!el) return 0; let v = origin.get(el); if (v === undefined) { const c = el.closest('[data-at],[data-t0]'); v = c ? +(c.dataset.t0 ?? c.dataset.at) * 1000 : 0; origin.set(el, v); } return v; };
   let now = 0, playing = false, base = 0, raf = 0;
+  // MKT-3 · Aire para la música: los primeros \`V.pre\` segundos muestran el primer cuadro quieto y, después del final de
+  // la composición (\`V.cdur\`), el último cuadro queda quieto hasta \`V.dur\`. Los planos y las animaciones corren en el
+  // tiempo de la composición (\`t\`); \`now\` es el tiempo del video entero.
+  const PRE = (V.pre || 0) * 1000, CEND = (V.cdur || V.dur) * 1000 - 1;
   function seek(ms) {
     now = Math.max(0, Math.min(V.dur * 1000 - 1, +ms || 0));
-    for (const w of wins) w.el.classList.toggle('off', !(now >= w.a && now < w.b));
+    const t = Math.max(0, Math.min(CEND, now - PRE));
+    for (const w of wins) w.el.classList.toggle('off', !(t >= w.a && t < w.b));
     for (const a of document.getAnimations()) reg.add(a);
     for (const a of reg) {
       if (a.playState === 'idle') { reg.delete(a); continue; }   // su plano se apagó: el navegador la canceló
       if (a.playState !== 'paused') a.pause();
-      a.currentTime = now - t0(a.effect && a.effect.target);
+      a.currentTime = t - t0(a.effect && a.effect.target);
     }
     return now;
   }

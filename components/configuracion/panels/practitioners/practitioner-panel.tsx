@@ -67,6 +67,7 @@ import { Card } from "@/components/ui/card";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { Tag } from "@/components/ui/tag";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import type { ConfiguracionBookingPolicyData } from "@/lib/configuracion-page-loader";
 import type { LocationRow } from "@/lib/locations-schemas";
 import type { PractitionerScheduleSummaryRow } from "@/lib/practitioner-schedule-schemas";
 import type { RoomCatalogEntry } from "@/lib/schedule-editor-state";
@@ -157,6 +158,11 @@ export function PractitionerPanel({
   sensitive?: boolean;
   /** CF3 (D-CF3-12): slug + nombre del consultorio para el link del turnero de cada profesional. Sin él, no hay link. */
   turnero?: PractitionerTurneroInfo | null;
+  /**
+   * GA SET-1 (Anexo D, precableado para 2-F, C-SET7): plazos, seña y cargo de cada profesional para la sub-pestaña
+   * «Cancelaciones y cobros». Todavía no se usa; null = sin lo delicado.
+   */
+  bookingPolicy?: ConfiguracionBookingPolicyData | null;
 }) {
   const confirm = useConfirm();
   const tenantTurneroOpen = useTenantModules().has("turneroPublico");
@@ -658,7 +664,8 @@ export function BookingCapEditor({
 export const TURNERO_LINK_COPY = {
   title: "Link directo a su turnero",
   hint: "Quien entra con este link ve solo los turnos de este profesional.",
-  // CF5-R (E5): sin «Configuración › General». El dónde va aparte (`tenantOffWhere` + link a General, abajo del motivo).
+  // CF5-R (E5): sin «Configuración › General». El dónde va aparte (`tenantOffWhere` + link a «Turnero y portal», abajo
+  // del motivo; hasta GA SET-1 era General).
   tenantOff: "El consultorio tiene los turnos online apagados.",
   tenantOffWhere: "Se prenden en",
   practitionerOff: (name: string) => `Prendé «Aparece en el turnero online» de ${name} para que el link funcione.`,
@@ -786,7 +793,9 @@ function PractitionerTurneroLink({
         {!tenantOpen && (
           <>
             {" "}
-            {TURNERO_LINK_COPY.tenantOffWhere} <PathHintLink hint={PATH_HINTS.general} />.
+            {/* GA C7 INT-1: el interruptor de los turnos online se mudó de General a «Turnero y portal» (§2.4
+                `turnero.consultorio`); el link a General ya no llevaba al control. */}
+            {TURNERO_LINK_COPY.tenantOffWhere} <PathHintLink hint={PATH_HINTS.turnero} />.
           </>
         )}
       </div>

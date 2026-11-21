@@ -1,8 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { existsSync, readFileSync, readdirSync } from "fs";
 import { join } from "path";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 
 /**
  * CF5-B (E5, UX §1f): los lugares de la app como datos (`lib/path-hints.ts`).
@@ -21,6 +19,7 @@ vi.mock("react", async (importOriginal) => {
 import {
   CONFIG_TAB_KEYS,
   CONFIG_TAB_LABEL,
+  LEGACY_PATH_HINT_KEYS,
   PATH_HINTS,
   configTabHref,
   configTabLocation,
@@ -32,7 +31,7 @@ import {
   type PathHint,
   type PathHintKey,
 } from "@/lib/path-hints";
-import { CONFIG_TABS, TabsBar, parseConfigTab, type ConfigTabAccess } from "@/components/configuracion/controls";
+import { CONFIG_TABS, parseConfigTab } from "@/components/configuracion/controls";
 
 const ROOT = process.cwd();
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
@@ -43,16 +42,37 @@ const PANELS = "components/configuracion/panels";
  * Profesionales, el hash que la pestaña interpreta para elegir su sub-pestaña (CF5-R, `subTabFromHash`).
  */
 const ANCHORS: Record<string, { file: string; test: (src: string, hash: string) => boolean; owner: string }> = {
-  "general#funciones": { file: `${PANELS}/general-panel.tsx`, test: hasId, owner: "CF5-G" },
   "profesionales#horarios": { file: `${PANELS}/practitioners/practitioner-panel.tsx`, test: readsSubTabHash, owner: "CF5-R" },
   "profesionales#excepciones": { file: `${PANELS}/practitioners/practitioner-panel.tsx`, test: readsSubTabHash, owner: "CF5-R" },
   "mi-agenda#servicios": { file: `${PANELS}/mi-agenda-panel.tsx`, test: hasId, owner: "CF5-R" },
   "mi-agenda#horarios": { file: `${PANELS}/mi-agenda-panel.tsx`, test: hasId, owner: "CF5-R" },
   "mi-agenda#excepciones": { file: `${PANELS}/mi-agenda-panel.tsx`, test: hasId, owner: "CF5-R" },
-  "soporte#accesos": { file: `${PANELS}/support-access-panel.tsx`, test: hasId, owner: "CF5-V" },
+  // GA SET-1 (§2.6): las anclas de las pestañas nuevas, cada una en su archivo dueño de esta ola.
+  "mi-perfil#matricula": { file: `${PANELS}/mi-perfil-panel.tsx`, test: hasId, owner: "CF6d (QF-PRF)" },
+  "mi-perfil#firma": { file: `${PANELS}/fichas-panel.tsx`, test: hasId, owner: "GA SET-1D1" },
+  "avisos#sala": { file: `${PANELS}/general-panel.tsx`, test: hasId, owner: "GA SET-1D1 (pasa a avisos-panel en 2-A)" },
+  "general#contacto": { file: `${PANELS}/general-panel.tsx`, test: hasId, owner: "GA SET-1D1 (la tarjeta, 2-S/2-G)" },
+  "general#marca": { file: `${PANELS}/general-panel.tsx`, test: hasId, owner: "GA SET-1D1" },
+  "diagnosticos#propios": { file: `${PANELS}/fichas-panel.tsx`, test: hasId, owner: "GA SET-1D1" },
+  "turnero#funciones": { file: `${PANELS}/general-panel.tsx`, test: hasId, owner: "CF5-G / GA SET-1D1" },
+  "politica#plazos": { file: `${PANELS}/portal-settings-card.tsx`, test: hasId, owner: "GA SET-1D1" },
+  "politica#por-profesional": { file: `${PANELS}/portal-settings-card.tsx`, test: hasId, owner: "GA SET-1D1" },
+  "exportar#respaldo": { file: `${PANELS}/fichas-panel.tsx`, test: hasId, owner: "GA SET-1D1" },
 };
-/** Al 10-nov todavía no existen: los pone su sesión dueña en CF5b (handoff) y el integrador da vuelta el `it.fails`. */
-const PENDING = new Set<string>([]); // CF5b: las 4 anclas ya existen (G, R, V).
+/**
+ * Todavía no existen: los pone su sesión dueña y el integrador da vuelta el `it.fails`. GA SET-1: `#contacto` llega con
+ * la tarjeta del contacto (C-SET8, 2-S monta `ClinicContactCard` y 2-G la compone en «Datos del consultorio»).
+ */
+const PENDING = new Set<string>(["general#contacto"]);
+
+/**
+ * GA SET-1: claves viejas que todavía usan emisores de SET-2 (`LEGACY_PATH_HINT_KEYS`). Su `href` ya es el lugar nuevo,
+ * así que la clave no dice adónde va; se fija el destino.
+ */
+const LEGACY_TARGET: Record<string, { tab: string; hash: string | null }> = {
+  "general#funciones": { tab: "turnero", hash: "funciones" },
+  "soporte#accesos": { tab: "accesos-soporte", hash: null },
+};
 
 function hasId(src: string, hash: string): boolean {
   return new RegExp(`\\bid=(?:"${hash}"|\\{"${hash}"\\})`).test(src);
@@ -76,24 +96,6 @@ function routeExists(pathname: string): boolean {
   return walk(join(ROOT, "app"), segs);
 }
 
-const ALL_ACCESS: ConfigTabAccess = {
-  tenantAdmin: true,
-  billing: true,
-  team: true,
-  canExport: true,
-  directory: true,
-  sensitive: true,
-  fichas: true,
-  // CF6d (C-QF-PRF): la pestaña «Mi perfil» también tiene su hint (`PATH_HINTS["mi-perfil"]`).
-  miPerfil: true,
-  miAgenda: true,
-  avisos: true,
-  onlinePayments: true,
-  myMp: true,
-  whatsapp: true,
-  archives: true,
-};
-
 const entries = Object.entries(PATH_HINTS) as [PathHintKey, PathHint][];
 
 describe("[CF5-B1] cada href de PATH_HINTS apunta a algo que existe", () => {
@@ -105,21 +107,13 @@ describe("[CF5-B1] cada href de PATH_HINTS apunta a algo que existe", () => {
   });
 
   it("hay un hint por pestaña, con el rótulo que se lee en la barra", () => {
-    const html = renderToStaticMarkup(
-      createElement(TabsBar, {
-        tab: "general",
-        setTab: () => {},
-        access: ALL_ACCESS,
-        modules: ["diagnostico", "evoluciones"],
-      })
-    );
+    // GA SET-1: la barra (`ConfigNav`) lee `CONFIG_TAB_LABEL` directo; que el botón diga ese texto lo fija
+    // `render/ga-set-nav.test.tsx` (1-B).
     for (const t of CONFIG_TAB_KEYS) {
       const h = PATH_HINTS[t];
       expect(h.label).toBe(CONFIG_TAB_LABEL[t]);
       expect(h.within).toBe("Configuración");
       expect(h.href).toBe(`/configuracion?tab=${t}`);
-      // El mismo texto que el botón de la pestaña (y la opción del select < 768).
-      expect(html, t).toContain(`>${h.label.replace(/&/g, "&amp;")}</button>`);
     }
   });
 
@@ -130,8 +124,9 @@ describe("[CF5-B1] cada href de PATH_HINTS apunta a algo que existe", () => {
       const target = configTabTarget(h.href);
       expect(target, key).not.toBeNull();
       expect(CONFIG_TABS, key).toContain(target!.tab);
-      // La clave dice adónde va: `<tab>` o `<tab>#<hash>`.
-      expect(key).toBe(target!.hash ? `${target!.tab}#${target!.hash}` : target!.tab);
+      // La clave dice adónde va: `<tab>` o `<tab>#<hash>` (salvo las viejas de GA SET-1, con su destino fijo).
+      if (LEGACY_PATH_HINT_KEYS.includes(key)) expect(target, key).toEqual(LEGACY_TARGET[key]);
+      else expect(key).toBe(target!.hash ? `${target!.tab}#${target!.hash}` : target!.tab);
     }
   });
 
@@ -143,7 +138,10 @@ describe("[CF5-B1] cada href de PATH_HINTS apunta a algo que existe", () => {
   });
 
   it("toda sección con ancla sabe dónde está su ancla (no hay hashes sin dueño)", () => {
-    const hashed = entries.filter(([, h]) => configTabTarget(h.href)?.hash).map(([k]) => k);
+    const hashed = entries
+      .filter(([k, h]) => !LEGACY_PATH_HINT_KEYS.includes(k) && configTabTarget(h.href)?.hash)
+      .map(([k]) => k);
+    expect(Object.keys(LEGACY_TARGET).sort()).toEqual([...LEGACY_PATH_HINT_KEYS].sort());
     expect(hashed.sort()).toEqual(Object.keys(ANCHORS).sort());
   });
 
@@ -201,16 +199,18 @@ describe("[CF5-B2] pathHintText / pathHintUrl / pathHintFor", () => {
     expect(configTabTarget("/configuracion?tab=profesionales#horarios")).toEqual({ tab: "profesionales", hash: "horarios" });
     expect(configTabTarget("/configuracion")).toEqual({ tab: "general", hash: null });
     expect(configTabTarget("/configuracion?tab=nada")).toBeNull();
+    // GA SET-1 (C-SET2.4): con alias, la pestaña nueva.
+    expect(configTabTarget("/configuracion?tab=soporte#accesos")).toEqual({ tab: "accesos-soporte", hash: null });
     expect(configTabTarget("/sala")).toBeNull();
     expect(configTabTarget(null)).toBeNull();
   });
 
-  it("configTabLocation: General sin `tab`, se va `mp`, el hash es el del destino o ninguno, conserva el resto", () => {
+  it("configTabLocation: siempre con `tab` (GA SET-1, §2.5), se va `mp`, el hash es el del destino o ninguno, conserva el resto", () => {
     const base = "https://app.example.com/configuracion?tab=plan&mp=ok&nuevo=x#servicios";
     expect(configTabLocation(base, "profesionales", "horarios")).toBe(
       "https://app.example.com/configuracion?tab=profesionales&nuevo=x#horarios"
     );
-    expect(configTabLocation(base, "general")).toBe("https://app.example.com/configuracion?nuevo=x");
+    expect(configTabLocation(base, "general")).toBe("https://app.example.com/configuracion?tab=general&nuevo=x");
     expect(configTabLocation(base, "avisos", null)).toBe("https://app.example.com/configuracion?tab=avisos&nuevo=x");
   });
 });

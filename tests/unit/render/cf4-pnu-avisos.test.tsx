@@ -82,6 +82,7 @@ import { modulesFor } from "@/lib/tenant-modules";
 import { DEFAULT_NOTIFICATION_PREFS, PUSH_EVENT_KEYS } from "@/lib/notification-prefs";
 import type { ConfiguracionAvisosData, ConfiguracionMiAgendaData } from "@/lib/configuracion-page-loader";
 import type { Role } from "@prisma/client";
+import { activeConfigTab, configNavLabels } from "../../helpers/config-nav-html";
 
 const KINE = Array.from(
   modulesFor({ vertical: "KINESIOLOGY", plan: "CLINICA", publicBookingEnabled: true, moduleGrants: [], moduleRevokes: [] })
@@ -170,17 +171,19 @@ function page(o: {
   );
 }
 
-const tabsOf = (html: string) => Array.from(html.matchAll(/role="tab"[^>]*>([^<]+)</g), (m) => m[1]);
+// GA C7 SET-1 (C-SET5): la barra es `ConfigNav`, sin `role="tab"`; se lee con `data-config-tab` / `aria-current`.
+const tabsOf = configNavLabels;
 const switchOf = (html: string, label: string) =>
   new RegExp(`role="switch"[^>]*aria-checked="(true|false)"[^>]*aria-label="${label}"([^>]*)>`).exec(html);
 const NONE = { tenantAdmin: false, billing: false, team: false, sensitive: false } as const;
 
 describe("[CF4-PNU] pestaña «Avisos» por rol", () => {
-  it("[CF4-PNU3] Profesional: «Avisos» después de «Mi agenda»; los 4 eventos con lo guardado, «Turnos online» y el pie", () => {
+  it("[CF4-PNU3] Profesional: «Avisos» antes de «Mi agenda»; los 4 eventos con lo guardado, «Turnos online» y el pie", () => {
     const html = page({ role: "PRACTITIONER", access: NONE, miAgenda: MI_AGENDA, avisos: PRO_AVISOS });
     const tabs = tabsOf(html);
-    expect(tabs.indexOf("Avisos")).toBe(tabs.indexOf("Mi agenda") + 1);
-    expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Avisos</);
+    // GA C7 SET-1 (C-SET1): en «Mi cuenta» el orden es Mi perfil · Avisos · Mi agenda (antes, Avisos después).
+    expect(tabs.indexOf("Mi agenda")).toBe(tabs.indexOf("Avisos") + 1);
+    expect(activeConfigTab(html)).toBe("avisos");
     const t = text(html);
     for (const k of PUSH_EVENT_KEYS) {
       expect(t).toContain(AVISOS_EVENT_COPY[k].label);
@@ -216,7 +219,7 @@ describe("[CF4-PNU] pestaña «Avisos» por rol", () => {
     const tabs = tabsOf(html);
     expect(tabs).toContain("Avisos");
     expect(tabs).not.toContain("Mi agenda");
-    expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Avisos</);
+    expect(activeConfigTab(html)).toBe("avisos");
     const t = text(html);
     expect(t).toContain(AVISOS_EVENT_COPY.patientNew.label);
     expect(t).toContain(PATIENT_NEW_CLINIC_HINT);
@@ -257,7 +260,7 @@ describe("[CF4-PNU] pestaña «Avisos» por rol", () => {
 
   it("[CF4-PNU8] «Mi agenda» ya no tiene los switches de avisos: una línea con el link a la pestaña", () => {
     const html = page({ role: "PRACTITIONER", access: NONE, miAgenda: MI_AGENDA, avisos: PRO_AVISOS, tab: "mi-agenda" });
-    expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Mi agenda</);
+    expect(activeConfigTab(html)).toBe("mi-agenda");
     expect(html).toContain('href="/configuracion?tab=avisos"');
     expect(html).not.toMatch(/aria-label="Avisarme por mail"/);
     expect(text(html)).not.toContain(MI_AGENDA_COPY.deviceTitle);

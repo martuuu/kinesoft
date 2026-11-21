@@ -293,10 +293,11 @@ export function StepClinic({
             // EV-D2: los turnos online nacen apagados; mostrar la URL como si ya
             // funcionara llevaba a compartir un link que no acepta reservas.
             <p style={{ fontSize: 12, color: "var(--navy-500)", margin: 0 }}>
-              {/* CF5-F (UX §4): sin separador. Sin link: hasta terminar el alta, Configuración devuelve al onboarding. */}
+              {/* CF5-F (UX §4): sin separador. Sin link: hasta terminar el alta, Configuración devuelve al onboarding.
+                  GA C7 INT-1: el interruptor vive en «Turnero y portal» desde SET-1 (antes, General). */}
               Los turnos online arrancan apagados. Activalos en{" "}
               <strong>
-                <PathHintLink hint={pathHintFor(PATH_HINTS.general, false)} />
+                <PathHintLink hint={pathHintFor(PATH_HINTS.turnero, false)} />
               </strong>{" "}
               cuando termines el alta.
             </p>

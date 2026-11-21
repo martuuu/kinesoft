@@ -91,11 +91,11 @@ logo). Los videos de §4b ya usan el lenguaje de B.
 | **G6** | Portal del paciente | Online. (**adentro del punto lima**, en navy) | Tus pacientes cancelan, reprograman y pagan desde el celular. | La bajada, debajo del punto |
 | **G7** | Cobros | Cobrá la seña antes del turno. | Links de pago con Mercado Pago, cargos por ausencia y caja del día. | Abajo a la izquierda · banda: usuario |
 | **G8** | Datos | Tus datos, cuidados. | Verificación en dos pasos, exportación y supresión a pedido. | Abajo · banda: dirección web |
-| **G9** | Llamado a la acción | Probalo 14 días gratis. | Sin tarjeta. Link en la bio. | Abajo · banda: **leyenda legal** |
+| **G9** | Llamado a la acción | Probalo 30 días gratis. | Sin tarjeta. Link en la bio. | Abajo · banda: **leyenda legal** |
 
 - **Banda de la fila de abajo:** continua en las tres piezas, de 112 px. En G9 lleva la leyenda (habla de la prueba
   gratis); en G7 y G8, el usuario y la dirección web.
-- **Variante de G9 sin BIL** (si la prueba de 14 días todavía no funciona): «Conocelo: link en la bio.» y la banda con la
+- **Variante de G9 sin BIL** (si la prueba de 30 días todavía no funciona): «Conocelo: link en la bio.» y la banda con la
   dirección web, sin leyenda.
 - **Textos de cada publicación y textos alternativos:** los de [`investigacion-redes.md` §3.1](investigacion-redes.md),
   con tres cambios: en G5 la primera línea pasa a ser «Consultorio Online: toda la gestión de tu consultorio, en un solo
@@ -120,12 +120,12 @@ Todos son carruseles a 4:5. Están completos en el prototipo, pieza por pieza. `
 
 | # | Fondo | Qué dice |
 |---|---|---|
-| 1 | Sky + Ondas · leyenda | **Elegí tu plan.** Tres planes con precio cerrado y uno a medida. Todos con 14 días de prueba, sin tarjeta. |
+| 1 | Sky + Ondas · leyenda | **Elegí tu plan.** Tres planes con precio cerrado y uno a medida. Todos con 30 días de prueba, sin tarjeta. |
 | 2 | Claro · leyenda | **Individual** · 1 usuario · **$ 26.910** por mes, pagando el año · Precio regular: $ 29.900 por mes · Para atender solo. · Sitio web: $ 149.000 por única vez. |
 | 3 | Sky · leyenda | **Consultorio** · hasta 5 usuarios · **$ 71.910** · Precio regular: $ 79.900 · Para un equipo. · etiqueta lima «+ Sitio web bonificado». |
 | 4 | Navy · leyenda | **Clínica** · hasta 10 usuarios · **$ 125.910** · Precio regular: $ 139.900 · Para equipos más grandes. · «+ Sitio web bonificado». |
 | 5 | App + Bruma | **Libre.** A medida, para instituciones o necesidades especiales. Escribinos. |
-| 6 | Navy + Ondas · leyenda | **Pagando el año, 10 % menos.** Individual $ 322.920 · Consultorio $ 862.920 · Clínica $ 1.510.920 por año. Mes a mes se paga el precio regular. Probalo 14 días gratis. |
+| 6 | Navy + Ondas · leyenda | **Pagando el año, 15 % menos.** Individual $ 304.980 · Consultorio $ 814.980 · Clínica $ 1.426.980 por año (recalculados con 15 % el 20-nov sobre $ 29.900, $ 79.900 y $ 139.900 por mes: confirmar contra Plataforma › Precios). Mes a mes se paga el precio regular. Probalo 30 días gratis. |
 
 - Los puntos de cada plan **se copian de `lib/saas-plans-public.ts` el día que se exporta** (salen de la matriz real). En
   el prototipo están resumidos de ahí.
@@ -133,15 +133,15 @@ Todos son carruseles a 4:5. Están completos en el prototipo, pieza por pieza. `
 
 > Planes de Consultorio Online: tres con precio cerrado y uno a medida. Todos traen agenda, turnero online, historia
 > clínica, cobros, reportes y portal del paciente; cambia cuántas personas usan la cuenta y algunas funciones para
-> equipos. Los precios que ves son por mes pagando el año, con 10 % de descuento; mes a mes se paga el precio regular.
-> Probalo 14 días, sin tarjeta.
+> equipos. Los precios que ves son por mes pagando el año, con 15 % de descuento; mes a mes se paga el precio regular.
+> Probalo 30 días, sin tarjeta.
 >
 > Precios finales en pesos, vigentes desde [fecha]. Condiciones en [web].
 >
 > #gestiondeconsultorios #softwaremedico #consultorio #turnosonline #historiaclinica
 
 - **Texto alternativo (pieza 1):** «Carrusel de planes de Consultorio Online. Elegí tu plan: tres planes con precio
-  cerrado y uno a medida, todos con 14 días de prueba sin tarjeta.»
+  cerrado y uno a medida, todos con 30 días de prueba sin tarjeta.»
 
 ### P2 · Oferta lanzamiento (3 piezas)
 
@@ -149,12 +149,12 @@ Todos son carruseles a 4:5. Están completos en el prototipo, pieza por pieza. `
 |---|---|---|
 | 1 | Sky + Ondas · leyenda | Etiqueta lima «Oferta lanzamiento» · Planes Consultorio y Clínica · **Pagás el año y tu sitio web va bonificado.** · Hasta el `[fecha de fin]`. |
 | 2 | App + Bruma · leyenda | **La página de tu consultorio.** Turnos, servicios, profesionales y contacto. Vale $ 149.000 por única vez. · Escena del sitio. |
-| 3 | Navy + Cadena · leyenda | **Tres pasos.** 1. Elegís Consultorio o Clínica. 2. Pagás el año entero, con 10 % menos. 3. El sitio web queda bonificado mientras la suscripción esté paga. · Vigencia: del `[fecha de inicio]` al `[fecha de fin]`. |
+| 3 | Navy + Cadena · leyenda | **Tres pasos.** 1. Elegís Consultorio o Clínica. 2. Pagás el año entero, con 15 % menos. 3. El sitio web queda bonificado mientras la suscripción esté paga. · Vigencia: del `[fecha de inicio]` al `[fecha de fin]`. |
 
 - **Texto de la publicación:**
 
 > Oferta lanzamiento: si elegís el plan Consultorio o Clínica y pagás el año entero, el sitio web de tu consultorio (que
-> vale $ 149.000 por única vez) queda bonificado mientras tu suscripción esté paga. Además, pagando el año tenés 10 % de
+> vale $ 149.000 por única vez) queda bonificado mientras tu suscripción esté paga. Además, pagando el año tenés 15 % de
 > descuento.
 >
 > Válida del [fecha de inicio] al [fecha de fin]. Condiciones en [web].
@@ -262,7 +262,7 @@ Nombre de trabajo en el plan: «Tu agenda se llena sola». El titular en pantall
 | 9,5 a 13 | `turneroPick`: elige profesional y horario (se marca 10:30). | App + Bruma | «Eligen profesional, día y horario.» |
 | 13 a 16 | `cobrosOnline`: la fila de la seña pasa a «Pagado». | App + Bruma | «Si la pedís, pagan la seña.» |
 | 16 a 19 | `semana`: la semana de la agenda se va completando. | App + Bruma | «Y el turno aparece en tu agenda.» |
-| 19 a 24,5 | **A6.** El aro lima se cierra, la C abraza el punto, salen el nombre y la dirección. Leyenda al pie los 5,5 s. | Sobre el último plano | «Turnos online con tu link. Probalo 14 días gratis · link en la bio.» |
+| 19 a 24,5 | **A6.** El aro lima se cierra, la C abraza el punto, salen el nombre y la dirección. Leyenda al pie los 5,5 s. | Sobre el último plano | «Turnos online con tu link. Probalo 30 días gratis · link en la bio.» |
 
 - Texto de la publicación: el de [`investigacion-redes.md` §3.3 · R1](investigacion-redes.md), sin «(bueno: la llenan tus
   pacientes, desde tu link)»: «Tus turnos entran solos, desde tu link. Elegís qué se puede reservar…».
@@ -303,20 +303,22 @@ producir.**
 
 ## 4b. Promos cortas y versiones para el feed
 
-Videos de 8 a 10 segundos con la estética de la grilla B (Navy, Ondas, resplandor sky y aros lima), para historias,
+Videos de 16 segundos (8 compases de 120 BPM: 13 de composición, medio segundo de aire al principio y 2,5 s quietos al final para la música) con la estética de la grilla B (Navy, Ondas, resplandor sky y aros lima), para historias,
 reels cortos y anuncios. Cierran con el lockup entrando con A1. Detalle y exportación en
 [`video/README.md`](../video/README.md).
 
 | Video | Dura | 9:16 | 4:5 (feed) | Leyenda | Qué dice |
 |---|---|---|---|---|---|
-| **Oferta lanzamiento** | 10 s | sí | sí | todo el video | «Pagás el año y tu sitio web va bonificado.» · la página del consultorio ($ 149.000 por única vez) · tres pasos, «mientras la suscripción esté paga» y las dos fechas. |
-| **Prueba gratis de 14 días** | 8 s | sí | sí | todo el video | El contador llega a 14 · «días gratis. Sin tarjeta. En todos los planes.» · «Agenda, turnos online, historia clínica y cobros.» · «Probalo 14 días gratis.» |
-| **Sitio web del consultorio** | 9 s | sí | no | no lleva (sin precio) | «Tu consultorio, con página propia.» · los tres niveles (Base, Sitio, Sitio PRO) · «Se configura desde la app.» |
-| **Toda la gestión, en un solo lugar** | 8 s | sí | sí | no lleva | El titular de la marca, un renglón por pulso · la agenda y el turnero · el logo. |
+| **Oferta lanzamiento** | 16 s | sí | sí | todo el video | «Pagás el año y tu sitio web va bonificado.» · la página del consultorio ($ 149.000 por única vez) · tres pasos, «mientras la suscripción esté paga» y las dos fechas. |
+| **Prueba gratis de 30 días** | 16 s | sí | sí | todo el video | El contador llega a 30 · «días gratis. Sin tarjeta.» · «Agenda, turnos online, historia clínica y cobros.» · «Probalo 30 días gratis.» |
+| **Sitio web del consultorio** | 16 s | sí | no | no lleva (sin precio) | «Tu consultorio, con página propia.» · los tres niveles (Base, Sitio, Sitio PRO) · «Se configura desde la app.» |
+| **Toda la gestión, en un solo lugar** | 16 s | sí | sí | no lleva | El titular de la marca, un renglón por pulso · la agenda y el turnero · el logo. |
 
 - **La oferta no sale sin las dos fechas** (hoy van punteadas; se cargan en `video/_fuente/videos.mjs` › `DATOS`).
 - La promo del sitio no nombra el precio para no llevar leyenda; si se quiere el precio, se suma la leyenda.
-- La de la prueba gratis depende de BIL, igual que G9: si la prueba todavía no funciona, no se publica.
+- La de la prueba gratis depende de BIL, igual que G9: si la prueba todavía no funciona, no se publica. Ya **no dice «en
+  todos los planes»**: desde el 21-nov la prueba por defecto es la del plan Individual y Plataforma la configura por plan
+  (si se confirma que vale en todos, se puede volver a sumar).
 
 ---
 
@@ -385,7 +387,7 @@ para que el logo quede entero cada fin de semana; sin publicaciones fijadas.
 | **Usuario** | `consultorioonline` como primera opción. **Sin verificar disponibilidad**; alternativas en [`investigacion-redes.md` §6](investigacion-redes.md). |
 | **Nombre** (es buscable) | «Consultorio Online \| Turnos y agenda» · si la app pide menos caracteres: «Consultorio Online · Turnos». |
 | **Categoría** | Software. Cuenta de empresa. |
-| **Bio, con BIL** | «Toda la gestión de tu consultorio, en un solo lugar: agenda, turnos online, historia clínica y cobros. Probalo 14 días, sin tarjeta.» (132 caracteres) |
+| **Bio, con BIL** | «Toda la gestión de tu consultorio, en un solo lugar: agenda, turnos online, historia clínica y cobros. Probalo 30 días, sin tarjeta.» (132 caracteres) |
 | **Bio, antes de BIL** | «Toda la gestión de tu consultorio, en un solo lugar: agenda, turnos online, historia clínica, cobros y portal del paciente.» (123 caracteres) |
 | **Enlaces** (el primero es el que se ve) | 1. Probar gratis (o «Conocer», antes de BIL) · 2. Planes y precios · 3. Oferta lanzamiento (condiciones) · 4. Seguridad y datos · 5. Ayuda y contacto. |
 

@@ -33,7 +33,7 @@ vi.mock("@/lib/saas-billing-mp", () => ({
 }));
 vi.mock("@/lib/two-factor", () => ({ getStepUpOptions: async () => ({ ok: false, error: "x" }) }));
 
-import { TabsBar, initialConfigTab, visibleConfigTabs, type ConfigTabAccess } from "@/components/configuracion/controls";
+import { initialConfigTab, visibleConfigTabs, type ConfigTabAccess } from "@/components/configuracion/controls";
 import { PlanChangeDrawer, PlanChangeReview, libreDraft, planChangeToastDescription, planChoicesWithDefaults } from "@/components/configuracion/panels/plan-change-drawer";
 import { PlanUsagePanel } from "@/components/configuracion/panels/plan-usage-panel";
 import { BillingPanel, BILLING_OFF_COPY, BILLING_NO_TRANSFER_INFO_COPY } from "@/components/configuracion/panels/billing-panel";
@@ -49,14 +49,25 @@ import { planUsageView } from "@/lib/tenant-plan-usage-logic";
 import type { MemberAccess } from "@/lib/saas-plans-types";
 import type { PlanChangeCandidate, PlanChangePreview } from "@/lib/saas-plan-change-types";
 import type { BillingChargeRow, BillingOverview, BillingPaymentRow } from "@/lib/saas-billing-types";
+import { configTabLabels } from "../../helpers/config-nav-html";
 
 const KINE = Array.from(modulesFor({ vertical: "KINESIOLOGY", plan: "CLINICA", publicBookingEnabled: false, moduleGrants: [], moduleRevokes: [] }));
-const tabs = (html: string) => Array.from(html.matchAll(/role="tab"[^>]*>([^<]+)</g), (m) => m[1]);
+// GA C7 INT-1 (C-SET5): `TabsBar` se borró (la barra es `ConfigNav`); la lista sale de `visibleConfigTabs`, que es lo
+// que pinta la barra, con los rótulos del registro.
+const tabs = (a: ConfigTabAccess) => configTabLabels(visibleConfigTabs(a, KINE));
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ");
 
 function accessOf(m: MemberAccess): ConfigTabAccess {
   const caps = capabilitiesForMember(m);
-  return { tenantAdmin: caps.has("tenant.admin"), billing: caps.has("account.billing"), team: caps.has("tenant.admin"), canExport: false };
+  // GA C7 SET-1 (C-SET3): «Datos del consultorio» pide `tenant.admin` **y** lo delicado; el loader lo pasa
+  // (`sensitive`), así que el fixture también.
+  return {
+    tenantAdmin: caps.has("tenant.admin"),
+    billing: caps.has("account.billing"),
+    team: caps.has("tenant.admin"),
+    canExport: false,
+    sensitive: caps.has("tenant.sensitive"),
+  };
 }
 
 const wrap = (node: React.ReactNode) =>
@@ -71,18 +82,19 @@ const wrap = (node: React.ReactNode) =>
 describe("[PL-3a] pestañas por capacidad", () => {
   it("delegado con «Planes y pagos» (grantBilling) ve Plan y uso + Facturación + Soporte; ADMIN sin la delegación no ve Facturación", () => {
     const delegate = accessOf({ role: "PRACTITIONER", clinical: true, grantSettings: false, grantBilling: true });
-    const t1 = tabs(renderToStaticMarkup(<TabsBar tab="plan" setTab={() => {}} access={delegate} modules={KINE} />));
-    expect(t1).toEqual(["Plan y uso", "Facturación", "Soporte"]);
+    const t1 = tabs(delegate);
+    // GA C7 SET-1 (Anexo C): «Soporte» → «Mensajes con soporte».
+    expect(t1).toEqual(["Plan y uso", "Facturación", "Mensajes con soporte"]);
 
     const admin = accessOf({ role: "ADMIN", clinical: false, grantSettings: true, grantBilling: false });
-    const t2 = tabs(renderToStaticMarkup(<TabsBar tab="general" setTab={() => {}} access={admin} modules={KINE} />));
-    expect(t2).toContain("General");
-    expect(t2).toContain("Soporte");
+    const t2 = tabs(admin);
+    expect(t2).toContain("Datos del consultorio");
+    expect(t2).toContain("Mensajes con soporte");
     expect(t2).not.toContain("Facturación");
     expect(t2).not.toContain("Plan y uso");
 
     const adminBilling = accessOf({ role: "ADMIN", clinical: false, grantSettings: true, grantBilling: true });
-    expect(tabs(renderToStaticMarkup(<TabsBar tab="general" setTab={() => {}} access={adminBilling} modules={KINE} />))).toContain("Facturación");
+    expect(tabs(adminBilling)).toContain("Facturación");
 
     const owner = accessOf({ role: "OWNER", clinical: true, grantSettings: false, grantBilling: false });
     expect(visibleConfigTabs(owner, KINE)).toEqual(expect.arrayContaining(["general", "plan", "facturacion", "soporte"]));

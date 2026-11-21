@@ -38,6 +38,7 @@ import {
   siteBioLength,
 } from "@/lib/practitioner-self-settings-schemas";
 import type { ConfiguracionMiPerfilData } from "@/lib/configuracion-page-loader";
+import type { FichasPanelMe } from "./fichas-panel";
 import { USER_LICENSE_COPY as LICENSE_COPY } from "@/lib/user-license-logic";
 import { LicenseSection } from "./license-section";
 import { PhotoSection } from "./photo-section";
@@ -197,6 +198,11 @@ export function MiPerfilPanel({
   readOnly?: boolean;
   /** La matrícula y la presentación son formularios en línea: su dirty sube al dirty-guard de la página. */
   onDirtyChange?: (dirty: boolean) => void;
+  /**
+   * GA SET-1 (Anexo D, precableado para 2-P): lo que era «Mis fichas» del que mira (la matrícula impresa, para proponer
+   * «Usar MN 12345», D-SET-7). Todavía no se usa; null = no atiende o sin Evoluciones.
+   */
+  fichas?: FichasPanelMe | null;
 }) {
   const [licenseDirty, setLicenseDirty] = useState(false);
   const [bioDirty, setBioDirty] = useState(false);

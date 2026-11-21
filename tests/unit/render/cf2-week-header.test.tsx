@@ -227,10 +227,7 @@ describe("[CF2-WS] Semana: un solo encabezado (D-CF2-6)", () => {
     expect(tweaks).toContain('label="Tira de días"');
     expect(tweaks).toContain('"Arriba de Día, Lista y Recepción."');
     const general = src("components/configuracion/panels/general-panel.tsx");
-    expect(general).toContain('label="Tira de días"');
-    expect(general).not.toContain("Encabezado de días");
-    expect(general).toContain("arriba de Día, Lista y Recepción");
-    expect(general).toContain("En Semana el encabezado siempre está");
-    expect(general).not.toContain("y el encabezado de la grilla semanal");
+    // GA C7 SET-1 (§2.4 `vista-semanal`): «Mi vista de agenda» salió de General; la pref vive solo en Apariencia.
+    expect(general).not.toContain('label="Tira de días"');
   });
 });

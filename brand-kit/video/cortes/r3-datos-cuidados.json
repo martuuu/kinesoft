@@ -3,12 +3,14 @@
   "nombre": "R3 · Tus datos, cuidados",
   "formato": "1080x1920",
   "cuadros_por_segundo": 30,
-  "duracion_s": 26.5,
-  "cuadros": 795,
+  "duracion_s": 28,
+  "cuadros": 840,
   "bpm": 120,
   "pulso_s": 0.5,
-  "pulsos": 53,
-  "nota": "Todos los tiempos caen en un pulso (0,5 s) o en un medio pulso (0,25 s) de 120 BPM. «corte» = cambia el plano; «acento» = cambia algo adentro del plano; «marca» = animación del logo (A5, A6, C2).",
+  "pulsos": 56,
+  "aire_inicio_s": 0.5,
+  "aire_final_s": 1,
+  "nota": "Todos los tiempos caen en un pulso (0,5 s) o en un medio pulso (0,25 s) de 120 BPM. «corte» = cambia el plano; «acento» = cambia algo adentro del plano; «marca» = animación del logo (A5, A6, C2); «aire» = cuadro quieto al principio y al final, para que la música entre y salga con un fundido sin cortar nada.",
   "leyenda": null,
   "cortes": [
     {
@@ -16,32 +18,32 @@
       "cuadro": 0,
       "codigo": "00:00:00",
       "pulso": 1,
+      "tipo": "aire",
+      "que": "Aire: el primer cuadro quieto 0,5 s (entra la música)"
+    },
+    {
+      "t": 0.5,
+      "cuadro": 15,
+      "codigo": "00:00:15",
+      "pulso": 2,
       "tipo": "marca",
       "que": "A5 · apertura, con la pregunta escrita"
     },
     {
-      "t": 1.5,
-      "cuadro": 45,
-      "codigo": "00:01:15",
-      "pulso": 4,
+      "t": 2,
+      "cuadro": 60,
+      "codigo": "00:02:00",
+      "pulso": 5,
       "tipo": "acento",
       "que": "A5 · la pantalla se encoge al sello"
     },
     {
-      "t": 3,
-      "cuadro": 90,
-      "codigo": "00:03:00",
-      "pulso": 7,
+      "t": 3.5,
+      "cuadro": 105,
+      "codigo": "00:03:15",
+      "pulso": 8,
       "tipo": "marca",
       "que": "A5 · se abre el iris lima"
-    },
-    {
-      "t": 4.5,
-      "cuadro": 135,
-      "codigo": "00:04:15",
-      "pulso": 10,
-      "tipo": "acento",
-      "que": "entra el texto"
     },
     {
       "t": 5,
@@ -49,31 +51,31 @@
       "codigo": "00:05:00",
       "pulso": 11,
       "tipo": "acento",
+      "que": "entra el texto"
+    },
+    {
+      "t": 5.5,
+      "cuadro": 165,
+      "codigo": "00:05:15",
+      "pulso": 12,
+      "tipo": "acento",
       "que": "se escribe el código (6 números, uno cada medio pulso: 0,25 s)"
     },
     {
-      "t": 6.5,
-      "cuadro": 195,
-      "codigo": "00:06:15",
-      "pulso": 14,
+      "t": 7,
+      "cuadro": 210,
+      "codigo": "00:07:00",
+      "pulso": 15,
       "tipo": "acento",
       "que": "«Verificado»"
-    },
-    {
-      "t": 7.5,
-      "cuadro": 225,
-      "codigo": "00:07:15",
-      "pulso": 16,
-      "tipo": "corte",
-      "que": "Dos consultorios separados; en uno, tres personas con su rol"
     },
     {
       "t": 8,
       "cuadro": 240,
       "codigo": "00:08:00",
       "pulso": 17,
-      "tipo": "acento",
-      "que": "la línea que separa"
+      "tipo": "corte",
+      "que": "Dos consultorios separados; en uno, tres personas con su rol"
     },
     {
       "t": 8.5,
@@ -81,15 +83,15 @@
       "codigo": "00:08:15",
       "pulso": 18,
       "tipo": "acento",
-      "que": "el otro consultorio"
+      "que": "la línea que separa"
     },
     {
-      "t": 9.5,
-      "cuadro": 285,
-      "codigo": "00:09:15",
-      "pulso": 20,
+      "t": 9,
+      "cuadro": 270,
+      "codigo": "00:09:00",
+      "pulso": 19,
       "tipo": "acento",
-      "que": "cambia el texto · rol «Titular»"
+      "que": "el otro consultorio"
     },
     {
       "t": 10,
@@ -97,7 +99,7 @@
       "codigo": "00:10:00",
       "pulso": 21,
       "tipo": "acento",
-      "que": "rol «Profesional»"
+      "que": "cambia el texto · rol «Titular»"
     },
     {
       "t": 10.5,
@@ -105,47 +107,47 @@
       "codigo": "00:10:15",
       "pulso": 22,
       "tipo": "acento",
+      "que": "rol «Profesional»"
+    },
+    {
+      "t": 11,
+      "cuadro": 330,
+      "codigo": "00:11:00",
+      "pulso": 23,
+      "tipo": "acento",
       "que": "rol «Secretaría»"
     },
     {
-      "t": 11.5,
-      "cuadro": 345,
-      "codigo": "00:11:15",
-      "pulso": 24,
+      "t": 12,
+      "cuadro": 360,
+      "codigo": "00:12:00",
+      "pulso": 25,
       "tipo": "corte",
       "que": "La historia clínica: «Solo vos» y «Compartida con vos»"
     },
     {
-      "t": 12.5,
-      "cuadro": 375,
-      "codigo": "00:12:15",
-      "pulso": 26,
+      "t": 13,
+      "cuadro": 390,
+      "codigo": "00:13:00",
+      "pulso": 27,
       "tipo": "acento",
       "que": "ficha «Solo vos»"
     },
     {
-      "t": 13.5,
-      "cuadro": 405,
-      "codigo": "00:13:15",
-      "pulso": 28,
+      "t": 14,
+      "cuadro": 420,
+      "codigo": "00:14:00",
+      "pulso": 29,
       "tipo": "acento",
       "que": "ficha «Compartida con vos»"
     },
     {
-      "t": 15,
-      "cuadro": 450,
-      "codigo": "00:15:00",
-      "pulso": 31,
+      "t": 15.5,
+      "cuadro": 465,
+      "codigo": "00:15:15",
+      "pulso": 32,
       "tipo": "corte",
       "que": "Exportación: el botón y el archivo que baja"
-    },
-    {
-      "t": 16,
-      "cuadro": 480,
-      "codigo": "00:16:00",
-      "pulso": 33,
-      "tipo": "acento",
-      "que": "toca «Exportar CSV»"
     },
     {
       "t": 16.5,
@@ -153,23 +155,23 @@
       "codigo": "00:16:15",
       "pulso": 34,
       "tipo": "acento",
+      "que": "toca «Exportar CSV»"
+    },
+    {
+      "t": 17,
+      "cuadro": 510,
+      "codigo": "00:17:00",
+      "pulso": 35,
+      "tipo": "acento",
       "que": "baja el archivo"
     },
     {
-      "t": 18.5,
-      "cuadro": 555,
-      "codigo": "00:18:15",
-      "pulso": 38,
+      "t": 19,
+      "cuadro": 570,
+      "codigo": "00:19:00",
+      "pulso": 39,
       "tipo": "corte",
       "que": "Configuración › Archivados: algo se restaura"
-    },
-    {
-      "t": 20,
-      "cuadro": 600,
-      "codigo": "00:20:00",
-      "pulso": 41,
-      "tipo": "acento",
-      "que": "cambia el texto"
     },
     {
       "t": 20.5,
@@ -177,39 +179,55 @@
       "codigo": "00:20:15",
       "pulso": 42,
       "tipo": "acento",
-      "que": "toca «Restaurar»: queda restaurado"
+      "que": "cambia el texto"
     },
     {
-      "t": 21.5,
-      "cuadro": 645,
-      "codigo": "00:21:15",
-      "pulso": 44,
-      "tipo": "corte",
-      "que": "Cierre: C2 «la O encendida» sobre Navy"
+      "t": 21,
+      "cuadro": 630,
+      "codigo": "00:21:00",
+      "pulso": 43,
+      "tipo": "acento",
+      "que": "toca «Restaurar»: queda restaurado"
     },
     {
       "t": 22,
       "cuadro": 660,
       "codigo": "00:22:00",
       "pulso": 45,
+      "tipo": "corte",
+      "que": "Cierre: C2 «la O encendida» sobre Navy"
+    },
+    {
+      "t": 22.5,
+      "cuadro": 675,
+      "codigo": "00:22:15",
+      "pulso": 46,
       "tipo": "acento",
       "que": "C2 · suben las letras"
     },
     {
-      "t": 23,
-      "cuadro": 690,
-      "codigo": "00:23:00",
-      "pulso": 47,
+      "t": 23.5,
+      "cuadro": 705,
+      "codigo": "00:23:15",
+      "pulso": 48,
       "tipo": "acento",
       "que": "C2 · se enciende el punto y se dibuja la O"
     },
     {
-      "t": 25,
-      "cuadro": 750,
-      "codigo": "00:25:00",
-      "pulso": 51,
+      "t": 25.5,
+      "cuadro": 765,
+      "codigo": "00:25:15",
+      "pulso": 52,
       "tipo": "acento",
       "que": "C2 · late el punto · «Más en la bio»"
+    },
+    {
+      "t": 27,
+      "cuadro": 810,
+      "codigo": "00:27:00",
+      "pulso": 55,
+      "tipo": "aire",
+      "que": "Aire: todo quieto 1 s hasta el final (fundido de la música)"
     }
   ]
 }

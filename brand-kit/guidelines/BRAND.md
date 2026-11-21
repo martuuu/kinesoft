@@ -291,7 +291,8 @@ detalle de cada norma está en [`investigacion-redes.md` §1.4](investigacion-re
 
 - El precio grande lleva siempre al lado **«por mes, pagando el año»**. Sin esa aclaración, el número engaña.
 - El precio regular **no se tacha**: va más chico o no se muestra.
-- **14 días de prueba, sin tarjeta, en todos los planes.**
+- **30 días de prueba, sin tarjeta** (decisión del 21-nov; antes eran 14). Pagando el año, **15 % menos** (antes 10 %).
+  No decir «en todos los planes» hasta confirmar en qué planes está la prueba (hoy, por defecto, en Individual).
 - **Sitio web:** $ 149.000 por única vez. Con la oferta lanzamiento va **bonificado** (nunca «gratis») pagando el año en
   Consultorio o Clínica, **mientras la suscripción esté paga**. En Individual se muestra el precio.
 - El porcentaje del descuento anual, las fechas de la oferta y el precio del Sitio se configuran desde Plataforma: en

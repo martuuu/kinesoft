@@ -13,7 +13,7 @@ import { FormField } from "@/components/ui/form-field";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { IconCheck } from "@/components/ui/icons";
-import { useTweaks } from "@/components/layout/tweaks-context";
+import { StepUpProvider } from "@/components/account/step-up-modal";
 import type { TenantSettings } from "@/lib/tenant-settings";
 import {
   setSharedPatientView,
@@ -42,6 +42,10 @@ import { useAlertPrefs } from "@/components/providers/arrival-alerts";
 import { AlertModeControl } from "@/components/realtime/alert-prefs-controls";
 import type { PracticeAssetState } from "./practice-asset-field";
 import { PortalSettingsCard } from "./portal-settings-card";
+// GA SET-1D1 (C-SET10.1): import estático a propósito. «Acceso a la historia clínica» se monta desde ESTE chunk
+// (`general-panel` ya es un `dynamic` de configuracion-client): un `dynamic(` nuevo sumaría un wrapper de carga al JS
+// inicial de /configuracion. Usuarios la sigue bajando por su `dynamic` hasta que el cliente le pase `showCustody={false}`.
+import { CustodyTransferCard } from "./custody-transfer-card";
 import type { PortalSettingsView } from "@/lib/portal-settings-logic";
 import type { ConfiguracionBookingPolicyData } from "@/lib/configuracion-page-loader";
 import { HC_VISIBILITY_COPY as VIS_COPY, hcVisibilityChange, hcVisibilityOf, type HcVisibility } from "./fichas-settings-logic";
@@ -63,26 +67,24 @@ const LogoAssetField = dynamic(() => import("./fichas-panel").then((m) => m.Logo
 });
 
 /**
- * Configuración → General. T3d-1g (C-AS1): por CAPACIDAD, no por rol (antes `role === OWNER || ADMIN`, que le
- * deshabilitaba el horario a un Profesional con «Configuración» y le dejaba ver deshabilitado lo delicado a la
- * Secretaria). Lo operativo (horario y vista de agenda) es `tenant.admin`; lo delicado (datos del consultorio,
- * «Funciones del consultorio» con el turnero y «quién ve la HC») es `tenant.sensitive` y sin él NO SE MUESTRA: una
- * tarjeta deshabilitada le hacía creer a la Secretaria que algo estaba roto. El server lo exige igual.
+ * GA SET-1D1 (C-SET10.1, diseño §2.2): qué tarjetas de este panel monta cada pestaña de la barra nueva. Son CORTES, no
+ * reescrituras: cada tarjeta es la de siempre, con su action y su `useSaveAction`; la vista solo elige cuáles se montan.
+ *   - `datos` («Datos del consultorio»): Datos (nombre, razón social, CUIT) y Marca (`id="marca"`, el logo).
+ *   - `agenda` («Horarios y reglas»): Horario del consultorio, Turnos por profesional y Reglas de la agenda.
+ *   - `turnero` («Turnero y portal»): Turnos online (`id="funciones"`) y Portal del paciente (`id="aviso"`, solo el
+ *     «Aviso el día del turno»; los plazos van a «Cancelaciones, seña y ausencias», C-SET9).
+ *   - `acceso-hc` («Acceso a la historia clínica»): ¿Quién ve los datos? (`id="datos"`) y la custodia (`id="custodia"`).
+ *   - `sala` (dentro de «Avisos»): «Avisos de la sala de espera» (`id="sala"`), sin datos del consultorio.
+ * Sin `view` (compatibilidad mientras se integra la barra): todo junto, como era General, salvo «Mi vista de agenda»,
+ * que se fue: su hogar es «Apariencia» (D-SET-12; el texto de la tarjeta ya lo decía).
+ * Cada vista monta solo lo suyo, así el dirty-guard de una no cuenta el de otra ([GA-SET-1D1-3]).
  */
-export function GeneralPanel({
-  tenant,
-  admin,
-  sensitive,
-  support = false,
-  logo = null,
-  portal = null,
-  bookingPolicy = null,
-  seesPlan = true,
-  onDirtyChange,
-}: {
+export type GeneralPanelView = "datos" | "agenda" | "turnero" | "acceso-hc" | "sala";
+
+type GeneralPanelBodyProps = {
   tenant: TenantSettings;
-  /** `tenant.admin` («Configuración»): horario y vista de agenda del consultorio. */
-  admin: boolean;
+  /** `tenant.admin` («Configuración»): horario y reglas de la agenda del consultorio. Ausente = false. */
+  admin?: boolean;
   /** `tenant.sensitive`: datos del consultorio, turnero y «quién ve la HC». Sin él, esas tarjetas no se muestran. */
   sensitive: boolean;
   /** BO3-F: sesión de soporte. Ve lo de Configuración, pero no puede abrir la HC a otros ni guardar preferencias propias. */
@@ -99,11 +101,66 @@ export function GeneralPanel({
    */
   seesPlan?: boolean;
   /**
+   * GA SET-1D1 (Anexo D, precableado para 2-G): resumen de agenda de los profesionales, para el «N de M aparecen en el
+   * turnero» de la vista `turnero`. Todavía no se usa.
+   */
+  practitioners?: unknown;
+  /** GA SET-1D1 (`acceso-hc`): el `practitionerId` de quien mira, para la tarjeta de custodia (como en Usuarios). */
+  selfPractitionerId?: string | null;
+  /**
+   * GA SET-1D1 (`acceso-hc`): quien mira es el Titular principal o un co-titular (`canTransferCustody`, `account.manage`;
+   * el server lo exige igual). Ausente = false: falla cerrado, sin la tarjeta (para un Administrador/a o un
+   * Profesional con «Configuración» la lista de candidatos vuelve rechazada y la tarjeta mostraría un error).
+   */
+  canTransferCustody?: boolean;
+  /**
    * [CF-ZF4 · B18] Dirty-guard del shell (el patrón de Profesionales): el tope y las reglas de la agenda se editan en
    * línea, sin Drawer, y cambiar de pestaña de Configuración desmontaba la tarjeta y perdía lo cargado sin avisar.
    */
   onDirtyChange?: (dirty: boolean) => void;
-}) {
+};
+
+export type GeneralPanelProps =
+  | ({ view?: Exclude<GeneralPanelView, "sala"> } & GeneralPanelBodyProps)
+  | ({ view: "sala"; tenant?: TenantSettings | null; support?: boolean } & Partial<Omit<GeneralPanelBodyProps, "tenant" | "support">>);
+
+/**
+ * Configuración → General. T3d-1g (C-AS1): por CAPACIDAD, no por rol (antes `role === OWNER || ADMIN`, que le
+ * deshabilitaba el horario a un Profesional con «Configuración» y le dejaba ver deshabilitado lo delicado a la
+ * Secretaria). Lo operativo (horario) es `tenant.admin`; lo delicado (datos del consultorio, «Funciones del
+ * consultorio» con el turnero y «quién ve la HC») es `tenant.sensitive` y sin él NO SE MUESTRA: una tarjeta
+ * deshabilitada le hacía creer a la Secretaria que algo estaba roto. El server lo exige igual.
+ */
+export function GeneralPanel(props: GeneralPanelProps) {
+  // `sala` no lee nada del consultorio (la tarjeta usa el contexto `useAlertPrefs`): se resuelve antes de los hooks del
+  // cuerpo, que sí necesitan `tenant`. Así «Avisos» la monta para la Secretaría sin pasarle datos de General.
+  if (props.view === "sala") {
+    if (props.support) return null;
+    return (
+      <div id="sala" data-general-view="sala" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14, scrollMarginTop: 80 }}>
+        <AlertPrefsCard />
+      </div>
+    );
+  }
+  return <GeneralPanelBody {...props} />;
+}
+
+function GeneralPanelBody({
+  view,
+  tenant,
+  admin = false,
+  sensitive,
+  support = false,
+  logo = null,
+  portal = null,
+  bookingPolicy = null,
+  seesPlan = true,
+  selfPractitionerId = null,
+  canTransferCustody = false,
+  onDirtyChange,
+}: { view?: Exclude<GeneralPanelView, "sala"> } & GeneralPanelBodyProps) {
+  // Sin `view` se monta todo (General de siempre); con `view`, solo lo de esa pestaña.
+  const shows = (v: Exclude<GeneralPanelView, "sala">) => view === undefined || view === v;
   const router = useRouter();
   const [capDirty, setCapDirty] = useState(false);
   const [rulesDirty, setRulesDirty] = useState(false);
@@ -112,7 +169,6 @@ export function GeneralPanel({
     onDirtyChange?.(capDirty || rulesDirty || portalDirty);
   }, [capDirty, rulesDirty, portalDirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
-  const { agenda, setAgenda } = useTweaks();
   // CF5-G (§32, diseño UX §2): un `useSaveAction` por tarjeta, cada uno con su `key` (`basics` / `hours` / `shared`;
   // `cap` y `rules` viven en sus tarjetas). Antes «Datos del consultorio», «Horario» y el radio de la HC compartían
   // un solo `pending`: al guardar el nombre, TODOS los botones decían «Guardando…» y quedaban apagados. Cada tarjeta
@@ -196,13 +252,15 @@ export function GeneralPanel({
   return (
     // MB2-CFG (R-MB-21): `minmax(0, 1fr)` y no `1fr` (= `minmax(auto, 1fr)`): con `auto` la columna tomaba el
     // min-content del select más largo de «Reglas de la agenda» y a 360 todas las tarjetas desbordaban 14 px.
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
-      {!sensitive && (
+    <div data-general-view={view ?? "all"} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
+      {/* GA SET-1D1 (§2.3, cambio 3): con la barra nueva la Secretaría con «Configuración» entra por «Horarios y reglas»,
+          donde no hay nada delicado escondido: la nota queda solo en el General de siempre. */}
+      {view === undefined && !sensitive && (
         <div data-sensitive-note style={{ fontSize: 13, color: "var(--navy-500)", lineHeight: 1.45 }}>
           Algunas opciones las maneja el titular o el administrador.
         </div>
       )}
-      {sensitive && (
+      {shows("datos") && sensitive && (
       <Card style={{ padding: 20 }}>
         <EyebrowLabel>Datos del consultorio</EyebrowLabel>
         <form
@@ -274,28 +332,48 @@ export function GeneralPanel({
       </Card>
       )}
 
-      {sensitive && <FeaturesCard tenant={tenant} seesPlan={seesPlan} />}
+      {shows("turnero") && sensitive && <FeaturesCard tenant={tenant} seesPlan={seesPlan} />}
 
       {/* [PP-STAFF1] Justo debajo del switch «Turnos online»: plazos del portal y aviso del mismo día (R10/G2). */}
-      {sensitive && portal && <PortalSettingsCard portal={portal} bookingPolicy={bookingPolicy} readOnly={support} onDirtyChange={setPortalDirty} />}
-
-      {sensitive && (
-        <HcVisibilityCard
-          shared={shared}
-          onApply={applyShared}
-          pending={sharedSave.busy}
-          saving={sharedSave.isBusy("shared")}
-          error={sharedSave.error}
-          support={support}
-        />
+      {view === undefined && sensitive && portal && (
+        <PortalSettingsCard portal={portal} bookingPolicy={bookingPolicy} readOnly={support} onDirtyChange={setPortalDirty} />
+      )}
+      {/* GA SET-1D1 (C-SET9): en «Turnero y portal» queda solo el aviso del día; los plazos y los cargos son de
+          «Cancelaciones, seña y ausencias». El server guarda los tres juntos: la tarjeta manda lo guardado de los otros. */}
+      {view === "turnero" && sensitive && portal && (
+        <PortalSettingsCard part="aviso" portal={portal} readOnly={support} onDirtyChange={setPortalDirty} />
       )}
 
-      {sensitive && logo && (
-        <Card style={{ padding: 20 }}>
+      {shows("acceso-hc") && sensitive && (
+        <div id="datos" style={{ scrollMarginTop: 80, minWidth: 0 }}>
+          <HcVisibilityCard
+            shared={shared}
+            onApply={applyShared}
+            pending={sharedSave.busy}
+            saving={sharedSave.isBusy("shared")}
+            error={sharedSave.error}
+            support={support}
+          />
+        </div>
+      )}
+
+      {/* GA SET-1D1 (§2.2, `acceso-hc#custodia`): la misma tarjeta que estaba en Usuarios (BC2, C-HCR7), con su
+          `StepUpProvider` (transferir pide 2FA). Solo Titular principal o co-titular (`canTransferCustody`). */}
+      {view === "acceso-hc" && sensitive && canTransferCustody && (
+        <div id="custodia" style={{ scrollMarginTop: 80, minWidth: 0 }}>
+          <StepUpProvider>
+            <CustodyTransferCard selfPractitionerId={selfPractitionerId} />
+          </StepUpProvider>
+        </div>
+      )}
+
+      {shows("datos") && sensitive && logo && (
+        <Card id="marca" style={{ padding: 20, scrollMarginTop: 80 }}>
           <LogoAssetField initial={logo} disabled={support} />
         </Card>
       )}
 
+      {shows("agenda") && (
       <Card style={{ padding: 20 }}>
         <EyebrowLabel>Horario del consultorio</EyebrowLabel>
         <div style={{ fontSize: 13, color: "var(--navy-500)", marginTop: 4, marginBottom: 14, lineHeight: 1.45 }}>
@@ -360,44 +438,19 @@ export function GeneralPanel({
         </div>
         {hoursSave.error && <InlineError>{hoursSave.error}</InlineError>}
       </Card>
+      )}
 
-      <BookingCapCard tenant={tenant} admin={canAdmin} onDirtyChange={setCapDirty} />
+      {shows("agenda") && <BookingCapCard tenant={tenant} admin={canAdmin} onDirtyChange={setCapDirty} />}
 
       {/* CF-U4: a diferencia del tope (deshabilitado sin «Configuración»), esta tarjeta no se monta: es nueva y no
           hay a quién confundir con un control que «desapareció»; el server lo exige igual (`requireTenantAdmin`). */}
-      {canAdmin && <AgendaRulesCard tenant={tenant} onDirtyChange={setRulesDirty} />}
+      {shows("agenda") && canAdmin && <AgendaRulesCard tenant={tenant} onDirtyChange={setRulesDirty} />}
 
-      {/* BO3-F: las preferencias son de la cuenta que mira; las del superadmin como soporte no se guardan (su sesión
-          es de solo lectura fuera de las actions de Configuración) y no le sirven al consultorio. */}
-      {!support && (
-      <Card style={{ padding: 20 }}>
-        <EyebrowLabel>Mi vista de agenda</EyebrowLabel>
-        <div style={{ fontSize: 13, color: "var(--navy-500)", marginTop: 4, marginBottom: 8, lineHeight: 1.45 }}>
-          Personalización por usuario: cada uno ajusta su propia vista semanal y se guarda en tu cuenta. También
-          la cambiás desde «Apariencia», en el menú de tu cuenta.
-        </div>
-        <PrefRow
-          label="Tira de días"
-          hint="Muestra u oculta la tira de días arriba de Día, Lista y Recepción. En Semana el encabezado siempre está: es la misma tira, alineada con las columnas."
-          on={agenda.agendaShowWeekHeader}
-          onChange={(v) => setAgenda("agendaShowWeekHeader", v)}
-        />
-        <PrefRow
-          label="Mostrar sábado"
-          hint="Incluye la columna del sábado en la vista semanal."
-          on={agenda.agendaShowSaturday}
-          onChange={(v) => setAgenda("agendaShowSaturday", v)}
-        />
-        <PrefRow
-          label="Mostrar domingo"
-          hint="Incluye la columna del domingo en la vista semanal."
-          on={agenda.agendaShowSunday}
-          onChange={(v) => setAgenda("agendaShowSunday", v)}
-        />
-      </Card>
-      )}
-
-      {!support && <AlertPrefsCard />}
+      {/* GA SET-1D1: «Mi vista de agenda» (tira de días, sábado, domingo) se fue de acá: es de la persona y su hogar es
+          «Apariencia» (D-SET-12, §2.4 `vista-semanal`). La sala de espera, en el General de siempre; con la barra nueva
+          la monta «Avisos» con `view="sala"`. BO3-F: las preferencias son de la cuenta que mira; las del superadmin como
+          soporte no se guardan y no le sirven al consultorio. */}
+      {view === undefined && !support && <AlertPrefsCard />}
     </div>
   );
 }

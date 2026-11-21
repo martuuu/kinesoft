@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import type { Role, TenantVertical } from "@prisma/client";
@@ -27,9 +27,18 @@ import type {
 import { PageHeader } from "@/components/ui/page-header";
 import { SkelForm } from "@/components/ui/skeleton";
 import styles from "./configuracion.module.css";
-import { TabsBar, initialConfigTab, visibleConfigTabs, type ConfigTabAccess, type Tab } from "./controls";
+import { initialConfigTab, visibleConfigTabs, type ConfigTabAccess, type Tab } from "./controls";
+import { ConfigNav, ConfigShell, ConfigTabHeader } from "./config-nav";
+import { initialConfigView, type ConfigView } from "./config-nav-logic";
+import { useTweaksOptional } from "@/components/layout/tweaks-context";
 import { ConfigTabNavProvider, focusActiveConfigTab, scrollToConfigHash, type ConfigTabNav } from "./config-tab-nav";
-import { configTabLocation } from "@/lib/path-hints";
+import {
+  CONFIG_TAB_DESC,
+  CONFIG_TAB_LABEL,
+  configTabGroupOf,
+  configTabLocation,
+  resolveConfigTabAlias,
+} from "@/lib/path-hints";
 import type { SupportDraft } from "./panels/support-messages-panel";
 import type { PlanChoice } from "./panels/plan-change-drawer";
 import type { ExportBlockedTenant } from "./panels/export-panel";
@@ -52,30 +61,38 @@ import type { MpAccountView, MpConnectReturn, OnlinePaymentsSettingsView } from 
  * chunk de la pestaña inicial junto con el HTML del server.
  */
 const PANEL_LOADERS = {
+  // GA SET-1 (C-SET10.1, Anexo D): las pestañas nuevas se montan desde chunks que YA existen (cero `dynamic(` nuevos):
+  // `general`, `agenda`, `turnero`, `acceso-hc` y la tarjeta de la sala de `avisos` desde `general-panel` (`view`);
+  // `politica`, `cobros-online` y `mercado-pago` desde `online-payments-panel` (`tab`); las vistas de lo que era «Mis
+  // fichas» (`firma`, `diagnosticos`, `respaldo`) desde `fichas-panel` (`view`). Cada clave precarga lo que monta.
+  "mi-perfil": () => Promise.all([import("./panels/mi-perfil-panel"), import("./panels/fichas-panel")]),
+  avisos: () => Promise.all([import("./panels/avisos-panel"), import("./panels/general-panel")]),
+  "mi-agenda": () => import("./panels/mi-agenda-panel"),
+  // TP-3a: el MISMO chunk que «Mercado Pago del consultorio» (ver abajo).
+  "mercado-pago": () => import("./panels/online-payments-panel"),
   general: () => import("./panels/general-panel"),
   sedes: () => import("./panels/locations-panel"),
-  profesionales: () => import("./panels/practitioners/practitioner-panel"),
+  "sitio-web": () => import("./panels/site-panel"),
+  directorio: () => import("./panels/directory-panel"),
+  diagnosticos: () => Promise.all([import("./panels/diagnosticos-panel"), import("./panels/fichas-panel")]),
+  agenda: () => import("./panels/general-panel"),
   servicios: () => import("./panels/services-panel"),
   "obras-sociales": () => import("./panels/insurers-panel"),
-  diagnosticos: () => import("./panels/diagnosticos-panel"),
-  directorio: () => import("./panels/directory-panel"),
-  "sitio-web": () => import("./panels/site-panel"),
-  usuarios: () => import("./panels/users-panel"),
-  plan: () => import("./panels/plan-tab"),
-  facturacion: () => import("./panels/billing-panel"),
-  "mis-fichas": () => import("./panels/fichas-panel"),
-  "mi-perfil": () => import("./panels/mi-perfil-panel"),
-  "mi-agenda": () => import("./panels/mi-agenda-panel"),
-  avisos: () => import("./panels/avisos-panel"),
-  soporte: () => Promise.all([import("./panels/support-messages-panel"), import("./panels/support-access-panel")]),
-  exportar: () => import("./panels/export-panel"),
-  "cobros-online": () => import("./panels/online-payments-panel"),
-  // TP-3a: el MISMO chunk que «Cobros online» (ver abajo).
-  "mercado-pago": () => import("./panels/online-payments-panel"),
+  profesionales: () => import("./panels/practitioners/practitioner-panel"),
+  turnero: () => import("./panels/general-panel"),
   // WA-U1: el panel y el alta embebida (`whatsapp-signup.ts`, importado estático desde el panel) en UN chunk.
   whatsapp: () => import("./panels/whatsapp-panel"),
+  politica: () => import("./panels/online-payments-panel"),
+  "cobros-online": () => import("./panels/online-payments-panel"),
+  usuarios: () => import("./panels/users-panel"),
+  "acceso-hc": () => import("./panels/general-panel"),
+  plan: () => import("./panels/plan-tab"),
+  facturacion: () => import("./panels/billing-panel"),
   // BC4 ARC-U-CFG (C-ARC3): carga sus datos al abrir (`getArchivedSummary`): +0 sentencias en el render de la página.
   archivados: () => import("./panels/archivados-panel"),
+  exportar: () => Promise.all([import("./panels/export-panel"), import("./panels/fichas-panel")]),
+  soporte: () => import("./panels/support-messages-panel"),
+  "accesos-soporte": () => import("./panels/support-access-panel"),
 } satisfies Record<Tab, () => Promise<unknown>>;
 
 /** `import()` sin await (C-PF2): deja el chunk de la pestaña en camino antes del click. */
@@ -83,6 +100,27 @@ export function preloadConfigTab(t: Tab): void {
   void PANEL_LOADERS[t]().catch(() => {
     /* sin red: el click lo vuelve a intentar y muestra el error de la ruta */
   });
+}
+
+/**
+ * GA SET-1 (C-SET2.2/2.3): el alias que dependa del `#` (el server no lo ve) para la URL con la que se montó la página,
+ * solo si el lector ve el destino. `null` = no hay que cambiar de pestaña (no es alias, o es de una pestaña que no ve:
+ * se queda en su inicial). Puro, para el test (sin DOM no corre el `useLayoutEffect`).
+ */
+export function mountAliasTarget(href: string, visible: readonly Tab[]): { tab: Tab; hash: string | null } | null {
+  let url: URL;
+  try {
+    url = new URL(href);
+  } catch {
+    return null;
+  }
+  const alias = resolveConfigTabAlias(url.searchParams.get("tab"), url.hash);
+  return alias && visible.includes(alias.tab) ? alias : null;
+}
+
+/** El aviso del dirty-guard (C-SET5.8): nombra la pestaña ACTIVA con su rótulo de la barra. */
+export function discardChangesMessage(tab: Tab): string {
+  return `Tenés cambios sin guardar en ${CONFIG_TAB_LABEL[tab]}. Si cambiás de pestaña, se pierden.`;
 }
 
 /** Mismo alto aproximado que una card de formulario: al cambiar de pestaña la página no colapsa y vuelve a crecer. */
@@ -110,10 +148,12 @@ const UsersPanel = dynamic(() => import("./panels/users-panel").then((m) => m.Us
 const PlanTab = dynamic(() => import("./panels/plan-tab").then((m) => m.PlanTab), { loading: PanelSkeleton });
 const BillingPanel = dynamic(() => import("./panels/billing-panel").then((m) => m.BillingPanel), { loading: PanelSkeleton });
 const SupportMessagesPanel = dynamic(() => import("./panels/support-messages-panel").then((m) => m.SupportMessagesPanel), { loading: PanelSkeleton });
+// GA SET-1: «Accesos de soporte» es pestaña propia (antes una tarjeta debajo de Mensajes, sin esqueleto).
 const SupportAccessPanel = dynamic(() => import("./panels/support-access-panel").then((m) => m.SupportAccessPanel), {
-  loading: () => null,
+  loading: PanelSkeleton,
 });
-// FC-3i: «Mis fichas» (firma, matrícula, carpeta de respaldo, diagnósticos propios), su propio chunk.
+// FC-3i: lo que era «Mis fichas», su propio chunk. GA SET-1 (C-SET10.1): el MISMO `dynamic` monta sus tres vistas
+// (`firma` en Mi perfil, `diagnosticos` en Diagnósticos, `respaldo` en Respaldo y exportación).
 const FichasPanel = dynamic(() => import("./panels/fichas-panel").then((m) => m.FichasPanel), { loading: PanelSkeleton });
 // CF2 (T.C): «Mi agenda» (turnero propio, contacto dentro de la anticipación, avisos), su propio chunk.
 const MiAgendaPanel = dynamic(() => import("./panels/mi-agenda-panel").then((m) => m.MiAgendaPanel), { loading: PanelSkeleton });
@@ -253,6 +293,11 @@ type Props = {
   webPushPublicKey?: string | null;
   /** CF3 (D-CF3-12): nombre del consultorio para el texto de «Compartir por WhatsApp» de «Mi agenda» (del Actor). */
   clinicName?: string;
+  /**
+   * GA SET-1 (`acceso-hc`): quien mira puede transferir la custodia de la HC (`account.manage`: Titular principal o
+   * co-titular; nunca el soporte), de la página. Ausente = false: sin la tarjeta (falla cerrado; el server lo exige igual).
+   */
+  custodyManager?: boolean;
 };
 
 export function ConfiguracionClient(props: Props) {
@@ -282,19 +327,32 @@ export function ConfiguracionClient(props: Props) {
     miAgenda: miAgenda !== null,
     miPerfil: miPerfil !== null,
     avisos: avisos !== null,
+    // GA SET-1 (C-SET3): «Accesos de soporte» es pestaña propia. PL-F1b: cualquier miembro, si la página pudo leerlos
+    // (`listSupportSessionsForTenant`); el soporte nunca (la página le manda null).
+    supportAccess: props.supportSessions !== null,
   };
   const visible = visibleConfigTabs(access, props.modules);
+  const hasModule = (m: TenantModule) => props.modules.includes(m);
+  // Lo que era «Mis fichas» (FC-3i): quien atiende, con el módulo Evoluciones. Sus tres vistas viven en tres pestañas.
+  const fichasEv = fichas !== null && hasModule("evoluciones") ? fichas : null;
   const [tab, setTabRaw] = useState<Tab>(() => initialConfigTab(props.initialTab, visible));
+  // GA SET-1 (C-SET5.4): en el celular (< 768, solo CSS) `home` = la lista de secciones y `tab` = el panel con
+  // «‹ Configuración» arriba. Con `?tab=` en la URL se entra directo a la pestaña (un link de un mail, la campana).
+  // En la compu `data-view` no cambia nada.
+  const [view, setView] = useState<ConfigView>(() => initialConfigView(props.initialTab));
+  // C-SET5.6: «Apariencia» abre el panel de siempre (no es una pestaña: no cambia la URL). Sin provider, sin entrada.
+  const tweaks = useTweaksOptional();
   // B3.4: Servicios/Coberturas de un profesional se editan en línea (no en
   // Drawer); cambiar de pestaña desmonta el editor y perdía lo cargado.
   const [practitionerDirty, setPractitionerDirty] = useState(false);
   // DIR-3c: la descripción pública del Directorio también se edita en línea.
   const [directoryDirty, setDirectoryDirty] = useState(false);
-  // FC-3i: honorífico y matrícula de «Mis fichas» también se editan en línea.
+  // FC-3i: honorífico y matrícula de lo que era «Mis fichas» también se editan en línea (hoy en sus tres vistas).
   const [fichasDirty, setFichasDirty] = useState(false);
-  // TP-3a: la política de «Cobros online» es un formulario en línea (monto, nota).
+  // TP-3a: la política de cobros es un formulario en línea (monto, nota). SET-1: también en «Cancelaciones, seña y
+  // ausencias».
   const [paymentsDirty, setPaymentsDirty] = useState(false);
-  // CF-ZF4 (B18): el tope y las reglas de la agenda de General también se editan en línea.
+  // CF-ZF4 (B18): el tope y las reglas de la agenda también se editan en línea (SET-1: las vistas de `GeneralPanel`).
   const [generalDirty, setGeneralDirty] = useState(false);
   // CF2 (T.C): la anticipación propia y el contacto de «Mi agenda» también se editan en línea.
   const [miAgendaDirty, setMiAgendaDirty] = useState(false);
@@ -309,6 +367,40 @@ export function ConfiguracionClient(props: Props) {
   // PL-3a: «Consultanos» del plan Libre abre Soporte con un mensaje prellenado. TK-U3: también `?nuevo=`.
   const [supportDraft, setSupportDraft] = useState<SupportDraft | null>(props.initialSupportDraft ?? null);
   const confirm = useConfirm();
+  const anyDirty =
+    generalDirty ||
+    practitionerDirty ||
+    directoryDirty ||
+    fichasDirty ||
+    paymentsDirty ||
+    miAgendaDirty ||
+    miPerfilDirty ||
+    siteDirty;
+  /**
+   * El dirty-guard de siempre (B3.4, CF-ZF4 B18), para cambiar de pestaña y para «‹ Configuración» (C-SET5.8). GA SET-1:
+   * los ocho flags se conservan; cada uno lo levanta la vista que está montada, así que el aviso nombra la pestaña
+   * ACTIVA con su rótulo de la barra (`CONFIG_TAB_LABEL`), no una lista de literales que se desactualizaba.
+   */
+  const confirmDiscard = useCallback(async (): Promise<boolean> => {
+    if (!anyDirty) return true;
+    const ok = await confirm({
+      title: "¿Descartar los cambios sin guardar?",
+      message: discardChangesMessage(tab),
+      tone: "danger",
+      confirmLabel: "Descartar",
+      cancelLabel: "Seguir editando",
+    });
+    if (!ok) return false;
+    setGeneralDirty(false);
+    setPractitionerDirty(false);
+    setDirectoryDirty(false);
+    setFichasDirty(false);
+    setPaymentsDirty(false);
+    setMiAgendaDirty(false);
+    setMiPerfilDirty(false);
+    setSiteDirty(false);
+    return true;
+  }, [anyDirty, tab, confirm]);
   // CF5-B: `hash` = la sección de destino (`PathHintLink` → `goTo`, «en [Horarios de Profesionales]»). La URL se
   // actualiza ANTES de montar el panel nuevo: el que interpreta su hash al montar (Profesionales, `subTabFromHash`) ya
   // lo encuentra. En la misma pestaña no hay nada que descartar: solo se va a la sección.
@@ -316,68 +408,46 @@ export function ConfiguracionClient(props: Props) {
   const setTab = useCallback(
     async (t: Tab, hash?: string | null): Promise<boolean> => {
       if (t === tab) {
+        setView("tab");
         if (hash) {
           replaceConfigUrl(t, hash);
           scrollToConfigHash(hash);
         }
         return true;
       }
-      if (
-        generalDirty ||
-        practitionerDirty ||
-        directoryDirty ||
-        fichasDirty ||
-        paymentsDirty ||
-        miAgendaDirty ||
-        miPerfilDirty ||
-        siteDirty
-      ) {
-        const where = generalDirty
-          ? "General"
-          : practitionerDirty
-            ? "Profesionales"
-            : directoryDirty
-              ? "Directorio"
-              : fichasDirty
-                ? "Mis fichas"
-                : miAgendaDirty
-                  ? "Mi agenda"
-                  : miPerfilDirty
-                    ? "Mi perfil"
-                    : siteDirty
-                    ? "Sitio web"
-                    : "Cobros online";
-        const ok = await confirm({
-          title: "¿Descartar los cambios sin guardar?",
-          message: `Tenés cambios sin guardar en ${where}. Si cambiás de pestaña, se pierden.`,
-          tone: "danger",
-          confirmLabel: "Descartar",
-          cancelLabel: "Seguir editando",
-        });
-        if (!ok) return false;
-        setGeneralDirty(false);
-        setPractitionerDirty(false);
-        setDirectoryDirty(false);
-        setFichasDirty(false);
-        setPaymentsDirty(false);
-        setMiAgendaDirty(false);
-        setMiPerfilDirty(false);
-        setSiteDirty(false);
-      }
+      if (!(await confirmDiscard())) return false;
       // Que la URL siga a la pestaña: un refresh (o el link copiado) vuelve a la misma. `replaceState` y no el router:
       // cambiar de pestaña no tiene que re-renderizar el server ni sumar entradas al historial.
       replaceConfigUrl(t, hash);
       setTabRaw(t);
+      setView("tab");
       setMpReturn(null);
       if (hash) scrollToConfigHash(hash);
       return true;
     },
-    [tab, generalDirty, practitionerDirty, directoryDirty, fichasDirty, paymentsDirty, miAgendaDirty, miPerfilDirty, siteDirty, confirm]
+    [tab, confirmDiscard]
   );
+  // C-SET5.4/5.8: «‹ Configuración» (solo se ve en el celular) vuelve a la lista con el mismo dirty-guard. Saca `tab` de
+  // la URL: un refresh en la lista vuelve a la lista (sin `tab` el celular arranca en `home`).
+  const backToList = useCallback(async () => {
+    if (!(await confirmDiscard())) return;
+    setView("home");
+    replaceConfigUrl(null);
+    if (typeof window !== "undefined") window.scrollTo({ top: 0 });
+  }, [confirmDiscard]);
+  // GA SET-1 (C-SET2.2): los alias que dependen del `#` (el server no lo ve): `?tab=soporte#accesos`,
+  // `?tab=general#funciones`, `?tab=general#portal-paciente`. Antes del primer pintado del cliente, y solo hacia una
+  // pestaña que el lector ve (C-SET2.3: si no, se queda en su inicial). `mis-fichas` ya lo redirigió la página.
+  const visibleKey = visible.join(",");
+  useLayoutEffect(() => {
+    const alias = mountAliasTarget(window.location.href, visibleKey.split(",") as Tab[]);
+    if (alias) void setTab(alias.tab, alias.hash);
+    // Solo al montar: después, la URL la escribe `setTab`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const can = (t: Tab) => visible.includes(t);
   // CF5-B: lo que usan los `PathHintLink` de los paneles. `canOpen` = la misma visibilidad de la barra: un link a una
   // pestaña que el lector no ve queda como texto (y `goTo` tampoco la abre: no hay panel que montar).
-  const visibleKey = visible.join(",");
   const tabNav = useMemo<ConfigTabNav>(() => {
     const open = (t: Tab) => visibleKey.split(",").includes(t);
     return {
@@ -396,33 +466,99 @@ export function ConfiguracionClient(props: Props) {
       canOpen: open,
     };
   }, [visibleKey, setTab]);
-  // «Accesos de soporte»: PL-F1b (decisión de Martin, 16-oct), cualquier miembro, si la página pudo leerlos. Antes
-  // era solo Titular y Administrador/a; ahora el filtro es solo el del server (`listSupportSessionsForTenant`).
-  const supportAccessVisible = props.supportSessions !== null;
   const overview = props.billingOverview ?? null;
+  const group = configTabGroupOf(tab);
+  // Acceso a la historia clínica: la custodia necesita el profesional propio (el de la fila del equipo, como Usuarios).
+  const selfPractitionerId = props.team.find((m) => m.isYou)?.practitionerId ?? null;
   return (
     // MB-1e: `.page` = el mismo flex de antes + el ancla de los 44 px < 768 (configuracion.module.css).
     <ConfigTabNavProvider value={tabNav}>
     <div className={styles.page}>
       <PageHeader eyebrow="Panel del consultorio" title="Configuración" />
 
-      <TabsBar
-        tab={tab}
-        setTab={(t) => void setTab(t)}
-        access={access}
-        modules={props.modules}
-        onPreload={preloadConfigTab}
-      />
+      {/*
+        GA SET-1 (C-SET5): barra agrupada en la compu y lista para «entrar y volver» en el celular. El contenedor lleva
+        `data-view` (lo lee el CSS bajo 768; sin `matchMedia`, ratchet `mb2-tier-ratchets`).
+      */}
+      <ConfigShell
+        view={view}
+        nav={
+          <ConfigNav
+            tab={tab}
+            visible={visible}
+            onSelect={(t) => void setTab(t)}
+            onPreload={preloadConfigTab}
+            onAppearance={tweaks ? () => tweaks.set("minimised", false) : undefined}
+          />
+        }
+      >
+          {/* C-SET5.5: el encabezado de la pestaña lo pinta el cliente (miga, rótulo y descripción), no cada panel. */}
+          <ConfigTabHeader
+            section={group.label}
+            title={CONFIG_TAB_LABEL[tab]}
+            description={CONFIG_TAB_DESC[tab]}
+            onBack={() => void backToList()}
+          />
 
+          <div data-config-panel={tab} style={{ display: "grid", gap: 16 }}>
+      {/* ── Mi cuenta ─────────────────────────────────────────────────────────────────────────────── */}
+      {tab === "mi-perfil" && can("mi-perfil") && miPerfil && (
+        <>
+          <MiPerfilPanel
+            data={miPerfil}
+            readOnly={!!props.readOnly}
+            onDirtyChange={setMiPerfilDirty}
+            // Precableado para 2-P (D-SET-7: «Usar MN 12345» propone la matrícula impresa, no la copia sola).
+            fichas={fichas?.me ?? null}
+          />
+          {/* Lo que era «Mis fichas», título y firma: «Cómo firmás», solo si atiende y hay Evoluciones (2-P lo funde). */}
+          {fichasEv && (
+            <FichasPanel
+              view="firma"
+              me={fichasEv.me}
+              backupScope={fichasEv.backupScope}
+              readOnly={!!props.readOnly}
+              onDirtyChange={setFichasDirty}
+            />
+          )}
+        </>
+      )}
+      {tab === "avisos" && can("avisos") && avisos && (
+        <>
+          <AvisosPanel data={avisos} readOnly={!!props.readOnly} />
+          {/* D-SET-11: la tarjeta de la sala de espera, todavía desde `general-panel` (2-A la muda a `#sala`; INT-2b saca
+              este montaje). `tenant={null}`: la vista `sala` no lee el consultorio. */}
+          <GeneralPanel view="sala" tenant={null} admin={props.access.tenantAdmin} sensitive={sensitive} support={props.support} />
+        </>
+      )}
+      {tab === "mi-agenda" && can("mi-agenda") && miAgenda && (
+        <MiAgendaPanel
+          data={miAgenda}
+          readOnly={!!props.readOnly}
+          onDirtyChange={setMiAgendaDirty}
+          clinicName={props.clinicName ?? ""}
+          // CF3: quien tiene «Configuración» ya trae sedes (y salas, con `schedule.configure`) en el loader; sin eso
+          // (`tenantAdmin` false → `locations` vacío) el panel las pide al montar la semana.
+          agendaCatalog={props.access.tenantAdmin ? { locations: props.locations, rooms: props.rooms } : null}
+          // CF4 PNU: la línea «Avisos» cambia de pestaña acá (con el dirty-guard), sin recargar la página.
+          onGoToAvisos={can("avisos") ? () => void setTab("avisos") : undefined}
+          // CF6d (C-QF-PRF): ídem la línea «Tu foto y tu matrícula están en Mi perfil».
+          onGoToPerfil={can("mi-perfil") ? () => void setTab("mi-perfil") : undefined}
+        />
+      )}
+      {tab === "mercado-pago" && can("mercado-pago") && myMp && (
+        <MercadoPagoTab tab="mercado-pago" account={myMp} mpReturn={mpReturn} support={props.support} />
+      )}
+
+      {/* ── Consultorio ───────────────────────────────────────────────────────────────────────────── */}
       {tab === "general" && can("general") && props.tenant && (
         <GeneralPanel
+          view="datos"
           tenant={props.tenant}
           admin={props.access.tenantAdmin}
           sensitive={sensitive}
           support={props.support}
           logo={sensitive ? props.logo ?? null : null}
-          portal={sensitive ? props.portal ?? null : null}
-          bookingPolicy={sensitive ? props.bookingPolicy ?? null : null}
           // CF3b (ZF4b): quien no ve «Plan y uso» (sin `account.billing`: Admin sin «Planes y pagos», co-titular) lee
           // «pedile al titular que amplíe el plan» en vez de un link a una pestaña que no tiene.
           seesPlan={!!props.access.billing}
@@ -430,6 +566,42 @@ export function ConfiguracionClient(props: Props) {
         />
       )}
       {tab === "sedes" && can("sedes") && <LocationsPanel locations={props.locations} rooms={props.rooms} seesPlan={!!props.access.billing} />}
+      {tab === "sitio-web" && can("sitio-web") && <SitePanel onDirtyChange={setSiteDirty} />}
+      {tab === "directorio" && can("directorio") && directory && (
+        <DirectoryPanel directory={directory} support={props.support} onDirtyChange={setDirectoryDirty} />
+      )}
+      {tab === "diagnosticos" && can("diagnosticos") && (
+        // D-SET-13: los dos catálogos juntos. «Diagnósticos personalizados» con «Configuración» y el módulo;
+        // «Diagnósticos propios» (lo que era «Mis fichas») si atiende y hay Evoluciones.
+        <>
+          {props.access.tenantAdmin && hasModule("diagnostico") && <DiagnosticosPanel conditions={props.customConditions} />}
+          {fichasEv && (
+            <FichasPanel
+              view="diagnosticos"
+              me={fichasEv.me}
+              backupScope={fichasEv.backupScope}
+              readOnly={!!props.readOnly}
+              onDirtyChange={setFichasDirty}
+            />
+          )}
+        </>
+      )}
+
+      {/* ── Agenda y turnos ───────────────────────────────────────────────────────────────────────── */}
+      {tab === "agenda" && can("agenda") && props.tenant && (
+        <GeneralPanel
+          view="agenda"
+          tenant={props.tenant}
+          admin={props.access.tenantAdmin}
+          sensitive={sensitive}
+          support={props.support}
+          onDirtyChange={setGeneralDirty}
+        />
+      )}
+      {tab === "servicios" && can("servicios") && (
+        <ServicesPanel services={props.services} practitioners={props.practitioners} ownPractitionerId={miAgenda?.practitionerId ?? null} />
+      )}
+      {tab === "obras-sociales" && can("obras-sociales") && <InsurersPanel insurers={props.insurers} />}
       {tab === "profesionales" && can("profesionales") && (
         <PractitionerPanel
           summary={props.scheduleSummary}
@@ -445,20 +617,69 @@ export function ConfiguracionClient(props: Props) {
           support={props.support}
           // CF3 PR-U (D-CF3-12): link del turnero de cada profesional en Profesionales.
           turnero={props.tenant ? { slug: props.tenant.slug, clinicName: props.tenant.name } : null}
+          // Precableado para 2-F (C-SET7: «Cancelaciones y cobros» en la ficha; solo con lo delicado).
+          bookingPolicy={sensitive ? props.bookingPolicy ?? null : null}
         />
       )}
-      {tab === "servicios" && can("servicios") && (
-        <ServicesPanel services={props.services} practitioners={props.practitioners} ownPractitionerId={miAgenda?.practitionerId ?? null} />
+      {tab === "turnero" && can("turnero") && props.tenant && (
+        <GeneralPanel
+          view="turnero"
+          tenant={props.tenant}
+          admin={props.access.tenantAdmin}
+          sensitive={sensitive}
+          support={props.support}
+          portal={sensitive ? props.portal ?? null : null}
+          seesPlan={!!props.access.billing}
+          // Precableado para 2-G («3 de 4 profesionales aparecen en el turnero»).
+          practitioners={props.scheduleSummary}
+          onDirtyChange={setGeneralDirty}
+        />
       )}
-      {tab === "obras-sociales" && can("obras-sociales") && <InsurersPanel insurers={props.insurers} />}
-      {tab === "diagnosticos" && can("diagnosticos") && <DiagnosticosPanel conditions={props.customConditions} />}
-      {tab === "directorio" && can("directorio") && directory && (
-        <DirectoryPanel directory={directory} support={props.support} onDirtyChange={setDirectoryDirty} />
+      {tab === "whatsapp" && can("whatsapp") && whatsapp && <WhatsAppPanel config={whatsapp} support={props.support} />}
+
+      {/* ── Cobros ────────────────────────────────────────────────────────────────────────────────── */}
+      {tab === "politica" && can("politica") && (
+        // D-SET-9: plazos · seña online · cobro de planes · cargo por ausencia (orden provisorio de 1-D2; el final es de
+        // 2-C). `settings` null = cobros online apagados: sin seña ni cobro de planes.
+        <MercadoPagoTab
+          tab="politica"
+          portal={sensitive ? props.portal ?? null : null}
+          bookingPolicy={sensitive ? props.bookingPolicy ?? null : null}
+          settings={onlinePayments}
+          previewServicePriceCents={props.previewServicePriceCents ?? null}
+          support={props.support}
+          onDirtyChange={setPaymentsDirty}
+        />
       )}
-      {tab === "sitio-web" && can("sitio-web") && <SitePanel onDirtyChange={setSiteDirty} />}
+      {tab === "cobros-online" && can("cobros-online") && onlinePayments && (
+        <MercadoPagoTab
+          tab="cobros-online"
+          settings={onlinePayments}
+          previewServicePriceCents={props.previewServicePriceCents ?? null}
+          mpReturn={mpReturn}
+          support={props.support}
+          onDirtyChange={setPaymentsDirty}
+        />
+      )}
+
+      {/* ── Equipo ────────────────────────────────────────────────────────────────────────────────── */}
       {tab === "usuarios" && can("usuarios") && (
-        <UsersPanel team={props.team} pending={props.pending} viewerRole={props.role} seats={props.planUsage?.seats} />
+        // SET-1: la custodia de la historia clínica se mudó a «Acceso a la historia clínica».
+        <UsersPanel team={props.team} pending={props.pending} viewerRole={props.role} seats={props.planUsage?.seats} showCustody={false} />
       )}
+      {tab === "acceso-hc" && can("acceso-hc") && props.tenant && (
+        <GeneralPanel
+          view="acceso-hc"
+          tenant={props.tenant}
+          admin={props.access.tenantAdmin}
+          sensitive={sensitive}
+          support={props.support}
+          selfPractitionerId={selfPractitionerId}
+          canTransferCustody={!!props.custodyManager && !props.support}
+        />
+      )}
+
+      {/* ── Suscripción ───────────────────────────────────────────────────────────────────────────── */}
       {tab === "plan" && can("plan") && overview && (
         // PL-D11: cambiar de plan pide step-up; `PlanTab` monta el provider del modal del código (o el aviso de 2FA).
         <PlanTab
@@ -476,93 +697,81 @@ export function ConfiguracionClient(props: Props) {
         />
       )}
       {tab === "facturacion" && can("facturacion") && overview && <BillingPanel initial={overview} />}
-      {tab === "mis-fichas" && can("mis-fichas") && fichas && (
-        <FichasPanel
-          me={fichas.me}
-          backupScope={fichas.backupScope}
-          readOnly={!!props.readOnly}
-          onDirtyChange={setFichasDirty}
-        />
-      )}
-      {tab === "mi-agenda" && can("mi-agenda") && miAgenda && (
-        <MiAgendaPanel
-          data={miAgenda}
-          readOnly={!!props.readOnly}
-          onDirtyChange={setMiAgendaDirty}
-          clinicName={props.clinicName ?? ""}
-          // CF3: quien tiene «Configuración» ya trae sedes (y salas, con `schedule.configure`) en el loader; sin eso
-          // (`tenantAdmin` false → `locations` vacío) el panel las pide al montar la semana.
-          agendaCatalog={props.access.tenantAdmin ? { locations: props.locations, rooms: props.rooms } : null}
-          // CF4 PNU: la línea «Avisos» cambia de pestaña acá (con el dirty-guard), sin recargar la página.
-          onGoToAvisos={can("avisos") ? () => void setTab("avisos") : undefined}
-          // CF6d (C-QF-PRF): ídem la línea «Tu foto y tu matrícula están en Mi perfil».
-          onGoToPerfil={can("mi-perfil") ? () => void setTab("mi-perfil") : undefined}
-        />
-      )}
-      {tab === "mi-perfil" && can("mi-perfil") && miPerfil && (
-        <MiPerfilPanel data={miPerfil} readOnly={!!props.readOnly} onDirtyChange={setMiPerfilDirty} />
-      )}
-      {tab === "avisos" && can("avisos") && avisos && <AvisosPanel data={avisos} readOnly={!!props.readOnly} />}
-      {tab === "cobros-online" && can("cobros-online") && onlinePayments && (
-        <MercadoPagoTab
-          tab="cobros-online"
-          settings={onlinePayments}
-          previewServicePriceCents={props.previewServicePriceCents ?? null}
-          mpReturn={mpReturn}
-          support={props.support}
-          onDirtyChange={setPaymentsDirty}
-        />
-      )}
-      {tab === "mercado-pago" && can("mercado-pago") && myMp && (
-        <MercadoPagoTab tab="mercado-pago" account={myMp} mpReturn={mpReturn} support={props.support} />
-      )}
-      {tab === "whatsapp" && can("whatsapp") && whatsapp && <WhatsAppPanel config={whatsapp} support={props.support} />}
+
+      {/* ── Datos ─────────────────────────────────────────────────────────────────────────────────── */}
       {tab === "archivados" && can("archivados") && (
         // C-ARC2: soporte solo mira; modo lectura tampoco restaura (el server los rechaza igual con `writableError`).
         <ArchivadosPanel readOnly={!!props.readOnly} support={!!props.support} />
       )}
-      {tab === "soporte" && can("soporte") && (
-        // PL-2d (C-PL11): la pestaña «Soporte» junta los Mensajes con el equipo de la plataforma y los Accesos de soporte.
-        // PL-F1b: Mensajes y Accesos para cualquier miembro (antes PL-D20: `tenant.admin || account.billing`).
-        <div style={{ display: "grid", gap: 16 }}>
-          <SupportMessagesPanel
-            support={props.support}
-            draft={supportDraft}
-            onDraftUsed={() => {
-              setSupportDraft(null);
-              // TK-U3: el borrador ya está en el Drawer; sin `nuevo` en la URL un refresh no lo vuelve a abrir.
-              try {
-                const url = new URL(window.location.href);
-                if (url.searchParams.has("nuevo")) {
-                  url.searchParams.delete("nuevo");
-                  window.history.replaceState(window.history.state, "", url);
-                }
-              } catch {
-                /* sin history: el borrador vale igual */
-              }
-            }}
-          />
-          {supportAccessVisible && (
-            // T3d-1g (#27): terminar un acceso es `tenant.sensitive`; el soporte (que lo tiene en `SUPPORT_CAPS`) no se
-            // termina a sí mismo desde acá (la action también lo corta: sale con «Salir de soporte»).
-            <SupportAccessPanel sessions={props.supportSessions ?? []} canEnd={sensitive && !props.support} />
-          )}
-        </div>
-      )}
       {tab === "exportar" && can("exportar") && (
-        <ExportPanel
-          blocked={exportBlocked}
-          requestedTenantId={props.exportRequestedTenantId}
-          showActive={exportActive}
+        <>
+          {canExport && (
+            <ExportPanel
+              blocked={exportBlocked}
+              requestedTenantId={props.exportRequestedTenantId}
+              showActive={exportActive}
+              // Precableado para 2-P («Traer datos»: enlace a Importar pacientes, quien tiene «Configuración»).
+              canImport={props.access.tenantAdmin}
+            />
+          )}
+          {/* Lo que era «Mis fichas», carpeta de respaldo (en este dispositivo), si atiende y hay Evoluciones. */}
+          {fichasEv && (
+            <FichasPanel
+              view="respaldo"
+              me={fichasEv.me}
+              backupScope={fichasEv.backupScope}
+              readOnly={!!props.readOnly}
+              onDirtyChange={setFichasDirty}
+            />
+          )}
+        </>
+      )}
+
+      {/* ── Ayuda ─────────────────────────────────────────────────────────────────────────────────── */}
+      {tab === "soporte" && can("soporte") && (
+        // PL-2d (C-PL11) / PL-F1b: Mensajes con el equipo de la plataforma, para cualquier miembro. SET-1: los accesos de
+        // soporte son su propia pestaña.
+        <SupportMessagesPanel
+          support={props.support}
+          draft={supportDraft}
+          onDraftUsed={() => {
+            setSupportDraft(null);
+            // TK-U3: el borrador ya está en el Drawer; sin `nuevo` en la URL un refresh no lo vuelve a abrir.
+            try {
+              const url = new URL(window.location.href);
+              if (url.searchParams.has("nuevo")) {
+                url.searchParams.delete("nuevo");
+                window.history.replaceState(window.history.state, "", url);
+              }
+            } catch {
+              /* sin history: el borrador vale igual */
+            }
+          }}
         />
       )}
+      {tab === "accesos-soporte" && can("accesos-soporte") && (
+        // T3d-1g (#27): terminar un acceso es `tenant.sensitive`; el soporte (que lo tiene en `SUPPORT_CAPS`) no se
+        // termina a sí mismo desde acá (la action también lo corta: sale con «Salir de soporte»).
+        <SupportAccessPanel sessions={props.supportSessions ?? []} canEnd={sensitive && !props.support} />
+      )}
+          </div>
+      </ConfigShell>
     </div>
     </ConfigTabNavProvider>
   );
 }
 
-function replaceConfigUrl(t: Tab, hash?: string | null): void {
+/** `null` = sin pestaña (la lista del celular). */
+function replaceConfigUrl(t: Tab | null, hash?: string | null): void {
   try {
+    if (t === null) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("tab");
+      url.searchParams.delete("mp");
+      url.hash = "";
+      window.history.replaceState(window.history.state, "", url);
+      return;
+    }
     window.history.replaceState(window.history.state, "", configTabLocation(window.location.href, t, hash));
   } catch {
     /* sin history: la pestaña vale igual */

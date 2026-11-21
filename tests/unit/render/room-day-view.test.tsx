@@ -211,7 +211,8 @@ describe("SR-U4 RoomDayView — render", () => {
       <RoomDayView dayKey={DAY} layout={empty} zoom={30} density="compact" now={NOW} onSlotClick={() => {}} onBookingClick={() => {}} practitionerById={{}} canConfigureRooms />
     );
     const text = html.replace(/<[^>]+>/g, "");
-    expect(text).toContain("Esta sede no tiene salas. Cargalas en Sedes de Configuración.");
+    // GA C7 SET-1 (Anexo C): «Sedes» se llama «Sedes y salas».
+    expect(text).toContain("Esta sede no tiene salas. Cargalas en Sedes y salas de Configuración.");
     expect(html).toContain('href="/configuracion?tab=sedes"');
     expect(text).not.toMatch(/[→›]/);
     expect(html).not.toContain("Pedile");

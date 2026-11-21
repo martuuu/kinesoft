@@ -88,11 +88,13 @@ import { archiveAccessOf, canSeeArchives, ownExerciseBlockedReason } from "@/lib
 import { capabilitiesForMember } from "@/lib/capabilities";
 import { ARCHIVE_COPY, ARCHIVE_KIND_LABEL, type ArchivedRow, type ArchivedSummary } from "@/lib/archive-types";
 import type { Role } from "@prisma/client";
+import { activeConfigTab, configNavLabels } from "../../helpers/config-nav-html";
 
 const ENT = { vertical: "KINESIOLOGY", plan: "CLINICA", publicBookingEnabled: true, moduleGrants: [], moduleRevokes: [] } as const;
 const KINE = Array.from(modulesFor(ENT));
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
-const tabsOf = (html: string) => Array.from(html.matchAll(/role="tab"[^>]*>([^<]+)</g), (m) => m[1]);
+// GA C7 SET-1 (C-SET5): la barra es `ConfigNav` (sin `role="tab"`); se lee con `data-config-tab` / `aria-current`.
+const tabsOf = configNavLabels;
 const NOW = new Date("2026-11-14T12:00:00.000Z");
 
 function wrap(node: React.ReactNode) {
@@ -213,12 +215,13 @@ describe("[ARC-U1] pestaña «Archivados» por permisos", () => {
     const withIt = page({ role: "OWNER", access: { tenantAdmin: true, billing: true, team: true, sensitive: true, archives: true } });
     const tabs = tabsOf(withIt);
     expect(tabs).toContain("Archivados");
-    expect(tabs.indexOf("Soporte")).toBe(tabs.indexOf("Archivados") + 1);
-    expect(withIt).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Archivados</);
+    // GA C7 SET-1 (§2.2): «Archivados» abre la sección Datos (antes de «Respaldo y exportación») y Ayuda va al pie.
+    expect(tabs.indexOf("Archivados")).toBeLessThan(tabs.indexOf("Mensajes con soporte"));
+    expect(activeConfigTab(withIt)).toBe("archivados");
 
     const without = page({ role: "OWNER", access: { tenantAdmin: true, billing: true, team: true, sensitive: true } });
     expect(tabsOf(without)).not.toContain("Archivados");
-    expect(without).not.toMatch(/aria-selected="true"[^>]*>Archivados</);
+    expect(activeConfigTab(without)).not.toBe("archivados");
     expect(text(without)).not.toContain(ARCHIVADOS_COPY.lead);
   });
 

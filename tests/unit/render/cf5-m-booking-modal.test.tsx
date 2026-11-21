@@ -124,12 +124,13 @@ describe("[CF5-M3] aviso de servicios como PathHint", () => {
     expect(html).not.toContain("<a ");
   });
 
-  it("sin profesionales: «Sumá uno desde [Usuarios] de Configuración», link solo para quien ve Usuarios", () => {
+  // GA C7 SET-1 (Anexo C): «Usuarios» se llama «Usuarios y permisos».
+  it("sin profesionales: «Sumá uno desde [Usuarios y permisos] de Configuración», link solo para quien ve Usuarios", () => {
     const owner = section(OWNER, { pros: 0 });
-    expect(text(owner)).toContain(`${NO_BOOKABLE_PRACTITIONERS_COPY} Sumá uno desde Usuarios de Configuración.`);
+    expect(text(owner)).toContain(`${NO_BOOKABLE_PRACTITIONERS_COPY} Sumá uno desde Usuarios y permisos de Configuración.`);
     expect(owner).toContain('href="/configuracion?tab=usuarios"');
     const self = section(SELF, { pros: 0 });
-    expect(text(self)).toContain("Sumá uno desde Usuarios de Configuración.");
+    expect(text(self)).toContain("Sumá uno desde Usuarios y permisos de Configuración.");
     expect(self).not.toContain("<a ");
   });
 });

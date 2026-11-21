@@ -11,6 +11,7 @@ import type { PlanChoice } from "@/components/configuracion/panels/plan-change-d
 import { supportDraftFromNuevo } from "@/components/configuracion/panels/support-draft-logic";
 import { MP_CONNECT_RETURNS, type MpConnectReturn } from "@/lib/mp-connect-types";
 import { archiveAccessOf, canSeeArchives } from "@/lib/archive-logic";
+import { configAliasRedirect } from "@/lib/path-hints";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,9 @@ export default async function ConfiguracionPage({
 }: {
   searchParams?: { tab?: string | string[]; tenant?: string | string[]; mp?: string | string[]; nuevo?: string | string[] };
 }) {
+  // GA SET-1 (C-SET2.1): `?tab=mis-fichas` (la barra vieja, favoritos) va a su destino antes de leer nada.
+  const aliasTo = configAliasRedirect(searchParams ?? {});
+  if (aliasTo) redirect(aliasTo);
   const actor = await getActor();
   // B1.7: rol desde `lib/authz` (cacheado por request) y criterio de `lib/capabilities`.
   const role = await getMembershipRole(actor);
@@ -196,6 +200,9 @@ export default async function ConfiguracionPage({
       webPushPublicKey={miAgenda ? webPushVapid()?.publicKey ?? null : null}
       // CF3 (D-CF3-12): el texto de «Compartir por WhatsApp» del link propio nombra al consultorio (del Actor: 0 queries).
       clinicName={actor.tenantName}
+      // GA SET-1 (`acceso-hc`): la tarjeta de custodia de la HC es del Titular principal y del co-titular
+      // (`account.manage`, la que exige `transferClinicalCustody`); la decide la capacidad, no el rol.
+      custodyManager={!actor.support && caps.has("account.manage")}
     />
   );
 }

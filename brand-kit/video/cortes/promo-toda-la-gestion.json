@@ -3,12 +3,14 @@
   "nombre": "Promo · Toda la gestión, en un solo lugar",
   "formato": "1080x1920",
   "cuadros_por_segundo": 30,
-  "duracion_s": 8,
-  "cuadros": 240,
+  "duracion_s": 16,
+  "cuadros": 480,
   "bpm": 120,
   "pulso_s": 0.5,
-  "pulsos": 16,
-  "nota": "Todos los tiempos caen en un pulso (0,5 s) o en un medio pulso (0,25 s) de 120 BPM. «corte» = cambia el plano; «acento» = cambia algo adentro del plano; «marca» = animación del logo (A5, A6, C2).",
+  "pulsos": 32,
+  "aire_inicio_s": 0.5,
+  "aire_final_s": 2.5,
+  "nota": "Todos los tiempos caen en un pulso (0,5 s) o en un medio pulso (0,25 s) de 120 BPM. «corte» = cambia el plano; «acento» = cambia algo adentro del plano; «marca» = animación del logo (A5, A6, C2); «aire» = cuadro quieto al principio y al final, para que la música entre y salga con un fundido sin cortar nada.",
   "leyenda": null,
   "cortes": [
     {
@@ -16,8 +18,8 @@
       "cuadro": 0,
       "codigo": "00:00:00",
       "pulso": 1,
-      "tipo": "corte",
-      "que": "El titular de la marca, un renglón por pulso"
+      "tipo": "aire",
+      "que": "Aire: el primer cuadro quieto 0,5 s (entra la música)"
     },
     {
       "t": 0.5,
@@ -25,7 +27,7 @@
       "codigo": "00:00:15",
       "pulso": 2,
       "tipo": "acento",
-      "que": "segundo renglón"
+      "que": "Empieza a moverse · El titular de la marca, un renglón por pulso"
     },
     {
       "t": 1,
@@ -33,7 +35,7 @@
       "codigo": "00:01:00",
       "pulso": 3,
       "tipo": "acento",
-      "que": "tercer renglón"
+      "que": "segundo renglón"
     },
     {
       "t": 1.5,
@@ -41,7 +43,7 @@
       "codigo": "00:01:15",
       "pulso": 4,
       "tipo": "acento",
-      "que": "punto lima · «Agenda»"
+      "que": "tercer renglón"
     },
     {
       "t": 2,
@@ -49,7 +51,7 @@
       "codigo": "00:02:00",
       "pulso": 5,
       "tipo": "acento",
-      "que": "«Turnos online»"
+      "que": "punto lima · «Agenda»"
     },
     {
       "t": 2.5,
@@ -57,7 +59,7 @@
       "codigo": "00:02:15",
       "pulso": 6,
       "tipo": "acento",
-      "que": "«Historia clínica»"
+      "que": "«Turnos online»"
     },
     {
       "t": 3,
@@ -65,47 +67,31 @@
       "codigo": "00:03:00",
       "pulso": 7,
       "tipo": "acento",
-      "que": "«Cobros»"
+      "que": "«Historia clínica»"
     },
     {
       "t": 3.5,
       "cuadro": 105,
       "codigo": "00:03:15",
       "pulso": 8,
-      "tipo": "corte",
-      "que": "El producto: la agenda del día y el turnero en el celular"
-    },
-    {
-      "t": 4,
-      "cuadro": 120,
-      "codigo": "00:04:00",
-      "pulso": 9,
       "tipo": "acento",
-      "que": "el paciente elige 10:30"
-    },
-    {
-      "t": 4.5,
-      "cuadro": 135,
-      "codigo": "00:04:15",
-      "pulso": 10,
-      "tipo": "acento",
-      "que": "«Confirmar turno»"
+      "que": "«Cobros»"
     },
     {
       "t": 5,
       "cuadro": 150,
       "codigo": "00:05:00",
       "pulso": 11,
-      "tipo": "acento",
-      "que": "«¡Turno confirmado!»"
+      "tipo": "corte",
+      "que": "El producto: la agenda del día y el turnero en el celular"
     },
     {
-      "t": 5.5,
-      "cuadro": 165,
-      "codigo": "00:05:15",
-      "pulso": 12,
-      "tipo": "corte",
-      "que": "Cierre con el logo (A1)"
+      "t": 6,
+      "cuadro": 180,
+      "codigo": "00:06:00",
+      "pulso": 13,
+      "tipo": "acento",
+      "que": "el paciente elige 10:30"
     },
     {
       "t": 6.5,
@@ -113,7 +99,7 @@
       "codigo": "00:06:15",
       "pulso": 14,
       "tipo": "acento",
-      "que": "bajada"
+      "que": "«Confirmar turno»"
     },
     {
       "t": 7,
@@ -121,7 +107,39 @@
       "codigo": "00:07:00",
       "pulso": 15,
       "tipo": "acento",
+      "que": "«¡Turno confirmado!»"
+    },
+    {
+      "t": 9,
+      "cuadro": 270,
+      "codigo": "00:09:00",
+      "pulso": 19,
+      "tipo": "corte",
+      "que": "Cierre con el logo (A1)"
+    },
+    {
+      "t": 10,
+      "cuadro": 300,
+      "codigo": "00:10:00",
+      "pulso": 21,
+      "tipo": "acento",
+      "que": "bajada"
+    },
+    {
+      "t": 10.5,
+      "cuadro": 315,
+      "codigo": "00:10:15",
+      "pulso": 22,
+      "tipo": "acento",
       "que": "botón «Link en la bio»"
+    },
+    {
+      "t": 13.5,
+      "cuadro": 405,
+      "codigo": "00:13:15",
+      "pulso": 28,
+      "tipo": "aire",
+      "que": "Aire: todo quieto 2,5 s hasta el final (fundido de la música)"
     }
   ]
 }

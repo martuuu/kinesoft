@@ -68,6 +68,11 @@ export function ExportPanel({
   requestedTenantId?: string | null;
   /** false = no es Titular ni co-titular del consultorio activo (solo ve los bloqueados). */
   showActive?: boolean;
+  /**
+   * GA SET-1 (Anexo D, precableado para 2-P): quien tiene «Configuración» ve «Traer datos» (enlace a Importar pacientes).
+   * Todavía no se usa.
+   */
+  canImport?: boolean;
 }) {
   const ordered = orderExportBlocks(blocked, requestedTenantId);
   const requestedBlocked = !!requestedTenantId && blocked.some((b) => b.tenantId === requestedTenantId);

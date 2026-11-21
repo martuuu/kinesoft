@@ -35,6 +35,8 @@ vi.mock("@/lib/practice-assets", () => ({
 
 // [PP-STAFF1] general-panel monta «Portal del paciente», que importa sus actions (lib/portal-settings, "use server"):
 // fuera, igual que las de arriba (cargarlas arrastra `lib/session` y su `cache` de React, que este entorno no tiene).
+vi.mock("@/lib/clinical-grants", () => ({ listCustodyCandidates: async () => ({ ok: false, error: "x" }), transferClinicalCustody: async () => ({ ok: true, data: undefined }) }));
+vi.mock("@/lib/two-factor", () => ({ getStepUpOptions: async () => ({ ok: false, error: "x" }) }));
 vi.mock("@/lib/portal-settings", () => ({
   savePortalSettings: async () => ({ ok: true }),
   savePlanPaymentMode: async () => ({ ok: true }),

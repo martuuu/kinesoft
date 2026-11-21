@@ -122,6 +122,7 @@ import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 import { ToastProvider } from "@/components/ui/toast";
 import { modulesFor } from "@/lib/tenant-modules";
 import type { ConfiguracionMiAgendaData } from "@/lib/configuracion-page-loader";
+import { activeConfigTab } from "../../helpers/config-nav-html";
 
 const KINE = Array.from(
   modulesFor({ vertical: "KINESIOLOGY", plan: "CLINICA", publicBookingEnabled: true, moduleGrants: [], moduleRevokes: [] })
@@ -209,12 +210,14 @@ describe("[CF3-AUU2] pestañas e inicial por rol", () => {
     expect(initialConfigTab("general", v)).toBe("mi-agenda");
     for (const t of ["general", "sedes", "profesionales", "sitio-web"] as const) expect(v).not.toContain(t);
     const html = page({ tenantAdmin: false, billing: false, team: false }, DATA);
-    expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Mi agenda</);
+    expect(activeConfigTab(html)).toBe("mi-agenda");
   });
 
   it("[CF3-AUU2-2] Profesional con «Planes y pagos» delegado también entra a «Mi agenda» (antes, «Plan y uso»)", () => {
     const v = visibleConfigTabs({ ...PRO, billing: true }, KINE);
-    expect(v[0]).toBe("plan");
+    // GA C7 SET-1 (§2.2): «Mi cuenta» abre la barra y «Suscripción» va después del consultorio.
+    expect(v).toContain("plan");
+    expect(v.indexOf("mi-agenda")).toBeLessThan(v.indexOf("plan"));
     expect(initialConfigTab(undefined, v)).toBe("mi-agenda");
     // Por URL sigue abriendo lo que pidió.
     expect(initialConfigTab("facturacion", v)).toBe("facturacion");
@@ -231,20 +234,23 @@ describe("[CF3-AUU2] pestañas e inicial por rol", () => {
     const secretaria: ConfigTabAccess = { ...NONE, tenantAdmin: true };
     const v = visibleConfigTabs(secretaria, KINE);
     expect(v).not.toContain("mi-agenda");
-    expect(initialConfigTab("mi-agenda", v)).toBe("general");
+    // GA C7 SET-1 (D-SET-25, §10 P7): la Secretaría con «Configuración» ya no ve «Datos del consultorio» (todo delicado)
+    // y entra por «Horarios y reglas».
+    expect(initialConfigTab("mi-agenda", v)).toBe("agenda");
     expect(initialConfigTab(undefined, visibleConfigTabs(NONE, KINE))).toBe("soporte");
   });
 
-  it("[CF3-AUU2-5] «Sitio web»: con `tenant.sensitive`, justo después de «Directorio»; se abre por URL", () => {
+  it("[CF3-AUU2-5] «Sitio web»: con `tenant.sensitive`, justo antes de «Directorio»; se abre por URL", () => {
     expect(CONFIG_TABS).toContain("sitio-web");
     const v = visibleConfigTabs(OWNER, KINE);
-    expect(v.indexOf("sitio-web")).toBe(v.indexOf("directorio") + 1);
+    // GA C7 SET-1 (§2.2, sección Consultorio): «Sitio web» va antes de «Directorio» (antes, al revés).
+    expect(v.indexOf("directorio")).toBe(v.indexOf("sitio-web") + 1);
     // Sin directorio, igual existe (en su lugar del orden).
     expect(visibleConfigTabs({ ...OWNER, directory: false }, KINE)).toContain("sitio-web");
     // La Secretaria con «Configuración» (sin lo delicado) no.
     expect(visibleConfigTabs({ ...NONE, tenantAdmin: true }, KINE)).not.toContain("sitio-web");
     const html = page({ tenantAdmin: true, billing: true, team: true, sensitive: true }, null, "sitio-web");
-    expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Sitio web</);
+    expect(activeConfigTab(html)).toBe("sitio-web");
     expect(html).toContain("data-site-panel");
   });
 });

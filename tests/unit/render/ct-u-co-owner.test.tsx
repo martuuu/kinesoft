@@ -44,7 +44,7 @@ import {
   memberLicenseText,
   teamRowAccess,
 } from "@/components/configuracion/panels/users-co-owner-logic";
-import { TabsBar, visibleConfigTabs, type ConfigTabAccess } from "@/components/configuracion/controls";
+import { visibleConfigTabs, type ConfigTabAccess } from "@/components/configuracion/controls";
 import { MemberRow } from "@/components/plataforma/team/team-panel";
 import { TenantChoiceProvider, TenantSwitcher } from "@/components/layout/tenant-switcher";
 import type { TenantOption } from "@/lib/tenant-choice";
@@ -52,6 +52,7 @@ import { TenantModulesProvider } from "@/components/layout/tenant-modules-contex
 import { modulesFor } from "@/lib/tenant-modules";
 import { CO_OWNER_LABEL, roleLabelWithCoOwner, tenantOptionRoleLabel, type TeamMemberView } from "@/lib/co-owner-types";
 import type { PlatformTeamMemberRow } from "@/lib/invitations-types";
+import { configTabLabels } from "../../helpers/config-nav-html";
 
 const member = (p: Partial<TeamMemberView> & Pick<TeamMemberView, "membershipId" | "fullName" | "role">): TeamMemberView => ({
   userId: `u-${p.membershipId}`,
@@ -214,17 +215,21 @@ describe("[CT-U-4] Secretaria", () => {
 
 describe("[CT-U-5] pestañas de Configuración por rol", () => {
   const KINE = Array.from(modulesFor({ vertical: "KINESIOLOGY", plan: "INDIVIDUAL", publicBookingEnabled: false, moduleGrants: [], moduleRevokes: [] }));
-  const tabs = (html: string) => Array.from(html.matchAll(/role="tab"[^>]*>([^<]+)</g), (m) => m[1]);
+  // GA C7 INT-1 (C-SET5): `TabsBar` se borró (la barra es `ConfigNav`); la lista sale de `visibleConfigTabs`, que es lo
+  // que pinta la barra, con los rótulos del registro.
+  const tabs = (a: ConfigTabAccess) => configTabLabels(visibleConfigTabs(a, KINE));
   const PRINCIPAL: ConfigTabAccess = { tenantAdmin: true, billing: true, team: true, canExport: true, sensitive: true };
   const CO_OWNER: ConfigTabAccess = { tenantAdmin: true, billing: false, team: true, canExport: false, sensitive: true, coOwner: true };
   const COMMON: ConfigTabAccess = { tenantAdmin: false, billing: false, team: false, canExport: false };
   const SECRE: ConfigTabAccess = { tenantAdmin: true, billing: false, team: false, canExport: false, sensitive: false };
 
   it("[CT-U-5a] co-titular: lo del Titular (Usuarios y Exportar datos) sin «Plan y uso» ni «Facturación»", () => {
-    const t = tabs(renderToStaticMarkup(<TabsBar tab="general" setTab={() => {}} access={CO_OWNER} modules={KINE} />));
-    expect(t).toContain("Usuarios");
-    expect(t).toContain("Exportar datos");
-    expect(t).toContain("General");
+    const t = tabs(CO_OWNER);
+    // GA C7 SET-1 (Anexo C): Usuarios → «Usuarios y permisos», Exportar datos → «Respaldo y exportación», General →
+    // «Datos del consultorio».
+    expect(t).toContain("Usuarios y permisos");
+    expect(t).toContain("Respaldo y exportación");
+    expect(t).toContain("Datos del consultorio");
     expect(t).not.toContain("Plan y uso");
     expect(t).not.toContain("Facturación");
   });
@@ -233,9 +238,8 @@ describe("[CT-U-5] pestañas de Configuración por rol", () => {
     const v = visibleConfigTabs({ ...CO_OWNER, billing: true }, KINE);
     expect(v).not.toContain("plan");
     expect(v).not.toContain("facturacion");
-    // `canExport` pisado por el TabsBar (BO-Z B6) no le saca «Exportar» al co-titular.
-    const t = tabs(renderToStaticMarkup(<TabsBar tab="general" setTab={() => {}} access={CO_OWNER} canExport={false} modules={KINE} />));
-    expect(t).toContain("Exportar datos");
+    // `canExport` en false (BO-Z B6: lo calcula la página) no le saca «Respaldo y exportación» al co-titular.
+    expect(tabs({ ...CO_OWNER, canExport: false })).toContain("Respaldo y exportación");
   });
 
   it("[CT-U-5c] Titular principal: todo; profesional común y Secretaria: ni Usuarios, ni Exportar, ni el plan", () => {

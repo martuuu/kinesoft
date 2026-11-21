@@ -159,7 +159,8 @@ describe("[TK] copy de tickets", () => {
     expect(sessionTicketReceived("ana@x.com")).toBe("Recibimos tu mensaje. Te respondemos a ana@x.com.");
     expect(sessionTicketMailFallback("soporte@x.com")).toBe("¿Preferís el mail? Escribinos a soporte@x.com.");
     expect(TICKET_ERROR_COPY.notAdmin.startsWith("Avisale al titular")).toBe(true);
-    expect(TICKET_ERROR_COPY.usableTenant).toBe("Escribinos desde Soporte, en Configuración.");
+    // GA C7 SET-1 (Anexo C): «Soporte» pasó a «Mensajes con soporte» (sale de `PATH_HINTS`).
+    expect(TICKET_ERROR_COPY.usableTenant).toBe("Escribinos desde Mensajes con soporte, en Configuración.");
     expect(TICKET_ERROR_COPY.dailyCap.length).toBeGreaterThan(0);
     expect(TICKET_ERROR_COPY.noSession.length).toBeGreaterThan(0);
     expect(SESSION_TICKET_LIMIT).toEqual({ limit: 5, windowMs: 24 * 60 * 60_000 });

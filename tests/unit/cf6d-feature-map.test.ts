@@ -26,6 +26,9 @@
  * la tabla es con todo prendido (cobros online, directorio, WhatsApp y VAPID), lo máximo a lo que se puede llegar; el bloque
  * «todo apagado» fija qué cae con el entorno de prod de hoy, y nada más.
  *
+ * GA SET-1 (C-SET4): los DATOS (`PROFILES`, `MAP`, las listas del Anexo A y los menús) viven en `tests/helpers/feature-map.ts`
+ * (H-AYU-1: los importa también el test de la ayuda). Este archivo arma los símbolos reales y compara.
+ *
  * Supuestos (los mismos del loader con datos): el profesional que atiende tiene su fila de `Practitioner` (sin ella «Mis
  * fichas» y «Mi agenda» vienen en null), un solo consultorio (sin «Cambiar de consultorio») y módulos de Kinesiología CLINICA.
  * «Instalar la app» no aparece en el render del server (la decide el navegador): no está en los menús.
@@ -66,6 +69,8 @@ vi.mock("react", async (importOriginal) => {
 });
 
 import { CONFIG_TABS, initialConfigTab, visibleConfigTabs, type ConfigTabAccess, type Tab } from "@/components/configuracion/controls";
+import { CONFIG_TAB_GROUPS } from "@/lib/path-hints";
+import { CONTRACT_ROLES, MAP, OFF_ITEMS, OFF_TABS, PROFILES, type Name, type Profile } from "@/tests/helpers/feature-map";
 import { AccountMenuPanel } from "@/components/layout/topbar-account-menu-panel";
 import { showsPublicProfileEntry } from "@/components/layout/topbar-account-menu";
 import { MobileNavDrawer } from "@/components/layout/mobile-nav-drawer";
@@ -85,7 +90,6 @@ import { archiveAccessOf, canSeeArchives } from "@/lib/archive-logic";
 import { mpConnectMode, webPushVapid } from "@/lib/env";
 import { directoryMode } from "@/lib/directory-mode";
 import { miPerfilTabFor, whatsappTabFor } from "@/lib/configuracion-page-loader";
-import type { MemberAccess } from "@/lib/saas-plans-types";
 
 const ENT = {
   vertical: "KINESIOLOGY",
@@ -112,6 +116,7 @@ function extractFn(src: string, name: string): string {
 const GATE_DEPS = { isClinicalMember, isPatientOwnerRecipient, miPerfilTabFor, modulesFor, roomsEnabled, mpConnectMode, directoryMode, webPushVapid };
 
 type Gates = {
+  support: boolean;
   team: boolean;
   sensitive: boolean;
   directory: boolean;
@@ -130,42 +135,7 @@ const gatesFor = (() => {
   ) => Gates;
 })();
 
-// ─── Perfiles ───────────────────────────────────────────────────────────────────────────────────────────────────────
-
-const m = (role: MemberAccess["role"], extra: Partial<MemberAccess> = {}): MemberAccess => ({
-  role,
-  clinical: false,
-  grantSettings: false,
-  grantBilling: false,
-  ...extra,
-});
-type Profile = { membership: MemberAccess | null; practitionerId: string | null; support?: true };
-
-/** Los 7 del contrato (C-QF-GRD) + las delegaciones que cambian lo que se ve + el soporte (no es miembro). */
-const PROFILES = {
-  "Titular que atiende": { membership: m("OWNER", { clinical: true }), practitionerId: "p_own" },
-  "Titular que no atiende": { membership: m("OWNER"), practitionerId: null },
-  "Co-titular": { membership: m("PRACTITIONER", { clinical: true, grantCoOwner: true }), practitionerId: "p_co" },
-  Profesional: { membership: m("PRACTITIONER", { clinical: true }), practitionerId: "p_pro" },
-  "Profesional con «Configuración»": { membership: m("PRACTITIONER", { clinical: true, grantSettings: true }), practitionerId: "p_cfg" },
-  Secretaria: { membership: m("ASSISTANT"), practitionerId: null },
-  "Secretaria con «Configuración»": { membership: m("ASSISTANT", { grantSettings: true }), practitionerId: null },
-  Admin: { membership: m("ADMIN"), practitionerId: null },
-  "Admin con «Configuración»": { membership: m("ADMIN", { grantSettings: true }), practitionerId: null },
-  "Facturación": { membership: m("BILLING"), practitionerId: null },
-  "Facturación con «Planes y pagos»": { membership: m("BILLING", { grantBilling: true }), practitionerId: null },
-  Soporte: { membership: null, practitionerId: null, support: true },
-} satisfies Record<string, Profile>;
-type Name = keyof typeof PROFILES;
-const CONTRACT_ROLES: readonly Name[] = [
-  "Titular que atiende",
-  "Titular que no atiende",
-  "Co-titular",
-  "Profesional",
-  "Secretaria",
-  "Admin",
-  "Facturación",
-];
+// ─── Perfiles: `tests/helpers/feature-map.ts` ───────────────────────────────────────────────────────────────────────
 
 const actorOf = (p: Profile) => ({
   tenantId: "t1",
@@ -204,6 +174,9 @@ function accessOf(p: Profile): Required<ConfigTabAccess> {
     miAgenda: g.miAgenda,
     miPerfil: g.miPerfil,
     avisos: g.avisos,
+    // GA SET-1 (C-SET3): `props.supportSessions !== null`; el loader las lee con `g.support` (todo miembro, nunca el
+    // soporte).
+    supportAccess: g.support,
   };
 }
 
@@ -267,151 +240,7 @@ function mas(p: Profile): string[] {
   return [...html.matchAll(/<(a|button)[^>]*class="k-sheet-row[^"]*"[^>]*>([\s\S]*?)<\/\1>/g)].map((x) => label(x[2]));
 }
 
-// ─── EL MAPA (con todo prendido). Editarlo = escribir el motivo en `why`. ──────────────────────────────────────────
-
-type Row = {
-  tabs: readonly Tab[];
-  initial: Tab;
-  menu: readonly string[] | null;
-  /** `ProfileMenu` (barra lateral del Inicio). */
-  sidebar: readonly string[] | null;
-  mas: readonly string[] | null;
-  why: string;
-};
-
-/** Lo del consultorio que ve quien tiene «Configuración» y lo delicado (`tenant.sensitive`). */
-const CONSULTORIO: readonly Tab[] = [
-  "general",
-  "sedes",
-  "profesionales",
-  "servicios",
-  "obras-sociales",
-  "cobros-online",
-  "whatsapp",
-  "diagnosticos",
-  "directorio",
-  "sitio-web",
-  "usuarios",
-];
-/** Lo personal de quien atiende (con ficha propia). */
-const ATIENDE: readonly Tab[] = ["mi-perfil", "mi-agenda", "avisos", "mis-fichas", "mercado-pago"];
-
-const MENU_ATIENDE = [
-  "Apariencia",
-  "Mi agenda",
-  "Ayuda y soporte",
-  "Mi perfil",
-  "Mi perfil público",
-  "Mi Mercado Pago",
-  "Seguridad de la cuenta",
-  "Cerrar sesión",
-];
-const MENU_NO_ATIENDE = ["Apariencia", "Ayuda y soporte", "Mi perfil", "Seguridad de la cuenta", "Cerrar sesión"];
-/** Menú de cuenta de la barra lateral (chrome default de escritorio), QF-E2E-B-H1: «Mi perfil» para todo miembro. */
-const SIDEBAR_ATIENDE = ["Ajustes", "Mi perfil", "Seguridad de la cuenta", "Mi agenda", "Ayuda y soporte", "Mi Mercado Pago", "Cerrar sesión"];
-const SIDEBAR_NO_ATIENDE = ["Ajustes", "Mi perfil", "Seguridad de la cuenta", "Ayuda y soporte", "Cerrar sesión"];
-const AJUSTES = ["Configuración", "Apariencia", "Ayuda y soporte"];
-const CLINICO = ["Planes", "Seguimiento", "Ejercicios", "Terapia Manual"];
-const MAS_STAFF = ["Caja", "Cobros", "Reportes", ...AJUSTES, "Mi perfil", "Cerrar sesión"];
-
-const MAP: Record<Name, Row> = {
-  "Titular que atiende": {
-    tabs: [...CONSULTORIO, "plan", "facturacion", ...ATIENDE, "archivados", "soporte", "exportar"],
-    initial: "general",
-    menu: MENU_ATIENDE,
-    sidebar: SIDEBAR_ATIENDE,
-    mas: [...CLINICO, "Caja", "Cobros", "Reportes", ...AJUSTES, "Mi perfil", "Mi perfil público", "Cerrar sesión"],
-    why: "Todo (OWNER + clínico). Entra por General (D-CF3-13); «Mi perfil» primera de las personales (C-QF-PRF).",
-  },
-  "Titular que no atiende": {
-    tabs: [...CONSULTORIO, "plan", "facturacion", "mi-perfil", "avisos", "archivados", "soporte", "exportar"],
-    initial: "general",
-    menu: MENU_NO_ATIENDE,
-    sidebar: SIDEBAR_NO_ATIENDE,
-    mas: MAS_STAFF,
-    why: "Sin lo clínico (decisión 8, H-PL1): sin «Mi agenda», «Mis fichas», «Mi Mercado Pago» ni Planes/Seguimiento/Ejercicios. «Avisos» por «Paciente nuevo» (D-CF4-6, con VAPID). «Mi perfil» es su ÚNICO camino a la foto (hallazgo 4 de §37.1).",
-  },
-  "Co-titular": {
-    tabs: [...CONSULTORIO, ...ATIENDE, "archivados", "soporte", "exportar"],
-    initial: "general",
-    menu: MENU_ATIENDE,
-    sidebar: SIDEBAR_ATIENDE,
-    mas: [...CLINICO, "Caja", "Cobros", "Reportes", ...AJUSTES, "Mi perfil", "Mi perfil público", "Cerrar sesión"],
-    why: "Lo del Titular salvo la suscripción: nunca «Plan y uso» ni «Facturación»; «Exportar datos» sí (CF3b, decisión de Martin del 05-nov, CT-K1).",
-  },
-  Profesional: {
-    tabs: [...ATIENDE, "archivados", "soporte"],
-    initial: "mi-agenda",
-    menu: MENU_ATIENDE,
-    sidebar: SIDEBAR_ATIENDE,
-    mas: [...CLINICO, "Caja", "Reportes", ...AJUSTES, "Mi perfil", "Mi perfil público", "Cerrar sesión"],
-    why: "Lo personal + Archivados de lo propio + Soporte (PL-F1b). Entra por «Mi agenda» (D-CF3-13). Sin «Cobros» (la plata online del consultorio).",
-  },
-  "Profesional con «Configuración»": {
-    tabs: [...CONSULTORIO, ...ATIENDE, "archivados", "soporte"],
-    initial: "general",
-    menu: MENU_ATIENDE,
-    sidebar: SIDEBAR_ATIENDE,
-    mas: [...CLINICO, "Caja", "Reportes", ...AJUSTES, "Mi perfil", "Mi perfil público", "Cerrar sesión"],
-    why: "«Configuración» le abre lo del consultorio y lo delicado (T3, decisión 4 del 19-oct); la suscripción y Exportar, no.",
-  },
-  Secretaria: {
-    tabs: ["mi-perfil", "archivados", "soporte"],
-    initial: "mi-perfil",
-    menu: MENU_NO_ATIENDE,
-    sidebar: SIDEBAR_NO_ATIENDE,
-    mas: MAS_STAFF,
-    why: "Sin delegaciones: «Mi perfil» (C-QF-PRF; antes entraba por Soporte, QF-PRF-D3), Archivados de lo que opera (C-ARC3) y Soporte.",
-  },
-  "Secretaria con «Configuración»": {
-    tabs: ["general", "sedes", "profesionales", "servicios", "obras-sociales", "diagnosticos", "mi-perfil", "archivados", "soporte"],
-    initial: "general",
-    menu: MENU_NO_ATIENDE,
-    sidebar: SIDEBAR_NO_ATIENDE,
-    mas: MAS_STAFF,
-    why: "Corte de staff (T3, decisión 3 del 19-oct): lo operativo, nunca lo delicado (cobros online, WhatsApp, directorio, sitio web, usuarios).",
-  },
-  Admin: {
-    tabs: ["mi-perfil", "archivados", "soporte"],
-    initial: "mi-perfil",
-    menu: MENU_NO_ATIENDE,
-    sidebar: SIDEBAR_NO_ATIENDE,
-    mas: MAS_STAFF,
-    why: "ADMIN sin «Configuración» delegada (PL-1, C-PL5): como la Secretaria. Nunca atiende (§20.17).",
-  },
-  "Admin con «Configuración»": {
-    tabs: [...CONSULTORIO, "mi-perfil", "archivados", "soporte"],
-    initial: "general",
-    menu: MENU_NO_ATIENDE,
-    sidebar: SIDEBAR_NO_ATIENDE,
-    mas: MAS_STAFF,
-    why: "El ADMIN de siempre (backfill de M8): lo del consultorio y lo delicado; ni la suscripción ni Exportar (BO5-C).",
-  },
-  "Facturación": {
-    tabs: ["mi-perfil", "soporte"],
-    initial: "mi-perfil",
-    menu: MENU_NO_ATIENDE,
-    sidebar: SIDEBAR_NO_ATIENDE,
-    mas: ["Cobros", "Reportes", ...AJUSTES, "Mi perfil", "Cerrar sesión"],
-    why: "«Mi perfil» y Soporte. Sin Archivados (ARC-K-H4: ningún tipo le corresponde) ni Caja.",
-  },
-  "Facturación con «Planes y pagos»": {
-    tabs: ["mi-perfil", "soporte"],
-    initial: "mi-perfil",
-    menu: MENU_NO_ATIENDE,
-    sidebar: SIDEBAR_NO_ATIENDE,
-    mas: ["Cobros", "Reportes", ...AJUSTES, "Mi perfil", "Cerrar sesión"],
-    why: "«Planes y pagos» no le abre nada: el corte de staff le saca `account.billing` (T3, decisión 3). Ver QF-GRD-H7.",
-  },
-  Soporte: {
-    tabs: [...CONSULTORIO, "archivados", "soporte"],
-    initial: "general",
-    menu: null,
-    sidebar: null,
-    mas: null,
-    why: "No es miembro: sin «Mi perfil» (su foto no es de este consultorio), sin la suscripción ni Exportar (BO-D4); lo del consultorio en solo lectura (SUPPORT_CAPS). El chrome no sabe si es soporte (QF-PRF-D2): sus menús no se fijan acá.",
-  },
-};
+// ─── EL MAPA: `tests/helpers/feature-map.ts` (editarlo = escribir el motivo en `why`) ─────────────────────────────
 
 // ─── Tests ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -458,11 +287,27 @@ describe("[CF6D-GRD1] mapa de funciones por rol: pestañas de Configuración, me
     const reached = new Set(PROFILE_NAMES.flatMap((n) => MAP[n].tabs));
     expect([...CONFIG_TABS].filter((t) => !reached.has(t))).toEqual([]);
   });
+
+  it("toda pestaña pertenece a un grupo de la barra (C-SET4.3)", () => {
+    const grouped = CONFIG_TAB_GROUPS.flatMap((g) => g.tabs);
+    for (const t of CONFIG_TABS) expect(grouped.filter((x) => x === t), t).toHaveLength(1);
+  });
+
+  it("`initialConfigTab` por rol (D-SET-25): con `?tab=` visible esa; con una que no ve, o sin `tab`, la inicial del rol", () => {
+    for (const n of PROFILE_NAMES) {
+      const vis = visibleConfigTabs(accessOf(PROFILES[n]), KINE);
+      expect(initialConfigTab(undefined, vis), n).toBe(MAP[n].initial);
+      expect(initialConfigTab("plan", vis), n).toBe(vis.includes("plan") ? "plan" : MAP[n].initial);
+      // `mis-fichas` se retiró: el alias lleva a «Mi perfil» si la ve (todo miembro); si no, la inicial.
+      expect(initialConfigTab("mis-fichas", vis), n).toBe(vis.includes("mi-perfil") ? "mi-perfil" : MAP[n].initial);
+    }
+    // La Secretaria con «Configuración» que entra por un link a «Datos del consultorio» cae en «Horarios y reglas».
+    const sec = visibleConfigTabs(accessOf(PROFILES["Secretaria con «Configuración»"]), KINE);
+    expect(initialConfigTab("general", sec)).toBe("agenda");
+  });
 });
 
 describe("[CF6D-GRD1] todo apagado (el entorno de prod de hoy): qué cae y nada más", () => {
-  const OFF_TABS: readonly Tab[] = ["cobros-online", "whatsapp", "directorio", "mercado-pago"];
-  const OFF_ITEMS = ["Mi perfil público", "Mi Mercado Pago", "Cobros"];
   const off = <T,>(fn: () => T): T => {
     const saved = { ...ENV };
     Object.assign(ENV, { mp: "off", directory: "off", whatsapp: "off", vapid: false });
@@ -476,9 +321,9 @@ describe("[CF6D-GRD1] todo apagado (el entorno de prod de hoy): qué cae y nada 
   it.each(PROFILE_NAMES)("%s", (n) => {
     const p = PROFILES[n];
     const row = MAP[n];
-    // Sin VAPID, «Avisos» se va solo para quien no atiende (su único evento es el push de «Paciente nuevo», CF4 ZF2).
-    const attends = row.tabs.includes("mi-agenda");
-    const kept = (t: Tab) => !OFF_TABS.includes(t) && !(t === "avisos" && !attends);
+    // GA SET-1 (C-SET4.2): sin excepciones. «Avisos» ya no se le cae a nadie que la tenía: sin VAPID, el Titular que no
+    // atiende la sigue teniendo por la tarjeta de la sala (opera la agenda de todos).
+    const kept = (t: Tab) => !OFF_TABS.includes(t);
     off(() => {
       expect(visibleConfigTabs(accessOf(p), KINE), n).toEqual(row.tabs.filter(kept));
       if (row.menu) expect(accountMenu(p), n).toEqual(row.menu.filter((i) => !OFF_ITEMS.includes(i)));
@@ -507,7 +352,7 @@ describe("[CF6D-GRD1] anclas: el armado de `access` que replica `accessOf` sigue
     expect(keysOf(page).sort()).toEqual(["archives", "billing", "coOwner", "sensitive", "team", "tenantAdmin"]);
     const client = between(read("components/configuracion/configuracion-client.tsx"), "const access: ConfigTabAccess = {", "\n  };");
     expect(keysOf(client).sort()).toEqual(
-      ["avisos", "canExport", "directory", "fichas", "miAgenda", "miPerfil", "myMp", "onlinePayments", "whatsapp"].sort()
+      ["avisos", "canExport", "directory", "fichas", "miAgenda", "miPerfil", "myMp", "onlinePayments", "supportAccess", "whatsapp"].sort()
     );
   });
 
@@ -515,7 +360,7 @@ describe("[CF6D-GRD1] anclas: el armado de `access` que replica `accessOf` sigue
     const p = PROFILES["Titular que no atiende"];
     const g = gatesFor(actorOf(p), capsOf(p));
     expect(Object.keys(g)).toEqual(
-      expect.arrayContaining(["team", "sensitive", "directory", "fichas", "miAgenda", "miPerfil", "avisos", "onlinePayments", "myMp"])
+      expect.arrayContaining(["support", "team", "sensitive", "directory", "fichas", "miAgenda", "miPerfil", "avisos", "onlinePayments", "myMp"])
     );
     expect(g.miPerfil).toBe(true);
     expect(g.miAgenda).toBe(false);

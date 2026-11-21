@@ -23,7 +23,7 @@ import { trialDaysLabel, trialDaysLeft } from "@/components/plataforma/tenants/l
 import { subscriptionSummary } from "@/lib/tenant-plan-usage-logic";
 import { REBASED_FORM_COPY, rebaseForm } from "@/components/plataforma/tenants/rebase-form";
 import { ExportPanel, exportHref, orderExportBlocks } from "@/components/configuracion/panels/export-panel";
-import { TabsBar } from "@/components/configuracion/controls";
+import { legacyConfigAccess, visibleConfigTabs } from "@/components/configuracion/controls";
 import { isReadOnlyWriteRejection } from "@/components/layout/read-only-write-guard";
 import {
   SUPPORT_CONFIG_ERROR_MESSAGE,
@@ -173,14 +173,17 @@ describe("[BO-Z B6] export de consultorios suspendidos desde Configuración", ()
     expect(onlyBlocked).not.toContain(">Descargar export<");
   });
 
-  it("pestaña «Exportar datos»: OWNER sí; ADMIN solo si es titular de un suspendido (canExport)", () => {
-    const tabs = (html: string) => html.includes("Exportar datos");
+  it("pestaña «Respaldo y exportación»: OWNER sí; ADMIN solo si es titular de un suspendido (canExport)", () => {
+    // GA C7 INT-1 (C-SET5): `TabsBar` se borró; la lista sale de `visibleConfigTabs` (lo que pinta `ConfigNav`). El
+    // pisado de `canExport` (BO-Z B6) ahora lo hace la página al armar el acceso.
     const KINE = ["agenda"] as never;
-    expect(tabs(renderToStaticMarkup(<TabsBar tab="general" setTab={() => {}} role="OWNER" modules={KINE} />))).toBe(true);
-    expect(tabs(renderToStaticMarkup(<TabsBar tab="general" setTab={() => {}} role="ADMIN" modules={KINE} />))).toBe(false);
-    expect(
-      tabs(renderToStaticMarkup(<TabsBar tab="general" setTab={() => {}} role="ADMIN" modules={KINE} canExport />))
-    ).toBe(true);
+    const has = (role: "OWNER" | "ADMIN", canExport?: boolean) => {
+      const base = legacyConfigAccess(role);
+      return visibleConfigTabs(canExport === undefined ? base : { ...base, canExport }, KINE).includes("exportar");
+    };
+    expect(has("OWNER")).toBe(true);
+    expect(has("ADMIN")).toBe(false);
+    expect(has("ADMIN", true)).toBe(true);
   });
 });
 

@@ -1,4 +1,5 @@
-// MKT-2 · Los diez videos: 3 reels (guiones de `guidelines/SOCIAL.md` §4), 4 promos cortas y 3 versiones 4:5 para el feed.
+// MKT-2 · Los diez videos: 3 reels (guiones de `guidelines/SOCIAL.md` §4), 4 promos y 3 versiones 4:5 para el feed.
+// MKT-3 (20-nov) · Prueba de 30 días y 15 % pagando el año (decisiones de Martin del 21-nov); promos de 16 s; aire al principio y al final.
 //
 // Ritmo: 120 pulsos por minuto → un pulso cada 0,5 s (15 cuadros). TODOS los cortes y los cambios dentro de un plano
 // caen en un pulso (o en un medio pulso), para que cualquier música a 120 BPM (o a 60) calce sin editar. Por eso los
@@ -46,7 +47,7 @@ function cierra(at, end, lines, boton, ley) {
 // ══ R1 · «Tus turnos entran solos, desde tu link» ════════════════════════════
 function r1() {
   const { W, H } = F[916], A6 = 19, END = 24.5;
-  const a = abre(['Son las 23:47.', 'Y entró un turno']), z = cierra(A6, END, ['Turnos online', 'con tu link'], 'Probalo 14 días gratis', true);
+  const a = abre(['Son las 23:47.', 'Y entró un turno']), z = cierra(A6, END, ['Turnos online', 'con tu link'], 'Probalo 30 días gratis', true);
   const shots = [
     shot(2.5, 7, { tone: app, bg: bruma(W, H), que: 'El aviso en el celular bloqueado, 23:47', acc: [[4, 'entra el aviso «Nuevo turno online»'], [4.5, 'entra el texto']] }, (r, dur) => {
       const q = sqAt(dur);
@@ -68,7 +69,7 @@ function r1() {
       `<div class="v-safe">${brand('t-app', true)}${cap(['Y el turno aparece', 'en tu agenda'], r(15.5))}<div class="v-grow mid">${scn(S.stripAgenda(), dur, { zm: 2.7, w: 330, p: [[0, 0], [1.4, .62], [1.9, .9], [dur, 1]] })}</div></div>`),
   ];
   return { id: 'r1-turnos-online', name: 'R1 · Tus turnos entran solos, desde tu link', tipo: 'reel', fmt: 916, dur: END, ley: [A6, END], shots, ov: [a, z],
-    marcas: [[0, 'marca', 'A5 · apertura, con el gancho escrito'], [1.5, 'acento', 'A5 · la pantalla se encoge al sello'], [3, 'marca', 'A5 · se abre el iris lima'], [A6, 'marca', 'A6 · el aro lima se cierra (entra la leyenda)'], [A6 + 1.5, 'acento', 'A6 · la C abraza el punto'], [A6 + 3, 'acento', 'A6 · nombre y titular'], [A6 + 4, 'acento', 'A6 · botón «Probalo 14 días gratis»']] };
+    marcas: [[0, 'marca', 'A5 · apertura, con el gancho escrito'], [1.5, 'acento', 'A5 · la pantalla se encoge al sello'], [3, 'marca', 'A5 · se abre el iris lima'], [A6, 'marca', 'A6 · el aro lima se cierra (entra la leyenda)'], [A6 + 1.5, 'acento', 'A6 · la C abraza el punto'], [A6 + 3, 'acento', 'A6 · nombre y titular'], [A6 + 4, 'acento', 'A6 · botón «Probalo 30 días gratis»']] };
 }
 
 // ══ R2 · «Tu consultorio, en el celular» ═════════════════════════════════════
@@ -160,68 +161,84 @@ function r3() {
     marcas: [[0, 'marca', 'A5 · apertura, con la pregunta escrita'], [1.5, 'acento', 'A5 · la pantalla se encoge al sello'], [3, 'marca', 'A5 · se abre el iris lima']] };
 }
 
-// ══ Promos (6 a 10 s) · estética de la grilla B: Ondas sobre Navy ════════════
-/** Oferta lanzamiento (10 s). Lleva leyenda TODO el video (Res. 446/2025: 5 s o más) y las dos fechas a la vista. */
+// ══ Promos (13 s de composición + aire = 16 s) · estética de la grilla B: Ondas sobre Navy ═══
+// MKT-3 (20-nov): de 8-10 s pasaron a 16 s (el plan pide piezas de 15 a 30 s; 16 = 8 compases de 120 BPM). No se sumaron planos con pantallas
+// nuevas: se le dio más tiempo de lectura a cada plano (la leyenda y la letra chica de la oferta no se leían en 8 s) y
+// el cierre queda quieto 3 s o más para que la música cierre sobre el logo.
+/** Oferta lanzamiento (13 s). Lleva leyenda TODO el video (Res. 446/2025: 5 s o más) y las dos fechas a la vista. */
 function oferta(fmt) {
-  const { W, H } = F[fmt], END = 10, v = fmt === 916;
+  const { W, H } = F[fmt], END = 13, v = fmt === 916;
   const shots = [
-    shot(0, 3, { tone: gb, ley: 1, bg: ondasB(W, H, { fx: .8, fy: v ? .27 : .25 }), que: 'Portada: «Oferta lanzamiento»', acc: [[.5, 'segundo renglón'], [1, 'tercer renglón'], [1.5, 'punto lima del titular']] }, (r) =>
+    shot(0, 3.5, { tone: gb, ley: 1, bg: ondasB(W, H, { fx: .8, fy: v ? .27 : .25 }), que: 'Portada: «Oferta lanzamiento»', acc: [[.5, 'segundo renglón'], [1, 'tercer renglón'], [1.5, 'punto lima del titular'], [2, 'hasta cuándo']] }, (r) =>
       `<div class="v-safe">${brand('t-navy')}<div class="v-end velo"><div class="v-chip v-pop" style="--d:-1">Oferta lanzamiento</div><div class="v-k">Planes Consultorio y Clínica</div>${cap(['Pagás el año', 'y tu sitio web', 'va bonificado'], 0, { ds: [-1, .5, 1] })}<div class="v-sub v-up" style="--d:2">Hasta el ${HASTA}.</div></div></div>`),
-    shot(3, 6.5, { tone: gb, ley: 1, bg: ondasB(W, H, { fx: .12, fy: .64, k: .8 }), que: 'Qué es el Sitio: la página del consultorio', acc: [[3.5, 'el consultorio'], [4, 'profesionales'], [4.5, 'servicios'], [5, 'el precio']] }, (r, dur) =>
-      `<div class="v-safe">${brand('t-navy', true)}<div class="velo"><div class="v-k">Qué es el Sitio</div>${cap(['La página', 'de tu consultorio'], r(3), { c: 'm' })}<div class="v-sub v-up" style="--d:${r(5)}">Vale <b>$&nbsp;149.000</b> por única vez.</div></div><div class="v-grow"><div class="v-site" style="--d:${r(3.5)}">${scn(S.site(), dur, { zm: v ? 2.3 : 2.1, w: 340 })}</div></div></div>`),
-    shot(6.5, END, { tone: gb, ley: 1, bg: ondasB(W, H, { fx: .84, fy: v ? .3 : .26, k: .8 }), que: 'Cómo funciona, en tres pasos', acc: [[7, 'paso 1 · punto lima del titular'], [7.5, 'paso 2'], [8, 'paso 3'], [8.5, 'vigencia'], [9, 'botón']] }, (r) =>
-      `<div class="v-safe">${lockA1(6.2, 't-navy', 72)}<div class="v-end velo"><div class="v-k">Oferta lanzamiento</div>${cap(['Tres pasos'], r(6.5))}<ul class="v-list" style="margin-top:44px">${[['Elegís Consultorio o Clínica.', 7], ['Pagás el año, con 10&nbsp;% menos.', 7.5], ['Tu sitio web queda bonificado.', 8]].map(([l, t]) => `<li class="v-up" style="--d:${r(t)}">${l}</li>`).join('')}</ul><div class="v-fine v-up" style="--d:${r(8.5)}">Mientras la suscripción esté paga.<br>Del ${DESDE} al ${HASTA}.</div><div style="margin-top:44px">${cta('Condiciones · link en la bio', r(9))}</div></div></div>`),
+    shot(3.5, 7.5, { tone: gb, ley: 1, bg: ondasB(W, H, { fx: .12, fy: .64, k: .8 }), que: 'Qué es el Sitio: la página del consultorio', acc: [[4, 'la página'], [4.5, 'profesionales'], [5, 'servicios'], [5.5, 'el precio']] }, (r, dur) =>
+      `<div class="v-safe">${brand('t-navy', true)}<div class="velo"><div class="v-k">Qué es el Sitio</div>${cap(['La página', 'de tu consultorio'], r(3.5), { c: 'm' })}<div class="v-sub v-up" style="--d:${r(5.5)}">Vale <b>$&nbsp;149.000</b> por única vez.</div></div><div class="v-grow"><div class="v-site" style="--d:${r(4)}">${scn(S.site(), dur, { zm: v ? 2.3 : 2.1, w: 340 })}</div></div></div>`),
+    shot(7.5, END, { tone: gb, ley: 1, bg: ondasB(W, H, { fx: .84, fy: v ? .3 : .26, k: .8 }), que: 'Cómo funciona, en tres pasos', acc: [[8, 'paso 1 · punto lima del titular'], [8.5, 'paso 2'], [9, 'paso 3'], [9.5, 'vigencia'], [10.5, 'botón']] }, (r) =>
+      `<div class="v-safe">${lockA1(7.2, 't-navy', 72)}<div class="v-end velo"><div class="v-k">Oferta lanzamiento</div>${cap(['Tres pasos'], r(7.5))}<ul class="v-list" style="margin-top:44px">${[['Elegís Consultorio o Clínica.', 8], ['Pagás el año, con 15&nbsp;% menos.', 8.5], ['Tu sitio web queda bonificado.', 9]].map(([l, t]) => `<li class="v-up" style="--d:${r(t)}">${l}</li>`).join('')}</ul><div class="v-fine v-up" style="--d:${r(9.5)}">Mientras la suscripción esté paga.<br>Del ${DESDE} al ${HASTA}.</div><div style="margin-top:44px">${cta('Condiciones · link en la bio', r(10.5))}</div></div></div>`),
   ];
   return { id: 'promo-oferta-lanzamiento' + (v ? '' : '-4x5'), name: 'Promo · Oferta lanzamiento', tipo: v ? 'promo' : 'feed', fmt, dur: END, ley: [0, END], shots, ov: [{ css: '', html: `<div class="v-ley">${LEY}</div>` }], marcas: [] };
 }
 
-/** Prueba gratis de 14 días (8 s). Nombra la prueba gratis: leyenda todo el video. */
+/** Prueba gratis de 30 días (13 s; decisión de Martin del 21-nov: 30 días, no 14). Nombra la prueba gratis: leyenda
+ * todo el video. No dice «en todos los planes»: desde el 21-nov la prueba por defecto es la del plan Individual
+ * (`PLAN_DEFAULTS` de la app) y Plataforma la configura por plan. */
 function prueba(fmt) {
-  const { W, H } = F[fmt], END = 8, v = fmt === 916;
+  const { W, H } = F[fmt], END = 13, v = fmt === 916;
   const shots = [
-    shot(0, 3, { tone: gb, ley: 1, bg: ondasB(W, H, { fx: .82, fy: v ? .24 : .2, k: .8 }), que: 'El contador llega a 14', acc: [[1.5, 'llega a 14 · «días»'], [2, '«gratis» y el punto lima'], [2.5, '«Sin tarjeta»']] }, (r) =>
-      `<div class="v-safe">${brand('t-navy')}<div class="v-end velo"><div class="v-k">Prueba gratis</div><div class="v-numrow"><div class="v-num" style="--d:0;--ns:${v ? 560 : 500}px"></div>${cap(['días', 'gratis'], 0, { ds: [1.5, 2], c: 'xl' })}</div><div class="v-sub v-up" style="--d:2.5">Sin tarjeta. En todos los planes.</div></div></div>`),
-    shot(3, 5.5, { tone: gb, ley: 1, bg: ondasB(W, H, { fx: .9, fy: .9, k: .7 }), que: 'Qué se prueba', acc: [[3.5, 'segundo renglón'], [4, 'tercer renglón'], [4.5, 'punto lima del titular']] }, (r, dur) =>
-      `<div class="v-safe">${brand('t-navy', true)}<div class="velo">${cap(['Agenda, turnos online,', 'historia clínica', 'y cobros'], r(3), { c: 'm', ds: [r(3), r(3.5), r(4)] })}</div><div class="v-grow mid">${scn(S.agendaBoard(), dur, { zm: 1.62, w: 540 })}</div></div>`),
-    shot(5.5, END, { tone: gb, ley: 1, bg: ondasB(W, H, { fx: .82, fy: v ? .3 : .26, k: .8 }), que: 'Cierre con el logo (A1) y el botón', acc: [[6, 'punto lima del titular'], [6.5, '«Sin tarjeta»'], [7, 'botón «Empezá hoy»']] }, (r) =>
-      `<div class="v-safe">${lockA1(5.2, 't-navy', 72)}<div class="v-end velo">${cap(['Probalo 14 días', 'gratis'], r(5.5), { c: 'xl' })}<div class="v-sub v-up" style="--d:${r(6.5)}">Sin tarjeta.</div><div style="margin-top:50px">${cta('Empezá hoy · link en la bio', r(7))}</div></div></div>`),
+    shot(0, 4, { tone: gb, ley: 1, bg: ondasB(W, H, { fx: .82, fy: v ? .24 : .2, k: .8 }), que: 'El contador llega a 30', acc: [[1.5, 'llega a 30 · «días»'], [2, '«gratis» y el punto lima'], [2.5, '«Sin tarjeta»']] }, (r) =>
+      `<div class="v-safe">${brand('t-navy')}<div class="v-end velo"><div class="v-k">Prueba gratis</div><div class="v-numrow"><div class="v-num" style="--d:0;--ns:${v ? 560 : 500}px"></div>${cap(['días', 'gratis'], 0, { ds: [1.5, 2], c: 'xl' })}</div><div class="v-sub v-up" style="--d:2.5">Sin tarjeta.</div></div></div>`),
+    shot(4, 8, { tone: gb, ley: 1, bg: ondasB(W, H, { fx: .9, fy: .9, k: .7 }), que: 'Qué se prueba', acc: [[4.5, 'segundo renglón'], [5, 'tercer renglón'], [5.5, 'punto lima del titular']] }, (r, dur) =>
+      `<div class="v-safe">${brand('t-navy', true)}<div class="velo">${cap(['Agenda, turnos online,', 'historia clínica', 'y cobros'], r(4), { c: 'm', ds: [r(4), r(4.5), r(5)] })}</div><div class="v-grow mid">${scn(S.agendaBoard(), dur, { zm: 1.62, w: 540 })}</div></div>`),
+    shot(8, END, { tone: gb, ley: 1, bg: ondasB(W, H, { fx: .82, fy: v ? .3 : .26, k: .8 }), que: 'Cierre con el logo (A1) y el botón', acc: [[8.5, 'punto lima del titular'], [9.5, '«Sin tarjeta»'], [10, 'botón «Empezá hoy»']] }, (r) =>
+      `<div class="v-safe">${lockA1(7.7, 't-navy', 72)}<div class="v-end velo">${cap(['Probalo 30 días', 'gratis'], r(8), { c: 'xl' })}<div class="v-sub v-up" style="--d:${r(9.5)}">Sin tarjeta.</div><div style="margin-top:50px">${cta('Empezá hoy · link en la bio', r(10))}</div></div></div>`),
   ];
-  return { id: 'promo-prueba-14-dias' + (v ? '' : '-4x5'), name: 'Promo · Prueba gratis de 14 días', tipo: v ? 'promo' : 'feed', fmt, dur: END, ley: [0, END], shots, ov: [{ css: '', html: `<div class="v-ley">${LEY}</div>` }], marcas: [] };
+  return { id: 'promo-prueba-30-dias' + (v ? '' : '-4x5'), name: 'Promo · Prueba gratis de 30 días', tipo: v ? 'promo' : 'feed', fmt, dur: END, ley: [0, END], shots, ov: [{ css: '', html: `<div class="v-ley">${LEY}</div>` }], marcas: [] };
 }
 
-/** Sitio web del consultorio (9 s). Sin precio ni oferta: no lleva leyenda. No promete aparecer en buscadores. */
+/** Sitio web del consultorio (13 s). Sin precio ni oferta: no lleva leyenda. No promete aparecer en buscadores. */
 function sitio() {
-  const { W, H } = F[916], END = 9;
+  const { W, H } = F[916], END = 13;
   const shots = [
-    shot(0, 2.5, { tone: gb, bg: ondasB(W, H, { fx: .8, fy: .27 }), que: 'Portada', acc: [[.5, 'segundo renglón'], [1, 'punto lima'], [1.5, 'bajada']] }, () =>
+    shot(0, 3, { tone: gb, bg: ondasB(W, H, { fx: .8, fy: .27 }), que: 'Portada', acc: [[.5, 'segundo renglón'], [1, 'punto lima'], [1.5, 'bajada']] }, () =>
       `<div class="v-safe">${brand('t-navy')}<div class="v-end velo"><div class="v-k">Sitio web del consultorio</div>${cap(['Tu consultorio,', 'con página propia'], 0, { ds: [-1, .5] })}<div class="v-sub v-up" style="--d:1.5">Turnos, servicios, profesionales y contacto.</div></div></div>`),
-    shot(2.5, 6.5, { tone: gb, bg: ondasB(W, H, { fx: .1, fy: .7, k: .8 }), que: 'La página y los tres niveles', acc: [[3.5, 'nivel «Base»'], [4, 'nivel «Sitio»'], [4.5, 'nivel «Sitio PRO»'], [5, 'profesionales'], [5.5, 'servicios']] }, (r, dur) =>
-      `<div class="v-safe">${brand('t-navy', true)}<div class="velo">${cap(['Tres niveles, según', 'lo que necesites'], r(2.5), { c: 'm' })}<div class="v-nivel">${[['Base', 3.5], ['Sitio', 4], ['Sitio PRO', 4.5]].map(([l, t]) => `<span class="v-pop" style="--d:${r(t)}">${l}</span>`).join('')}</div></div><div class="v-grow"><div class="v-site" style="--d:${r(4)}">${scn(S.site(), dur, { zm: 2.4, w: 340 })}</div></div></div>`),
-    shot(6.5, END, { tone: gb, bg: ondasB(W, H, { fx: .84, fy: .3, k: .8 }), que: 'Cierre con el logo (A1)', acc: [[7, 'punto lima del titular'], [7.5, 'bajada'], [8, 'botón']] }, (r) =>
-      `<div class="v-safe">${lockA1(6.2, 't-navy', 72)}<div class="v-end velo"><div class="v-k">Configuración › Sitio web</div>${cap(['Se configura', 'desde la app'], r(6.5))}<div class="v-sub v-up" style="--d:${r(7.5)}">Tus textos, tus fotos y tus colores.</div><div style="margin-top:50px">${cta('Conocelo · link en la bio', r(8))}</div></div></div>`),
+    shot(3, 8, { tone: gb, bg: ondasB(W, H, { fx: .1, fy: .7, k: .8 }), que: 'La página y los tres niveles', acc: [[4, 'nivel «Base»'], [4.5, 'nivel «Sitio»'], [5, 'nivel «Sitio PRO»'], [5.5, 'profesionales'], [6, 'servicios']] }, (r, dur) =>
+      `<div class="v-safe">${brand('t-navy', true)}<div class="velo">${cap(['Tres niveles, según', 'lo que necesites'], r(3), { c: 'm' })}<div class="v-nivel">${[['Base', 4], ['Sitio', 4.5], ['Sitio PRO', 5]].map(([l, t]) => `<span class="v-pop" style="--d:${r(t)}">${l}</span>`).join('')}</div></div><div class="v-grow"><div class="v-site" style="--d:${r(4.5)}">${scn(S.site(), dur, { zm: 2.4, w: 340 })}</div></div></div>`),
+    shot(8, END, { tone: gb, bg: ondasB(W, H, { fx: .84, fy: .3, k: .8 }), que: 'Cierre con el logo (A1)', acc: [[8.5, 'punto lima del titular'], [9.5, 'bajada'], [10, 'botón']] }, (r) =>
+      `<div class="v-safe">${lockA1(7.7, 't-navy', 72)}<div class="v-end velo"><div class="v-k">Configuración › Sitio web</div>${cap(['Se configura', 'desde la app'], r(8))}<div class="v-sub v-up" style="--d:${r(9.5)}">Tus textos, tus fotos y tus colores.</div><div style="margin-top:50px">${cta('Conocelo · link en la bio', r(10))}</div></div></div>`),
   ];
   return { id: 'promo-sitio-web', name: 'Promo · Sitio web del consultorio', tipo: 'promo', fmt: 916, dur: END, ley: null, shots, ov: [], marcas: [] };
 }
 
-/** «Toda la gestión de tu consultorio, en un solo lugar» (8 s). Pieza de marca: sin precio, sin leyenda. */
+/** «Toda la gestión de tu consultorio, en un solo lugar» (13 s). Pieza de marca: sin precio, sin leyenda. */
 function marca(fmt) {
-  const { W, H } = F[fmt], END = 8, v = fmt === 916;
+  const { W, H } = F[fmt], END = 13, v = fmt === 916;
   const shots = [
-    shot(0, 3.5, { tone: gb, bg: ondasB(W, H, { fx: .8, fy: v ? .27 : .24 }), que: 'El titular de la marca, un renglón por pulso', acc: [[.5, 'segundo renglón'], [1, 'tercer renglón'], [1.5, 'punto lima · «Agenda»'], [2, '«Turnos online»'], [2.5, '«Historia clínica»'], [3, '«Cobros»']] }, () =>
+    shot(0, 4.5, { tone: gb, bg: ondasB(W, H, { fx: .8, fy: v ? .27 : .24 }), que: 'El titular de la marca, un renglón por pulso', acc: [[.5, 'segundo renglón'], [1, 'tercer renglón'], [1.5, 'punto lima · «Agenda»'], [2, '«Turnos online»'], [2.5, '«Historia clínica»'], [3, '«Cobros»']] }, () =>
       `<div class="v-safe">${brand('t-navy')}<div class="v-end velo">${cap(['Toda la gestión', 'de tu consultorio,', 'en un solo lugar'], 0, { ds: [-1, .5, 1], c: v ? 'xl' : '' })}<div class="v-nivel" style="flex-wrap:wrap;margin-top:44px">${[['Agenda', 1.5], ['Turnos online', 2], ['Historia clínica', 2.5], ['Cobros', 3]].map(([l, t]) => `<span class="v-pop" style="--d:${t}">${l}</span>`).join('')}</div></div></div>`),
-    shot(3.5, 5.5, { tone: app, bg: bruma(W, H), que: 'El producto: la agenda del día y el turnero en el celular', acc: [[4, 'el paciente elige 10:30'], [4.5, '«Confirmar turno»'], [5, '«¡Turno confirmado!»']] }, (r, dur) =>
-      `<div class="v-safe">${brand('t-app', true)}<div class="v-grow" style="margin-top:0"><div class="v-two"><div class="a">${scn(S.agendaBoard(), dur, { zm: 1.62, w: 540 })}</div><div class="b" style="--by:${v ? 420 : 300}px">${scn(S.phoneTurnero(), dur, { zm: v ? 1.7 : 1.5, d: .15, p: [[0, 0], [.4, .1], [.6, .22], [.9, .3], [1.1, .4], [1.5, .62], [dur, .62]] })}</div></div></div></div>`),
-    shot(5.5, END, { tone: gb, bg: ondasB(W, H, { fx: .5, fy: v ? .22 : .16, k: .8, dot: false }), que: 'Cierre con el logo (A1)', acc: [[6.5, 'bajada'], [7, 'botón «Link en la bio»']] }, (r) =>
-      `<div class="v-safe" style="justify-content:center;align-items:flex-start">${lockA1(5.2, 't-navy', 112)}<div class="v-bio v-up" style="--d:${r(6.5)};margin-top:44px">Gestión para consultorios de salud</div><div style="margin-top:70px">${cta('Link en la bio', r(7))}</div></div>`),
+    shot(4.5, 8.5, { tone: app, bg: bruma(W, H), que: 'El producto: la agenda del día y el turnero en el celular', acc: [[5.5, 'el paciente elige 10:30'], [6, '«Confirmar turno»'], [6.5, '«¡Turno confirmado!»']] }, (r, dur) =>
+      `<div class="v-safe">${brand('t-app', true)}<div class="v-grow" style="margin-top:0"><div class="v-two"><div class="a">${scn(S.agendaBoard(), dur, { zm: 1.62, w: 540 })}</div><div class="b" style="--by:${v ? 420 : 300}px">${scn(S.phoneTurnero(), dur, { zm: v ? 1.7 : 1.5, d: .15, p: [[0, 0], [.9, .1], [1.1, .22], [1.4, .3], [1.6, .4], [2, .62], [dur, .62]] })}</div></div></div></div>`),
+    shot(8.5, END, { tone: gb, bg: ondasB(W, H, { fx: .5, fy: v ? .22 : .16, k: .8, dot: false }), que: 'Cierre con el logo (A1)', acc: [[9.5, 'bajada'], [10, 'botón «Link en la bio»']] }, (r) =>
+      `<div class="v-safe" style="justify-content:center;align-items:flex-start">${lockA1(8.2, 't-navy', 112)}<div class="v-bio v-up" style="--d:${r(9.5)};margin-top:44px">Gestión para consultorios de salud</div><div style="margin-top:70px">${cta('Link en la bio', r(10))}</div></div>`),
   ];
   return { id: 'promo-toda-la-gestion' + (v ? '' : '-4x5'), name: 'Promo · Toda la gestión, en un solo lugar', tipo: v ? 'promo' : 'feed', fmt, dur: END, ley: null, shots, ov: [], marcas: [] };
 }
+
+/** Aire [al principio, al final] en segundos. El total de cada video cae en un compás entero de 120 BPM (2 s): así la
+ * pista termina en una barra y el fundido no corta una frase. El aire del principio es un pulso (0,5 s) para no correr la
+ * grilla; el del final deja el último cuadro quieto 2,5 s o más (el botón del cierre termina de entrar medio segundo
+ * después de su acento). Sin entrada en el mapa: 0,5 s y 2,5 s (13 s de composición → 16 s, 8 compases). */
+const AIRE = { 'r1-turnos-online': [.5, 1], 'r2-consultorio-en-el-celular': [.5, 1.5], 'r3-datos-cuidados': [.5, 1] };
 
 /** Arma los diez. Cada builder se corre con `KEYFRAMES` vacío para que cada HTML lleve solo sus curvas. */
 export function videos() {
   return [r1, r2v, r3, () => oferta(916), () => prueba(916), sitio, () => marca(916), () => oferta(45), () => prueba(45), () => marca(45)].map((fn) => {
     KEYFRAMES.length = 0;
-    const v = fn(), f = F[v.fmt];
-    return { ...v, W: f.W, H: f.H, cls: f.cls, fmtTxt: f.txt, fps: FPS, frames: Math.round(v.dur * FPS), kf: KEYFRAMES.join('\n') };
+    const v = fn(), f = F[v.fmt], [pre, post] = AIRE[v.id] || [.5, 2.5], sh = (t) => r2(t + pre), dur = r2(pre + v.dur + post);
+    // MKT-3 · Aire para la música (ver ENGINE en kit-video.mjs): los tiempos de los cortes pasan al reloj del video
+    // entero; el HTML de cada plano sigue en el tiempo de la composición (`cdur`).
+    const shots = v.shots.map((s) => ({ ...s, at: sh(s.at), acc: s.acc.map(([t, q]) => [sh(t), q]) }));
+    const marcas = [[0, 'aire', `Aire: el primer cuadro quieto ${String(pre).replace('.', ',')} s (entra la música)`], ...v.marcas.map(([t, k, q]) => [sh(t), k, q]), [sh(v.dur), 'aire', `Aire: todo quieto ${String(post).replace('.', ',')} s hasta el final (fundido de la música)`]];
+    const ley = v.ley && [v.ley[0] === 0 ? 0 : sh(v.ley[0]), dur];
+    return { ...v, shots, marcas, ley, pre, post, cdur: v.dur, dur, W: f.W, H: f.H, cls: f.cls, fmtTxt: f.txt, fps: FPS, frames: Math.round(dur * FPS), kf: KEYFRAMES.join('\n') };
   });
 }

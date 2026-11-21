@@ -143,12 +143,18 @@ export function UsersPanel({
   pending: pendingInvites,
   viewerRole = "OWNER",
   seats,
+  showCustody = true,
 }: {
   team: TeamMemberView[];
   pending: InvitationRow[];
   viewerRole?: Role;
   /** Cupos del plan (`planUsage.seats` de Configuración, `seatsSummary`). Sin él no se muestra el indicador. */
   seats?: TenantPlanUsageView["seats"];
+  /**
+   * GA SET-1D2 (§2.2, `hc.custodia`): con la barra nueva la custodia de la HC vive en «Acceso a la historia clínica»
+   * (`acceso-hc#custodia`) y el cliente pasa `false`. Ausente = true: Usuarios como siempre, mientras se integra.
+   */
+  showCustody?: boolean;
 }) {
   const [inviting, setInviting] = useState(false);
   const [inviteResult, setInviteResult] = useState<InvitationSendResult | null>(null);
@@ -221,7 +227,7 @@ export function UsersPanel({
 
       {/* BC2 (C-HCR7): «Transferir historia clínica» de quien ya no atiende. Solo Titular / co-titular (`account.manage`;
           el server lo exige igual, con 2FA por el `StepUpProvider` de arriba). Ve solo conteos, nunca contenido. */}
-      {canTransferCustody(viewer) && (
+      {showCustody && canTransferCustody(viewer) && (
         <CustodyTransferCard selfPractitionerId={team.find((m) => m.isYou)?.practitionerId ?? null} />
       )}
 

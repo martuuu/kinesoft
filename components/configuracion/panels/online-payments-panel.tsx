@@ -21,6 +21,15 @@
  *
  * Va en su propio chunk (`next/dynamic` desde `configuracion-client.tsx`, techo `/configuracion` +0,5 kB, §25.11).
  * La lógica del formulario es pura y exportada (el repo no tiene DOM en los tests de render).
+ *
+ * GA SET-1D1/1D2 (C-SET10.1, D-SET-9, §2.2): de este mismo chunk salen tres pestañas por `tab`:
+ *   - `politica` («Cancelaciones, seña y ausencias»): plazos (`id="plazos"`) · seña online (`id="sena"`) · cobro de
+ *     planes (`id="planes"`) · cargos (`id="cargo"`, regla del plan, `id="por-profesional"`). Orden PROVISORIO de SET-1:
+ *     el final (plazos · seña · cargo · planes · por profesional) lo deja SET-2 (2-C). Anda sin cobros online
+ *     (`settings = null`): quedan los plazos y los cargos, que no dependen de Mercado Pago.
+ *   - `cobros-online` («Mercado Pago del consultorio»): las cuentas (la del consultorio y el estado de cada profesional).
+ *   - `mercado-pago` («Mi Mercado Pago»).
+ * Son cortes: ninguna tarjeta cambia su action, su cálculo ni sus montos (`[GA-SET-1D2-4]`).
  */
 import { useEffect, useId, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
@@ -50,6 +59,12 @@ import {
 } from "@/lib/booking-payment-policy-types";
 import { savePaymentPolicy } from "@/lib/booking-payment-policy";
 import type { MyMpPanelProps, OnlinePaymentsPanelProps } from "@/components/payments/payments-ui-types";
+import type { MpConnectReturn } from "@/lib/mp-connect-types";
+import type { PortalSettingsView } from "@/lib/portal-settings-logic";
+import type { ConfiguracionBookingPolicyData } from "@/lib/configuracion-page-loader";
+// GA SET-1D2: estático a propósito (C-SET10.1, sin `dynamic(` nuevo): «Cancelaciones, seña y ausencias» sale de este
+// chunk diferido; las tarjetas pesadas de abajo (cargo, regla del plan, por profesional) siguen diferidas adentro.
+import { PortalSettingsCard } from "./portal-settings-card";
 import type { OnlinePaymentsPractitionerRow } from "@/lib/mp-connect-types";
 import { ClinicMpAccountCard } from "./clinic-mp-account-card";
 import { PlanPaymentModeCard } from "./plan-payment-mode-card";
@@ -265,16 +280,46 @@ const hint = { fontSize: 12, color: "var(--navy-500)", margin: "2px 0 0", lineHe
  * `dynamic()` sobre esto). Con dos `dynamic()` del mismo módulo, el JS inicial de /configuracion llevaba dos wrappers
  * de carga para el mismo chunk. La pestaña sigue siendo el estado del shell (`?tab=`): los deep links no cambian.
  */
-export function MercadoPagoTab(p: ({ tab: "cobros-online" } & OnlinePaymentsPanelProps) | ({ tab: "mercado-pago" } & MyMpPanelProps)) {
+/**
+ * GA SET-1D2 (Anexo D): props de `politica`. `settings` null = sin cobros online (o sin Mercado Pago en el server): no
+ * hay seña online ni cobro de planes, que viven en la fila de la política de cobro.
+ */
+export type PoliticaTabProps = {
+  /** Plazos del portal (`tenant.sensitive`); null = sin la tarjeta de plazos. */
+  portal: PortalSettingsView | null;
+  /** Cargo por ausencia, regla del plan y «Por profesional»; null = sin esas tarjetas. */
+  bookingPolicy: ConfiguracionBookingPolicyData | null;
+  settings: OnlinePaymentsPanelProps["settings"] | null;
+  previewServicePriceCents: number | null;
+  /** No se usa acá (la cuenta del consultorio está en `cobros-online`); se acepta para que el cliente pase lo mismo. */
+  mpReturn?: MpConnectReturn | null;
+  support?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
+};
+
+export function MercadoPagoTab(
+  p:
+    | ({ tab: "cobros-online" } & OnlinePaymentsPanelProps)
+    | ({ tab: "mercado-pago" } & MyMpPanelProps)
+    | ({ tab: "politica" } & PoliticaTabProps)
+) {
   if (p.tab === "mercado-pago") {
     const { tab: _tab, ...rest } = p;
     return <MyMpPanel {...rest} />;
   }
+  if (p.tab === "politica") {
+    const { tab: _tab, ...rest } = p;
+    return <PoliticaPanel {...rest} />;
+  }
   const { tab: _tab, ...rest } = p;
-  return <OnlinePaymentsPanel {...rest} />;
+  return <OnlinePaymentsPanel {...rest} view="cuentas" />;
 }
 
-export function OnlinePaymentsPanel(props: OnlinePaymentsPanelProps) {
+/**
+ * Sin `view`, la pestaña «Cobros online» de siempre (política + cobro de planes + cuentas). Con `view="cuentas"`
+ * (GA SET-1D2, `cobros-online` = «Mercado Pago del consultorio»), solo las cuentas: la política se mudó a `politica`.
+ */
+export function OnlinePaymentsPanel(props: OnlinePaymentsPanelProps & { view?: "cuentas" }) {
   // Conectar y desconectar la cuenta del consultorio piden la verificación en dos pasos (decisión 1).
   return (
     <StepUpProvider>
@@ -283,30 +328,92 @@ export function OnlinePaymentsPanel(props: OnlinePaymentsPanelProps) {
   );
 }
 
-// TP-ZF3: sin rama «modo apagado»: con `MP_CONNECT_MODE=off` esta pestaña no existe (`configuracion-page-loader.ts`,
-// gate `onlinePayments`), así que ese aviso y los controles deshabilitados eran código muerto.
-function OnlinePaymentsPanelBody({ settings, previewServicePriceCents, mpReturn, support = false, onDirtyChange }: OnlinePaymentsPanelProps) {
-  useDropMpReturnParam(mpReturn);
+/**
+ * GA SET-1D2: «Cancelaciones, seña y ausencias». El dirty-guard sube el OR de las tres piezas con estado propio (plazos,
+ * seña online y cargos); «Cobro de planes» guarda al tocar y no tiene borrador.
+ */
+function PoliticaPanel({ portal, bookingPolicy, settings, previewServicePriceCents, support = false, onDirtyChange }: PoliticaTabProps) {
+  const [plazosDirty, setPlazosDirty] = useState(false);
+  const [senaDirty, setSenaDirty] = useState(false);
+  const [cargosDirty, setCargosDirty] = useState(false);
+  const anyDirty = plazosDirty || senaDirty || cargosDirty;
+  const onDirtyRef = useRef(onDirtyChange);
+  onDirtyRef.current = onDirtyChange;
+  useEffect(() => {
+    onDirtyRef.current?.(anyDirty);
+  }, [anyDirty]);
+  useEffect(() => () => onDirtyRef.current?.(false), []);
   return (
-    <div style={{ display: "grid", gap: 14 }} data-online-payments-panel="">
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }} data-politica-panel="">
       {support && (
         <div role="note" style={warnBox}>
           {ONLINE_PAYMENTS_COPY.support}
         </div>
       )}
-      <PolicyCard
-        settings={settings}
-        previewServicePriceCents={previewServicePriceCents}
-        readOnly={support}
-        onDirtyChange={onDirtyChange}
-      />
+      {portal && <PortalSettingsCard part="plazos" portal={portal} readOnly={support} onDirtyChange={setPlazosDirty} />}
+      {settings && (
+        <div id="sena" style={{ scrollMarginTop: 80, minWidth: 0 }}>
+          <PolicyCard
+            settings={settings}
+            previewServicePriceCents={previewServicePriceCents}
+            readOnly={support}
+            onDirtyChange={setSenaDirty}
+          />
+        </div>
+      )}
+      {settings && (
+        <div id="planes" style={{ scrollMarginTop: 80, minWidth: 0 }}>
+          <PlanPaymentModeCard
+            mode={settings.planPaymentMode ?? "PER_BOOKING"}
+            practitionerCount={settings.practitioners.length}
+            usesClinicAccount={settings.policy.useClinicAccount && settings.clinicAccount.status === "ACTIVE"}
+            readOnly={support}
+          />
+        </div>
+      )}
+      {bookingPolicy && (
+        <PortalSettingsCard part="cargos" bookingPolicy={bookingPolicy} readOnly={support} onDirtyChange={setCargosDirty} />
+      )}
+    </div>
+  );
+}
+
+// TP-ZF3: sin rama «modo apagado»: con `MP_CONNECT_MODE=off` esta pestaña no existe (`configuracion-page-loader.ts`,
+// gate `onlinePayments`), así que ese aviso y los controles deshabilitados eran código muerto.
+function OnlinePaymentsPanelBody({
+  view,
+  settings,
+  previewServicePriceCents,
+  mpReturn,
+  support = false,
+  onDirtyChange,
+}: OnlinePaymentsPanelProps & { view?: "cuentas" }) {
+  useDropMpReturnParam(mpReturn);
+  const withPolicy = view === undefined;
+  return (
+    <div style={{ display: "grid", gap: 14 }} data-online-payments-panel="" data-online-payments-view={view ?? "all"}>
+      {support && (
+        <div role="note" style={warnBox}>
+          {ONLINE_PAYMENTS_COPY.support}
+        </div>
+      )}
+      {withPolicy && (
+        <PolicyCard
+          settings={settings}
+          previewServicePriceCents={previewServicePriceCents}
+          readOnly={support}
+          onDirtyChange={onDirtyChange}
+        />
+      )}
       {/* [PP-STAFF1] C-PP-M5: cómo se pagan los planes desde el portal. Con la política (es la misma fila). */}
-      <PlanPaymentModeCard
-        mode={settings.planPaymentMode ?? "PER_BOOKING"}
-        practitionerCount={settings.practitioners.length}
-        usesClinicAccount={settings.policy.useClinicAccount && settings.clinicAccount.status === "ACTIVE"}
-        readOnly={support}
-      />
+      {withPolicy && (
+        <PlanPaymentModeCard
+          mode={settings.planPaymentMode ?? "PER_BOOKING"}
+          practitionerCount={settings.practitioners.length}
+          usesClinicAccount={settings.policy.useClinicAccount && settings.clinicAccount.status === "ACTIVE"}
+          readOnly={support}
+        />
+      )}
       <ClinicMpAccountCard
         account={settings.clinicAccount}
         canManage={settings.canManageClinicAccount}

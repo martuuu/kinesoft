@@ -30,7 +30,7 @@ export { roleLabel } from "@/lib/role-label";
  * Una línea para el selector de rol: qué puede hacer. Coherente con la
  * matriz de capabilities:
  * - OWNER/ADMIN: todo; Usuarios (el equipo) es solo del OWNER
- *   (`TabsBar` de Configuración).
+ *   (`ConfigNav` de Configuración).
  * - PRACTITIONER: clínica + planes (en Kine), opera lo suyo y ve la agenda
  *   de todos (`agenda.viewAll`).
  * - ASSISTANT: `agenda.operateAll` + recepción + `billing.collect` + `patients.editAdmin`, sin `clinical.read`.

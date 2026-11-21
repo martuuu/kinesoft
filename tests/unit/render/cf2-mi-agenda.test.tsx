@@ -90,6 +90,7 @@ import { ToastProvider } from "@/components/ui/toast";
 import { LEAD_CONTACT_CONSENT_COPY } from "@/lib/public-lead-contact";
 import { modulesFor } from "@/lib/tenant-modules";
 import type { ConfiguracionAvisosData, ConfiguracionMiAgendaData } from "@/lib/configuracion-page-loader";
+import { activeConfigTab, configNavKeys } from "../../helpers/config-nav-html";
 
 const KINE = Array.from(
   modulesFor({ vertical: "KINESIOLOGY", plan: "CLINICA", publicBookingEnabled: true, moduleGrants: [], moduleRevokes: [] })
@@ -170,7 +171,7 @@ function page(miAgenda: ConfiguracionMiAgendaData | null, vapidPublicKey: string
 describe("[CF2-TU1] pestaña «Mi agenda»", () => {
   it("[CF2-TU1-20] con datos, la pestaña existe y abre el panel con sus tres tarjetas", () => {
     const html = page(DATA);
-    expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Mi agenda</);
+    expect(activeConfigTab(html)).toBe("mi-agenda");
     const t = text(html);
     expect(t).toContain(MI_AGENDA_COPY.cardTurnero);
     expect(t).toContain(MI_AGENDA_COPY.cardLeadContact);
@@ -182,7 +183,7 @@ describe("[CF2-TU1] pestaña «Mi agenda»", () => {
 
   it("[CF2-TU1-21] sin datos (Secretaria, soporte) no hay pestaña ni panel", () => {
     const html = page(null);
-    expect(html).not.toMatch(/role="tab"[^>]*>Mi agenda</);
+    expect(configNavKeys(html)).not.toContain("mi-agenda");
     expect(text(html)).not.toContain(MI_AGENDA_COPY.cardTurnero);
   });
 

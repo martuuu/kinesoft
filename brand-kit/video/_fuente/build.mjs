@@ -41,7 +41,7 @@ ${v.shots.map((s) => s.html).join('\n')}
 ${v.ov.map((o) => o.html).join('\n')}
 <div class="v-guide"></div>
 </div></div>
-<script>window.VIDEO=${JSON.stringify({ id: v.id, name: v.name, w: v.W, h: v.H, dur: v.dur, fps: v.fps, frames: v.frames })};</script>
+<script>window.VIDEO=${JSON.stringify({ id: v.id, name: v.name, w: v.W, h: v.H, dur: v.dur, cdur: v.cdur, pre: v.pre, fps: v.fps, frames: v.frames })};</script>
 <script>${ENGINE}</script>
 </body>
 </html>
@@ -52,14 +52,16 @@ function cortes(v) {
   const list = [...v.marcas.map(([t, tipo, que]) => ({ t, tipo, que }))];
   for (const s of v.shots) {
     // El primer plano de un reel arranca debajo de A5 (se ve cuando abre el iris): no es un corte que se vea.
-    if (!(v.tipo === 'reel' && s === v.shots[0])) list.push({ t: s.at, tipo: 'corte', que: s.que });
+    // En una promo, el primer plano está desde el cuadro 0 (quieto durante el aire): donde empieza es un acento.
+    if (s !== v.shots[0]) list.push({ t: s.at, tipo: 'corte', que: s.que });
+    else if (v.tipo !== 'reel') list.push({ t: s.at, tipo: 'acento', que: 'Empieza a moverse · ' + s.que });
     for (const [t, que] of s.acc) list.push({ t, tipo: 'acento', que });
   }
   list.sort((a, b) => a.t - b.t || (a.tipo === 'corte' ? -1 : 1));
   return {
     video: v.id, nombre: v.name, formato: `${v.W}x${v.H}`, cuadros_por_segundo: v.fps, duracion_s: v.dur, cuadros: v.frames,
-    bpm: 120, pulso_s: .5, pulsos: v.dur / .5,
-    nota: 'Todos los tiempos caen en un pulso (0,5 s) o en un medio pulso (0,25 s) de 120 BPM. «corte» = cambia el plano; «acento» = cambia algo adentro del plano; «marca» = animación del logo (A5, A6, C2).',
+    bpm: 120, pulso_s: .5, pulsos: v.dur / .5, aire_inicio_s: v.pre, aire_final_s: v.post,
+    nota: 'Todos los tiempos caen en un pulso (0,5 s) o en un medio pulso (0,25 s) de 120 BPM. «corte» = cambia el plano; «acento» = cambia algo adentro del plano; «marca» = animación del logo (A5, A6, C2); «aire» = cuadro quieto al principio y al final, para que la música entre y salga con un fundido sin cortar nada.',
     leyenda: v.ley ? { desde_s: v.ley[0], hasta_s: v.ley[1], segundos: r2(v.ley[1] - v.ley[0]) } : null,
     cortes: list.map((c) => ({ t: c.t, cuadro: Math.round(c.t * v.fps), codigo: tc(c.t), pulso: r2(c.t / .5 + 1), tipo: c.tipo, que: c.que })),
   };
@@ -164,19 +166,19 @@ ${FONTS.replace('display=block', 'display=swap')}
 <header class="pg-hd">
   <span class="mono kick">MKT-2 · Prototipo para aprobar</span>
   <h1 class="d2">Videos cortos: reels y promos<i class="fin"></i></h1>
-  <p class="lead">Los tres reels del plan, cuatro promos de 8 a 10 segundos y tres versiones 4:5 para el feed, con la estética de la grilla B (Ondas sobre Navy) y las escenas de producto. Son HTML animado: se ven acá antes de exportar.</p>
+  <p class="lead">Los tres reels del plan, cuatro promos de 16 segundos y tres versiones 4:5 para el feed, con la estética de la grilla B (Ondas sobre Navy) y las escenas de producto. Son HTML animado: se ven acá antes de exportar.</p>
   <p class="note"><b>No tienen sonido:</b> la música se suma después (cómo, en <code>brand-kit/video/README.md</code>). Todos los cortes caen cada medio segundo, a 120 pulsos por minuto: las marcas debajo de cada barra son los cortes (negro), los cambios adentro de un plano (gris) y las animaciones del logo (lima). Lo que tiene <span class="todo">borde punteado</span> es un dato a completar (fechas de la oferta), no diseño.</p>
   <div class="bar"><button class="tog" id="all" type="button" aria-pressed="false">Pausar todos</button><button class="tog" id="safe" type="button" aria-pressed="false">Mostrar zona segura</button>
   <span class="ley-k"><span><i></i>corte</span><span><i class="a"></i>acento</span><span><i class="m"></i>logo</span></span></div>
 </header>
 <section class="sec2" id="reels">
   <header><span class="mono kick">1 · Reels · 9:16</span><h2 class="d3">Los tres reels<i class="fin"></i></h2>
-  <p class="note">Abren con A5 (el gancho va escrito desde el primer cuadro) y cierran con A6; el de datos cierra con C2. R1 nombra la prueba gratis: la leyenda se ve los últimos 5,5 segundos.</p></header>
+  <p class="note">Abren con A5 (el gancho va escrito desde el primer cuadro) y cierran con A6; el de datos cierra con C2. R1 nombra la prueba gratis: la leyenda se ve los últimos 6,5 segundos.</p></header>
   <div class="wall">${sec('reel')}</div>
 </section>
 <section class="sec2" id="promos">
   <header><span class="mono kick">2 · Promos · 9:16</span><h2 class="d3">Cuatro promos cortas<i class="fin"></i></h2>
-  <p class="note">Para historias y reels de 8 a 10 segundos. La oferta y la prueba gratis llevan la leyenda todo el video. En 9:16 la banda de la leyenda llega hasta el pie y el texto queda arriba, donde no lo tapa la interfaz de Instagram.</p></header>
+  <p class="note">Para historias y reels de 16 segundos. La oferta y la prueba gratis llevan la leyenda todo el video. En 9:16 la banda de la leyenda llega hasta el pie y el texto queda arriba, donde no lo tapa la interfaz de Instagram.</p></header>
   <div class="wall">${sec('promo')}</div>
 </section>
 <section class="sec2" id="feed">

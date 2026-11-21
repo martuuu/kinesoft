@@ -1,76 +1,337 @@
 /* [PF1.1-config · C-PF5] Estilos de Configuración que necesitan `@media` o `:focus-visible` (imposibles inline). */
 
-/* Barra de pestañas (C4): con 11 pestañas no entra en un celular ni a 1024 con la barra lateral abierta; scrollea en
-   horizontal y un degradé en el borde avisa que hay más (antes se cortaba en «Profesionales» sin indicio). El degradé
-   es una máscara, así toma el fondo que haya detrás (glass, paleta del tenant). */
-.tabsWrap {
-  position: relative;
-  max-width: 100%;
-  align-self: flex-start;
+/* ── GA SET-1B (C-SET5, D-SET-1): barra agrupada de Configuración (`config-nav.tsx`) ─────────────────────────────
+   Reemplaza a la píldora horizontal de pestañas (y al `select` del celular de MB-1e): con 26 pestañas en 8 secciones
+   la píldora no se podía recorrer. Prototipo aprobado: `brand-kit/prototipos/set-0-configuracion/` (variante A).
+   Compu: dos columnas, barra de 268 px (220 en tablet) pegada arriba con scroll propio, contenido de 880 px como
+   máximo. Celular (< 768): la misma barra como lista de secciones (`data-view="home"`) o el panel con «‹ Configuración»
+   arriba (`data-view="tab"`). Todo por CSS: el HTML sale igual para todos y no hay salto al hidratar. */
+.layout {
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
   min-width: 0;
 }
-.tabs {
-  display: flex;
-  padding: var(--space-1);
-  border-radius: 999px;
-  gap: 2px;
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-  scroll-behavior: smooth;
+/* La barra es hija directa de la grilla: pegada arriba mientras el panel scrollea (14 px: el mismo aire que el
+   sidebar del shell), con scroll propio. `sticky` además la hace `offsetParent` de sus filas, para llevar la activa a
+   la vista moviendo SOLO este scroll (`navScrollTopFor`), nunca el de la página. */
+.cfgNav {
+  position: sticky;
+  top: 14px;
+  min-width: 0;
+  border-radius: var(--r-lg);
+  padding: 8px;
+  max-height: calc(100vh - 28px);
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
-.tabs::-webkit-scrollbar {
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  max-width: 880px;
+}
+
+.cfgGroup + .cfgGroup {
+  margin-top: 2px;
+}
+.cfgGroupHeading {
   display: none;
 }
-.tabsWrap[data-fade-end] .tabs {
-  -webkit-mask-image: linear-gradient(to right, black calc(100% - 40px), transparent);
-  mask-image: linear-gradient(to right, black calc(100% - 40px), transparent);
+.cfgGroupBtn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--navy-900);
+  text-align: left;
+  cursor: pointer;
 }
-.tabsWrap[data-fade-start] .tabs {
-  -webkit-mask-image: linear-gradient(to left, black calc(100% - 40px), transparent);
-  mask-image: linear-gradient(to left, black calc(100% - 40px), transparent);
+.cfgGroupBtn:hover {
+  background: var(--glass-bg-strong);
 }
-.tabsWrap[data-fade-start][data-fade-end] .tabs {
-  -webkit-mask-image: linear-gradient(to right, transparent, black 40px, black calc(100% - 40px), transparent);
-  mask-image: linear-gradient(to right, transparent, black 40px, black calc(100% - 40px), transparent);
+.cfgGroup[data-current="1"] .cfgGroupBtn {
+  color: var(--sky-700);
 }
+.cfgCount {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--navy-400);
+}
+.cfgChev {
+  display: inline-flex;
+  flex: none;
+  color: var(--navy-300);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.cfgGroup[data-open="1"] .cfgChev {
+  transform: rotate(90deg);
+}
+.cfgGroupList {
+  display: none;
+  list-style: none;
+  margin: 0 0 0 18px;
+  padding: 0 0 6px 12px;
+  border-left: 1.5px solid var(--line);
+}
+.cfgGroup[data-open="1"] .cfgGroupList {
+  display: grid;
+  gap: 1px;
+}
+.cfgItem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--navy-700);
+  text-align: left;
+  cursor: pointer;
+}
+.cfgItem:hover {
+  background: var(--glass-bg-strong);
+  color: var(--navy-900);
+}
+.cfgItem[aria-current="page"] {
+  background: var(--navy-900);
+  color: var(--card-bg);
+  font-weight: 600;
+}
+.cfgItemText {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.cfgItemLabel {
+  display: block;
+}
+/* La descripción y la flecha son del celular (fila de 56 px); en compu la descripción queda como descripción
+   accesible (`aria-describedby`) sin ocupar lugar. */
+.cfgItemDesc,
+.cfgItemIcon {
+  display: none;
+}
+.cfgLauncherIcon {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+  opacity: 0.7;
+}
+.cfgNavSep {
+  height: 1px;
+  margin: 6px 8px;
+  border: 0;
+  background: var(--line);
+}
+/* Contorno transparente + anillo de token: se ve en todos los temas y, con colores forzados, el contorno vuelve. */
+.cfgGroupBtn:focus-visible,
+.cfgItem:focus-visible,
+.back:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--focus-ring);
+}
+
+/* Encabezado de la pestaña (C-SET5.5): miga, título y descripción. El botón de volver es solo del celular. */
+.tabHeader {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+.back {
+  display: none;
+}
+.crumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--navy-400);
+}
+.crumbSep {
+  display: inline-flex;
+}
+.tabTitle {
+  margin: 4px 0;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--navy-900);
+}
+.tabDesc {
+  margin: 0;
+  max-width: 640px;
+  font-size: 13.5px;
+  color: var(--navy-500);
+}
+
+/* Esqueleto (`app/(app)/configuracion/loading.tsx`): filas grises con el mismo ritmo que la barra. */
+.cfgSkelGroup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 10px;
+}
+.cfgSkelList {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 8px 30px;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .tabs {
-    scroll-behavior: auto;
+  .cfgChev {
+    transition: none;
   }
 }
 
-.tab {
-  padding: var(--space-2) var(--space-4);
-  min-height: 36px;
-  white-space: nowrap;
-  flex-shrink: 0;
-  /* CF6d Z (ZB-4): `scrollIntoView({ inline: "nearest" })` (controls.tsx) dejaba la pestaña activa pegada al borde,
-     debajo del degradé de 40 px (el menú de cuenta manda directo a «Mi perfil», una de las últimas). 40 + aire. */
-  scroll-margin-inline: 44px;
-  border-radius: 999px;
-  border: none;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  background: transparent;
-  color: var(--navy-500);
-  cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+/* Tablet (< 1024 y el modo tablet forzado): la barra a 220 para dejarle lugar al panel. */
+@media (--k-tablet-down) {
+  .layout {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
 }
-.tab:hover {
-  color: var(--navy-900);
-  background: var(--glass-bg-strong);
-}
-.tab[aria-selected="true"] {
-  background: var(--navy-900);
-  color: var(--card-bg);
-}
-/* Contorno transparente + anillo de token: el anillo se ve en todos los temas y, con colores forzados (Windows), el
-   contorno transparente se vuelve visible (box-shadow no se pinta ahí). */
-.tab:focus-visible {
-  outline: 2px solid transparent;
-  box-shadow: var(--focus-ring);
+
+/* Celular: «entrar y volver». Selectores con `.layout` adelante: le ganan a `.k-glass` (globals) sin `!important`. */
+@media (max-width: 767px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .layout[data-view="home"] .content,
+  .layout[data-view="tab"] .cfgNav {
+    display: none;
+  }
+  .layout .cfgNav {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .layout .cfgGroupBtn,
+  .layout .cfgNavSep {
+    display: none;
+  }
+  .layout .cfgGroupHeading {
+    display: block;
+    margin: 18px 4px 6px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--navy-500);
+  }
+  .layout .cfgGroup:first-child .cfgGroupHeading {
+    margin-top: 2px;
+  }
+  .layout .cfgGroupList,
+  .layout .cfgGroup[data-open="1"] .cfgGroupList {
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-md);
+    background: var(--card-bg);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+  .layout .cfgGroupList > li + li {
+    border-top: 1px solid var(--line);
+  }
+  .layout .cfgItem,
+  .layout .cfgItem[aria-current="page"] {
+    gap: 10px;
+    min-height: 56px;
+    padding: 12px 14px;
+    border-radius: 0;
+    background: var(--card-bg);
+    color: var(--navy-900);
+    font-size: 14.5px;
+    font-weight: 600;
+  }
+  /* Dónde estaba (al volver con «‹ Configuración»): una marca a la izquierda, no el relleno oscuro de la compu. */
+  .layout .cfgItem[aria-current="page"] {
+    box-shadow: inset 3px 0 0 var(--sky-700);
+  }
+  .layout .cfgItem:hover {
+    background: var(--sky-50);
+  }
+  .layout .cfgItem:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--sky-700);
+  }
+  .layout .cfgItemDesc {
+    display: block;
+    margin-top: 1px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--navy-500);
+  }
+  .layout .cfgItemIcon,
+  .layout .cfgLauncherIcon {
+    display: inline-flex;
+    flex: none;
+    margin-left: auto;
+    color: var(--navy-200);
+    opacity: 1;
+  }
+  .layout .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 40px;
+    margin-bottom: 12px;
+    padding: 0 14px 0 8px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--glass-bg-strong);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--sky-700);
+    cursor: pointer;
+  }
+  .backIcon {
+    display: inline-flex;
+  }
+  .tabTitle {
+    font-size: 20px;
+  }
+  /* Esqueleto en el celular: la lista de la primera sección como tarjeta blanca, igual que la lista real. */
+  .layout .cfgSkelList {
+    margin: 0;
+    padding: 16px 14px;
+    gap: 22px;
+    border-radius: var(--r-md);
+    background: var(--card-bg);
+    box-shadow: var(--shadow-card);
+  }
 }
 
 /* Dos campos lado a lado que bajan a una columna < 640 (C4: el CUIT se salía de la card a 390). */
@@ -222,22 +483,6 @@
   min-width: 0;
 }
 
-/* Select de sección (< 768 reemplaza a la píldora de pestañas). Usa `.k-input` (44 px, 16 px de fuente: iOS no hace
-   zoom al enfocarlo; chevron propio). */
-.sectionPicker {
-  display: none;
-}
-.sectionPickerLabel {
-  display: block;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--navy-500);
-  margin-bottom: 6px;
-}
-.sectionSelect {
-  font-weight: 600;
-}
-
 /* Obras sociales: ≥ 768 la grilla de 5 columnas de siempre (scrollea adentro de la card si no entra, C4). */
 .insurerList {
   list-style: none;
@@ -312,13 +557,6 @@
 }
 
 @media (max-width: 767px) {
-  .tabsWrap {
-    display: none;
-  }
-  .sectionPicker {
-    display: block;
-  }
-
   /* Targets de 44 px (AGENTS §5, meta de MB): muchos botones de los paneles son `style` inline de 28-36 px de alto
      (mini-botones de fila, flechas del mes de Excepciones, links de Servicios por profesional). `min-*` no lo pisa un
      `height`/`width` inline (gana el mínimo), así que alcanza una regla acá en vez de tocar cada panel. Fuera: los

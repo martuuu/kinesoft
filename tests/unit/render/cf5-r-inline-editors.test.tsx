@@ -123,14 +123,15 @@ describe("[CF5-R2] editores en línea recién montados: «Sin cambios», sin ari
 });
 
 describe("[CF5-R3] los lugares como link, sin «Configuración → / ›»", () => {
-  it("link del turnero con el consultorio apagado: «Se prenden en [General] de Configuración»", () => {
+  // GA C7 SET-1 (§2.4 `turnero.consultorio`): el interruptor de los turnos online salió de General a «Turnero y portal».
+  it("link del turnero con el consultorio apagado: «Se prenden en [Turnero y portal] de Configuración»", () => {
     const h = wrap(
       <PractitionerPanel summary={[{ ...ROW, publicBookingEnabled: true }]} locations={[]} turnero={{ slug: "kine-sur", clinicName: "Kine Sur" }} />,
       []
     );
     const reason = h.match(/<div[^>]*data-turnero-link-reason[^>]*>[\s\S]*?<\/div>/)?.[0] ?? "";
-    expect(text(reason)).toContain(`${TURNERO_LINK_COPY.tenantOff} ${TURNERO_LINK_COPY.tenantOffWhere} General de Configuración.`);
-    expect(reason).toContain('href="/configuracion?tab=general"');
+    expect(text(reason)).toContain(`${TURNERO_LINK_COPY.tenantOff} ${TURNERO_LINK_COPY.tenantOffWhere} Turnero y portal de Configuración.`);
+    expect(reason).toContain('href="/configuracion?tab=turnero"');
     expect(reason).not.toMatch(/[→›]/);
   });
 

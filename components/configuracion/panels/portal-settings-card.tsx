@@ -27,6 +27,14 @@
  * CF6b PSM-U-CFG (C-PSM1, B18): debajo de «Cargo por ausencia», también diferida, «Planes: seña y multa» del consultorio
  * (`PlanPolicyCard`). La regla viene en `bookingPolicy.clinic.planRule` (tercer `json_agg` del loader, C-PSM15 +0);
  * `undefined` = un loader/fixture sin la regla → sin tarjeta (null = sin regla: la tarjeta se monta, apagada).
+ *
+ * GA SET-1D1 (C-SET9, §2.2): con la barra nueva esto se reparte en dos pestañas por `part` (sin `part`, todo junto,
+ * como siempre):
+ *  - `plazos` → «Cancelaciones, seña y ausencias» (`id="plazos"`): cancelar y cambiar día y horario;
+ *  - `aviso` → «Turnero y portal» (`id="aviso"`): el aviso el día del turno;
+ *  - `cargos` → «Cancelaciones, seña y ausencias»: cargo por ausencia (`id="cargo"`), regla del plan y «Por
+ *    profesional» (`id="por-profesional"`).
+ * `savePortalSettings` no cambia: cada parte manda lo guardado de los campos que no muestra (`portal-settings-parts.ts`).
  */
 import { useEffect, useId, useState } from "react";
 import dynamic from "next/dynamic";
@@ -42,16 +50,15 @@ import {
   dayReminderHint,
   dayReminderOptions,
   portalSettingsDraft,
-  portalSettingsInput,
   portalWindowsNeedSetup,
   rescheduleHint,
-  samePortalSettings,
   windowOptions,
   type PortalSettingsDraft,
   type PortalSettingsView,
   type SelectOption,
 } from "@/lib/portal-settings-logic";
 import type { ConfiguracionBookingPolicyData } from "@/lib/configuracion-page-loader";
+import { portalPartDirty, portalPartFields, portalPartInput, type PortalSettingsPart } from "./portal-settings-parts";
 import styles from "../configuracion.module.css";
 
 // BC3 AUS-U3: diferidos (el primer render de General no los necesita; opciones literales, el transform de Next lo pide).
@@ -63,13 +70,26 @@ const PlanPolicyCard = dynamic(() => import("./plan-policy-card").then((m) => m.
 /** Ancla de la tarjeta: el aviso de Inicio lleva a `/configuracion?tab=general#portal-paciente`. */
 export const PORTAL_SETTINGS_ANCHOR = "portal-paciente";
 
+/** GA SET-1D1: títulos y botones de cada parte (sin parte, los de siempre: `PORTAL_SETTINGS_COPY`). */
+export const PORTAL_PART_COPY = {
+  plazosTitle: "Cancelar y cambiar turnos",
+  plazosSave: "Guardar plazos",
+  avisoSave: "Guardar aviso",
+} as const;
+
+const anchorBox = { scrollMarginTop: 80, minWidth: 0 } as const;
+
 export function PortalSettingsCard({
-  portal,
+  part,
+  portal = null,
   bookingPolicy = null,
   readOnly = false,
   onDirtyChange,
 }: {
-  portal: PortalSettingsView;
+  /** GA SET-1D1 (C-SET9): qué parte se monta; sin ella, todo (la tarjeta de General de siempre). */
+  part?: PortalSettingsPart;
+  /** Los tres valores de la fila; null = sin la tarjeta de plazos y aviso (la página no los leyó). */
+  portal?: PortalSettingsView | null;
   /** BC3 AUS-U3: plazos, seña y cargo por ausencia del consultorio y por profesional (null = sin esas tarjetas). */
   bookingPolicy?: ConfiguracionBookingPolicyData | null;
   /** Consultorio en solo lectura / soporte: se ve, no se guarda (las actions lo rechazan igual). */
@@ -84,10 +104,32 @@ export function PortalSettingsCard({
   const anyDirty = portalDirty || feeDirty || practitionersDirty || planDirty;
   useEffect(() => { onDirtyChange?.(anyDirty); }, [anyDirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
-  if (!bookingPolicy) return <PortalWindowsCard portal={portal} onDirtyChange={setPortalDirty} />;
+  const fields = portalPartFields(part);
+  const windowsCard = portal && (fields.windows || fields.dayReminder) ? (
+    <PortalWindowsCard part={part} portal={portal} onDirtyChange={setPortalDirty} />
+  ) : null;
+  // Las anclas van literales (`[CF5-B1]` busca `id="plazos"` en este archivo): un wrapper por parte.
+  if (part === "plazos") return windowsCard && <div id="plazos" style={anchorBox}>{windowsCard}</div>;
+  if (part === "aviso") return windowsCard && <div id="aviso" style={anchorBox}>{windowsCard}</div>;
+  if (!bookingPolicy) return windowsCard;
+  if (part === "cargos") {
+    return (
+      <>
+        <div id="cargo" style={anchorBox}>
+          <AbsenceFeeCard clinic={bookingPolicy.clinic} readOnly={readOnly} onDirtyChange={setFeeDirty} />
+        </div>
+        {bookingPolicy.clinic.planRule !== undefined && (
+          <PlanPolicyCard clinic={bookingPolicy.clinic} readOnly={readOnly} onDirtyChange={setPlanDirty} />
+        )}
+        <div id="por-profesional" style={anchorBox}>
+          <PractitionerPoliciesCard data={bookingPolicy} readOnly={readOnly} onDirtyChange={setPractitionersDirty} />
+        </div>
+      </>
+    );
+  }
   return (
     <>
-      <PortalWindowsCard portal={portal} onDirtyChange={setPortalDirty} />
+      {windowsCard}
       <AbsenceFeeCard clinic={bookingPolicy.clinic} readOnly={readOnly} onDirtyChange={setFeeDirty} />
       {bookingPolicy.clinic.planRule !== undefined && (
         <PlanPolicyCard clinic={bookingPolicy.clinic} readOnly={readOnly} onDirtyChange={setPlanDirty} />
@@ -99,12 +141,15 @@ export function PortalSettingsCard({
 
 /** La tarjeta «Portal del paciente» de siempre (plazos del consultorio y aviso del mismo día). */
 function PortalWindowsCard({
+  part,
   portal,
   onDirtyChange,
 }: {
+  part?: PortalSettingsPart;
   portal: PortalSettingsView;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
+  const fields = portalPartFields(part);
   const save = useSaveAction();
   const savedKey = `${portal.cancelMinMinutes}|${portal.rescheduleMinMinutes}|${portal.dayReminderHour}`;
   const [draft, setDraft] = useState<PortalSettingsDraft>(() => portalSettingsDraft(portal));
@@ -113,8 +158,9 @@ function PortalWindowsCard({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { setDraft(portalSettingsDraft(portal)); }, [savedKey]);
 
-  const next = portalSettingsInput(draft);
-  const dirty = !samePortalSettings(next, portal);
+  // C-SET9: borrador de los campos de esta parte, lo guardado de los otros (el dirty solo cuenta los propios).
+  const next = portalPartInput(part, draft, portal);
+  const dirty = portalPartDirty(part, draft, portal);
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
@@ -140,14 +186,24 @@ function PortalWindowsCard({
   };
 
   const pending = save.busy;
-  const needsSetup = portalWindowsNeedSetup(portal);
+  // El aviso R10 habla de los plazos: va donde se configuran.
+  const needsSetup = fields.windows && portalWindowsNeedSetup(portal);
+  // Con `part`, el ancla la pone el wrapper de `PortalSettingsCard` (`#plazos` / `#aviso`); sin ella, la de siempre.
+  const anchor = part === undefined ? PORTAL_SETTINGS_ANCHOR : undefined;
+  const title = part === "plazos" ? PORTAL_PART_COPY.plazosTitle : COPY.title;
+  const saveLabel = part === "plazos" ? PORTAL_PART_COPY.plazosSave : part === "aviso" ? PORTAL_PART_COPY.avisoSave : COPY.save;
 
   return (
-    <Card id={PORTAL_SETTINGS_ANCHOR} style={{ padding: 20, scrollMarginTop: 80 }} data-portal-settings-card>
-      <EyebrowLabel>{COPY.title}</EyebrowLabel>
-      <div style={{ fontSize: 13, color: "var(--navy-500)", marginTop: 4, marginBottom: 12, lineHeight: 1.45 }}>
-        {COPY.intro}
-      </div>
+    <Card id={anchor} style={{ padding: 20, scrollMarginTop: 80 }} data-portal-settings-card data-portal-part={part}>
+      <EyebrowLabel>{title}</EyebrowLabel>
+      {/* La intro habla de los plazos (y de «Por profesional»): el aviso del día se explica solo en su fila. */}
+      {fields.windows ? (
+        <div style={{ fontSize: 13, color: "var(--navy-500)", marginTop: 4, marginBottom: 12, lineHeight: 1.45 }}>
+          {COPY.intro}
+        </div>
+      ) : (
+        <div style={{ marginBottom: 8 }} />
+      )}
       {needsSetup && (
         <div
           role="note"
@@ -167,6 +223,8 @@ function PortalWindowsCard({
           {COPY.setupBody}
         </div>
       )}
+      {fields.windows && (
+      <>
       <SettingRow
         label={COPY.cancelLabel}
         hint={cancelHint(next.cancelMinMinutes)}
@@ -185,6 +243,9 @@ function PortalWindowsCard({
         disabled={pending}
         field="reschedule"
       />
+      </>
+      )}
+      {fields.dayReminder && (
       <SettingRow
         label={COPY.dayReminderLabel}
         hint={dayReminderHint(next.dayReminderHour)}
@@ -194,13 +255,14 @@ function PortalWindowsCard({
         disabled={pending}
         field="day-reminder"
       />
+      )}
       <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
         <span data-save-key="portal">
           <SaveButton
             dirty={dirty}
             busy={save.isBusy("portal")}
             justSaved={save.justSaved("portal")}
-            label={COPY.save}
+            label={saveLabel}
             onSave={onSave}
           />
         </span>

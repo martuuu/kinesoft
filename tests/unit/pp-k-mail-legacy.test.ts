@@ -118,6 +118,8 @@ describe("[PP-KMAIL0] los mails existentes no cambian con el layout del consulto
     expect(Object.keys(LEGACY_MAILS).length).toBeGreaterThanOrEqual(40);
   });
 
+  // GA C7 SET-1 (§2.6): `supportReplyTenant` y `tenantExportRequest` nombran la pestaña con `PATH_HINTS`, y los rótulos
+  // nuevos («Mensajes con soporte», «Respaldo y exportación») les cambiaron el hash. El layout no cambió.
   it("asunto, html y texto idénticos al snapshot tomado antes de K-MAIL", () => {
     const hashes = Object.fromEntries(Object.entries(LEGACY_MAILS).map(([k, f]) => [k, digest(f())]));
     expect(hashes).toMatchSnapshot();

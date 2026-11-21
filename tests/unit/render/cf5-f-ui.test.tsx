@@ -94,10 +94,11 @@ describe("[CF5-F4] pie del onboarding: busy solo en el botón que guarda", () =>
 });
 
 describe("[CF5-F5] copy sin separadores de ruta", () => {
-  it("onboarding: «Activalos en General de Configuración cuando termines el alta», sin link y sin «→»", () => {
+  it("onboarding: «Activalos en Turnero y portal de Configuración cuando termines el alta», sin link y sin «→»", () => {
     const h = wrap(<StepClinic tenant={TENANT} patientIdentity={false} legalAccepted />);
     const t = text(h);
-    expect(t).toContain("Activalos en General de Configuración cuando termines el alta.");
+    // GA C7 SET-1 (§2.4 `turnero.consultorio`): el interruptor de los turnos online salió de General.
+    expect(t).toContain("Activalos en Turnero y portal de Configuración cuando termines el alta.");
     expect(t).not.toMatch(/Configuración\s*→/);
     expect(h).not.toContain('href="/configuracion');
   });

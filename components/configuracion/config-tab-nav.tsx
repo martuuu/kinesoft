@@ -66,16 +66,17 @@ export function focusConfigTarget(el: FocusableLike): void {
 /** Lo mínimo del `document` que usa `focusActiveConfigTab` (para el test sin DOM). */
 export type FocusRootLike = { querySelector(selector: string): FocusableLike | null };
 
-/** La pestaña activa de la barra y, si está oculta (< 768 la barra se esconde por CSS), el `select` de secciones. */
-export const ACTIVE_CONFIG_TAB_SELECTORS = [
-  '[role="tab"][aria-selected="true"]',
-  'select[aria-label="Sección de Configuración"]',
-] as const;
+/**
+ * La pestaña activa de la barra y, si está oculta (celular en `data-view="tab"`: la barra se esconde por CSS), el
+ * botón «‹ Configuración» de arriba del panel. GA SET-1B (C-SET5.9): la barra dejó de ser un `tablist` (ya no hay
+ * `role="tab"`) y el `select` del celular no existe más.
+ */
+export const ACTIVE_CONFIG_TAB_SELECTORS = ['[data-config-tab][aria-current="page"]', "[data-config-back]"] as const;
 
 /**
  * CF5-ZF2 (ZB-6): un link a una pestaña SIN sección (`hash`) cambiaba de pestaña sin mover el foco ni la vista: con un
  * link al pie de un panel largo, el panel nuevo aparecía con el scroll abajo. Va arriba y el foco a la pestaña activa
- * (o al `select` en el celular: enfocar un elemento con `display:none` no hace nada). Devuelve si enfocó algo.
+ * (o a «‹ Configuración» en el celular: enfocar un elemento con `display:none` no hace nada). Devuelve si enfocó algo.
  */
 export function focusActiveConfigTab(root: FocusRootLike, scrollTop?: () => void): boolean {
   scrollTop?.();

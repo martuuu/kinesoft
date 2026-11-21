@@ -15,6 +15,9 @@ vi.mock("next/dynamic", () => ({
       return panelHint.current ? panelHint.current() : null;
     },
 }));
+// GA SET-1B: si el cliente lee el panel de Apariencia (`useTweaksOptional`, para la entrada «Apariencia» de la barra),
+// `tweaks-context` importa `lib/preferences` → `lib/session` (`cache` de React, que no existe en vitest): solo la red.
+vi.mock("@/lib/preferences", () => ({ updateAgendaViewPrefs: vi.fn(), updateUserPreferences: vi.fn() }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/configuracion",
   useSearchParams: () => new URLSearchParams(""),
@@ -75,7 +78,7 @@ describe("[CF5-B4] PathHintLink: render", () => {
         <PathHintLink hint={PATH_HINTS["sala/pantallas"]} />
       </ConfigTabNavProvider>
     );
-    expect(inside).toMatch(/^en <a [^>]*>Profesionales<\/a> \/ Usuarios \/ <a [^>]*href="\/sala"[^>]*>Pantallas<\/a> de Sala de espera$/);
+    expect(inside).toMatch(/^en <a [^>]*>Profesionales<\/a> \/ Usuarios y permisos \/ <a [^>]*href="\/sala"[^>]*>Pantallas<\/a> de Sala de espera$/);
   });
 });
 
@@ -146,7 +149,8 @@ describe("[CF5-B4] ConfiguracionClient provee el contexto con la visibilidad de 
           <ConfiguracionClient {...base} />
         </ConfirmProvider>
       );
-      expect(html).toMatch(/<span data-probe="true"><a [^>]*href="\/configuracion\?tab=soporte"[^>]*>Soporte<\/a>\|Profesionales<\/span>/);
+      // GA SET-1 (Anexo C): «Soporte» pasó a «Mensajes con soporte»; el link sigue siendo `?tab=soporte`.
+      expect(html).toMatch(/<span data-probe="true"><a [^>]*href="\/configuracion\?tab=soporte"[^>]*>Mensajes con soporte<\/a>\|Profesionales<\/span>/);
     } finally {
       panelHint.current = null;
     }

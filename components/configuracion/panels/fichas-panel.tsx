@@ -14,6 +14,12 @@
  *
  * El honorífico y la matrícula se editan en línea (dos campos): el dirty sube a `ConfiguracionClient` para que el
  * cambio de pestaña pida confirmación, como en Profesionales. Renombrar va en Drawer con dirty-guard.
+ *
+ * GA SET-1D1 (§2.2, C-SET10.1): «Mis fichas» se disuelve y cada parte se monta, desde este mismo chunk, en su pestaña
+ * por `view` (sin `view`, las cuatro tarjetas como siempre):
+ *   - `firma` → «Mi perfil» (`id="firma"`): cómo firmás y la firma escaneada;
+ *   - `respaldo` → «Respaldo y exportación» (`id="respaldo"`): la carpeta de respaldo de este dispositivo;
+ *   - `diagnosticos` → «Diagnósticos» (`id="propios"`): los diagnósticos propios.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
@@ -66,21 +72,29 @@ export type FichasPanelMe = {
   signature: PracticeAssetState;
 };
 
+export type FichasPanelView = "firma" | "respaldo" | "diagnosticos";
+
 export function FichasPanel({
+  view,
   me,
   backupScope,
   readOnly = false,
   onDirtyChange,
 }: {
+  /** GA SET-1D1: qué parte se monta (sin ella, las cuatro tarjetas de «Mis fichas»). */
+  view?: FichasPanelView;
   me: FichasPanelMe;
   backupScope: FichaBackupScope;
   /** Consultorio en modo lectura: se ve todo, no se guarda (las actions lo rechazan igual). */
   readOnly?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
+  const shows = (v: FichasPanelView) => view === undefined || view === v;
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 14 }}>
-      <Card style={{ padding: 20 }}>
+    <div data-fichas-view={view ?? "all"} style={{ display: "grid", gridTemplateColumns: "1fr", gap: 14 }}>
+      {shows("firma") && (
+      <>
+      <Card id="firma" style={{ padding: 20, scrollMarginTop: 80 }}>
         <EyebrowLabel>{COPY.honorific}</EyebrowLabel>
         <p style={{ fontSize: 13, color: "var(--navy-500)", margin: "6px 0 0", lineHeight: 1.45, maxWidth: 640 }}>
           {COPY.signatureIntro}
@@ -98,12 +112,16 @@ export function FichasPanel({
           disabled={readOnly}
         />
       </Card>
+      </>
+      )}
 
-      <Card style={{ padding: 20 }}>
-        <BackupSetup scope={backupScope} variant="panel" />
-      </Card>
+      {shows("respaldo") && (
+        <Card id="respaldo" style={{ padding: 20, scrollMarginTop: 80 }}>
+          <BackupSetup scope={backupScope} variant="panel" />
+        </Card>
+      )}
 
-      <OwnDiagnosesCard readOnly={readOnly} />
+      {shows("diagnosticos") && <OwnDiagnosesCard readOnly={readOnly} />}
     </div>
   );
 }
@@ -238,7 +256,7 @@ function OwnDiagnosesCard({ readOnly }: { readOnly: boolean }) {
   };
 
   return (
-    <Card style={{ padding: 20 }}>
+    <Card id="propios" style={{ padding: 20, scrollMarginTop: 80 }}>
       <EyebrowLabel>{COPY.ownDiagnoses}</EyebrowLabel>
       <p style={{ fontSize: 13, color: "var(--navy-500)", margin: "6px 0 12px", lineHeight: 1.45, maxWidth: 640 }}>
         {COPY.ownDiagnosesHint}

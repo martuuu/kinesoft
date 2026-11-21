@@ -83,7 +83,8 @@ describe("[CF6-LEG-ZF1] aviso de legales", () => {
 
   it("[CF6-LEG-ZF1-2] ZB-18: solo el aviso al equipo dice cómo dar de baja una cuenta del equipo", () => {
     expect(LEGAL_NOTICE_TEAM_ACCOUNT_COPY).toBe(
-      "Si sos del equipo de un consultorio, para dar de baja tu cuenta pedíselo al Titular o escribinos desde Soporte, en Configuración."
+      // GA C7 SET-1 (Anexo C): la pestaña «Soporte» se llama «Mensajes con soporte»; el texto sale de `PATH_HINTS`.
+      "Si sos del equipo de un consultorio, para dar de baja tu cuenta pedíselo al Titular o escribinos desde Mensajes con soporte, en Configuración."
     );
     const team = legalUpdateNoticeEmail({ version: "2026-12-31", audience: "team", ...urls });
     const patient = legalUpdateNoticeEmail({ version: "2026-12-31", audience: "patient", ...urls });
@@ -91,8 +92,9 @@ describe("[CF6-LEG-ZF1] aviso de legales", () => {
     expect(team.text).toContain(LEGAL_NOTICE_TEAM_ACCOUNT_COPY);
     // Va justo después del literal de C-LEG3.
     expect(team.text.indexOf(LEGAL_NOTICE_TEAM_ACCOUNT_COPY)).toBeGreaterThan(team.text.indexOf(LEGAL_NOTICE_ACCEPT_COPY));
-    expect(team.html).toContain("Soporte, en Configuración");
+    // GA C7 SET-1 (Anexo C): la pestaña se llama «Mensajes con soporte».
+    expect(team.html).toContain("Mensajes con soporte, en Configuración");
     expect(patient.text).not.toContain(LEGAL_NOTICE_TEAM_ACCOUNT_COPY);
-    expect(patient.html).not.toContain("Soporte, en Configuración");
+    expect(patient.html).not.toContain("Mensajes con soporte, en Configuración");
   });
 });

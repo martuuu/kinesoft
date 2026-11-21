@@ -61,7 +61,7 @@ import {
 } from "@/components/configuracion/panels/directory-panel";
 import { PractitionerPanel } from "@/components/configuracion/panels/practitioners/practitioner-panel";
 import { SpecialtiesEditor, capSpecialties, sameSpecialtySet } from "@/components/configuracion/panels/practitioners/specialties-editor";
-import { TabsBar } from "@/components/configuracion/controls";
+import { legacyConfigAccess, visibleConfigTabs } from "@/components/configuracion/controls";
 import { TenantModulesProvider } from "@/components/layout/tenant-modules-context";
 import { TweaksProvider } from "@/components/layout/tweaks-context";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
@@ -69,6 +69,7 @@ import { ToastProvider } from "@/components/ui/toast";
 import { modulesFor } from "@/lib/tenant-modules";
 import type { ConfiguracionDirectoryData } from "@/lib/configuracion-page-loader";
 import type { PractitionerScheduleSummaryRow } from "@/lib/practitioner-schedule-schemas";
+import { configNavLabels } from "../../helpers/config-nav-html";
 
 beforeAll(async () => {
   await Promise.all(dynamicLoads);
@@ -107,7 +108,10 @@ const DIR: ConfiguracionDirectoryData = {
   specialtiesByPractitioner: { p1: ["s1"] },
 };
 
-const tabs = (html: string) => Array.from(html.matchAll(/role="tab"[^>]*>([^<]+)</g), (m) => m[1]);
+// GA C7 SET-1 (C-SET5): la barra es `ConfigNav`, sin `role="tab"`; se lee con `data-config-tab` / `aria-current`.
+const tabs = configNavLabels;
+// Las sub-pestañas de Profesionales siguen siendo su propio `tablist` (C-SET5.1).
+const subTabs = (html: string) => Array.from(html.matchAll(/role="tab"[^>]*>([^<]+)</g), (m) => m[1]);
 
 function page(directory: ConfiguracionDirectoryData | null, extra: { support?: boolean; initialTab?: string } = {}) {
   return wrap(
@@ -135,15 +139,15 @@ function page(directory: ConfiguracionDirectoryData | null, extra: { support?: b
 }
 
 describe("[DIR-3c] pestaña Directorio", () => {
-  it("existe solo con datos del directorio, después de Diagnósticos", () => {
+  it("existe solo con datos del directorio, antes de Diagnósticos", () => {
     expect(tabs(page(null))).not.toContain("Directorio");
     const t = tabs(page(DIR));
     expect(t).toContain("Directorio");
-    expect(t.indexOf("Directorio")).toBe(t.indexOf("Diagnósticos") + 1);
-    // TabsBar con el default por rol (tests viejos, sin `access.directory`): no aparece.
-    expect(tabs(renderToStaticMarkup(<TabsBar tab="general" setTab={() => {}} role="OWNER" modules={KINE} />))).not.toContain(
-      "Directorio"
-    );
+    // GA C7 SET-1 (§2.2, sección Consultorio): … Sitio web · Directorio · Diagnósticos (antes, Directorio iba después).
+    expect(t.indexOf("Diagnósticos")).toBe(t.indexOf("Directorio") + 1);
+    // El default por rol (tests viejos, sin `access.directory`): no aparece. GA C7 INT-1: `TabsBar` se borró; la lista
+    // sale de `visibleConfigTabs`, que es lo que pinta `ConfigNav`.
+    expect(visibleConfigTabs(legacyConfigAccess("OWNER"), KINE)).not.toContain("directorio");
   });
 
   it("va en su propio chunk (dynamic + loader de precarga), no estático", () => {
@@ -221,8 +225,8 @@ describe("[DIR-3c] Profesionales → Especialidades", () => {
   const specialties = { catalog: DIR.specialtyCatalog, byPractitioner: DIR.specialtiesByPractitioner };
 
   it("sin directorio no hay sub-pestaña; con directorio sí", () => {
-    expect(tabs(wrap(<PractitionerPanel summary={summary} locations={[]} />))).not.toContain("Especialidades");
-    expect(tabs(wrap(<PractitionerPanel summary={summary} locations={[]} specialties={specialties} />))).toContain(
+    expect(subTabs(wrap(<PractitionerPanel summary={summary} locations={[]} />))).not.toContain("Especialidades");
+    expect(subTabs(wrap(<PractitionerPanel summary={summary} locations={[]} specialties={specialties} />))).toContain(
       "Especialidades"
     );
   });

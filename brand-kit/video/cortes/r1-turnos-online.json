@@ -3,16 +3,18 @@
   "nombre": "R1 · Tus turnos entran solos, desde tu link",
   "formato": "1080x1920",
   "cuadros_por_segundo": 30,
-  "duracion_s": 24.5,
-  "cuadros": 735,
+  "duracion_s": 26,
+  "cuadros": 780,
   "bpm": 120,
   "pulso_s": 0.5,
-  "pulsos": 49,
-  "nota": "Todos los tiempos caen en un pulso (0,5 s) o en un medio pulso (0,25 s) de 120 BPM. «corte» = cambia el plano; «acento» = cambia algo adentro del plano; «marca» = animación del logo (A5, A6, C2).",
+  "pulsos": 52,
+  "aire_inicio_s": 0.5,
+  "aire_final_s": 1,
+  "nota": "Todos los tiempos caen en un pulso (0,5 s) o en un medio pulso (0,25 s) de 120 BPM. «corte» = cambia el plano; «acento» = cambia algo adentro del plano; «marca» = animación del logo (A5, A6, C2); «aire» = cuadro quieto al principio y al final, para que la música entre y salga con un fundido sin cortar nada.",
   "leyenda": {
-    "desde_s": 19,
-    "hasta_s": 24.5,
-    "segundos": 5.5
+    "desde_s": 19.5,
+    "hasta_s": 26,
+    "segundos": 6.5
   },
   "cortes": [
     {
@@ -20,32 +22,32 @@
       "cuadro": 0,
       "codigo": "00:00:00",
       "pulso": 1,
+      "tipo": "aire",
+      "que": "Aire: el primer cuadro quieto 0,5 s (entra la música)"
+    },
+    {
+      "t": 0.5,
+      "cuadro": 15,
+      "codigo": "00:00:15",
+      "pulso": 2,
       "tipo": "marca",
       "que": "A5 · apertura, con el gancho escrito"
     },
     {
-      "t": 1.5,
-      "cuadro": 45,
-      "codigo": "00:01:15",
-      "pulso": 4,
+      "t": 2,
+      "cuadro": 60,
+      "codigo": "00:02:00",
+      "pulso": 5,
       "tipo": "acento",
       "que": "A5 · la pantalla se encoge al sello"
     },
     {
-      "t": 3,
-      "cuadro": 90,
-      "codigo": "00:03:00",
-      "pulso": 7,
+      "t": 3.5,
+      "cuadro": 105,
+      "codigo": "00:03:15",
+      "pulso": 8,
       "tipo": "marca",
       "que": "A5 · se abre el iris lima"
-    },
-    {
-      "t": 4,
-      "cuadro": 120,
-      "codigo": "00:04:00",
-      "pulso": 9,
-      "tipo": "acento",
-      "que": "entra el aviso «Nuevo turno online»"
     },
     {
       "t": 4.5,
@@ -53,23 +55,23 @@
       "codigo": "00:04:15",
       "pulso": 10,
       "tipo": "acento",
-      "que": "entra el texto"
+      "que": "entra el aviso «Nuevo turno online»"
     },
     {
-      "t": 7,
-      "cuadro": 210,
-      "codigo": "00:07:00",
-      "pulso": 15,
-      "tipo": "corte",
-      "que": "El link del consultorio"
+      "t": 5,
+      "cuadro": 150,
+      "codigo": "00:05:00",
+      "pulso": 11,
+      "tipo": "acento",
+      "que": "entra el texto"
     },
     {
       "t": 7.5,
       "cuadro": 225,
       "codigo": "00:07:15",
       "pulso": 16,
-      "tipo": "acento",
-      "que": "el link"
+      "tipo": "corte",
+      "que": "El link del consultorio"
     },
     {
       "t": 8,
@@ -77,7 +79,7 @@
       "codigo": "00:08:00",
       "pulso": 17,
       "tipo": "acento",
-      "que": "WhatsApp"
+      "que": "el link"
     },
     {
       "t": 8.5,
@@ -85,7 +87,7 @@
       "codigo": "00:08:15",
       "pulso": 18,
       "tipo": "acento",
-      "que": "bio de Instagram"
+      "que": "WhatsApp"
     },
     {
       "t": 9,
@@ -93,23 +95,23 @@
       "codigo": "00:09:00",
       "pulso": 19,
       "tipo": "acento",
+      "que": "bio de Instagram"
+    },
+    {
+      "t": 9.5,
+      "cuadro": 285,
+      "codigo": "00:09:15",
+      "pulso": 20,
+      "tipo": "acento",
       "que": "sitio web"
     },
     {
-      "t": 10,
-      "cuadro": 300,
-      "codigo": "00:10:00",
-      "pulso": 21,
+      "t": 10.5,
+      "cuadro": 315,
+      "codigo": "00:10:15",
+      "pulso": 22,
       "tipo": "corte",
       "que": "El turnero en el celular"
-    },
-    {
-      "t": 11,
-      "cuadro": 330,
-      "codigo": "00:11:00",
-      "pulso": 23,
-      "tipo": "acento",
-      "que": "elige 10:30"
     },
     {
       "t": 11.5,
@@ -117,7 +119,7 @@
       "codigo": "00:11:15",
       "pulso": 24,
       "tipo": "acento",
-      "que": "resumen del turno"
+      "que": "elige 10:30"
     },
     {
       "t": 12,
@@ -125,71 +127,87 @@
       "codigo": "00:12:00",
       "pulso": 25,
       "tipo": "acento",
-      "que": "toca «Confirmar turno»"
+      "que": "resumen del turno"
     },
     {
       "t": 12.5,
       "cuadro": 375,
       "codigo": "00:12:15",
       "pulso": 26,
+      "tipo": "acento",
+      "que": "toca «Confirmar turno»"
+    },
+    {
+      "t": 13,
+      "cuadro": 390,
+      "codigo": "00:13:00",
+      "pulso": 27,
       "tipo": "corte",
       "que": "Cobros online: la seña"
     },
     {
-      "t": 14,
-      "cuadro": 420,
-      "codigo": "00:14:00",
-      "pulso": 29,
+      "t": 14.5,
+      "cuadro": 435,
+      "codigo": "00:14:15",
+      "pulso": 30,
       "tipo": "acento",
       "que": "la seña pasa a «Pagado»"
     },
     {
-      "t": 15.5,
-      "cuadro": 465,
-      "codigo": "00:15:15",
-      "pulso": 32,
+      "t": 16,
+      "cuadro": 480,
+      "codigo": "00:16:00",
+      "pulso": 33,
       "tipo": "corte",
       "que": "La agenda: cae el turno nuevo"
     },
     {
-      "t": 17,
-      "cuadro": 510,
-      "codigo": "00:17:00",
-      "pulso": 35,
+      "t": 17.5,
+      "cuadro": 525,
+      "codigo": "00:17:15",
+      "pulso": 36,
       "tipo": "acento",
       "que": "el turno aparece en el horario libre"
     },
     {
-      "t": 19,
-      "cuadro": 570,
-      "codigo": "00:19:00",
-      "pulso": 39,
+      "t": 19.5,
+      "cuadro": 585,
+      "codigo": "00:19:15",
+      "pulso": 40,
       "tipo": "marca",
       "que": "A6 · el aro lima se cierra (entra la leyenda)"
     },
     {
-      "t": 20.5,
-      "cuadro": 615,
-      "codigo": "00:20:15",
-      "pulso": 42,
+      "t": 21,
+      "cuadro": 630,
+      "codigo": "00:21:00",
+      "pulso": 43,
       "tipo": "acento",
       "que": "A6 · la C abraza el punto"
     },
     {
-      "t": 22,
-      "cuadro": 660,
-      "codigo": "00:22:00",
-      "pulso": 45,
+      "t": 22.5,
+      "cuadro": 675,
+      "codigo": "00:22:15",
+      "pulso": 46,
       "tipo": "acento",
       "que": "A6 · nombre y titular"
     },
     {
-      "t": 23,
-      "cuadro": 690,
-      "codigo": "00:23:00",
-      "pulso": 47,
+      "t": 23.5,
+      "cuadro": 705,
+      "codigo": "00:23:15",
+      "pulso": 48,
       "tipo": "acento",
-      "que": "A6 · botón «Probalo 14 días gratis»"
+      "que": "A6 · botón «Probalo 30 días gratis»"
+    },
+    {
+      "t": 25,
+      "cuadro": 750,
+      "codigo": "00:25:00",
+      "pulso": 51,
+      "tipo": "aire",
+      "que": "Aire: todo quieto 1 s hasta el final (fundido de la música)"
     }
   ]
 }

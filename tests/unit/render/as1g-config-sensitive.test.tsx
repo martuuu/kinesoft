@@ -83,7 +83,10 @@ import type { TenantSettings } from "@/lib/tenant-settings";
 const KINE = Array.from(
   modulesFor({ vertical: "KINESIOLOGY", plan: "CLINICA", publicBookingEnabled: true, moduleGrants: [], moduleRevokes: [] })
 );
-const tabs = (html: string) => Array.from(html.matchAll(/role="tab"[^>]*>([^<]+)</g), (m) => m[1]);
+// GA SET-1 (C-SET5): las pestañas de la barra son `data-config-tab="<clave>"`; las sub-pestañas de Profesionales siguen
+// siendo su propio `tablist`.
+const tabs = (html: string) => Array.from(html.matchAll(/data-config-tab="([^"]+)"/g), (m) => m[1]);
+const subTabs = (html: string) => Array.from(html.matchAll(/role="tab"[^>]*>([^<]+)</g), (m) => m[1]);
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 const TENANT = {
@@ -200,15 +203,20 @@ function page(role: Role, sensitive: boolean, initialTab: string, extra: { suppo
 }
 
 describe("[AS-1g] Secretaria con «Configuración»: lo operativo sí, lo delicado oculto", () => {
-  it("[AS-1g] ve General, Sedes, Profesionales, Servicios y Obras sociales; no ve Usuarios ni Directorio", () => {
+  it("[AS-1g] ve Sedes, Horarios y reglas, Profesionales, Servicios y Obras sociales; no ve Datos del consultorio, Usuarios ni Directorio", () => {
     const t = tabs(page("ASSISTANT", false, "general"));
-    expect(t).toEqual(expect.arrayContaining(["General", "Sedes", "Profesionales", "Servicios", "Obras sociales"]));
-    expect(t).not.toContain("Usuarios");
-    expect(t).not.toContain("Directorio");
+    expect(t).toEqual(expect.arrayContaining(["sedes", "agenda", "profesionales", "servicios", "obras-sociales"]));
+    // GA SET-1 (§10 P7): lo que queda en «Datos del consultorio» es todo delicado.
+    expect(t).not.toContain("general");
+    expect(t).not.toContain("usuarios");
+    expect(t).not.toContain("directorio");
+    expect(t).not.toContain("turnero");
+    expect(t).not.toContain("acceso-hc");
   });
 
-  it("[AS-1g] General: horario sí; turnero, «quién ve la HC» y datos del consultorio no (ocultos, con la línea)", () => {
+  it("[AS-1g] con `?tab=general` cae en «Horarios y reglas»: horario sí; turnero, «quién ve la HC» y datos del consultorio no", () => {
     const html = page("ASSISTANT", false, "general");
+    expect(html).toMatch(/<h2[^>]*>Horarios y reglas<\/h2>/);
     expect(html).toContain("Horario del consultorio");
     // CF5-G: el botón del horario es un `SaveButton`: sin cambios dice «Sin cambios» (antes «Guardar horario» apagado).
     expect(html).toMatch(/data-save-key="hours"[\s\S]*?Sin cambios/);
@@ -218,18 +226,19 @@ describe("[AS-1g] Secretaria con «Configuración»: lo operativo sí, lo delica
     expect(html).not.toContain("¿Quién ve los datos de cada paciente?");
     expect(html).not.toContain("Datos del consultorio");
     expect(html).not.toContain("Nombre del consultorio");
-    expect(text(html)).toContain("Algunas opciones las maneja el titular o el administrador.");
+    // GA SET-1 (§2.3, cambio 3): ya no lee la nota, porque no le queda nada escondido en su pestaña.
+    expect(text(html)).not.toContain("Algunas opciones las maneja el titular o el administrador.");
   });
 
   it("[AS-1g] Profesionales: horarios del profesional sí; el switch del turnero de un profesional ajeno no", () => {
     const html = page("ASSISTANT", false, "profesionales");
     expect(html).toContain("Ana Pérez");
-    expect(tabs(html)).toContain("Horarios");
+    expect(subTabs(html)).toContain("Horarios");
     expect(html).not.toContain("Aparece en el turnero online");
   });
 
   it("[AS-1g] Soporte: ve los accesos pero no «Terminar acceso»", () => {
-    const html = page("ASSISTANT", false, "soporte");
+    const html = page("ASSISTANT", false, "accesos-soporte");
     expect(html).toContain("soporte@kinesoft.ar");
     expect(html).not.toContain("Terminar acceso");
   });
@@ -238,15 +247,16 @@ describe("[AS-1g] Secretaria con «Configuración»: lo operativo sí, lo delica
 describe("[AS-1g] Profesional con «Configuración» y Titular: lo delicado sí", () => {
   it("[AS-1g] el Profesional con «Configuración» ve Usuarios, Directorio y lo delicado de General", () => {
     const t = tabs(page("PRACTITIONER", true, "general"));
-    expect(t).toEqual(expect.arrayContaining(["General", "Usuarios", "Directorio"]));
+    expect(t).toEqual(expect.arrayContaining(["general", "usuarios", "directorio", "turnero", "acceso-hc"]));
     const html = page("PRACTITIONER", true, "general");
-    expect(html).toContain("Funciones del consultorio");
-    expect(html).toContain("Turnos online");
-    // [FC-3i] El switch «Vista compartida» pasó a radio con la pregunta (BC2 [HCR-UCFG]: por los datos, no la HC).
-    expect(html).toContain("¿Quién ve los datos de cada paciente?");
-    expect(html).not.toMatch(/<fieldset[^>]*data-hc-visibility[^>]*disabled/);
-    expect(html).toContain("Datos del consultorio");
+    expect(html).toContain("Nombre del consultorio");
     expect(text(html)).not.toContain("Algunas opciones las maneja el titular o el administrador.");
+    // GA SET-1: los turnos online y «quién ve los datos» se mudaron a sus pestañas.
+    expect(page("PRACTITIONER", true, "turnero")).toContain("Turnos online");
+    const hc = page("PRACTITIONER", true, "acceso-hc");
+    // [FC-3i] El switch «Vista compartida» pasó a radio con la pregunta (BC2 [HCR-UCFG]: por los datos, no la HC).
+    expect(hc).toContain("¿Quién ve los datos de cada paciente?");
+    expect(hc).not.toMatch(/<fieldset[^>]*data-hc-visibility[^>]*disabled/);
   });
 
   it("[AS-1g] con `tenant.sensitive` el switch del turnero de cada profesional aparece en su ficha", () => {
@@ -254,14 +264,16 @@ describe("[AS-1g] Profesional con «Configuración» y Titular: lo delicado sí"
   });
 
   it("[AS-1g] el Titular ve «Terminar acceso» solo en el acceso en curso", () => {
-    const html = page("OWNER", true, "soporte");
+    const html = page("OWNER", true, "accesos-soporte");
     expect(html.match(/>Terminar acceso</g)).toHaveLength(1);
     // El cerrado dice cómo terminó.
     expect(html).toContain("(lo terminó el consultorio)");
   });
 
   it("[AS-1g] el soporte (que tiene `tenant.sensitive`) no se termina a sí mismo desde el consultorio", () => {
-    expect(page("ADMIN", true, "soporte", { support: true })).not.toContain("Terminar acceso");
+    const html = page("ADMIN", true, "accesos-soporte", { support: true });
+    expect(html).toContain("soporte@kinesoft.ar");
+    expect(html).not.toContain("Terminar acceso");
   });
 });
 

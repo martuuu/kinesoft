@@ -117,6 +117,7 @@ import {
   type ConfiguracionMiPerfilData,
 } from "@/lib/configuracion-page-loader";
 import type { MemberAccess } from "@/lib/saas-plans-types";
+import { activeConfigTab, configNavKeys } from "../../helpers/config-nav-html";
 
 const KINE = Array.from(
   modulesFor({ vertical: "KINESIOLOGY", plan: "CLINICA", publicBookingEnabled: true, moduleGrants: [], moduleRevokes: [] })
@@ -246,7 +247,9 @@ describe("[CF6D-PRF1] «Mi perfil» por rol: todo miembro, primera de las person
     expect(CONFIG_TABS).toContain("mi-perfil");
     expect(parseConfigTab("mi-perfil")).toBe("mi-perfil");
     expect(CONFIG_TAB_LABEL["mi-perfil"]).toBe("Mi perfil");
-    expect(CONFIG_TABS.indexOf("mi-perfil")).toBe(CONFIG_TABS.indexOf("mi-agenda") - 1);
+    // GA C7 SET-1 (C-SET1): «Mi cuenta» es Mi perfil · Avisos · Mi agenda (antes Mi perfil iba pegada a Mi agenda).
+    expect(CONFIG_TABS.indexOf("mi-perfil")).toBeLessThan(CONFIG_TABS.indexOf("mi-agenda"));
+    expect(CONFIG_TABS[0]).toBe("mi-perfil");
     expect(configTabHref("mi-perfil")).toBe(MI_PERFIL_TAB_HREF);
   });
 
@@ -268,11 +271,11 @@ describe("[CF6D-PRF1] «Mi perfil» por rol: todo miembro, primera de las person
 
   it("la página: con `miPerfil` hay pestaña y `?tab=mi-perfil` la abre; sin él (soporte) no hay, y el link cae en la de siempre", () => {
     const html = page({ ...ACCESS["Titular que no atiende"] }, { miPerfil: perfil(false), initialTab: "mi-perfil" });
-    expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Mi perfil</);
+    expect(activeConfigTab(html)).toBe("mi-perfil");
     expect(html).toContain("data-mi-perfil-section=\"foto\"");
     const support = page({ ...ACCESS.Admin }, { miPerfil: null, initialTab: "mi-perfil", support: true });
-    expect(support).not.toMatch(/role="tab"[^>]*>Mi perfil</);
-    expect(support).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>General</);
+    expect(configNavKeys(support)).not.toContain("mi-perfil");
+    expect(activeConfigTab(support)).toBe("general");
   });
 });
 
@@ -326,7 +329,7 @@ describe("[CF6D-PRF3] «Mi agenda»: sin «Tu perfil», con la línea que lleva 
       { ...ACCESS.Profesional },
       { miAgenda: AGENDA, miPerfil: perfil(true, PHOTO), initialTab: "mi-agenda" }
     );
-    expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Mi agenda</);
+    expect(activeConfigTab(html)).toBe("mi-agenda");
     expect(html).toContain('data-mi-agenda-section="mi-perfil"');
   });
 });

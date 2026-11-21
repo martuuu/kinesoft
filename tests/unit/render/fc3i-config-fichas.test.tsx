@@ -93,12 +93,14 @@ import { modulesFor } from "@/lib/tenant-modules";
 import type { Role } from "@prisma/client";
 import type { TenantDiagnosisRow } from "@/lib/diagnoses-types";
 import type { TenantSettings } from "@/lib/tenant-settings";
-import { DiagnosisRowItem, type FichasPanelMe } from "@/components/configuracion/panels/fichas-panel";
+import { DiagnosisRowItem, FichasPanel, type FichasPanelMe } from "@/components/configuracion/panels/fichas-panel";
+import { configNavLabels } from "../../helpers/config-nav-html";
 
 const KINE = Array.from(
   modulesFor({ vertical: "KINESIOLOGY", plan: "CLINICA", publicBookingEnabled: true, moduleGrants: [], moduleRevokes: [] })
 );
-const tabs = (html: string) => Array.from(html.matchAll(/role="tab"[^>]*>([^<]+)</g), (m) => m[1]);
+// GA C7 SET-1 (C-SET5): la barra es `ConfigNav`, sin `role="tab"`; se lee con `data-config-tab` / `aria-current`.
+const tabs = configNavLabels;
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 const TENANT = {
@@ -171,9 +173,10 @@ function page(opts: {
   );
 }
 
+// GA C7 SET-1 (§2.2, D-SET-13): el radio salió de General a «Acceso a la historia clínica» (`acceso-hc#datos`).
 describe("[FC-3i] radio «¿Quién ve la historia clínica de cada paciente?»", () => {
   it("[FC-3i] radio con el copy nuevo: el Titular y los administradores la ven solo si atienden", () => {
-    const html = page({ role: "OWNER", tenantAdmin: true, sensitive: true, initialTab: "general" });
+    const html = page({ role: "OWNER", tenantAdmin: true, sensitive: true, initialTab: "acceso-hc" });
     const t = text(html);
     expect(t).toContain(HC_VISIBILITY_COPY.visibilityQuestion);
     expect(t).toContain(HC_VISIBILITY_COPY.visibilityOwn);
@@ -195,12 +198,12 @@ describe("[FC-3i] radio «¿Quién ve la historia clínica de cada paciente?»",
       role: "OWNER",
       tenantAdmin: true,
       sensitive: true,
-      initialTab: "general",
+      initialTab: "acceso-hc",
       tenant: { ...TENANT, sharedPatientView: true },
     });
     expect(html).toMatch(/<input type="radio" name="hc-visibility"[^>]*checked=""[^>]*value="all"/);
     expect(text(html)).toContain(HC_VISIBILITY_COPY.visibilityAllWarning);
-    const sup = page({ role: "ADMIN", tenantAdmin: true, sensitive: true, initialTab: "general", support: true });
+    const sup = page({ role: "ADMIN", tenantAdmin: true, sensitive: true, initialTab: "acceso-hc", support: true });
     expect(sup).toMatch(/<fieldset[^>]*data-hc-visibility[^>]*disabled=""/);
     expect(text(sup)).toContain(HC_VISIBILITY_COPY.supportNote);
   });
@@ -215,42 +218,65 @@ describe("[FC-3i] radio «¿Quién ve la historia clínica de cada paciente?»",
   });
 
   it("[FC-3i] sin `tenant.sensitive` (Secretaria con «Configuración») no hay radio ni logo", () => {
+    // Ni «Datos del consultorio» ni «Acceso a la historia clínica» (las dos piden lo delicado): pida la que pida, cae en
+    // su inicial (`agenda`, D-SET-25).
+    for (const initialTab of ["general", "acceso-hc"]) {
+      const h = page({ role: "ASSISTANT", tenantAdmin: true, sensitive: false, initialTab, logo: { has: true, updatedAt: null } });
+      expect(text(h)).not.toContain(HC_VISIBILITY_COPY.visibilityQuestion);
+      expect(h).not.toContain('data-practice-asset="logo"');
+    }
     const html = page({ role: "ASSISTANT", tenantAdmin: true, sensitive: false, initialTab: "general", logo: { has: true, updatedAt: null } });
-    expect(text(html)).not.toContain(HC_VISIBILITY_COPY.visibilityQuestion);
     expect(html).not.toContain('data-practice-asset="logo"');
   });
 });
 
-describe("[FC-3i] «Mis fichas»", () => {
-  it("[FC-3i] «Mis fichas» visible a un profesional sin delegaciones (y es su pestaña inicial)", () => {
-    const html = page({ role: "PRACTITIONER", tenantAdmin: false, sensitive: false, fichas: FICHAS });
-    expect(tabs(html)).toEqual(["Mis fichas", "Soporte"]);
-    const t = text(html);
+// GA C7 SET-1 (D-SET-13): «Mis fichas» ya no es pestaña. Lo suyo se repartió: «Cómo firmás» en Mi perfil
+// (`FichasPanel view="firma"`), «Diagnósticos propios» en Diagnósticos y la carpeta de respaldo en Respaldo y exportación.
+describe("[FC-3i] lo que era «Mis fichas»", () => {
+  it("[FC-3i] profesional sin delegaciones: Diagnósticos y Respaldo y exportación; la firma va en Mi perfil", () => {
+    const html = page({ role: "PRACTITIONER", tenantAdmin: false, sensitive: false, fichas: FICHAS, initialTab: "diagnosticos" });
+    // Sin `miPerfil` / `miAgenda` en el fixture: solo las que dependen de `fichas` y las de Ayuda.
+    expect(tabs(html)).toEqual(["Diagnósticos", "Respaldo y exportación", "Mensajes con soporte", "Accesos de soporte"]);
+    expect(tabs(html)).not.toContain("Mis fichas");
+    expect(text(html)).toContain(FICHAS_SETTINGS_COPY.ownDiagnoses);
+    expect(text(html)).not.toContain(FICHAS_SETTINGS_COPY.signature);
+    // «Cómo firmás»: la vista `firma` del panel (la monta «Mi perfil»).
+    const firma = wrap(<FichasPanel view="firma" me={ME} backupScope={FICHAS.backupScope} />);
+    const t = text(firma);
+    expect(firma).toContain('id="firma"');
+    expect(t).not.toContain(FICHAS_SETTINGS_COPY.ownDiagnoses);
+    const html2 = firma;
     expect(t).toContain(FICHAS_SETTINGS_COPY.honorific);
     expect(t).toContain(FICHAS_SETTINGS_COPY.license);
     expect(t).toContain(FICHAS_SETTINGS_COPY.signature);
-    expect(t).toContain(FICHAS_SETTINGS_COPY.ownDiagnoses);
     expect(t).toContain(PRACTICE_ASSET_COPY.signatureFormat);
     // Lo guardado precarga el form: honorífico y matrícula.
-    expect(html).toMatch(/<option value="LIC"[^>]*selected="">Lic\.<\/option>/);
-    expect(html).toContain('value="MN 1234"');
-    expect(html).toContain('data-practice-asset="signature"');
+    expect(html2).toMatch(/<option value="LIC"[^>]*selected="">Lic\.<\/option>/);
+    expect(html2).toContain('value="MN 1234"');
+    expect(html2).toContain('data-practice-asset="signature"');
     // La firma de otro no se carga desde acá: no hay selector de profesional.
-    expect(html).not.toContain('name="practitionerId"');
+    expect(html2).not.toContain('name="practitionerId"');
   });
 
-  it("[FC-3i] sin miembro clínico (Secretaria, Facturación, soporte) no hay «Mis fichas»", () => {
-    expect(tabs(page({ role: "ASSISTANT", tenantAdmin: true, sensitive: false, fichas: null }))).not.toContain("Mis fichas");
-    expect(tabs(page({ role: "BILLING", tenantAdmin: false, sensitive: false }))).toEqual(["Soporte"]);
+  it("[FC-3i] sin miembro clínico (Secretaria, Facturación, soporte) no hay «Mis fichas» ni lo que la reemplaza", () => {
+    const secre = tabs(page({ role: "ASSISTANT", tenantAdmin: true, sensitive: false, fichas: null }));
+    expect(secre).not.toContain("Mis fichas");
+    expect(secre).not.toContain("Respaldo y exportación");
+    // GA C7 SET-1: Ayuda tiene dos pestañas (Anexo C: «Mensajes con soporte» y «Accesos de soporte»).
+    expect(tabs(page({ role: "BILLING", tenantAdmin: false, sensitive: false }))).toEqual(["Mensajes con soporte", "Accesos de soporte"]);
     // `?tab=mis-fichas` sin la pestaña cae en la primera visible.
     const visible = visibleConfigTabs({ tenantAdmin: true, billing: false, team: false, canExport: false }, KINE);
-    expect(initialConfigTab("mis-fichas", visible)).toBe("general");
-    expect(initialConfigTab("mis-fichas", [...visible, "mis-fichas"])).toBe("mis-fichas");
+    // alias → mi-perfil, que no ve: cae en su inicial. Sin lo delicado no ve «Datos del consultorio», así que es
+    // «Horarios y reglas» (D-SET-25).
+    expect(initialConfigTab("mis-fichas", visible)).toBe("agenda");
+    expect(initialConfigTab("mis-fichas", [...visible, "mi-perfil"])).toBe("mi-perfil");
   });
 
-  it("[FC-3i] Titular que atiende: General y Mis fichas; el logo va en General", () => {
+  it("[FC-3i] Titular que atiende: Datos del consultorio, Diagnósticos y Respaldo; el logo va en Datos del consultorio", () => {
     const html = page({ role: "OWNER", tenantAdmin: true, sensitive: true, initialTab: "general", fichas: FICHAS, logo: { has: false, updatedAt: null } });
-    expect(tabs(html)).toEqual(expect.arrayContaining(["General", "Mis fichas", "Soporte"]));
+    // GA C7 SET-1 (Anexo C): General → «Datos del consultorio»; «Mis fichas» se repartió (D-SET-13).
+    expect(tabs(html)).toEqual(expect.arrayContaining(["Datos del consultorio", "Diagnósticos", "Respaldo y exportación", "Mensajes con soporte"]));
+    expect(tabs(html)).not.toContain("Mis fichas");
     expect(html).toContain('data-practice-asset="logo"');
     expect(text(html)).toContain(FICHAS_SETTINGS_COPY.logo);
     expect(text(html)).toContain(PRACTICE_ASSET_COPY.logoFormat);

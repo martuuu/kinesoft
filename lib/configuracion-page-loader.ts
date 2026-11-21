@@ -366,8 +366,8 @@ export type ConfiguracionOwnBookingPolicy = {
 };
 
 /**
- * CF4 PNU (A.6): pestaña personal «Avisos». null = sin pestaña (Secretaria, Facturación, un ADMIN que no atiende, el
- * soporte).
+ * CF4 PNU (A.6): pestaña personal «Avisos». null = sin pestaña (Facturación, el soporte). GA SET-1 (D-SET-11): quien
+ * opera la agenda de todos (Secretaria, Admin) la tiene por la tarjeta de la sala de espera, con `events: []`.
  *  - `prefs`: las de la persona ya saneadas (NULL en la base = todo prendido, D-CF4-1).
  *  - `events`: SOLO los eventos que le pueden llegar, en el orden de la pantalla. Quien atiende: los cuatro (el
  *    «Paciente nuevo» de los que tiene a cargo). El Titular / co-titular que no atiende: solo «Paciente nuevo» (no
@@ -450,7 +450,7 @@ export type ConfiguracionTxData = {
   miAgenda: ConfiguracionMiAgendaData | null;
   /** CF6d (C-QF-PRF): «Mi perfil» (todo miembro, nunca el soporte). */
   miPerfil: ConfiguracionMiPerfilData | null;
-  /** CF4 PNU: pestaña «Avisos» (quien atiende, Titular y co-titular; nunca el soporte). */
+  /** CF4 PNU: pestaña «Avisos» (quien atiende, Titular y co-titular; SET-1: y quien opera la agenda; nunca el soporte). */
   avisos: ConfiguracionAvisosData | null;
   /** FC-3i: logo del consultorio en General (`tenant.sensitive`); null = sin la tarjeta. */
   logo: PracticeAssetFlag | null;
@@ -499,6 +499,13 @@ type Gates = {
    * online» no depende del push).
    */
   avisos: boolean;
+  /**
+   * GA SET-1 (C-SET3): `avisos` con algo de push o mail propio (lo de CF4: atiende, o Titular / co-titular con VAPID).
+   * `avisos` sin esto = entra SOLO por operar la agenda de todos (`agenda.operateAll`: Secretaría, Admin, Titular que
+   * no atiende sin push), por la tarjeta de la sala de espera (D-SET-11): su vista sale sin eventos y SIN leer nada
+   * (0 sentencias nuevas, `pf2-config-budget`).
+   */
+  avisosPush: boolean;
   /** `avisos` por ser Titular / co-titular (el «Paciente nuevo» de todo el consultorio). */
   patientOwner: boolean;
   /**
@@ -532,6 +539,10 @@ function gatesFor(actor: Actor, caps: ReadonlySet<Capability>): Gates {
   const onlineOn = mpConnectMode() !== "off";
   const clinicalSelf = isClinicalSelf(actor);
   const patientOwner = !actor.support && !!actor.membership && isPatientOwnerRecipient(actor.membership);
+  const avisosPush = clinicalSelf || (patientOwner && webPushVapid() !== null);
+  // GA SET-1 (D-SET-11): quien opera la agenda de todos gana «Avisos» por la tarjeta de la sala de espera (antes estaba
+  // en General, que la Secretaria sin «Configuración» no abre; Martin la pidió «desde SU configuración», §18.14).
+  const operatesAll = !actor.support && !!actor.membership && caps.has("agenda.operateAll");
   return {
     tenantAdmin,
     sensitive,
@@ -545,7 +556,8 @@ function gatesFor(actor: Actor, caps: ReadonlySet<Capability>): Gates {
     fichas: clinicalSelf,
     miAgenda: clinicalSelf,
     miPerfil: miPerfilTabFor(actor).show,
-    avisos: clinicalSelf || (patientOwner && webPushVapid() !== null),
+    avisos: avisosPush || operatesAll,
+    avisosPush,
     patientOwner,
     // TP-3z (decisión del orquestador, regla de Martin «lo que no tiene funcionalidad se quita»): con
     // `MP_CONNECT_MODE=off` las dos pestañas no existen (ni sus lecturas: las cuentas no se piden).
@@ -882,7 +894,8 @@ export async function loadConfiguracionInTx(
       g.miPerfil ? ownLicenseAndPhotoInTx(tx, actor.userId) : null,
       // CF4 PNU: prefs de avisos de la PERSONA (+1 declarada; ver la cabecera). `UserPreferences` es por `userId` (PK) y
       // no tiene `tenantId` de dominio: el `userId` es el de la sesión, nunca un input.
-      g.avisos
+      // GA SET-1: solo con push o mail propio (`avisosPush`); quien entra a «Avisos» solo por la sala no lee nada.
+      g.avisosPush
         ? tx.userPreferences.findUnique({ where: { userId: actor.userId }, select: { notificationPrefs: true } })
         : null,
       // BC3 AUS-U3 (E15, +1 declarada): multas vigentes y overrides crudos. Con la sección del consultorio, de todo el
@@ -1186,12 +1199,24 @@ function paymentPolicyOfJoin(r: TenantLeadPolicyRow): PaymentPolicyInput {
  * propio (solo si atiende): de ahí salen los switches de «Turnos online».
  */
 function avisosViewOf(
-  g: Pick<Gates, "miAgenda" | "patientOwner">,
+  g: Pick<Gates, "miAgenda" | "patientOwner" | "avisosPush">,
   rawPrefs: unknown,
   own: { notifyBookingEmail: boolean; notifyBookingPush: boolean } | null
 ): ConfiguracionAvisosData {
-  const attends = g.miAgenda && own !== null;
   const vapid = webPushVapid();
+  // GA SET-1 (C-SET3): entra solo por la sala de espera → sin eventos ni «Turnos online», sin clave pública y las
+  // preferencias por defecto (no se leyeron). El panel no pinta «Dispositivos» ni «Avisos en tus dispositivos».
+  if (!g.avisosPush) {
+    return {
+      prefs: sanitizeNotificationPrefs(null),
+      events: [],
+      patientNewScope: g.patientOwner ? "clinic" : "mine",
+      onlineBooking: null,
+      pushConfigured: vapid !== null,
+      vapidPublicKey: null,
+    };
+  }
+  const attends = g.miAgenda && own !== null;
   return {
     prefs: sanitizeNotificationPrefs(rawPrefs),
     events: attends ? [...PUSH_EVENT_KEYS] : ["patientNew"],

@@ -64,7 +64,7 @@ vi.mock("@/lib/support-threads", () => ({
 import { SupportAccessPanel, supportEndedLabel, supportWhen } from "@/components/configuracion/panels/support-access-panel";
 import { PlanUsagePanel } from "@/components/configuracion/panels/plan-usage-panel";
 import { GeneralPanel } from "@/components/configuracion/panels/general-panel";
-import { TabsBar, initialConfigTab, parseConfigTab, visibleConfigTabs } from "@/components/configuracion/controls";
+import { initialConfigTab, legacyConfigAccess, parseConfigTab, visibleConfigTabs } from "@/components/configuracion/controls";
 import { ConfiguracionClient } from "@/components/configuracion/configuracion-client";
 import { ProfileMenu, SUPPORT_HELP_HREF } from "@/components/global/profile-menu";
 import { TenantModulesProvider } from "@/components/layout/tenant-modules-context";
@@ -78,7 +78,8 @@ import type { SupportSessionRow } from "@/lib/support-session-internal";
 import type { TenantSettings } from "@/lib/tenant-settings";
 
 const KINE = Array.from(modulesFor({ vertical: "KINESIOLOGY", plan: "CLINICA", publicBookingEnabled: false, moduleGrants: [], moduleRevokes: [] }));
-const tabs = (html: string) => Array.from(html.matchAll(/role="tab"[^>]*>([^<]+)</g), (m) => m[1]);
+// GA SET-1 (C-SET5): la barra es `ConfigNav`; cada pestaña es un botón con `data-config-tab="<clave>"`.
+const tabs = (html: string) => Array.from(html.matchAll(/data-config-tab="([^"]+)"/g), (m) => m[1]);
 
 const OPEN: SupportSessionRow = {
   id: "ss-1",
@@ -192,20 +193,20 @@ describe("[BO3-F] pestañas", () => {
   // PL-2d: la pestaña pasó a llamarse «Soporte» (Mensajes + Accesos de soporte); la key sigue siendo `soporte`.
   // PL-3a: por CAPACIDAD, no por rol. Plan y uso + Facturación = `account.billing`; Soporte = `tenant.admin || billing`.
   it("Plan y uso y Facturación con «Planes y pagos»; Soporte con Configuración o Planes y pagos", () => {
-    const t = (a: { tenantAdmin: boolean; billing: boolean; team: boolean }) =>
-      tabs(renderToStaticMarkup(<TabsBar tab="general" setTab={() => {}} access={{ ...a, canExport: false }} modules={KINE} />));
+    // GA SET-1: la barra (`ConfigNav`) dibuja `visibleConfigTabs`; el marcado lo fija `render/ga-set-nav.test.tsx`.
+    const t = (a: { tenantAdmin: boolean; billing: boolean; team: boolean }) => visibleConfigTabs({ ...a, canExport: false }, KINE);
     const owner = t({ tenantAdmin: true, billing: true, team: true });
-    expect(owner).toEqual(expect.arrayContaining(["Plan y uso", "Facturación", "Soporte"]));
-    // ADMIN con «Configuración» y sin «Planes y pagos»: Soporte sí, Plan y uso / Facturación no.
+    expect(owner).toEqual(expect.arrayContaining(["plan", "facturacion", "soporte"]));
+    // ADMIN con «Configuración» y sin «Planes y pagos»: Mensajes con soporte sí, Plan y uso / Facturación no.
     const admin = t({ tenantAdmin: true, billing: false, team: true });
-    expect(admin).toContain("Soporte");
-    expect(admin).not.toContain("Plan y uso");
-    expect(admin).not.toContain("Facturación");
+    expect(admin).toContain("soporte");
+    expect(admin).not.toContain("plan");
+    expect(admin).not.toContain("facturacion");
     // Delegado con «Planes y pagos» (`grantBilling`) y sin Configuración: solo lo de la cuenta.
     const billingOnly = t({ tenantAdmin: false, billing: true, team: false });
-    expect(billingOnly).toEqual(["Plan y uso", "Facturación", "Soporte"]);
-    // Sin ninguna de las dos: solo Soporte (PL-F1b).
-    expect(t({ tenantAdmin: false, billing: false, team: false })).toEqual(["Soporte"]);
+    expect(billingOnly).toEqual(["plan", "facturacion", "soporte"]);
+    // Sin ninguna de las dos: solo Mensajes con soporte (PL-F1b).
+    expect(t({ tenantAdmin: false, billing: false, team: false })).toEqual(["soporte"]);
   });
 
   it("?tab= abre la pestaña (el mail de soporte usa ?tab=soporte); lo desconocido cae en General", () => {
@@ -223,16 +224,16 @@ describe("[PL-F1b] Soporte para cualquier miembro", () => {
   const NONE = { tenantAdmin: false, billing: false, team: false, canExport: false };
 
   it("[PL-F1b] un Profesional, Secretario/a o Facturación sin delegaciones ve solo «Soporte» y entra directo ahí", () => {
-    expect(tabs(renderToStaticMarkup(<TabsBar tab="soporte" setTab={() => {}} access={NONE} modules={KINE} />))).toEqual(["Soporte"]);
+    expect(visibleConfigTabs(NONE, KINE)).toEqual(["soporte"]);
     for (const role of ["PRACTITIONER", "ASSISTANT", "BILLING"] as const) {
-      expect(tabs(renderToStaticMarkup(<TabsBar tab="soporte" setTab={() => {}} role={role} modules={KINE} />))).toEqual(["Soporte"]);
+      expect(visibleConfigTabs(legacyConfigAccess(role), KINE)).toEqual(["soporte"]);
     }
     const v = visibleConfigTabs(NONE, KINE);
     expect(initialConfigTab(undefined, v)).toBe("soporte");
     expect(initialConfigTab("general", v)).toBe("soporte");
   });
 
-  function page(role: "OWNER" | "ADMIN" | "PRACTITIONER" | "ASSISTANT", access: typeof NONE) {
+  function page(role: "OWNER" | "ADMIN" | "PRACTITIONER" | "ASSISTANT", access: typeof NONE, initialTab = "soporte") {
     return renderToStaticMarkup(
       <ToastProvider>
         <ConfirmProvider>
@@ -253,7 +254,7 @@ describe("[PL-F1b] Soporte para cualquier miembro", () => {
               scheduleSummary={[]}
               planUsage={null}
               supportSessions={[OPEN]}
-              initialTab="soporte"
+              initialTab={initialTab}
             />
           </TweaksProvider>
         </ConfirmProvider>
@@ -262,13 +263,15 @@ describe("[PL-F1b] Soporte para cualquier miembro", () => {
   }
 
   it("[PL-F1b] el Profesional y la Secretaria ven Mensajes y los Accesos de soporte, sin acción para terminarlos", () => {
+    // GA SET-1: «Accesos de soporte» es pestaña propia, al lado de «Mensajes con soporte» (sección Ayuda).
     for (const role of ["PRACTITIONER", "ASSISTANT"] as const) {
       const html = page(role, NONE);
-      expect(tabs(html)).toEqual(["Soporte"]);
+      expect(tabs(html)).toEqual(["soporte", "accesos-soporte"]);
       expect(html).toContain("Mensajes con soporte");
-      expect(html).toContain("soporte@kinesoft.ar");
-      expect(html).toContain("Ayuda con las obras sociales");
-      expect(html).not.toMatch(/Terminar/);
+      const acc = page(role, NONE, "accesos-soporte");
+      expect(acc).toContain("soporte@kinesoft.ar");
+      expect(acc).toContain("Ayuda con las obras sociales");
+      expect(acc).not.toMatch(/Terminar/);
     }
   });
 
@@ -283,8 +286,8 @@ describe("[PL-F1b] Soporte para cualquier miembro", () => {
   });
 
   it("el Titular ve lo mismo en Soporte (y el resto de sus pestañas)", () => {
-    const html = page("OWNER", { tenantAdmin: true, billing: true, team: true, canExport: true });
-    expect(tabs(html)).toContain("General");
+    const html = page("OWNER", { tenantAdmin: true, billing: true, team: true, canExport: true }, "accesos-soporte");
+    expect(tabs(html)).toContain("general");
     expect(html).toContain("soporte@kinesoft.ar");
   });
 });
@@ -334,7 +337,8 @@ describe("[BO3-F] General cuando mira el soporte", () => {
     expect(html).toContain("data-hc-visibility");
     expect(html).not.toMatch(/<fieldset[^>]*data-hc-visibility[^>]*disabled/);
     expect(html).not.toContain("data-support-note");
-    expect(html).toContain("Mi vista de agenda");
+    // GA SET-1 (D-SET-12): «Mi vista de agenda» se fue de General (su hogar es Apariencia).
+    expect(html).not.toContain("Mi vista de agenda");
   });
 
   it("[PL-Z A1] el hint del turnero dice que también depende del switch de cada profesional", () => {

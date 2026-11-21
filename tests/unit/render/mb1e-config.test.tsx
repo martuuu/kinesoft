@@ -1,6 +1,6 @@
 /**
- * [MB-1e · C-MB3 Configuración] Configuración y cuenta a 390: `select` de sección en vez de la píldora de pestañas
- * (< 768), Obras sociales y Diagnósticos como cards (antes una grilla de 5 columnas que scrolleaba adentro de la card),
+ * [MB-1e · C-MB3 Configuración] Configuración y cuenta a 390: secciones navegables en el celular (GA SET-1B: la lista
+ * de «entrar y volver» de `ConfigNav` reemplazó al `select` de sección de MB-1e), Obras sociales y Diagnósticos como cards (antes una grilla de 5 columnas que scrolleaba adentro de la card),
  * formularios en una columna y targets de 44 px; onboarding con `100dvh`.
  *
  * Vitest en `node` (sin jsdom, como el resto de `tests/unit/render`): markup real por SSR + el CSS Module real (sin
@@ -36,7 +36,9 @@ vi.mock("@/lib/conditions", () => ({
   deleteCustomCondition: vi.fn(),
 }));
 
-import { TabsBar } from "@/components/configuracion/controls";
+import { legacyConfigAccess, visibleConfigTabs } from "@/components/configuracion/controls";
+import { ConfigNav } from "@/components/configuracion/config-nav";
+import { CONFIG_TAB_DESC, CONFIG_TAB_GROUPS, CONFIG_TAB_LABEL } from "@/lib/path-hints";
 import { InsurersPanel } from "@/components/configuracion/panels/insurers-panel";
 import { DiagnosticosPanel } from "@/components/configuracion/panels/diagnosticos-panel";
 import { ToastProvider } from "@/components/ui/toast";
@@ -86,30 +88,28 @@ const wrap = (n: ReactNode) =>
     </ToastProvider>
   );
 
-describe("[MB-1e] sección de Configuración como select < 768", () => {
-  const html = renderToStaticMarkup(<TabsBar tab="obras-sociales" setTab={() => {}} role="OWNER" modules={KINE} />);
-  const tabs = Array.from(html.matchAll(/role="tab"[^>]*>([^<]+)</g), (m) => m[1]);
-  const options = Array.from(html.matchAll(/<option[^>]*>([^<]+)<\/option>/g), (m) => m[1]);
+describe("[MB-1e → GA-SET-1B] secciones de Configuración en el celular (< 768)", () => {
+  const visible = visibleConfigTabs(legacyConfigAccess("OWNER"), KINE);
+  const html = renderToStaticMarkup(
+    <ConfigNav groups={CONFIG_TAB_GROUPS} visible={visible} labels={CONFIG_TAB_LABEL} descriptions={CONFIG_TAB_DESC} tab="obras-sociales" onSelect={() => {}} />
+  );
+  const rows = Array.from(html.matchAll(/data-config-tab="([^"]+)"/g), (m) => m[1]);
 
-  it("el select lista las mismas secciones, en el mismo orden, que las pestañas visibles", () => {
-    expect(html).toMatch(/<select[^>]*aria-label="Sección de Configuración"/);
-    expect(options).toEqual(tabs);
-    expect(options.length).toBeGreaterThan(5);
+  it("la lista tiene todas las pestañas visibles, en orden, sin `select` (el picker plano no mostraba las secciones)", () => {
+    expect(html).not.toContain("<select");
+    expect(rows).toEqual(visible);
+    expect(rows.length).toBeGreaterThan(5);
   });
 
-  it("marca la sección activa y cada opción lleva la key de la pestaña", () => {
-    expect(html).toMatch(/<option(?=[^>]*value="obras-sociales")(?=[^>]*selected="")[^>]*>Obras sociales<\/option>/);
-    expect(html).toMatch(/<option[^>]*value="exportar"[^>]*>Exportar datos<\/option>/);
+  it("cada fila trae su descripción (la línea de la fila de 56 px) y la sección como encabezado", () => {
+    expect(html).toMatch(/data-config-tab="exportar"[^>]*>(?:<span[^>]*>){2}Respaldo y exportación<\/span><span[^>]*>Copias de tus fichas/);
+    expect(html).toMatch(/<p class="[^"]*cfgGroupHeading[^"]*">Agenda y turnos<\/p>/);
   });
 
-  it("CSS: en escritorio se ve la píldora y no el select; < 768 al revés", () => {
-    expect(rule(DESKTOP, ".sectionPicker")).toMatch(/display:\s*none/);
-    expect(rule(MOBILE, ".sectionPicker")).toMatch(/display:\s*block/);
-    expect(rule(MOBILE, ".tabsWrap")).toMatch(/display:\s*none/);
-  });
-
-  it("el select es el campo de 44 px de la app (`.k-input`, 16 px: iOS no hace zoom al enfocarlo)", () => {
-    expect(html).toMatch(/<select[^>]*class="k-input[^"]*"/);
+  it("CSS: < 768 la barra pasa a lista (sin colapsar, sin el botón del grupo) y no hay `select` de respaldo", () => {
+    expect(MOBILE).toMatch(/\.layout \.cfgGroupBtn,\s*\.layout \.cfgNavSep\s*\{\s*display:\s*none/);
+    expect(MOBILE).toMatch(/\.layout \.cfgGroupHeading\s*\{\s*display:\s*block/);
+    expect(CONFIG_CSS).not.toMatch(/\.sectionPicker|\.tabsWrap/);
   });
 });
 

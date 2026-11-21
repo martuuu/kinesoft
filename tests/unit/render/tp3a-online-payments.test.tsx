@@ -108,11 +108,13 @@ import { MP_ACCOUNT_NONE, MP_CONNECT_RETURNS, type MpAccountView, type OnlinePay
 import { PAYMENT_LINK_COPY } from "@/lib/online-payments-copy";
 import type { Role } from "@prisma/client";
 import type { TenantSettings } from "@/lib/tenant-settings";
+import { configNavLabels } from "../../helpers/config-nav-html";
 
 const KINE = Array.from(
   modulesFor({ vertical: "KINESIOLOGY", plan: "CLINICA", publicBookingEnabled: true, moduleGrants: [], moduleRevokes: [] })
 );
-const tabs = (html: string) => Array.from(html.matchAll(/role="tab"[^>]*>([^<]+)</g), (m) => m[1]);
+// GA C7 SET-1 (C-SET5): la barra es `ConfigNav`, sin `role="tab"`; se lee con `data-config-tab` / `aria-current`.
+const tabs = configNavLabels;
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&quot;/g, '"').replace(/\s+/g, " ");
 
 const TENANT = {
@@ -211,18 +213,20 @@ describe("[TP-3a] pestaña «Cobros online» por capability", () => {
     // Secretaria / Facturación con «Configuración»: `tenant.admin` sin `tenant.sensitive`. Aunque llegaran los datos.
     const staff = { tenantAdmin: true, billing: false, team: false, canExport: false, sensitive: false, onlinePayments: true };
     expect(visibleConfigTabs(staff, KINE)).not.toContain("cobros-online");
-    expect(initialConfigTab("cobros-online", visibleConfigTabs(staff, KINE))).toBe("general");
+    // GA C7 SET-1 (D-SET-25): sin lo delicado no ve «Datos del consultorio»; entra por «Horarios y reglas».
+    expect(initialConfigTab("cobros-online", visibleConfigTabs(staff, KINE))).toBe("agenda");
     // Sin los datos del loader (null) tampoco.
     expect(visibleConfigTabs({ ...owner, onlinePayments: false }, KINE)).not.toContain("cobros-online");
 
     for (const role of ["ASSISTANT", "BILLING"] as Role[]) {
       const html = page(role, false, "cobros-online");
-      expect(tabs(html)).not.toContain("Cobros online");
+      // GA C7 SET-1 (Anexo C): «Cobros online» → «Mercado Pago del consultorio».
+      expect(tabs(html)).not.toContain("Mercado Pago del consultorio");
       expect(html).not.toContain("data-online-payments-panel");
       expect(text(html)).not.toContain("¿Cobrás el turno online?");
     }
     const html = page("OWNER", true, "cobros-online");
-    expect(tabs(html)).toContain("Cobros online");
+    expect(tabs(html)).toContain("Mercado Pago del consultorio");
     expect(html).toContain("data-online-payments-panel");
   });
 

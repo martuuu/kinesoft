@@ -303,7 +303,7 @@ describe.skipIf(!RUN)("[PF2-d] /configuracion: presupuesto de tx e igualdad con 
     expect(r.logo).toBeNull();
   });
 
-  it("[CF4-PNU2] «Avisos»: quien atiende ve los 4 eventos y sus «Turnos online»; el Titular, «Paciente nuevo» del consultorio; ADMIN y Secretaria, nada", async () => {
+  it("[CF4-PNU2] «Avisos»: quien atiende ve los 4 eventos y sus «Turnos online»; el Titular, «Paciente nuevo» del consultorio; ADMIN y Secretaria, la vista de la sala sin eventos ni lecturas (GA SET-1)", async () => {
     // Prefs de la persona en la base: lo que se apagó llega apagado; el resto, prendido (NULL = todo prendido).
     await db.userPreferences.upsert({
       where: { userId: practitionerUserId },
@@ -334,11 +334,28 @@ describe.skipIf(!RUN)("[PF2-d] /configuracion: presupuesto de tx e igualdad con 
     );
     expect(owner.avisos?.onlineBooking === null).toBe(!ownerM.clinical);
 
-    // ADMIN (no atiende, no es co-titular) y Secretaria con «Configuración»: sin pestaña ni lectura.
-    expect((await load(adminUserId)).result.avisos).toBeNull();
+    // GA SET-1 (C-SET3, D-SET-11): ADMIN (no atiende, no es co-titular) y Secretaria con «Configuración» operan la agenda
+    // de todos → tienen «Avisos» por la tarjeta de la sala de espera, con la vista vacía y SIN leer sus preferencias:
+    // lo guardado en la base (un aviso apagado) no llega, y el presupuesto del ADMIN (≤ 23, de antes de SET-1) no se mueve.
+    const roomOnly = {
+      prefs: { push: { bookingForMe: true, bookingChanged: true, patientArrived: true, patientNew: true } },
+      events: [],
+      patientNewScope: "mine",
+      onlineBooking: null,
+      pushConfigured: false,
+      vapidPublicKey: null,
+    };
+    await db.userPreferences.upsert({
+      where: { userId: adminUserId },
+      create: { userId: adminUserId, notificationPrefs: { push: { patientArrived: false } } },
+      update: { notificationPrefs: { push: { patientArrived: false } } },
+    });
+    const adm = await load(adminUserId);
+    expect(adm.result.avisos).toEqual(roomOnly);
+    expect(adm.m.statements).toBeLessThanOrEqual(23);
     const sec = await addStaff(db, T, "ASSISTANT", { grantSettings: true });
     const s = await load(sec.userId);
-    expect(s.result.avisos).toBeNull();
+    expect(s.result.avisos).toEqual(roomOnly);
     // Aislamiento: nada de las prefs de otra persona en la vista del Titular.
     expect(owner.avisos?.prefs.push.patientArrived).toBe(true);
   });

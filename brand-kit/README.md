@@ -22,8 +22,8 @@ app ni del deploy**: tiene su propio `package.json` y la app nunca importa nada 
 | `tokens/` | **Colores, tipografía, radios y movimiento** exportados de `app/globals.css`: `tokens.json`, `tokens.css` y la paleta para Canva (`paleta-canva.md` con los HEX, y la misma en SVG y PNG). | `node brand-kit/tokens/build.mjs` |
 | `backgrounds/` | **Fondos estáticos en PNG**: los cuatro patrones aprobados (Ondas, Trama, Bruma, Cadena) en Sky, Navy y App claro, a 1080 × 1350, 1080 × 1920 y 1920 × 1080 (36 archivos) y `muestra.jpg`. Los PNG no están en git (pesan ~47 MB): ver su [`README.md`](backgrounds/README.md). | `node brand-kit/backgrounds/build.mjs` |
 | `guidelines/` | `BRAND.md` (guía de marca) · `SOCIAL.md` (plan de redes con la identidad final) · `investigacion-redes.md` (MKT-0: investigación, normas y el brief original de las 18 piezas). | A mano |
-| `video/` | **Los videos cortos (MKT-2):** 3 reels, 4 promos de 8 a 10 s y 3 versiones 4:5 para el feed, cada uno como una composición HTML con una línea de tiempo determinística (`seek(ms)`), más sus cortes para la música en `cortes/` y `render.mjs`, que los pasa a cuadros PNG y, si hay ffmpeg, a MP4. Detalle y guía de música en su [`README.md`](video/README.md). | `node brand-kit/video/_fuente/build.mjs` · `node brand-kit/video/render.mjs` |
-| `out/` | Lo renderizado que no se versiona: las secuencias de cuadros de `logo-motion/` y los cuadros, hojas y MP4 de `video/` (un reel en PNG pesa 1 GB o más). Ignorado por git. | Los scripts de arriba |
+| `video/` | **Los videos cortos (MKT-2, MKT-3):** 3 reels de 26 a 28 s, 4 promos de 16 s y 3 versiones 4:5 para el feed, cada uno como una composición HTML con una línea de tiempo determinística (`seek(ms)`), más sus cortes para la música en `cortes/` y `render.mjs`, que los pasa a MP4 (con ffmpeg o, en macOS sin ffmpeg, con el codificador del sistema). Detalle y guía de música en su [`README.md`](video/README.md). | `node brand-kit/video/_fuente/build.mjs` · `node brand-kit/video/render.mjs` |
+| `out/` | Lo renderizado que no se versiona: las secuencias de cuadros de `logo-motion/` y las hojas y los MP4 de `video/` (y sus cuadros, si se piden: un reel en PNG pesa 1 GB o más). Ignorado por git. | Los scripts de arriba |
 
 Los scripts se corren **desde la raíz del repo**: usan el Playwright que ya está instalado ahí, sin sumar dependencias.
 También están como scripts de este `package.json` (`logo`, `motion`, `motion:render`, `tokens`, `fondos`, `redes`, `video`,
@@ -55,8 +55,9 @@ con sus propias reglas (tokens de `app/globals.css`, presupuesto de bundle, supe
 
 - **Hecho en MKT-2 (19-nov):** los videos de `video/` (los tres reels, cuatro promos y tres versiones para el feed),
   compuestos en HTML con lo que ya había, sin Remotion.
-- **Falta:** exportar los MP4 (en esta máquina no hay ffmpeg: [`video/README.md` §3](video/README.md)), elegir la
-  música, y lo que el plan llamaba MKT-2: plantillas HTML → PNG, las 15 piezas exportadas con su texto en `instagram/`,
+- **Hecho en MKT-3 (20-nov):** los diez MP4 en `out/video/` (H.264 con el codificador de macOS, sin instalar nada),
+  aire al principio y al final para la música, promos de 16 s, prueba de **30 días** y **15 %** pagando el año.
+- **Falta:** elegir la música y sumarla ([`video/README.md` §5](video/README.md)), las fechas de la oferta, y lo que el plan llamaba MKT-2: plantillas HTML → PNG, las 15 piezas exportadas con su texto en `instagram/`,
   las portadas de destacadas y `extras/`. El detalle está en el §5.4 del plan.
 
 ## Cómo está aislada de la app

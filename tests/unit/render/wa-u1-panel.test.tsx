@@ -60,7 +60,8 @@ import {
   type WaDialogTarget,
 } from "@/components/configuracion/panels/whatsapp-signup";
 import type { RunStepUpAction } from "@/components/account/step-up-modal";
-import { CONFIG_TABS, TabsBar, parseConfigTab, visibleConfigTabs, type ConfigTabAccess } from "@/components/configuracion/controls";
+import { CONFIG_TABS, parseConfigTab, visibleConfigTabs, type ConfigTabAccess } from "@/components/configuracion/controls";
+import { CONFIG_TAB_LABEL } from "@/lib/path-hints";
 import { WA_COPY, WA_TEMPLATE_STATUS_LABEL } from "@/lib/whatsapp/copy";
 import type { WaConnectStart, WaPanel } from "@/lib/whatsapp/account-types";
 import type { WaAccountView } from "@/lib/whatsapp/types";
@@ -136,10 +137,8 @@ describe("[WA-U1] la pestaña «WhatsApp» de Configuración", () => {
     expect(visibleConfigTabs({ ...base, sensitive: false, whatsapp: true }, [])).not.toContain("whatsapp");
     expect(visibleConfigTabs({ ...base, sensitive: true, whatsapp: false }, [])).not.toContain("whatsapp");
     expect(visibleConfigTabs({ ...base, sensitive: true }, [])).not.toContain("whatsapp");
-    const html = renderToStaticMarkup(
-      <TabsBar tab="whatsapp" setTab={() => {}} access={{ ...base, sensitive: true, whatsapp: true }} modules={[]} />
-    );
-    expect(text(html)).toContain("WhatsApp");
+    // GA C7 INT-1 (C-SET5): `TabsBar` se borró; el rótulo que pinta `ConfigNav` sale del registro.
+    expect(CONFIG_TAB_LABEL.whatsapp).toBe("WhatsApp");
   });
 });
 

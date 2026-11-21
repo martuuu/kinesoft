@@ -159,14 +159,17 @@ describe("[PF1.1-config · C-PF5] página y pestañas", () => {
     expect(html).toContain("Datos del consultorio");
   });
 
-  it("sentence case y una sola parada de Tab (roving tabindex)", () => {
+  // GA SET-1 (C-SET5.1): la barra es navegación, no un `tablist`: cada pestaña es un botón (todos en el orden de Tab)
+  // y la activa lleva `aria-current="page"`. Reemplaza al roving tabindex de la barra vieja.
+  it("sentence case, sin `tablist` y una sola pestaña marcada como actual", () => {
     const html = page();
-    const tabs = Array.from(html.matchAll(/<button[^>]*role="tab"[^>]*>([^<]+)</g), (m) => m[0]);
+    const tabs = Array.from(html.matchAll(/<button[^>]*data-config-tab="[^"]+"[^>]*>/g), (m) => m[0]);
     expect(tabs.length).toBeGreaterThan(5);
     expect(html).toContain(">Obras sociales<");
     expect(html).not.toContain("Obras Sociales");
-    expect(tabs.filter((t) => t.includes('tabindex="0"'))).toHaveLength(1);
-    expect(tabs.find((t) => t.includes('aria-selected="true"'))).toContain('tabindex="0"');
+    expect(html).not.toMatch(/role="tab(list)?"/);
+    expect(tabs.filter((t) => t.includes('aria-current="page"'))).toHaveLength(1);
+    expect(tabs.find((t) => t.includes('aria-current="page"'))).toContain('data-config-tab="general"');
   });
 });
 
@@ -182,7 +185,8 @@ describe("[PF1.1-config · C3/C4] General", () => {
     expect(h).toContain("La historia clínica no depende de esta opción");
     expect(h).not.toContain("ven la historia clínica de todos los pacientes");
     expect(h).not.toContain("El Titular y los administradores ven todo");
-    expect(h).toContain("«Apariencia»");
+    // GA SET-1 (D-SET-12): «Mi vista de agenda» (la que remitía a «Apariencia») se fue de General.
+    expect(h).not.toContain("Mi vista de agenda");
   });
 
   it("razón social y CUIT en la grilla que baja a una columna < 640, y los selects sin foco apagado", () => {

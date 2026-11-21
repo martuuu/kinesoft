@@ -42,6 +42,8 @@ const DIAG = "dormido por decisión de Martin (CF4-NAV, 09-nov): /diagnostico re
 
 /** Módulos de `components/**` que nada alcanzable importa. */
 const ORPHAN_MODULES: Record<string, string> = {
+  "components/configuracion/scope-tag.tsx":
+    "GA C7 SET-1B: etiqueta de alcance; la montan las mudanzas de SET-2, que sacan esta entrada",
   "components/diagnostico/assign-plan-modal.tsx": DIAG,
   "components/diagnostico/body-map-panel.tsx": DIAG,
   "components/diagnostico/refinement-panel.tsx": DIAG,

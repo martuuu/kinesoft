@@ -19,6 +19,12 @@
  *
  * Consultorio en modo lectura: se ve todo y los switches quedan deshabilitados (las actions lo rechazan igual con
  * `writableError`). «Este dispositivo» sigue activo: registrar un dispositivo no escribe datos del consultorio.
+ *
+ * GA SET-1D2 (C-SET3, D-SET-11): la pestaña la gana también quien opera la agenda de todos (Secretaría, Admin) por los
+ * avisos de la sala de espera, que monta el cliente al lado (`GeneralPanel view="sala"`). Para ellos el loader manda
+ * `events: []` sin leer nada: sin eventos no hay nada que avisar al dispositivo, así que «Dispositivos», «Instalar la
+ * app», «Avisos en tus dispositivos» y el pie no se pintan. Quien no atiende los ve solo con push en el server. Hoy
+ * `events` nunca llega vacío y quien no atiende entra solo con VAPID: para los que ya veían la pestaña, nada cambia.
  */
 import { useCallback, useEffect, useId, useState } from "react";
 import { useSaveAction } from "@/hooks/use-save-action";
@@ -89,10 +95,18 @@ function SwitchRow({
   );
 }
 
+/** GA SET-1D2: ¿hay avisos al dispositivo para esta persona? (eventos que le aplican y, si no atiende, push en el server). */
+export function avisosShowsPush(data: Pick<ConfiguracionAvisosData, "events" | "onlineBooking" | "pushConfigured">): boolean {
+  const attends = data.onlineBooking !== null;
+  return data.events.length > 0 && (attends || data.pushConfigured);
+}
+
 export function AvisosPanel({ data, readOnly = false }: { data: ConfiguracionAvisosData; readOnly?: boolean }) {
   const online = useOnlineBookingPrefs(data.onlineBooking, readOnly);
+  const showsPush = avisosShowsPush(data);
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 14 }} data-avisos-push={showsPush ? "on" : "off"}>
+      {showsPush && (
       <Section id="dispositivos" title={COPY.devicesSection} introText={COPY.intro}>
         <PushDeviceCard
           vapidPublicKey={data.vapidPublicKey}
@@ -101,13 +115,14 @@ export function AvisosPanel({ data, readOnly = false }: { data: ConfiguracionAvi
           onActivated={online.ensurePushOn}
         />
       </Section>
+      )}
 
       {/* MB2-CFG: «Instalar la app» (C-MB2-INSTALL). Pegada a «Dispositivos»: en iPhone los avisos llegan solo con la
           app instalada, y el toast de «Ahora no» de la guía (≥ 768) manda acá («la guía está en «Avisos» de
           Configuración»). Trae su propia tarjeta (`.k-sheet-group`) y no pinta nada en la app ya instalada. */}
-      <InstallEntry variant="settings" />
+      {showsPush && <InstallEntry variant="settings" />}
 
-      {data.pushConfigured && data.events.length > 0 && (
+      {showsPush && data.pushConfigured && (
         <Section id="eventos" title={COPY.eventsTitle} introText={COPY.eventsIntro}>
           <EventSwitches data={data} readOnly={readOnly} />
         </Section>
@@ -135,7 +150,7 @@ export function AvisosPanel({ data, readOnly = false }: { data: ConfiguracionAvi
         </Section>
       )}
 
-      {data.pushConfigured && (
+      {showsPush && data.pushConfigured && (
         <p data-avisos-footer="" style={{ ...hintStyle, fontSize: 12.5, margin: "0 4px" }}>
           {COPY.footer}
         </p>
