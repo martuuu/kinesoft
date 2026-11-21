@@ -64,6 +64,28 @@ export function usePassthroughUnstableCache(): void {
 }
 export const revalidatePathSpy = vi.fn();
 export const revalidateTagSpy = vi.fn();
+
+// GA C6 (gate): desde la corrida 4a (LOAD, `663ca603`) las páginas server que renderizan estas suites montan
+// `SubmitButton` (`useFormStatus` de react-dom: existe en el React canary que trae Next, no en el react-dom 18 de
+// node_modules) y `NavForm` (`useRouter` pelado, que tira «app router to be mounted» fuera de Next). Los render tests
+// de unit ya los mockean; acá faltaban y 9 tests de página fallaban (cf6-leg-gate, lg-g, lg-s, portal-invite,
+// cf2-caja-page). Se mockea solo lo que falta: el resto de cada módulo es el real.
+vi.mock("react-dom", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-dom") & { useFormStatus?: unknown }>();
+  return {
+    ...actual,
+    useFormStatus: actual.useFormStatus ?? (() => ({ pending: false, data: null, method: null, action: null })),
+  };
+});
+vi.mock("next/navigation", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("next/navigation")>();
+  const noop = () => {};
+  return {
+    ...actual,
+    useRouter: () => ({ push: noop, replace: noop, refresh: noop, back: noop, forward: noop, prefetch: noop }),
+  };
+});
+
 vi.mock("next/cache", () => ({
   unstable_cache:
     <T extends (...a: never[]) => unknown>(

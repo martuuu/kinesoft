@@ -53,6 +53,8 @@ Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 >      (`LEGAL_VERSION` y el borrado de fichas). Ninguno toca consolas.
 > 7. **GA** (plan §38, 19-nov): las consolas de ENT-1 W0 (staging, Vercel y Supabase Pro, Sentry, monitor, `main`
 >    protegida, Upstash, Mercado Pago de staging y Talo) van en el orden de [ENT-0 §4](plannings-claude/ga-ent0-auditoria.md).
+>    **Corrida 6 (OFE y SIT, M41/M42/M42b):** después del deploy, Plataforma › Precios (días de prueba de Individual a 30,
+>    etapa anual y precios de lista cuando quiera); detalle en [§0.22](#ga-c6).
 >
 > Las guías viejas del día del push (T3-T7) y del reset quedaron en [historico/](historico/PUSH-DIA.md).
 
@@ -703,6 +705,20 @@ F1 trajo **M31** ([RUNBOOK «M31 en prod»](MIGRACIONES-RUNBOOK.md)), en prod de
 | Bucket `exercise-media` **privado** | Supabase → Storage → Buckets | 🟢 **Hecho** (P0 del 16-nov): privado, «Allowed MIME types» `image/jpeg` e `image/png`, «File size limit» 2 MB; el `--pre` del 16-nov lo dio PASS (antes tenía los tipos sin `image/`). ⚠️ Con ese límite y esos tipos, la media del catálogo de Plataforma que no sea JPEG/PNG de ≤ 2 MB (videos, GIF, WebP, hasta 50 MB) no sube y la action devuelve «No pudimos subir el archivo.» (hallazgo P0-DOC2-H1 de CF6a). **Decidido por Martin el 18-nov: se amplía antes del push único de CF6** (7 tipos: `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `video/mp4`, `video/webm`, `video/quicktime`; 50 MB). Para rehacerlo: si no existe, crearlo privado (sin «Public bucket»). Si tiene «Allowed MIME types», que incluya `image/jpeg` (y `image/png` para el catálogo); si tiene «File size limit», **≥ 1,5 MB** (el tope del server para una foto; el catálogo de Plataforma sube hasta 50 MB, así que conviene dejarlo en 50 MB o sin límite). Verificar con `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre`: `storage.buckets` PASS (existe y es privado). El MIME y el límite ya no los mira el precheck (el gate `pre.M31.storage` se podó en CF6a, con M31 aplicada): se revisan a mano en la consola |
 | `NEXT_PUBLIC_APP_URL` | Vercel → Production (verificar) | Mismo valor que §0.19. Si apunta a otro host, la imagen de la vista previa de WhatsApp sale con una URL que no abre |
 | QA en dispositivos reales | iPhone (Safari), Android, Mac (Safari y Firefox) | [QA «F1»](QA.md): fotos desde el celular, «Compartir…», impresión automática en iOS, fotos laterales impresas y la vista previa en WhatsApp. Con el push |
+
+### <a id="ga-c6"></a>0.22 GA corrida 6 — Oferta y sitio en niveles (21-nov-2026) 🔴 después del deploy
+
+Trae **M41, M42 y M42b** ([RUNBOOK «M41/M42/M42b en prod»](MIGRACIONES-RUNBOOK.md)), que salen en el push único después
+de M40. No hay variables ni flags nuevos: la etapa de precios ya no es `PRICING_STAGE` sino un interruptor de la base.
+
+| Qué | Dónde | Cuándo / cómo |
+|---|---|---|
+| Revisar la oferta sembrada | Plataforma › Precios | Después del deploy: **15 %** anual, Sitio **$ 149.000** y la etapa en «lista» (apagada) |
+| **Días de prueba · Individual = 30** | Plataforma › Precios | Después del deploy. La fila de la base dice 14 (el 30 de `PLAN_DEFAULTS` solo rige sin fila). Consultorio y Clínica quedan en 0 hasta BIL: con días, toda alta desde Plataforma nacería en prueba sin cobro que la cierre |
+| Precios de lista y «Mostrar pago anual y oferta» | Plataforma › Precios | Cuando Martin quiera, con el cobro del año resuelto (a mano por transferencia, o con BIL; C-OFE4: el Drawer avisa qué falta). Prender la etapa muestra el precio equivalente, el % anual y la oferta lanzamiento en `/precios` y la home |
+| Pedidos de Sitio PRO | Plataforma › Tickets, filtro «Tema» = «Sitio PRO» | Entran por `/contacto?motivo=sitio-pro` (origen `PRICING`, tema `SITE_PRO`); «Pedir el Sitio» desde Configuración entra con tema «Pedido del Sitio». Se otorga desde Plataforma › Sitios |
+| Bucket `practice-assets` | Supabase → Storage | Lo mira `pre.M42.storage` (WARN): privado, con `image/jpeg` y límite ≥ 1 MB (las imágenes del sitio) |
+| `/consultorios` | — | Visible desde el día 1; se indexa sola con 3 consultorios listados o más (`SHOWCASE_INDEX_MIN`). Moderación desde Plataforma › Sitios |
 
 ### 1. Hosting / plataforma de despliegue — Vercel
 - **Qué configura:** proyecto en Vercel (región `gru1` ya fijada en `vercel.json`); env vars de prod;

@@ -455,17 +455,18 @@
       **propone** ENT-0, sin planning; «PLAT» no son los `[CF6-PLAT*]`.
     - **Ejecutado (commits locales, sin push):** `4c88899` LAB-1, LAB-2, LAB-3, SET-0, ENT-0 y MKT-0 (investigación de
       redes) · `1ff0d31` WEB-0 A, C y E (+ revisor y ZF), AYU-0, BIL-0 y TRF-0 · `0f567ec` SIT-0 · `2292b8c` ronda 2
-      (LAB-4 sistema y landing v2, patrones, planes v2, diseño SIT-D y relevamiento LOAD-0). Lo que sigue, en corridas
-      3..8: plan §9b y ROADMAP fila 25.
-    - **Migraciones y ADR (reservados, ninguna escrita; renumeradas el 20-nov, mandan sobre los informes de la corrida
-      1-2).** «M41» = `ga_planes_oferta` (OFE), «M42» = `ga_sitio_niveles` (SIT; incluye el permiso propio de
-      `/consultorios`), «M43» = `ga_billing_anual_sitio` (BIL; lleva la columna del identificador de cliente de GA4),
-      «M44» = `ga_transfer_saas` (TRF-S), «M45» = `ga_transfer_pacientes` (TRF-P); todas después del push único de CF6
-      (M36 → M40). `ga-sit-design.md` todavía dice «M41» por el sitio: manda la del plan. ADR-056 = sitio en niveles,
+      (LAB-4 sistema y landing v2, patrones, planes v2, diseño SIT-D y relevamiento LOAD-0) · corridas 3-5 · corrida 6
+      `b2fe601..ac2ae32` (OFE + SIT). Lo que sigue (corrida 7 = SET; AYU diferido): plan §9b y ROADMAP fila 25.
+    - **Migraciones y ADR (renumeradas el 20-nov).** Escritas en la corrida 6, solo en local: «M41» = `ga_planes_oferta`
+      (OFE), «M42» = `ga_sitio_niveles` (SIT; con el permiso propio de `/consultorios`) y **«M42b» =
+      `ga_sesiones_revocadas`** (solo `UserProfile.sessionsValidAfter`; la usa SET). Reservadas: «M43» =
+      `ga_billing_anual_sitio` (BIL; lleva la columna del identificador de cliente de GA4), «M44» = `ga_transfer_saas`
+      (TRF-S), «M45» = `ga_transfer_pacientes` (TRF-P). Todas después del push único de CF6 (M36 → M40 → M41 → M42 →
+      M42b). `ga-sit-design.md` todavía dice «M41» por el sitio: manda la del plan. ADR-056 = sitio en niveles (con OFE),
       ADR-057 = ayuda y contenido, ADR-058 = pago anual y alta autogestionada, ADR-059 = transferencias, ADR-060 =
       entornos y staging.
-    - **Decisiones y contratos.** «Decisiones 1-9 de GA» = las de Martin del 19-nov (§38.2: precios, anual −10 %, prueba
-      de 14 días, sitio en tres niveles, oferta lanzamiento, orden, Salas desde Consultorio, prototipos primero); la 10
+    - **Decisiones y contratos.** «Decisiones 1-9 de GA» = las de Martin del 19-nov (§38.2: precios, anual −10 % y prueba
+      de 14 días —el 21-nov, 15 % y 30 días—, sitio en tres niveles, oferta lanzamiento, orden, Salas desde Consultorio, prototipos primero); la 10
       (LAB-1 elegido) y la 11 (LOAD) son del 20-nov, y las elecciones sobre prototipos y ronda 2 van en §38.2b y §38.2c
       (AUDIT «Ronda GA» › «Decisiones del 20-nov»). «D-GA-1..18» son las decisiones con default (§38.11; D-GA-14 = solo
       Salas pasa a Consultorio, D-GA-16 = kinesiología y osteopatía en el SEO, D-GA-17 = `/consultorios`, D-GA-18 =
@@ -478,9 +479,19 @@
       «O-1..9», «P-1..6», «L-1..7», «B-1..8» y «X-1..7» (`.docs/plannings-claude/ga-ent0-auditoria.md`): «B-n» no son los
       B1..B8 de WEB-0, «D-n» no son las D-GA, «L-n» no son las «LG-*» de PV ni las «LEG-*» de CF6c y «P-n» no son las
       olas P0-P4. En TRF-0, «(S)» = consultorio → plataforma y «(P)» = paciente → consultorio (olas TRF-S y TRF-P).
+    - **Corrida 6 (21-nov; OFE + SIT, AUDIT «Ronda GA · corrida 6», diseño `wip-20/ga-c6-design.md`).** Sesiones
+      «C6-MIG» (W0), «OFE-S», «SIT-K», «SIT-G», «SIT-SNAP», «SIT-S», «SIT-R0», «OFE-UP/WEB», «SIT-RB», «SIT-RP»,
+      «SIT-WEB», «SIT-UE», «SIT-UP» y «SIT-BIO/UT»; cierre con un revisor y un fixer. Hallazgos «C6-ZA-1..11» (revisor) y
+      «C6-QA-1..3» (QA), de esta corrida: no son los ZA de otras tandas ni los H1-H6; «C6-H1..» son los del relevamiento del
+      diseño. Contratos «C-OFE*» / «C-SIT*», defaults «D-OFE-n» / «D-SIT-n». IDs de test `[GA-OFE-*]`, `[GA-SIT-*]`,
+      `[GA-C6-ZF-*]` (fixer), `[GA-C6-PRE*]` (precheck) y `[GA-SET-MIG*]` (M42b). Vocabulario: **«etapa»** = «lista» o
+      «anual» de la cara pública (interruptor de Plataforma › Precios, nace en «lista»; reemplaza `PRICING_STAGE`);
+      **«nivel»** = Base o Sitio, calculado (Sitio PRO es a presupuesto, sin nivel propio); **«otorgamiento»** =
+      `TenantSiteGrant` (`LEGACY` / `PLATFORM` / `PURCHASE` / `ANNUAL_BONUS`); **«clásico»** = el diseño de la sede de CF3
+      (`template` NULL, congelado, lo de los ya publicados); **«Precisa»** = el único estilo del Sitio construido.
     - **IDs de test** `[GA-<BLOQUE>-<sesión>-<n>]`: `[GA-WEB-0A-1..7]`, `[GA-WEB-0C-1..6]`, `[GA-WEB-0E-1..9]` y
-      `[GA-WEB-ZF-1..2]` (fixer). Reservados para los bloques nuevos: `[GA-LOAD-<sesión><n>]`, `[GA-TRX-A1..3]` /
-      `[GA-TRX-W1..2]`, `[GA-SEO-…]`, `[GA-GA4-…]` y `[GA-OFE-…]` (y `[GA-SIT-<sesión>-<n>]` en el diseño SIT-D). Chequeos
+      `[GA-WEB-ZF-1..2]` (fixer), más `[GA-LOAD-<sesión><n>]`, `[GA-TRX-A1..3]` / `[GA-TRX-W1..2]`, `[GA-SEO-…]`,
+      `[GA-GA4-…]` y los de la corrida 6 (arriba). Chequeos
       del `--pre` sin migración: `pre.WEB.reservedSlugs` (FAIL frena; se vuelve a correr con los slugs de SEO-0) y
       `pre.WEB.dormantRooms` (informativo).
     - **Vocabulario.** **«Base» / «Sitio» / «Sitio PRO»** = los niveles del sitio del consultorio en `/<slug>` (incluido
@@ -488,7 +499,7 @@
       `Location`. **«Oferta lanzamiento»** = el Sitio bonificado pagando el año al empezar en Consultorio o Clínica.
       **«Salas dormidas»** = salas (`Room`) de un consultorio sin el módulo `salas` (PL-D7); desde WEB-0E las de un
       Consultorio despiertan con el deploy. No es la «Sala de espera» (`salaEspera`, sigue en Clínica). **«Escenas de
-      producto»** = `components/scenes/` (todavía no existe): pantallas del producto con datos ficticios animadas por
+      producto»** = `components/scenes/`: pantallas del producto con datos ficticios animadas por
       CSS, sin montar los componentes reales. **«Prototipo»** = HTML suelto de `brand-kit/prototipos/` para elegir: no
       es código de producción ni rigen ahí el bundle ni los contratos; lo elegido se reconstruye en la app.
       **`brand-kit/`** = paquete aparte, versionado y fuera del build (`tsconfig`, `.vercelignore`, eslint;

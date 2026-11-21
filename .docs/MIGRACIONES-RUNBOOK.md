@@ -3139,8 +3139,8 @@ ya estuviera aplicada, «última = 20261122120000_cf6d_nota_consultorio»); `pre
 válidos y exactos»), `post.M41.checks` (9 CHECK exactos), `post.M41.guard` (md5, INVOKER + `search_path`, los 2 triggers),
 `post.M41.rls`, `post.M41.seed` (FAIL si no hay exactamente una fila `'default'`; los valores son informativos: «15 % · Sitio
 14900000 centavos · pago anual apagado (etapa «lista») · …»).
-**Después del deploy (Martin):** Plataforma › Precios: revisar 15 %, $ 149.000 y la etapa apagada; **días de prueba: 30** en
-Individual, Consultorio y Clínica. **No prender** «Mostrar pago anual y oferta en el sitio» hasta poder cobrar el año (C-OFE4).
+**Después del deploy (Martin):** Plataforma › Precios: revisar 15 %, $ 149.000 y la etapa apagada; **«Días de prueba ·
+Individual» a 30** (la fila de la base dice 14; Consultorio y Clínica quedan en 0 hasta BIL). **No prender** «Mostrar pago anual y oferta en el sitio» hasta poder cobrar el año (C-OFE4).
 **Si cae por `lock_timeout` (`55P03`):** vuelve atrás entera (P3009); `--pre` otra vez → `npx prisma migrate resolve
 --rolled-back 20261123120000_ga_planes_oferta` (con el `.env.prod.local`, §2.4) → reintentar `npm run db:prod:deploy`.
 **Rollback:** revertir el código; las tablas quedan (el código viejo no las lee). Sacarlas = migración nueva con DROP: no sin
@@ -3227,7 +3227,7 @@ reintentar el deploy.
 | 4 | `npm run db:prod:status` + `npm run db:prod:precheck -- --post`: `post.M36..M42b.*` sin FAIL | Antes del push |
 | 5 | Push del código (lo hace Martin) → deploy de Vercel | Después del `--post` |
 | 6 | `--post` otra vez: mirar `post.M42.legacyGap`; si lista algo, Plataforma › consultorio › «Sitio web» → Otorgar «Ya lo tenía» | Apenas termina el deploy |
-| 7 | Plataforma › Precios: la oferta en 15 %, $ 149.000 y la etapa apagada; **días de prueba: 30** en Individual, Consultorio y Clínica | Después del deploy |
+| 7 | Plataforma › Precios: la oferta en 15 %, $ 149.000 y la etapa apagada; **«Días de prueba · Individual» a 30** (la base dice 14); Consultorio y Clínica en 0 hasta BIL | Después del deploy |
 | 8 | **No prender** «Mostrar pago anual y oferta en el sitio» hasta poder cobrar el año (C-OFE4) | Decisión de Martin |
 
 Ninguna variable de entorno nueva ni tarea de consola en Supabase por estas tres (el bucket `practice-assets` ya existe,

@@ -629,9 +629,12 @@ describe.skipIf(!RUN)("onboarding · alta del consultorio", () => {
       delete process.env.SIGNUP_MODE;
     });
 
-    // PL-1a (plan §20.5.8, PL-D10): las altas web nacen INDIVIDUAL en TRIALING 14 días (antes, BO-D1: PRO). El plan
+    // PL-1a (plan §20.5.8, PL-D10): las altas web nacen INDIVIDUAL en TRIALING (antes, BO-D1: PRO). El plan
     // nuevo vive en `saasPlan`; `plan` (legado) queda espejado por el escritor único (FREE = LEGACY_PLAN_OF.INDIVIDUAL).
-    it("[PL-1a] el alta web nace PRO → nace INDIVIDUAL en TRIALING 14 días", async () => {
+    // GA corrida 6 (Martin, 21-nov): la prueba de Individual pasó de 14 a 30 días en `PLAN_DEFAULTS`, pero el alta web
+    // lee `SaasPlanConfig.trialDays` (VX2.1) y M41 no toca esa fila (la confirma Martin desde Plataforma › Precios). Por
+    // eso los días esperados salen del catálogo y no de `PLAN_DEFAULTS` ni de un 14/30 fijo: antes coincidían por azar.
+    it("[PL-1a] el alta web nace PRO → nace INDIVIDUAL en TRIALING con los días del catálogo", async () => {
       const uid = newIdentity();
       const now = new Date();
       const r = await saveOnboardingClinic({ acceptLegal: true, name: "Prueba Individual" });
@@ -639,8 +642,9 @@ describe.skipIf(!RUN)("onboarding · alta del consultorio", () => {
       if (!r.ok) return;
       createdTenants.push(r.data.tenantId);
       const t = await db.tenant.findUniqueOrThrow({ where: { id: r.data.tenantId } });
-      const expected = initialSubscriptionFor("INDIVIDUAL", undefined, now);
-      expect(expected.trialDays).toBe(14);
+      const catalog = await db.saasPlanConfig.findUniqueOrThrow({ where: { plan: "INDIVIDUAL" } });
+      const expected = initialSubscriptionFor("INDIVIDUAL", catalog.trialDays, now);
+      expect(expected.trialDays).toBeGreaterThan(0);
       expect(t.saasPlan).toBe("INDIVIDUAL");
       expect(t.plan).toBe("FREE");
       expect(t.subscriptionStatus).toBe("TRIALING");

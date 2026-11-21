@@ -27,6 +27,7 @@ import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { createTenantWithOwner } from "@/lib/platform-provisioning";
 import { initialSubscriptionFor, type CreateTenantWithOwnerInputType } from "@/lib/platform-provisioning-schemas";
+import { PLAN_DEFAULTS } from "@/lib/saas-plans-logic";
 import { starterServicesFor } from "@/lib/tenant-starter-services";
 import { slugify } from "@/lib/onboarding-logic";
 import { toARDateKey } from "@/lib/datetime-ar";
@@ -111,7 +112,7 @@ describe.skipIf(!RUN)("[BO2-A] alta de consultorio + titular desde Plataforma", 
     return {
       clinicName: `Consultorio BO2A ${s}`,
       vertical: "KINESIOLOGY",
-      // PL-1d: plan SaaS; Individual es el default del Drawer (nace con 14 días de prueba).
+      // PL-1d: plan SaaS; Individual es el default del Drawer (nace con 30 días de prueba desde el 21-nov).
       plan: "INDIVIDUAL",
       ownerEmail: `bo2a-${s}@test.local`,
       ownerFirstName: "Ana",
@@ -190,7 +191,7 @@ describe.skipIf(!RUN)("[BO2-A] alta de consultorio + titular desde Plataforma", 
     expect(r.data.activationUrl).toBeUndefined();
     const { tenantId, ownerUserId } = r.data;
 
-    // Tenant: vertical/plan/trial (Individual → 14 días del catálogo), alta completa, turnero apagado.
+    // Tenant: vertical/plan/trial (Individual → 30 días de `PLAN_DEFAULTS`), alta completa, turnero apagado.
     const t = await db.tenant.findUniqueOrThrow({ where: { id: tenantId } });
     const expected = initialSubscriptionFor("INDIVIDUAL", undefined, new Date());
     expect(t).toMatchObject({
@@ -205,7 +206,10 @@ describe.skipIf(!RUN)("[BO2-A] alta de consultorio + titular desde Plataforma", 
     expect(t.onboardingCompletedAt).not.toBeNull();
     expect(t.subscriptionStatusChangedAt).not.toBeNull();
     expect(toARDateKey(t.trialEndsAt!)).toBe(toARDateKey(expected.trialEndsAt!));
-    expect(expected.trialDays).toBe(14);
+    // GA corrida 6 (Martin, 21-nov): Individual pasó de 14 a 30 días en `PLAN_DEFAULTS`, que es lo que usa el alta
+    // desde Plataforma sin `trialDays` explícito (el Drawer precarga el mismo valor).
+    expect(expected.trialDays).toBe(PLAN_DEFAULTS.INDIVIDUAL.trialDays);
+    expect(expected.trialDays).toBe(30);
 
     // Titular: Auth creado SIN contraseña y SIN confirmar (§5.26), perfil, OWNER aceptado, profesional.
     const created = createUserCalls();

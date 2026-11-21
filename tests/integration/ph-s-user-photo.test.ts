@@ -135,6 +135,8 @@ describe.skipIf(!RUN)("[PH-S] foto del profesional (M24)", () => {
 
   afterAll(async () => {
     if (db) {
+      // `TenantSiteGrant` → `Tenant` es ON DELETE RESTRICT (M42): si [PH-S-14] cortó a la mitad, el otorgamiento queda.
+      await db.tenantSiteGrant.deleteMany({ where: { tenantId: { in: tenants.map((t) => t.tenantId) } } });
       for (const t of tenants) await t.cleanup();
       if (extraUsers.length) await db.userProfile.deleteMany({ where: { id: { in: extraUsers } } });
       await db.$disconnect();
@@ -546,6 +548,11 @@ describe.skipIf(!RUN)("[PH-S] foto del profesional (M24)", () => {
     const { m: m2 } = await measure(() => getPublicClinic(T.slug));
     expect(m2.statements).toBe(m.statements);
 
+    // GA corrida 6 (SIT-SNAP, C-SIT1): el nivel sale de los otorgamientos (M42) y una sede sin ninguno queda en Base,
+    // que no publica profesionales (ni su foto). Lo que esta prueba cuida es la foto del Sitio CLÁSICO de antes del
+    // deploy (C-SIT14: sin estilo nuevo, la foto viaja como siempre): el backfill de M42 les dio LEGACY a esas sedes
+    // (D-GA-5), y acá se reproduce igual. En «Precisa» la foto ya no viaja: lo cubre `[GA-C6-ZF-11]`.
+    await db.tenantSiteGrant.create({ data: { tenantId: T.tenantId, source: "LEGACY" } });
     await db.tenant.update({ where: { id: T.tenantId }, data: { siteEnabled: true, siteEnabledAt: new Date() } });
     const snap = await buildClinicSiteSnapshot();
     const compact = snap.sites.find((x) => x.slug === T.slug)!;
@@ -554,6 +561,7 @@ describe.skipIf(!RUN)("[PH-S] foto del profesional (M24)", () => {
     expect(site.practitioners.find((p) => p.id === pro.practitionerId)?.photoUrl).toBe(expected);
     expect(site.practitioners.find((p) => p.id === other.practitionerId)?.photoUrl).toBeNull();
     await db.tenant.update({ where: { id: T.tenantId }, data: { siteEnabled: false, siteEnabledAt: null } });
+    await db.tenantSiteGrant.deleteMany({ where: { tenantId: T.tenantId } });
   });
 
   it("[PH-S-15] «Mi agenda»: photo = { url propia, opt-in de ESTE consultorio }, sin sentencias nuevas", async () => {

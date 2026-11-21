@@ -5285,6 +5285,58 @@ filtraría: la custodian los dos guards. `listBookingsInRange` (`lib/bookings.ts
 | `components/configuracion/panels/mi-perfil-{panel.tsx,logic.ts}` · `components/layout/my-profile-href.ts` | «Mi perfil» |
 | `tests/{integration,unit,unit/render,e2e}/cf6d-*` · `tests/e2e/support/cf6d{,-ui}.ts` | M40, suites por sesión, guards, render y E2E |
 
+## GA corrida 6 (21-nov-2026): oferta configurable y sitio del consultorio en niveles (M41, M42, ADR-056)
+
+Plan `~/.claude/plans/necesito-que-asumas-el-nifty-flask.md` §5.3 (SIT) y §5.9 (OFE); diseño `wip-20/ga-c6-design.md`
+(contratos C-OFE* / C-SIT* en §5) con los recortes del 21-nov ([brief](plannings-claude/ga-corridas-6-7-brief.md)); AUDIT
+«Ronda GA · corrida 6». Sale con el push único después de CF6: **M40 → M41 → M42 → M42b**, todas antes del deploy. M42b
+(`UserProfile.sessionsValidAfter`) es solo la columna: su uso (corte de sesiones al cambiar contraseña o email) es de SET
+(corrida 7).
+
+### ADR-056 — Sitio del consultorio en niveles (status: ACCEPTED, GA corrida 6, 21-nov-2026)
+
+**Contexto.** La sede `/<slug>` (CF3, ADR-036) publicaba lo mismo para todos. GA vende el sitio en tres niveles: **Base**
+(incluido), **Sitio** ($ 149.000 por única vez, o bonificado con el pago anual en Consultorio o Clínica) y **Sitio PRO** (a
+presupuesto, sin producto).
+
+**Decisión (C-SIT*, M42).**
+- **Modelo.** Tres tablas con `tenantId` y RLS: `TenantSite` (ajustes: `baseLayout` CENTERED/SPLIT, `template`, textos,
+  pedido, permiso de `/consultorios`), `TenantSiteGrant` (otorgamientos) y `TenantSiteImage` (imágenes en
+  `practice-assets`, claves armadas por el server y atadas al consultorio por CHECK). Más `Location.arrivalNote`,
+  `SupportThread.topic` y `Practitioner_bio_check`. **`Tenant` no se altera.** TEXT + CHECK, sin enums.
+- **Nivel calculado, sin columna** (`lib/site-tier.ts`, puro). Hay Sitio si hay un otorgamiento vivo; `ANNUAL_BONUS` solo
+  cuenta con la suscripción al día (modo efectivo, `publicSurfacesOpenFor`) y fuera de Individual. Fuentes: `LEGACY` (backfill
+  de M42 para lo ya publicado), `PLATFORM`, `PURCHASE` y `ANNUAL_BONUS`; `LEGACY` y `PURCHASE` son permanentes (CHECK).
+  Nada se «degrada» escribiendo: bajar a Individual o dejar de pagar vuelve a Base con todo guardado, y al volver reaparece
+  igual. `siteTierStatus` da lo que pinta la UI, con `paused` = `unpaid` | `cancelled` | `plan` | **`account`** (suspendido o
+  dado de baja por Plataforma; C6-ZA-10).
+- **Publicación (C-SIT13).** Solo suspendido y dado de baja (modo real) dan 404; **solo lectura ya no despublica**: con
+  `enforce` cierra el turnero y lo que sale de él (sin «Sacar turno»), el resto sigue.
+- **Render (C-SIT5).** Un despachador en el server (`components/sede/site-view.tsx`) sobre el DTO cerrado: Base →
+  «Centrada» o «Partida»; Sitio → `template` NULL = **clásico** (`sede-page.tsx`, congelado: C-SIT14) o «Precisa». El CHECK
+  admite `CALIDA` / `PRECISA` / `EDITORIAL`, pero hoy solo «Precisa» está construida y las otras dos caen en ella. Lo que el
+  nivel o el estilo no muestran no viaja en el DTO (C-SIT3; la foto del profesional, solo si el estilo la pinta: C6-ZA-11).
+  OG por nivel.
+- **`/consultorios` (C-SIT17).** Permiso propio (`TenantSite.showcaseListed`, lo prende el Titular; nunca soporte),
+  independiente del directorio y de `DIRECTORY_MODE`; Plataforma oculta con motivo. DTO sin mails, teléfonos, precios ni
+  profesionales. Visible desde el día 1, indexable con `SHOWCASE_INDEX_MIN` = 3.
+- **Pedido y Sitio PRO (C-SIT18).** `SITE_PRO` no entra como valor del enum de origen: es `SupportThread.topic`
+  (`SITE_REQUEST` para «Pedir el Sitio», hilo TENANT; `SITE_PRO` para `/contacto?motivo=sitio-pro`, hilo LEAD). Un pedido
+  vale mientras su ticket esté abierto (C6-ZA-2). Plataforma › Sitios otorga y revoca con motivo (la auditoría guarda solo
+  su largo, C6-ZA-7).
+
+**Diferido (recortes del 21-nov).** Demos y vista previa con link privado (`previewNonce` queda en el SQL sin uso), estilos
+«Cálida» y «Editorial», portada y galería. Sitio PRO: dominio propio y tema dedicado, sin producto.
+
+**Oferta configurable (OFE, M41; sin ADR propio: ADR-058 queda para el pago anual de BIL).** Dos tablas globales sin
+`tenantId`: `SaasOfferConfig` (una fila `'default'` con lo vigente: % anual, oferta lanzamiento, precio del Sitio, etapa) y
+`SaasOfferChange` (historial **solo inserción**, con trigger, y «rige desde»). Los días de prueba siguen en
+`SaasPlanConfig.trialDays`, pero sus cambios pasan por el mismo historial. La cara pública lee `getPublicOffer`
+(`lib/saas-offer-public.ts`, `unstable_cache` con fallback a `OFFER_DEFAULTS`); el cron diario aplica lo programado
+(`runOfferChanges`, etapa `offer`). **Un cambio que rige ya pisa también los pendientes futuros del mismo tipo y plan**
+(D-OFE-9, C6-ZA-1). La etapa «lista» / «anual» reemplaza a `PRICING_STAGE` (queda como fallback) y **nace en «lista»**: prenderla es de Martin,
+con el cobro del año resuelto (C-OFE4).
+
 ## Cache & cookies (what is implemented — updated 30-sep-2026)
 
 **Data cache** — `unstable_cache` in 9 loaders, **every key carries the

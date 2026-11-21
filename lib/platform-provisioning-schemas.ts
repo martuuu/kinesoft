@@ -61,7 +61,7 @@ export const CreateTenantWithOwnerInput = z
     vertical: z.enum(TENANT_VERTICAL_VALUES, { message: "Elegí el tipo de consultorio." }),
     /** PL-1a: plan SaaS (`Tenant.saasPlan`); el escritor único espeja el legado. */
     plan: z.enum(SAAS_PLAN_VALUES, { message: "Elegí el plan." }),
-    /** Ausente = el del plan (`PLAN_DEFAULTS[plan].trialDays`: Individual 14, el resto 0); 0 = sin trial (ACTIVE). */
+    /** Ausente = el del plan (`PLAN_DEFAULTS[plan].trialDays`: Individual 30 desde el 21-nov, el resto 0); 0 = sin trial (ACTIVE). */
     trialDays: z
       .number({ invalid_type_error: "Días de prueba inválidos." })
       .int("Días de prueba inválidos.")
@@ -120,7 +120,7 @@ export function addDaysToDateKey(key: string, days: number): string {
 
 /**
  * Suscripción con la que nace un consultorio dado de alta desde Plataforma (BO-D1) o desde el alta web (PL-1a:
- * `initialSubscriptionFor("INDIVIDUAL")` → TRIALING 14 días, PL-D10).
+ * `initialSubscriptionFor("INDIVIDUAL")` → TRIALING 30 días desde el 21-nov (antes 14), PL-D10).
  *
  * PL-1a: recibe el plan SaaS. Los días por defecto salen de `PLAN_DEFAULTS` (los mismos valores con los que M8 sembró
  * `SaasPlanConfig`): es lógica pura y client-safe, así que no lee la tabla; si Plataforma cambia `trialDays` en la

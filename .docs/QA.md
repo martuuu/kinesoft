@@ -2523,3 +2523,62 @@ Hallazgos y decisiones en [AUDIT «Ronda CF6d»](AUDIT.md#ronda-cf6d). Lo cubier
 - [ ] Forzar un 23514 sobre `Patient` (un CHECK) y un 23505 del DNI: en el log del server y en el evento de Sentry (si hay
   DSN de prueba) aparece el código y el nombre del constraint, **nunca** «Failing row contains (…)» con datos ni el DNI de
   «Key (…)=(…)».
+
+## GA C6 · Oferta configurable y sitio del consultorio en niveles (21-nov-2026)
+
+Corrida 6 de GA (M41, M42, M42b; ADR-056). Hallazgos y defaults en [AUDIT «Ronda GA · corrida 6»](AUDIT.md#ronda-ga-c6).
+Cubierto por E2E: `[GA-OFE-E2E1..4]` y `[GA-SIT-E2E1..8]`. A mano, en Chrome con ventana y en Safari/WebKit (con sesión:
+el script de WebKit no logró loguearse), a 390 y a 1728. Nunca en TMP; en prod, en el consultorio de QA.
+
+### Oferta en Plataforma › Precios (OFE)
+- [ ] Recién migrado: 15 %, Sitio $ 149.000, etapa «lista» (apagada). `/precios` y la home: precios por mes, sin
+  interruptor «Pagar mensual» ni oferta lanzamiento.
+- [ ] Prender «Mostrar pago anual y oferta»: el Drawer avisa qué falta para cobrar el año; al confirmar, `/precios` y la
+  home pasan a «anual» (precio equivalente grande, regular chico sin tachar, «Pagar mensual» muestra los de lista). Apagar:
+  vuelve a «lista» *(E2E2)*.
+- [ ] Cambiar el precio del Sitio → `/precios` y la home lo muestran *(E2E1)*. Con `$ 0` no deja guardar.
+- [ ] Programar el % anual para mañana: hoy no cambia y aparece como próximo; programar otro para la misma fecha → el
+  próximo es el último. Aplicar uno «ya» del mismo tipo → el programado desaparece (no vuelve mañana) *(C6-ZA-1)*.
+- [ ] Días de prueba: Individual en 7 → `/signup` dice 7 *(E2E4)*; volver a 30. Consultorio y Clínica en 0.
+- [ ] Historial: cada cambio queda con quién y cuándo; no se puede editar ni borrar.
+
+### Sitio del consultorio (SIT)
+- [ ] **Clásico:** un consultorio publicado antes de M42 se ve idéntico a antes; guardar en el editor no lo cambia *(E2E6)*.
+- [ ] **Base:** «Centrada» y «Partida» (con la imagen lateral) a 390 y a 1728 *(E2E1)*; sin JS y con movimiento reducido
+  se lee entero *(E2E8)*.
+- [ ] **Sitio «Precisa»:** con otorgamiento de Plataforma; sin obras sociales no hay sección de coberturas; «Ingresar»
+  lleva a `/portal/c/<slug>` y solo aparece con el turnero abierto.
+- [ ] Bonificado por el pago anual: a Individual vuelve a Base con todo guardado; de vuelta a Consultorio, igual que antes
+  *(E2E3)*. Con la bonificación en pausa, «Recuperar mi Sitio» lleva a la suscripción *(C6-ZA-9)*.
+- [ ] Solo lectura con `enforce`: el sitio sigue en su estilo, sin «Sacar turno» *(E2E4)*. Suspendido o dado de baja por
+  Plataforma: 404, y en Plataforma no figura como «pago pendiente» *(C6-ZA-10)*.
+- [ ] OG: compartir `/<slug>` en WhatsApp en Base, «Precisa» y clásico: cada uno con su imagen.
+
+### Editor en Configuración › «Sitio web»
+- [ ] Clásico: no ofrece Secciones, Instagram ni indicaciones *(C6-ZA-5)*. Servicios cuelga de Profesionales; Horarios
+  avisa que sin Profesionales queda el resumen *(C6-ZA-6)*. Ningún texto promete fotos ni tres estilos *(C6-ZA-3)*.
+- [ ] Subir y quitar la imagen de Base «Partida» (JPEG, tope del server); quitar no deja nada colgado en la página.
+- [ ] Dirty-guard del Drawer, «Guardando…» al instante, sin doble envío.
+
+### Pedido del Sitio y bandeja por tema
+- [ ] «Pedir el Sitio» → ticket en Plataforma › Tickets con el tema «Pedido del Sitio»; el panel dice «Pedido enviado».
+  Bloqueado en solo lectura. «Bonificado con el pago anual» solo con la oferta vigente para el plan *(C6-ZA-4)*.
+- [ ] Plataforma cierra el ticket sin otorgar → el panel deja de decir «Pedido enviado» y se puede pedir otra vez
+  *(C6-ZA-2)*.
+- [ ] `/contacto?motivo=sitio-pro` → ticket LEAD con tema «Sitio PRO»; el filtro «Tema» de Tickets separa los dos.
+
+### Plataforma › Sitios
+- [ ] Otorgar el Sitio con motivo → el consultorio pasa a «Precisa» *(E2E2)*; revocar → vuelve a Base. La auditoría lleva
+  solo el largo del motivo *(C6-ZA-7)*. La tarjeta del Sitio está en la pestaña Suscripción del consultorio.
+- [ ] «Para revisar» lista las bonificaciones en pausa por pago, baja o plan (no las suspendidas por Plataforma).
+
+### `/consultorios` y presentación del profesional
+- [ ] Prender «Aparecer en la página de consultorios» (Titular, con confirmación) → aparece con nombre, logo, ciudad y los
+  dos accesos, sin teléfonos, mails ni nombres de profesionales; Plataforma lo oculta con motivo → desaparece y el
+  consultorio ve el motivo *(E2E7)*.
+- [ ] Con menos de 3 listados la página tiene `noindex` y no está en el sitemap; con 3 o más, sí. Vacía: «Estamos sumando
+  los primeros consultorios.»
+- [ ] Buscador y filtro por tipo con JS; sin JS, la lista completa.
+- [ ] `/consultorios/<slug>` (directorio): el canónico apunta a `/<slug>` solo si la sede está en Sitio *(C6-ZA-8)*.
+- [ ] Presentación del profesional en el sitio: el texto respeta el largo del CHECK; la foto solo si el estilo la pinta
+  («Precisa» no) *(C6-ZA-11)*.

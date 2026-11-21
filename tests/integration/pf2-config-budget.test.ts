@@ -364,9 +364,15 @@ describe.skipIf(!RUN)("[PF2-d] /configuracion: presupuesto de tx e igualdad con 
       const pro = (await load(practitionerUserId)).result;
       const own = await db.practitioner.findFirstOrThrow({
         where: { tenantId: T.tenantId, userId: practitionerUserId },
-        select: { showPhotoPublic: true },
+        select: { showPhotoPublic: true, bio: true },
       });
-      expect(pro.miPerfil?.attending).toEqual({ showPhotoPublic: own.showPhotoPublic, license: pro.miAgenda?.license });
+      // GA corrida 6 (SIT-BIO, M42): «Mi perfil» suma la presentación del profesional para el sitio, del MISMO select de
+      // su `Practitioner` (0 sentencias nuevas: el presupuesto de arriba no cambia).
+      expect(pro.miPerfil?.attending).toEqual({
+        showPhotoPublic: own.showPhotoPublic,
+        license: pro.miAgenda?.license,
+        bio: own.bio ?? null,
+      });
       expect(pro.miPerfil?.photo).toEqual({ url: pro.miAgenda?.photo.url ?? null });
 
       // Titular: la tiene atienda o no; `attending` sigue a `clinical`.

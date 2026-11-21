@@ -1233,12 +1233,19 @@ profesional en Reportes y Reportes en los planes (§36, `wip-20/cf6-design-a.md`
   el único código: WEB-0 (slugs reservados con su precheck, `brand-kit/` fuera del build, Salas desde Consultorio).
 - Decisiones del 19-nov y del 20-nov, hallazgos de WEB-0, resumen de ENT-0 y lo que falta decidir en [«Ronda GA»](#ronda-ga).
 
+**Ronda 58 · GA corrida 6 (21-nov-2026):** OFE (oferta configurable desde Plataforma › Precios) y SIT (sitio del consultorio
+en niveles, `/consultorios`). **Tres migraciones solo en local:** M41 `ga_planes_oferta`, M42 `ga_sitio_niveles` y M42b
+`ga_sesiones_revocadas` (salen en el push único después de M40). Commits `b2fe601` (W0) · `4f230bb` (W1a) · `af55aa1` (W1b)
+· `3d1b76f` (W2a) · `cc6045b` (W2b) · `ac2ae32` (Z), sin push. ADR-056. Hallazgos C6-ZA-1..11 y C6-QA-1..3 ✅, defaults
+sin confirmar y pendientes en [«Ronda GA · corrida 6»](#ronda-ga-c6).
+
 > **Estado en prod (18-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24), y CF4 → CZ desde el 16-nov (push único M25 → M35 + M33b; 63 migraciones en prod,
 > `origin/main` = `f843f84`). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
 > **CF6 + CF6d** (§36 y §37 del plan maestro): CF6a, CF6b, CF6c y CF6d ✅ en `develop` (M36 → M40 solo en local, 68);
 > falta el push único, guiado por chat, y después los pushes A y B de legales con el abogado. **GA** (§38, 19-nov) corre en
-> la rama `refactor-landing-social-manual`, sin push ni migración; sus migraciones (M41-M45) van después de M36 → M40.
+> la rama `refactor-landing-social-manual`, sin push: M41, M42 y M42b escritas y aplicadas solo en local (corrida 6), M43-M45
+> reservadas; todas van después de M36 → M40.
 
 ## Cómo leer la severidad
 
@@ -5926,7 +5933,7 @@ chocan con el plan, **manda el plan** (§38).
   - ✅ **Sitio** ([SIT-0](../brand-kit/prototipos/sit-0-sitio/NOTAS.md)): las dos variantes de Base y los tres estilos a
     elección, demo con links privados, editor aprobado, fotos en la migración del sitio (M42), Sitio vigente en solo
     lectura y qué hace caer la bonificación (cierran D-SIT-14 y, en contra del default del diseño, **D-SIT-15**: no pasa
-    a Base).
+    a Base). El 21-nov Martin recortó los estilos a uno («Precisa») y difirió los demos ([corrida 6](#ronda-ga-c6)).
   - ✅ **Ayuda** ([AYU-0](../brand-kit/prototipos/ayu-0-ayuda/NOTAS.md)): portadas, ayuda por rol según quién está
     logueado, horario de soporte.
   - ✅ **Planes y precios** ([BIL-0](../brand-kit/prototipos/bil-0-planes/NOTAS.md)): «Plan y uso», bandas, avisos y
@@ -5935,15 +5942,12 @@ chocan con el plan, **manda el plan** (§38).
   - ✅ **Carga** ([LOAD-0](plannings-claude/ga-load0-relevamiento.md) §7): propuesta aprobada, solo la barra, núcleo +
     agenda + pacientes + barra superior antes de SET; geometría de A4 sobre el Sello C; IDs en CLAUDE.md.
   - ✅ **Analítica, D-GA-6:** GA4 con consentimiento en el sitio público y el alta, apagado en prod hasta la versión 2.
+  - ✅ **Transiciones, D-GA-18** (20-nov, noche): A «Sutil» con el esqueleto «suave» (plan, «Corrida 3, elecciones»).
+  - ✅ **Sitio y oferta, defaults de los diseños** (21-nov): todos aprobados con el brief de las corridas 6 y 7, más los
+    recortes (un estilo, sin demos). Los defaults nuevos de la corrida 6 están [sin confirmar](#ga-c6-defaults).
 - **Abiertas:**
-  - **Sitio (SIT-D §9)** ([diseño](plannings-claude/ga-sit-design.md)): D-SIT-4 (WhatsApp en «Centrada»), D-SIT-5 (a
-    dónde lleva «Ingresar»), D-SIT-6 (valores), D-SIT-7 (paletas), D-SIT-8 / -9 / -26 (presentación del profesional y
-    descripción del servicio), D-SIT-13 («Pedir el Sitio» antes de BIL), D-SIT-21 (claims), D-SIT-2 (estilo de los
-    sitios ya publicados) y las nuevas D-SIT-1, -3, -10..12, -16..20, -22, -24, -25 y -27. Todas con default; se
-    confirman al aprobar el brief de SIT.
   - **Carga (LOAD-0 §7):** con default y sin respuesta punto por punto: filtros GET a navegación SPA con `NavForm` (4),
     descargas con «Preparando…» (5) y no esperar a NX (7). `/agenda` en 179,9/180: LOAD-BX libera ≥ 0,5 kB.
-  - **Transiciones, D-GA-18:** Martin elige la intensidad sobre el prototipo TRX-0 (corrida 3); antes de TRX-A.
   - **SEO, D-GA-16:** una o dos páginas para kinesiología y osteopatía, según el contenido. Tareas de Martin: Search
     Console por DNS, Bing y dominio canónico `www`. GA4: crear la propiedad (14 meses) y pasar el id.
   - **Configuración (SET)** ([SET-0](plannings-claude/ga-set0-configuracion.md) §8, 18 decisiones): rec. **barra A**
@@ -5967,6 +5971,69 @@ chocan con el plan, **manda el plan** (§38).
   - **WEB-0 · alias con slug reservado** (desvío de M2): si `pre.WEB.reservedSlugs` da FAIL por un `TenantSlugAlias`,
     aceptar el FAIL (solo se pierde la redirección de los links viejos) o un arreglo puntual. Solo si aparece; vale
     también para los slugs nuevos de SEO-0.
+
+### <a id="ronda-ga-c6"></a>Ronda GA · corrida 6 (21-nov): OFE y SIT (M41, M42, M42b; ADR-056)
+
+Diseño `wip-20/ga-c6-design.md` (§1, §5 contratos C-OFE* / C-SIT*, §6 defaults), con los recortes de Martin del 21-nov
+([brief](plannings-claude/ga-corridas-6-7-brief.md)): AYU diferido, un solo estilo de Sitio («Precisa»), sin demos ni
+vista previa con link, **15 %** anual y **30 días** de prueba en Individual. Commits locales, sin push: `b2fe601` W0
+(migraciones y precheck) · `4f230bb` W1a · `af55aa1` W1b · `3d1b76f` W2a · `cc6045b` W2b · `ac2ae32` Z (E2E, revisor y
+fixer).
+
+- **Migraciones (solo local, 71 aplicadas; `--post` local 188 PASS · 0 FAIL):** M41 `ga_planes_oferta` (`SaasOfferConfig`
+  + `SaasOfferChange`, historial solo inserción), M42 `ga_sitio_niveles` (`TenantSite`, `TenantSiteGrant` con backfill
+  LEGACY, `TenantSiteImage`, `Location.arrivalNote`, `SupportThread.topic`, `Practitioner_bio_check`) y M42b
+  `ga_sesiones_revocadas` (solo `UserProfile.sessionsValidAfter`; la usa la corrida 7). Van en el push único **M36 → M40 →
+  M41 → M42 → M42b, todas antes del deploy**, con `--pre` / `--post` ([RUNBOOK](MIGRACIONES-RUNBOOK.md) «M41/M42/M42b en
+  prod»).
+- **OFE:** la oferta sale de la base (`getPublicOffer`, con fallback a `OFFER_DEFAULTS`) y sus cambios se programan con
+  «rige desde» y los aplica el cron diario (`runOfferChanges`). La etapa nace en **«lista»** (anual apagado). Plataforma ›
+  Precios edita etapa, % anual, oferta lanzamiento, precio del Sitio ($ 149.000) y días de prueba.
+- **SIT:** nivel calculado (`lib/site-tier.ts`, sin columna): Sitio con un otorgamiento vivo (`TenantSiteGrant`); la
+  bonificación anual solo cuenta con la suscripción al día y fuera de Individual. Lo publicado antes de M42 recibe LEGACY y
+  sigue en el **diseño clásico** idéntico. Base «Centrada» / «Partida», Sitio «Precisa», solo lectura ya no despublica
+  (solo suspendido y baja dan 404), `/consultorios` con permiso propio (`showcaseListed`) e indexación desde 3 listados,
+  «Pedir el Sitio» como ticket con tema, Plataforma › Sitios, presentación del profesional y OG por nivel.
+
+<a id="ga-c6-hallazgos"></a>**Hallazgos del revisor (C6-ZA) y del QA (C6-QA)**, todos ✅ en `ac2ae32` (tests `[GA-C6-ZF-n]`):
+
+| ID | Sev. | Qué | Estado |
+|---|---|---|---|
+| C6-ZA-1 | media | Un cambio de oferta que rige ya no pisaba los pendientes futuros del mismo tipo y plan (mañana reponía el viejo); Plataforma mostraba como «próximo» uno que no iba a regir | ✅ pisa los pendientes (D-OFE-9); el próximo es el de vigencia más temprana y, empatados, el último (`[GA-C6-ZF-1]`, `-1b`) |
+| C6-ZA-2 | media | Un pedido del Sitio cuyo ticket Plataforma cerró sin otorgar seguía «Pedido enviado» para siempre | ✅ solo cuenta el ticket abierto; se puede volver a pedir |
+| C6-ZA-3 | baja | El editor, el upgrade y la home prometían fotos y tres estilos; «Precisa» no pinta fotos | ✅ copy |
+| C6-ZA-4 | media | «Bonificado con el pago anual» se ofrecía sin oferta vigente y con los planes escritos fijos | ✅ solo si la oferta rige hoy para el plan; los planes salen de la oferta (`-4`, `-4u`) |
+| C6-ZA-5 | baja | Con el diseño clásico el editor ofrecía Secciones, Instagram e indicaciones que no se pintan | ✅ ocultos; «Antes de venir» solo con «Cálida» |
+| C6-ZA-6 | baja | Servicios y Horarios en el editor no reflejaban de dónde salen | ✅ Servicios cuelga de Profesionales; Horarios avisa que sin ellos queda el resumen |
+| C6-ZA-7 | media | La auditoría de otorgar/revocar guardaba el motivo (texto libre) | ✅ solo su largo; el motivo vive en la fila |
+| C6-ZA-8 | baja | `/consultorios/<slug>` pasaba el canónico a `/<slug>` también en Base | ✅ solo con nivel Sitio |
+| C6-ZA-9 | baja | Con la bonificación en pausa, «Recuperar mi Sitio» abría la compra | ✅ lleva a la suscripción |
+| C6-ZA-10 | media | Suspendido o dado de baja por Plataforma se rotulaba «pago pendiente» y aparecía en «Para revisar» | ✅ motivo propio `"account"` en el nivel |
+| C6-ZA-11 | media | La foto del profesional viajaba en el DTO aunque el estilo no la pinte (C-SIT3) | ✅ viaja solo si el estilo la pinta |
+| C6-QA-1 | baja (test) | `platformLogin` del E2E gastaba siempre el mismo código de recuperación: el segundo login rebotaba en la 2FA | ✅ 16 códigos con rotación (`tests/e2e/support/arc.ts`) |
+| C6-QA-2 | baja (test) | El server del E2E no tenía `CRON_SECRET` | ✅ literal local en `e2e-constants.mjs`; la mitad del cron de `[GA-OFE-E2E3]` queda opt-in (`E2E_RUN_DAILY_CRON=1`) |
+| C6-QA-3 | baja (datos) | En la base, `SaasPlanConfig.trialDays` de Individual es 14: Plataforma › Precios muestra 14 aunque `PLAN_DEFAULTS` diga 30 (el recorte del 21-nov cambia el código, no la fila) | ⏳ Martin lo pasa a 30 desde Plataforma después del deploy (EXTERNAL-CONFIG §0.22) |
+
+<a id="ga-c6-defaults"></a>**Decisiones con default tomadas en la corrida (sin confirmar por Martin):**
+- Quitar la foto del sitio borra el puntero (no archiva; M42 no tiene `archivedAt` en `TenantSiteImage`).
+- «Pedir el Sitio» bloqueado en solo lectura; la compra del Sitio tiene que ser > $ 0.
+- «Precisa» sin la fila «Ahora»; sin obras sociales no hay sección de coberturas.
+- OG de Base y de «Precisa» sobre color.
+- La tarjeta del Sitio en Plataforma va en la pestaña Suscripción del consultorio.
+- «Ingresar» del sitio lleva a `/portal/c/<slug>` y se ve solo con el turnero abierto.
+- Con la etapa en «lista», el editor no ofrece la bonificación anual.
+- Horarios no se cuelga de Profesionales en el editor (sin ellos queda el resumen).
+
+<a id="ga-c6-pendientes"></a>**Pendientes:**
+- QA en **WebKit con sesión**: el login del script falló en WebKit. Reintentar en la corrida 7.
+- La segunda mitad de `[GA-OFE-E2E3]` (cron diario) queda en skip por diseño: el diario corre todas sus etapas sobre la
+  base local entera; el efecto sobre la oferta lo cubren `[GA-OFE-S2]` y `[GA-C6-ZF-1]` (integración).
+- `[GA-SIT-SNAP7]` (conteo de sentencias) se vio inestable una vez con el rol owner corriendo junto a otros archivos;
+  pasa solo. Mirar si vuelve.
+- **Tarea de Martin después del deploy** ([EXTERNAL-CONFIG §0.22](EXTERNAL-CONFIG.md#ga-c6)): «Días de prueba ·
+  Individual» a 30 (la fila de la base dice 14), y cuando quiera, etapa anual y precios de lista.
+- Diferidos (recortes del 21-nov): demos y vista previa con link (`previewNonce` queda sin uso), estilos «Cálida» y
+  «Editorial», portada y galería, manual (AYU).
 
 ### Resumen del checklist (al 2026-09-29)
 
