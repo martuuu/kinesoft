@@ -142,7 +142,8 @@ describe("[PL-F1c] barra superior (chrome «Barra superior»)", () => {
     const html = render(false);
     expect(html).toContain('role="menu"');
     expect(html).toContain("Apariencia");
-    expect(html).toMatch(/<a href="\/cuenta\/seguridad" role="menuitem"[^>]*>.*Seguridad de la cuenta/);
+    // SET-3U: «Seguridad de la cuenta» lleva a la pestaña de Mi cuenta (`/cuenta/seguridad` queda para soporte, D-SET-27).
+    expect(html).toMatch(/<a href="\/configuracion\?tab=seguridad" role="menuitem"[^>]*>.*Seguridad de la cuenta/);
     expect(html).toMatch(/<form action="\/api\/auth\/sign-out" method="post"><button type="submit" role="menuitem"/);
     expect(html).toContain("Cerrar sesión");
     expect(html).not.toContain("Cambiar de consultorio");

@@ -67,6 +67,7 @@ vi.mock(`@/components/configuracion/panels/plan-tab`, () => ({ PlanTab: stub("Pl
 vi.mock(`@/components/configuracion/panels/billing-panel`, () => ({ BillingPanel: stub("BillingPanel") }));
 vi.mock(`@/components/configuracion/panels/whatsapp-panel`, () => ({ WhatsAppPanel: stub("WhatsAppPanel") }));
 vi.mock(`@/components/configuracion/panels/archivados-panel`, () => ({ ArchivadosPanel: stub("ArchivadosPanel") }));
+vi.mock("@/components/configuracion/panels/security-panel", () => ({ SecurityPanel: stub("SecurityPanel") }));
 
 beforeAll(async () => {
   await Promise.all(dynamicLoads);
@@ -138,7 +139,7 @@ function page(initialTab: string | undefined, extra: Extra = {}) {
 const calls = (name: string) => CALLS.filter((c) => c.name === name).map((c) => c.props);
 
 describe("[GA-SET-1C-1] cada clave monta su panel (Anexo D)", () => {
-  it("con todo visible, las 25 claves pintan algo y ninguna queda sin panel", () => {
+  it("con todo visible, las 26 claves pintan algo y ninguna queda sin panel", () => {
     for (const t of CONFIG_TAB_KEYS) {
       CALLS.length = 0;
       const html = page(t);

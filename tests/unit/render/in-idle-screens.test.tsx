@@ -13,6 +13,12 @@ vi.mock("next/navigation", () => ({
     throw Object.assign(new Error("NEXT_REDIRECT"), { digest: `NEXT_REDIRECT;replace;${to};307;` });
   },
 }));
+// SET-3A: `lib/auth.ts` importa `lib/two-factor-step-up` → `lib/session`, que usa `cache` de React (solo existe en
+// el build de server de Next); en vitest se reemplaza por la identidad, como en `cf6d-feature-map`.
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return { ...actual, default: actual, cache: <T,>(fn: T) => fn };
+});
 vi.mock("@/lib/oauth-providers-public", () => ({ visibleOAuthProviders: async () => ["google"] }));
 // El login mira el estado REAL de inactividad de la sesión (cookies + `sessionId` del token): se reemplazan la cookie
 // store y la lectura del token; `readIdleShellState` corre real.

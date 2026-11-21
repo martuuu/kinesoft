@@ -143,12 +143,12 @@ describe("[GA-SET-1B-3] un grupo sin pestañas visibles no se dibuja", () => {
   it("Profesional sin delegaciones: Mi cuenta, Consultorio (Diagnósticos), Datos y Ayuda; nada más", () => {
     const html = nav(PRO, "mi-agenda");
     expect(groupIds(html)).toEqual(["cuenta", "consultorio", "datos", "ayuda"]);
-    expect(tabKeys(html)).toEqual(["mi-perfil", "avisos", "mi-agenda", "diagnosticos", "archivados", "exportar", "soporte", "accesos-soporte"]);
+    expect(tabKeys(html)).toEqual(["mi-perfil", "seguridad", "avisos", "mi-agenda", "diagnosticos", "archivados", "exportar", "soporte", "accesos-soporte"]);
   });
 
   it("el conteo de cada grupo es el de sus pestañas visibles (sin la entrada «Apariencia»)", () => {
     const html = nav(PRO, "mi-agenda");
-    expect(html).toMatch(/aria-controls="cfg-g-cuenta"[^>]*>Mi cuenta <span[^>]*>3<\/span>/);
+    expect(html).toMatch(/aria-controls="cfg-g-cuenta"[^>]*>Mi cuenta <span[^>]*>4<\/span>/);
     expect(html).toMatch(/aria-controls="cfg-g-consultorio"[^>]*>Consultorio <span[^>]*>1<\/span>/);
   });
 

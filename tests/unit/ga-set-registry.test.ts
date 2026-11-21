@@ -103,7 +103,7 @@ describe("[GA-SET-1A-1] registro único de pestañas (C-SET1)", () => {
     expect(configTabGroupOf("accesos-soporte").id).toBe("ayuda");
   });
 
-  it("D-SET-3: se conservan las 20 claves de antes salvo `mis-fichas`; las nuevas son las 5 de SET-1 (`seguridad` es de SET-3)", () => {
+  it("D-SET-3: se conservan las 20 claves de antes salvo `mis-fichas`; las nuevas son las 5 de SET-1 y `seguridad` de SET-3", () => {
     const OLD = [
       "general", "sedes", "profesionales", "servicios", "obras-sociales", "cobros-online", "whatsapp", "diagnosticos",
       "directorio", "sitio-web", "usuarios", "plan", "facturacion", "mi-perfil", "mi-agenda", "avisos", "mercado-pago",
@@ -111,8 +111,9 @@ describe("[GA-SET-1A-1] registro único de pestañas (C-SET1)", () => {
     ];
     for (const k of OLD) expect(isConfigTabKey(k), k).toBe(true);
     expect(isConfigTabKey("mis-fichas")).toBe(false);
-    expect(isConfigTabKey("seguridad")).toBe(false);
-    expect(CONFIG_TAB_KEYS.filter((k) => !OLD.includes(k)).sort()).toEqual(["acceso-hc", "accesos-soporte", "agenda", "politica", "turnero"]);
+    // SET-3U: la pestaña «Seguridad» de Mi cuenta ya existe.
+    expect(isConfigTabKey("seguridad")).toBe(true);
+    expect(CONFIG_TAB_KEYS.filter((k) => !OLD.includes(k)).sort()).toEqual(["acceso-hc", "accesos-soporte", "agenda", "politica", "seguridad", "turnero"]);
   });
 
   it("`lib/path-hints.ts` sigue puro (sin React ni Next): solo importa la marca", () => {

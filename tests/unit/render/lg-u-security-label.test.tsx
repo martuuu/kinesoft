@@ -22,6 +22,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
 }));
 vi.mock("@/lib/two-factor", () => proxy());
+// SET-3U: la tarjeta de seguridad importa las actions de `lib/account-security` (server).
+vi.mock("@/lib/account-security", () => proxy());
 
 import { SecuritySettings } from "@/components/account/security-settings";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";

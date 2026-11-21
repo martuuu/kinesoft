@@ -50,13 +50,13 @@ export const CONTRACT_ROLES: readonly Name[] = [
   "Facturación",
 ];
 
-// ─── Pestañas (Anexo A, literal; `seguridad` entra en SET-3, 3-T: hasta entonces estas tres listas van sin ella) ────
+// ─── Pestañas (Anexo A, literal; `seguridad` entró en SET-3, 3-T: todo miembro la tiene, nunca el soporte) ─────────
 
 /** Mi cuenta de quien atiende (con ficha propia). */
-export const CUENTA_ATIENDE: readonly Tab[] = ["mi-perfil", "avisos", "mi-agenda", "mercado-pago"];
+export const CUENTA_ATIENDE: readonly Tab[] = ["mi-perfil", "seguridad", "avisos", "mi-agenda", "mercado-pago"];
 /** Mi cuenta de quien opera la agenda de todos sin atender (D-SET-11: «Avisos» por la sala de espera). */
-export const CUENTA_OPERA: readonly Tab[] = ["mi-perfil", "avisos"];
-export const CUENTA_BASE: readonly Tab[] = ["mi-perfil"];
+export const CUENTA_OPERA: readonly Tab[] = ["mi-perfil", "seguridad", "avisos"];
+export const CUENTA_BASE: readonly Tab[] = ["mi-perfil", "seguridad"];
 
 export const CONSULTORIO: readonly Tab[] = ["general", "sedes", "sitio-web", "directorio", "diagnosticos"];
 export const AGENDA: readonly Tab[] = ["agenda", "servicios", "obras-sociales", "profesionales", "turnero", "whatsapp"];
@@ -116,6 +116,8 @@ export type Row = {
 };
 
 const SET1_AYUDA = "SET-1: «Accesos de soporte» es pestaña propia (antes una tarjeta dentro de Soporte).";
+const SET3_SEG =
+  "SET-3 (D-SET-14): «Seguridad» (contraseña, email de acceso, verificación en dos pasos y sesiones) como pestaña de Mi cuenta; «Seguridad de la cuenta» de los dos menús lleva ahí.";
 const SET1_SALA =
   "SET-1 (D-SET-11): gana «Avisos» por la tarjeta de la sala de espera (opera la agenda de todos, `agenda.operateAll`); antes estaba en General, que sin «Configuración» no abre.";
 const SET2_MENUS =
@@ -130,7 +132,7 @@ export const MAP: Record<Name, Row> = {
     menu: MENU_ATIENDE,
     sidebar: SIDEBAR_ATIENDE,
     mas: [...CLINICO, "Caja", "Cobros", "Reportes", ...AJUSTES, "Mi perfil", "Mi perfil público", "Cerrar sesión"],
-    why: `Todo (OWNER + clínico). Entra por Datos del consultorio (D-CF3-13, D-SET-25); «Mi cuenta» primera (D-SET-2). ${SET1_FICHAS} ${SET1_AYUDA} ${SET2_MENUS}`,
+    why: `Todo (OWNER + clínico). Entra por Datos del consultorio (D-CF3-13, D-SET-25); «Mi cuenta» primera (D-SET-2). ${SET1_FICHAS} ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS}`,
   },
   "Titular que no atiende": {
     tabs: [...CUENTA_OPERA, ...DEL_CONSULTORIO, "plan", "facturacion", "archivados", "exportar", ...AYUDA],
@@ -138,7 +140,7 @@ export const MAP: Record<Name, Row> = {
     menu: MENU_NO_ATIENDE,
     sidebar: SIDEBAR_NO_ATIENDE,
     mas: MAS_STAFF,
-    why: `Sin lo clínico (decisión 8, H-PL1): sin «Mi agenda», «Mi Mercado Pago» ni Planes/Seguimiento/Ejercicios. «Mi perfil» es su ÚNICO camino a la foto (hallazgo 4 de §37.1). ${SET1_SALA} Con el push apagado ya no se le cae «Avisos». ${SET1_AYUDA} ${SET2_MENUS}`,
+    why: `Sin lo clínico (decisión 8, H-PL1): sin «Mi agenda», «Mi Mercado Pago» ni Planes/Seguimiento/Ejercicios. «Mi perfil» es su ÚNICO camino a la foto (hallazgo 4 de §37.1). ${SET1_SALA} Con el push apagado ya no se le cae «Avisos». ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS}`,
   },
   "Co-titular": {
     tabs: [...CUENTA_ATIENDE, ...DEL_CONSULTORIO, "archivados", "exportar", ...AYUDA],
@@ -146,7 +148,7 @@ export const MAP: Record<Name, Row> = {
     menu: MENU_ATIENDE,
     sidebar: SIDEBAR_ATIENDE,
     mas: [...CLINICO, "Caja", "Cobros", "Reportes", ...AJUSTES, "Mi perfil", "Mi perfil público", "Cerrar sesión"],
-    why: `Lo del Titular salvo la Suscripción: nunca «Plan y uso» ni «Facturación»; «Respaldo y exportación» sí (CF3b, decisión de Martin del 05-nov, CT-K1). ${SET1_AYUDA} ${SET2_MENUS}`,
+    why: `Lo del Titular salvo la Suscripción: nunca «Plan y uso» ni «Facturación»; «Respaldo y exportación» sí (CF3b, decisión de Martin del 05-nov, CT-K1). ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS}`,
   },
   Profesional: {
     tabs: [...CUENTA_ATIENDE, "diagnosticos", "archivados", "exportar", ...AYUDA],
@@ -154,7 +156,7 @@ export const MAP: Record<Name, Row> = {
     menu: MENU_ATIENDE,
     sidebar: SIDEBAR_ATIENDE,
     mas: [...CLINICO, "Caja", "Reportes", ...AJUSTES, "Mi perfil", "Mi perfil público", "Cerrar sesión"],
-    why: `Lo personal + Archivados de lo propio + Ayuda (PL-F1b). Entra por «Mi agenda» (D-CF3-13). Sin «Cobros» (la plata online del consultorio). ${SET1_FICHAS} ${SET1_AYUDA} ${SET2_MENUS}`,
+    why: `Lo personal + Archivados de lo propio + Ayuda (PL-F1b). Entra por «Mi agenda» (D-CF3-13). Sin «Cobros» (la plata online del consultorio). ${SET1_FICHAS} ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS}`,
   },
   "Profesional con «Configuración»": {
     tabs: [...CUENTA_ATIENDE, ...DEL_CONSULTORIO, "archivados", "exportar", ...AYUDA],
@@ -162,7 +164,7 @@ export const MAP: Record<Name, Row> = {
     menu: MENU_ATIENDE,
     sidebar: SIDEBAR_ATIENDE,
     mas: [...CLINICO, "Caja", "Reportes", ...AJUSTES, "Mi perfil", "Mi perfil público", "Cerrar sesión"],
-    why: `«Configuración» le abre lo del consultorio y lo delicado (T3, decisión 4 del 19-oct); la Suscripción y el export del consultorio, no. ${SET1_FICHAS} ${SET1_AYUDA} ${SET2_MENUS}`,
+    why: `«Configuración» le abre lo del consultorio y lo delicado (T3, decisión 4 del 19-oct); la Suscripción y el export del consultorio, no. ${SET1_FICHAS} ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS}`,
   },
   Secretaria: {
     tabs: [...CUENTA_OPERA, "archivados", ...AYUDA],
@@ -170,7 +172,7 @@ export const MAP: Record<Name, Row> = {
     menu: MENU_NO_ATIENDE,
     sidebar: SIDEBAR_NO_ATIENDE,
     mas: MAS_STAFF,
-    why: `Sin delegaciones: «Mi perfil» (C-QF-PRF; antes entraba por Soporte, QF-PRF-D3), Archivados de lo que opera (C-ARC3) y Ayuda. ${SET1_SALA} ${SET1_AYUDA} ${SET2_MENUS}`,
+    why: `Sin delegaciones: «Mi perfil» (C-QF-PRF; antes entraba por Soporte, QF-PRF-D3), Archivados de lo que opera (C-ARC3) y Ayuda. ${SET1_SALA} ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS}`,
   },
   "Secretaria con «Configuración»": {
     tabs: [...CUENTA_OPERA, "sedes", "diagnosticos", "agenda", "servicios", "obras-sociales", "profesionales", "archivados", ...AYUDA],
@@ -178,7 +180,7 @@ export const MAP: Record<Name, Row> = {
     menu: MENU_NO_ATIENDE,
     sidebar: SIDEBAR_NO_ATIENDE,
     mas: MAS_STAFF,
-    why: `Corte de staff (T3, decisión 3 del 19-oct): lo operativo, nunca lo delicado (cobros, WhatsApp, directorio, sitio web, usuarios). SET-1 (D-SET-25, §10 P7): ya no ve «Datos del consultorio» (todo delicado); entra por «Horarios y reglas». ${SET1_SALA} ${SET1_AYUDA} ${SET2_MENUS}`,
+    why: `Corte de staff (T3, decisión 3 del 19-oct): lo operativo, nunca lo delicado (cobros, WhatsApp, directorio, sitio web, usuarios). SET-1 (D-SET-25, §10 P7): ya no ve «Datos del consultorio» (todo delicado); entra por «Horarios y reglas». ${SET1_SALA} ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS}`,
   },
   Admin: {
     tabs: [...CUENTA_OPERA, "archivados", ...AYUDA],
@@ -186,7 +188,7 @@ export const MAP: Record<Name, Row> = {
     menu: MENU_NO_ATIENDE,
     sidebar: SIDEBAR_NO_ATIENDE,
     mas: MAS_STAFF,
-    why: `ADMIN sin «Configuración» delegada (PL-1, C-PL5): como la Secretaria. Nunca atiende (§20.17). ${SET1_SALA} ${SET1_AYUDA} ${SET2_MENUS}`,
+    why: `ADMIN sin «Configuración» delegada (PL-1, C-PL5): como la Secretaria. Nunca atiende (§20.17). ${SET1_SALA} ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS}`,
   },
   "Admin con «Configuración»": {
     tabs: [...CUENTA_OPERA, ...DEL_CONSULTORIO, "archivados", ...AYUDA],
@@ -194,7 +196,7 @@ export const MAP: Record<Name, Row> = {
     menu: MENU_NO_ATIENDE,
     sidebar: SIDEBAR_NO_ATIENDE,
     mas: MAS_STAFF,
-    why: `El ADMIN de siempre (backfill de M8): lo del consultorio y lo delicado; ni la Suscripción ni el export (BO5-C). ${SET1_SALA} ${SET1_AYUDA} ${SET2_MENUS}`,
+    why: `El ADMIN de siempre (backfill de M8): lo del consultorio y lo delicado; ni la Suscripción ni el export (BO5-C). ${SET1_SALA} ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS}`,
   },
   "Facturación": {
     tabs: [...CUENTA_BASE, ...AYUDA],
@@ -202,7 +204,7 @@ export const MAP: Record<Name, Row> = {
     menu: MENU_NO_ATIENDE,
     sidebar: SIDEBAR_NO_ATIENDE,
     mas: ["Cobros", "Reportes", ...AJUSTES, "Mi perfil", "Cerrar sesión"],
-    why: `«Mi perfil» y Ayuda. Sin Archivados (ARC-K-H4: ningún tipo le corresponde) ni Caja; no opera la agenda (sin «Avisos»). ${SET1_AYUDA} ${SET2_MENUS}`,
+    why: `«Mi perfil» y Ayuda. Sin Archivados (ARC-K-H4: ningún tipo le corresponde) ni Caja; no opera la agenda (sin «Avisos»). ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS}`,
   },
   "Facturación con «Planes y pagos»": {
     tabs: [...CUENTA_BASE, ...AYUDA],
@@ -210,7 +212,7 @@ export const MAP: Record<Name, Row> = {
     menu: MENU_NO_ATIENDE,
     sidebar: SIDEBAR_NO_ATIENDE,
     mas: ["Cobros", "Reportes", ...AJUSTES, "Mi perfil", "Cerrar sesión"],
-    why: `«Planes y pagos» no le abre nada: el corte de staff le saca \`account.billing\` (T3, decisión 3). Ver QF-GRD-H7. ${SET1_AYUDA} ${SET2_MENUS}`,
+    why: `«Planes y pagos» no le abre nada: el corte de staff le saca \`account.billing\` (T3, decisión 3). Ver QF-GRD-H7. ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS}`,
   },
   Soporte: {
     tabs: [...DEL_CONSULTORIO, "archivados", "soporte"],
@@ -218,6 +220,6 @@ export const MAP: Record<Name, Row> = {
     menu: null,
     sidebar: null,
     mas: null,
-    why: "No es miembro: sin «Mi cuenta» (su foto no es de este consultorio), sin la Suscripción ni el export (BO-D4); lo del consultorio en solo lectura (SUPPORT_CAPS). SET-1: lo mismo que veía, repartido; sin «Accesos de soporte» (no es miembro). El chrome no sabe si es soporte (QF-PRF-D2): sus menús no se fijan acá.",
+    why: "No es miembro: sin «Mi cuenta» (su foto no es de este consultorio), sin la Suscripción ni el export (BO-D4); lo del consultorio en solo lectura (SUPPORT_CAPS). SET-1: lo mismo que veía, repartido; sin «Accesos de soporte» ni «Seguridad» (no es miembro; sus credenciales se cambian en `/cuenta/seguridad`, D-SET-27). El chrome no sabe si es soporte (QF-PRF-D2): sus menús no se fijan acá.",
   },
 };

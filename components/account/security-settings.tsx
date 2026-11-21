@@ -10,15 +10,28 @@
  *
  * Los códigos de recuperación se muestran UNA vez (al activar el primer método o al regenerar): el server no los
  * guarda en claro.
+ *
+ * GA SET-3U1 (C-SET22, D-SET-14): la MISMA pieza monta `/cuenta/seguridad` y la pestaña «Seguridad» de Configuración
+ * (`embedded`: cada bloque en una `Card`, sin «Volver»; `AuthShell` lo pone solo la página). Con `account`
+ * (`getAccountSecurityOverview`) suma los otros dos bloques de §2.2: **Acceso** (`#acceso`: `EmailCard` y
+ * `PasswordCard`) y, en **Sesiones y actividad** (`#sesiones`), `SessionsCard` arriba de la actividad. Sin `account`
+ * queda como antes (2FA y actividad). Un solo `StepUpProvider` para todo: cambiar la contraseña o el email con 2FA pide
+ * el código con el mismo modal. Después de un cambio, `onChanged` recarga los datos (el panel vuelve a pedir la vista;
+ * la página hace `router.refresh()`).
  */
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useNavigate } from "@/hooks/use-navigate";
 import { Button } from "@/components/ui/button";
-import { Tag } from "@/components/ui/tag";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { TotpCodeInput } from "@/components/account/totp-code-input";
+import { EmailCard } from "@/components/account/email-card";
+import { PasswordCard } from "@/components/account/password-card";
+import { SessionsCard } from "@/components/account/sessions-card";
+import { formatSecurityWhen, SecurityBlock, SecurityError, SecurityRow } from "@/components/account/security-parts";
+import { ScopeTag } from "@/components/configuracion/scope-tag";
+import { ACCOUNT_EVENT_LABELS, type AccountSecurityOverview } from "@/lib/account-security-types";
 import { StepUpProvider, useStepUpAction } from "@/components/account/step-up-modal";
 import {
   confirmTotpEnrollment,
@@ -32,7 +45,6 @@ import type { TotpEnrollmentView } from "@/lib/two-factor-types";
 import type { TwoFactorOverview } from "@/lib/two-factor-internal";
 import { BRAND_NAME } from "@/lib/brand";
 
-const AR_TZ = "America/Argentina/Buenos_Aires";
 const NETWORK = "No se pudo completar. Revisá la conexión y probá de nuevo.";
 
 const EVENT_LABEL: Record<string, string> = {
@@ -52,21 +64,31 @@ const EVENT_LABEL: Record<string, string> = {
   // CF3 ZF4a: la foto de la persona (avatar, turnero y sede), en «Mi agenda».
   "photo.updated": "Cambiaste tu foto",
   "photo.removed": "Borraste tu foto",
+  // GA SET-3 (C-SET18): contraseña, email de acceso y sesiones (`account.*`, los escribe `lib/account-security-internal`).
+  ...ACCOUNT_EVENT_LABELS,
 };
 
-function formatWhen(iso: string): string {
-  return new Date(iso).toLocaleString("es-AR", {
-    timeZone: AR_TZ,
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
-}
+/** Títulos de los tres bloques (§2.2 del diseño SET; los `id` son las anclas de `seguridad#…`). */
+export const SECURITY_BLOCK_TITLE = {
+  acceso: "Acceso",
+  "dos-pasos": "Verificación en dos pasos",
+  sesiones: "Sesiones y actividad",
+} as const;
 
-export function SecuritySettings(props: { overview: TwoFactorOverview; emailMasked: string; backHref: string }) {
+export type SecuritySettingsProps = {
+  overview: TwoFactorOverview;
+  emailMasked: string;
+  /** «Volver» (solo la página). En `embedded` no se pinta. */
+  backHref?: string | null;
+  /** Pestaña «Seguridad» de Configuración: cada bloque en una `Card`, sin «Volver». */
+  embedded?: boolean;
+  /** C-SET22: con esto se pintan «Acceso» y «Otras sesiones». */
+  account?: AccountSecurityOverview | null;
+  /** Recargar después de un cambio. Sin esto, `router.refresh()` (la página es server). */
+  onChanged?: () => void;
+};
+
+export function SecuritySettings(props: SecuritySettingsProps) {
   return (
     <StepUpProvider>
       <SecuritySettingsInner {...props} />
@@ -74,16 +96,12 @@ export function SecuritySettings(props: { overview: TwoFactorOverview; emailMask
   );
 }
 
-function SecuritySettingsInner({
-  overview,
-  emailMasked,
-  backHref,
-}: {
-  overview: TwoFactorOverview;
-  emailMasked: string;
-  backHref: string;
-}) {
+function SecuritySettingsInner({ overview, emailMasked, backHref, embedded = false, account = null, onChanged }: SecuritySettingsProps) {
   const router = useRouter();
+  const refresh = () => {
+    if (onChanged) onChanged();
+    else router.refresh(); // refresh-ok: las actions de 2FA y de la cuenta no revalidan (página fuera de los grupos)
+  };
   const confirm = useConfirm();
   const toast = useToast();
   const runStepUp = useStepUpAction();
@@ -99,7 +117,7 @@ function SecuritySettingsInner({
   const onEnabled = (recoveryCodes: string[] | null, what: string) => {
     toast.success(what);
     if (recoveryCodes) setCodes(recoveryCodes);
-    router.refresh(); // refresh-ok: las actions de 2FA no revalidan (página fuera de los grupos)
+    refresh();
   };
 
   async function onDisable(method: "totp" | "email") {
@@ -128,7 +146,7 @@ function SecuritySettingsInner({
         return;
       }
       toast.success("Listo, quedó desactivado");
-      router.refresh(); // refresh-ok: las actions de 2FA no revalidan (página fuera de los grupos)
+      refresh();
     } catch {
       toast.error("No se pudo desactivar", { description: NETWORK });
     } finally {
@@ -151,7 +169,7 @@ function SecuritySettingsInner({
         return;
       }
       setCodes(r.data.recoveryCodes);
-      router.refresh(); // refresh-ok: las actions de 2FA no revalidan (página fuera de los grupos)
+      refresh();
     } catch {
       toast.error("No se pudieron generar", { description: NETWORK });
     } finally {
@@ -161,106 +179,102 @@ function SecuritySettingsInner({
 
   if (codes) return <RecoveryCodesPanel codes={codes} onDone={() => setCodes(null)} />;
 
+  const scope = embedded ? <ScopeTag scope="tuyo" /> : undefined;
   return (
-    <div style={{ display: "grid", gap: 4 }}>
-      <h2 className="k-display" style={{ fontSize: 24, margin: "0 0 8px", lineHeight: 1.15 }}>
-        Verificación en dos pasos
-      </h2>
-
-      <Section
-        title="App de autenticación"
-        status={methods.totp}
-        hint="Un código de 6 números que cambia cada 30 segundos en tu teléfono (Google Authenticator, 1Password, Authy…)."
-      >
-        {methods.totp ? (
-          <Button variant="ghost" onClick={() => onDisable("totp")} busy={busy === "totp"} disabled={busy !== null}>
-            Desactivar
-          </Button>
-        ) : (
-          <TotpSetup onEnabled={(c) => onEnabled(c, "Activaste la app de autenticación")} />
-        )}
-      </Section>
-
-      <Section title="Código por email" status={methods.email} hint={`Te mandamos un código de 6 números${emailMasked ? ` a ${emailMasked}` : ""} cada vez que lo necesites.`}>
-        {methods.email ? (
-          <Button variant="ghost" onClick={() => onDisable("email")} busy={busy === "email"} disabled={busy !== null}>
-            Desactivar
-          </Button>
-        ) : (
-          <EmailSetup onEnabled={(c) => onEnabled(c, "Activaste la verificación por email")} />
-        )}
-      </Section>
-
-      {anyMethod && (
-        <Section
-          title="Códigos de recuperación"
-          hint={
-            overview.recoveryCodesLeft > 0
-              ? `Te ${overview.recoveryCodesLeft === 1 ? "queda 1 código" : `quedan ${overview.recoveryCodesLeft} códigos`}. Sirven si perdés el teléfono o no te llega el mail; cada uno se usa una vez.`
-              : "No te quedan códigos. Generá nuevos y guardalos en un lugar seguro."
-          }
-        >
-          <Button variant="ghost" onClick={onRegenerate} busy={busy === "regen"} disabled={busy !== null}>
-            Generar códigos nuevos
-          </Button>
-        </Section>
+    <div data-security-settings={embedded ? "embedded" : "page"} style={{ display: "grid", gap: embedded ? 16 : 4 }}>
+      {account && (
+        <SecurityBlock id="acceso" title={SECURITY_BLOCK_TITLE.acceso} embedded={embedded} aside={scope}>
+          <EmailCard
+            email={account.email}
+            canChangeEmail={account.canChangeEmail}
+            oauthProviders={account.oauthProviders}
+            pendingEmailChange={account.pendingEmailChange}
+            onChanged={refresh}
+          />
+          <PasswordCard oauthProviders={account.oauthProviders} onChanged={refresh} />
+        </SecurityBlock>
       )}
 
-      <section aria-labelledby="sec-activity" style={{ paddingTop: 14, borderTop: "1px solid rgba(15,30,51,0.06)" }}>
-        <h3 id="sec-activity" style={{ fontSize: 13.5, fontWeight: 700, color: "var(--navy-900)", margin: "0 0 8px" }}>
-          Actividad reciente
-        </h3>
-        {overview.events.length === 0 ? (
-          <p style={{ margin: 0, fontSize: 12.5, color: "var(--navy-500)" }}>Todavía no hay cambios de seguridad en tu cuenta.</p>
-        ) : (
-          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 6 }}>
-            {overview.events.map((e) => (
-              <li key={e.id} style={{ fontSize: 12.5, color: "var(--navy-700)", display: "flex", gap: 8, justifyContent: "space-between", flexWrap: "wrap" }}>
-                <span>{EVENT_LABEL[e.kind] ?? "Cambio de seguridad"}</span>
-                <time dateTime={e.createdAt} style={{ color: "var(--navy-500)" }}>
-                  {formatWhen(e.createdAt)}
-                </time>
-              </li>
-            ))}
-          </ul>
+      <SecurityBlock
+        id="dos-pasos"
+        title={SECURITY_BLOCK_TITLE["dos-pasos"]}
+        embedded={embedded}
+        aside={account ? undefined : scope}
+        data-set-home="dos-pasos"
+      >
+        <SecurityRow
+          title="App de autenticación"
+          status={methods.totp}
+          hint="Un código de 6 números que cambia cada 30 segundos en tu teléfono (Google Authenticator, 1Password, Authy…)."
+        >
+          {methods.totp ? (
+            <Button variant="ghost" onClick={() => onDisable("totp")} busy={busy === "totp"} disabled={busy !== null}>
+              Desactivar
+            </Button>
+          ) : (
+            <TotpSetup onEnabled={(c) => onEnabled(c, "Activaste la app de autenticación")} />
+          )}
+        </SecurityRow>
+
+        <SecurityRow
+          title="Código por email"
+          status={methods.email}
+          hint={`Te mandamos un código de 6 números${emailMasked ? ` a ${emailMasked}` : ""} cada vez que lo necesites.`}
+        >
+          {methods.email ? (
+            <Button variant="ghost" onClick={() => onDisable("email")} busy={busy === "email"} disabled={busy !== null}>
+              Desactivar
+            </Button>
+          ) : (
+            <EmailSetup onEnabled={(c) => onEnabled(c, "Activaste la verificación por email")} />
+          )}
+        </SecurityRow>
+
+        {anyMethod && (
+          <SecurityRow
+            title="Códigos de recuperación"
+            hint={
+              overview.recoveryCodesLeft > 0
+                ? `Te ${overview.recoveryCodesLeft === 1 ? "queda 1 código" : `quedan ${overview.recoveryCodesLeft} códigos`}. Sirven si perdés el teléfono o no te llega el mail; cada uno se usa una vez.`
+                : "No te quedan códigos. Generá nuevos y guardalos en un lugar seguro."
+            }
+          >
+            <Button variant="ghost" onClick={onRegenerate} busy={busy === "regen"} disabled={busy !== null}>
+              Generar códigos nuevos
+            </Button>
+          </SecurityRow>
         )}
-      </section>
+      </SecurityBlock>
 
-      <a href={backHref} style={{ marginTop: 18, fontSize: 13, color: "var(--sky-700)", fontWeight: 600, textAlign: "center" }}>
-        Volver
-      </a>
+      <SecurityBlock id="sesiones" title={SECURITY_BLOCK_TITLE.sesiones} embedded={embedded}>
+        {account && <SessionsCard onChanged={refresh} />}
+        <section aria-labelledby="sec-activity" style={{ paddingTop: 14, borderTop: "1px solid rgba(15,30,51,0.06)" }}>
+          <h3 id="sec-activity" style={{ fontSize: 13.5, fontWeight: 700, color: "var(--navy-900)", margin: "0 0 8px" }}>
+            Actividad reciente
+          </h3>
+          {overview.events.length === 0 ? (
+            <p style={{ margin: 0, fontSize: 12.5, color: "var(--navy-500)" }}>Todavía no hay cambios de seguridad en tu cuenta.</p>
+          ) : (
+            <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 6 }}>
+              {overview.events.map((e) => (
+                <li key={e.id} style={{ fontSize: 12.5, color: "var(--navy-700)", display: "flex", gap: 8, justifyContent: "space-between", flexWrap: "wrap" }}>
+                  <span>{EVENT_LABEL[e.kind] ?? "Cambio de seguridad"}</span>
+                  <time dateTime={e.createdAt} style={{ color: "var(--navy-500)" }}>
+                    {formatSecurityWhen(e.createdAt)}
+                  </time>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </SecurityBlock>
+
+      {!embedded && backHref && (
+        <a href={backHref} style={{ marginTop: 18, fontSize: 13, color: "var(--sky-700)", fontWeight: 600, textAlign: "center" }}>
+          Volver
+        </a>
+      )}
     </div>
-  );
-}
-
-function Section({
-  title,
-  hint,
-  status,
-  children,
-}: {
-  title: string;
-  hint: string;
-  status?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <section style={{ display: "grid", gap: 10, padding: "14px 0", borderTop: "1px solid rgba(15,30,51,0.06)" }}>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <h3 style={{ fontSize: 13.5, fontWeight: 700, color: "var(--navy-900)", margin: 0 }}>{title}</h3>
-        {status !== undefined && <Tag tone={status ? "lime" : "soft"}>{status ? "Activada" : "Desactivada"}</Tag>}
-      </div>
-      <p style={{ margin: 0, fontSize: 12.5, color: "var(--navy-500)", lineHeight: 1.45 }}>{hint}</p>
-      <div>{children}</div>
-    </section>
-  );
-}
-
-function ErrorText({ children }: { children: React.ReactNode }) {
-  return (
-    <p role="alert" style={{ margin: 0, color: "var(--danger-fg)", fontSize: 12.5 }}>
-      {children}
-    </p>
   );
 }
 
@@ -316,7 +330,7 @@ function TotpSetup({ onEnabled }: { onEnabled: (codes: string[] | null) => void 
   if (!enrollment) {
     return (
       <div style={{ display: "grid", gap: 8 }}>
-        {error && <ErrorText>{error}</ErrorText>}
+        {error && <SecurityError>{error}</SecurityError>}
         <Button variant="primary" onClick={start} busy={pending} busyText="Generando…">
           Activar con una app
         </Button>
@@ -427,7 +441,7 @@ function EmailSetup({ onEnabled }: { onEnabled: (codes: string[] | null) => void
   if (!sentTo) {
     return (
       <div style={{ display: "grid", gap: 8 }}>
-        {error && <ErrorText>{error}</ErrorText>}
+        {error && <SecurityError>{error}</SecurityError>}
         <Button variant="primary" onClick={send} busy={pending} busyText="Mandando…">
           Activar por email
         </Button>

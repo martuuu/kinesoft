@@ -128,10 +128,13 @@ describe("[GA-SET-2B-1] cada entrada apunta a un hogar de §2.4 que existe y a u
     }
   });
 
-  it("las cuatro de Seguridad no se listan hasta que exista la pestaña (SET-3)", () => {
-    expect((CONFIG_TAB_KEYS as readonly string[]).includes("seguridad")).toBe(false);
+  // SET-3U: la pestaña «Seguridad» existe y las cuatro opciones ya se listan, apuntando a ella.
+  it("las cuatro de Seguridad se listan y llevan a la pestaña `seguridad` (SET-3)", () => {
+    expect((CONFIG_TAB_KEYS as readonly string[]).includes("seguridad")).toBe(true);
     for (const id of ["dos-pasos", "password", "email-acceso", "sesiones"]) {
-      expect(OPTIONS.map((e) => e.home), id).not.toContain(id);
+      expect(OPTIONS.map((e) => e.home), id).toContain(id);
+      const e = OPTIONS.find((o) => o.home === id)!;
+      expect(e.target, id).toMatchObject({ kind: "tab", tab: "seguridad" });
     }
   });
 

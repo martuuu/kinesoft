@@ -20,14 +20,15 @@ import { BRAND_NAME } from "@/lib/brand";
  *    `cobros-online` (TP-3a) sigue siendo la vuelta del callback de Mercado Pago; `whatsapp` (WA-U1, C-WA9), `facturacion`
  *    (PL-3a), `exportar` (BO5-C), `archivados` (BC4, C-ARC3), `mi-perfil` (CF6d), `avisos` (CF4 PNU), etc.
  *  - Nuevas de SET-1: `agenda`, `turnero`, `politica`, `acceso-hc` (cortes de lo que era «General») y `accesos-soporte`
- *    (antes una tarjeta dentro de Soporte). `seguridad` entra en SET-3 (sesión 3-T), después de `mi-perfil`.
+ *    (antes una tarjeta dentro de Soporte). `seguridad` entró en SET-3 (sesión 3-T, D-SET-14), después de `mi-perfil`:
+ *    contraseña, email de acceso, verificación en dos pasos y sesiones (la misma pieza que `/cuenta/seguridad`).
  *  - Se retiró `mis-fichas` (D-SET-3): su contenido se repartió (firma en Mi perfil, respaldo en Respaldo y exportación,
  *    diagnósticos propios en Diagnósticos). Un link viejo no se rompe: `CONFIG_TAB_ALIASES` (C-SET2).
  */
 export const CONFIG_TAB_KEYS = [
   // Mi cuenta
   "mi-perfil",
-  /* "seguridad", (SET-3) */
+  "seguridad",
   "avisos",
   "mi-agenda",
   "mercado-pago",
@@ -71,6 +72,7 @@ export type ConfigTabKey = (typeof CONFIG_TAB_KEYS)[number];
  */
 export const CONFIG_TAB_LABEL: Readonly<Record<ConfigTabKey, string>> = {
   "mi-perfil": "Mi perfil",
+  seguridad: "Seguridad",
   avisos: "Avisos",
   "mi-agenda": "Mi agenda",
   "mercado-pago": "Mi Mercado Pago",
@@ -100,6 +102,7 @@ export const CONFIG_TAB_LABEL: Readonly<Record<ConfigTabKey, string>> = {
 /** Una línea por pestaña (Anexo C): la fila de la lista del celular y la bajada del encabezado de la pestaña. */
 export const CONFIG_TAB_DESC: Readonly<Record<ConfigTabKey, string>> = {
   "mi-perfil": "Tu foto, tu matrícula y cómo firmás.",
+  seguridad: "Cómo entrás a tu cuenta y cómo la protegés.",
   avisos: "Qué te avisamos y en qué dispositivos.",
   "mi-agenda": "Cómo atendés vos en este consultorio.",
   "mercado-pago": "La cuenta donde entra la plata de tus turnos online.",
@@ -136,7 +139,7 @@ export type ConfigTabGroup = { id: ConfigTabGroupId; label: string; hint: string
  * orden (lo fija `[GA-SET-1A-1]`).
  */
 export const CONFIG_TAB_GROUPS: readonly ConfigTabGroup[] = [
-  { id: "cuenta", label: "Mi cuenta", hint: "Lo tuyo. Lo cambiás vos y nadie más.", tabs: ["mi-perfil", "avisos", "mi-agenda", "mercado-pago"] },
+  { id: "cuenta", label: "Mi cuenta", hint: "Lo tuyo. Lo cambiás vos y nadie más.", tabs: ["mi-perfil", "seguridad", "avisos", "mi-agenda", "mercado-pago"] },
   {
     id: "consultorio",
     label: "Consultorio",

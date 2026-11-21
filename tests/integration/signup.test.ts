@@ -26,6 +26,7 @@ import { hashInviteToken } from "@/lib/invitations-tokens";
 import { RECOVERY_COOKIE, makeRecoveryCookieValue } from "@/lib/recovery-cookie";
 import { __rateLimitInternals } from "@/lib/rate-limit";
 import { __setAuthAdminForTests } from "@/lib/identity/auth-admin";
+import { __setPasswordCheckClientForTests } from "@/lib/identity/password-check";
 import { __setEmailTransportForTests, type SendEmailInput } from "@/lib/email";
 import { emailToHash } from "@/lib/email/log";
 import { env } from "@/lib/env";
@@ -355,11 +356,21 @@ describe.skipIf(!RUN)("signup · forgot · reenviar verificación · reset (IAM-
     const uid = "test-user-reset-1";
     beforeEach(() => {
       sb.user = { id: uid, email: `${uid}@test.local`, email_confirmed_at: new Date(0).toISOString() };
+      // SET-3K/3A: la contraseña actual ya no se verifica con el cliente de cookies sino con un cliente de Auth
+      // descartable (`lib/identity/password-check.ts`); se lo conecta al mismo `sb.signInWithPassword` del mock.
+      __setPasswordCheckClientForTests(() => ({
+        signInWithPassword: async (p) => {
+          const r = (await sb.signInWithPassword(p)) as { error: { message?: string; status?: number } | null } | undefined;
+          return r?.error ? { data: null, error: r.error } : { data: { session: { access_token: "t" } }, error: null };
+        },
+        signOut: async () => ({ error: null }),
+      }));
     });
+    afterAll(() => __setPasswordCheckClientForTests(null));
 
     it("sin la cookie de recovery y sin contraseña actual: rechazado, no cambia la clave", async () => {
       const r = await updatePasswordWithRecoverySession({ password: "nueva1234" });
-      expect(r.ok).toBe(false);
+      expect(r?.ok).toBe(false);
       expect(sb.signInWithPassword).not.toHaveBeenCalled();
       expect(sb.updateUser).not.toHaveBeenCalled();
     });
@@ -374,7 +385,7 @@ describe.skipIf(!RUN)("signup · forgot · reenviar verificación · reset (IAM-
     it("sin la cookie, con la contraseña actual correcta: cambia la clave", async () => {
       sb.signInWithPassword.mockResolvedValue({ data: { user: { id: uid } }, error: null });
       const r = await updatePasswordWithRecoverySession({ password: "nueva1234", currentPassword: "vieja1234" });
-      expect(r.ok).toBe(true);
+      expect(r?.ok).toBe(true);
       expect(sb.signInWithPassword).toHaveBeenCalledWith({ email: `${uid}@test.local`, password: "vieja1234" });
       expect(sb.updateUser).toHaveBeenCalledWith({ password: "nueva1234" });
     });
@@ -382,14 +393,14 @@ describe.skipIf(!RUN)("signup · forgot · reenviar verificación · reset (IAM-
     it("una cookie de recovery de OTRO usuario no sirve", async () => {
       cookies().set(RECOVERY_COOKIE, makeRecoveryCookieValue("test-user-otro"));
       const r = await updatePasswordWithRecoverySession({ password: "nueva1234" });
-      expect(r.ok).toBe(false);
+      expect(r?.ok).toBe(false);
       expect(sb.updateUser).not.toHaveBeenCalled();
     });
 
     it("con la cookie de recovery propia: sin contraseña actual, y la cookie es de un solo uso", async () => {
       cookies().set(RECOVERY_COOKIE, makeRecoveryCookieValue(uid));
       const r = await updatePasswordWithRecoverySession({ password: "nueva1234" });
-      expect(r.ok).toBe(true);
+      expect(r?.ok).toBe(true);
       expect(sb.signInWithPassword).not.toHaveBeenCalled();
       expect(sb.updateUser).toHaveBeenCalledWith({ password: "nueva1234" });
       expect(cookies().get(RECOVERY_COOKIE)).toBeUndefined();
@@ -397,7 +408,7 @@ describe.skipIf(!RUN)("signup · forgot · reenviar verificación · reset (IAM-
       // Segundo uso: ya no hay cookie → vuelve a pedir la actual.
       __rateLimitInternals.reset();
       const again = await updatePasswordWithRecoverySession({ password: "otra12345" });
-      expect(again.ok).toBe(false);
+      expect(again?.ok).toBe(false);
       expect(sb.updateUser).toHaveBeenCalledTimes(1);
     });
   });

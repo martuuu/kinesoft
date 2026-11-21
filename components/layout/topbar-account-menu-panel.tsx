@@ -9,6 +9,7 @@ import { CHOOSE_TENANT_HREF } from "./tenant-switcher";
 import { InstallEntry } from "./install-entry";
 import { MY_MP_HREF, PUBLIC_PROFILE_HREF } from "./topbar-account-menu";
 import { MY_PROFILE_HREF } from "./my-profile-href";
+import { SECURITY_TAB_HREF } from "./security-href";
 import { UserAvatar } from "./user-photo-context";
 
 /**
@@ -134,7 +135,8 @@ export function AccountMenuPanel({
           <IconSettings size={14} /> Mi Mercado Pago
         </a>
       )}
-      <a href="/cuenta/seguridad" role="menuitem" style={itemStyle}>
+      {/* GA SET-3 (3-T, D-SET-14): la pestaña «Seguridad» de Configuración (antes `/cuenta/seguridad`). */}
+      <a href={SECURITY_TAB_HREF} role="menuitem" style={itemStyle}>
         <IconCheck size={14} /> Seguridad de la cuenta
       </a>
       <form action="/api/auth/sign-out" method="post">

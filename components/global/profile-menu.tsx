@@ -19,6 +19,7 @@ import { useUiTier } from "@/components/layout/ui-prefs-context";
 export { SUPPORT_HELP_HREF } from "@/components/layout/shell-links";
 import { MY_AGENDA_HREF, SUPPORT_HELP_HREF } from "@/components/layout/shell-links";
 import { MY_PROFILE_HREF } from "@/components/layout/my-profile-href";
+import { SECURITY_TAB_HREF } from "@/components/layout/security-href";
 import { OwnTurneroMenuItem } from "@/components/layout/own-turnero-item";
 
 /**
@@ -130,8 +131,9 @@ export const SettingsModalLazy = dynamic(() => loadSettingsModal().then((m) => m
  * «Cambiar de consultorio» → `/elegir-consultorio`. Es la salida con el chrome «topbar», que no tiene el selector
  * del sidebar. Las opciones salen de `TenantChoiceProvider` (AppShell): sin provider o con uno solo, no aparece.
  *
- * PL-2a (C-PL6): «Seguridad de la cuenta» → `/cuenta/seguridad` (verificación en dos pasos). `<a>` y no `next/link`:
- * la pantalla está fuera de `(app)`, navegación dura como «Cambiar de consultorio».
+ * PL-2a (C-PL6): «Seguridad de la cuenta» (verificación en dos pasos). GA SET-3 (3-T, D-SET-14): lleva a la pestaña
+ * «Seguridad» de Configuración (`SECURITY_TAB_HREF`), con contraseña, email de acceso y sesiones; `/cuenta/seguridad`
+ * queda para quien no tiene consultorio y para el step-up.
  *
  * PL-Z (a): el profesional (con ficha, `ownPublicBooking`) prende/apaga su propio «Aparece en el turnero online» desde
  * acá: quien no tiene «Configuración» no llega a Configuración → Profesionales. Mismo switch y misma action
@@ -304,11 +306,7 @@ export function ProfileMenu({
             </span>
             Mi perfil
           </a>
-          <a
-            href="/cuenta/seguridad"
-            role="menuitem"
-            style={menuLinkStyle}
-          >
+          <a href={SECURITY_TAB_HREF} role="menuitem" style={menuLinkStyle}>
             <IconShield size={14} /> Seguridad de la cuenta
           </a>
           {/* CF4-NAV (§31.4): quien atiende (ficha propia) llega a sus servicios, horarios y turnero desde acá. Antes no

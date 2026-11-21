@@ -5,6 +5,8 @@
  */
 // Solo el tipo (se borra al compilar): este módulo lo importan pantallas cliente y `oauth-start` es server-only.
 import type { OAuthProvider } from "@/lib/oauth-start";
+// Puro (sin `server-only`): solo constantes y copy.
+import { LOGIN_REASON, LOGIN_REASON_COPY } from "@/lib/account-security-types";
 
 /**
  * Mensajes de error del login por código (A3b-S-auth). Los emiten `/api/auth/sign-in`, `/api/auth/google`,
@@ -79,10 +81,17 @@ export function loginErrorFeedback(
 /**
  * IN (§27): aviso informativo del login según `?reason=` (no es un error: va con `role="status"`, no `alert`). Mapa
  * cerrado como `LOGIN_ERRORS`: un `reason` desconocido no pinta nada (nunca el valor de la query).
- * `idle` = el cierre por inactividad (`lib/idle-logout.ts` → `idleSignOutAction`).
+ * `idle` = el cierre por inactividad (`lib/idle-logout.ts` → `idleSignOutAction`); `password_changed`, `email_changed` y
+ * `session_closed` = la seguridad de la cuenta (GA SET-3).
  */
 const LOGIN_NOTICES: Record<string, string> = {
   idle: "Cerramos tu sesión por inactividad. Ingresá de nuevo para seguir.",
+  // GA SET-3 (C-SET14.6, C-SET17.10 y el corte de sesiones M42b): los tres motivos de la seguridad de la cuenta, con el
+  // copy de `LOGIN_REASON_COPY` (una sola fuente). Los arman `changeOwnPassword` (camino que cierra todo),
+  // `confirmOwnEmailChange` y `loginPathForMissingSession` (`lib/session-cutoff.ts`). Sin texto reflejado.
+  [LOGIN_REASON.passwordChanged]: LOGIN_REASON_COPY.password_changed,
+  [LOGIN_REASON.emailChanged]: LOGIN_REASON_COPY.email_changed,
+  [LOGIN_REASON.sessionClosed]: LOGIN_REASON_COPY.session_closed,
 };
 
 export function loginNotice(reason: string | null | undefined): string | null {

@@ -69,7 +69,7 @@ vi.mock("react", async (importOriginal) => {
 });
 
 import { CONFIG_TABS, initialConfigTab, visibleConfigTabs, type ConfigTabAccess, type Tab } from "@/components/configuracion/controls";
-import { CONFIG_TAB_GROUPS } from "@/lib/path-hints";
+import { CONFIG_TAB_GROUPS, configTabHref } from "@/lib/path-hints";
 import { CONTRACT_ROLES, MAP, OFF_ITEMS, OFF_TABS, PROFILES, type Name, type Profile } from "@/tests/helpers/feature-map";
 import { AccountMenuPanel } from "@/components/layout/topbar-account-menu-panel";
 import { showsPublicProfileEntry } from "@/components/layout/topbar-account-menu";
@@ -281,6 +281,52 @@ describe("[CF6D-GRD1] mapa de funciones por rol: pestañas de Configuración, me
       expect(mas(PROFILES[n]), n).toContain("Mi perfil");
     }
     expect(visibleConfigTabs(accessOf(PROFILES.Soporte), KINE)).not.toContain("mi-perfil");
+  });
+
+  // GA SET-3 (3-T, D-SET-14 y D-SET-27): todos los miembros ganan «Seguridad»; el soporte no (no es su cuenta). Los dos
+  // menús de cuenta llevan «Seguridad de la cuenta» a la pestaña (`SECURITY_TAB_HREF`), no a `/cuenta/seguridad`.
+  it("«Seguridad»: todo miembro la tiene, `?tab=seguridad` la abre y los dos menús llevan a la pestaña; el soporte no", () => {
+    const secHref = configTabHref("seguridad").replace(/&/g, "&amp;");
+    for (const n of MEMBERS) {
+      const vis = visibleConfigTabs(accessOf(PROFILES[n]), KINE);
+      expect(vis, n).toContain("seguridad");
+      expect(vis.indexOf("seguridad"), n).toBe(vis.indexOf("mi-perfil") + 1);
+      expect(initialConfigTab("seguridad", vis), n).toBe("seguridad");
+      expect(accountMenu(PROFILES[n]), n).toContain("Seguridad de la cuenta");
+      expect(sidebarMenu(PROFILES[n]), n).toContain("Seguridad de la cuenta");
+    }
+    const soporte = visibleConfigTabs(accessOf(PROFILES.Soporte), KINE);
+    expect(soporte).not.toContain("seguridad");
+    expect(initialConfigTab("seguridad", soporte)).toBe(MAP.Soporte.initial);
+    // El destino real del ítem, en los dos menús.
+    const p = PROFILES["Titular que atiende"];
+    const topbar = renderToStaticMarkup(
+      h(AccountMenuPanel, {
+        name: "Ana Gómez",
+        brandName: "Consultorio TMP",
+        ownPublicBooking: null,
+        canSwitch: false,
+        showPublicProfile: false,
+        onOpenAppearance: () => {},
+        setOpen: () => {},
+      })
+    );
+    const side = renderToStaticMarkup(
+      h(ToastProvider, {
+        children: h(ConfirmProvider, {
+          children: h(TenantModulesProvider, {
+            modules: KINE,
+            vertical: "KINESIOLOGY",
+            children: h(ProfileMenu, { name: "Ana Gómez", preferences: DEFAULT_PREFERENCES, ownPublicBooking: null, defaultOpen: true }),
+          }),
+        }),
+      })
+    );
+    for (const html of [topbar, side]) {
+      const item = /<a[^>]*href="([^"]*)"[^>]*role="menuitem"[^>]*>(?:(?!<\/a>)[\s\S])*Seguridad de la cuenta/.exec(html)
+        ?? /<a[^>]*role="menuitem"[^>]*href="([^"]*)"[^>]*>(?:(?!<\/a>)[\s\S])*Seguridad de la cuenta/.exec(html);
+      expect(item?.[1], p.practitionerId ?? "").toBe(secHref);
+    }
   });
 
   it("toda pestaña de Configuración la ve alguien (una pestaña nueva entra al mapa o no existe para nadie)", () => {

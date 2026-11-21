@@ -9,6 +9,8 @@ import { verifyAccessHref } from "@/app/verificar-acceso/verify-access-logic";
 import { safeNext } from "@/lib/safe-next";
 import { twoFactorBypassFor } from "@/lib/two-factor-bypass";
 import { TwoFactorBypassBand } from "@/components/account/two-factor-bypass-band";
+import { getAccountSecurityOverview } from "@/lib/account-security";
+import { loginPathForMissingSession } from "@/lib/session-cutoff";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Seguridad de la cuenta" };
@@ -17,7 +19,10 @@ const SELF = "/cuenta/seguridad";
 
 /**
  * `/cuenta/seguridad` (PL-2a, C-PL6): activar/desactivar la verificación en dos pasos (app y/o email), códigos de
- * recuperación y actividad reciente de seguridad de la cuenta.
+ * recuperación y actividad reciente de seguridad de la cuenta. GA SET-3U1 (C-SET22): también el email de acceso, la
+ * contraseña y las otras sesiones, con las MISMAS piezas que la pestaña «Seguridad» de Configuración. Desde SET-3 los
+ * menús del equipo llevan a la pestaña; esta página sigue para el superadmin sin consultorio, para el «Activarla» del
+ * step-up y para la sesión de soporte (D-SET-14, D-SET-27).
  *
  * FUERA de `(app)` a propósito: sirve también al superadmin sin consultorio (Plataforma la enlaza desde su shell) y
  * no depende de tener un Actor de consultorio. Gate: sin sesión → login; deshabilitado → /cuenta-desactivada; con la
@@ -32,11 +37,16 @@ export default async function SeguridadPage({ searchParams }: { searchParams?: {
   const self = nextParam ? `${SELF}?next=${encodeURIComponent(nextParam)}` : SELF;
 
   const snapshot = await getAccessSnapshot();
-  if (!snapshot?.profile) redirect(`/login?next=${encodeURIComponent(self)}`);
+  if (!snapshot?.profile) redirect(loginPathForMissingSession(self));
   if (snapshot.profile.disabledAt) redirect("/cuenta-desactivada");
   if (snapshot.twoFactor.state === "required") redirect(verifyAccessHref(self));
-  const overview = await loadTwoFactorOverview(snapshot.userId);
-  if (!overview) redirect(`/login?next=${encodeURIComponent(self)}`);
+  // GA SET-3U1 (C-SET22): la vista completa (email de acceso, Google, pedido pendiente, 2FA) sale de la misma action
+  // que usa la pestaña de Configuración. Si no se pudo armar (GoTrue no respondió, sesión que GoTrue ya no reconoce),
+  // la pantalla queda como antes, solo con la 2FA: nunca se ofrece cambiar credenciales sin la vista verificada.
+  const accountRes = await getAccountSecurityOverview().catch(() => null);
+  const account = accountRes?.ok ? accountRes.data : null;
+  const overview = account?.twoFactor ?? (await loadTwoFactorOverview(snapshot.userId));
+  if (!overview) redirect(loginPathForMissingSession(self));
 
   const fallback = snapshot.usable.length > 0 ? "/dashboard" : snapshot.profile.isPlatformAdmin ? "/plataforma" : "/dashboard";
   const backHref = safeNext(nextParam, fallback);
@@ -49,10 +59,11 @@ export default async function SeguridadPage({ searchParams }: { searchParams?: {
       <StatusHeading eyebrow="Tu cuenta" title="Seguridad de la cuenta" />
       {bypass.active && <TwoFactorBypassBand until={bypass.until} />}
       <StatusText muted last>
-        La verificación en dos pasos pide, además de tu contraseña, un código de tu teléfono o de tu email. Es opcional,
-        salvo para cambiar el plan, los permisos del equipo o la titularidad del consultorio.
+        Tu email de acceso, tu contraseña y la verificación en dos pasos, que pide, además de tu contraseña, un código de
+        tu teléfono o de tu email. Es opcional, salvo para cambiar el plan, los permisos del equipo o la titularidad del
+        consultorio.
       </StatusText>
-      <SecuritySettings overview={overview} emailMasked={maskEmail(snapshot.profile.email)} backHref={backHref} />
+      <SecuritySettings overview={overview} emailMasked={maskEmail(snapshot.profile.email)} backHref={backHref} account={account} />
     </AuthShell>
   );
 }

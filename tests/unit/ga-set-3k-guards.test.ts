@@ -4,8 +4,8 @@
  * - `[GA-SET-3K-2]` C-SET12.5: `signInWithPassword(` aparece solo en el login, en la activación de una invitación y en
  *   la verificación de la contraseña actual. Cualquier otro uso abre una sesión NUEVA con el cliente de cookies (pisa
  *   `sb-*`, cambia el `session_id` y deja sin valor `kine_2fa` / `kine_stepup`: el hallazgo de §0.5).
- *   `lib/auth.ts` queda como EXCEPCIÓN TEMPORAL hasta SET-3A (C-SET12.4: `updatePasswordWithRecoverySession` pasa a
- *   `verifyCurrentPassword`); 3A la saca de la lista y este test la custodia.
+ *   `lib/auth.ts` fue la excepción temporal hasta SET-3A (C-SET12.4: `updatePasswordWithRecoverySession` ya usa
+ *   `verifyCurrentPassword`); este test custodia que no vuelva.
  * - `[GA-SET-3K-9]` C-SET21: fuera de `scripts/`, `updateUserById(` con la clave `email` aparece solo en
  *   `lib/account-security-internal.ts` (y la firma del puerto).
  * - `[GA-SET-3K-REV-G]` M42b: `getSessionUser({ deferCutoff: true })` (identidad SIN el corte de sesiones) solo en
@@ -44,8 +44,6 @@ describe("[GA-SET-3K-2] signInWithPassword( solo en login, activación y passwor
     expect(hits(["app", "lib", "components"], /signInWithPassword\(/)).toEqual([
       "app/api/auth/sign-in/route.ts",
       "app/invite/[token]/activate-action.ts",
-      // EXCEPCIÓN TEMPORAL: SET-3A la saca (C-SET12.4).
-      "lib/auth.ts",
       "lib/identity/password-check.ts",
     ]);
   });

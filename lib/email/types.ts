@@ -83,7 +83,15 @@ export type EmailKind =
   | "privacy_erasure_platform" // a PLATFORM_INBOX_EMAIL: «Supresión ejecutada» con requestId, userId y fecha
   // CF6c (C-LEG3, P0C-12): aviso de 15 días de los legales nuevos a cada cuenta (staff y portal), `entity: "LegalNotice"`.
   // Sin datos de pacientes ni del consultorio: la versión, la fecha de vigencia y los links. Plantilla: templates-legal.ts.
-  | "legal_update_notice";
+  | "legal_update_notice"
+  // GA SET-3A (C-SET20): seguridad de la cuenta, al propio usuario (`tenantId: null`, `entity: "UserProfile"`). Sin datos de
+  // pacientes ni de ningún consultorio; el email nuevo va enmascarado en los mails al buzón viejo. Plantillas:
+  // templates-account.ts.
+  | "password_changed" // al email de la cuenta: cambió la contraseña (pantalla o link de recuperación)
+  | "email_change_confirm" // al email NUEVO: el link para confirmar (con la sesión de la cuenta)
+  | "email_change_requested" // al email ACTUAL: alguien pidió cambiarlo (libre o tomado, mismo texto)
+  | "email_change_blocked" // al email pedido que ya tiene cuenta: «no cambió nada»
+  | "email_changed"; // a los dos: el cambio se confirmó (dos textos)
 
 /**
  * Por dónde salió (o no) un mail:

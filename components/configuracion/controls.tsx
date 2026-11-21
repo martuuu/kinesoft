@@ -131,6 +131,9 @@ const fichasEv = (a: ConfigTabAccess, m: Modules) => !!a.fichas && m.has("evoluc
 const VISIBLE: Readonly<Record<Tab, TabDef["visible"]>> = {
   // Mi cuenta. CF6d (C-QF-PRF): «Mi perfil» para todo miembro, nunca el soporte (`miPerfilTabFor`).
   "mi-perfil": (a) => !!a.miPerfil,
+  // GA SET-3 (3-T, C-SET3, D-SET-14 y D-SET-27): «Seguridad» con el mismo gate que «Mi perfil»: todo miembro, nunca una
+  // sesión de soporte (sus credenciales se cambian en `/cuenta/seguridad`). El panel pide sus datos al abrir.
+  seguridad: (a) => !!a.miPerfil,
   // CF4 PNU + SET-1 (D-SET-11): el gate lo decide el loader (atiende, Titular/co-titular con push, u opera la agenda).
   avisos: (a) => !!a.avisos,
   // CF2 (T.C) / CF3 (D-CF3-13): la inicial de quien atiende sin «Configuración».

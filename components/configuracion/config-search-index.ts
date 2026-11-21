@@ -29,9 +29,9 @@ import {
  * 2. **Pestañas**: una por clave del registro (`CONFIG_TAB_KEYS`), con el rótulo de la barra, su sección y
  *    sinónimos. Así «obras sociales», «sedes» o «facturación» encuentran su pestaña aunque no sean una opción de §2.4.
  *
- * Fuera hasta SET-3: `dos-pasos`, `password`, `email-acceso` y `sesiones` (su hogar es la pestaña `seguridad`, que nace
- * con la sesión 3-T; hoy `/cuenta/seguridad` está fuera de Configuración y saltar ahí desde el buscador se saltearía el
- * dirty-guard). 3-T las suma acá con la pestaña.
+ * GA SET-3 (3-T): `dos-pasos`, `password`, `email-acceso` y `sesiones` entraron con la pestaña `seguridad` (antes su
+ * hogar era `/cuenta/seguridad`, fuera de Configuración, y saltar ahí desde el buscador se salteaba el dirty-guard). Sus
+ * marcadores `data-set-home` están en `components/account/` (las mismas piezas que monta la página).
  */
 const OPTIONS: readonly ConfigSearchEntry[] = [
   // ── Mi cuenta ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -58,6 +58,34 @@ const OPTIONS: readonly ConfigSearchEntry[] = [
     home: "firma",
     target: { kind: "tab", tab: "mi-perfil", hash: "firma" },
     requires: ["clinical", "evoluciones"],
+  },
+  {
+    key: "email-acceso",
+    label: "Email de acceso",
+    keywords: "email mail correo cambiar email acceso usuario ingreso login",
+    home: "email-acceso",
+    target: { kind: "tab", tab: "seguridad", hash: "acceso" },
+  },
+  {
+    key: "password",
+    label: "Contraseña",
+    keywords: "contrasena clave password cambiar contrasena crear contrasena",
+    home: "password",
+    target: { kind: "tab", tab: "seguridad", hash: "acceso" },
+  },
+  {
+    key: "dos-pasos",
+    label: "Verificación en dos pasos",
+    keywords: "2fa dos pasos verificacion codigo app autenticacion authenticator recuperacion seguridad",
+    home: "dos-pasos",
+    target: { kind: "tab", tab: "seguridad", hash: "dos-pasos" },
+  },
+  {
+    key: "sesiones",
+    label: "Cerrar sesión en los otros dispositivos",
+    keywords: "sesiones sesion dispositivos cerrar sesion celular perdido compu ajena actividad",
+    home: "sesiones",
+    target: { kind: "tab", tab: "seguridad", hash: "sesiones" },
   },
   {
     key: "avisos-sala",
@@ -260,6 +288,7 @@ const OPTIONS: readonly ConfigSearchEntry[] = [
 /** Sinónimos de cada pestaña (lo que no dicen su rótulo ni su descripción). */
 const TAB_KEYWORDS: Partial<Record<ConfigTabKey, string>> = {
   "mi-perfil": "foto perfil",
+  seguridad: "seguridad cuenta contrasena email acceso 2fa",
   avisos: "notificaciones push dispositivos celular",
   "mi-agenda": "agenda propia",
   "mercado-pago": "mp cobrar cuenta",

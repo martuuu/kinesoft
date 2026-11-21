@@ -46,7 +46,7 @@ export async function resetFormAction(_prev: ResetFormState, fd: FormData): Prom
   const mismatch = resetMismatch(password, formText(fd, "confirm"));
   if (mismatch) return mismatch;
   // `currentPassword` solo existe en el form del modo «change»; el server decide el modo por la cookie `ks_recovery`.
-  return resetStateFrom(
-    await updatePasswordWithRecoverySession({ password, currentPassword: formText(fd, "currentPassword") })
-  );
+  const r = await updatePasswordWithRecoverySession({ password, currentPassword: formText(fd, "currentPassword") });
+  // En el server el `redirect` de la action tira (no llega acá); `undefined` solo lo vería un cliente que la llame directo.
+  return r ? resetStateFrom(r) : { status: "done" };
 }

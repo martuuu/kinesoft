@@ -31,10 +31,10 @@
  * eliminado: `generateLink(signup)` crea la cuenta SIN confirmar).
  */
 import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
 // Lecturas pre-sesión (el chequeo staff ≠ paciente): todavía no hay Actor ni
 // GUC posible → canal service. See lib/db.ts.
 import { prismaService as prisma } from "@/lib/db";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getVerifiedSessionUser } from "@/lib/session-user";
 import { hashKeyPart, rateLimit, rateLimitAll, rateLimitedMessage } from "@/lib/rate-limit";
 import { clientIp } from "@/lib/client-ip";
@@ -42,6 +42,10 @@ import { emailEqualsFilter } from "@/lib/email-match";
 import { RECOVERY_COOKIE, verifyRecoveryCookie } from "@/lib/recovery-cookie";
 import { authAdmin, type AuthUserLite } from "@/lib/identity/auth-admin";
 import { issueAccessLink } from "@/lib/identity/access-link";
+import { verifyCurrentPassword } from "@/lib/identity/password-check";
+import { StepUpRequiredError, requireStepUpIfEnrolled } from "@/lib/two-factor-step-up";
+import { finishPasswordChange, writeOwnPassword } from "@/lib/account-security-effects";
+import { LOGIN_REASON } from "@/lib/account-security-types";
 import { sendEmail } from "@/lib/email";
 // Registra el sink de EmailLog (cada emisor de mails lo importa: ver lib/email/log.ts).
 import "@/lib/email/log";
@@ -67,6 +71,9 @@ const ACCOUNTS_DOWN = "No pudimos crear la cuenta. Probá de nuevo en unos minut
 
 /** Destino al confirmar el alta: el stepper del consultorio (exige email verificado). */
 const SIGNUP_NEXT = "/onboarding";
+/** GA SET-3A: /reset no tiene el modal de step-up; con 2FA, el cambio común se hace desde Seguridad de la cuenta. */
+const RESET_STEP_UP_COPY =
+  "Tenés la verificación en dos pasos activada: cambiá la contraseña desde Seguridad de la cuenta.";
 
 function appUrl(path: string): string {
   return `${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}${path}`;
@@ -349,10 +356,25 @@ export async function resendVerification(formData: FormData): Promise<ActionResu
  * robada (una notebook compartida del consultorio, un token filtrado) se
  * convertía en toma de cuenta permanente: cambiaba la clave y dejaba afuera al
  * dueño.
+ *
+ * GA SET-3A (C-SET14.9): pasa por el mismo núcleo que «Cambiar contraseña» de Seguridad.
+ *   - En modo «change», la actual se verifica con `verifyCurrentPassword` (C-SET12: cliente propio sin persistencia).
+ *     Antes era `signInWithPassword` con el cliente de COOKIES: abría una sesión nueva, pisaba `sb-*`, cambiaba el
+ *     `session_id` y con eso invalidaba `kine_2fa`/`kine_stepup` (con la 2FA prendida, cambiar la clave te mandaba a
+ *     `/verificar-acceso`; hallazgo §0.5 del diseño). Antes de la clave, `requireStepUpIfEnrolled` (C-SET13): este form
+ *     no tiene el modal de step-up, así que con 2FA se responde con un texto que manda a Seguridad (no un throw al
+ *     error boundary).
+ *   - Después del cambio, en los dos modos: las otras sesiones se cierran EN EL ACTO (M42b), evento
+ *     `account.password_changed` (`via: "recovery"` / `"reset_form"`) y mail `password_changed` (C-SET14.7/.8).
+ *   - [S28]: con app de autenticación y una sesión AAL1, GoTrue rechaza `updateUser` con `insufficient_aal`; se escribe
+ *     por el puerto y se cortan TODAS las sesiones (vuelve al login con `?reason=password_changed`). En recovery la
+ *     prueba es el link del mail; el próximo ingreso igual pide la 2FA.
  */
+// `| undefined` (ratchet [CF6D-PORT-R2]): desde M42b la action puede redirigir al login; llamada desde el cliente,
+// resuelve undefined en ese caso.
 export async function updatePasswordWithRecoverySession(
   raw: ResetPasswordInputType
-): Promise<ActionResult> {
+): Promise<ActionResult | undefined> {
   const parsed = ResetPasswordInput.safeParse(raw);
   if (!parsed.success) {
     return {
@@ -365,7 +387,6 @@ export async function updatePasswordWithRecoverySession(
   if (!limited.ok) {
     return { ok: false, error: rateLimitedMessage(limited.retryAfterMs) };
   }
-  const supabase = getSupabaseServerClient();
   // IAM-3a: el usuario sale del único `getVerifiedSessionUser` (un `auth.getUser()` por request, nunca tira).
   const user = await getVerifiedSessionUser();
   if (!user?.email) {
@@ -390,23 +411,41 @@ export async function updatePasswordWithRecoverySession(
     // podía adivinar desde una sesión robada rotando IPs.
     const perUser = await rateLimit(`reset:user:${user.id}`, { limit: 5, windowMs: 600_000 });
     if (!perUser.ok) return { ok: false, error: rateLimitedMessage(perUser.retryAfterMs) };
-    const { error: pwErr } = await supabase.auth.signInWithPassword({ email: user.email, password: current });
-    if (pwErr) {
+    // C-SET13: ANTES de la clave (un pedido que igual va a pedir código no gasta intentos de clave).
+    try {
+      await requireStepUpIfEnrolled({ userId: user.id });
+    } catch (e) {
+      if (e instanceof StepUpRequiredError) return { ok: false, error: RESET_STEP_UP_COPY };
+      return { ok: false, error: "Tu sesión venció. Volvé a entrar." };
+    }
+    const check = await verifyCurrentPassword(user.email, current);
+    if (check === "wrong") {
       return {
         ok: false,
         error: "La contraseña actual no es correcta.",
         fieldErrors: { currentPassword: ["Incorrecta"] },
       };
     }
+    if (check !== "ok") return { ok: false, error: "No pudimos actualizar la contraseña. Probá de nuevo." };
   }
 
-  const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
-  if (error) {
-    logger.warn("auth.reset.update_failed", { status: error.status, message: error.message });
+  const wrote = await writeOwnPassword(user.id, parsed.data.password);
+  if (!wrote.ok) {
     return { ok: false, error: "No pudimos actualizar la contraseña. Probá de nuevo." };
   }
   // Un solo uso. Se borra recién tras el cambio exitoso: si Supabase falló,
   // el usuario reintenta dentro de los 15 min sin pedir otro mail.
   if (viaRecovery) jar.delete(RECOVERY_COOKIE);
+  // Rama [S28]: GoTrue ya cerró todas las sesiones al escribir por el puerto; el corte global de M42b lo deja en el acto.
+  const done = await finishPasswordChange({
+    userId: user.id,
+    email: user.email,
+    via: viaRecovery ? "recovery" : "reset_form",
+    wroteVia: wrote.via,
+    accessToken: null,
+  });
+  // Se cortó todo (rama [S28] o no se pudo renovar esta sesión): al login con el aviso, con y sin JS (el form de /reset
+  // es `useFormState`; `redirect` sale del `resetFormAction` que lo llama).
+  if (!done.sessionKept) redirect(`/login?reason=${LOGIN_REASON.passwordChanged}`);
   return { ok: true, data: undefined };
 }

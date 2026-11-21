@@ -8,6 +8,7 @@ import { resolveSupportTarget } from "@/lib/support-session-internal";
 import { endSupport } from "@/lib/platform-support";
 import { verifyPlatformReauth } from "@/lib/platform-mfa-actions";
 import { safeNext } from "@/lib/safe-next";
+import { loginPathForMissingSession } from "@/lib/session-cutoff";
 import { idleLoginHref, readIdleShellState } from "@/lib/idle-logout-internal";
 import { PlatformShell } from "@/components/plataforma/platform-shell";
 import { NavProgress } from "@/components/layout/nav-progress";
@@ -26,7 +27,8 @@ import { TwoFactorBypassBand } from "@/components/account/two-factor-bypass-band
  * abierta, el shell mostraba el consultorio destino. Acá no se arma Actor: solo `requirePlatformAdmin` (sesión
  * verificada + perfil, la misma foto del request).
  *
- * - Sin sesión → `/login?next=<path>`: es lo que hace cualquier ruta privada, no revela nada nuevo.
+ * - Sin sesión → `/login?next=<path>` (+ `reason=session_closed` si la sesión se cortó, M42b): es lo que hace cualquier
+ *   ruta privada, no revela nada nuevo.
  * - Con sesión pero sin `isPlatformAdmin` (o deshabilitado) → `notFound()`: un usuario de consultorio no se entera
  *   de que la sección existe (antes se lo mandaba a /dashboard, lo que la confirmaba).
  * - BO4, con `PLATFORM_MFA_ENFORCEMENT=enforce`: sin factor TOTP → `/plataforma-mfa/configurar`; con factor y la
@@ -61,7 +63,8 @@ export default async function PlatformLayout({ children }: { children: React.Rea
     // PL-2a (C-PL6): sesión válida con la 2FA pendiente → /verificar-acceso (fuera de este grupo, sin bucle). Antes
     // caía en /login, que con sesión viva rebotaba de vuelta acá: el superadmin quedaba sin salida.
     if (err instanceof UnauthenticatedError && err.reason === "two_factor") redirect(verifyAccessHref(next));
-    if (err instanceof UnauthenticatedError) redirect(`/login?next=${encodeURIComponent(next)}`);
+    // GA SET-3 (handoff de SET-3K, M42b): con `reason=session_closed` si la sesión se cortó desde otro dispositivo.
+    if (err instanceof UnauthenticatedError) redirect(loginPathForMissingSession(next));
     // BO-Z B9: `unavailable` (GoTrue no respondió) va a /plataforma-mfa/verificar, que ya tiene su pantalla «No
     // pudimos comprobar tu verificación» con «Reintentar» y no deja pasar. Antes se tiraba y caía en el error genérico
     // de la app, sin salida. Sigue sin dejar pasar: la pantalla de verificar vuelve a consultar a GoTrue.

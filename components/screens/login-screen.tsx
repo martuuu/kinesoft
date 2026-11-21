@@ -4,7 +4,7 @@ import { SocialButtons } from "@/components/auth/social-buttons";
 import { AuthSubmit } from "@/components/auth/auth-submit";
 import { Field } from "@/components/ui/field";
 import { PasswordInput } from "@/components/ui/password-input";
-import { IconAlert, IconClock } from "@/components/ui/icons";
+import { IconAlert, IconClock, IconShield } from "@/components/ui/icons";
 import { IDLE_DEFAULT_MINUTES } from "@/lib/idle-logout";
 import { BRAND_NAME } from "@/lib/brand";
 import type { OAuthProvider } from "@/lib/oauth-start";
@@ -84,7 +84,8 @@ export function LoginScreen({
             data-testid="login-notice"
             style={{ background: "var(--sky-50)", color: "var(--navy-700)", borderColor: "var(--sky-100)" }}
           >
-            <IconClock size={18} />
+            {/* GA SET-3: el reloj es de la inactividad; los motivos de la seguridad de la cuenta llevan el escudo. */}
+            {reason === "idle" ? <IconClock size={18} /> : <IconShield size={18} />}
             <div className={st.alertBody}>
               <span>{notice}</span>
             </div>

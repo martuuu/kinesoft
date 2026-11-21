@@ -132,3 +132,119 @@ export function recoveryCodeUsedEmail(p: { remaining: number; at: Date; security
     footer,
   });
 }
+
+// ── GA SET-3A · seguridad de la cuenta (C-SET20, Anexo C literal) ─────────────────────────────────────────────
+//
+// Sin datos de pacientes ni de ningún consultorio (`context: null`). El email NUEVO va siempre ENMASCARADO
+// (`j***@dominio`, lo arma el caller con `maskEmail`): el mail al buzón viejo lo puede leer quien tenga ese buzón, y el
+// email nuevo de la persona no es asunto suyo. Nunca la contraseña, nunca el token fuera del botón del mail de
+// confirmación (que va solo al buzón nuevo).
+
+const AR_TZ_ACCOUNT = "America/Argentina/Buenos_Aires";
+
+/** «21 de noviembre de 2026» y «14:30» en hora argentina (el server corre en UTC en Vercel). */
+function dateAndTimeAR(d: Date): { date: string; time: string } {
+  return {
+    date: d.toLocaleDateString("es-AR", { day: "numeric", month: "long", year: "numeric", timeZone: AR_TZ_ACCOUNT }),
+    time: d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: AR_TZ_ACCOUNT }),
+  };
+}
+
+const ACCOUNT_FOOTER = `Te llegó este mail porque cambió la seguridad de tu cuenta de ${BRAND_NAME}.`;
+
+/** `password_changed`: al email de la cuenta, por la pantalla o por el link de recuperación. Botón a `/forgot`. */
+export function passwordChangedEmail(p: { at: Date; forgotUrl: string }): RenderedEmail {
+  const { date, time } = dateAndTimeAR(p.at);
+  const lead = `La contraseña de tu cuenta se cambió el ${date} a las ${time}.`;
+  const body = "Si fuiste vos, no tenés que hacer nada. Si no fuiste vos, creá una contraseña nueva ahora y escribinos.";
+  return compose({
+    subject: "Cambiaste tu contraseña",
+    preheader: lead,
+    context: null,
+    title: "Cambiaste tu contraseña",
+    paragraphs: [lead, body],
+    ctas: [{ label: "Crear una contraseña nueva", url: p.forgotUrl }],
+    footer: [ACCOUNT_FOOTER],
+  });
+}
+
+/** `email_change_confirm`: al email NUEVO, con el link (C-SET16). Sin la sesión de la cuenta el link no sirve. */
+export function emailChangeConfirmEmail(p: { url: string }): RenderedEmail {
+  const paragraphs = [
+    `Pediste que este sea el email con el que entrás a ${BRAND_NAME}. Para confirmarlo, abrí este link con tu sesión iniciada. Vence en una hora.`,
+    "Hasta que lo confirmes, seguís entrando con tu email de siempre.",
+    "Si no lo pediste, no hagas nada: sin tu sesión, el link no sirve.",
+  ];
+  return compose({
+    subject: "Confirmá tu email nuevo",
+    preheader: "Abrí el link con tu sesión iniciada. Vence en una hora.",
+    context: null,
+    title: "Confirmá tu email nuevo",
+    paragraphs,
+    ctas: [{ label: "Confirmar el email", url: p.url }],
+    footer: [`Te llegó este mail porque se pidió usar este email como acceso de una cuenta de ${BRAND_NAME}.`],
+  });
+}
+
+/** `email_change_requested`: al email ACTUAL, en todo pedido (libre o tomado: el mismo texto, sin oráculo). */
+export function emailChangeRequestedEmail(p: { toMasked: string; securityUrl: string }): RenderedEmail {
+  const paragraphs = [
+    `Alguien con tu contraseña pidió cambiar el email de acceso a ${p.toMasked}.`,
+    "Si fuiste vos, confirmalo desde el mail que llegó a esa casilla.",
+    "Si no fuiste vos, tu contraseña la tiene otra persona: cambiala ahora y cerrá las otras sesiones. El cambio no se hace si nadie lo confirma.",
+  ];
+  return compose({
+    subject: "Pidieron cambiar el email de tu cuenta",
+    preheader: "El cambio no se hace si nadie lo confirma.",
+    context: null,
+    title: "Pidieron cambiar el email de tu cuenta",
+    paragraphs,
+    ctas: [{ label: "Ir a Seguridad", url: p.securityUrl }],
+    footer: [ACCOUNT_FOOTER],
+  });
+}
+
+/** `email_change_blocked`: al email pedido que ya tiene cuenta. Sin botón y sin decir qué cuenta lo pidió. */
+export function emailChangeBlockedEmail(): RenderedEmail {
+  const lead = `Alguien pidió usar este email como acceso de otra cuenta de ${BRAND_NAME}. No cambió nada y no hace falta que hagas nada.`;
+  return compose({
+    subject: "Alguien quiso usar este email",
+    preheader: "No cambió nada y no hace falta que hagas nada.",
+    context: null,
+    title: "Alguien quiso usar este email",
+    paragraphs: [lead],
+    ctas: [],
+    footer: [`Te llegó este mail porque este email ya es el acceso de una cuenta de ${BRAND_NAME}.`],
+  });
+}
+
+/**
+ * `email_changed`: a los dos buzones, con dos textos. Al viejo, el nuevo ENMASCARADO y «Escribirnos» (`/contacto`); al
+ * nuevo, «Entrar» (`/login`): se cerraron todas las sesiones.
+ */
+export function emailChangedEmail(
+  p: { audience: "old"; toMasked: string; contactUrl: string } | { audience: "new"; loginUrl: string }
+): RenderedEmail {
+  if (p.audience === "old") {
+    const lead = `Desde ahora se entra a tu cuenta con ${p.toMasked}. Si no fuiste vos, escribinos ya.`;
+    return compose({
+      subject: "Tu email de acceso cambió",
+      preheader: lead,
+      context: null,
+      title: "Tu email de acceso cambió",
+      paragraphs: [lead],
+      ctas: [{ label: "Escribirnos", url: p.contactUrl }],
+      footer: [ACCOUNT_FOOTER],
+    });
+  }
+  const lead = `Desde ahora entrás a ${BRAND_NAME} con este email. Cerramos la sesión en todos tus dispositivos: volvé a entrar.`;
+  return compose({
+    subject: "Este es tu email de acceso",
+    preheader: lead,
+    context: null,
+    title: "Este es tu email de acceso",
+    paragraphs: [lead],
+    ctas: [{ label: "Entrar", url: p.loginUrl }],
+    footer: [ACCOUNT_FOOTER],
+  });
+}

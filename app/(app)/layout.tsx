@@ -27,6 +27,7 @@ import { switchTenant } from "@/lib/tenant-switch";
 import { getUserPreferences } from "@/lib/preferences";
 import { runWithRls } from "@/lib/rls";
 import { safeNext } from "@/lib/safe-next";
+import { loginPathForMissingSession } from "@/lib/session-cutoff";
 import { decideAppGate } from "@/lib/onboarding-logic";
 import { modulesFor } from "@/lib/tenant-modules";
 import { capabilitiesForActor } from "@/lib/authz";
@@ -56,7 +57,7 @@ export const viewport: Viewport = {
  * local dev keeps working without Supabase.
  *
  * A3c-S-signup / IAM-3a — adónde va cada caso (lógica pura en `decideAppGate`):
- *   - sin sesión → `/login?next=<path>`;
+ *   - sin sesión → `/login?next=<path>` (+ `reason=session_closed` si la sesión se cortó, M42b);
  *   - sesión sin ninguna membresía → `/onboarding` (ahí se ofrece primero
  *     la invitación pendiente, si la hay; si no, el alta del consultorio);
  *   - membresías pero ninguna usable → `/sin-acceso` (antes `/onboarding`, que
@@ -178,8 +179,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       twoFactorRequired,
     });
   }
+  // GA SET-3 (handoff de SET-3K, M42b): sin sesión, el login dice POR QUÉ volvió (`?reason=session_closed` si la sesión
+  // de este request se descartó por el corte de sesiones: cambiaron la contraseña o el email desde otro dispositivo).
+  // `loginPathForMissingSession` arma el mismo `next` que `decideAppGate` y solo suma el motivo (lista cerrada del login).
+  if (gate && !snapshot && gate.startsWith("/login")) gate = loginPathForMissingSession(nextPath);
   if (gate) redirect(gate);
-  if (!actor) redirect("/login");
+  if (!actor) redirect(loginPathForMissingSession(nextPath));
 
   // LG-G (§27) · decisión de Martin (27-oct): «Cuentas que ya existían: si, da igual. Tenemos que resetar.» → TODO
   // usuario que entra al workspace sin haber aceptado la versión vigente de los Términos y la Política de privacidad

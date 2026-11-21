@@ -28,6 +28,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { SkelForm } from "@/components/ui/skeleton";
 import styles from "./configuracion.module.css";
 import { initialConfigTab, visibleConfigTabs, type ConfigTabAccess, type Tab } from "./controls";
+import { securityFallbackHref } from "@/components/layout/security-href";
 import { ConfigNav, ConfigShell, ConfigTabHeader } from "./config-nav";
 import { ConfigSearch } from "./config-search";
 import type { ConfigSearchFlag } from "./config-search-logic";
@@ -69,6 +70,8 @@ const PANEL_LOADERS = {
   // `politica`, `cobros-online` y `mercado-pago` desde `online-payments-panel` (`tab`); las vistas de lo que era «Mis
   // fichas» (`firma`, `diagnosticos`, `respaldo`) desde `fichas-panel` (`view`). Cada clave precarga lo que monta.
   "mi-perfil": () => Promise.all([import("./panels/mi-perfil-panel"), import("./panels/fichas-panel")]),
+  // GA SET-3 (3-T, C-SET10.2): el único chunk nuevo de SET. Pide sus datos al abrir (`getAccountSecurityOverview`).
+  seguridad: () => import("./panels/security-panel"),
   avisos: () => import("./panels/avisos-panel"),
   "mi-agenda": () => import("./panels/mi-agenda-panel"),
   // TP-3a: el MISMO chunk que «Mercado Pago del consultorio» (ver abajo).
@@ -163,6 +166,9 @@ const MiAgendaPanel = dynamic(() => import("./panels/mi-agenda-panel").then((m) 
 // CF6d (C-QF-PRF): «Mi perfil» (foto y, si atiende, matrícula), su propio chunk. Trae `PhotoSection` y
 // `LicenseSection`, que salieron del chunk de «Mi agenda».
 const MiPerfilPanel = dynamic(() => import("./panels/mi-perfil-panel").then((m) => m.MiPerfilPanel), { loading: PanelSkeleton });
+// GA SET-3 (3-T, C-SET10.2, C-SET22): «Seguridad» (contraseña, email de acceso, 2FA y sesiones), su propio chunk: es el
+// único `dynamic` nuevo de SET (D-SET-24). Las piezas son las de `/cuenta/seguridad` (`components/account/`).
+const SecurityPanel = dynamic(() => import("./panels/security-panel").then((m) => m.SecurityPanel), { loading: PanelSkeleton });
 // CF4 PNU (D-CF4-5): «Avisos» (dispositivos, eventos de push y turnos online), su propio chunk.
 const AvisosPanel = dynamic(() => import("./panels/avisos-panel").then((m) => m.AvisosPanel), { loading: PanelSkeleton });
 const ExportPanel = dynamic(() => import("./panels/export-panel").then((m) => m.ExportPanel), { loading: PanelSkeleton });
@@ -444,6 +450,13 @@ export function ConfiguracionClient(props: Props) {
   const visibleKey = visible.join(",");
   useLayoutEffect(() => {
     const alias = mountAliasTarget(window.location.href, visibleKey.split(",") as Tab[]);
+    // GA SET-3 (3-T, D-SET-27): la sesión de soporte no tiene «Seguridad»; el link de los menús la lleva a su pantalla
+    // (`seguridad` no es alias de nada: con ella `alias` es null).
+    const fallback = securityFallbackHref(window.location.href, visibleKey.split(",") as Tab[]);
+    if (fallback) {
+      window.location.replace(fallback);
+      return;
+    }
     if (alias) void setTab(alias.tab, alias.hash);
     // Solo al montar: después, la URL la escribe `setTab`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -550,6 +563,8 @@ export function ConfiguracionClient(props: Props) {
           )}
         </>
       )}
+      {/* GA SET-3 (Anexo D): sin props; el panel pide sus datos al abrir (0 sentencias nuevas en el render de la página). */}
+      {tab === "seguridad" && can("seguridad") && <SecurityPanel />}
       {tab === "avisos" && can("avisos") && avisos && (
         // D-SET-11 (SET-2A): la sala de espera es la sección `#sala` del propio panel de Avisos (ya no se monta la vista
         // `sala` de `general-panel`). `support`: la sesión de soporte no ve la sala (sus preferencias no se guardan).
