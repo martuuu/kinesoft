@@ -9,6 +9,8 @@ import "server-only";
  *   cuenta» (`/c/<slug>/cuenta`, ahora Pagos). Con `WHATSAPP_MODE=off` (prod hoy) ni se lee: 0 sentencias y sin
  *   tarjeta. Con el canal prendido se ofrece activar solo si el consultorio tiene la cuenta ACTIVE; un GRANTED se
  *   muestra igual para poder revocarlo.
+ * GA SET-3P (C-SET24): `ClinicContactList` queda exportado y SIN cambios a propósito. Hoy lo monta «Mis datos en
+ * <consultorio>» dentro de `#contacto`; AYU lo muda a la pestaña «Ayuda» del portal (D-SET-21, H-AYU-8) sin tocarlo.
  * Vive en `components/` y no en la page para que el copy con el nombre del canal quede fuera del barrido de claims de
  * `app/(portal)` (es el canal DEL CONSULTORIO, con evidencia en `prisma/schema.prisma`, M15).
  */

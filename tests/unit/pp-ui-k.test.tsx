@@ -119,7 +119,7 @@ describe("[PP-UIK] SSR de las primitivas", () => {
       {
         key: "perfil",
         href: "/portal/c/tmp/perfil",
-        label: "Perfil",
+        label: "Mis datos",
         icon: h("svg", null),
       },
     ];

@@ -12,7 +12,7 @@
  *   - [CF6-SUP-UIP7] accesibilidad y foco: casillas nativas dentro de su `<label>`, ayuda por `aria-describedby`,
  *     orden de tabulación casilla → «Entiendo…» → botón, apagadas mientras se manda;
  *   - [CF6-SUP-UIP8] cableado: superficie liviana (`useLightSave`, sin UIProviders), destildar/tildar limpia «Entiendo…»
- *     y la misma hoja sirve en /portal/ajustes y en /portal/incorporacion (sin props nuevas).
+ *     y la misma hoja sirve en Mi cuenta (/portal/perfil, antes /portal/ajustes) y en /portal/incorporacion (sin props nuevas).
  *
  * Se testean los símbolos reales de `delete-account.tsx` / `profile-copy.ts`; solo se mockean las actions (frontera
  * server) y la navegación. Sin DOM (`renderToStaticMarkup`, como el resto de `tests/unit/render`): la interacción se
@@ -225,8 +225,8 @@ describe("[CF6-SUP-UIP] «Eliminar mi cuenta» + «Además quiero que supriman m
     expect(src).toMatch(/busy \? C\.sending : copy\.send/);
     // `profile-copy.ts` sigue sin imports (lo leen las islas de cliente).
     expect(read("components/portal/profile/profile-copy.ts")).not.toMatch(/^import /m);
-    // La misma hoja en Ajustes y en la re-aceptación (W2-REV-2 / INT-W2-D2): sin props nuevas.
-    for (const page of ["app/(portal)/portal/(hub)/ajustes/page.tsx", "app/(portal)/portal/incorporacion/page.tsx"]) {
+    // La misma hoja en Mi cuenta (GA SET-3P; antes Ajustes) y en la re-aceptación (W2-REV-2 / INT-W2-D2): sin props nuevas.
+    for (const page of ["app/(portal)/portal/(hub)/perfil/page.tsx", "app/(portal)/portal/incorporacion/page.tsx"]) {
       expect(read(page), page).toMatch(/<DeleteAccount infoHref=\{ACCOUNT_DELETION_INFO_HREF\} doneHref=\{hubHome\(\)\} \/>/);
     }
     expect(src).toMatch(/export function DeleteAccount\(\{ infoHref, doneHref \}: \{ infoHref: string; doneHref: string \}\)/);

@@ -32,7 +32,6 @@ import {
   hubClinics,
   hubHome,
   hubProfile,
-  hubSettings,
   parsePortalPath,
 } from "./portal-paths";
 
@@ -86,12 +85,14 @@ export function portalReturnPath(slug: string | null, section: PortalReturnSecti
  * de cada page por módulo) queda igual: sus consumidores (pages, `portal.ts`, `portal-account*`, `portal-documents*`,
  * `portal-exercises*`) no cambian. Lo nuevo decide la NAVEGACIÓN, que además depende de datos del paciente:
  *
- *   - Consultorio: Inicio · Turnos · Tratamiento · Pagos · Perfil (D-PP-24). Las cinco siempre: los turnos y los pagos
+ *   - Consultorio: Inicio · Turnos · Tratamiento · Pagos · Mis datos (D-PP-24; «Perfil» hasta GA SET-3P, C-SET24). Las cinco siempre: los turnos y los pagos
  *     existen en todas las verticales, y Tratamiento siempre tiene al menos los documentos (C-FC8, CORE).
  *   - «Tratamiento» se rotula «Documentos» cuando el paciente no tiene plan ni ejercicios (§5.1; en el prototipo PP0,
  *     «Si te arman un plan o te comparten ejercicios, esta sección pasa a llamarse “Tratamiento”»): decide el DATO, no
  *     solo el módulo. Un consultorio Kine sin plan armado para ese paciente le muestra «Documentos».
- *   - Hub: Inicio · Consultorios · Perfil · Ajustes.
+ *   - Hub: Inicio · Consultorios · Mi cuenta (GA SET-3P, C-SET23: Perfil y Ajustes se juntaron; la clave y la ruta
+ *     siguen siendo `perfil` y `/portal/perfil`, D-SET-20, y `/portal/ajustes` redirige a su sección «Cuenta»). La
+ *     pestaña «Ayuda» la suma AYU (D-SET-21): hasta entonces, tres.
  *
  * Los íconos son claves semánticas (las dibuja `components/portal/ui`), así el nav no carga SVG.
  */
@@ -99,7 +100,7 @@ export function portalReturnPath(slug: string | null, section: PortalReturnSecti
 export const PORTAL_CLINIC_TABS = ["inicio", "turnos", "tratamiento", "pagos", "perfil"] as const;
 export type PortalClinicTab = (typeof PORTAL_CLINIC_TABS)[number];
 
-export const PORTAL_HUB_TABS = ["inicio", "consultorios", "perfil", "ajustes"] as const;
+export const PORTAL_HUB_TABS = ["inicio", "consultorios", "perfil"] as const;
 export type PortalHubTab = (typeof PORTAL_HUB_TABS)[number];
 
 export type PortalTabIcon = "home" | "calendar" | "heart" | "file" | "wallet" | "user" | "building" | "sliders";
@@ -156,7 +157,7 @@ export function portalClinicNav(slug: string, modules: ReadonlySet<TenantModule>
       icon: treatmentLabel === "Tratamiento" ? "heart" : "file",
     },
     { key: "pagos", label: "Pagos", href: clinicPayments(slug), icon: "wallet" },
-    { key: "perfil", label: "Perfil", href: clinicProfile(slug), icon: "user" },
+    { key: "perfil", label: "Mis datos", href: clinicProfile(slug), icon: "user" },
   ];
   return {
     tabs,
@@ -169,8 +170,7 @@ export function portalClinicNav(slug: string, modules: ReadonlySet<TenantModule>
 const HUB_NAV: readonly PortalNavItem<PortalHubTab>[] = Object.freeze([
   { key: "inicio", label: "Inicio", href: hubHome(), icon: "home" },
   { key: "consultorios", label: "Consultorios", href: hubClinics(), icon: "building" },
-  { key: "perfil", label: "Perfil", href: hubProfile(), icon: "user" },
-  { key: "ajustes", label: "Ajustes", href: hubSettings(), icon: "sliders" },
+  { key: "perfil", label: "Mi cuenta", href: hubProfile(), icon: "user" },
 ] as const);
 
 export function portalHubNav(): readonly PortalNavItem<PortalHubTab>[] {
@@ -182,7 +182,8 @@ export type PortalActiveTab =
   | { context: "clinic"; slug: string; tab: PortalClinicTab | null };
 
 // Primer segmento del path → pestaña. Incluye las rutas vigentes que viven bajo otra pestaña (documentos y ejercicios
-// son de Tratamiento; `cuenta` es el alias viejo de Pagos; `/portal/me` el de Perfil) para que no queden sin marcar.
+// son de Tratamiento; `cuenta` es el alias viejo de Pagos; `/portal/me` y `/portal/ajustes` los de Mi cuenta) para que no
+// queden sin marcar.
 const CLINIC_SEGMENT_TAB: Readonly<Record<string, PortalClinicTab>> = {
   turnos: "turnos",
   tratamiento: "tratamiento",
@@ -197,7 +198,7 @@ const HUB_SEGMENT_TAB: Readonly<Record<string, PortalHubTab>> = {
   consultorios: "consultorios",
   perfil: "perfil",
   me: "perfil",
-  ajustes: "ajustes",
+  ajustes: "perfil",
 };
 
 /**

@@ -58,6 +58,8 @@ describe("[PF-0b] verifySupabaseAccessToken", () => {
         sessionId: "0b5f6c7d-1111-4222-8333-944455556666",
         aal: "aal1",
         exp: NOW + 3600,
+        // GA SET-3K (M42b): el `iat` del token, para el corte de sesiones.
+        issuedAt: NOW - 10,
         fullName: "Ana Kine",
         avatarUrl: null,
       },

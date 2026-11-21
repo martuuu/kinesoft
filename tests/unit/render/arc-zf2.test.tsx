@@ -174,10 +174,13 @@ describe("[ARC-ZF2-5] ZB-8 + ARC-E2E-H1: la baja de cuenta del portal", () => {
     expect(src).not.toMatch(/privacidad-content/);
     expect(read("components/legal/privacidad-content.tsx")).toMatch(/export \{ PRIVACY_CONTACT_HREF \};/);
   });
-  it("ZB-15: el Perfil linkea a Ajustes para los domicilios quitados", () => {
+  // GA SET-3P (C-SET23): la lista de quitados está en la MISMA página (Mi cuenta), debajo de Domicilios: la pista ya no
+  // es un link a otra página.
+  it("ZB-15: Mi cuenta avisa en Domicilios dónde quedan los quitados, y la lista va justo debajo", () => {
     const page = read("app/(portal)/portal/(hub)/perfil/page.tsx");
-    expect(page).toMatch(/<Link href=\{hubSettings\(\)\}[^>]*>\s*\{ARCHIVED_ADDRESSES_COPY\.hint\}/);
-    expect(ARCHIVED_ADDRESSES_COPY.hint).toBe("Los que quites quedan en Ajustes.");
+    expect(page).toMatch(/<span data-removed-addresses-hint="">\{ARCHIVED_ADDRESSES_COPY\.hint\}<\/span>/);
+    expect(page).toMatch(/<\/PortalList>\s*<ArchivedAddresses rows=\{archivedRows\} \/>/);
+    expect(ARCHIVED_ADDRESSES_COPY.hint).toBe("Si quitás uno, queda en «Domicilios quitados» y lo podés restaurar.");
   });
 });
 

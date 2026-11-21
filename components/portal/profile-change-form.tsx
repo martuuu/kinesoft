@@ -47,11 +47,10 @@ function Submit({ idle, busy, variant = "primary" }: { idle: string; busy: strin
       size="md"
       block
       type="submit"
-      aria-disabled={pending || undefined}
-      onClick={(e) => {
-        // `aria-disabled` y no `disabled` (como PortalLinkSubmit): el foco no salta y el doble clic no manda dos POST.
-        if (pending) e.preventDefault();
-      }}
+      // GA SET-3P (C-SET24, §0.7): `busy` en vez del `aria-disabled` pelado. Pone `aria-busy` (la A4 la dibuja el CSS
+      // de `.k-btn`) y deshabilita: el doble clic ya no puede mandar dos POST. Antes era el único caso de carga del
+      // portal (`actionWithoutBusy`); lo fija `ga-load-set-3p2-zero`.
+      busy={pending}
     >
       {pending ? busy : idle}
     </Button>

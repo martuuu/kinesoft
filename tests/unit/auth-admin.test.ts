@@ -140,6 +140,8 @@ describe("createUser", () => {
         lastSignInAt: null,
         createdAt: "2026-10-14T12:00:00Z",
         bannedUntil: null,
+        // GA SET-3K (C-SET11): `app_metadata.providers` (el doble no lo trae → []).
+        providers: [],
       },
     });
   });

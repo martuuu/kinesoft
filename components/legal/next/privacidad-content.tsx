@@ -338,7 +338,7 @@ function sections(entity: EntityData): LegalSection[] {
             <li>
               Entrá al portal y abrí{" "}
               <Link href={hubSettings()} prefetch={false}>
-                Ajustes
+                Mi cuenta
               </Link>
               .
             </li>

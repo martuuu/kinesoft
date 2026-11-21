@@ -8,7 +8,11 @@
  *  - `lib/identity/auth-admin.ts`: el puerto (traduce `emailConfirm` → `email_confirm`);
  *  - `scripts/diagnose-auth.ts`: verificación del contrato del fake contra Supabase real (lo corre Martin);
  *  - `scripts/lib/qa-tenants-core.ts`: cuentas de los consultorios QA (INF-S, §26.8), con emails de Martin por
- *    plus-addressing y solo para slugs `qa-`; lo corre Martin a mano, como `create-tenant`.
+ *    plus-addressing y solo para slugs `qa-`; lo corre Martin a mano, como `create-tenant`;
+ *  - `lib/account-security-internal.ts` (GA SET-3K, C-SET21): el cambio del email de acceso. El link llegó a ese buzón
+ *    **y** la sesión es de la cuenta (C-SET17): el puerto lo confirma solo (`updateUserById(…, { email })` manda
+ *    `email_confirm: true` adentro) y la compensación vuelve al email viejo, que ya estaba confirmado. Este archivo no
+ *    escribe el literal hoy; queda permitido para que la compensación pueda pedirlo explícito sin romper el guard.
  * El H5 original (signup que auto-confirmaba cualquier email tipeado) no puede volver por otro archivo.
  */
 import { describe, it, expect } from "vitest";
@@ -22,6 +26,7 @@ const ALLOWED = new Set([
   "scripts/create-tenant.ts",
   "scripts/diagnose-auth.ts",
   "scripts/lib/qa-tenants-core.ts",
+  "lib/account-security-internal.ts",
 ]);
 const PATTERN = /\b(email_confirm|emailConfirm)\s*:\s*true\b/;
 

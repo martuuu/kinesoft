@@ -43,6 +43,8 @@ import { cache } from "react";
 import { prismaService } from "@/lib/db";
 import { withTenantDb, type DbClient } from "@/lib/rls";
 import { getSessionUser } from "@/lib/session-user";
+import { primeSessionCutoff, markSessionRevoked } from "@/lib/session-cutoff";
+import { isIssuedBeforeCutoff } from "@/lib/session-jwt";
 import { requestAsyncStorage } from "next/dist/client/components/request-async-storage.external";
 import { staticGenerationAsyncStorage } from "next/dist/client/components/static-generation-async-storage.external";
 import { ACTIVE_TENANT_COOKIE } from "@/lib/active-tenant-cookie";
@@ -260,6 +262,7 @@ type AccessRow = {
   twoFactorTotp: boolean;
   twoFactorEmail: boolean;
   photoUpdatedAt: Date | null;
+  sessionsValidAfter: Date | null;
   tenantId: string | null;
   role: AccessMembership["role"] | null;
   acceptedAt: Date | null;
@@ -301,6 +304,12 @@ export async function loadAccessMemberships(userId: string): Promise<{
   profile: AccessProfile | null;
   memberships: AccessMembership[];
   preferredTenantId: string | null;
+  /**
+   * GA SET-3K (M42b): el corte de sesiones del usuario (`UserProfile.sessionsValidAfter`), de la MISMA sentencia (0
+   * sentencias nuevas por request). Lo aplica `loadAccessSnapshot`. Fuera de `AccessProfile` a propósito: la foto de
+   * acceso no lo expone (nadie más tiene que decidir con él) y los fixtures de `AccessProfile` no cambian.
+   */
+  sessionsValidAfter?: Date | null;
 }> {
   // Gate de IAM-3: la preferencia guardada (`UserPreferences.tenantId`) NO se lee acá. Con la decisión 6 de Martin
   // (cada login pregunta a qué consultorio entrar) la única fuente del consultorio activo es la cookie `kine_tenant`,
@@ -312,6 +321,7 @@ export async function loadAccessMemberships(userId: string): Promise<{
     SELECT u."fullName", u."email", u."isPlatformAdmin", u."disabledAt" AS "userDisabledAt",
            u."twoFactorTotp", u."twoFactorEmail",
            CASE WHEN u."photoStorageKey" IS NOT NULL THEN u."photoUpdatedAt" END AS "photoUpdatedAt",
+           u."sessionsValidAfter",
            m."tenantId", m."role"::text AS "role", m."acceptedAt", m."disabledAt" AS "membershipDisabledAt",
            m."clinical", m."grantSettings", m."grantBilling", m."grantCoOwner",
            t."slug", t."name", t."vertical"::text AS "vertical", t."saasPlan"::text AS "saasPlan",
@@ -327,6 +337,7 @@ export async function loadAccessMemberships(userId: string): Promise<{
      WHERE u."id" = ${userId}
      ORDER BY m."invitedAt" ASC, m."tenantId" ASC`;
   const first = rows[0];
+  // Sin perfil no hay corte que leer (el campo es opcional: `undefined` = sin corte, la forma de siempre).
   if (!first) return { profile: null, memberships: [], preferredTenantId: null };
   const memberships: AccessMembership[] = [];
   for (const r of rows) {
@@ -381,6 +392,7 @@ export async function loadAccessMemberships(userId: string): Promise<{
     },
     memberships,
     preferredTenantId: null,
+    sessionsValidAfter: first.sessionsValidAfter ?? null,
   };
 }
 
@@ -469,10 +481,22 @@ export function usableAccessMemberships(
 }
 
 async function loadAccessSnapshot(): Promise<AccessSnapshot | null> {
-  const user = await getSessionUser();
+  // GA SET-3K: identidad SIN el corte de sesiones; el corte viaja en la sentencia de abajo y se aplica acá (con el corte
+  // en `getSessionUser` cada página y action sumaba una lectura de `UserProfile`).
+  const user = await getSessionUser({ deferCutoff: true });
   if (!user) return null;
   // PF-0a: marca `access` (la lectura de membresías por el canal service) con PERF_TIMING=1.
-  const { profile, memberships, preferredTenantId } = await timeAsync("access", () => loadAccessMemberships(user.id));
+  const accessP = timeAsync("access", () => loadAccessMemberships(user.id));
+  // Cebado ANTES de esperar: un `getStrictSessionUser()` en paralelo (Plataforma, 2FA) reusa esta sentencia en vez de
+  // leer el corte por su cuenta.
+  primeSessionCutoff(user.id, accessP.then((r) => r.sessionsValidAfter ?? null));
+  const { profile, memberships, preferredTenantId, sessionsValidAfter } = await accessP;
+  // M42b: token emitido antes del corte (cambio de contraseña o de email en otro dispositivo) = sin sesión, en el acto.
+  // `user.issuedAt` puede faltar en un doble de test viejo: sin corte no importa; con corte, falla cerrado.
+  if (isIssuedBeforeCutoff(user.issuedAt, sessionsValidAfter ?? null)) {
+    markSessionRevoked();
+    return null;
+  }
   const cookieTenantId = readActiveTenantCookie();
   const now = new Date();
   const { logicView, tenantBlocks } = accessView(memberships, profile, now);
@@ -759,7 +783,9 @@ function revalidationEpoch(): string {
 
 /** Clave de la memo, o null = no memoizar (sin sesión o sin cookies legibles). */
 async function actorMemoKey(): Promise<{ key: string; userId: string } | null> {
-  const user = await getSessionUser();
+  // GA SET-3K: sin el corte (la clave es solo la identidad del token); el corte lo aplica la resolución (la foto). Con el
+  // corte acá, cada action leía `UserProfile` una vez más antes de la foto.
+  const user = await getSessionUser({ deferCutoff: true });
   if (!user) return null;
   let jar: Array<string | null>;
   try {

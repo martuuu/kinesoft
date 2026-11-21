@@ -72,7 +72,20 @@ export type UserSecurityEventKind =
   // la escriben lib/patient-erasure-confirm-internal.ts (link) y lib/portal-erasure.ts (sesión); `executed` { requestId }
   // la escribe lib/patient-erasure-internal.ts. Payload sin PHI ni token.
   | "privacy.erasure.confirmed"
-  | "privacy.erasure.executed";
+  | "privacy.erasure.executed"
+  // GA SET-3K (C-SET18): seguridad de la cuenta. Las escribe SOLO `lib/account-security-internal.ts`, por acá. Payload sin
+  // la contraseña, el token ni un email entero (los emails, enmascarados con `maskEmail`).
+  //  - `password_changed` { via: "session" | "recovery" | "reset_form" | "admin", othersClosed }
+  //  - `email_change_requested` { n, to, x, b? } (el libro de pedidos: el último de las cuatro `email_change*` /
+  //    `email_changed` decide si hay un pedido vivo) · `email_change_cancelled` { n } · `email_change_failed` { n, reason }
+  //    · `email_changed` { n, from, to }
+  //  - `sessions_revoked` { scope: "others" | "global", via, othersClosed? } (M42b: el corte de sesiones)
+  | "account.password_changed"
+  | "account.email_change_requested"
+  | "account.email_change_cancelled"
+  | "account.email_change_failed"
+  | "account.email_changed"
+  | "account.sessions_revoked";
 
 type Tx = Prisma.TransactionClient;
 

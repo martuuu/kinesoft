@@ -53,6 +53,20 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
+// GA SET-3K (M42b): el corte de sesiones se lee por PK de `UserProfile` (`lib/session-cutoff.ts`). Acá no hay base: el
+// doble devuelve el corte que el test fije (NULL por defecto = sin corte, todas las cuentas de hoy).
+const cut = vi.hoisted(() => ({ value: null as Date | null, reads: 0 }));
+vi.mock("@/lib/db", () => ({
+  prismaService: {
+    userProfile: {
+      findUnique: async () => {
+        cut.reads++;
+        return { sessionsValidAfter: cut.value };
+      },
+    },
+  },
+}));
+
 const over = vi.hoisted(() => ({ values: {} as Record<string, unknown> }));
 vi.mock("@/lib/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/env")>();
@@ -108,6 +122,7 @@ beforeEach(() => {
     gotrueUser: GOTRUE_USER,
     claims: null,
   });
+  cut.value = null;
 });
 
 describe("[PF-0b] getSessionUser", () => {
@@ -120,9 +135,23 @@ describe("[PF-0b] getSessionUser", () => {
       avatarUrl: null,
       sessionId: "0b5f6c7d-1111-4222-8333-944455556666",
       aal: "aal1",
+      issuedAt: NOW() - 10,
       verifiedBy: "jwt",
     });
     expect(sb.getUserCalls).toBe(0);
+  });
+
+  it("[GA-SET-3K-REV8] corte de sesiones (M42b): iat anterior → null; mismo segundo o posterior → sigue; NULL → sigue; deferCutoff no mira", async () => {
+    sb.token = hs256(claims());
+    const iat = NOW() - 10;
+    cut.value = new Date((iat + 1) * 1000);
+    expect(await getSessionUser()).toBeNull();
+    expect(await getStrictSessionUser()).toBeNull();
+    expect((await getSessionUser({ deferCutoff: true }))?.id).toBe(SUB);
+    cut.value = new Date(iat * 1000 + 500);
+    expect((await getSessionUser())?.id).toBe(SUB);
+    cut.value = null;
+    expect((await getSessionUser())?.id).toBe(SUB);
   });
 
   it("sin cookie de sesión → null sin red; error al leer/refrescar la sesión → null", async () => {
@@ -222,6 +251,7 @@ describe("[PF-0b] getStrictSessionUser", () => {
       // PL-1e: del token que GoTrue validó.
       aal: "aal1",
       sessionId: "0b5f6c7d-1111-4222-8333-944455556666",
+      issuedAt: NOW() - 10,
     });
     expect(sb.getUserCalls).toBe(1);
   });

@@ -27,7 +27,9 @@ describe("[PP-KNAV1] builders del hub", () => {
     ["hubProfileDetails", P.hubProfileDetails, "/portal/perfil/datos"],
     ["hubAddresses", P.hubAddresses, "/portal/perfil/domicilios"],
     ["hubBilling", P.hubBilling, "/portal/perfil/facturacion"],
-    ["hubSettings", P.hubSettings, "/portal/ajustes"],
+    // GA SET-3P (C-SET23): Ajustes se juntó con Perfil en «Mi cuenta»; su destino es la sección «Cuenta».
+    ["hubSettings", P.hubSettings, "/portal/perfil#cuenta"],
+    ["hubLegacySettings", P.hubLegacySettings, "/portal/ajustes"],
     ["hubOnboarding", P.hubOnboarding, "/portal/incorporacion"],
     ["hubWelcome", P.hubWelcome, "/portal/bienvenida"],
     ["hubManifest", P.hubManifest, "/portal/manifest.webmanifest"],
@@ -215,10 +217,11 @@ describe("[PP-KNAV6] parsePortalPath y redirects de rutas vigentes", () => {
     }
   });
 
-  it("cuenta → pagos y /portal/me → perfil; el resto no es alias", () => {
+  it("cuenta → pagos, /portal/me → perfil y /portal/ajustes → perfil#cuenta; el resto no es alias", () => {
     expect(P.portalLegacyRedirect("/portal/c/sur/cuenta")).toBe("/portal/c/sur/pagos");
     expect(P.portalLegacyRedirect("/portal/me")).toBe("/portal/perfil");
-    for (const p of ["/portal", "/portal/c/sur/documentos", "/portal/c/sur/ejercicios", "/portal/vincular", "/portal/c/sur/cuenta/x", "/dashboard"]) {
+    expect(P.portalLegacyRedirect("/portal/ajustes")).toBe("/portal/perfil#cuenta");
+    for (const p of ["/portal", "/portal/ajustes/x", "/portal/c/sur/ajustes", "/portal/c/sur/documentos", "/portal/c/sur/ejercicios", "/portal/vincular", "/portal/c/sur/cuenta/x", "/dashboard"]) {
       expect(P.portalLegacyRedirect(p), p).toBeNull();
     }
   });
@@ -231,7 +234,7 @@ describe("[PP-KNAV7] pestañas del consultorio (D-PP-24) y el caso «Documentos�
   it("las cinco, en orden, con su href", () => {
     const nav = portalClinicNav("sur", mods("planes", "ejercicios", "turneroPublico"), { hasPlan: true, hasSharedExercises: false });
     expect(nav.tabs.map((t) => t.key)).toEqual([...PORTAL_CLINIC_TABS]);
-    expect(nav.tabs.map((t) => t.label)).toEqual(["Inicio", "Turnos", "Tratamiento", "Pagos", "Perfil"]);
+    expect(nav.tabs.map((t) => t.label)).toEqual(["Inicio", "Turnos", "Tratamiento", "Pagos", "Mis datos"]);
     expect(nav.tabs.map((t) => t.href)).toEqual([
       "/portal/c/sur",
       "/portal/c/sur/turnos",
@@ -275,11 +278,12 @@ describe("[PP-KNAV7] pestañas del consultorio (D-PP-24) y el caso «Documentos�
 });
 
 describe("[PP-KNAV8] pestañas del hub y pestaña activa", () => {
-  it("hub: Inicio · Consultorios · Perfil · Ajustes", () => {
+  it("hub: Inicio · Consultorios · Mi cuenta (GA SET-3P, C-SET23)", () => {
     const nav = portalHubNav();
     expect(nav.map((t) => t.key)).toEqual([...PORTAL_HUB_TABS]);
-    expect(nav.map((t) => t.label)).toEqual(["Inicio", "Consultorios", "Perfil", "Ajustes"]);
-    expect(nav.map((t) => t.href)).toEqual(["/portal", "/portal/consultorios", "/portal/perfil", "/portal/ajustes"]);
+    expect([...PORTAL_HUB_TABS]).toEqual(["inicio", "consultorios", "perfil"]);
+    expect(nav.map((t) => t.label)).toEqual(["Inicio", "Consultorios", "Mi cuenta"]);
+    expect(nav.map((t) => t.href)).toEqual(["/portal", "/portal/consultorios", "/portal/perfil"]);
   });
 
   it.each<[string, ReturnType<typeof portalActiveTab>]>([
@@ -289,7 +293,7 @@ describe("[PP-KNAV8] pestañas del hub y pestaña activa", () => {
     ["/portal/consultorios", { context: "hub", tab: "consultorios" }],
     ["/portal/perfil/domicilios/a1", { context: "hub", tab: "perfil" }],
     ["/portal/me", { context: "hub", tab: "perfil" }],
-    ["/portal/ajustes", { context: "hub", tab: "ajustes" }],
+    ["/portal/ajustes", { context: "hub", tab: "perfil" }],
     ["/portal/vincular", { context: "hub", tab: null }],
     ["/portal/bienvenida", { context: "hub", tab: null }],
     ["/portal/c", { context: "hub", tab: null }],

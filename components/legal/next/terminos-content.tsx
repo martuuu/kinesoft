@@ -272,7 +272,7 @@ function sections(entity: EntityData): LegalSection[] {
           </p>
           <p>
             {/* // a-confirmar-abogado A13: botón de baja o de arrepentimiento (defensa del consumidor) */}
-            Si sos paciente, podés dar de baja tu cuenta del portal cuando quieras desde Ajustes y, si querés, pedir la
+            Si sos paciente, podés dar de baja tu cuenta del portal cuando quieras desde Mi cuenta y, si querés, pedir la
             supresión de tus datos. Cómo se hace y qué se conserva está en la{" "}
             <Link href={`${PRIVACY_PATH}#eliminar-cuenta`} prefetch={false}>
               Política de privacidad

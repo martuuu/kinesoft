@@ -32,6 +32,12 @@ export type SessionClaims = {
   sessionId: string;
   aal: string | null;
   exp: number;
+  /**
+   * GA SET-3K (M42b, enmienda de Martin del 21-nov): `iat` del token, en segundos epoch. Lo compara
+   * `isIssuedBeforeCutoff` contra `UserProfile.sessionsValidAfter` (cierre de sesiones en el acto). null = el token no
+   * lo trae (GoTrue siempre lo pone; null con un corte vigente se trata como revocado: falla cerrado).
+   */
+  issuedAt: number | null;
   fullName: string | null;
   avatarUrl: string | null;
 };
@@ -97,6 +103,7 @@ export function checkSessionClaims(
       sessionId: c.session_id,
       aal: typeof c.aal === "string" ? c.aal : null,
       exp: c.exp,
+      issuedAt: typeof c.iat === "number" && Number.isFinite(c.iat) ? c.iat : null,
       fullName: typeof meta.full_name === "string" ? meta.full_name : null,
       avatarUrl: typeof meta.avatar_url === "string" ? meta.avatar_url : null,
     },
@@ -145,4 +152,25 @@ export function verifySupabaseAccessToken(
   // sería un error de configuración grave; que lo decida GoTrue).
   if (!opts.issuer || payload.iss !== opts.issuer) return { kind: "fallback", reason: "issuer" };
   return { kind: "ok", claims: pre.claims };
+}
+
+/**
+ * GA SET-3K (M42b; enmienda de Martin del 21-nov, manda sobre C-SET19): ¿este access token quedó del lado viejo del
+ * corte de sesiones? Pura, sin red. Antes la ventana era de hasta 1 h (PF-0b: un token vale hasta su `exp` aunque la
+ * sesión se cierre en GoTrue); con el corte, cambiar la contraseña o el email deja afuera en el acto a los demás tokens.
+ *
+ * - `cutoff` null → nunca (todas las cuentas de hoy: la columna nace NULL y no hay backfill).
+ * - `issuedAt` null con corte → SÍ (falla cerrado: GoTrue siempre pone `iat`; un token sin él no prueba ser nuevo).
+ * - Si no: `iat < floor(corte en segundos)`. `iat` tiene resolución de segundos y el corte de microsegundos: con `floor`,
+ *   un token emitido en el MISMO segundo del corte pasa. Por eso los escritores del corte
+ *   (`lib/account-security-internal.ts`) lo estampan EN segundos enteros: con «conservar la sesión actual», el `iat` del
+ *   token recién refrescado (reloj de GoTrue, no el del server ni el de Postgres: no hay desfase que adivinar); con
+ *   «cerrar todas», el segundo SIGUIENTE a `now()` (ningún token anterior al corte pasa, ni el del mismo segundo).
+ */
+export function isIssuedBeforeCutoff(issuedAt: number | null | undefined, cutoff: Date | null | undefined): boolean {
+  if (!cutoff) return false;
+  const cutoffMs = cutoff.getTime();
+  if (!Number.isFinite(cutoffMs)) return true;
+  if (typeof issuedAt !== "number" || !Number.isFinite(issuedAt)) return true;
+  return issuedAt < Math.floor(cutoffMs / 1000);
 }

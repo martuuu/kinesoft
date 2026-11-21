@@ -16,7 +16,8 @@ import { safeNext } from "./safe-next";
  *   - los ids son opacos (cuid) y los tokens van firmados: nunca DNI, email ni nada de PHI en una URL (C-PP6).
  *   - los paths vigentes no se rompen: `/portal/c/<slug>/{documentos,ejercicios}` siguen siendo canónicos (los mails
  *     «Tenés un documento nuevo» ya apuntan ahí), `/portal/vincular?t=` igual, y `/portal/c/<slug>/cuenta` y
- *     `/portal/me` quedan como alias con redirect (`portalLegacyRedirect`).
+ *     `/portal/me` quedan como alias con redirect (`portalLegacyRedirect`); desde GA SET-3P también `/portal/ajustes`
+ *     (se juntó con Perfil en «Mi cuenta», C-SET23).
  *
  * Puro y sin I/O (solo importa `safe-next`, también puro): lo pueden importar el middleware (edge), las pages, los
  * mails y el service worker sin sumar bundle.
@@ -71,7 +72,18 @@ export function hubBilling(): string {
   return `${PORTAL}/perfil/facturacion`;
 }
 
+/**
+ * GA SET-3P (C-SET23, D-SET-20): «Ajustes» se juntó con Perfil en «Mi cuenta». Lo que era Ajustes (avisos, app,
+ * legales, cerrar sesión y eliminar la cuenta) termina en la sección «Cuenta» de `/portal/perfil`; este destino lo usan
+ * los textos legales («abrí Ajustes y, en Cuenta, …») y el redirect de la ruta vieja. La ruta `/portal/ajustes` sigue
+ * existiendo (marcadores, la PWA instalada, los E2E viejos) y redirige acá: `hubLegacySettings()`.
+ */
 export function hubSettings(): string {
+  return `${hubProfile()}#cuenta`;
+}
+
+/** La ruta vieja de Ajustes (redirige a `hubSettings()`). Solo para el redirect y los tests: no se enlaza. */
+export function hubLegacySettings(): string {
   return `${PORTAL}/ajustes`;
 }
 
@@ -341,6 +353,8 @@ export function portalLegacyRedirect(pathname: string): string | null {
   if (!p) return null;
   // ES4: «Mis datos» → Perfil del hub (UI-PERFIL).
   if (p.context === "hub" && p.segments.length === 1 && p.segments[0] === "me") return hubProfile();
+  // GA SET-3P (C-SET23): Ajustes se juntó con Perfil en «Mi cuenta»; lo de Ajustes está en su sección «Cuenta».
+  if (p.context === "hub" && p.segments.length === 1 && p.segments[0] === "ajustes") return hubSettings();
   // §5.5 UI-PAY: el estado de cuenta pasa a «Pagos».
   if (p.context === "clinic" && p.segments.length === 1 && p.segments[0] === "cuenta") return clinicPayments(p.slug);
   return null;

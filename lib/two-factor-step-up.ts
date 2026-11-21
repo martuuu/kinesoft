@@ -67,7 +67,11 @@ export function stepUpDecision(methods: TwoFactorMethods, stepUpFresh: boolean):
  * alguien podría dejar un TOTP propio que sigue valiendo cuando la pausa vence: ahí la pausa no aplica.
  */
 export async function requireStepUp(actor: { userId: string }, opts?: { allowBypass?: boolean }): Promise<void> {
-  const [s, user] = await Promise.all([getAccessSnapshot(), getSessionUser()]);
+  // GA SET-3K: en serie y no en paralelo: la foto ceba el corte de sesiones (M42b) y `getSessionUser` lo reusa (en
+  // paralelo, según el orden de las promesas, podía leer `UserProfile` una vez más). La identidad está memoizada por
+  // token: esperar la foto primero no suma nada.
+  const s = await getAccessSnapshot();
+  const user = await getSessionUser();
   if (!s || !user || s.userId !== actor.userId || user.id !== actor.userId) throw new UnauthenticatedError("no_session");
   if (opts?.allowBypass !== false && s.profile) {
     const p = s.profile;
@@ -79,6 +83,26 @@ export async function requireStepUp(actor: { userId: string }, opts?: { allowByp
   const d = stepUpDecision(s.twoFactor.methods, hasFreshStepUp(actor.userId, user.sessionId));
   if (d === "setup") throw new TwoFactorSetupRequiredError();
   if (d === "step_up") throw new StepUpRequiredError();
+}
+
+/**
+ * GA SET-3K (C-SET13): como `requireStepUp`, pero sin método de 2FA PASA (no exige activarla). La pausa del superadmin
+ * NO aplica (T9 de §4.2: con la contraseña sola no se cambian credenciales; mismo criterio que HF-3 para enrolar).
+ *
+ * Para cambiar la propia contraseña o el email (`lib/account-security.ts`): tener 2FA no es requisito, pero quien la
+ * tiene prueba con un código fresco (`kine_stepup` de ESTA sesión, < 10 min) además de la contraseña actual. Se llama
+ * ANTES de verificar la contraseña: un pedido que igual va a pedir código no gasta intentos de clave (T10).
+ *  - Con algún método y sin `kine_stepup` fresco → `StepUpRequiredError` (mismo digest: `useStepUpAction` pide el código
+ *    y reintenta una vez).
+ *  - Sin métodos → vuelve sin tirar.
+ *  - Sin sesión, otra persona o sesión cortada (M42b) → `UnauthenticatedError("no_session")`.
+ */
+export async function requireStepUpIfEnrolled(actor: { userId: string }): Promise<void> {
+  const s = await getAccessSnapshot();
+  const user = await getSessionUser();
+  if (!s || !user || s.userId !== actor.userId || user.id !== actor.userId) throw new UnauthenticatedError("no_session");
+  if (!hasAnyTwoFactorMethod(s.twoFactor.methods)) return;
+  if (!hasFreshStepUp(actor.userId, user.sessionId)) throw new StepUpRequiredError();
 }
 
 /**

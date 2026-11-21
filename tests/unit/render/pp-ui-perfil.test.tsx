@@ -295,13 +295,14 @@ describe("[PP-UI-PERFIL3] sin sesión o rechazada", () => {
   it("sin sesión: al ingreso", async () => {
     st.hub = { status: "signed-out" };
     await expect(ProfilePage()).rejects.toThrow("REDIRECT:/portal");
-    await expect(SettingsPage()).rejects.toThrow("REDIRECT:/portal");
+    // GA SET-3P (C-SET23): Ajustes es solo un redirect a la sección «Cuenta» de Mi cuenta (que manda al ingreso).
+    expect(() => SettingsPage()).toThrow("REDIRECT:/portal/perfil#cuenta");
   });
   it("[PP-W4F7] W4R-7: sin sesión, Perfil / Ajustes / pantallas del perfil → ingreso con ?next= a ESA pantalla", async () => {
     st.hub = { status: "signed-out" };
     const to = (path: string) => new RegExp(`^REDIRECT:/portal\\?next=${encodeURIComponent(path)}$`);
     await expect(ProfilePage()).rejects.toThrow(to("/portal/perfil"));
-    await expect(SettingsPage()).rejects.toThrow(to("/portal/ajustes"));
+    expect(() => SettingsPage()).toThrow("REDIRECT:/portal/perfil#cuenta");
     await expect(DetailsPage()).rejects.toThrow(to("/portal/perfil/datos"));
     await expect(NewAddressPage()).rejects.toThrow(to("/portal/perfil/domicilios"));
     await expect(EditAddressPage({ params: { id: "a1" } })).rejects.toThrow(to("/portal/perfil/domicilios/a1"));
@@ -362,16 +363,17 @@ describe("[PP-UI-PERFIL5] facturación", () => {
   });
 });
 
-describe("[PP-UI-PERFIL6] Ajustes", () => {
+// GA SET-3P (C-SET23): lo que era Ajustes se mudó tal cual a Mi cuenta (`/portal/perfil`).
+describe("[PP-UI-PERFIL6] Ajustes, en Mi cuenta", () => {
   it("sin VAPID: los avisos salen por mail; sin consultorio con aviso del mismo día, no hay switch", async () => {
-    const out = await html(SettingsPage());
+    const out = await html(ProfilePage());
     expect(out).toContain(PUSH_COPY.off);
     expect(out).not.toContain("data-day-reminder");
   });
   it("con un consultorio que manda el aviso del mismo día: el switch, con la preferencia guardada", async () => {
     st.dayHours = { palermo: null, belgrano: 8 };
     st.push = { ok: true, data: { vapidPublicKey: "BAbc", dayReminder: false } };
-    const out = await html(SettingsPage());
+    const out = await html(ProfilePage());
     expect(out).toContain(PUSH_COPY.dayTitle);
     expect(inputWith(out, "data-day-reminder")).not.toBe("");
     expect(inputWith(out, "data-day-reminder")).not.toContain('checked=""');
@@ -381,21 +383,21 @@ describe("[PP-UI-PERFIL6] Ajustes", () => {
   });
   it("instalar: con un consultorio, su nombre (D-PP-16); con dos, BRAND_NAME", async () => {
     st.hub = hubOk([clinic("palermo", "Kinesio Palermo")]);
-    expect(await html(SettingsPage())).toContain("Instalar Kinesio Palermo");
+    expect(await html(ProfilePage())).toContain("Instalar Kinesio Palermo");
     st.hub = hubOk([clinic("palermo"), clinic("belgrano")]);
-    expect(await html(SettingsPage())).toContain(`Instalar ${BRAND_NAME}`);
+    expect(await html(ProfilePage())).toContain(`Instalar ${BRAND_NAME}`);
   });
   it("barra (PP0-a): flotante y oculta por defecto; la cookie manda", async () => {
-    const def = await html(SettingsPage());
+    const def = await html(ProfilePage());
     expect(inputWith(def, 'value="floating"')).toContain('checked=""');
     expect(inputWith(def, 'aria-label="Ocultar al bajar"')).toContain('checked=""');
     st.cookie = "v1:tier=auto&bar=fixed&hide=0&chrome=sidebar&rail=1";
-    const fixed = await html(SettingsPage());
+    const fixed = await html(ProfilePage());
     expect(inputWith(fixed, 'value="fixed"')).toContain('checked=""');
     expect(inputWith(fixed, 'aria-label="Ocultar al bajar"')).not.toContain('checked=""');
   });
   it("legales, cerrar sesión y «Eliminar mi cuenta» (BC4: archiva en el acto; [ARC-U-PORT3] fija la hoja)", async () => {
-    const out = await html(SettingsPage());
+    const out = await html(ProfilePage());
     expect(out).toContain('href="/terminos"');
     expect(out).toContain('href="/privacidad"');
     expect(out).toContain('href="/privacidad#derechos"');
@@ -453,7 +455,7 @@ describe("[PP-UI-PERFIL7] Perfil del consultorio", () => {
     st.shell = shell();
     st.clinicProfile = profile();
     const out = await render();
-    expect(out).toContain("Tus datos en Kinesio Palermo");
+    expect(out).toContain("Mis datos en Kinesio Palermo");
     expect(out).toContain("34.567.890");
     expect(out).toContain("OSDE 310");
     expect(out).toContain("Pedir un cambio");
@@ -512,6 +514,7 @@ describe("[PP-UI-PERFIL9] privacidad e instalación", () => {
     expect(out).toContain('id="eliminar-cuenta"');
     expect(out).toContain('href="#eliminar-cuenta"');
     expect(out).toContain("Facebook");
+    // GA SET-3P: el vigente sigue en la ruta vieja (redirige a Mi cuenta › Cuenta); ver [CF6-LEG-TXT1].
     expect(out).toContain('href="/portal/ajustes"');
     expect(out).toContain("Eliminar mi cuenta");
   });

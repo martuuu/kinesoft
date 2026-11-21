@@ -23,6 +23,13 @@ import "server-only";
  * Memo: por request de Next (store de `requestAsyncStorage`, que envuelve layout, página y server actions; `cache()`
  * de React NO deduplica dentro de una action) y por token: si una action inicia sesión a mitad de camino, el token
  * nuevo no reusa el resultado del viejo.
+ *
+ * GA SET-3K (M42b, enmienda de Martin del 21-nov): las dos lecturas exportadas aplican el CORTE de sesiones
+ * (`UserProfile.sessionsValidAfter`, `lib/session-cutoff.ts`): un token con `iat` anterior es «sin sesión», en el acto,
+ * aunque su firma y su `exp` sigan bien. La única que lo saltea es `getSessionUser({ deferCutoff: true })`, para
+ * `lib/session.ts`, que lee el corte en la MISMA sentencia de las membresías y lo aplica ahí (guard
+ * `[GA-SET-3K-REV-G]` en tests/unit/ga-set-3k-guards.test.ts). El fallback a GoTrue de la rápida usa la estricta SIN
+ * corte (se aplica una sola vez, arriba).
  */
 import { cache } from "react";
 import { requestAsyncStorage } from "next/dist/client/components/request-async-storage.external";
@@ -32,6 +39,7 @@ import { logger } from "@/lib/logger";
 import { timeAsync } from "@/lib/server-timing";
 import { normalizeAal } from "@/lib/two-factor-logic";
 import { checkSessionClaims, supabaseIssuer, verifySupabaseAccessToken, type SessionClaims } from "@/lib/session-jwt";
+import { applySessionCutoff } from "@/lib/session-cutoff";
 
 export type VerifiedSessionUser = {
   id: string;
@@ -49,6 +57,8 @@ export type VerifiedSessionUser = {
    */
   aal: "aal1" | "aal2" | null;
   sessionId: string | null;
+  /** GA SET-3K: `iat` del token que GoTrue validó (segundos epoch), para el corte de sesiones. null si no se leyó. */
+  issuedAt: number | null;
 };
 
 /**
@@ -65,6 +75,8 @@ export type SessionUser = {
   sessionId: string | null;
   /** `aal1`/`aal2` del token: para la 2FA de PL (`twoFactorStateOf`). Cualquier otro valor → null. */
   aal: "aal1" | "aal2" | null;
+  /** GA SET-3K: `iat` del token (segundos epoch), para el corte de sesiones (`lib/session-cutoff.ts`). */
+  issuedAt: number | null;
   /** Cómo se probó: `jwt` = local; `gotrue` = cayó a `getUser()`. */
   verifiedBy: "jwt" | "gotrue";
 };
@@ -75,8 +87,12 @@ export type SessionUser = {
  * PL-1e: claims `aal`/`session_id` del token que se le pasa a GoTrue. Sin verificar la firma A PROPÓSITO: solo se
  * usan si `getUser(token)` aceptó ese mismo token (GoTrue verificó firma, `exp` y que la sesión siga viva).
  */
-function assuranceOfToken(token: string | null): { aal: "aal1" | "aal2" | null; sessionId: string | null } {
-  const none = { aal: null, sessionId: null };
+function assuranceOfToken(token: string | null): {
+  aal: "aal1" | "aal2" | null;
+  sessionId: string | null;
+  issuedAt: number | null;
+} {
+  const none = { aal: null, sessionId: null, issuedAt: null };
   if (!token) return none;
   try {
     const payload = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")) as Record<string, unknown>;
@@ -84,6 +100,7 @@ function assuranceOfToken(token: string | null): { aal: "aal1" | "aal2" | null; 
     return {
       aal: normalizeAal(payload.aal),
       sessionId: typeof sid === "string" && sid.length > 0 && sid.length <= 128 ? sid : null,
+      issuedAt: typeof payload.iat === "number" && Number.isFinite(payload.iat) ? payload.iat : null,
     };
   } catch {
     return none;
@@ -133,8 +150,15 @@ const memo: <T extends (...a: never[]) => unknown>(fn: T) => T =
  */
 const readStrictUserTimed = () => timeAsync("auth-strict", readStrictUser);
 
-/** El usuario verificado CONTRA GoTrue (`auth.getUser()`), o null. Nunca tira. Una llamada por request de RSC. */
-export const getStrictSessionUser: () => Promise<VerifiedSessionUser | null> = memo(readStrictUserTimed);
+/** La estricta SIN el corte: solo para el fallback de la rápida (que aplica el corte una vez, en `getSessionUser`). */
+const strictWithoutCutoff: () => Promise<VerifiedSessionUser | null> = memo(readStrictUserTimed);
+
+/**
+ * El usuario verificado CONTRA GoTrue (`auth.getUser()`), o null. Nunca tira. Una llamada a GoTrue por request de RSC.
+ * GA SET-3K: con el corte de sesiones aplicado (`lib/session-cutoff.ts`).
+ */
+export const getStrictSessionUser: () => Promise<VerifiedSessionUser | null> = async () =>
+  applySessionCutoff(await strictWithoutCutoff());
 
 /**
  * Nombre de IAM-3a, que siguen usando los puntos sensibles (invitación, alta, portal, turnero, reset, elección de
@@ -160,13 +184,14 @@ function fromClaims(c: SessionClaims): SessionUser {
     avatarUrl: c.avatarUrl,
     sessionId: c.sessionId,
     aal: normalizeAal(c.aal),
+    issuedAt: c.issuedAt,
     verifiedBy: "jwt",
   };
 }
 
 async function viaGoTrue(reason: string): Promise<SessionUser | null> {
   warnOnce(reason);
-  const u = await getStrictSessionUser();
+  const u = await strictWithoutCutoff();
   if (!u) return null;
   // PL-1e: `aal`/`session_id` del token que GoTrue validó (antes null: con la 2FA prendida, el fallback dejaba a
   // todos en `required` aunque hubieran pasado el TOTP).
@@ -177,6 +202,7 @@ async function viaGoTrue(reason: string): Promise<SessionUser | null> {
     avatarUrl: u.avatarUrl,
     sessionId: u.sessionId,
     aal: u.aal,
+    issuedAt: u.issuedAt,
     verifiedBy: "gotrue",
   };
 }
@@ -248,5 +274,13 @@ async function readSessionUser(): Promise<SessionUser | null> {
 /**
  * PF-0b: el usuario de esta sesión con el access token verificado localmente, o null. Nunca tira. Sin red en el
  * caso normal. NO trae `emailConfirmedAt`: para eso (y para todo punto sensible) `getStrictSessionUser()`.
+ *
+ * GA SET-3K: con el corte de sesiones aplicado (un token anterior a `UserProfile.sessionsValidAfter` = null).
+ * `{ deferCutoff: true }` lo saltea y es SOLO para `lib/session.ts` (la foto de acceso), que lee el corte en su propia
+ * sentencia y lo aplica ahí: con el corte acá, cada página y action sumaba una lectura (guard `[GA-SET-3K-REV-G]`).
  */
-export const getSessionUser: () => Promise<SessionUser | null> = readSessionUser;
+export async function getSessionUser(opts?: { deferCutoff?: boolean }): Promise<SessionUser | null> {
+  const user = await readSessionUser();
+  if (opts?.deferCutoff === true) return user;
+  return applySessionCutoff(user);
+}

@@ -299,10 +299,11 @@ describe.skipIf(!RUN)("[PP-ID] identidad del portal y contexto del consultorio",
     await linked(A, me);
     as(me);
     const u = await measure(() => getPortalUser());
-    expect(u.m.statements).toBe(1);
+    // GA SET-3K: +1 lectura por PK del corte de sesiones (M42b); en prod, una por request.
+    expect(u.m.statements).toBe(2);
     const r = await measure(() => requirePortalPatient(A.slug));
     expect(r.result?.tenantId).toBe(A.tenantId);
-    expect(r.m.statements).toBeLessThanOrEqual(3);
+    expect(r.m.statements).toBeLessThanOrEqual(4); // GA SET-3K: +1 del corte (M42b); en el test no hay store de request que lo memoice entre las dos medidas
   });
 
   // ── Contexto del consultorio (W3/W4) ───────────────────────────────────────────────────────────────────────────
@@ -430,7 +431,7 @@ describe.skipIf(!RUN)("[PP-ID] identidad del portal y contexto del consultorio",
     // Presupuesto: rechazo (1) + fichas y su consultorio (2) + el próximo turno de todos en una consulta (1).
     const m = await measure(() => loadPortalHubContext());
     expect(m.result.status).toBe("ok");
-    expect(m.m.statements).toBeLessThanOrEqual(4);
+    expect(m.m.statements).toBeLessThanOrEqual(5); // GA SET-3K: +1 lectura del corte de sesiones (M42b)
   });
 
   it("[PP-ID18] hub con un solo consultorio → instalación del consultorio (D-PP-16)", async () => {

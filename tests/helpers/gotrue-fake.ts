@@ -53,12 +53,31 @@
  *        (recovery_token): el 1.º SIGUE VIVO (lo conservador; la app «mata» el viejo con `supersededAt`, no con GoTrue).
  *  [S17] Dentro de los 60 s, el `generateLink` ADMIN re-emite sin rate limit (el «Email rate limit / 60 s» de
  *        Supabase es de los endpoints públicos que mandan mail). La alternativa se modela con `resendThrottleMs`.
+ *
+ * Seguridad de la cuenta (GA SET-3K, C-SET21; sesiones con JWT de verdad, `cookieClient` / `passwordCheckClient`):
+ *  [S20] `updateUserById(id, { email })` (siempre con email_confirm) cambia el email EN EL ACTO, sin mail: se entra con
+ *        el nuevo y no con el viejo.
+ *  [S21] el mismo llamado con el email de OTRA cuenta → email_exists, sin cambiar nada.
+ *  [S22] `updateUser({ password })` desde una sesión anda sin `nonce` («Secure password change» apagado).
+ *  [S23] `signOut({ scope: "others" })` revoca las otras sesiones y deja viva la actual; `getUser(token)` de una revocada
+ *        no devuelve usuario (y su refresh token ya no renueva).
+ *  [S24] un cliente sin persistencia: `signInWithPassword` + `signOut({ scope: "local" })` no toca las demás sesiones;
+ *        clave incorrecta = `invalid_credentials` (400), no 429.
+ *  [S25] cuenta de Google sin clave: `signInWithPassword` = `invalid_credentials`; `providers` sin `"email"`.
+ *  [S26] (manual en real) entrar con Google tras S20 abre el MISMO usuario y no le pisa el email: el fake no modela
+ *        OAuth; se afirma solo que `providers` no cambia con S20.
+ *  [S27] el access token dura `accessTtlS` (3600 por defecto, `exp − iat`).
+ *  [S28] con un factor TOTP verificado y sesión AAL1, `updateUser({ password })` → `insufficient_aal`; por el admin,
+ *        `updateUserById(id, { password })` cambia la clave y cierra TODAS las sesiones.
+ *  Los access tokens son JWT HS256 con `iat`/`exp`/`session_id`/`aal` (firmados con `jwtSecret`, el
+ *  `SUPABASE_JWT_SECRET` que el test le pase al ENV): la verificación local de la app (`lib/session-jwt.ts`) los acepta.
+ *
  *  Además (no los verifica el script, son de configuración): el token vence a `otpExpSeconds` (3600, la expiración
  *  compartida de Supabase; la app corta a los 10 min); código incorrecto, usado, reemplazado, vencido o email sin
  *  cuenta → el MISMO 403 `otp_expired` («Token has expired or is invalid»: GoTrue no distingue); cuenta baneada →
  *  `user_banned`.
  */
-import { createHash, randomInt, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, randomUUID } from "node:crypto";
 import type {
   AuthAdminErrorCode,
   AuthAdminMfaPort,
@@ -70,9 +89,49 @@ import type {
   EmailOtpIssue,
 } from "@/lib/identity/auth-admin";
 
-export type GotrueFakeMethod = keyof AuthAdminPort | keyof AuthAdminMfaPort | keyof AuthAdminOtpPort | "verifyOtp";
+export type GotrueFakeMethod =
+  | keyof AuthAdminPort
+  | keyof AuthAdminMfaPort
+  | keyof AuthAdminOtpPort
+  | "verifyOtp"
+  // GA SET-3K: las del cliente de la sesión.
+  | "signInWithPassword"
+  | "updateUser";
 export type GotrueFakeCall = { method: GotrueFakeMethod; args: unknown[] };
-export type GotrueFakeUser = AuthUserLite & { password: string | null; fullName: string | null };
+/** `providers` opcional: los tests sembrados a mano (`users.set`) no lo traen → `["email"]`. */
+export type GotrueFakeUser = AuthUserLite & { password: string | null; fullName: string | null; providers?: string[] };
+
+const providersOf = (u: { providers?: string[] } | undefined): string[] => [...(u?.providers ?? ["email"])];
+
+/** GA SET-3K: una sesión de GoTrue (refresh token rotativo; los access tokens son JWT con su `session_id`). */
+export type GotrueFakeSession = {
+  id: string;
+  userId: string;
+  refreshToken: string;
+  aal: "aal1" | "aal2";
+  revoked: boolean;
+};
+
+/** GA SET-3K: la «cookie» de un navegador para `cookieClient` (cuántas veces se escribió: invariante de C-SET12). */
+export type GotrueFakeJar = { session: { access_token: string; refresh_token: string } | null; writes: number };
+
+type AuthErr = { name: "AuthApiError"; status: number; code: string; message: string; __isAuthError: true };
+const authErr = (status: number, code: string, message: string): AuthErr => ({
+  name: "AuthApiError",
+  status,
+  code,
+  message,
+  __isAuthError: true,
+});
+
+/** Usuario con la forma de supabase-js (`getUser`). */
+export type GotrueFakeAuthUser = {
+  id: string;
+  email: string;
+  email_confirmed_at: string | null;
+  user_metadata: { full_name: string | null };
+  app_metadata: { provider: string; providers: string[] };
+};
 export type GotrueFakeLink = {
   type: "signup" | "magiclink" | "recovery" | "invite";
   verificationType: "signup" | "magiclink" | "recovery" | "invite" | "email";
@@ -128,6 +187,13 @@ export class GotrueFake implements AuthAdminPort, AuthAdminMfaPort, AuthAdminOtp
 
   /** PP-OTP-PORT: sesiones abiertas por `verifyOtp` (userId), en orden. */
   readonly sessions: Array<{ userId: string; via: "email" | "token_hash" }> = [];
+  /** GA SET-3K: sesiones de GoTrue por id (`signInWithPassword`, `openSession`). */
+  readonly authSessions = new Map<string, GotrueFakeSession>();
+  /** GA SET-3K: access tokens emitidos → sesión (para `getUser(token)` y los `signOut`). */
+  private readonly accessTokens = new Map<string, { sessionId: string; exp: number }>();
+  private readonly jwtSecret: string;
+  private readonly jwtIssuer: string;
+  private readonly accessTtlS: number;
 
   private readonly now: () => Date;
   private readonly minPasswordLength: number;
@@ -154,8 +220,17 @@ export class GotrueFake implements AuthAdminPort, AuthAdminMfaPort, AuthAdminOtp
       otpLength?: 6 | 7 | 8;
       otpExpSeconds?: number;
       resendThrottleMs?: number;
+      /** GA SET-3K: secreto HS256 de los access tokens (el `SUPABASE_JWT_SECRET` del ENV del test). */
+      jwtSecret?: string;
+      /** GA SET-3K: `iss` de los tokens (`<NEXT_PUBLIC_SUPABASE_URL>/auth/v1`). */
+      jwtIssuer?: string;
+      /** GA SET-3K [S27]: vida del access token. */
+      accessTtlS?: number;
     } = {}
   ) {
+    this.jwtSecret = opts.jwtSecret ?? "gotrue-fake-jwt-secret";
+    this.jwtIssuer = opts.jwtIssuer ?? "https://gotrue-fake.test/auth/v1";
+    this.accessTtlS = opts.accessTtlS ?? 3600;
     this.now = opts.now ?? (() => new Date());
     this.minPasswordLength = opts.minPasswordLength ?? 6;
     const len = opts.otpLength ?? 6;
@@ -196,6 +271,7 @@ export class GotrueFake implements AuthAdminPort, AuthAdminMfaPort, AuthAdminOtp
       lastSignInAt: u.lastSignInAt,
       createdAt: u.createdAt,
       bannedUntil: u.bannedUntil,
+      providers: providersOf(u),
     };
   }
 
@@ -216,6 +292,7 @@ export class GotrueFake implements AuthAdminPort, AuthAdminMfaPort, AuthAdminOtp
       bannedUntil: null,
       password: p.password,
       fullName: p.fullName,
+      providers: ["email"],
     };
     this.users.set(u.id, u);
     return u;
@@ -246,22 +323,34 @@ export class GotrueFake implements AuthAdminPort, AuthAdminMfaPort, AuthAdminOtp
     return { ok: true, data: null };
   }
 
-  /** BC4 ZA-5: revocación de sesiones por jwt (no se valida el jwt: el test afirma la llamada con `calls`). */
+  /**
+   * BC4 ZA-5: revocación de sesiones por jwt (el test afirma la llamada con `calls`). GA SET-3K: si el jwt es uno que
+   * emitió este fake, además revoca de verdad según `scope` (un jwt desconocido no valida nada, como antes).
+   */
   async signOut(jwt: string, scope: "global" | "local" | "others"): Promise<AuthAdminResult<null>> {
     const injected = this.record("signOut", [jwt, scope]);
     if (injected) return injected;
+    this.revokeByToken(jwt, scope);
     return { ok: true, data: null };
   }
 
   async updateUserById(
     id: string,
-    p: { password?: string; emailConfirm?: boolean; fullName?: string | null; banDuration?: string | "none" }
+    p: { password?: string; emailConfirm?: boolean; fullName?: string | null; banDuration?: string | "none"; email?: string }
   ) {
     const injected = this.record("updateUserById", [id, p]);
     if (injected) return injected;
     const u = this.users.get(id);
     if (!u) return this.err("not_found", "User not found");
     if (this.weak(p.password)) return this.err("weak_password", "Password should be at least 6 characters");
+    // [S21] email de otra cuenta → email_exists sin cambiar nada (se chequea ANTES de tocar cualquier campo).
+    let nextEmail: string | null = null;
+    if (p.email !== undefined) {
+      nextEmail = p.email.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) return this.err("error", "email inválido");
+      const other = this.byEmail(nextEmail);
+      if (other && other.id !== u.id) return this.err("email_exists", "A user with this email address has already been registered");
+    }
     let bannedUntil = u.bannedUntil;
     if (p.banDuration !== undefined) {
       if (p.banDuration === "none") bannedUntil = null;
@@ -272,7 +361,16 @@ export class GotrueFake implements AuthAdminPort, AuthAdminMfaPort, AuthAdminOtp
         bannedUntil = new Date(this.now().getTime() + ms).toISOString();
       }
     }
-    if (p.password !== undefined) u.password = p.password;
+    if (p.password !== undefined) {
+      u.password = p.password;
+      // [S28] el cambio de clave por el admin cierra TODAS las sesiones de la persona.
+      for (const ses of this.authSessions.values()) if (ses.userId === u.id) ses.revoked = true;
+    }
+    // [S20] en el acto y confirmado (el puerto manda email_confirm: true con el email).
+    if (nextEmail !== null) {
+      u.email = nextEmail;
+      if (!u.emailConfirmedAt) u.emailConfirmedAt = this.now().toISOString();
+    }
     if (p.emailConfirm === true && !u.emailConfirmedAt) u.emailConfirmedAt = this.now().toISOString();
     if (p.fullName !== undefined) u.fullName = p.fullName?.trim() || null;
     u.bannedUntil = bannedUntil;
@@ -478,6 +576,217 @@ export class GotrueFake implements AuthAdminPort, AuthAdminMfaPort, AuthAdminOtp
     return {
       data: { user: null, session: null },
       error: { name: "AuthApiError", status, code, message, __isAuthError: true },
+    };
+  }
+
+  // ── Sesiones con contraseña (GA SET-3K, S20..S28) ─────────────────────────
+
+  /** Siembra una cuenta confirmada con contraseña (o de OAuth con `providers` y sin clave, [S25]). Devuelve el usuario. */
+  seedUser(p: { email: string; password?: string | null; providers?: string[]; fullName?: string | null }): GotrueFakeUser {
+    const u = this.insert(p.email, { password: p.password ?? null, confirmed: true, fullName: p.fullName ?? null });
+    if (p.providers) u.providers = [...p.providers];
+    return u;
+  }
+
+  private nowSec(): number {
+    return Math.floor(this.now().getTime() / 1000);
+  }
+
+  private signAccess(ses: GotrueFakeSession): string {
+    const u = this.users.get(ses.userId);
+    const iat = this.nowSec();
+    const exp = iat + this.accessTtlS;
+    const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    const payload = {
+      iss: this.jwtIssuer,
+      sub: ses.userId,
+      aud: "authenticated",
+      exp,
+      iat,
+      email: u?.email ?? "",
+      role: "authenticated",
+      aal: ses.aal,
+      session_id: ses.id,
+      // Dos tokens de la misma sesión en el mismo segundo serían idénticos: el jti los distingue (GoTrue no lo pone; la
+      // app no lo lee).
+      jti: randomBytes(6).toString("base64url"),
+      user_metadata: { full_name: u?.fullName ?? null },
+      app_metadata: { provider: providersOf(u)[0] ?? "email", providers: providersOf(u) },
+    };
+    const input = `${b64({ alg: "HS256", typ: "JWT" })}.${b64(payload)}`;
+    const token = `${input}.${createHmac("sha256", this.jwtSecret).update(input).digest("base64url")}`;
+    this.accessTokens.set(token, { sessionId: ses.id, exp });
+    return token;
+  }
+
+  /** Abre una sesión para `userId` (como un login exitoso). Para sembrar «otro dispositivo» en los tests. */
+  openSession(userId: string, aal: "aal1" | "aal2" = "aal1"): { access_token: string; refresh_token: string; session: GotrueFakeSession } {
+    const ses: GotrueFakeSession = { id: randomUUID(), userId, refreshToken: randomBytes(16).toString("hex"), aal, revoked: false };
+    this.authSessions.set(ses.id, ses);
+    const u = this.users.get(userId);
+    if (u) u.lastSignInAt = this.now().toISOString();
+    return { access_token: this.signAccess(ses), refresh_token: ses.refreshToken, session: ses };
+  }
+
+  /** La sesión viva del token, o null (desconocido, vencido, revocada o usuario borrado/baneado). */
+  sessionOfToken(token: string | null | undefined): GotrueFakeSession | null {
+    if (!token) return null;
+    const t = this.accessTokens.get(token);
+    if (!t || t.exp <= this.nowSec()) return null;
+    const ses = this.authSessions.get(t.sessionId);
+    if (!ses || ses.revoked || !this.users.has(ses.userId)) return null;
+    return ses;
+  }
+
+  private revokeByToken(token: string, scope: "global" | "local" | "others"): void {
+    const t = this.accessTokens.get(token);
+    const ses = t ? this.authSessions.get(t.sessionId) : undefined;
+    if (!ses) return;
+    for (const other of this.authSessions.values()) {
+      if (other.userId !== ses.userId) continue;
+      if (scope === "local" && other.id !== ses.id) continue;
+      if (scope === "others" && other.id === ses.id) continue;
+      other.revoked = true;
+    }
+  }
+
+  private authUser(u: GotrueFakeUser): GotrueFakeAuthUser {
+    return {
+      id: u.id,
+      email: u.email ?? "",
+      email_confirmed_at: u.emailConfirmedAt,
+      user_metadata: { full_name: u.fullName },
+      app_metadata: { provider: providersOf(u)[0] ?? "email", providers: providersOf(u) },
+    };
+  }
+
+  /** `POST /token?grant_type=password` ([S24], [S25]). */
+  private passwordGrant(email: string, password: string) {
+    this.calls.push({ method: "signInWithPassword", args: [{ email }] });
+    const i = this.failures.findIndex((f) => f.method === "signInWithPassword");
+    if (i !== -1) {
+      const [f] = this.failures.splice(i, 1);
+      return {
+        error:
+          f.code === "rate_limited"
+            ? authErr(429, "over_request_rate_limit", "Request rate limit reached")
+            : authErr(500, "unexpected_failure", `fake: ${f.code}`),
+      };
+    }
+    const u = this.byEmail(email);
+    if (!u || u.password === null || u.password !== password) {
+      return { error: authErr(400, "invalid_credentials", "Invalid login credentials") };
+    }
+    if (!u.emailConfirmedAt) return { error: authErr(400, "email_not_confirmed", "Email not confirmed") };
+    if (u.bannedUntil && new Date(u.bannedUntil).getTime() > this.now().getTime()) {
+      return { error: authErr(400, "user_banned", "User is banned") };
+    }
+    return { opened: this.openSession(u.id), user: u };
+  }
+
+  /** `POST /token?grant_type=refresh_token`: rota el refresh token y emite un access token con `iat` = ahora. */
+  refresh(refreshToken: string | null | undefined): { access_token: string; refresh_token: string } | null {
+    if (!refreshToken) return null;
+    for (const ses of this.authSessions.values()) {
+      if (ses.refreshToken !== refreshToken) continue;
+      if (ses.revoked || !this.users.has(ses.userId)) return null;
+      ses.refreshToken = randomBytes(16).toString("hex");
+      return { access_token: this.signAccess(ses), refresh_token: ses.refreshToken };
+    }
+    return null;
+  }
+
+  /** `PUT /user` con el token de una sesión ([S22]; [S28] con TOTP verificado y AAL1 → insufficient_aal). */
+  private updateUserWithToken(token: string | null | undefined, p: { password?: string }) {
+    this.calls.push({ method: "updateUser", args: [{ password: p.password !== undefined ? "***" : undefined }] });
+    const ses = this.sessionOfToken(token);
+    if (!ses) return { error: authErr(401, "session_not_found", "Session not found") };
+    const u = this.users.get(ses.userId)!;
+    const totp = (this.factors.get(u.id) ?? []).some((f) => f.status === "verified" && f.factorType === "totp");
+    if (totp && ses.aal !== "aal2") {
+      return { error: authErr(401, "insufficient_aal", "AAL2 session is required to update email or password when MFA is enabled.") };
+    }
+    if (p.password !== undefined) {
+      if (this.weak(p.password)) return { error: authErr(422, "weak_password", "Password should be at least 6 characters") };
+      if (u.password === p.password) return { error: authErr(422, "same_password", "New password should be different from the old password.") };
+      u.password = p.password;
+    }
+    return { user: this.authUser(u) };
+  }
+
+  /** Una cookie vacía (o con la sesión dada) para `cookieClient`. */
+  newJar(session?: { access_token: string; refresh_token: string }): GotrueFakeJar {
+    return { session: session ? { access_token: session.access_token, refresh_token: session.refresh_token } : null, writes: 0 };
+  }
+
+  /**
+   * Cliente con la forma del de cookies de la app (`getSupabaseServerClient()`): lee y ESCRIBE `jar` (como las cookies
+   * `sb-*`). Lo usan los tests de integración como mock de `@/lib/supabase/server`.
+   */
+  cookieClient(jar: GotrueFakeJar) {
+    const write = (s: { access_token: string; refresh_token: string } | null) => {
+      jar.session = s ? { access_token: s.access_token, refresh_token: s.refresh_token } : null;
+      jar.writes++;
+    };
+    return {
+      auth: {
+        getSession: async () => ({ data: { session: jar.session ? { ...jar.session } : null }, error: null }),
+        getUser: async (token?: string) => {
+          this.calls.push({ method: "getUser", args: ["<token>"] });
+          const ses = this.sessionOfToken(token ?? jar.session?.access_token);
+          const u = ses ? this.users.get(ses.userId) : undefined;
+          return u
+            ? { data: { user: this.authUser(u) }, error: null }
+            : { data: { user: null }, error: authErr(403, "session_not_found", "Session from session_id claim in JWT does not exist") };
+        },
+        signInWithPassword: async (p: { email: string; password: string }) => {
+          const r = this.passwordGrant(p.email, p.password);
+          if (r.error) return { data: { session: null, user: null }, error: r.error };
+          write(r.opened);
+          return { data: { session: { access_token: r.opened.access_token, refresh_token: r.opened.refresh_token }, user: this.authUser(r.user) }, error: null };
+        },
+        signOut: async (p?: { scope?: "global" | "local" | "others" }) => {
+          const scope = p?.scope ?? "global";
+          this.calls.push({ method: "signOut", args: ["<token>", scope] });
+          const token = jar.session?.access_token;
+          if (token && !this.sessionOfToken(token)) return { error: authErr(403, "session_not_found", "Session not found") };
+          if (token) this.revokeByToken(token, scope);
+          if (scope !== "others") write(null);
+          return { error: null };
+        },
+        refreshSession: async () => {
+          const r = this.refresh(jar.session?.refresh_token);
+          if (!r) return { data: { session: null, user: null }, error: authErr(400, "refresh_token_not_found", "Invalid Refresh Token: Refresh Token Not Found") };
+          write(r);
+          return { data: { session: { ...r }, user: null }, error: null };
+        },
+        updateUser: async (p: { password?: string }) => {
+          const r = this.updateUserWithToken(jar.session?.access_token, p);
+          return r.error ? { data: { user: null }, error: r.error } : { data: { user: r.user }, error: null };
+        },
+      },
+    };
+  }
+
+  /**
+   * Cliente SIN persistencia (`verifyCurrentPassword`, C-SET12; `__setPasswordCheckClientForTests`): la sesión
+   * descartable vive en su closure y no toca ninguna cookie.
+   */
+  passwordCheckClient() {
+    let own: { access_token: string } | null = null;
+    return {
+      signInWithPassword: async (p: { email: string; password: string }) => {
+        const r = this.passwordGrant(p.email, p.password);
+        if (r.error) return { data: { session: null }, error: r.error };
+        own = { access_token: r.opened.access_token };
+        return { data: { session: { access_token: r.opened.access_token } }, error: null };
+      },
+      signOut: async (p: { scope: "local" }) => {
+        this.calls.push({ method: "signOut", args: ["<descartable>", p.scope] });
+        if (own) this.revokeByToken(own.access_token, "local");
+        own = null;
+        return { error: null };
+      },
     };
   }
 

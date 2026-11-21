@@ -34,6 +34,13 @@ export type AuthUserLite = {
   lastSignInAt: string | null;
   createdAt: string;
   bannedUntil: string | null;
+  /**
+   * GA SET-3K (C-SET11, D-SET-17): proveedores con los que entra la cuenta (`app_metadata.providers`: `"email"`,
+   * `"google"`, `"facebook"`…), en minúsculas y sin repetidos. Opcional en el TIPO solo para no romper los puertos a mano
+   * de los tests de IAM (construyen `AuthUserLite` enteros): el puerto real y el fake de GoTrue lo traen SIEMPRE.
+   * Ausente = no se sabe: quien decide con él (`oauthProvidersOf`, `lib/account-security-internal.ts`) falla cerrado.
+   */
+  providers?: string[];
 };
 export type AuthAdminErrorCode = "email_exists" | "not_found" | "weak_password" | "rate_limited" | "config" | "error";
 export type AuthAdminResult<T> = { ok: true; data: T } | { ok: false; code: AuthAdminErrorCode; message: string };
@@ -51,9 +58,22 @@ export interface AuthAdminPort {
    * sesión con el cliente de cookies adentro de la server action re-renderizaba /portal/ajustes sin sesión (ARC-E2E-H1).
    */
   signOut(jwt: string, scope: "global" | "local" | "others"): Promise<AuthAdminResult<null>>;
+  /**
+   * GA SET-3K (C-SET21): `email` cambia el email de acceso EN EL ACTO ([S20]: sin mail de Supabase, se entra con el nuevo
+   * y no con el viejo); va normalizado y SIEMPRE con `email_confirm: true` (un email cambiado sin confirmar dejaría la
+   * cuenta sin poder entrar). Un email de otra cuenta → `email_exists` sin cambiar nada ([S21]). Solo lo llama
+   * `lib/account-security-internal.ts` (guard `[GA-SET-3K-9]`), después de que el link llegó a ese buzón Y la sesión es
+   * de la cuenta.
+   */
   updateUserById(
     id: string,
-    p: { password?: string; emailConfirm?: boolean; fullName?: string | null; banDuration?: string | "none" }
+    p: {
+      password?: string;
+      emailConfirm?: boolean;
+      fullName?: string | null;
+      banDuration?: string | "none";
+      email?: string;
+    }
   ): Promise<AuthAdminResult<AuthUserLite>>;
   getUser(id: string): Promise<AuthAdminResult<AuthUserLite>>;
   findUserByEmail(email: string): Promise<AuthAdminResult<AuthUserLite | null>>; // pagina listUsers; match exacto normalizado
@@ -155,6 +175,22 @@ function configFail<T>(): AuthAdminResult<T> {
   return { ok: false, code: "config", message: MESSAGES.config };
 }
 
+/**
+ * GA SET-3K: `app_metadata.providers` (GoTrue lo mantiene con cada identidad vinculada) y, si no viene, los
+ * `identities[].provider`. Minúsculas, sin repetidos, solo identificadores cortos.
+ */
+export function providersOfUser(u: Pick<User, "app_metadata" | "identities">): string[] {
+  const out = new Set<string>();
+  const add = (v: unknown) => {
+    if (typeof v === "string" && /^[a-z0-9_-]{1,32}$/i.test(v)) out.add(v.toLowerCase());
+  };
+  const meta = (u.app_metadata ?? {}) as Record<string, unknown>;
+  if (Array.isArray(meta.providers)) meta.providers.forEach(add);
+  else add(meta.provider);
+  for (const i of u.identities ?? []) add(i?.provider);
+  return [...out].sort();
+}
+
 function toLite(u: User): AuthUserLite {
   // GoTrue devuelve `""` (no null) en email de cuentas solo-teléfono; `banned_until`
   // no viene en el tipo `User` de todas las versiones, se lee igual.
@@ -166,6 +202,7 @@ function toLite(u: User): AuthUserLite {
     lastSignInAt: u.last_sign_in_at ?? null,
     createdAt: u.created_at,
     bannedUntil: raw.banned_until ?? null,
+    providers: providersOfUser(u),
   };
 }
 
@@ -242,6 +279,14 @@ const supabasePort: AuthAdminPort = {
       // el resto (avatar de Google, etc.). `null` lo borra a propósito.
       if (p.fullName !== undefined) attrs.user_metadata = { full_name: cleanName(p.fullName) ?? null };
       if (p.banDuration !== undefined) attrs.ban_duration = p.banDuration;
+      // GA SET-3K (C-SET21): con `email`, confirmado SIEMPRE ([S20]); `emailConfirm: false` no lo des-confirmaría igual
+      // ([S11]). Vacío tras normalizar → error sin llamar (GoTrue lo rechazaría con un texto que no es nuestro).
+      if (p.email !== undefined) {
+        const email = normalizeEmail(p.email);
+        if (!email) return fail("updateUserById", { message: "email vacío" });
+        attrs.email = email;
+        attrs.email_confirm = true;
+      }
       const { data, error } = await c.auth.admin.updateUserById(id, attrs);
       return userResult("updateUserById", data, error);
     });

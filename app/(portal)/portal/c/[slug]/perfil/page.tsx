@@ -1,6 +1,10 @@
 /**
- * [PP-UI-PERFIL] `/portal/c/<slug>/perfil`: el Perfil DENTRO de un consultorio (plan §33 §5.1; prototipo
+ * [PP-UI-PERFIL] `/portal/c/<slug>/perfil`: **«Mis datos en <Consultorio>»** (plan §33 §5.1; prototipo
  * `design_source/pp0/consultorio.html#perfil`). Solo la marca del consultorio (la pone el layout).
+ *
+ * GA SET-3P (corrida 7, C-SET24): la pestaña pasa de «Perfil» a «Mis datos» y el título nombra al consultorio. La
+ * clave `perfil` y la ruta no cambian (D-SET-20). El `<title>` queda fijo («Mis datos»): ponerle el consultorio pediría
+ * un `generateMetadata` con su propia lectura del shell; el nombre ya está en el h1 y en la marca del layout.
  *
  * - **Tus datos en <Consultorio>**: lo que tiene la ficha de ESTE consultorio (`loadPortalClinicProfile`, allow-list
  *   C-PP6: datos administrativos, nunca notas ni HC). Lo que vale es lo que el consultorio aprobó.
@@ -8,9 +12,13 @@
  *   pedidos (son del propio paciente) y la marca «Cambio pedido» en cada fila. Sin «Anular pedido» (hallazgo 63).
  * - **Pedir un cambio**: hoja con el form (`ClinicChangeRequest`); el domicilio se elige de los de la cuenta. Con el
  *   consultorio suspendido no se ofrece (`canRequestChanges`).
- * - **Avisos por WhatsApp** del paciente y **Contacto del consultorio** (E4 / D-PP-4).
- * - **Cuenta**: «Cambiar de consultorio» (la hoja de PP0-b, o el hub con uno solo), «Tu cuenta» (el Perfil del hub) y
- *   cerrar sesión.
+ * - **Avisos por WhatsApp** del paciente y **Contacto del consultorio** (E4 / D-PP-4), con `id="contacto"`: se queda
+ *   acá hasta que AYU cree «Ayuda» (D-SET-21) y lo mueva (`ClinicContactList` queda exportado y sin cambios).
+ * - **Cuenta**: «Cambiar de consultorio» (la hoja de PP0-b, o el hub con uno solo), «Mi cuenta» (→ `/portal/perfil`:
+ *   datos personales, domicilios, avisos y cerrar sesión en todos lados) y cerrar sesión. «Cerrar sesión» se queda
+ *   también acá aunque su hogar sea Mi cuenta: la PWA instalada de un consultorio tiene alcance `/portal/c/<slug>/`
+ *   (`clinicPwaScope`) y salir no puede obligar a dejar la app (C-SET24, R20). No es una opción de configuración: la
+ *   regla del hogar único no aplica.
  *
  * Sin ficha vinculada: el layout ya cortó con 404/redirect; si igual llega `null`, el mismo 404.
  */
@@ -31,7 +39,7 @@ import { loadPortalClinicProfile } from "@/lib/portal-profile-internal";
 import { clinicHome, hubAddresses, hubProfile } from "@/lib/portal-paths";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Perfil" };
+export const metadata = { title: C.tab };
 
 export default async function ClinicProfilePage({ params }: { params: { slug: string } }) {
   const [shell, profile, wa] = await Promise.all([
@@ -61,8 +69,8 @@ export default async function ClinicProfilePage({ params }: { params: { slug: st
   return (
     <div className={s.page} data-clinic-profile="">
       <div>
-        <h1 className={s.title}>{C.title}</h1>
-        <p className={s.lead}>{C.lead(ctx.name)}</p>
+        <h1 className={s.title}>{C.title(ctx.name)}</h1>
+        <p className={s.lead}>{C.lead}</p>
       </div>
       <div className={s.grid}>
         <div className={s.col}>
@@ -112,7 +120,10 @@ export default async function ClinicProfilePage({ params }: { params: { slug: st
           <ClinicMessagingConsent slug={profile.slug} data={wa} />
         </div>
         <div className={s.col}>
-          <ClinicContactList contact={ctx.contact} />
+          {/* C-SET24: ancla estable para la ayuda (AYU lo muda a «Ayuda»; hasta entonces los links llegan acá). */}
+          <div id="contacto" data-clinic-contact="">
+            <ClinicContactList contact={ctx.contact} />
+          </div>
           <form id="clinic-sign-out" action={`/api/auth/sign-out?next=${encodeURIComponent(clinicHome(ctx.slug))}`} method="post" hidden />
           <PortalList title={C.account}>
             {/* PP0-b: la misma hoja «Tus consultorios» del header (con uno solo, link al hub). */}

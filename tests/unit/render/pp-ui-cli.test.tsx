@@ -197,7 +197,8 @@ describe("[PP-UI-CLI-R1] layout del consultorio", () => {
     const html = await render(ClinicLayout({ params: { slug: SLUG }, children: <p>hijo</p> }));
     expect(html).toContain('data-palette="mint"');
     expect(html).toContain("Kine Palermo");
-    for (const t of ["Inicio", "Turnos", "Documentos", "Pagos", "Perfil"]) expect(html).toContain(`>${t}<`);
+    // GA SET-3P (C-SET24): la quinta pestaña es «Mis datos» (clave y ruta `perfil`).
+    for (const t of ["Inicio", "Turnos", "Documentos", "Pagos", "Mis datos"]) expect(html).toContain(`>${t}<`);
     expect(html).not.toContain(PLATFORM_CREDIT);
     expect(html).not.toContain(BRAND_NAME);
     // PP0-b con UN consultorio: la marca lleva al hub (no hay hoja).

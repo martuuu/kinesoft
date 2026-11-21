@@ -207,14 +207,14 @@ describe("[PP-UI-HUB4] marco con sesión", () => {
   beforeEach(() => {
     st.hub = ok([clinic({ slug: "palermo" }), clinic({ slug: "belgrano" })]);
   });
-  it("barra del hub (4 pestañas de portalHubNav), flotante y oculta al bajar por defecto, SW montado", async () => {
+  // GA SET-3P (C-SET23): tres pestañas; Perfil y Ajustes se juntaron en «Mi cuenta».
+  it("barra del hub (3 pestañas de portalHubNav), flotante y oculta al bajar por defecto, SW montado", async () => {
     const out = await layout();
     const nav = out.slice(out.indexOf("<nav"), out.indexOf("</nav>"));
     for (const [href, label] of [
       ["/portal", "Inicio"],
       ["/portal/consultorios", "Consultorios"],
-      ["/portal/perfil", "Perfil"],
-      ["/portal/ajustes", "Ajustes"],
+      ["/portal/perfil", "Mi cuenta"],
     ]) {
       expect(nav).toContain(`href="${href}"`);
       expect(nav).toContain(label);
@@ -222,8 +222,8 @@ describe("[PP-UI-HUB4] marco con sesión", () => {
     expect(nav).toContain('data-variant="floating"');
     expect(nav).toContain("data-autohide");
     expect(out).toContain("data-test-sw");
-    // Avatar a Perfil + pie del riel con la cuenta.
-    expect(out).toMatch(/<a[^>]*aria-label="Tu perfil"[^>]*href="\/portal\/perfil"/);
+    // Avatar a Mi cuenta (GA SET-3P) + pie del riel con la cuenta.
+    expect(out).toMatch(/<a[^>]*aria-label="Mi cuenta"[^>]*href="\/portal\/perfil"/);
     expect(out).toContain("LF");
     expect(out).toContain("lucia@mail.com");
     expect(out).toContain("<p>contenido</p>");

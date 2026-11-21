@@ -40,7 +40,20 @@ vi.mock("@/lib/portal", () => ({ searchMyPortalPatients: vi.fn() }));
 // CF6c INT-W3 (SUP-UI-PORT-H4): la hoja «Eliminar mi cuenta» importa también la supresión (frontera del server action).
 vi.mock("@/lib/portal-erasure", () => ({ requestAccountErasure: vi.fn() }));
 vi.mock("@/lib/patient-user-profile", () => ({
-  getMyAccount: vi.fn(),
+  // GA SET-3P: «Domicilios quitados» y la Cuenta están en Mi cuenta (`/portal/perfil`), que lee la cuenta.
+  getMyAccount: async () => ({
+    ok: true,
+    data: {
+      email: "lucia@mail.com",
+      signInProvider: null,
+      onboarded: true,
+      profile: { firstName: "Lucía", lastName: "Fernández", documentId: null, dateOfBirth: null, phone: null, updatedAt: "2026-11-01T10:00:00.000Z" },
+      billing: { billingName: null, billingTaxId: null, billingTaxIdKind: null, billingTaxCondition: null },
+      addresses: [],
+      canAddAddress: true,
+      clinics: [],
+    },
+  }),
   updateMyProfile: vi.fn(),
   addAddress: vi.fn(),
   updateAddress: vi.fn(),
@@ -64,7 +77,7 @@ vi.mock("@/lib/portal-profile", () => ({ requestPortalProfileChange: vi.fn(), si
 vi.mock("@/lib/env", async (orig) => ({ ...(await orig<typeof import("@/lib/env")>()), whatsappMode: () => "off" }));
 vi.mock("next/headers", () => ({ cookies: () => ({ get: () => undefined }) }));
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/portal/ajustes",
+  usePathname: () => "/portal/perfil",
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
   redirect: (to: string) => {
     throw new Error(`REDIRECT:${to}`);
@@ -76,7 +89,8 @@ vi.mock("next/navigation", () => ({
 
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactNode } from "react";
-import SettingsPage from "@/app/(portal)/portal/(hub)/ajustes/page";
+// GA SET-3P (C-SET23): Ajustes se juntó con Perfil en «Mi cuenta»; lo de Ajustes vive en `/portal/perfil`.
+import SettingsPage from "@/app/(portal)/portal/(hub)/perfil/page";
 import { AddressForm } from "@/components/portal/profile/address-form";
 import * as copy from "@/components/portal/profile/profile-copy";
 import { PrivacidadContent } from "@/components/legal/privacidad-content";
@@ -141,12 +155,13 @@ describe("[ARC-U-PORT] Ajustes: domicilios quitados", () => {
 
   it("[ARC-U-PORT2] sin domicilios quitados, o si la lectura falla: sin la sección y el resto de Ajustes igual", async () => {
     const empty = await html(SettingsPage());
-    expect(empty).not.toContain("Domicilios quitados");
+    // GA SET-3P: la pista de Domicilios nombra la lista («queda en “Domicilios quitados”»): se mira el título de la sección.
+    expect(empty).not.toMatch(/<h2[^>]*>Domicilios quitados</);
     expect(empty).not.toContain("data-restore-address");
     expect(empty).toContain("Eliminar mi cuenta");
     st.archived = { ok: false, error: "Tu sesión venció." };
     const failed = await html(SettingsPage());
-    expect(failed).not.toContain("Domicilios quitados");
+    expect(failed).not.toMatch(/<h2[^>]*>Domicilios quitados</);
     expect(failed).toContain("Cerrar sesión");
   });
 });
@@ -183,6 +198,8 @@ describe("[ARC-U-PORT] «Eliminar mi cuenta» archiva en el acto", () => {
     expect(t).toMatch(/recuperar/);
     expect(t).toMatch(/sin plazo|no hay un plazo/i);
     expect(t).toContain("Ley 26.529");
+    // GA SET-3P: el texto VIGENTE no se toca ([CF6-LEG-TXT1], sha256): sigue enlazando la ruta vieja, que redirige a
+    // «Mi cuenta» › Cuenta (`hubLegacySettings()`).
     expect(section).toContain('href="/portal/ajustes"');
     expect(section).toContain('href="/contacto?motivo=privacidad"');
     // Lo de PP (pedido revisado por soporte) ya no es cierto.
@@ -206,6 +223,6 @@ describe("[ARC-U-PORT] «Eliminar mi cuenta» archiva en el acto", () => {
         doneHref="/portal/perfil"
       />
     );
-    expect(text(out)).toMatch(/restaurarlo desde Ajustes/);
+    expect(text(out)).toMatch(/restaurarlo desde «Domicilios quitados», en Mi cuenta/);
   });
 });

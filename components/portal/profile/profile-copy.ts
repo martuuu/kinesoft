@@ -5,14 +5,20 @@
  * (hallazgo 67). Voseo. BC4 (ARC-U-PORT, C-ARC8): «Eliminar mi cuenta» ARCHIVA la cuenta en el acto (ya no es el pedido
  * al soporte de G3) y los domicilios quitados se restauran desde Ajustes («Domicilios quitados»).
  *
+ * GA SET-3P (corrida 7, C-SET23/C-SET24, Anexo C del diseño `wip-20/ga-set-design.md`): el hub junta Perfil y Ajustes en
+ * **«Mi cuenta»** (`/portal/perfil`, secciones Mis datos · Avisos · App · Legales · Cuenta; `/portal/ajustes` redirige a
+ * `#cuenta`) y, dentro de un consultorio, la pestaña pasa a **«Mis datos»** con el título «Mis datos en <consultorio>».
+ * La sección con cerrar sesión y eliminar la cuenta sigue llamándose «Cuenta» (D-SET-23: el paso 2 de Privacidad la
+ * cita). El email del paciente se muestra («Email de ingreso») y no se cambia (D-SET-22, ADR-043).
+ *
  * Sin imports a propósito: lo leen las islas de cliente (ver `profile-format.ts`). Los textos que ya fija el contrato de
  * la cuenta (`BILLING_DATA_LEGEND`, `NO_CARDS_NOTE`, `ADDRESSES_FOOT`, `PROPAGATION_FOOT`…) NO se copian acá: las pages
  * server los importan de `lib/patient-user-profile-types.ts` y los pasan.
  */
 
 export const PROFILE_COPY = {
-  title: "Perfil",
-  back: "Perfil",
+  title: "Mi cuenta",
+  back: "Mi cuenta",
   personal: "Datos personales",
   addresses: "Domicilios",
   billing: "Datos de facturación",
@@ -51,9 +57,10 @@ export const PROFILE_COPY = {
   remove: "Quitar domicilio",
   removing: "Quitando…",
   removeTitle: "¿Quitar este domicilio?",
-  // BC4 (C-ARC8): «Quitar» archiva con motivo `user`; vuelve con [Restaurar] en Ajustes › «Domicilios quitados».
+  // BC4 (C-ARC8): «Quitar» archiva con motivo `user`; vuelve con [Restaurar] en «Domicilios quitados». SET-3P: esa lista
+  // ahora está en Mi cuenta, debajo de Domicilios (antes en Ajustes).
   removeText:
-    "Deja de aparecer en tu perfil. Si era el principal, pasa a serlo el que cargaste primero. Podés restaurarlo desde Ajustes.",
+    "Deja de aparecer en tu cuenta. Si era el principal, pasa a serlo el que cargaste primero. Podés restaurarlo desde «Domicilios quitados», en Mi cuenta.",
   removeConfirm: "Sí, quitarlo",
   cancel: "Volver",
   billingName: "Nombre o razón social",
@@ -62,8 +69,34 @@ export const PROFILE_COPY = {
   billingCondition: "Condición frente al IVA",
 } as const;
 
+/**
+ * GA SET-3P (C-SET23): las secciones de «Mi cuenta» con sus anclas. El orden es el de la página; las anclas las usan los
+ * links de afuera (`hubSettings()` = `#cuenta`, el que citan los textos legales) y no se renombran.
+ */
+export const MY_ACCOUNT_SECTIONS = [
+  { id: "datos", label: "Mis datos" },
+  { id: "avisos", label: "Avisos" },
+  { id: "app", label: "App" },
+  { id: "legales", label: "Legales" },
+  { id: "cuenta", label: "Cuenta" },
+] as const;
+export type MyAccountSectionId = (typeof MY_ACCOUNT_SECTIONS)[number]["id"];
+
+export const MY_ACCOUNT_COPY = {
+  title: "Mi cuenta",
+  /** D-SET-22: se muestra y no se cambia (la identidad del paciente es el email, ADR-043). */
+  loginEmail: "Email de ingreso",
+  loginEmailFoot: "Con este email entrás al portal. Para cambiarlo, escribinos.",
+} as const;
+
+/** Rótulo de una sección de «Mi cuenta» por su ancla (los títulos visibles salen de acá y del copy de cada isla). */
+export function myAccountSectionLabel(id: MyAccountSectionId): string {
+  return MY_ACCOUNT_SECTIONS.find((x) => x.id === id)!.label;
+}
+
+/** Copy de las secciones Avisos · App · Legales · Cuenta (eran la página «Ajustes»; ahora viven en «Mi cuenta»). */
 export const SETTINGS_COPY = {
-  title: "Ajustes",
+  title: "Mi cuenta",
   notices: "Avisos",
   app: "App",
   installTitle: (name: string) => `Instalar ${name}`,
@@ -175,10 +208,11 @@ export function deleteSheetCopy(erase: boolean): { archived: string; records: st
 export const ARCHIVED_ADDRESSES_COPY = {
   title: "Domicilios quitados",
   /**
-   * ZB-15: pie de la lista de Domicilios del Perfil, link a Ajustes (antes solo lo decía una vez el aviso de quitar).
-   * Siempre, sin saber si hay alguno quitado: leerlo sumaría sentencias a `/portal/perfil` (la cuenta sale en 3).
+   * ZB-15: pie de la lista de Domicilios (antes solo lo decía una vez el aviso de quitar). SET-3P: la lista de quitados
+   * está ahora en la MISMA página, justo debajo, y no se pinta si no hay ninguno: la pista ya no es un link (a Ajustes
+   * llevaba a otra página; a un ancla que puede no existir no lleva a nada).
    */
-  hint: "Los que quites quedan en Ajustes.",
+  hint: "Si quitás uno, queda en «Domicilios quitados» y lo podés restaurar.",
   foot: "Los que quitaste de tu perfil. Al restaurar uno, vuelve a tus domicilios.",
   removedOn: (date: string) => `Quitado el ${date}`,
   restore: "Restaurar",
@@ -188,8 +222,11 @@ export const ARCHIVED_ADDRESSES_COPY = {
 } as const;
 
 export const CLINIC_PROFILE_COPY = {
-  title: "Perfil",
-  lead: (clinic: string) => `Tus datos en ${clinic}`,
+  /** Rótulo de la pestaña y `<title>` (C-SET24). */
+  tab: "Mis datos",
+  /** Título de la página: el consultorio va en el título (C-SET24). */
+  title: (clinic: string) => `Mis datos en ${clinic}`,
+  lead: "Lo que el consultorio tiene cargado de vos. Si algo cambió, pedí el cambio acá.",
   pending: (clinic: string) => `${clinic} lo tiene que aprobar.`,
   pendingTag: "Cambio pedido",
   request: "Pedir un cambio",
@@ -216,7 +253,7 @@ export const CLINIC_PROFILE_COPY = {
   call: "Llamar",
   directions: "Cómo llegar",
   account: "Cuenta",
-  yourAccount: "Tu cuenta",
-  yourAccountSub: "Datos personales, domicilios, facturación y avisos",
+  yourAccount: "Mi cuenta",
+  yourAccountSub: "Tus datos personales, domicilios, avisos y cerrar sesión.",
   noContact: "El consultorio no cargó un teléfono para mostrar acá.",
 } as const;

@@ -397,6 +397,11 @@ si lo preferís en PDF o Word, te lo mandamos.
 
 ### Anexo B · Borrador v2 con sus diferencias
 
+> **Cambio de rótulo del 21-nov (GA corrida 7, SET-3P):** en el portal, «Ajustes» pasó a llamarse **«Mi cuenta»**. El borrador
+> v2 ya dice «Mi cuenta» (`next/privacidad-content.tsx` y `next/terminos-content.tsx`); si el PDF que tiene el abogado dice
+> «Ajustes», es solo el nombre de la pantalla. El texto vigente (v1) no cambió: su link sigue en `/portal/ajustes`, que
+> redirige a Mi cuenta.
+
 El borrador vive en `components/legal/next/*` y se ve **solo** en la vista previa de Plataforma (Plataforma › Legales),
 con el cartel «Borrador · no vigente». Te lo mandamos en PDF o Word junto con este informe. Cada punto que depende de una
 respuesta tuya está marcado en el código con la pregunta (A1…A13). Resumen de lo que cambia respecto del v1, **como quedó

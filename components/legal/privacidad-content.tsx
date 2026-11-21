@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { BRAND_NAME } from "@/lib/brand";
 import { LEGAL_ENTITY, TERMS_PATH } from "@/lib/legal";
-import { hubSettings } from "@/lib/portal-paths";
+import { hubLegacySettings } from "@/lib/portal-paths";
 import { LegalDocument, legalEntityLine, type EntityData, type LegalSection } from "./legal-document";
 import s from "./legal-document.module.css";
 import { PRIVACY_CONTACT_HREF } from "./legal-constants";
@@ -266,7 +266,7 @@ function sections(entity: EntityData): LegalSection[] {
           <ol>
             <li>
               Entrá al portal y abrí{" "}
-              <Link href={hubSettings()} prefetch={false}>
+              <Link href={hubLegacySettings()} prefetch={false}>
                 Ajustes
               </Link>
               .

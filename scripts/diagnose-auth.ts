@@ -52,6 +52,23 @@
  * Nunca imprime un código: solo `ok`/`reason` y el LARGO. Con verde, Martin puede pasar
  * `PORTAL_AUTH_MODE=otp` (C-PP2).
  *
+ * GA SET-3K (C-SET21, seguridad de la cuenta) suma S20..S28 con tres emails derivados más (`+ks-diag-acct`, la cuenta
+ * con clave; `+ks-diag-acct2`, el email nuevo; `+ks-diag-acct3`, otra cuenta) y clientes de sesión con la anon key
+ * (como el navegador: `signInWithPassword`, `signOut`, `refreshSession`, `updateUser`, `mfa`):
+ *   [S20] admin.updateUserById(id, { email, email_confirm }) cambia el email en el acto: entra con el nuevo, no con el
+ *         viejo (que no llegue NINGÚN mail de Supabase al buzón nuevo se mira a mano: el script lo recuerda).
+ *   [S21] con el email de otra cuenta → email_exists, sin cambiar nada.
+ *   [S22] updateUser({ password }) desde una sesión anda sin nonce («Secure password change» apagado).
+ *   [S23] signOut({ scope: "others" }) deja viva la actual; la otra no pasa getUser ni renueva.
+ *   [S24] cliente sin persistencia: login + signOut local no toca las otras; 3 claves mal = invalid_credentials (no 429).
+ *   [S25] cuenta de Google (`--oauth-user-id <id>` de una cuenta de prueba creada con Google; sin él, SKIP): providers sin
+ *         "email" y signInWithPassword = invalid_credentials.
+ *   [S26] MANUAL: entrar con Google después de S20 abre el MISMO usuario y no le pisa el email (se informa el paso).
+ *   [S27] informa `exp − iat` del access token; avisa si pasa de 3.600 s.
+ *   [S28] con un TOTP verificado y una sesión AAL1, updateUser({ password }) → insufficient_aal; por el admin cambia la
+ *         clave y cierra TODAS las sesiones.
+ * Nunca imprime contraseñas, tokens ni el secreto del TOTP. Con FAIL en S20/S21 el cambio de email NO sale a prod.
+ *
  * Modo `--fake`: corre el MISMO script contra `tests/helpers/gotrue-fake.ts` (sin red, sin
  * variables). Sirve para verificar el script y que el fake cumple lo que el script exige;
  * NO prueba nada de Supabase.
@@ -65,7 +82,7 @@
  *   npx tsx --conditions=react-server scripts/diagnose-auth.ts --fake [--otp-length 8]
  * Sale con código 1 si algún supuesto da FAIL.
  */
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { AuthClient } from "@supabase/supabase-js";
 import {
   __setAuthAdminForTests,
@@ -120,8 +137,28 @@ function derive(email: string, tag: string): string {
  */
 type RecoveryOtp = (email: string) => Promise<string | null>;
 
+/**
+ * GA SET-3K: lo mínimo de un cliente de Auth con la anon key (el `AuthClient` de supabase-js sin persistencia; en
+ * `--fake`, `GotrueFake.cookieClient`). La sesión vive en memoria del cliente: cada cliente es «un dispositivo».
+ */
+type DiagError = { code?: string; status?: number; message?: string } | null;
+type DiagSessionClient = {
+  signInWithPassword(p: { email: string; password: string }): Promise<{ data: { session: { access_token: string } | null } | null; error: DiagError }>;
+  signOut(p: { scope: "global" | "local" | "others" }): Promise<{ error: DiagError }>;
+  refreshSession(): Promise<{ data: { session: { access_token: string } | null } | null; error: DiagError }>;
+  updateUser(p: { password: string }): Promise<{ error: DiagError }>;
+  getUser(): Promise<{ data: { user: { id: string } | null } | null; error: DiagError }>;
+};
+type AccountEnv = {
+  sessionClient: () => DiagSessionClient;
+  /** Deja a `userId` con un TOTP VERIFICADO (real: enroll + verify con el código calculado acá; fake: lo siembra). */
+  verifiedTotp: (userId: string, email: string, password: string) => Promise<boolean>;
+  /** [S25] id de una cuenta de Google de prueba (real: `--oauth-user-id`; fake: la siembra). null = SKIP. */
+  oauthUserId: () => Promise<string | null>;
+};
+
 async function setup(): Promise<
-  | { ok: true; email: string; label: string; verifyClient: () => OtpVerifyClient; recoveryOtp: RecoveryOtp }
+  | { ok: true; email: string; label: string; verifyClient: () => OtpVerifyClient; recoveryOtp: RecoveryOtp; account: AccountEnv }
   | { ok: false; exit: number }
 > {
   if (process.argv.includes("--fake")) {
@@ -135,12 +172,21 @@ async function setup(): Promise<
       const r = await fake.generateLink({ type: "recovery", email: e });
       return r.ok ? fake.lastOtp(e) : null;
     };
+    const account: AccountEnv = {
+      sessionClient: () => fake.cookieClient(fake.newJar()).auth as unknown as DiagSessionClient,
+      verifiedTotp: async (userId) => {
+        fake.factors.set(userId, [{ id: randomUUID(), factorType: "totp", status: "verified" }]);
+        return true;
+      },
+      oauthUserId: async () => fake.seedUser({ email: derive(email, "ks-diag-oauth"), password: null, providers: ["google"] }).id,
+    };
     return {
       ok: true,
       email,
       label: "GoTrue FALSO (tests/helpers/gotrue-fake.ts)",
       verifyClient: () => fake.authClient(),
       recoveryOtp,
+      account,
     };
   }
 
@@ -207,7 +253,46 @@ async function setup(): Promise<
     const otp: unknown = data?.properties?.email_otp;
     return typeof otp === "string" ? otp : null;
   };
-  return { ok: true, email, label: `proyecto ${host}`, verifyClient, recoveryOtp };
+  const anonAuth = () =>
+    new AuthClient({
+      url: authUrl,
+      headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` },
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    });
+  const account: AccountEnv = {
+    sessionClient: () => anonAuth() as unknown as DiagSessionClient,
+    verifiedTotp: async (_userId, e, pw) => {
+      const c = anonAuth();
+      const si = await c.signInWithPassword({ email: e, password: pw });
+      if (si.error) return false;
+      const en = await c.mfa.enroll({ factorType: "totp" });
+      if (en.error || !en.data || en.data.type !== "totp") return false;
+      const v = await c.mfa.challengeAndVerify({ factorId: en.data.id, code: totpNow(en.data.totp.secret) });
+      await c.signOut({ scope: "local" });
+      return !v.error;
+    },
+    oauthUserId: async () => argValue("oauth-user-id")?.trim() || null,
+  };
+  return { ok: true, email, label: `proyecto ${host}`, verifyClient, recoveryOtp, account };
+}
+
+/** RFC 6238 (SHA-1, 30 s, 6 dígitos) sobre el secreto base32 del enroll. Solo para S28; nunca se imprime. */
+function totpNow(secretB32: string, nowMs = Date.now()): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const ch of secretB32.replace(/=+$/, "").toUpperCase()) {
+    const v = alphabet.indexOf(ch);
+    if (v >= 0) bits += v.toString(2).padStart(5, "0");
+  }
+  const key = Buffer.from(bits.match(/.{8}/g)?.map((b) => parseInt(b, 2)) ?? []);
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(nowMs / 1000 / 30)));
+  const mac = createHmac("sha1", key).update(counter).digest();
+  const off = mac[mac.length - 1] & 0xf;
+  const code = ((mac.readUInt32BE(off) & 0x7fffffff) % 1_000_000).toString();
+  return code.padStart(6, "0");
 }
 
 async function main(): Promise<number> {
@@ -219,13 +304,16 @@ async function main(): Promise<number> {
   const emailNone = derive(email, "ks-diag-none"); // recovery sobre email sin cuenta [S3]
   const emailOtp = derive(email, "ks-diag-otp"); // código a un email sin cuenta [S13-S17]
   const emailOtp2 = derive(email, "ks-diag-otp2"); // cuenta nueva con dos códigos [S16n]
+  const emailAcct = derive(email, "ks-diag-acct"); // GA SET-3K: la cuenta con clave [S20-S24, S27, S28]
+  const emailAcctNew = derive(email, "ks-diag-acct2"); // …su email nuevo [S20]
+  const emailAcctOther = derive(email, "ks-diag-acct3"); // …otra cuenta [S21]
   console.log(`[${NAME}] ${env.label} · emails ${email}, ${emailMl}, ${emailNone}, ${emailOtp}, ${emailOtp2}`);
 
   const a = authAdmin();
   const created = new Set<string>();
 
   // Precondición: ninguno tiene cuenta. Si alguno la tiene, NO se toca.
-  for (const e of [email, emailMl, emailNone, emailOtp, emailOtp2]) {
+  for (const e of [email, emailMl, emailNone, emailOtp, emailOtp2, emailAcct, emailAcctNew, emailAcctOther]) {
     const r = await a.findUserByEmail(e);
     if (!r.ok) {
       console.error(`[${NAME}] findUserByEmail(${e}) falló (${show(r)}): reviso config/red antes de seguir.`);
@@ -364,6 +452,9 @@ async function main(): Promise<number> {
     // S13-S17 · código por email del portal (PP-OTP-PORT). El canje va por el puerto REAL de la app (`createOtpPort`)
     // con un cliente anónimo; los resultados se muestran como `ok` / `reason=…`, nunca el código.
     await otpChecks({ emailOtp, emailOtp2, created, verifyClient: env.verifyClient, recoveryOtp: env.recoveryOtp });
+
+    // S20-S28 · seguridad de la cuenta (GA SET-3K). Cuentas propias, borradas en la limpieza de abajo.
+    await accountChecks({ emailAcct, emailAcctNew, emailAcctOther, created, env: env.account });
 
     // Baja
     const del = await a.deleteUser(id);
@@ -515,6 +606,158 @@ async function otpChecks(p: {
     );
   } else {
     check("S18", "generateLink recovery trae email_otp de 6 a 8 dígitos", false, rc ? "no son 6 a 8 dígitos" : "sin email_otp");
+  }
+}
+
+const errCode = (e: DiagError): string => (e ? `code=${e.code ?? "?"} status=${e.status ?? "?"}` : "ok");
+
+function skip(id: string, desc: string, detail: string) {
+  console.log(`SKIP  ${id.padEnd(5)} ${desc}  (${detail})`);
+}
+
+async function accountChecks(p: {
+  emailAcct: string;
+  emailAcctNew: string;
+  emailAcctOther: string;
+  created: Set<string>;
+  env: AccountEnv;
+}): Promise<void> {
+  const a = authAdmin();
+  const pw1 = `Kd-${randomBytes(18).toString("base64url")}`;
+  const pw2 = `Kd-${randomBytes(18).toString("base64url")}`;
+  const pw3 = `Kd-${randomBytes(18).toString("base64url")}`;
+  const acct = await a.createUser({ email: p.emailAcct, password: pw1, emailConfirm: true });
+  if (!acct.ok) {
+    check("S20", "crear la cuenta con clave para S20..S28", false, show(acct));
+    return;
+  }
+  p.created.add(acct.data.id);
+  const id = acct.data.id;
+  const other = await a.createUser({ email: p.emailAcctOther, password: pw1, emailConfirm: true });
+  if (other.ok) p.created.add(other.data.id);
+
+  // S24 · cliente sin persistencia + clave mal (antes de S20: con el email original).
+  const keep = p.env.sessionClient();
+  const k = await keep.signInWithPassword({ email: p.emailAcct, password: pw1 });
+  const wrong: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const w = await p.env.sessionClient().signInWithPassword({ email: p.emailAcct, password: `mal-${i}-${pw1}` });
+    wrong.push(w.error?.code ?? (w.error?.status === 400 ? "400" : String(w.error?.status ?? "ok")));
+  }
+  const throwaway = p.env.sessionClient();
+  const t = await throwaway.signInWithPassword({ email: p.emailAcct, password: pw1 });
+  const tOut = await throwaway.signOut({ scope: "local" });
+  const keepAlive = await keep.getUser();
+  check(
+    "S24",
+    "sin persistencia: login + signOut local no toca la otra sesión; 3 claves mal = invalid_credentials (no 429)",
+    !k.error && !t.error && !tOut.error && !!keepAlive.data?.user && wrong.every((c) => c === "invalid_credentials" || c === "400"),
+    `claves mal=[${wrong.join(",")}], otra sesión ${keepAlive.data?.user ? "viva" : "CERRADA"}`
+  );
+
+  // S27 · vida del access token.
+  const tok = k.data?.session?.access_token;
+  let ttl: number | null = null;
+  try {
+    const pl = JSON.parse(Buffer.from((tok ?? "").split(".")[1] ?? "", "base64url").toString("utf8")) as { exp?: number; iat?: number };
+    ttl = typeof pl.exp === "number" && typeof pl.iat === "number" ? pl.exp - pl.iat : null;
+  } catch {
+    ttl = null;
+  }
+  check("S27", "el access token trae iat/exp (vida informada)", ttl !== null, `exp−iat=${ttl ?? "?"} s`);
+  if (ttl !== null && ttl > 3600) {
+    console.log(`WARN  S27   el access token dura ${ttl} s (> 3.600): revisá «JWT expiry» en Supabase → Auth → Sessions.`);
+  }
+
+  // S23 · signOut others.
+  const d1 = p.env.sessionClient();
+  const d2 = p.env.sessionClient();
+  await d1.signInWithPassword({ email: p.emailAcct, password: pw1 });
+  await d2.signInWithPassword({ email: p.emailAcct, password: pw1 });
+  const so = await d1.signOut({ scope: "others" });
+  const u1 = await d1.getUser();
+  const u2 = await d2.getUser();
+  const r2 = await d2.refreshSession();
+  check(
+    "S23",
+    "signOut others: la actual sigue; la otra no pasa getUser ni renueva",
+    !so.error && !!u1.data?.user && !u2.data?.user && !!r2.error,
+    `signOut ${errCode(so.error)}, actual ${u1.data?.user ? "viva" : "CERRADA"}, otra getUser ${u2.data?.user ? "VIVA" : "rechazada"}, refresh ${errCode(r2.error)}`
+  );
+
+  // S22 · updateUser({ password }) desde la sesión, sin nonce.
+  const up = await d1.updateUser({ password: pw2 });
+  check(
+    "S22",
+    "updateUser({ password }) desde la sesión anda sin nonce",
+    !up.error,
+    `${errCode(up.error)}${up.error?.code?.startsWith("reauthentication") ? " → apagá «Secure password change» (EXTERNAL-CONFIG)" : ""}`
+  );
+  const pwNow = up.error ? pw1 : pw2;
+
+  // S20 · email en el acto.
+  const ch = await a.updateUserById(id, { email: p.emailAcctNew });
+  const inNew = await p.env.sessionClient().signInWithPassword({ email: p.emailAcctNew, password: pwNow });
+  const inOld = await p.env.sessionClient().signInWithPassword({ email: p.emailAcct, password: pwNow });
+  check(
+    "S20",
+    "updateUserById({ email }) cambia el email en el acto: entra con el nuevo y no con el viejo",
+    ch.ok && ch.data.email === p.emailAcctNew && !!ch.data.emailConfirmedAt && !inNew.error && !!inOld.error,
+    `${show(ch)}, nuevo ${errCode(inNew.error)}, viejo ${inOld.error ? "rechazado" : "ENTRA"}`
+  );
+  console.log(`INFO  S20   mirá el buzón ${p.emailAcctNew}: NO tiene que haber llegado ningún mail de Supabase.`);
+
+  // S21 · email de otra cuenta.
+  if (other.ok) {
+    const dup = await a.updateUserById(id, { email: p.emailAcctOther });
+    const after = await a.getUser(id);
+    check(
+      "S21",
+      "updateUserById con el email de OTRA cuenta → email_exists y no cambia nada",
+      !dup.ok && dup.code === "email_exists" && after.ok && after.data.email === p.emailAcctNew,
+      `${show(dup)}, email ${after.ok && after.data.email === p.emailAcctNew ? "sin cambios" : "CAMBIÓ"}`
+    );
+  } else {
+    check("S21", "crear la otra cuenta para S21", false, show(other));
+  }
+
+  // S25 · cuenta de Google.
+  const oid = await p.env.oauthUserId();
+  if (!oid) {
+    skip("S25", "cuenta de Google sin clave", "pasá --oauth-user-id <id> de una cuenta de prueba creada con Google");
+  } else {
+    const g = await a.getUser(oid);
+    const providers = g.ok ? (g.data.providers ?? []) : [];
+    const gi = g.ok && g.data.email ? await p.env.sessionClient().signInWithPassword({ email: g.data.email, password: pw3 }) : null;
+    check(
+      "S25",
+      "cuenta de Google: providers sin «email» y signInWithPassword = invalid_credentials",
+      g.ok && providers.length > 0 && !providers.includes("email") && !!gi?.error && (gi.error.code === "invalid_credentials" || gi.error.status === 400),
+      `${show(g)}, providers=[${providers.join(",")}], clave ${gi?.error ? errCode(gi.error) : "ENTRA"}`
+    );
+  }
+  console.log(
+    `MANUAL S26  con una cuenta de prueba de Google: cambiale el email con S20 (admin) y volvé a entrar con Google. Tiene que ` +
+      `abrir el MISMO usuario (mismo id) y no pisarle el email. Si no, D-SET-17 se decide con otro dato.`
+  );
+
+  // S28 · TOTP verificado + AAL1.
+  const totp = await p.env.verifiedTotp(id, p.emailAcctNew, pwNow);
+  if (!totp) {
+    check("S28", "enrolar y verificar un TOTP para S28", false, "no se pudo (¿MFA TOTP apagado en el proyecto?)");
+  } else {
+    const aal1 = p.env.sessionClient();
+    await aal1.signInWithPassword({ email: p.emailAcctNew, password: pwNow });
+    const blocked = await aal1.updateUser({ password: pw3 });
+    const adminPw = await a.updateUserById(id, { password: pw3 });
+    const after = await aal1.getUser();
+    const fresh = await p.env.sessionClient().signInWithPassword({ email: p.emailAcctNew, password: pw3 });
+    check(
+      "S28",
+      "TOTP + AAL1: updateUser → insufficient_aal; el admin cambia la clave y cierra TODAS las sesiones",
+      blocked.error?.code === "insufficient_aal" && adminPw.ok && !after.data?.user && !fresh.error,
+      `updateUser ${errCode(blocked.error)}, admin ${show(adminPw)}, sesión AAL1 ${after.data?.user ? "VIVA" : "cerrada"}, clave nueva ${errCode(fresh.error)}`
+    );
   }
 }
 

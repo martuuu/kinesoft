@@ -29,7 +29,7 @@ export function ClinicHeader({
   const pathname = usePathname();
   const back = clinicBackTarget(slug, pathname, treatmentLabel);
   const avatar = (
-    <Link href={clinicProfile(slug)} className={s.avatar} aria-label="Tu perfil">
+    <Link href={clinicProfile(slug)} className={s.avatar} aria-label="Mis datos">
       <span aria-hidden="true">{initials}</span>
     </Link>
   );
