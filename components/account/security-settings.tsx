@@ -187,6 +187,7 @@ function SecuritySettingsInner({ overview, emailMasked, backHref, embedded = fal
           <EmailCard
             email={account.email}
             canChangeEmail={account.canChangeEmail}
+            emailLocked={account.emailLocked}
             oauthProviders={account.oauthProviders}
             pendingEmailChange={account.pendingEmailChange}
             onChanged={refresh}

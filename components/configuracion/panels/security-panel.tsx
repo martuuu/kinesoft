@@ -53,6 +53,18 @@ export function SecurityPanel({ initial = null }: { initial?: AccountSecurityOve
     if (initial === null) void load();
   }, [initial, load]);
 
+  // C7-QA-2: el salto a `#sesiones` / `#dos-pasos` (buscador, menús, links) llega antes de que el panel monte las anclas
+  // (chunk + `getAccountSecurityOverview` al abrir): el navegador no encuentra el id y no baja. Al pasar a `ready`, una
+  // vez por carga, se reintenta el salto al `location.hash` (sin animación: `reducedMotion` y el estado final igual).
+  const ready = data !== null;
+  useEffect(() => {
+    if (!ready) return;
+    const id = typeof window === "undefined" ? "" : decodeURIComponent(window.location.hash.replace(/^#/, ""));
+    if (!id) return;
+    const raf = window.requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: "start" }));
+    return () => window.cancelAnimationFrame(raf);
+  }, [ready]);
+
   const retry = async () => {
     setRetrying(true);
     try {

@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { arsRe } from "./support/aus";
 import { cf6Page, createMhrcTenant, deleteMhrcTenant, MHRC_CENTS, MHRC_NAMES, withDb, type MhrcTenant } from "./support/cf6";
 import { expectNoHorizontalScroll } from "./support/pp-e2e-a";
+import { gotoConfigTab } from "./support/config-nav";
 
 /**
  * [CF6-MHRC-E2E1..3] CF6a · MH + RC (W4) · anexo B §B.7 de `wip-20/cf6-design-psm.md`, de punta a punta contra el server
@@ -31,9 +32,9 @@ const HISTORY = {
   ruling: "Vigente",
 } as const;
 
-/** La tarjeta «Cargo por ausencia» de Configuración › General (la misma ancla que `[AUS-E2E1]`). */
+/** La tarjeta «Cargo por ausencia» de Configuración › «Cancelaciones, seña y ausencias» (GA SET-1: `politica#cargo`). */
 async function openFeeCard(page: Page): Promise<Locator> {
-  await page.goto("/configuracion?tab=general");
+  await gotoConfigTab(page, "politica");
   const card = page.locator("[data-absence-fee-card]");
   await expect(card).toBeVisible({ timeout: 15_000 });
   return card;

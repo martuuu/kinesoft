@@ -75,7 +75,8 @@ export function hubBilling(): string {
 /**
  * GA SET-3P (C-SET23, D-SET-20): «Ajustes» se juntó con Perfil en «Mi cuenta». Lo que era Ajustes (avisos, app,
  * legales, cerrar sesión y eliminar la cuenta) termina en la sección «Cuenta» de `/portal/perfil`; este destino lo usan
- * los textos legales («abrí Ajustes y, en Cuenta, …») y el redirect de la ruta vieja. La ruta `/portal/ajustes` sigue
+ * el link de la Política de privacidad (`privacidad-content.tsx`), la incorporación y el redirect de la ruta vieja. Los
+ * textos legales VIGENTES todavía dicen «Ajustes» (cambiarlos es una versión nueva con el abogado, push A/B de CF6c). La ruta `/portal/ajustes` sigue
  * existiendo (marcadores, la PWA instalada, los E2E viejos) y redirige acá: `hubLegacySettings()`.
  */
 export function hubSettings(): string {

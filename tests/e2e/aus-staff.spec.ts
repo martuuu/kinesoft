@@ -22,6 +22,7 @@ import {
   withDb,
   type AusTenant,
 } from "./support/aus";
+import { gotoConfigTab } from "./support/config-nav";
 
 /**
  * BC3 · AUS-E2E (W4) · el cargo por ausencia del lado del STAFF, contra el Mercado Pago FALSO (`MP_CONNECT_MODE=fake`):
@@ -96,8 +97,9 @@ test("[AUS-E2E1] staff marca Ausente → «Cobrar» → link → el paciente pag
       await staff.ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(staff.page.url()).origin });
       await connectSellerViaUi(staff.page, f);
 
-      // ── Configuración › General › «Cargo por ausencia» (nace apagado, D-AUS-22) ──
-      await staff.page.goto("/configuracion?tab=general");
+      // ── Configuración › «Cancelaciones, seña y ausencias» › «Cargo por ausencia» (nace apagado, D-AUS-22) ──
+      // GA SET-1 (§2.2): la tarjeta se mudó de General a `politica#cargo`.
+      await gotoConfigTab(staff.page, "politica");
       const card = staff.page.locator("[data-absence-fee-card]");
       await expect(card).toBeVisible();
       await expect(card.locator("[data-fee-editor]")).toHaveAttribute("data-fee-active", "off");

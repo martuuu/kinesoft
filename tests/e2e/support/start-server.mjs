@@ -11,9 +11,12 @@
  *
  * El GoTrue falso implementa lo mínimo que usa la app en un login con contraseña:
  *   - POST /auth/v1/token?grant_type=password  → valida contra `tests/e2e/.state/users.json` (lo escribe el global-setup)
- *   - POST /auth/v1/token?grant_type=refresh_token → re-emite la sesión del dueño del refresh token
+ *   - POST /auth/v1/token?grant_type=refresh_token → re-emite la sesión del dueño del refresh token con el MISMO
+ *     `session_id` (como GoTrue: la prueba de 2FA `kine_2fa` va atada a él; C7-QA-4)
  *   - GET  /auth/v1/user                       → el usuario del Bearer (firma verificada)
- *   - POST /auth/v1/logout                     → 204
+ *   - POST /auth/v1/logout?scope=              → 204, y queda anotado (GET /__e2e/logouts; C7-QA-1)
+ *   - PUT /auth/v1/user (la clave nueva con la sesión), GET/PUT /auth/v1/admin/users/:id y GET /auth/v1/admin/users (C7-QA-1): leer, cambiar la contraseña o el email
+ *     (en memoria, `overrides`, aplicado a todos los usuarios que ve el falso) y listar (para «¿el email está tomado?»)
  *   - Storage en memoria para subir y bajar objetos (FC-E; ver `handleStorage`);
  *   - PP-OTP-PORT (§33): POST /auth/v1/admin/generate_link (links y `email_otp`), POST /auth/v1/verify (por código o
  *     por `token_hash`) y GET /__e2e/otp?email= (el código, como si se leyera del mail): `./gotrue-otp-fake.mjs`;
@@ -106,9 +109,8 @@ function verifyJwt(token) {
   if (typeof claims.exp !== "number" || claims.exp < Date.now() / 1000) return null;
   return claims;
 }
-function sessionFor(u) {
+function sessionFor(u, sessionId = randomUUID()) {
   const now = Math.floor(Date.now() / 1000);
-  const sessionId = randomUUID();
   const access = signJwt({
     iss: `${E2E_AUTH_URL}/auth/v1`,
     sub: u.id,
@@ -206,8 +208,15 @@ async function handleStorage(req, res, url) {
 // PP-OTP-PORT: links y códigos. Los usuarios que crea (magiclink/OTP a un email sin cuenta) viven en memoria y se suman
 // a los del archivo para el login, el refresh y GET /user.
 // PP-ZF1 (ZA-1): `E2E_OTP_LENGTH=8` emite códigos de 8 dígitos («Email OTP Length» recomendado en Supabase); default 6.
+// C7-QA-1: lo que la app cambió por el puerto admin (`updateUserById`: contraseña o email), por id. Pisa a `users.json`
+// (que el global-setup reescribe) y a los usuarios en memoria del OTP, en el login, el refresh, `GET /user` y el admin.
+const overrides = new Map();
+const withOverride = (u) => (overrides.has(u.id) ? { ...u, ...overrides.get(u.id) } : u);
+// Los `POST /logout?scope=` que llegaron (para afirmar que la app revocó en GoTrue).
+const logouts = [];
+
 const gotrueLinks = createGotrueLinkFake({
-  fileUsers: readUsers,
+  fileUsers: () => readUsers().map(withOverride),
   toAuthUser: authUserOf,
   sessionFor,
   otpLength: Number(process.env.E2E_OTP_LENGTH) || 6,
@@ -217,27 +226,67 @@ const authServer = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", E2E_AUTH_URL);
   if (url.pathname.startsWith("/storage/v1/object/") && (await handleStorage(req, res, url))) return;
   if (await gotrueLinks.handle(req, res, url)) return;
+  const allUsers = () => gotrueLinks.allUsers().map(withOverride);
+  if (req.method === "GET" && url.pathname === "/__e2e/logouts") return json(res, 200, logouts);
+  if (url.pathname === "/auth/v1/admin/users") {
+    if (req.method !== "GET") return json(res, 200, {});
+    const page = Number(url.searchParams.get("page") ?? "1") || 1;
+    const users = page === 1 ? allUsers().map(authUserOf) : [];
+    return json(res, 200, { users, aud: "authenticated" });
+  }
+  const adminUser = url.pathname.match(/^\/auth\/v1\/admin\/users\/([^/]+)$/);
+  if (adminUser && (req.method === "GET" || req.method === "PUT")) {
+    const id = decodeURIComponent(adminUser[1]);
+    const u = allUsers().find((x) => x.id === id);
+    if (!u) return json(res, 404, { code: "user_not_found", msg: "User not found" });
+    if (req.method === "GET") return json(res, 200, authUserOf(u));
+    const body = await readBody(req);
+    const next = { ...(overrides.get(id) ?? {}) };
+    if (typeof body.password === "string") next.password = body.password;
+    if (typeof body.email === "string") {
+      const email = body.email.trim().toLowerCase();
+      if (allUsers().some((x) => x.id !== id && x.email.toLowerCase() === email)) {
+        return json(res, 422, { code: "email_exists", msg: "A user with this email address has already been registered" });
+      }
+      next.email = email;
+    }
+    overrides.set(id, next);
+    return json(res, 200, authUserOf({ ...u, ...next }));
+  }
   if (req.method === "POST" && url.pathname === "/auth/v1/token") {
     const body = await readBody(req);
-    const users = gotrueLinks.allUsers();
+    const users = allUsers();
     if (url.searchParams.get("grant_type") === "password") {
       const email = String(body.email ?? "").trim().toLowerCase();
       const u = users.find((x) => x.email.toLowerCase() === email && x.password === body.password);
       return u ? json(res, 200, sessionFor(u)) : json(res, 400, invalid);
     }
     if (url.searchParams.get("grant_type") === "refresh_token") {
-      const id = String(body.refresh_token ?? "").split(".")[1];
+      // `e2e-refresh.<userId>.<sessionId>`: el refresh conserva la sesión (GoTrue no cambia el `session_id` al renovar).
+      // C7-QA-4: antes emitía un `session_id` nuevo y la prueba de 2FA de la sesión dejaba de valer → /verificar-acceso.
+      const [, id, sid] = String(body.refresh_token ?? "").split(".");
       const u = users.find((x) => x.id === id);
-      return u ? json(res, 200, sessionFor(u)) : json(res, 400, { code: "refresh_token_not_found", error: "invalid_grant", msg: "Invalid Refresh Token" });
+      return u ? json(res, 200, sessionFor(u, sid || randomUUID())) : json(res, 400, { code: "refresh_token_not_found", error: "invalid_grant", msg: "Invalid Refresh Token" });
     }
     return json(res, 400, invalid);
   }
+  // C7-QA-1: «Guardar contraseña» con la sesión (`updateUser({ password })`, [S22]): la clave nueva queda en `overrides`.
+  if (req.method === "PUT" && url.pathname === "/auth/v1/user") {
+    const claims = verifyJwt((req.headers.authorization ?? "").replace(/^Bearer\s+/i, ""));
+    const u = claims && allUsers().find((x) => x.id === claims.sub);
+    if (!u) return json(res, 401, { code: "bad_jwt", msg: "invalid JWT" });
+    const body = await readBody(req);
+    if (typeof body.password === "string") overrides.set(u.id, { ...(overrides.get(u.id) ?? {}), password: body.password });
+    return json(res, 200, authUserOf(withOverride(u)));
+  }
   if (req.method === "GET" && url.pathname === "/auth/v1/user") {
     const claims = verifyJwt((req.headers.authorization ?? "").replace(/^Bearer\s+/i, ""));
-    const u = claims && gotrueLinks.allUsers().find((x) => x.id === claims.sub);
+    const u = claims && allUsers().find((x) => x.id === claims.sub);
     return u ? json(res, 200, authUserOf(u)) : json(res, 401, { code: "bad_jwt", msg: "invalid JWT" });
   }
   if (url.pathname === "/auth/v1/logout") {
+    const claims = verifyJwt((req.headers.authorization ?? "").replace(/^Bearer\s+/i, ""));
+    logouts.push({ scope: url.searchParams.get("scope") ?? "global", sub: claims?.sub ?? null, sessionId: claims?.session_id ?? null });
     res.writeHead(204);
     return res.end();
   }

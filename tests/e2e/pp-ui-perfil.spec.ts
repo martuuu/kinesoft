@@ -70,10 +70,10 @@ for (const [w, h] of [
     await signIn(page);
     const nav = page.getByRole("navigation", { name: "Secciones del portal" });
 
-    // ── Perfil ──
-    await nav.getByRole("link", { name: "Perfil", exact: true }).click();
+    // ── Mi cuenta (GA SET-3, C-SET23: la pestaña «Perfil» del hub se llama «Mi cuenta»; clave y ruta iguales) ──
+    await nav.getByRole("link", { name: "Mi cuenta", exact: true }).click();
     await page.waitForURL(/\/portal\/perfil$/);
-    await expect(nav.getByRole("link", { name: "Perfil", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("link", { name: "Mi cuenta", exact: true })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("heading", { name: "Datos personales" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Domicilios" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Datos de facturación" })).toBeVisible();
@@ -90,8 +90,10 @@ for (const [w, h] of [
     await expect(sw).not.toBeChecked();
     await sw.check();
     await page.getByRole("button", { name: "Guardar" }).click();
-    await expect(page.getByRole("status")).toContainText("Guardamos tus datos. Le mandamos el cambio de celular");
-    await expect(page.getByRole("status")).toContainText(clinicName);
+    // `#k-nav-status` (la barra de navegación de LOAD) también es un `role="status"`: se apunta al aviso del guardado.
+    const saved = page.getByRole("status").filter({ hasText: "Guardamos tus datos." });
+    await expect(saved).toContainText("Guardamos tus datos. Le mandamos el cambio de celular");
+    await expect(saved).toContainText(clinicName);
     await noHorizontalScroll(page);
     await shot(page, `perfil-datos-guardado-${w}`);
 
@@ -118,10 +120,11 @@ for (const [w, h] of [
     await page.waitForURL(/\/portal\/perfil$/);
     await expect(page.getByText("20-12345678-6")).toBeVisible();
 
-    // ── Ajustes ──
-    await nav.getByRole("link", { name: "Ajustes", exact: true }).click();
-    await page.waitForURL(/\/portal\/ajustes$/);
-    await expect(page.getByRole("heading", { level: 1, name: "Ajustes" })).toBeVisible();
+    // ── Ajustes → Mi cuenta (C-SET23: `/portal/ajustes` redirige a `/portal/perfil#cuenta`; la barra ya no lo ofrece) ──
+    await expect(nav.getByRole("link", { name: "Ajustes", exact: true })).toHaveCount(0);
+    await page.goto("/portal/ajustes");
+    await page.waitForURL((u) => u.pathname === "/portal/perfil");
+    await expect(page.locator('[data-my-account-section="cuenta"]')).toBeVisible();
     await expect(page.getByRole("link", { name: "Política de privacidad" })).toBeVisible();
     await noHorizontalScroll(page);
     await shot(page, `ajustes-${w}`);
@@ -141,10 +144,9 @@ for (const [w, h] of [
     await shot(page, `ajustes-eliminar-${w}`);
     await page.keyboard.press("Escape");
 
-    // ── Perfil dentro del consultorio: el pedido que mandó desde la cuenta ──
+    // ── «Mis datos» dentro del consultorio (C-SET24): el pedido que mandó desde la cuenta ──
     await page.goto(`/portal/c/${slug}/perfil`);
-    await expect(page.getByRole("heading", { level: 1, name: "Perfil" })).toBeVisible();
-    await expect(page.getByText(`Tus datos en ${clinicName}`)).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: `Mis datos en ${clinicName}` })).toBeVisible();
     await expect(page.locator("[data-pending-change]")).toContainText("Pediste cambiar tu celular a 11 6144-02");
     await noHorizontalScroll(page);
     await shot(page, `consultorio-perfil-${w}`);
@@ -153,7 +155,7 @@ for (const [w, h] of [
     await shot(page, `consultorio-pedir-cambio-${w}`);
     await page.keyboard.press("Escape");
 
-    // ── `/portal/me` viejo → Perfil ──
+    // ── `/portal/me` viejo → Mi cuenta ──
     await page.goto("/portal/me");
     await page.waitForURL(/\/portal\/perfil$/);
   });

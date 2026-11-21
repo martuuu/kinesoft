@@ -349,6 +349,11 @@ export function ConfiguracionClient(props: Props) {
   // «‹ Configuración» arriba. Con `?tab=` en la URL se entra directo a la pestaña (un link de un mail, la campana).
   // En la compu `data-view` no cambia nada.
   const [view, setView] = useState<ConfigView>(() => initialConfigView(props.initialTab));
+  // C7-QA-6: la marca «dónde estabas» de la lista del celular solo tiene sentido después de haber entrado a una pestaña
+  // en esta visita. Al llegar a la lista (sin `?tab=`) ninguna aparece marcada: antes «Datos del consultorio» (la
+  // pestaña por defecto) se veía activa sin que la persona la hubiera abierto.
+  // Se prende donde se entra (`setTab`), sin efecto de React: el JS inicial de /configuracion no lleva efectos ([TP-ZF3]).
+  const [entered, setEntered] = useState(view === "tab");
   // C-SET5.6: «Apariencia» abre el panel de siempre (no es una pestaña: no cambia la URL). Sin provider, sin entrada.
   const tweaks = useTweaksOptional();
   // B3.4: Servicios/Coberturas de un profesional se editan en línea (no en
@@ -418,6 +423,7 @@ export function ConfiguracionClient(props: Props) {
     async (t: Tab, hash?: string | null): Promise<boolean> => {
       if (t === tab) {
         setView("tab");
+        setEntered(true);
         if (hash) {
           replaceConfigUrl(t, hash);
           scrollToConfigHash(hash);
@@ -430,6 +436,7 @@ export function ConfiguracionClient(props: Props) {
       replaceConfigUrl(t, hash);
       setTabRaw(t);
       setView("tab");
+      setEntered(true);
       setMpReturn(null);
       if (hash) scrollToConfigHash(hash);
       return true;
@@ -522,6 +529,7 @@ export function ConfiguracionClient(props: Props) {
       */}
       <ConfigShell
         view={view}
+        entered={entered}
         nav={
           <ConfigNav
             tab={tab}

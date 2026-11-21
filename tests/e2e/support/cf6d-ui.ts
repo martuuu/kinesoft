@@ -171,6 +171,11 @@ export async function createSedeTenant(db: PrismaClient): Promise<SedeTenant> {
   await db.practitionerSchedule.createMany({
     data: ids.flatMap((practitionerId) => TMP_LIKE_HOURS.map((h) => ({ tenantId: t.tenantId, practitionerId, locationId: location.id, ...h }))),
   });
+  // GA C7-ZF ([CF6D-E2E6b]): desde la corrida 6 (M42, ADR-056) la sede tiene niveles y una SIN otorgamiento queda en Base,
+  // que no muestra la grilla de profesionales: la spec daba 0 `article`. Lo que mide CF6d es la sede CLÁSICA de antes de
+  // los niveles, que hoy es la de un consultorio con su otorgamiento LEGACY (el backfill de M42, D-GA-5; `template`
+  // NULL). La app no crea LEGACY por código (`site-grants-internal.ts`): lo arma el fixture, como `ga-c6.ts`.
+  await db.tenantSiteGrant.create({ data: { tenantId: t.tenantId, source: "LEGACY", note: "E2E CF6d: sede clásica" } });
   addToUsersFile(users.slice(0, 1));
   return { tenantId: t.tenantId, slug: t.slug, name: SEDE_NAME, owner, pros };
 }

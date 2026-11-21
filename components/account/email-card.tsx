@@ -40,6 +40,8 @@ export const EMAIL_COPY = {
   cancelChange: "Cancelar el cambio",
   cancelling: "Cancelando…",
   cancelErrorTitle: "No se canceló el cambio",
+  retry: "Reintentar",
+  retrying: "Cargando…",
 } as const;
 
 type Pending = AccountSecurityOverview["pendingEmailChange"];
@@ -49,13 +51,36 @@ export function pendingEmailText(p: NonNullable<Pending>, justSent: boolean): st
   return justSent ? EMAIL_COPY.sentNow(p.toMasked) : EMAIL_COPY.pending(p.toMasked, formatSecurityTime(p.expiresAt));
 }
 
+/**
+ * C7-ZA-1 / C7-QA-3: el texto bajo el email según por qué no se puede cambiar (`emailLocked`). Antes todo «no se puede»
+ * decía «Entrás con …» (con el proveedor vacío para un paciente con portal o si Auth no respondía). Puro.
+ */
+export function emailLockedHint(
+  emailLocked: AccountSecurityOverview["emailLocked"] | undefined,
+  canChangeEmail: boolean,
+  oauthProviders: readonly string[]
+): string {
+  if (canChangeEmail) return EMAIL_COPY.hint;
+  if (emailLocked === "portal") return ACCOUNT_COPY.portalEmail;
+  if (emailLocked === "unknown") return ACCOUNT_COPY.emailUnknown;
+  return ACCOUNT_COPY.oauthEmail(oauthProviders[0] ?? "");
+}
+
 export function EmailCard({
   email,
   canChangeEmail,
+  emailLocked = null,
   oauthProviders,
   pendingEmailChange,
   onChanged,
-}: Pick<AccountSecurityOverview, "email" | "canChangeEmail" | "oauthProviders" | "pendingEmailChange"> & { onChanged?: () => void }) {
+  onRetry,
+}: Pick<AccountSecurityOverview, "email" | "canChangeEmail" | "oauthProviders" | "pendingEmailChange"> &
+  Partial<Pick<AccountSecurityOverview, "emailLocked">> & {
+    onChanged?: () => void;
+    /** C7-ZA-1: con `emailLocked: "unknown"`, «Reintentar» vuelve a pedir el resumen (default: `onChanged`). */
+    onRetry?: () => void | Promise<void>;
+  }) {
+  const [retrying, setRetrying] = useState(false);
   const [open, setOpen] = useState(false);
   const [newEmail, setNewEmail] = useState("");
   const [current, setCurrent] = useState("");
@@ -114,12 +139,33 @@ export function EmailCard({
             {email}
           </strong>
           <br />
-          {canChangeEmail ? EMAIL_COPY.hint : ACCOUNT_COPY.oauthEmail(oauthProviders[0] ?? "")}
+          {emailLockedHint(emailLocked, canChangeEmail, oauthProviders)}
         </>
       }
       data-set-home="email-acceso"
       data-security-row="email"
     >
+      {!canChangeEmail && emailLocked === "unknown" && (onRetry ?? onChanged) && (
+        <div>
+          <Button
+            variant="ghost"
+            size="sm"
+            busy={retrying}
+            busyText={EMAIL_COPY.retrying}
+            data-security-email-retry=""
+            onClick={async () => {
+              setRetrying(true);
+              try {
+                await (onRetry ?? onChanged)?.();
+              } finally {
+                setRetrying(false);
+              }
+            }}
+          >
+            {EMAIL_COPY.retry}
+          </Button>
+        </div>
+      )}
       {canChangeEmail && (
         <div style={{ display: "grid", gap: 10 }}>
           {live && (

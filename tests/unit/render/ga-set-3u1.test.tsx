@@ -31,8 +31,8 @@ import type { ReactElement } from "react";
 import { SecuritySettings, SECURITY_BLOCK_TITLE } from "@/components/account/security-settings";
 import { SecurityPanel, SECURITY_PANEL_COPY } from "@/components/configuracion/panels/security-panel";
 import { PASSWORD_CHANGED_LOGIN, PASSWORD_COPY, passwordChangedToast } from "@/components/account/password-card";
-import { EMAIL_COPY, pendingEmailText } from "@/components/account/email-card";
-import { SESSIONS_COPY, sessionsOutcomeOf } from "@/components/account/sessions-card";
+import { EMAIL_COPY, emailLockedHint, pendingEmailText } from "@/components/account/email-card";
+import { SESSIONS_COPY, SESSIONS_LOGIN_HREF, sessionsOutcomeOf } from "@/components/account/sessions-card";
 import { SECURITY_TAB_HREF, securityFallbackHref } from "@/components/layout/security-href";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 import { ToastProvider } from "@/components/ui/toast";
@@ -61,6 +61,7 @@ const TF_ON: TwoFactorOverview = {
 const account = (o: Partial<AccountSecurityOverview> = {}): AccountSecurityOverview => ({
   email: "ana.gomez@consultorio.test",
   canChangeEmail: true,
+  emailLocked: o.canChangeEmail === false ? "oauth" : null,
   oauthProviders: [],
   pendingEmailChange: null,
   twoFactor: TF_OFF,
@@ -118,6 +119,27 @@ describe("[GA-SET-3U1-1] las tarjetas por estado", () => {
     expect(html).not.toContain('data-security-form="email"');
     expect(t).toContain(PASSWORD_COPY.setupHint("google"));
     expect(t).toContain(PASSWORD_COPY.setupButton);
+  });
+
+  it("[GA-C7-ZF-10] (ZA-1/QA-3) portal: «escribinos»; Auth sin responder: «No pudimos ver tu cuenta» con «Reintentar»", () => {
+    const portal = text(page(account({ canChangeEmail: false, emailLocked: "portal" })));
+    expect(portal).toContain("Con este email entrás al portal. Para cambiarlo, escribinos.");
+    expect(portal).not.toContain("Entrás con");
+    expect(portal).not.toContain(EMAIL_COPY.open);
+    const unknownHtml = page(account({ canChangeEmail: false, emailLocked: "unknown" }));
+    expect(text(unknownHtml)).toContain("No pudimos ver tu cuenta. Probá de nuevo en un rato.");
+    expect(unknownHtml).toContain("data-security-email-retry");
+    expect(text(unknownHtml)).not.toContain("Entrás con");
+    expect(emailLockedHint("oauth", false, ["facebook"])).toBe(ACCOUNT_COPY.oauthEmail("facebook"));
+    expect(emailLockedHint(null, true, [])).toBe(EMAIL_COPY.hint);
+  });
+
+  it("[GA-C7-ZF-11] (ZA-6/ZA-8) sin esta sesión, al login con `session_closed`; los avisos al celular, con link a Dispositivos de Avisos", () => {
+    expect(SESSIONS_LOGIN_HREF).toBe("/login?reason=session_closed");
+    const html = page(account());
+    expect(html).toContain("data-sessions-push-note");
+    expect(text(html)).toContain(SESSIONS_COPY.pushNote);
+    expect(html).toContain(`href="${configTabHref("avisos", "dispositivos")}"`);
   });
 
   it("con un pedido pendiente: el aviso con el buzón enmascarado y «Cancelar el cambio»", () => {

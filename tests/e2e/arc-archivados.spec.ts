@@ -514,7 +514,8 @@ test("[ARC-E2E6] @390 portal: «Eliminar mi cuenta» archiva y desvincula → Pl
       await expect(page.locator("a[data-hub-booking]")).toHaveCount(2);
 
       await page.goto("/portal/ajustes");
-      await expect(page.getByText(ARCHIVED_ADDRESSES_COPY.title)).toBeVisible();
+      // GA SET-3 (C-SET23): en Mi cuenta el hint de Domicilios también nombra «Domicilios quitados»: se apunta al título.
+      await expect(page.getByRole("heading", { name: ARCHIVED_ADDRESSES_COPY.title })).toBeVisible();
       await page.locator(`[data-restore-address="${setup.quitado}"]`).click();
       await expect(page.getByText(ARCHIVED_ADDRESSES_COPY.restored)).toBeVisible();
       await expect.poll(async () => (await addr(setup.quitado)).archivedAt).toBeNull();
@@ -617,13 +618,14 @@ test("[ARC-E2E6b] @390 portal: «Dar de baja mi cuenta» muestra el aviso y «Ir
     const portal = await portalLogin(browser, setup.u);
     try {
       const page = portal.page;
-      await page.goto("/portal/ajustes");
+      // GA SET-3 (C-SET23): «Ajustes» se juntó con Perfil en «Mi cuenta»; `/portal/ajustes` redirige a `/portal/perfil#cuenta`.
+      await page.goto("/portal/perfil#cuenta");
       await page.getByRole("button", { name: DELETE_COPY.row }).click();
       const sheet = page.getByRole("dialog");
       await sheet.getByRole("checkbox", { name: DELETE_COPY.check }).check();
       await sheet.getByRole("button", { name: DELETE_COPY.send, exact: true }).click();
       await expect(page.locator('[data-deletion="archived"]')).toHaveText(DELETE_COPY.done);
-      expect(new URL(page.url()).pathname).toBe("/portal/ajustes");
+      expect(new URL(page.url()).pathname).toBe("/portal/perfil");
       await page.getByRole("button", { name: DELETE_COPY.home, exact: true }).click();
       await page.waitForURL((url) => url.pathname === "/portal");
       await expect(page.getByRole("heading", { level: 1, name: PORTAL_AUTH_COPY.heroTitle })).toBeVisible();

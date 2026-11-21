@@ -21,6 +21,7 @@ import {
   type SedeTenant,
   type Vp,
 } from "./support/cf6d-ui";
+import { configLayout, configTabButton, expectActiveConfigTab, openConfigTab } from "./support/config-nav";
 
 /**
  * CF6d · W4 · QF-E2E-B (§37.7 ítems 5 y 6; C-QF-PRF, C-QF-GRD «Alcance real a 390 px», C-QF-PUB).
@@ -79,10 +80,11 @@ async function reachMiPerfilAt390(page: Page, who: string, opts: { attends: bool
   await entry.click();
   await page.waitForURL((u) => u.pathname === "/configuracion" && u.searchParams.get("tab") === "mi-perfil");
   await expect(sheet).toBeHidden();
-  const select = page.locator('select[aria-label="Sección de Configuración"]');
-  await expect(select).toHaveValue("mi-perfil");
-  // «Mi agenda» es una pestaña solo de quien atiende (C-QF-PRF): el select no la ofrece al Titular que no atiende.
-  await expect(select.locator('option[value="mi-agenda"]')).toHaveCount(opts.attends ? 1 : 0);
+  // GA SET-1 (C-SET5.4): en el celular ya no hay `select`; con `?tab=` se entra directo a la pestaña (`data-view="tab"`).
+  await expectActiveConfigTab(page, "mi-perfil");
+  await expect(configLayout(page)).toHaveAttribute("data-view", "tab");
+  // «Mi agenda» es una pestaña solo de quien atiende (C-QF-PRF): la barra no la ofrece al Titular que no atiende.
+  await expect(configTabButton(page, "mi-agenda")).toHaveCount(opts.attends ? 1 : 0);
   const foto = page.locator('[data-mi-perfil-section="foto"]');
   await expect(foto).toBeVisible();
   const upload = foto.locator("label", { hasText: "Subir foto" });
@@ -107,11 +109,9 @@ const TOPBAR = { chrome: "topbar" } as const;
 /** A 1366: Configuración → pestaña «Mi perfil» elegida y «Subir foto» a la vista. */
 async function reachMiPerfilAt1366(page: Page) {
   await settle(page, "/configuracion");
-  const tabs = page.getByRole("tablist", { name: "Secciones de Configuración" });
-  await tabs.getByRole("tab", { name: "Mi perfil" }).click();
-  await expect(tabs.getByRole("tab", { name: "Mi perfil" })).toHaveAttribute("aria-selected", "true");
+  // GA SET-1 (C-SET5): la barra es `nav[data-config-nav]`, no un `tablist`.
+  await openConfigTab(page, "mi-perfil");
   await expect(page.locator('[data-mi-perfil-section="foto"]').locator("label", { hasText: "Subir foto" })).toBeInViewport();
-  return tabs;
 }
 
 /**
@@ -169,7 +169,7 @@ test.describe("[CF6D-E2E5] «Mi perfil» por rol, a 390 y a 1366", () => {
       await expect(s.page.getByRole("switch", { name: PHOTO_SWITCH })).toHaveCount(0);
       await expect(s.page.locator('[data-mi-perfil-section="matricula"]')).toHaveCount(0);
       // Ni «Mi agenda» en las pestañas: el Titular que no atiende no la tiene.
-      await expect(s.page.getByRole("tablist", { name: "Secciones de Configuración" }).getByRole("tab", { name: "Mi agenda" })).toHaveCount(0);
+      await expect(configTabButton(s.page, "mi-agenda")).toHaveCount(0);
       await shot(s.page, "mi-perfil-1366-titular-no-atiende");
 
       // Antes: iniciales (ningún avatar con foto), ninguna foto en la base.
@@ -213,37 +213,32 @@ test.describe("[CF6D-E2E5] «Mi perfil» por rol, a 390 y a 1366", () => {
     }
   });
 
-  test("[CF6D-E2E5d] a 1366, Profesional: «Mi perfil» con switch y matrícula; «Mi agenda» lleva a «Mi perfil» sin recargar y el dirty-guard nombra «Mi perfil»", async ({ browser }) => {
+  test("[CF6D-E2E5d] a 1366, Profesional: «Mi perfil» con switch y matrícula; la barra vuelve de «Mi agenda» a «Mi perfil» sin recargar y el dirty-guard nombra «Mi perfil»", async ({ browser }) => {
     const s = await staffPage(browser, fx!.pro, VP_1366);
     try {
-      const tabs = await reachMiPerfilAt1366(s.page);
+      await reachMiPerfilAt1366(s.page);
       await expect(s.page.getByRole("switch", { name: PHOTO_SWITCH })).toBeVisible();
       await expect(s.page.locator('[data-mi-perfil-section="matricula"]')).toBeVisible();
       await shot(s.page, "mi-perfil-1366-profesional");
 
-      // «Mi agenda» termina en la línea «Tu foto y tu matrícula están en Mi perfil» (molde de «Avisos»).
-      await tabs.getByRole("tab", { name: "Mi agenda" }).click();
-      const line = s.page.locator('[data-mi-agenda-section="mi-perfil"]');
-      await expect(line).toContainText(MI_PERFIL_COPY.agendaLine);
-      const order = await s.page
-        .locator("[data-mi-agenda-section]")
-        .evaluateAll((els) => els.map((e) => e.getAttribute("data-mi-agenda-section")));
-      expect(order.at(-1), "la línea va al final de «Mi agenda»").toBe("mi-perfil");
+      // GA SET-2 (C-SET7): «Mi agenda» ya no termina en la línea «Tu foto y tu matrícula están en Mi perfil»: tiene las
+      // secciones de la ficha y Mi perfil está a la vista en la barra (Mi cuenta). Se vuelve por la barra, sin recargar.
+      await openConfigTab(s.page, "mi-agenda");
+      await expect(s.page.locator('[data-mi-agenda-section="mi-perfil"]')).toHaveCount(0);
       // Sin recargar: una marca en `window` sobrevive al cambio de pestaña.
       await s.page.evaluate(() => ((window as unknown as { __cf6dNoReload?: number }).__cf6dNoReload = 1));
-      await line.getByRole("link", { name: MI_PERFIL_COPY.agendaLink }).click();
-      await expect(tabs.getByRole("tab", { name: "Mi perfil" })).toHaveAttribute("aria-selected", "true");
+      await openConfigTab(s.page, "mi-perfil");
       expect(await s.page.evaluate(() => (window as unknown as { __cf6dNoReload?: number }).__cf6dNoReload)).toBe(1);
 
       // Matrícula editada sin guardar → cambiar de pestaña pregunta y nombra «Mi perfil».
       await s.page.getByLabel("Tipo de matrícula").selectOption({ label: "Matrícula nacional (MN)" });
       await s.page.getByLabel("Número de matrícula").fill("CF6D 4242");
-      await tabs.getByRole("tab", { name: "Mi agenda" }).click();
+      await configTabButton(s.page, "mi-agenda").click();
       const dlg = s.page.getByRole("dialog", { name: "¿Descartar los cambios sin guardar?" });
       await expect(dlg).toBeVisible();
       await expect(dlg).toContainText("Tenés cambios sin guardar en Mi perfil.");
       await dlg.getByRole("button", { name: "Seguir editando" }).click();
-      await expect(tabs.getByRole("tab", { name: "Mi perfil" })).toHaveAttribute("aria-selected", "true");
+      await expectActiveConfigTab(s.page, "mi-perfil");
       await expect(s.page.getByLabel("Número de matrícula")).toHaveValue("CF6D 4242");
     } finally {
       await s.ctx.close();
@@ -254,8 +249,7 @@ test.describe("[CF6D-E2E5] «Mi perfil» por rol, a 390 y a 1366", () => {
     const s = await staffPage(browser, fx!.secretaria, VP_1366);
     try {
       await settle(s.page, "/configuracion");
-      const tabs = s.page.getByRole("tablist", { name: "Secciones de Configuración" });
-      await expect(tabs.getByRole("tab", { name: "Mi perfil" })).toHaveAttribute("aria-selected", "true");
+      await expectActiveConfigTab(s.page, "mi-perfil");
       await expect(s.page.locator('[data-mi-perfil-section="foto"]').locator("label", { hasText: "Subir foto" })).toBeInViewport();
       await expect(s.page.getByRole("switch", { name: PHOTO_SWITCH })).toHaveCount(0);
       await expect(s.page.locator('[data-mi-perfil-section="matricula"]')).toHaveCount(0);
@@ -303,8 +297,7 @@ test.describe("[CF6D-E2E5] «Mi perfil» por rol, a 390 y a 1366", () => {
       await expect(item).toHaveAttribute("data-my-profile");
       await item.click();
       await s.page.waitForURL((u) => u.pathname === "/configuracion" && u.searchParams.get("tab") === "mi-perfil");
-      const tabs = s.page.getByRole("tablist", { name: "Secciones de Configuración" });
-      await expect(tabs.getByRole("tab", { name: "Mi perfil" })).toHaveAttribute("aria-selected", "true");
+      await expectActiveConfigTab(s.page, "mi-perfil");
       await expect(s.page.locator('[data-mi-perfil-section="foto"]').locator("label", { hasText: /^(Subir|Cambiar) foto$/ })).toBeInViewport();
     } finally {
       await s.ctx.close();
@@ -348,8 +341,7 @@ test.describe("[CF6D-E2E5] «Mi perfil» por rol, a 390 y a 1366", () => {
       }
       await s.page.getByRole("menuitem", { name: "Mi perfil", exact: true }).click({ timeout: 5_000 });
       await s.page.waitForURL((u) => u.pathname === "/configuracion" && u.searchParams.get("tab") === "mi-perfil");
-      const tabs = s.page.getByRole("tablist", { name: "Secciones de Configuración" });
-      await expect(tabs.getByRole("tab", { name: "Mi perfil" })).toHaveAttribute("aria-selected", "true");
+      await expectActiveConfigTab(s.page, "mi-perfil");
     } finally {
       await s.ctx.close();
     }

@@ -122,7 +122,8 @@ export async function finishPasswordChange(p: {
   if (p.wroteVia === "session") {
     const closed = await closeOtherSessions({ userId: p.userId, via: "password_change" });
     if (!closed.othersClosed) logger.warn("account.password.others_not_closed", { userId: p.userId });
-    out = { sessionKept: closed.currentKept, othersClosed: closed.othersClosed };
+    // C7-ZA-2: sin el sello del corte (`cutoff: null`) no se puede decir que las otras quedaron afuera.
+    out = { sessionKept: closed.currentKept, othersClosed: closed.othersClosed && closed.cutoff !== null };
   } else {
     const all = await closeAllSessions({ userId: p.userId, via: "password_change", accessToken: p.accessToken });
     // [S28]: el cambio por el puerto ya revocó todas las sesiones en GoTrue; el corte global las deja afuera en el acto.

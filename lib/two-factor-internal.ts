@@ -439,6 +439,17 @@ export type TwoFactorOverview = {
   events: SecurityEventRow[];
 };
 
+/**
+ * C7-ZA-5: `account.sessions_revoked` se muestra solo cuando lo pidió la persona con el botón («Cerraste las otras
+ * sesiones»). El que acompaña a un cambio de contraseña o de email es parte de ESE cambio (ya figura como «Cambiaste tu
+ * contraseña» / «Cambió tu email de acceso»): mostrarlo era un renglón duplicado con un rótulo que no era cierto.
+ */
+function isShownSecurityEvent(e: { kind: string; payload: unknown }): boolean {
+  if (e.kind !== "account.sessions_revoked") return true;
+  const via = e.payload && typeof e.payload === "object" ? (e.payload as { via?: unknown }).via : undefined;
+  return via === "button";
+}
+
 export async function loadTwoFactorOverview(userId: string): Promise<TwoFactorOverview | null> {
   const [prof, left, events] = await Promise.all([
     prismaService.userProfile.findUnique({
@@ -450,7 +461,7 @@ export async function loadTwoFactorOverview(userId: string): Promise<TwoFactorOv
       where: { userId },
       orderBy: { createdAt: "desc" },
       take: 20,
-      select: { id: true, kind: true, createdAt: true, ip: true },
+      select: { id: true, kind: true, createdAt: true, ip: true, payload: true },
     }),
   ]);
   if (!prof) return null;
@@ -458,6 +469,8 @@ export async function loadTwoFactorOverview(userId: string): Promise<TwoFactorOv
     methods: { totp: prof.twoFactorTotp, email: prof.twoFactorEmail },
     updatedAt: prof.twoFactorUpdatedAt?.toISOString() ?? null,
     recoveryCodesLeft: left,
-    events: events.map((e) => ({ id: e.id, kind: e.kind, createdAt: e.createdAt.toISOString(), ip: e.ip })),
+    events: events
+      .filter(isShownSecurityEvent)
+      .map((e) => ({ id: e.id, kind: e.kind, createdAt: e.createdAt.toISOString(), ip: e.ip })),
   };
 }

@@ -5,6 +5,7 @@ import { ownerClient } from "../helpers/tenant-factory";
 import { PRACTITIONER_SERVICE_STALE } from "../../lib/practitioner-config-schemas";
 import { createCf2Tenant, deleteCf2Tenant, type Cf2Tenant } from "./support/cf2";
 import { E2E_STATE_DIR } from "./support/e2e-constants.mjs";
+import { configTabButton, expectActiveConfigTab } from "./support/config-nav";
 import { pvLoginAs } from "./support/pv";
 
 /**
@@ -56,7 +57,6 @@ test.afterAll(async () => {
   }
 });
 
-const tablist = (page: Page) => page.getByRole("tablist", { name: "Secciones de Configuración" });
 
 test("[CF4-E1] el bug: el Profesional entra por «Configuración», guarda su anticipación y ve «Guardado ✓» / «Sin cambios»", async ({ browser }) => {
   const f = fx!;
@@ -68,8 +68,9 @@ test("[CF4-E1] el bug: el Profesional entra por «Configuración», guarda su an
     const aside = s.page.getByRole("complementary", { name: "Navegación principal" });
     await aside.getByRole("link", { name: "Configuración" }).click();
     await s.page.waitForURL(/\/configuracion/);
-    await expect(tablist(s.page).getByRole("tab", { name: "Mi agenda" })).toHaveAttribute("aria-selected", "true");
-    await expect(tablist(s.page).getByRole("tab", { name: "General" })).toHaveCount(0);
+    // GA SET-1 (C-SET5): la barra es `nav[data-config-nav]`; «General» pasó a ser «Datos del consultorio» (`general`).
+    await expectActiveConfigTab(s.page, "mi-agenda");
+    await expect(configTabButton(s.page, "general")).toHaveCount(0);
 
     const lead = s.page.getByRole("radiogroup", { name: "Tu anticipación del turnero" });
     const box = s.page.locator("fieldset").filter({ has: lead });
@@ -96,7 +97,7 @@ test("[CF4-E1] el bug: el Profesional entra por «Configuración», guarda su an
 
     // Persiste al recargar.
     await s.page.reload();
-    await expect(tablist(s.page).getByRole("tab", { name: "Mi agenda" })).toHaveAttribute("aria-selected", "true");
+    await expectActiveConfigTab(s.page, "mi-agenda");
     await expect(s.page.getByLabel("Tu anticipación mínima")).toHaveValue("2");
     await expect(s.page.getByLabel("Unidad de tu anticipación")).toHaveValue("days");
     await expect(s.page.getByRole("radiogroup", { name: "Tu anticipación del turnero" }).getByRole("radio", { name: /^Propia/ })).toBeChecked();
@@ -157,14 +158,17 @@ test("[CF4-E3] /api/booking/<id>/status: un turno del staff da 404, igual que un
   }
 });
 
-test("[CF4-E5] «Avisos»: la Secretaria no ve la pestaña; el Profesional sí (sin VAPID: «todavía no habilitados»)", async ({ browser }) => {
+// GA SET-1 (D-SET-11, Anexo A): la Secretaria GANA «Avisos», pero solo con la tarjeta de la sala de espera (opera la
+// agenda de todos); las secciones de push y de turnos online siguen siendo de quien atiende. Antes de SET-1 este test
+// afirmaba que no veía la pestaña: el cambio de mapa es del diseño, no de este spec.
+test("[CF4-E5] «Avisos»: la Secretaria ve solo la sala de espera; el Profesional, sus dispositivos (sin VAPID: «todavía no habilitados»)", async ({ browser }) => {
   const f = fx!;
   const sec = await pvLoginAs(browser, f.assistant, "/dashboard");
   try {
     await sec.page.goto("/configuracion?tab=avisos");
-    await expect(tablist(sec.page)).toBeVisible();
-    await expect(tablist(sec.page).getByRole("tab", { name: "Avisos" })).toHaveCount(0);
-    await expect(sec.page.locator("[data-avisos-section]")).toHaveCount(0);
+    await expectActiveConfigTab(sec.page, "avisos");
+    await expect(sec.page.locator('[data-avisos-section="sala"]')).toBeVisible();
+    await expect(sec.page.locator('[data-avisos-section]:not([data-avisos-section="sala"])')).toHaveCount(0);
   } finally {
     await sec.ctx.close();
   }
@@ -172,7 +176,7 @@ test("[CF4-E5] «Avisos»: la Secretaria no ve la pestaña; el Profesional sí (
   const pro = await pvLoginAs(browser, f.pro, "/dashboard");
   try {
     await pro.page.goto("/configuracion?tab=avisos");
-    await expect(tablist(pro.page).getByRole("tab", { name: "Avisos" })).toHaveAttribute("aria-selected", "true");
+    await expectActiveConfigTab(pro.page, "avisos");
     const devices = pro.page.locator('[data-avisos-section="dispositivos"]');
     await expect(devices).toBeVisible();
     await expect(devices.locator('[data-push-state="no-vapid"]')).toHaveText("Los avisos en el celular y la compu todavía no están disponibles.");

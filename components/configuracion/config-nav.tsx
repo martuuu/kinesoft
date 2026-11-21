@@ -188,9 +188,20 @@ export function ConfigNav({
  * elegir una pestaña, `home` con «‹ Configuración»). Mismas clases y atributos que arma `configuracion-client.tsx`
  * (`.layout` / `data-config-layout`, `.content` / `data-config-content`): el cliente puede usar esto o escribirlo a mano.
  */
-export function ConfigShell({ view, nav, children }: { view: ConfigView; nav: ReactNode; children: ReactNode }) {
+export function ConfigShell({
+  view,
+  entered = true,
+  nav,
+  children,
+}: {
+  view: ConfigView;
+  /** C7-QA-6: false = todavía no se entró a ninguna pestaña en esta visita (la lista del celular no marca ninguna). */
+  entered?: boolean;
+  nav: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <div className={styles.layout} data-config-layout="" data-view={view}>
+    <div className={styles.layout} data-config-layout="" data-view={view} data-entered={entered ? "1" : "0"}>
       {nav}
       <section className={styles.content} data-config-content="">
         {children}

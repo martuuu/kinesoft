@@ -45,6 +45,7 @@ import { issueAccessLink } from "@/lib/identity/access-link";
 import { verifyCurrentPassword } from "@/lib/identity/password-check";
 import { StepUpRequiredError, requireStepUpIfEnrolled } from "@/lib/two-factor-step-up";
 import { finishPasswordChange, writeOwnPassword } from "@/lib/account-security-effects";
+import { readAccessToken } from "@/lib/account-security-internal";
 import { LOGIN_REASON } from "@/lib/account-security-types";
 import { sendEmail } from "@/lib/email";
 // Registra el sink de EmailLog (cada emisor de mails lo importa: ver lib/email/log.ts).
@@ -442,7 +443,9 @@ export async function updatePasswordWithRecoverySession(
     email: user.email,
     via: viaRecovery ? "recovery" : "reset_form",
     wroteVia: wrote.via,
-    accessToken: null,
+    // C7-ZA-3: con el token de esta sesión, la rama [S28] además revoca en GoTrue (`signOut(jwt, "global")`) y el evento
+    // del corte dice `othersClosed` de verdad. En la rama por la sesión no se usa (conserva esta y cierra las otras).
+    accessToken: wrote.via === "admin" ? await readAccessToken() : null,
   });
   // Se cortó todo (rama [S28] o no se pudo renovar esta sesión): al login con el aviso, con y sin JS (el form de /reset
   // es `useFormState`; `redirect` sale del `resetFormAction` que lo llama).

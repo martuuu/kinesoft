@@ -44,7 +44,12 @@ export type EmailChangeFailReason = "taken" | "auth_error" | "compensated" | "ou
 /** C-SET22 (literal). */
 export type AccountSecurityOverview = {
   email: string; // el propio, entero
-  canChangeEmail: boolean; // false con Google / Facebook
+  canChangeEmail: boolean; // false con Google / Facebook, portal o sin respuesta de Auth
+  /**
+   * C7-ZA-1 (amplía C-SET22): por qué `canChangeEmail` es false. `oauth` = entra con Google / Facebook; `portal` = la
+   * cuenta es de un paciente con portal («escribinos»); `unknown` = Auth no respondió (reintentar). null = se puede.
+   */
+  emailLocked: "oauth" | "portal" | "unknown" | null;
   oauthProviders: string[]; // para el texto «Entrás con Google»
   pendingEmailChange: { toMasked: string; expiresAt: string } | null;
   twoFactor: TwoFactorOverview; // el de hoy (`lib/two-factor-internal.ts`)
@@ -88,4 +93,8 @@ export const ACCOUNT_COPY = {
   passwordChanged: "Listo, cambiaste tu contraseña. Cerramos tu sesión en los otros dispositivos.",
   generic: "No pudimos completar el cambio. Probá de nuevo en unos minutos.",
   oauthEmail: (provider: string) => `Entrás con ${oauthProviderLabel(provider)}: tu email de acceso es el de esa cuenta.`,
+  /** Anexo C (portal) / C7-ZA-1: quien entra al portal como paciente no cambia el email de acceso desde la app. */
+  portalEmail: "Con este email entrás al portal. Para cambiarlo, escribinos.",
+  /** C7-ZA-1: Auth no respondió al armar la pestaña (no se sabe si se puede cambiar): se ofrece reintentar. */
+  emailUnknown: "No pudimos ver tu cuenta. Probá de nuevo en un rato.",
 } as const;

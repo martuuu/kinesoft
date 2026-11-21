@@ -304,16 +304,20 @@ const supabasePort: AuthAdminPort = {
       // GoTrue admin no tiene «buscar por email»: se pagina `listUsers` y se
       // compara EXACTO (normalizado), nunca con un filtro tipo ILIKE: con
       // comodines `jpere_@…` encontraba a `jperez@…` (hallazgo [A] del 14-oct).
+      // C7-ZA-7: se recorren SIEMPRE todas las páginas, encuentre o no: cortar en el acierto hacía que «tomado» tardara
+      // menos que «libre» y el tiempo de respuesta del cambio de email (C-SET15.6: misma cara en los dos casos) lo filtraba.
       const target = normalizeEmail(email);
       if (!target) return { ok: true, data: null };
+      let listed: Array<Parameters<typeof toLite>[0]> = [];
+      let found: Parameters<typeof toLite>[0] | null = null;
       for (let page = 1; page <= LIST_MAX_PAGES; page++) {
         const { data, error } = await c.auth.admin.listUsers({ page, perPage: LIST_PER_PAGE });
         if (error) return fail("findUserByEmail", error);
-        const users = data?.users ?? [];
-        const hit = users.find((u) => typeof u.email === "string" && normalizeEmail(u.email) === target);
-        if (hit) return { ok: true, data: toLite(hit) };
-        if (users.length < LIST_PER_PAGE) return { ok: true, data: null };
+        listed = data?.users ?? [];
+        found ??= listed.find((u) => typeof u.email === "string" && normalizeEmail(u.email) === target) ?? null;
+        if (listed.length < LIST_PER_PAGE) return { ok: true, data: found ? toLite(found) : null };
       }
+      if (found) return { ok: true, data: toLite(found) };
       return fail("findUserByEmail", { message: `más de ${LIST_MAX_PAGES} páginas de usuarios` });
     });
   },

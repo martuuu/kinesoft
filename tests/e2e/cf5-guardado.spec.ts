@@ -6,6 +6,7 @@ import { ownerClient } from "../helpers/tenant-factory";
 import { arAt, arDay, createCfTenant, deleteCfTenant, type CfTenant } from "./support/cf";
 import { holdNextAction } from "./support/hold-action";
 import { E2E_BASE_URL } from "./support/e2e-constants.mjs";
+import { expectActiveConfigTab, gotoConfigTab, openConfigTab } from "./support/config-nav";
 import { blockExternal, loginAs } from "./support/plans";
 
 /**
@@ -150,12 +151,13 @@ test("[CF5-E1] General: al guardar «Datos del consultorio» solo ese botón que
  * sin form action): «Guardando…» con `aria-busy` al instante SOLO en ese botón, «Datos del consultorio» intacto, el doble
  * clic no manda otro POST y después «Guardado ✓». Es el camino que sí anda; lo que falla es el de form action (arriba).
  */
-test("[CF5-E1b] General › Horario: al guardar solo ese botón queda ocupado y después dice «Guardado ✓»", async ({ browser }) => {
+// GA SET-1 (§2.2): «Horario del consultorio» se mudó de General a «Horarios y reglas» (`agenda`).
+test("[CF5-E1b] Horarios y reglas › Horario: al guardar solo ese botón queda ocupado y después dice «Guardado ✓»", async ({ browser }) => {
   const f = fx!;
   const s = await loginAs(browser, f.owner);
   try {
     const page = s.page;
-    await page.goto("/configuracion?tab=general");
+    await gotoConfigTab(page, "agenda");
     const close = page.getByRole("combobox", { name: "Cierre", exact: true });
     await expect(close).toBeVisible();
     const current = await close.inputValue();
@@ -172,7 +174,8 @@ test("[CF5-E1b] General › Horario: al guardar solo ese botón queda ocupado y 
       await expect(save).toHaveAttribute("aria-busy", "true");
       // Solo ESTE: antes de CF5-G «Datos del consultorio» compartía el `pending` y decía «Guardando…» también.
       await expect(page.locator('main button[aria-busy="true"]')).toHaveCount(1);
-      await expect(page.getByRole("button", { name: "Guardar cambios" })).toBeEnabled();
+      // GA SET-1: «Datos del consultorio» ya no está al lado (otra pestaña); la tarjeta vecina es «Reglas de la agenda».
+      await expect(page.locator('[data-agenda-rules-card] button[aria-busy="true"]')).toHaveCount(0);
       await save.click({ force: true });
       expect(held.extraWhileHeld()).toBe(0);
       await held.release();
@@ -364,45 +367,50 @@ test("[CF5-E5] subir el logo en General → aparece en el chrome sin recargar", 
   }
 });
 
+// GA SET-1/2: «Funciones del consultorio» ya no existe en General; el interruptor de los turnos online vive en
+// «Turnero y portal» (`turnero#funciones`) y Plan y uso lo enlaza con el rótulo de la pestaña. El tope de turnos se fue a
+// «Horarios y reglas», que no tiene links a otra pestaña: el dirty-guard se prueba en «Datos del consultorio» (Nombre)
+// con el link a «Mensajes con soporte» de la tarjeta Marca. Mismo contrato: el link cambia de pestaña en el lugar y,
+// con cambios sin guardar, pregunta nombrando la pestaña (`CONFIG_TAB_LABEL`).
 test("[CF5-E7] un link de un aviso en Configuración cambia de pestaña en el lugar y, con cambios sin guardar, pide confirmación", async ({ browser }) => {
   const f = fx!;
   const s = await loginAs(browser, f.owner);
   try {
     const page = s.page;
-    const tabs = page.getByRole("tablist").first();
 
-    // Sin cambios: «Plan y uso» → «Funciones del consultorio» lleva a General (#funciones), sin navegar.
-    await page.goto("/configuracion?tab=plan");
+    // Sin cambios: «Plan y uso» → «Turnero y portal» lleva a `turnero#funciones`, sin navegar.
+    await gotoConfigTab(page, "plan");
     await markNoReload(page);
-    const funciones = page.getByRole("link", { name: "Funciones del consultorio" });
+    const funciones = page.locator("main").getByRole("link", { name: "Turnero y portal", exact: true });
     await expect(funciones).toBeVisible();
     await funciones.click();
-    await expect(tabs.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
-    // General es la pestaña por defecto: la URL queda `/configuracion#funciones` (sin `?tab=`).
+    await expectActiveConfigTab(page, "turnero");
     await expect(page).not.toHaveURL(/tab=plan/);
-    await expect(page).toHaveURL(/\/configuracion(\?tab=general)?#funciones$/);
+    await expect(page).toHaveURL(/\/configuracion\?tab=turnero#funciones$/);
     await expect(page.locator("#funciones")).toBeInViewport();
     await expectNoReload(page);
 
-    // Con cambios sin guardar en General: el link a «Profesionales» pide confirmación.
-    const cap = page.getByLabel("Máximo de turnos por profesional (vacío: sin tope)");
-    await cap.fill("7");
-    const profLink = page.locator("#funciones").getByRole("link", { name: "Profesionales" });
-    await profLink.click();
+    // Con cambios sin guardar en «Datos del consultorio» (Contacto, que avisa al dirty-guard; ver C7-QA del Nombre): el
+    // link a «Mensajes con soporte» pide confirmación.
+    await openConfigTab(page, "general");
+    const name = page.locator("#contacto").getByLabel("Teléfono", { exact: true });
+    await name.fill("11 5555-0707");
+    const supportLink = page.locator("#marca").getByRole("link", { name: "Mensajes con soporte" });
+    await supportLink.click();
     const confirm = page.getByRole("dialog", { name: "¿Descartar los cambios sin guardar?" });
     await expect(confirm).toBeVisible();
-    await expect(confirm).toContainText("Tenés cambios sin guardar en General.");
-    // «Seguir editando»: se queda en General con lo tipeado.
+    await expect(confirm).toContainText("Tenés cambios sin guardar en Datos del consultorio.");
+    // «Seguir editando»: se queda en Datos del consultorio con lo tipeado.
     await confirm.getByRole("button", { name: "Seguir editando" }).click();
     await expect(confirm).toBeHidden();
-    await expect(tabs.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
-    await expect(cap).toHaveValue("7");
-    // «Descartar»: cambia a Profesionales en el lugar.
-    await profLink.click();
+    await expectActiveConfigTab(page, "general");
+    await expect(name).toHaveValue("11 5555-0707");
+    // «Descartar»: cambia a Mensajes con soporte en el lugar.
+    await supportLink.click();
     await expect(confirm).toBeVisible();
     await confirm.getByRole("button", { name: "Descartar" }).click();
-    await expect(tabs.getByRole("tab", { name: "Profesionales" })).toHaveAttribute("aria-selected", "true");
-    await expect(page).toHaveURL(/tab=profesionales/);
+    await expectActiveConfigTab(page, "soporte");
+    await expect(page).toHaveURL(/tab=soporte/);
     await expectNoReload(page);
   } finally {
     await s.ctx.close();

@@ -191,10 +191,7 @@ export function GeneralPanel({
   const [portalDirty, setPortalDirty] = useState(false);
   // GA SET-2GE: el contacto (tarjeta de SET-2S) se edita en línea como el tope: cuenta para el dirty-guard del shell.
   const [contactDirty, setContactDirty] = useState(false);
-  useEffect(() => {
-    onDirtyChange?.(capDirty || rulesDirty || portalDirty || contactDirty);
-  }, [capDirty, rulesDirty, portalDirty, contactDirty, onDirtyChange]);
-  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+
   // CF5-G (§32, diseño UX §2): un `useSaveAction` por tarjeta, cada uno con su `key` (`basics` / `hours` / `shared`;
   // `cap` y `rules` viven en sus tarjetas). Antes «Datos del consultorio», «Horario» y el radio de la HC compartían
   // un solo `pending`: al guardar el nombre, TODOS los botones decían «Guardando…» y quedaban apagados. Cada tarjeta
@@ -212,6 +209,12 @@ export function GeneralPanel({
   // GA SET-2GE: borrador de «Datos» y la versión con la que están armados sus campos (ver `basicsFieldsVersion`).
   const [basicsDirty, setBasicsDirty] = useState(false);
   const [basicsVersion, setBasicsVersion] = useState(tenant.updatedAt);
+  // C7-QA-5: «Datos del consultorio» (`basicsDirty`) cuenta para el dirty-guard del shell como el resto de las tarjetas
+  // en línea: antes cambiar de pestaña con el nombre a medio tipear lo perdía sin avisar.
+  useEffect(() => {
+    onDirtyChange?.(capDirty || rulesDirty || portalDirty || contactDirty || basicsDirty);
+  }, [capDirty, rulesDirty, portalDirty, contactDirty, basicsDirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   useEffect(() => {
     setBasicsVersion((shown) => basicsFieldsVersion(shown, tenant.updatedAt, basicsDirty));
   }, [tenant.updatedAt, basicsDirty]);

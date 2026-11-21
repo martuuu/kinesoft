@@ -233,7 +233,7 @@ describe("[GA-SET-1B-6] encabezado, contenedor y esqueleto con la forma nueva", 
       </ConfigShell>
     );
     expect(html).toMatch(
-      /^<div class="[^"]*layout[^"]*" data-config-layout="" data-view="home"><nav data-probe="true"><\/nav><section class="[^"]*content[^"]*" data-config-content=""><p>panel<\/p><\/section><\/div>$/
+      /^<div class="[^"]*layout[^"]*" data-config-layout="" data-view="home" data-entered="1"><nav data-probe="true"><\/nav><section class="[^"]*content[^"]*" data-config-content=""><p>panel<\/p><\/section><\/div>$/
     );
   });
 
@@ -291,6 +291,18 @@ describe("[GA-SET-1B-7] CSS: compu en dos columnas; celular «entrar y volver» 
     expect(decls(DESKTOP, ".cfgGroupList")).toMatch(/display:\s*none/);
     expect(decls(DESKTOP, '.cfgGroup[data-open="1"] .cfgGroupList')).toMatch(/display:\s*grid/);
     expect(decls(DESKTOP, ".back")).toMatch(/display:\s*none/);
+  });
+
+  it("[GA-C7-ZF-12] (QA-6) recién llegado a la lista del celular, ninguna pestaña aparece marcada", () => {
+    expect(decls(MOBILE, '.layout[data-entered="0"] .cfgItem[aria-current="page"]:not(:focus-visible)')).toMatch(/box-shadow:\s*none/);
+    const html = renderToStaticMarkup(
+      <ConfigShell view="home" entered={false} nav={<nav />}>
+        <p>panel</p>
+      </ConfigShell>
+    );
+    expect(html).toContain('data-entered="0"');
+    const client = readFileSync("components/configuracion/configuracion-client.tsx", "utf8");
+    expect(client).toMatch(/entered=\{entered\}/);
   });
 
   it("< 768: `home` esconde el panel, `tab` esconde la lista; filas de 56 px con descripción; «‹ Configuración» visible", () => {

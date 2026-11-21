@@ -89,7 +89,8 @@ export default async function PortalOnboardingPage({ searchParams }: { searchPar
         </div>
         <LegalUpdateForm email={me.email} next={next} termsHref={TERMS_PATH} privacyHref={PRIVACY_PATH} notice={notice} />
         {/* INT-W2 (W2-REV-2, LEG-GATE-H2): el mail del aviso (C-LEG3) dice «si no estás de acuerdo podés dar de baja tu
-            cuenta», pero «Eliminar mi cuenta» vive en /portal/ajustes, detrás de este mismo gate. La misma hoja de BC4
+            cuenta», pero «Eliminar mi cuenta» vive en la sección «Cuenta» de Mi cuenta (`hubSettings()` = /portal/perfil#cuenta;
+            /portal/ajustes es la ruta vieja que redirige ahí, GA SET-3P), detrás de este mismo gate. La misma hoja de BC4
             (`DeleteAccount`: liviana, `useLightSave`, `requestAccountDeletion` sin gate legal) se ofrece acá, fuera del
             gate: quien no acepta se puede ir sin aceptar nada. SUP-UI-PORT (W3) le suma la casilla de supresión y llega
             sola a las dos pantallas. */}

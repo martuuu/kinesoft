@@ -135,7 +135,9 @@ export async function addCoOwner(db: PrismaClient, fx: ArcTenant, fullName: stri
  */
 export async function openArchivados(page: Page): Promise<void> {
   await page.goto("/configuracion?tab=archivados");
-  await expect(page.getByRole("heading", { level: 2, name: "Archivados" })).toBeVisible();
+  // GA SET-1 (C-SET5.5): el encabezado de la pestaña (`data-config-tab-header`) también es un h2 «Archivados»: se
+  // espera el del panel.
+  await expect(page.getByRole("heading", { level: 2, name: "Archivados" }).and(page.locator(":not([data-config-tab-header] *)"))).toBeVisible();
 }
 
 /** El chip de un tipo (`ARCHIVE_KIND_LABEL` + contador), dentro del grupo «Tipo de archivado». */

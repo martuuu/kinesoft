@@ -432,9 +432,11 @@ test("[HCR-E2E5] el Titular transfiere la historia clínica de quien se fue (2FA
     // sesión y de step-up de 10'; la transferencia pasa `requireStepUp` sin el modal).
     t = await hcrLogin(browser, f.ownerNoAgenda, null);
     await enableRecoveryOnlyTwoFactorFor(f.ownerNoAgenda.id);
-    await t.page.goto("/configuracion?tab=usuarios");
+    // GA SET-1 (§2.2): «Historia clínica de quien ya no atiende» se mudó de Usuarios a «Acceso a la historia clínica»
+    // (`acceso-hc#custodia`).
+    await t.page.goto("/configuracion?tab=acceso-hc");
     await passTwoFactorWithRecovery(t.page, HCR_RECOVERY_CODES[0]);
-    await expect(t.page).toHaveURL(/tab=usuarios/);
+    await expect(t.page).toHaveURL(/tab=acceso-hc/);
     t.leaks.reset();
     await t.page.reload();
 

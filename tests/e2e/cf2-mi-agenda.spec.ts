@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { ownerClient } from "../helpers/tenant-factory";
 import { createCf2Tenant, deleteCf2Tenant, type Cf2Tenant } from "./support/cf2";
 import { blockExternal, loginAs } from "./support/plans";
+import { expectActiveConfigTab, openConfigTab } from "./support/config-nav";
 
 /**
  * CF2-E2E (§29.3 T «Mi agenda»; D-CF2-8, D-CF2-11) · el profesional (PRACTITIONER, sin «Configuración» delegada)
@@ -53,9 +54,10 @@ test("[CF2-E2E] profesional: «Mi agenda» guarda su anticipación propia y pren
     expect(await prac()).toEqual({ publicMinLeadMinutes: null, notifyBookingEmail: false });
 
     await s.page.goto("/configuracion");
-    const tabs = s.page.getByRole("tablist", { name: "Secciones de Configuración" });
-    await tabs.getByRole("tab", { name: "Mi agenda" }).click();
-    await expect(s.page.getByRole("heading", { name: "Turnero online" })).toBeVisible();
+    // GA SET-1 (C-SET5): la barra ya no es un `tablist`; se abre por el helper de la barra nueva.
+    await openConfigTab(s.page, "mi-agenda");
+    // GA SET-2 (C-SET7): la sección se llama como la sub-pestaña de la ficha («Turnero»).
+    await expect(s.page.getByRole("heading", { name: "Turnero", exact: true })).toBeVisible();
 
     // Anticipación propia: 3 horas (180').
     const lead = s.page.getByRole("radiogroup", { name: "Tu anticipación del turnero" });
@@ -80,12 +82,15 @@ test("[CF2-E2E] profesional: «Mi agenda» guarda su anticipación propia y pren
     const order = await s.page
       .locator("[data-mi-agenda-section]")
       .evaluateAll((els) => els.map((e) => e.getAttribute("data-mi-agenda-section")));
-    expect(order).toEqual(["servicios", "horarios", "excepciones", "turnero", "cancelaciones", "avisos", "mi-perfil"]);
+    // GA SET-2 (C-SET7): las mismas secciones y en el mismo orden que la ficha de Profesionales; las líneas «Avisos» y
+    // «Mi perfil» se fueron (cada una es una pestaña de Mi cuenta, a la vista en la barra).
+    expect(order).toEqual(["servicios", "horarios", "excepciones", "turnero", "cancelaciones"]);
     await expect(s.page.getByRole("switch", { name: "Avisarme por mail" })).toHaveCount(0);
 
-    // Aviso por mail: vive en Configuración › «Avisos» (link desde «Mi agenda»). Nace apagado; se guarda al tocar.
-    await s.page.locator('[data-mi-agenda-section="avisos"]').getByRole("link").click();
-    await expect(tabs.getByRole("tab", { name: "Avisos" })).toHaveAttribute("aria-selected", "true");
+    // Aviso por mail: vive en Configuración › «Avisos» (desde SET-2, por la barra: Mi agenda ya no tiene la línea).
+    // Nace apagado; se guarda al tocar.
+    await openConfigTab(s.page, "avisos");
+    await expectActiveConfigTab(s.page, "avisos");
     const online = s.page.locator('[data-avisos-section="turnos-online"]');
     const email = online.getByRole("switch", { name: "Avisarme por mail" });
     await expect(email).toHaveAttribute("aria-checked", "false");

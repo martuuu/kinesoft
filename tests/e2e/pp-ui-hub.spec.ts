@@ -63,6 +63,10 @@ for (const [w, h] of [
     await expect(page.getByText("Instalá la app")).toBeVisible();
     const nav = page.getByRole("navigation", { name: "Secciones del portal" });
     await expect(nav.getByRole("link", { name: "Inicio", exact: true })).toHaveAttribute("aria-current", "page");
+    // GA SET-3 (C-SET23): la barra del hub es Inicio · Consultorios · Mi cuenta (Perfil y Ajustes se juntaron).
+    for (const name of ["Inicio", "Consultorios", "Mi cuenta"]) await expect(nav.getByRole("link", { name, exact: true })).toHaveCount(1);
+    await expect(nav.getByRole("link", { name: /^(Perfil|Ajustes)$/ })).toHaveCount(0);
+    await expect(nav.getByRole("link", { name: "Mi cuenta", exact: true })).toHaveAttribute("href", "/portal/perfil");
     // Un solo manifest y es el que corresponde (1 consultorio → el del consultorio, D-PP-16).
     await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
     await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", /\/portal\/c\/[a-z0-9-]+\/manifest\.webmanifest$/);

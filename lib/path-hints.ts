@@ -274,6 +274,9 @@ const SECTION_HINTS = {
   "mi-perfil#matricula": { label: "Matrícula de Mi perfil", within: CONFIG, href: configTabHref("mi-perfil", "matricula") },
   "mi-perfil#firma": { label: "Título y firma de Mi perfil", within: CONFIG, href: configTabHref("mi-perfil", "firma") },
   "avisos#sala": { label: "Avisos de la sala de espera", within: CONFIG, href: configTabHref("avisos", "sala") },
+  // C7-ZA-8: cerrar las otras sesiones no quita sus avisos al celular (`PushSubscription` no se borra en duro, BC4): la
+  // tarjeta «Otras sesiones» manda acá.
+  "avisos#dispositivos": { label: "Dispositivos de Avisos", within: CONFIG, href: configTabHref("avisos", "dispositivos") },
   "general#contacto": { label: "Contacto del consultorio", within: CONFIG, href: configTabHref("general", "contacto") },
   "general#marca": { label: "Logo del consultorio", within: CONFIG, href: configTabHref("general", "marca") },
   "diagnosticos#propios": { label: "Diagnósticos propios", within: CONFIG, href: configTabHref("diagnosticos", "propios") },

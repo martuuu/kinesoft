@@ -246,6 +246,10 @@ describe.skipIf(!RUN)("[GA-SET-3K-REV] corte de sesiones en el acto (M42b)", () 
   });
 
   it("[GA-SET-3K-REV5] cerrar todas: ni la sesión actual pasa (vuelve al login), y GoTrue revoca", async () => {
+    // C7-ZA-10: el corte global sale del reloj de Postgres (`now()` + 1 s) y los `iat`, del reloj del fake. El reloj del
+    // fake se fija al de la máquina JUSTO antes del caso (no en el `beforeEach`): con la suite lenta, el segundo que
+    // pasaba entre los dos dejaba el «login nuevo» de abajo con un `iat` anterior al corte (flaky).
+    h.clock.ms = Date.now();
     const cur = h.fake.openSession(userId);
     h.jar = h.fake.newJar(cur);
     const out = await inRequest(() => closeAllSessions({ userId, via: "password_change", accessToken: cur.access_token }));
@@ -254,7 +258,8 @@ describe.skipIf(!RUN)("[GA-SET-3K-REV] corte de sesiones en el acto (M42b)", () 
     expect(await inRequest(() => getSessionUser())).toBeNull();
     expect(h.fake.sessionOfToken(cur.access_token)).toBeNull();
     // Volver a entrar (un login nuevo, segundos después) sí pasa.
-    advance(3);
+    h.clock.ms = Date.now();
+    advance(2);
     h.jar = h.fake.newJar(h.fake.openSession(userId));
     expect((await inRequest(() => getSessionUser()))?.id).toBe(userId);
   });

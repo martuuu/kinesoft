@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { ownerClient } from "../helpers/tenant-factory";
 import { arDay } from "./support/cf";
 import { readFixture } from "./support/fixture";
+import { gotoConfigTab } from "./support/config-nav";
 
 /**
  * CF-E2E (§28, decisiones 1 y 3 de Martin; M20): Configuración → General → «Reglas de la agenda» cambia el paso del
@@ -33,7 +34,8 @@ test("[CF-E2E] «Horarios de la agenda cada» 30 → el modal dice «Horarios ca
     const pr = await db.practitioner.findUniqueOrThrow({ where: { id: fx.practitionerId }, select: { agendaSlotStepMin: true } });
     expect(pr.agendaSlotStepMin).toBeNull();
 
-    await page.goto("/configuracion?tab=general");
+    // GA SET-1 (§2.2): «Reglas de la agenda» se mudó de General a «Horarios y reglas» (`agenda`).
+    await gotoConfigTab(page, "agenda");
     const card = page.locator("[data-agenda-rules-card]");
     await expect(card.getByText("Reglas de la agenda", { exact: true })).toBeVisible();
     const step = card.getByLabel("Horarios de la agenda cada");
@@ -59,8 +61,11 @@ test("[CF-E2E] «Horarios de la agenda cada» 30 → el modal dice «Horarios ca
   }
 });
 
-test("[CF-E2E] Profesionales → Horarios: «Atiende servicios distintos a la vez» está y nace apagado", async ({ page }) => {
-  await page.goto("/configuracion?tab=profesionales");
+// GA SET-2 (C-SET7): las reglas de agenda del profesional (intervalos, servicios a la vez, tope) se mudaron de la
+// sub-pestaña «Horarios» a «Turnero» de su ficha.
+test("[CF-E2E] Profesionales → Turnero: «Atiende servicios distintos a la vez» está y nace apagado", async ({ page }) => {
+  await gotoConfigTab(page, "profesionales");
+  await page.getByRole("tablist", { name: /^Configuración de / }).getByRole("tab", { name: "Turnero", exact: true }).click();
   const editor = page.locator("[data-agenda-rules-editor]");
   await expect(editor).toBeVisible();
   const sw = editor.getByRole("switch", { name: "Atiende servicios distintos a la vez" });

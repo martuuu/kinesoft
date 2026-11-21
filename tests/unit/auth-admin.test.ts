@@ -266,6 +266,25 @@ describe("findUserByEmail", () => {
     ]);
   });
 
+  it("[GA-C7-ZF-9] (ZA-7) encontrado en la primera página igual recorre todas: «tomado» y «libre» cuestan lo mismo", async () => {
+    const full = page(999, "p1-").concat([rawUser({ id: "target", email: "ana@kine.test" })]);
+    const mk = () =>
+      makeClient({
+        listUsers: [
+          { data: { users: full, aud: "authenticated", nextPage: 2, lastPage: 2, total: 1001 }, error: null },
+          { data: { users: page(1, "p2-"), aud: "authenticated", nextPage: null, lastPage: 2, total: 1001 }, error: null },
+        ],
+      });
+    const taken = mk();
+    currentClient = taken.client;
+    expect(await authAdmin().findUserByEmail("ana@kine.test")).toMatchObject({ ok: true, data: { id: "target" } });
+    const free = mk();
+    currentClient = free.client;
+    expect(await authAdmin().findUserByEmail("nadie@kine.test")).toEqual({ ok: true, data: null });
+    expect(taken.calls.length).toBe(2);
+    expect(free.calls.length).toBe(taken.calls.length);
+  });
+
   it("no matchea comodines: `jpere_@hotmail.com` NO encuentra a `jperez@hotmail.com` (el bug del ILIKE)", async () => {
     const { client } = makeClient({
       listUsers: { data: { users: [rawUser({ email: "jperez@hotmail.com" })], aud: "a", nextPage: null, lastPage: 1, total: 1 }, error: null },

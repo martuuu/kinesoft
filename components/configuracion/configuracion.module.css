@@ -404,6 +404,10 @@
   .layout .cfgItem[aria-current="page"] {
     box-shadow: inset 3px 0 0 var(--sky-700);
   }
+  /* C7-QA-6: recién llegado a la lista (sin haber entrado a ninguna pestaña) no hay «dónde estaba»: sin marca. */
+  .layout[data-entered="0"] .cfgItem[aria-current="page"]:not(:focus-visible) {
+    box-shadow: none;
+  }
   .layout .cfgItem:hover {
     background: var(--sky-50);
   }

@@ -34,6 +34,7 @@ import {
   seedPlanFee,
   seedPlanPolicyRule,
 } from "./support/cf6-psm";
+import { gotoConfigTab } from "./support/config-nav";
 
 /**
  * CF6b · W4 (sesión PSM-E2E) · la seña y la multa PROPIAS del plan (M38, ADR-052, contratos C-PSM1..16 de
@@ -130,8 +131,9 @@ test("[CF6-PSM-E2E1] configurar la regla → crear el plan con precio → cobrar
     const s = await staffLogin(browser, f.owner);
     const page = s.page;
     try {
-      // ── Configuración › General › «Planes: seña y multa» (nace sin regla) ──
-      await page.goto("/configuracion?tab=general");
+      // ── Configuración › «Cancelaciones, seña y ausencias» › «Planes: seña y multa» (nace sin regla) ──
+      // GA SET-1 (§2.2): la tarjeta se mudó de General a `politica#planes`.
+      await gotoConfigTab(page, "politica");
       const card = page.locator("[data-plan-policy-card]");
       await expect(card).toBeVisible({ timeout: 20_000 });
       await expect(card).toContainText(UI.cardTitle);

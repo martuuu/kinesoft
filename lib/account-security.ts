@@ -77,8 +77,6 @@ import { NewPassword, type ActionResult } from "@/lib/validation";
 const MIN = 60_000;
 const HOUR = 3_600_000;
 
-/** Anexo C (portal): quien entra al portal como paciente no cambia el email de acceso desde la app. */
-const PORTAL_EMAIL_COPY = "Con este email entrás al portal. Para cambiarlo, escribinos.";
 
 function expired<T>(): ActionResult<T> {
   return { ok: false, error: ACCOUNT_COPY.sessionExpired };
@@ -128,6 +126,10 @@ async function emailChangeEligibility(
 export async function getAccountSecurityOverview(): Promise<ActionResult<AccountSecurityOverview>> {
   const s = await resolveAccountSecuritySession();
   if (!s) return expired();
+  // C7-ZA-9: tope suave (la pestaña lo pide al abrir y después de cada cambio; 30 por minuto sobra). Cada llamada cuesta
+  // una lectura del puerto admin de GoTrue (`getUser`): sin tope, un script con la sesión lo usaría de martillo.
+  const limited = await rateLimitAll([{ key: `secoverview:user:${s.userId}`, limit: 30, windowMs: MIN }]);
+  if (!limited.ok) return { ok: false, error: rateLimitedMessage(limited.retryAfterMs) };
   const [elig, live, twoFactor] = await Promise.all([
     emailChangeEligibility(s.userId),
     loadLiveEmailChange(s.userId),
@@ -141,6 +143,9 @@ export async function getAccountSecurityOverview(): Promise<ActionResult<Account
     data: {
       email: s.email,
       canChangeEmail: elig.kind === "ok",
+      // C7-ZA-1 (amplía C-SET22): por qué no se ofrece el cambio. Antes un portal o un Auth caído se pintaban como
+      // «Entrás con …» con el proveedor vacío.
+      emailLocked: elig.kind === "ok" ? null : elig.kind,
       oauthProviders: elig.kind === "oauth" ? elig.providers : [],
       // Un pedido sobre un email tomado también figura como pendiente (C-SET15.7: misma cara en los dos casos).
       pendingEmailChange: live ? { toMasked: live.toMasked, expiresAt: live.expiresAt.toISOString() } : null,
@@ -229,10 +234,14 @@ export async function requestOwnEmailChange(
 ): Promise<ActionResult<{ sentTo: string; expiresInS: number }>> {
   const s = await resolveAccountSecuritySession();
   if (!s) return expired();
+  // C7-ZA-9: el tope por usuario va ANTES de la elegibilidad (cada intento lee el puerto admin de GoTrue y la tabla de
+  // pacientes); los de IP y de destino siguen abajo, con el email ya validado.
+  const userLimited = await rateLimitAll([{ key: `emailchange:user:${s.userId}`, limit: 3, windowMs: HOUR }]);
+  if (!userLimited.ok) return { ok: false, error: rateLimitedMessage(userLimited.retryAfterMs) };
   // C-SET15.1: información de la PROPIA cuenta (no es un oráculo).
   const elig = await emailChangeEligibility(s.userId);
   if (elig.kind === "oauth") return { ok: false, error: ACCOUNT_COPY.oauthEmail(elig.providers[0] ?? "") };
-  if (elig.kind === "portal") return { ok: false, error: PORTAL_EMAIL_COPY };
+  if (elig.kind === "portal") return { ok: false, error: ACCOUNT_COPY.portalEmail };
   if (elig.kind === "unknown") return { ok: false, error: ACCOUNT_COPY.generic };
 
   const parsed = RequestEmailChangeInput.safeParse(raw);
@@ -245,7 +254,6 @@ export async function requestOwnEmailChange(
 
   const limited = await rateLimitAll([
     { key: `emailchange:ip:${ip()}`, limit: 10, windowMs: 10 * MIN },
-    { key: `emailchange:user:${s.userId}`, limit: 3, windowMs: HOUR },
     // T3: cuida el buzón de un tercero (aplica esté libre o tomado: no filtra nada).
     { key: `emailchange:to:${hashKeyPart(newEmail)}`, limit: 3, windowMs: HOUR },
   ]);
@@ -320,12 +328,18 @@ export async function confirmOwnEmailChange(
   if (!check.ok || check.change.userId !== s.userId) return { ok: false, error: ACCOUNT_COPY.linkInvalid };
   if ((await stepUp(s)) === "expired") return expired();
 
-  const r = await commitEmailChange({ change: check.change, currentEmail: s.email });
+  // C-SET17.10: el corte global va en la misma tx del perfil; además GoTrue revoca todas (patrón BC4 ZA-5). C7-ZA-4: un
+  // reintento si la primera falla; si sigue, el evento del corte queda con `othersClosed: false` (lo ve Plataforma).
+  const revokeInAuth = async (): Promise<boolean> => {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const out = await authAdmin().signOut(s.accessToken, "global");
+      if (out.ok) return true;
+      logger.warn("account.email_change.global_not_closed", { userId: s.userId, code: out.code, attempt });
+    }
+    return false;
+  };
+  const r = await commitEmailChange({ change: check.change, currentEmail: s.email, revokeInAuth });
   if (!r.ok) return { ok: false, error: r.reason === "auth_error" ? ACCOUNT_COPY.generic : ACCOUNT_COPY.linkInvalid };
-
-  // C-SET17.10: el corte global ya está (misma tx del perfil); además GoTrue revoca todas (patrón BC4 ZA-5).
-  const out = await authAdmin().signOut(s.accessToken, "global");
-  if (!out.ok) logger.warn("account.email_change.global_not_closed", { userId: s.userId, code: out.code });
   clearOwnSessionCookies();
   if (!r.already) {
     await sendAccountMail(

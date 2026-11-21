@@ -72,7 +72,8 @@ export async function resolveAccountSecuritySession(): Promise<AccountSecuritySe
   return { ...s, accessToken: token };
 }
 
-async function readAccessToken(): Promise<string | null> {
+/** El access token de la cookie de ESTA sesión (sin validarlo: lo usa quien ya validó la sesión). null si no hay. */
+export async function readAccessToken(): Promise<string | null> {
   try {
     const { data, error } = await getSupabaseServerClient().auth.getSession();
     if (error) return null;
@@ -336,9 +337,20 @@ class StaleChange extends Error {}
  * `already: true` = otra confirmación del MISMO link ganó la carrera (el perfil ya tiene el nuevo): éxito sin evento
  * nuevo; el caller no repite los mails.
  *
- * El caller hace después: `authAdmin().signOut(accessToken, "global")`, borra las cookies propias y manda los mails.
+ * La revocación en GoTrue la pasa el caller en `revokeInAuth` (C7-ZA-4). El caller después borra las cookies propias y
+ * manda los mails.
  */
-export async function commitEmailChange(p: { change: VerifiedEmailChange; currentEmail: string }): Promise<EmailChangeCommit> {
+export async function commitEmailChange(p: {
+  change: VerifiedEmailChange;
+  currentEmail: string;
+  /**
+   * C7-ZA-4: revoca TODAS las sesiones en GoTrue (`authAdmin().signOut(jwt, "global")`, con su reintento) y dice si
+   * salió. Corre después de que Auth tomó el email nuevo y ANTES de la tx del perfil, para que el evento del corte
+   * (`account.sessions_revoked`, en la misma tx) diga la verdad (`othersClosed`). Si después la tx falla y se compensa,
+   * las sesiones ya quedaron revocadas en GoTrue: es el lado seguro (la persona vuelve a entrar).
+   */
+  revokeInAuth?: () => Promise<boolean>;
+}): Promise<EmailChangeCommit> {
   const { change } = p;
   const u = change.userId;
   const from = normalizeEmail(p.currentEmail ?? "");
@@ -367,6 +379,8 @@ export async function commitEmailChange(p: { change: VerifiedEmailChange; curren
     return { ok: false, reason: "auth_error" };
   }
 
+  const othersClosed = p.revokeInAuth ? await p.revokeInAuth().catch(() => false) : undefined;
+
   // Perfil después (paso 9).
   try {
     const r = await prismaService.$transaction(async (tx) => {
@@ -381,7 +395,7 @@ export async function commitEmailChange(p: { change: VerifiedEmailChange; curren
         kind: ACCOUNT_EVENT.emailChanged,
         payload: { n: change.nonce, from: maskEmail(from), to: maskEmail(to) },
       });
-      const cutoff = await revokeSessionsInTx(tx, { userId: u, scope: "global", via: "email_change" });
+      const cutoff = await revokeSessionsInTx(tx, { userId: u, scope: "global", via: "email_change", othersClosed });
       return { already: false as const, cutoff };
     });
     if (r.cutoff) primeSessionCutoff(u, r.cutoff);
@@ -445,6 +459,12 @@ export async function revokeSessionsInTx(
        WHERE "id" = ${p.userId}
    RETURNING "sessionsValidAfter" AS "cutoff"`;
   } else {
+    // C7-ZA-10 · margen de reloj: este corte sale del reloj de POSTGRES y el `iat` de los tokens, del de GoTrue. Si GoTrue
+    // va adelantado más de ~1 s, un token emitido justo ANTES del corte podría traer un `iat` ≥ corte y seguir entrando
+    // (hasta su `exp`, ≤ 1 h; su refresh token igual lo revoca `signOut(…, "global")`); si va atrasado, un login nuevo
+    // de inmediato después del corte podría quedar afuera y pedir entrar otra vez. En Supabase los dos corren en la misma
+    // región con NTP (desfase de milisegundos): el segundo de más absorbe eso. «Conservar la actual» (`others`) no
+    // depende de esto: usa el `iat` del token renovado, del mismo reloj que lo va a comparar.
     rows = await tx.$queryRaw<Array<{ cutoff: Date }>>`
       UPDATE "UserProfile"
          SET "sessionsValidAfter" = GREATEST(COALESCE("sessionsValidAfter", '-infinity'::timestamptz),
@@ -521,7 +541,9 @@ export async function closeOtherSessions(p: { userId: string; via: SessionsRevok
     return { othersClosed, currentKept: issuedAt !== null, cutoff };
   } catch (e) {
     logger.error("account.sessions.cutoff_failed", { userId: p.userId, name: e instanceof Error ? e.name : typeof e });
-    return { othersClosed, currentKept: true, cutoff: null };
+    // C7-ZA-2: sin el corte, los tokens de los otros dispositivos siguen entrando hasta su `exp` (aunque GoTrue haya
+    // revocado sus refresh tokens): «cerramos» sería mentira. false = la pantalla lo dice y ofrece reintentar.
+    return { othersClosed: false, currentKept: true, cutoff: null };
   }
 }
 

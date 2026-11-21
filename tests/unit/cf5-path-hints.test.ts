@@ -50,6 +50,7 @@ const ANCHORS: Record<string, { file: string; test: (src: string, hash: string) 
   "mi-perfil#matricula": { file: `${PANELS}/mi-perfil-panel.tsx`, test: hasId, owner: "CF6d (QF-PRF)" },
   "mi-perfil#firma": { file: `${PANELS}/fichas-panel.tsx`, test: hasId, owner: "GA SET-1D1" },
   "avisos#sala": { file: `${PANELS}/avisos-panel.tsx`, test: hasId, owner: "GA SET-2A" },
+  "avisos#dispositivos": { file: `${PANELS}/avisos-panel.tsx`, test: hasId, owner: "GA C7-ZF (ZA-8)" },
   "general#contacto": { file: `${PANELS}/clinic-contact-card.tsx`, test: hasId, owner: "GA SET-2S" },
   "general#marca": { file: `${PANELS}/general-panel.tsx`, test: hasId, owner: "GA SET-1D1" },
   "diagnosticos#propios": { file: `${PANELS}/fichas-panel.tsx`, test: hasId, owner: "GA SET-1D1" },
