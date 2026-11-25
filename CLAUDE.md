@@ -500,6 +500,24 @@
       vieja → pestaña nueva (`CONFIG_TAB_ALIASES`); **«corte»** = `UserProfile.sessionsValidAfter` (M42b): todo token con
       `iat` anterior no entra; **«Mi cuenta»** del portal = `/portal/perfil` (hub), no la sección «Mi cuenta» de
       Configuración.
+    - **Tanda pre-push WA2 (24/25-nov; plan `…-nifty-flask.md` §13, AUDIT «Ronda GA · WA2», diseño
+      `wip-20/ga-wa2-design.md`, ADR-062).** Bloques «BK» (modal «Nuevo turno»), «TEL» (teléfonos), «WA2» (WhatsApp v2),
+      «PRC» (precios), «LEGC» (`/condiciones` y botones del pie) y «MKT» (redes sin montos; no son las MKT-0..3 de la
+      etapa visual). Olas «W0a/W0b», «W1a», «W1b», «W1c», «W2a», «W2b», «W3a», «W3b», «W4» y «Z». Sesiones «WA2-MIG»,
+      «PRC-MIG», «TEL-K», «WA2-K1», «WA2-K2», «WA2-ACC», «WA2-OUT», «WA2-FAKE», «WA2-T», «BK-K», «BK-S», «MKT-P», «MKT-G»,
+      «LEGC-K», «WA2-HOOK», «WA2-REM», «WA2-WH», «WA2-ACT», «WA2-CONS», «TEL-UI», «TEL-S1», «TEL-S2», «WA2-U-CLINIC»,
+      «WA2-U-MINE», «WA2-U-PLAT», «BK-U1», «BK-U2», «TEL-U-PAT1», «TEL-U-PAT2», «TEL-U-PUB», «TEL-U-CFG», «TEL-U-SHOW»,
+      «WA2-E2E», «BK-E2E» y «WA2-DIAG»; cierre «ZA/ZB» (revisores), «ZF1/ZF2» (fixers: **no** son los ZF de ninguna tanda
+      anterior), «ZG» (gate) y «DOC». Hallazgos «ZA-1..4» y «ZB-1..9» **de WA2** (no los de otras tandas). Contratos
+      «C-TEL-1..3» y «C-WA2-1»; defaults «D-WA2-2..15», «D-TEL-1..4», «D-BK-1..2», «D-PRC-3» y «D-MKT-1» (no son las D-GA ni
+      las D-SIT/D-SET). «M42c» = `ga_wa2_whatsapp_v2`, «M42d» = `ga_precios_lista_anual` (M43 sigue reservada para BIL);
+      ADR-062 = «WhatsApp v2 y teléfonos E.164». `diagnose-whatsapp` S14..S19 = coexistencia (no son los S14..S19 de
+      `diagnose-auth`). IDs de test `[GA-WA2-*]`, `[GA-TEL-*]`, `[GA-BK-*]`, `[GA-PRC-*]`, `[GA-LEGC-*]` y `[GA-MKT-*]`.
+      Vocabulario: **«remitente»** = la cuenta de WhatsApp elegida para un turno (consultorio o profesional); **«número
+      propio»** / **«Mi WhatsApp»** = la cuenta del profesional (`?tab=mi-whatsapp`); **«coexistencia»** = el número sigue
+      en la app WhatsApp Business; **«avisos activados por defecto»** = `Tenant.waConsentDefault` (casilla pretildada);
+      **«preset»** = el consentimiento se dio con la casilla pretildada sin destildar; **«E.164»** = la forma guardada de
+      todo teléfono (`+549…` celular, `+54…` fijo, `+cc…` extranjero).
     - **IDs de test** `[GA-<BLOQUE>-<sesión>-<n>]`: `[GA-WEB-0A-1..7]`, `[GA-WEB-0C-1..6]`, `[GA-WEB-0E-1..9]` y
       `[GA-WEB-ZF-1..2]` (fixer), más `[GA-LOAD-<sesión><n>]`, `[GA-TRX-A1..3]` / `[GA-TRX-W1..2]`, `[GA-SEO-…]`,
       `[GA-GA4-…]` y los de la corrida 6 (arriba). Chequeos

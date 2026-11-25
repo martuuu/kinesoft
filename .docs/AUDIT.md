@@ -1245,6 +1245,13 @@ de la corrida 6. Commits `14727f1` (SET-1 + MKT-3) · `b760182` (SET-2) · `fff3
 `5828c67` (Z), sin push. ADR-061. Hallazgos C7-ZA-1..11 y C7-QA-1..6 ✅; defaults, pendientes y el
 [recap de decisiones de las corridas 6 y 7](#ga-c67-recap) en [«Ronda GA · corrida 7»](#ronda-ga-c7).
 
+**Ronda 60 · GA tanda WA2 (24/25-nov-2026):** WhatsApp v2 (remitente por turno, «Mi WhatsApp» con coexistencia,
+cancelación, recordatorio único, respuesta propia, consentimiento por defecto), teléfonos E.164 con `PhoneInput`, modal
+«Nuevo turno» servicio → días → horas, precios de lista, `/condiciones` con los botones del pie y redes sin montos. **Dos
+migraciones solo en local:** M42c `ga_wa2_whatsapp_v2` y M42d `ga_precios_lista_anual` (salen en el push único después de
+M42b). Commits `446ae0cb` (W0) … `b821e5ec` (Z), sin push. ADR-062. Hallazgos ZA-1..4 y ZB-1..9 ✅; defaults, pendientes y
+preguntas en [«Ronda GA · WA2»](#ronda-ga-wa2).
+
 > **Estado en prod (18-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24), y CF4 → CZ desde el 16-nov (push único M25 → M35 + M33b; 63 migraciones en prod,
 > `origin/main` = `f843f84`). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
@@ -6018,7 +6025,7 @@ fixer).
 | C6-ZA-11 | media | La foto del profesional viajaba en el DTO aunque el estilo no la pinte (C-SIT3) | ✅ viaja solo si el estilo la pinta |
 | C6-QA-1 | baja (test) | `platformLogin` del E2E gastaba siempre el mismo código de recuperación: el segundo login rebotaba en la 2FA | ✅ 16 códigos con rotación (`tests/e2e/support/arc.ts`) |
 | C6-QA-2 | baja (test) | El server del E2E no tenía `CRON_SECRET` | ✅ literal local en `e2e-constants.mjs`; la mitad del cron de `[GA-OFE-E2E3]` queda opt-in (`E2E_RUN_DAILY_CRON=1`) |
-| C6-QA-3 | baja (datos) | En la base, `SaasPlanConfig.trialDays` de Individual es 14: Plataforma › Precios muestra 14 aunque `PLAN_DEFAULTS` diga 30 (el recorte del 21-nov cambia el código, no la fila) | ⏳ Martin lo pasa a 30 desde Plataforma después del deploy (EXTERNAL-CONFIG §0.22) |
+| C6-QA-3 | baja (datos) | En la base, `SaasPlanConfig.trialDays` de Individual es 14: Plataforma › Precios muestra 14 aunque `PLAN_DEFAULTS` diga 30 (el recorte del 21-nov cambia el código, no la fila) | ✅ lo pasa a 30 M42d (WA2, 25-nov), con su historial |
 
 <a id="ga-c6-defaults"></a>**Decisiones con default tomadas en la corrida (sin confirmar por Martin):**
 - Quitar la foto del sitio borra el puntero (no archiva; M42 no tiene `archivedAt` en `TenantSiteImage`).
@@ -6036,8 +6043,8 @@ fixer).
   base local entera; el efecto sobre la oferta lo cubren `[GA-OFE-S2]` y `[GA-C6-ZF-1]` (integración).
 - `[GA-SIT-SNAP7]` (conteo de sentencias) se vio inestable una vez con el rol owner corriendo junto a otros archivos;
   pasa solo. Mirar si vuelve.
-- **Tarea de Martin después del deploy** ([EXTERNAL-CONFIG §0.22](EXTERNAL-CONFIG.md#ga-c6)): «Días de prueba ·
-  Individual» a 30 (la fila de la base dice 14), y cuando quiera, etapa anual y precios de lista.
+- ~~Tarea de Martin después del deploy: días de prueba de Individual a 30, etapa anual y precios de lista~~ → los carga M42d
+  (WA2, decisiones 3 y 6 del 24-nov).
 - Diferidos (recortes del 21-nov): demos y vista previa con link (`previewNonce` queda sin uso), estilos «Cálida» y
   «Editorial», portada y galería, manual (AYU).
 
@@ -6118,8 +6125,8 @@ solo con la sala, D-SET-11) y `[TK-10]` (la pestaña se llama «Mensajes con sop
   corrida 6; va con staging (ENT-1).
 - La suite E2E entera no se corrió: solo los specs de la corrida y los migrados a la barra nueva.
 - **Tareas de Martin antes del push** ([EXTERNAL-CONFIG §0.23](EXTERNAL-CONFIG.md#ga-c7)): `diagnose-auth` S20..S28 y
-  «Secure password change» apagado (S22). **Si S20 o S21 fallan, el cambio de email no sale a prod.** Confirmar los precios
-  anuales recalculados de las guías de redes y las fechas de la promo de la oferta lanzamiento (le faltan al video).
+  «Secure password change» apagado (S22). **Si S20 o S21 fallan, el cambio de email no sale a prod.** (Los precios
+  de las guías de redes y las fechas de la promo se resolvieron en WA2: redes sin montos y promo hasta el 31-03-2027.)
 
 ### <a id="ga-c67-recap"></a>Decisiones pendientes de Martin · corridas 6 y 7
 
@@ -6131,8 +6138,113 @@ Martin pidió resolverlas todas juntas. Cada una tiene su default ya implementad
   `/cuenta/seguridad`, credenciales en solo lectura y soporte, `/reset` con 2FA, orden revocar → tx del email, interruptor de
   la cuenta del consultorio en la seña, chunk de la ficha, `<title>` de «Mis datos», link legal a `/portal/ajustes`, «Tus
   datos, cuidados», `PushSubscription` sin borrar).
-- **Datos y textos de Martin:** días de prueba de Individual a 30 en Plataforma (C6-QA-3), precios anuales de las guías de
-  redes y fechas de la oferta lanzamiento.
+- **Datos y textos de Martin:** ya resueltos por WA2 (24-nov): los 30 días de Individual (C6-QA-3), los precios y la vigencia
+  de la oferta los carga M42d; las redes van sin montos (decisión 4) y la promo dice «hasta el 31 de marzo de 2027».
+- **WA2:** sus defaults y preguntas en [«Ronda GA · WA2»](#ga-wa2-defaults).
+
+### <a id="ronda-ga-wa2"></a>Ronda GA · WA2 (24/25-nov): WhatsApp v2, teléfonos E.164, modal «Nuevo turno», precios, `/condiciones` y redes (M42c, M42d; ADR-062)
+
+Tanda pre-push pedida por Martin el 24-nov (plan §13, decisiones 1-8 en §13.2; diseño `wip-20/ga-wa2-design.md`). Commits
+locales, sin push: `446ae0cb` W0 (M42c + M42d) · `6c3177cc` W1a · `7acbd6ce` MKT-4 (Martin) · `b97fd0e2` W1b · `379cc440` W2a ·
+`d9b2a592` W2b · `a2ca1246` W3a · `ed6fc083` W3b · `37ee57fb` W4 · `b821e5ec` Z (fixers).
+
+- **Migraciones (solo local, 73 aplicadas):** M42c `ga_wa2_whatsapp_v2` (cuenta por profesional con FK compuesta, coexistencia,
+  respuesta propia, dos parciales de cuenta viva y **DROP de `WhatsAppAccount_tenant_live_key`**, excepción aprobada en la
+  decisión 5; CHECK de cancelaciones; temas WITHDRAWAL / CANCELLATION; `Tenant.waConsentDefault*`) y M42d
+  `ga_precios_lista_anual` (solo datos: $ 29.900 / $ 79.900 / $ 139.900, Individual 30 días, oferta hasta el 31-03-2027 y
+  etapa anual, con el rastro de Plataforma; idempotente). Van en el push único **M36 → … → M42b → M42c → M42d**, todas antes del
+  deploy, con `WHATSAPP_MODE=off` ([RUNBOOK «M42c/M42d en prod»](MIGRACIONES-RUNBOOK.md#m42cd)).
+- **WA2:** remitente por turno (consultorio → profesional, C-WA2-1), «Mi WhatsApp» con coexistencia, aviso de cancelación
+  (una y lote), recordatorio único (el WhatsApp de las 18:00 reemplaza el mail/push de las 08:00), respuesta automática
+  editable sin bucle, consentimiento por defecto con la casilla pretildada y el texto a la vista, Plataforma con una fila por
+  cuenta, fake y `diagnose-whatsapp` S14..S19. ADR-062, [SECURITY §38](SECURITY.md#whatsapp-v2), checklist de Meta en
+  [EXTERNAL-CONFIG §0.13](EXTERNAL-CONFIG.md#whatsapp).
+- **TEL:** `lib/phone.ts` + `phoneField` + `PhoneInput` en las 21 superficies; E.164 al escribir, lectura tolerante, sin
+  backfill. Ratchets de inputs, schemas e imports de los shims en **0**.
+- **BK:** el modal «Nuevo turno» va servicio → días con libres → horas; el servicio nunca queda sin opciones al elegir
+  profesional; la hora manual detrás de «¿Otro horario?».
+- **LEGC:** `/condiciones` y, en el pie, «Botón de arrepentimiento» y «Darme de baja» con ticket (decisión 7; texto al
+  abogado, [LEGALES-ABOGADO §9b](LEGALES-ABOGADO.md)). **MKT:** redes sin montos ni % (decisión 4), test
+  `brand-kit-no-prices`.
+
+<a id="ga-wa2-hallazgos"></a>**Hallazgos de los revisores (ZA = server, ZB = UI) y del relevamiento**, con su estado al cierre
+(`b821e5ec`):
+
+| ID | Sev. | Qué | Estado |
+|---|---|---|---|
+| ZA-1 | media | Una serie creada y cancelada en menos de 2 h avisaba una sola cancelación | ✅ ZF1 `[GA-WA2-ZF1-1]` |
+| ZA-2 | media | Un profesional suspendido o archivado seguía enviando por su número (lo encolado y lo que entraba durante el TTL del caché de cuentas) | ✅ ZF1 `[GA-WA2-ZF1-3/4]`: re-chequeo en el despacho, en la misma sentencia, y `revalidateTag` en `revalidateTeam` de invitaciones y de Plataforma. **Quedan sin revalidar** `setPlatformUserDisabled` y restaurar desde Archivados: los frena el despacho y esperan el TTL |
+| ZA-3 | baja | En un replan, «tenés N turnos» salía antes que «se cancelaron N» | ✅ ZF1 `[GA-WA2-ZF1-2]` (las cancelaciones se encolan primero) |
+| ZA-4 | baja | Una plantilla NOT_SUBMITTED no se reintentaba nunca | ✅ ZF1 `[GA-WA2-ZF1-5]` (una vez por día) |
+| ZB-1..9 | baja | Teclado de la tira de días, interruptor Celular / Fijo de más, contacto del consultorio (D-TEL-4), alto del `PhoneInput` en portal, landing y ticket, «Se guarda como» en la prueba, error que no se limpiaba, «¿Otro horario?» con par inválido, `aria-expanded`, texto legal en el modal; más la nota de `optionHint` | ✅ ZF2 `[GA-WA2-ZF2-1..10]` |
+| Relevamiento | info | Con `SAAS_BILLING_MODE=off` los precios **programados** nunca se aplican (el cron sale antes) | Por eso M42d escribe directo con `appliedAt` = ahora. Vale para cualquier cambio programado desde Plataforma mientras siga en `off` |
+| E2E previo | baja (test) | `[IMP-E2E-1]` y `cf6d-import.spec.ts:286/:463` buscaban «Descargar reporte» como link; es `DownloadButton` desde la corrida 5 de GA (roto antes de WA2) | ✅ arreglado en W4 |
+| Proceso | — | Varias sesiones (REM, HOOK, SHOW, ZF1) escribieron los tests junto al código en vez de `it.fails` primero | Los rojos previos se verificaron contra el código viejo en HOOK y WH. Anotado para las próximas tandas |
+
+<a id="ga-wa2-pendientes"></a>**Pendientes (para después, no frenan el push):**
+- Hora del recordatorio configurable (con ENT-1); hoy fija a las 18:00 (D-WA2-9).
+- Backfill de teléfonos viejos, con dry-run (`pre.M42c.phoneShapes` da el tamaño, sin PHI).
+- `consentPhoneError` de `components/patients/whatsapp-consent-field.tsx` sin uso.
+- El turnero con un teléfono viejo ilegible precargado responde «Datos inválidos» genérico (`lib/public-booking.ts:579-585`).
+- `ContactFormLimits.phone` y `SessionTicketLimits.phone` sin uso.
+- El recordatorio de las 18:00 por cron no tiene E2E (sí integración).
+- Con el alta en línea abierta a 1366×695, los horarios del modal piden scroll (por los campos del alta).
+- Etiquetas del visor de Auditoría de Plataforma para `platform.whatsapp.*`.
+- Meta real: todo el checklist de [EXTERNAL-CONFIG §0.13](EXTERNAL-CONFIG.md#whatsapp), después del push.
+
+<a id="ga-wa2-defaults"></a>**Decisiones con default (sin confirmar por Martin).** Las decisiones 1-8 del 24-nov están en el
+plan §13.2. Estas otras tienen su default implementado; confirmar o cambiar:
+
+| # | Default | Recomendación |
+|---|---|---|
+| D-WA2-2 | Un número o WABA vive en una sola cuenta de toda la plataforma | Confirmar (el webhook rutea por número) |
+| D-WA2-3 | Quien conecta, paga en Meta | Confirmar |
+| D-WA2-4 | El Titular ve las cuentas de los profesionales y puede desconectarlas con step-up | Confirmar |
+| D-WA2-5 | Conectar el número propio pide step-up (implica 2FA) | Confirmar |
+| D-WA2-6 | Con coexistencia, la respuesta automática nace apagada; no se sincronizan contactos, historial ni ecos | Confirmar |
+| D-WA2-7 | Dos plantillas de cancelación: una y lote | Confirmar |
+| D-WA2-8 | Si el recordatorio sale por WhatsApp, no sale ni mail ni push | Confirmar |
+| D-WA2-9 | Recordatorio fijo a las 18:00 (configurable con ENT-1) | Confirmar |
+| D-WA2-11 | «Editar paciente» no pretilda la casilla (muestra una pista) | Confirmar |
+| D-WA2-12 | Consentimiento `wa-2026-11-v2`; los v1 siguen valiendo | Confirmar; el texto va al abogado (A23) |
+| D-WA2-13 | Respuesta editable con `{consultorio}` `{telefono}` `{email}` `{turnero}`, hasta 600 caracteres | Confirmar |
+| D-WA2-14 | Los avisos de problema de una cuenta van a su dueño (profesional o titulares), 1 por día | Confirmar |
+| D-WA2-15 | Plataforma: forzar desconexión y resincronizar plantillas | Confirmar |
+| D-TEL-1 | 10 dígitos sin 0 ni 15 = celular; interruptor Celular / Fijo solo si es ambiguo | Confirmar |
+| D-TEL-2 | Lectura tolerante y E.164 al escribir, sin backfill | Confirmar; backfill con dry-run más adelante |
+| D-TEL-3 | Extranjeros con `+` aceptados y aptos para WhatsApp en todo el consentimiento (staff, portal, turnero), `wa.me`, mails y «Compartir»; el import y el contacto de «Mi agenda» siguen solo celular AR | Confirmar |
+| D-TEL-4 | Un teléfono no tocado no viaja en la edición | Confirmar |
+| D-BK-1 | La hora manual se pliega detrás de «¿Otro horario?» | Confirmar |
+| D-BK-2 | No se autoelige el profesional, salvo que haya uno solo en todo el consultorio (IAM-4b); «Bloquear horario» desde el botón arranca a las 09:00; servicio sin quien lo atienda → «Ningún profesional lo atiende todavía» | Confirmar |
+| D-PRC-3 | El mail de cambio de precio queda en paridad con la carga manual; lo decide BIL | Confirmar |
+| D-MKT-1 | Montos ficticios dentro de escenas rotuladas «Datos ficticios» se permiten | Confirmar |
+| ACT-1 | Prender los avisos por defecto exige `account.manage` (Titular o co-titular), no `account.owner` | Confirmar (el co-titular tiene lo del Titular salvo suscripción y titularidad) |
+| ACT-2 | Un documento compartido sale por el remitente del autor de la ficha | Confirmar |
+| ACT-3 | Sin step-up para los switches, la prueba y el texto de respuesta del número propio (sí para conectar, retomar y desconectar) | Confirmar (paridad con el consultorio) |
+| HOOK-1 | Una cancelación exige la plantilla APPROVED en la cuenta elegida **al encolar**; si no, no hay aviso (evita sacar el mail y no mandar nada) | Confirmar |
+| WH-1 | `{turnero}` = el turnero del consultorio (no el `?pro=` del profesional) | Confirmar |
+| WH-2 | `own_number` corta solo la respuesta automática (BAJA y botones siguen) | Confirmar |
+| WH-3 | PARTNER_REMOVED de un profesional inactivo no avisa a nadie | Confirmar |
+| REM-1 | El cron de las 18:00 lee del caché de cuentas (atraso ≤ TTL; la cola re-chequea). Cambios entre las 08:00 y las 18:00 quedan sin cubrir, como el mail | Confirmar |
+| U-PLAT-1 | Forzar desconexión y resincronizar con `repair.run` (medium), sin re-verificación | Confirmar; sumar las etiquetas del visor de Auditoría (pendiente) |
+| U-CLINIC-1 | Editor de respuesta en Drawer; la tarjeta del default no tiene versión de solo lectura; «Volver a conectar» repite la coexistencia si la tenía | Confirmar |
+| U-MINE-1 | El destino del popup viaja con el flag del loader; el flag usa el gate de `getMyWhatsAppPanel` (`practitionerId`, sin exigir `clinical`) | Confirmar |
+| TEL-UI-1 | El error de «incompleto» aparece al salir del campo (el del fijo en el celular, al instante); un valor viejo que no parsea es aviso, no bloquea | Confirmar |
+| TEL-S-1 | El onboarding siempre manda los dos teléfonos: uno viejo ilegible obliga a corregirlo para avanzar | Confirmar |
+| PAT1-1 | Casilla tildada sin celular (o con un fijo) → el alta sigue sin registrar consentimiento; el modal usa el flag del consultorio, no el del profesional del turno; `preset` es un latch (destildar una vez = false) | Confirmar |
+| PUB-1 | Sin el mapa por profesional no hay casilla en el turnero (regla estricta) | Confirmar |
+| ZF2-1 | El interruptor Celular / Fijo solo aparece cuando la persona tipea un número ambiguo; el texto legal del alta en línea del modal, topado a 3 renglones con scroll | Confirmar |
+| ZF1-1 | En un replan, las cancelaciones se encolan antes que «tenés N turnos» | Confirmar |
+
+<a id="ga-wa2-preguntas"></a>**Preguntas abiertas para Martin:**
+1. **¿Se desconecta sola la cuenta de WhatsApp de un profesional al archivarlo?** Hoy deja de enviar (ZA-2) pero retiene el
+   número (`phone_live_key`): no lo puede conectar otro consultorio ni el mismo profesional en otro lado hasta que alguien lo
+   desconecte. **Recomendación:** desconectar solo al archivar, no al suspender (una suspensión suele ser temporal).
+2. **Abogado, antes del push** ([LEGALES-ABOGADO](LEGALES-ABOGADO.md) §9b): `/condiciones` y los botones (A19-A21), la casilla
+   pretildada (A22), los textos de las plantillas de cancelación y del consentimiento v2 (A23) y si el turnero tiene que
+   auditar el consentimiento con `preset` (A24; hoy no audita, desde T6). **Recomendación:** mandarle el informe con las seis
+   juntas; si A22 sale negativa, apagar el default no pide código (es un interruptor del consultorio).
+3. **Defaults de arriba**, junto con los de las corridas 6 y 7 ([recap](#ga-c67-recap)).
 
 ### Resumen del checklist (al 2026-09-29)
 

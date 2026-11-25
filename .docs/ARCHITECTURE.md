@@ -1922,6 +1922,11 @@ locales: nada contra Meta, Mercado Pago ni una TV reales. «Preservar»: AUDIT �
 
 ### ADR-029 — WhatsApp Cloud API por consultorio (status: ACCEPTED, T6/WA, 22-oct-2026)
 
+> **Enmendado por ADR-062 (GA WA2, 25-nov):** desde M42c hay una cuenta del consultorio y una por profesional (con
+> coexistencia), remitente por turno, aviso de cancelación, recordatorio único y respuesta automática editable. Lo de abajo
+> que dice «una cuenta por consultorio» o «índice parcial de M15» se lee con esa enmienda.
+
+
 - **Contexto.** Cada consultorio manda desde **su** número (§21.6, WA-D1..D16): turno agendado, reprogramado,
   recordatorio con «Confirmo» / «No puedo ir», compartir la ficha, con consentimiento del paciente. Todo se construyó
   contra un **Meta falso**: Meta aprueba la app recién al final.
@@ -5377,6 +5382,103 @@ con sesión no existía, y cerrar las otras sesiones «tardaba hasta una hora» 
 `controls.tsx`. Mover una opción = mover su `data-set-home` y dejar un alias si cambia la URL. El cambio de email depende de
 S20/S21 contra el Supabase real (EXTERNAL-CONFIG §0.23). Si GoTrue no revoca, el corte frena las otras sesiones solo hasta
 que renueven el token (`othersClosed: false`, la pantalla ofrece reintentar). «Ayuda» del portal la hace AYU.
+
+## GA WA2 (24/25-nov-2026): WhatsApp v2, teléfonos E.164, modal de turnos, precios y `/condiciones` (M42c, M42d, ADR-062)
+
+Plan `~/.claude/plans/necesito-que-asumas-el-nifty-flask.md` §13 (decisiones 1-8 de Martin del 24-nov); diseño
+`wip-20/ga-wa2-design.md` (C-TEL-1..3, C-WA2-1, defaults D-WA2-*, D-TEL-*, D-BK-*); AUDIT «Ronda GA · WA2»; seguridad en
+[SECURITY §38](SECURITY.md#whatsapp-v2). Tanda pre-push: sale en el push único después de M42b, **M42c → M42d**, las dos
+antes del deploy y con `WHATSAPP_MODE=off`. M42d (precios, prueba de 30 días, oferta hasta el 31-03-2027 y etapa anual) es
+solo datos y no tiene ADR propio: es la oferta de OFE (ADR-056) cargada con el mismo rastro que Plataforma. El modal «Nuevo
+turno» (BK) y `/condiciones` (LEGC) tampoco: ver la Ronda.
+
+### ADR-062 — WhatsApp v2 y teléfonos E.164 (status: ACCEPTED, GA WA2, 25-nov-2026)
+
+> Enmienda a ADR-029 (T6): la cuenta deja de ser una por consultorio.
+
+**Contexto.** T6 (ADR-029) dejó WhatsApp completo pero probado solo contra el Meta falso y con **una cuenta por
+consultorio** (`WhatsAppAccount_tenant_live_key`). Martin pidió (24-nov): que un consultorio sin número propio pueda avisar
+desde el número del profesional, que ese profesional lo siga usando en su celular, aviso cuando el equipo cancela, un solo
+recordatorio por turno (el mail/push de las 08:00 se duplicaba con el WhatsApp de las 18:00), respuesta automática editable
+(la fija decía «este número no lee los mensajes», falso con coexistencia, y podía publicar el mismo número de la API y
+armar un bucle) y la casilla de consentimiento tildada de entrada si el consultorio lo elige. Los teléfonos se guardaban
+crudos y mezclados (~22 inputs sin componente común, links `wa.me` con dígitos crudos).
+
+**Decisión.**
+- **Remitente por turno (C-WA2-1, `lib/whatsapp/sender.ts`, decisión 1).** `resolveWaSender`: la cuenta del consultorio
+  ACTIVE en el modo vigente → si no, la del profesional del turno (ACTIVE, mismo modo, membresía viva) → si no,
+  `no_account`. Deciden las llaves y la plantilla **de la cuenta elegida**, sin segunda caída (un consultorio en SETUP o
+  REAUTH cae al profesional). Las cuentas vivas salen de `getLiveAccountsCached(tenantId)` → `{ clinic, byPractitioner }`,
+  0 sentencias en caliente; el despacho re-chequea en la misma sentencia que el profesional siga activo (ZA-2): un
+  suspendido o archivado no envía, aunque su cuenta siga conectada.
+- **Cuenta por profesional (M42c, decisión 5).** `WhatsAppAccount.practitionerId` (FK compuesta a `Practitioner(id,
+  tenantId)`, RESTRICT), dos parciales vivos (`…_tenant_clinic_live_key`, `…_tenant_practitioner_live_key`) y DROP del índice
+  viejo: excepción a «solo aditiva» aprobada por Martin (precedente M6). `phone_live_key` y `waba_live_key` siguen
+  **globales**: un número o WABA vive en una sola cuenta de toda la plataforma (D-WA2-2). El consultorio se conecta en
+  Configuración › WhatsApp; el número propio, en la pestaña personal «Mi WhatsApp» (`?tab=mi-whatsapp`, molde de «Mi
+  Mercado Pago»), siempre el del actor: nadie conecta por otro. Quien conecta paga en Meta (D-WA2-3).
+- **Coexistencia.** El alta pide `featureType: "whatsapp_business_app_onboarding"` por pedido (la casilla aparece solo con
+  `WHATSAPP_SIGNUP_FEATURE`); acepta `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING` con solo `waba_id` y resuelve el único número
+  con `/{waba}/phone_numbers`. Sin `/register` ni PIN: se verifica con `is_on_biz_app` y `platform_type`. La cookie del alta
+  lleva alcance, profesional y coexistencia (`k`/`p`/`f`). Con coexistencia la respuesta automática nace apagada y **no** se
+  sincronizan contactos, historial ni ecos (los campos `smb_*` / `history` se ignoran con 200, D-WA2-6). Supuestos de Meta:
+  `diagnose-whatsapp` S14..S19.
+- **Consentimiento por defecto (decisión 2).** `Tenant.waConsentDefault*` (M42c, con CHECK que ata fecha, autor y versión).
+  Lo prende el Titular o co-titular aceptando la declaración `wa-default-2026-11-v1`. Con eso, la casilla aparece
+  **pretildada con el texto legal a la vista** en el alta del staff, el modal de turno con paciente nuevo, el turnero y el
+  portal, solo si el paciente no respondió nunca (un REVOKED nunca se pretilda; «Editar paciente» no pretilda, D-WA2-11). Sin
+  alta masiva. El audit `patient.whatsapp_consent` suma `preset`, que el server confirma (no le cree al cliente). Texto
+  `wa-2026-11-v2` (suma «se cancelan» y «o del profesional que te atiende»); los v1 siguen valiendo. BAJA por cualquier
+  cuenta revoca en todo el consultorio y cancela la cola de todas sus cuentas.
+- **Aviso de cancelación (D-WA2-7).** `cs_turno_cancelado_v1` (uno, clave `bx:`) y `cs_turnos_cancelados_v1` (lote, `bxs:`
+  con `seriesCount`). Sale solo si lo canceló el equipo (`STAFF` / `BLOCK` / `PLAN`), el turno era futuro, hay
+  consentimiento con el número actual, el paciente conocía el turno (hubo aviso enviado o no es «recién creado») y la cuenta
+  elegida tiene el aviso prendido y la plantilla aprobada al encolar. Nunca con `PATIENT_*`, `ARCHIVE` ni `HOLD_LAPSED`. El
+  despacho re-chequea que siga cancelado y en el mismo horario. En un replan, las cancelaciones se encolan antes que «tenés N
+  turnos» (ZA-3).
+- **Recordatorio único (D-WA2-8/9).** `reminderWillSend` (`lib/whatsapp/logic.ts`) es la única fuente: la usan el cron de
+  las 18:00 y la predicción de las 08:00. Los turnos cubiertos por WhatsApp no se reservan ni se mandan por mail ni push
+  (solo con `WHATSAPP_MODE ≠ off`, por `import()` dinámico). La hora queda fija a las 18:00.
+- **Respuesta automática editable (D-WA2-13).** `lib/whatsapp/auto-reply.ts`: hasta 600 caracteres con `{consultorio}`,
+  `{telefono}`, `{email}` y `{turnero}`; NULL = el texto de antes. `{telefono}` nunca es el propio número de la cuenta; un
+  mensaje desde otro número vivo del consultorio da `own_number` y no se responde; tope de una cada 24 h por cuenta y número.
+- **Plataforma (D-WA2-15).** Una fila por cuenta (consultorio o profesional con iniciales, coexistencia, estado, calidad,
+  plantillas n/7), «Forzar desconexión» con motivo y «Resincronizar plantillas»; nunca teléfonos completos. El cron completa
+  las plantillas que falten y reintenta una NOT_SUBMITTED una vez por día (ZA-4).
+- **Teléfonos E.164 (C-TEL-1..3).** `lib/phone.ts` (puro, sin librerías): `parsePhone` da celular AR `+549…`, fijo AR
+  `+54…` o extranjero `+cc…`, con `phoneKey` para comparar (ignora el 9) y `waMeHref` para todo link de WhatsApp.
+  `lib/phone-schema.ts` (`phoneField` / `phonePatchField`) es la única forma de validar un teléfono en un schema y siempre
+  devuelve E.164. `components/ui/phone-input.tsx` es el único input de teléfono: adorno «+54», «Se guarda como …» con
+  «WhatsApp ✓» o «Es un fijo», interruptor Celular / Fijo solo con un número ambiguo (D-TEL-1). Lectura tolerante y E.164 al
+  escribir, **sin backfill** (D-TEL-2); un teléfono no tocado no viaja en la edición (D-TEL-4). Extranjeros con `+` aptos
+  para WhatsApp (D-TEL-3), salvo `Practitioner.contactWhatsapp` (CHECK `+549`). Los ratchets de inputs y schemas quedaron en
+  0; los shims `lib/phone-e164.ts` / `lib/phone-format.ts` quedan `@deprecated` solo por sus tests (ratchet de imports en 0).
+
+**Alternativas descartadas.**
+- **Segunda caída** (si la cuenta elegida no tiene la plantilla, probar con la otra): dos remitentes posibles para el mismo
+  turno confunden al paciente y duplican llaves. Se elige una y, si no puede, no hay aviso.
+- **Mantener una cuenta por consultorio y sumar el número del profesional como «alias»**: Meta factura y aprueba plantillas
+  por WABA; cada número es una cuenta con su credencial, su calidad y su medio de pago.
+- **Sincronizar contactos, historial y ecos de coexistencia** (`smb_*`, `history`): traería mensajes y contactos personales
+  del celular del profesional, que no son del consultorio. Fuera de alcance (plan §13.9).
+- **Alta masiva del consentimiento** para los pacientes existentes: el consentimiento tiene que venir de un acto del
+  paciente con el texto a la vista; la casilla pretildada aplica solo a cargas nuevas.
+- **`libphonenumber-js`**: pesa en el bundle de `/agenda` (179,9/180) y las reglas argentinas (9, 15, áreas de 2-4 dígitos)
+  ya estaban en el repo.
+- **Backfill de teléfonos en la migración**: tocaría `Patient.phone` de todos los consultorios con datos reales sin forma de
+  revisar caso por caso; queda un dry-run para después (`pre.M42c.phoneShapes` cuenta las formas, sin PHI).
+- **Recordatorio por los dos canales**: dos avisos del mismo turno con horas distintas.
+
+**Consecuencias.**
+- WhatsApp sale apagado (`WHATSAPP_MODE=off`) y se prende cuando Meta apruebe, sin redeploy de código: checklist en
+  [EXTERNAL-CONFIG §0.13](EXTERNAL-CONFIG.md#whatsapp). Los textos de las 7 plantillas, del consentimiento v2 y de la
+  casilla pretildada los revisa el abogado antes de `live` ([LEGALES-ABOGADO](LEGALES-ABOGADO.md) A22-A24).
+- Toda superficie nueva con teléfono usa `PhoneInput` + `phoneField`; los ratchets (`ga-tel-input`, `ga-tel-schema`) están
+  en 0 y un caso nuevo es un error. Comparar teléfonos = `phoneKey`, nunca los dígitos.
+- Archivar o suspender a un profesional corta sus envíos, pero su cuenta queda conectada y sigue reteniendo el número
+  hasta que el consultorio o Plataforma la desconecten (pregunta abierta en la Ronda).
+- Lo que ya estaba en prod sigue igual: el código viejo escribe cuentas con `practitionerId` NULL, que siguen siendo únicas
+  por el parcial del consultorio.
 
 ## Cache & cookies (what is implemented — updated 30-sep-2026)
 

@@ -33,7 +33,7 @@
 1. **Aprobar (o corregir) los dos textos v2**: Términos y condiciones, y Política de privacidad. El borrador vive en el
    repositorio, sin publicar (Anexo B). La versión 1 no se toca hasta que la v2 entre en vigencia.
 2. **Aprobar el mail de aviso** de 15 días a todas las personas con cuenta (Anexo C).
-3. **Responder las preguntas A1–A13** (y las A14–A22 que se suman) de la sección «Preguntas».
+3. **Responder las preguntas A1–A13** (y las A14–A24 que se suman) de la sección «Preguntas».
 4. **Revisar las plantillas de respuesta a pedidos de acceso, rectificación y supresión** (Anexo D).
 5. Confirmarnos qué falta en los **datos del operador** que se muestran en los textos (Anexo E).
 
@@ -409,8 +409,12 @@ sitio, «Botón de arrepentimiento» y «Darme de baja».
   avisos por WhatsApp aparezca tildada al cargar un paciente, con el texto legal a la vista y destildable; prenderla le
   pide al consultorio aceptar la declaración «Confirmo que el consultorio le informa a cada paciente, al cargarlo, que va
   a recibir avisos de sus turnos por WhatsApp y que puede darse de baja respondiendo BAJA». Ver A22.
+- **Avisos por WhatsApp nuevos** (misma tanda): cuando el equipo del consultorio cancela un turno que el paciente ya
+  conocía, le llega un aviso; y los avisos pueden salir desde el número del consultorio **o del profesional que lo
+  atiende** (si el consultorio no tiene número propio). Por eso cambió el texto del consentimiento (versión
+  `wa-2026-11-v2`; quienes aceptaron la v1 siguen valiendo) y hay dos plantillas nuevas. Los textos, en A23.
 
-Preguntas: A19-A22.
+Preguntas: A19-A24.
 
 ## 10. Anexos
 
@@ -637,6 +641,23 @@ anteriores):
 - **A22** Casilla de avisos por WhatsApp **pretildada** por defecto (decisión 2 de Martin del 24-nov): ¿es válido el
   consentimiento si la casilla viene tildada, con el texto legal a la vista y la posibilidad de destildarla, más la baja
   respondiendo BAJA en cualquier momento?
+- **A23** Textos nuevos de WhatsApp (tanda WA2), que Meta también tiene que aprobar antes de usarlos. ¿Están bien así?
+  - Consentimiento v2 (se muestra junto a la casilla): «Vas a recibir por WhatsApp avisos de tus turnos (cuando se
+    agendan, se reprograman, se cancelan y el día anterior) desde el número del consultorio o del profesional que te
+    atiende. Los mensajes no incluyen datos de salud. Podés darte de baja cuando quieras respondiendo BAJA.» Frente a la
+    v1 suma «se cancelan» y «o del profesional que te atiende». ¿Hace falta pedir de nuevo el consentimiento a quienes
+    aceptaron la v1, o alcanza con que la v1 siga valiendo? *(Hoy sigue valiendo.)*
+  - Turno cancelado: «Hola {nombre}, se canceló tu turno en {consultorio} del {fecha} a las {hora} h. Si querés otro
+    horario, comunicate con el consultorio.»
+  - Varios turnos cancelados: «Hola {nombre}, en {consultorio} se cancelaron {cantidad} de tus turnos; el primero era el
+    {fecha} a las {hora} h. Si querés reprogramarlos, comunicate con el consultorio.»
+  - Las dos llevan el pie «Respondé BAJA para no recibir más avisos.» y ningún dato de salud (ni servicio, ni
+    profesional, ni motivo).
+- **A24** ¿Hay que dejar constancia de cada consentimiento dado desde el **turnero online**? Desde el equipo del
+  consultorio y el portal del paciente queda registrado quién, cuándo, con qué versión del texto y si la casilla venía
+  tildada de entrada; desde el turnero (el paciente que saca turno sin cuenta) se guarda el «sí» con la versión del texto
+  y el número, pero no un registro aparte de que la casilla venía tildada. ¿Alcanza, o hace falta el mismo registro que
+  en las otras dos vías?
 
 ---
 

@@ -17,7 +17,8 @@
 > de T3..PV (archivada).
 
 - **GA corrida 6 (21-nov, rama `refactor-landing-social-manual`) suma 3 pendientes al mismo push: M41, M42 y M42b** (ver «M41 en prod», «M42 en prod» y «M42b en prod»; local 71, `--post` local 188 PASS · 0 WARN · 0 FAIL · 3 SKIP). Van después de M40 y antes del deploy del código.
-- **Prod: 63 migraciones** (hasta M33b `20261117120000_bc_guardas_import_autor`). **Local: 68. Pendientes en prod: 5 (M36 y M37 de CF6a, cerrada el 17-nov; M38 de CF6b y M39 de CF6c, cerradas el 18-nov; M40 de CF6d, cerrada el 18-nov; ver «M36 en prod» … «M40 en prod»). CF6 + CF6d están completas en `develop` (HEAD `2ef86cd` + el árbol de Z de CF6d) y el gate final ZG de CF6d (18-nov) dio verde sobre las 5: `--post` local 174 PASS · 0 WARN · 0 FAIL · 3 SKIP, `migrate diff` = las 41 aceptadas (M40 no suma).** No se aplican sueltas: salen juntas en la ventana del push único de CF6 (abajo).
+- **GA tanda WA2 (25-nov, misma rama) suma 2 más: M42c y M42d** (ver [«M42c en prod» y «M42d en prod»](#m42cd); local 73). Van después de M42b y antes del deploy, con `WHATSAPP_MODE=off`: el push único queda **M36 → M42d** (diez migraciones).
+- **Prod: 63 migraciones** (hasta M33b `20261117120000_bc_guardas_import_autor`). **Local: 73. Pendientes en prod: 10 (M36 → M40 de CF6 y M41 → M42d de GA, bullets de arriba). De CF6: 5 (M36 y M37 de CF6a, cerrada el 17-nov; M38 de CF6b y M39 de CF6c, cerradas el 18-nov; M40 de CF6d, cerrada el 18-nov; ver «M36 en prod» … «M40 en prod»). CF6 + CF6d están completas en `develop` (HEAD `2ef86cd` + el árbol de Z de CF6d) y el gate final ZG de CF6d (18-nov) dio verde sobre las 5: `--post` local 174 PASS · 0 WARN · 0 FAIL · 3 SKIP, `migrate diff` = las 41 aceptadas (M40 no suma).** No se aplican sueltas: salen juntas en la ventana del push único de CF6 (abajo).
   `origin/main` = `f843f84`. El push único del 16-nov (01:30-02:00): `--pre` 103 PASS, backup 1,7 MB, `db:prod:deploy`
   M25 → M33b sin errores, `--post` 147 PASS / 1 SKIP.
 - **Lo que sigue: el push único de CF6** (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §36 y §37).
@@ -37,6 +38,8 @@
   | M41 | `20261123120000_ga_planes_oferta` | GA c6 | `SaasOfferConfig` (oferta vigente, 15 %) + `SaasOfferChange` (historial, solo inserción) (ver «M41 en prod») | SHARE ROW EXCLUSIVE breve sobre `SaasPlanConfig` |
   | M42 | `20261124120000_ga_sitio_niveles` | GA c6 | `TenantSite`, `TenantSiteGrant` (+ backfill LEGACY), `TenantSiteImage`, `Location.arrivalNote`, `SupportThread.topic`, `Practitioner_bio_check` (ver «M42 en prod») | SHARE ROW EXCLUSIVE sobre `Tenant`; ACCESS EXCLUSIVE breve sobre `SupportThread`, `Location`, `Practitioner` |
   | M42b | `20261125120000_ga_sesiones_revocadas` | GA c6 | `UserProfile.sessionsValidAfter` (corte de sesiones) (ver «M42b en prod») | ACCESS EXCLUSIVE breve sobre `UserProfile` |
+  | M42c | `20261125130000_ga_wa2_whatsapp_v2` | GA WA2 | WhatsApp por profesional (`practitionerId`, coexistencia, respuesta propia), DROP del índice de una cuenta por consultorio (excepción aprobada), CHECK de cancelaciones, temas de ticket y consentimiento por defecto en `Tenant` (ver «M42c en prod») | SHARE ROW EXCLUSIVE sobre `Practitioner`; ACCESS EXCLUSIVE breve sobre `WhatsAppAccount`, `WhatsAppMessage`, `SupportThread` y `Tenant` |
+  | M42d | `20261127120000_ga_precios_lista_anual` | GA WA2 | Solo datos: precios de lista, prueba de 30 días en Individual, oferta hasta el 31-03-2027 y etapa anual, con el rastro de Plataforma (ver «M42d en prod») | FOR UPDATE de 5 filas frías (`SaasOfferConfig`, `SaasPlanConfig`) |
 
   Cada una nace **sola en el W0 de su tanda**: se aplica en local (`dotenv -e .env.local -- npx prisma migrate deploy`),
   se verifica objeto por objeto y el DOC de cierre de esa tanda escribe su «M36 en prod» … «M40 en prod».
@@ -132,7 +135,7 @@
 - **Prechecks y postchecks automatizados:** `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre` y
   `… -- --post` (`scripts/prod-precheck.ts`, lógica en `scripts/lib/prod-precheck-core.ts`, una tx READ ONLY, tabla
   PASS/WARN/FAIL sin secretos, exit 1 si hay FAIL). Desde el Paso 0 de CF6a (C-P0-1..3) M25..M33b están en
-  `APPLIED_MIGRATIONS`; `PENDING_MIGRATIONS` tiene **M36 … M40** (cada tanda de CF6 sumó la suya con sus gates
+  `APPLIED_MIGRATIONS`; `PENDING_MIGRATIONS` tiene **M36 … M42d** (cada tanda de CF6 y de GA sumó la suya con sus gates
   `pre.M3x.*` / `post.M3x.*`). El `--pre` **exige M12..M33b presentes** (aplicadas con su
   checksum y con sus objetos: `pre.state.*` + `pre.<key>.present`; una pendiente o con otro checksum es FAIL) y corre
   `pre.migrations.*`, `pre.repo.checksums`, `pre.M22.reservedSlugs`, `pre.WEB.reservedSlugs` y `pre.WEB.dormantRooms`
@@ -3110,17 +3113,15 @@ ALTER sobre tablas existentes, ningún DROP, ningún UPDATE de datos.
 - **`SaasOfferConfig`** (GLOBAL_READONLY: ENABLE + FORCE + `SaasOfferConfig_read` FOR SELECT USING (true), sin policy de
   escritura): UNA fila `'default'` con la oferta VIGENTE. Siembra: **15 %** de descuento anual (decisión de Martin del 21-nov:
   cubre la inflación de pagar el año; antes 10 %), Sitio $ 149.000 (`14900000` centavos), **`annualPublic` = false** (etapa
-  «lista»: la cara pública queda como hoy; prender el pago anual es decisión de Martin desde Plataforma › Precios), oferta
-  lanzamiento prendida en Consultorio y Clínica, sin fechas. 5 CHECK (singleton, 0..50 %, precio ≥ 0, fechas en orden, planes ⊆
+  «lista»: la cara pública queda como hoy; la prende M42d, decisión 3 de Martin del 24-nov), oferta
+  lanzamiento prendida en Consultorio y Clínica, sin fechas (las pone M42d). 5 CHECK (singleton, 0..50 %, precio ≥ 0, fechas en orden, planes ⊆
   los tres que se contratan sin NULL y prendida ⇒ al menos uno).
 - **`SaasOfferChange`** (SERVICE_ONLY: ENABLE + FORCE, cero policies): historial con vigencia por TIPO (`ANNUAL_DISCOUNT`,
   `SITE_PRICE`, `ANNUAL_PUBLIC`, `LAUNCH_OFFER`, `TRIAL_DAYS`), con CHECK de forma por tipo (cada tipo lleva SUS columnas y
   ninguna otra), FK a `SaasPlanConfig(plan)` RESTRICT y solo inserción por trigger (`saas_offer_change_guard`, INVOKER y
   `search_path` fijo, md5 `d3a6bb3293f25b35d3446e7ec84708f5`; única excepción `appliedAt` NULL → valor; el TRUNCATE también
   rebota, también para el owner).
-- **Los días de prueba NO se tocan:** siguen en `SaasPlanConfig.trialDays`. El valor de referencia de GA es **30** (recorte del
-  21-nov; reemplaza los 14 de la decisión 3 y del §2.7 del diseño): Martin lo confirma desde Plataforma › Precios **después** del
-  deploy. La migración no hace UPDATE.
+- **Los días de prueba NO se tocan:** siguen en `SaasPlanConfig.trialDays`. El 30 de Individual lo escribe M42d (WA2).
 Drift aceptado (NO borrar si `migrate diff` / `migrate dev` lo propone): todos los CHECK, ENABLE/FORCE, la policy, la función y
 los triggers; además el NOT NULL de `SaasOfferConfig.launchPlans` (Prisma no lo expresa en una lista).
 **Locks:** SHARE ROW EXCLUSIVE sobre `SaasPlanConfig` por la FK (4 filas, fría). `pre.activity.locks` la mira.
@@ -3139,8 +3140,8 @@ ya estuviera aplicada, «última = 20261122120000_cf6d_nota_consultorio»); `pre
 válidos y exactos»), `post.M41.checks` (9 CHECK exactos), `post.M41.guard` (md5, INVOKER + `search_path`, los 2 triggers),
 `post.M41.rls`, `post.M41.seed` (FAIL si no hay exactamente una fila `'default'`; los valores son informativos: «15 % · Sitio
 14900000 centavos · pago anual apagado (etapa «lista») · …»).
-**Después del deploy (Martin):** Plataforma › Precios: revisar 15 %, $ 149.000 y la etapa apagada; **«Días de prueba ·
-Individual» a 30** (la fila de la base dice 14; Consultorio y Clínica quedan en 0 hasta BIL). **No prender** «Mostrar pago anual y oferta en el sitio» hasta poder cobrar el año (C-OFE4).
+**Después del deploy:** nada a mano. Los 30 días de Individual, los precios de lista, la vigencia de la oferta y la etapa
+«anual» los carga **M42d** (decisiones 3 y 6 de Martin del 24-nov; reemplaza el «a mano desde Plataforma» de la corrida 6).
 **Si cae por `lock_timeout` (`55P03`):** vuelve atrás entera (P3009); `--pre` otra vez → `npx prisma migrate resolve
 --rolled-back 20261123120000_ga_planes_oferta` (con el `.env.prod.local`, §2.4) → reintentar `npm run db:prod:deploy`.
 **Rollback:** revertir el código; las tablas quedan (el código viejo no las lee). Sacarlas = migración nueva con DROP: no sin
@@ -3217,21 +3218,123 @@ instante en cualquier zona de sesión y con los 3 roles (`[GA-SET-MIG1..2]`, `[G
 **Si cae por `lock_timeout`:** `--pre` → `npx prisma migrate resolve --rolled-back 20261125120000_ga_sesiones_revocadas` →
 reintentar el deploy.
 
-**Orden para prod de las tres (dentro del push único de CF6; lo corre Martin, paso a paso, el agente no toca prod):**
+<a id="m42cd"></a>**M42c en prod (WA2-MIG, GA tanda WA2 · ola W0a, 25-nov; `wip-20/ga-wa2-design.md` §B «M42c», plan «GA» §13.3, ADR-062).**
+
+⚠️ **Dos migraciones nuevas en la tanda WA2 de GA: M42c `ga_wa2_whatsapp_v2` y M42d `ga_precios_lista_anual`.** En la rama
+`refactor-landing-social-manual`, aplicadas solo en el Docker local (73 en total); **pendientes en prod**. Van en el **mismo
+`db:prod:deploy` del push único**, después de M42b y **antes del deploy del código**: M36 → M37 → M38 → M39 → M40 → M41 →
+M42 → M42b → **M42c → M42d** (timestamp). El código sale con `WHATSAPP_MODE=off`.
+**Qué hace:** WhatsApp por profesional con coexistencia, aviso de cancelación, consentimiento por defecto y los temas de
+ticket de `/condiciones`. Sin RLS nueva, sin tabla nueva.
+- **Enums** (fuera de la tx, como M15): `BOOKING_CANCELLED` y `BOOKINGS_CANCELLED` en `WhatsAppTemplateKey` y
+  `WhatsAppMessageKind`, al final.
+- **`WhatsAppAccount`:** `practitionerId` (TEXT NULL, FK compuesta `WhatsAppAccount_practitioner_tenant_fkey` →
+  `Practitioner(id, tenantId)` ON DELETE RESTRICT, con índice), `coexistence` (BOOLEAN NOT NULL DEFAULT false: solo
+  catálogo) y `autoReplyMessage` (CHECK 1..600, no en blanco con `~ '\S'`). Dos únicos parciales nuevos,
+  `WhatsAppAccount_tenant_clinic_live_key` (`practitionerId IS NULL AND status <> 'DISCONNECTED'`) y
+  `…_tenant_practitioner_live_key`, y **`DROP INDEX "WhatsAppAccount_tenant_live_key"`**: la única excepción a «solo aditiva»,
+  aprobada por Martin el 24-nov (decisión 5, precedente M6). `phone_live_key` y `waba_live_key` siguen globales.
+- **`WhatsAppMessage`:** CHECK `WhatsAppMessage_cancel_refs_check` (NOT VALID + VALIDATE): una cancelación lleva paciente y
+  horario, y el lote `seriesCount` 2..500. Compara `"kind"::text` (un valor de enum recién agregado no se usa en la misma tx).
+- **`SupportThread_topic_check`:** DROP + ADD en la misma tx como **superset** del de M42 (suma `WITHDRAWAL` y
+  `CANCELLATION`, los temas del arrepentimiento y la baja de LEGC). No es excepción: no invalida ninguna fila.
+- **`Tenant`:** `waConsentDefault` (NOT NULL DEFAULT false), `waConsentDefaultAt`, `waConsentDefaultByUserId` y
+  `waConsentDefaultVersion`, con `Tenant_waConsentDefault_check` (prendido ⇒ fecha, autor y versión no NULL).
+Drift aceptado (NO borrar si `migrate diff` / `migrate dev` lo propone): los 2 parciales `*_live_key`, la FK compuesta y los
+CHECK.
+**Locks:** SHARE ROW EXCLUSIVE sobre `Practitioner` por la FK; ACCESS EXCLUSIVE breve sobre `WhatsAppAccount`,
+`WhatsAppMessage`, `SupportThread` y, al final, `Tenant` (se lee
+en cada request: por eso va última). La validación del CHECK de la cola recorre `WhatsAppMessage` (en prod, pocas filas: el
+modo está en `off` desde T6). `lock_timeout` 5 s. `pre.activity.locks` lo mira.
+**Compatibilidad:** el código viejo no lee las columnas nuevas y escribe cuentas con `practitionerId` NULL, que siguen siendo
+únicas por el parcial del consultorio. Rollback de código seguro.
+**Verificada en WA2-MIG (25-nov), contra el Docker local:** objeto por objeto con `pg_get_*def`; `[GA-WA2-MIG1..12]`
+(`tests/integration/ga-wa2-m42c.test.ts`) y `[GA-WA2-PRE1..8]` (`ga-wa2-precheck.test.ts`) con los 2 roles. Corrige dos
+trampas del SQL del diseño: el CHECK del `Tenant` exige la versión `IS NOT NULL` explícito (`NULL ~ '…'` es NULL y un CHECK
+NULL pasa) y el «no en blanco» usa `~ '\S'` (un `btrim` dejaba entrar puros saltos de línea). sha256 = checksum =
+`PENDING_MIGRATIONS`: `699ced5ae0600ce177624d91ca0516ceb9de93d796ac33c9427a2b1fb3ddf78c`.
+**Precheck** (`--pre`; FAIL frena):
+- `pre.M42c.absent`: no existen las 7 columnas, los 3 CHECK nuevos, la FK ni los 3 índices nuevos.
+- `pre.M42c.lastMigration`: «última = M42b», o M33b si M36 → M42d van juntas (el caso del push único).
+- `pre.M42c.oldIndex`: lo que borra o reemplaza está como lo dejó el repo (`WhatsAppAccount_tenant_live_key` de M15 y
+  `SupportThread_topic_check` de M42, con su definición exacta). Si falta o difiere, frenar: alguien tocó la base a mano.
+- `pre.M42c.fkTarget`: `Practitioner_id_tenantId_key` único y válido (el destino de la FK).
+- **`pre.M42c.liveAccounts`** (gate, tiene que dar 0): ningún consultorio con más de una cuenta viva.
+- `pre.M42c.consents` (informativo, sin PHI): pacientes por estado del consentimiento y consultorios con cuenta viva.
+- **`pre.M42c.phoneShapes`** (informativo, sin PHI): por columna de teléfono, cuántos son celular E.164, otro E.164, vacío y
+  crudo. No hay backfill (D-TEL-2): el código nuevo lee tolerante y escribe E.164; el número sirve para dimensionar el dry-run
+  de después.
+**Postcheck:** `post.M42c.columns` (las 7 con su forma exacta), `post.M42c.indexes` (todos los de `WhatsAppAccount` exactos:
+el viejo ausente, phone/waba intactos, los 3 nuevos), `post.M42c.checks` (4 CHECK convalidados; `SupportThread_topic_check`
+con WITHDRAWAL y CANCELLATION), `post.M42c.fk` (RESTRICT, convalidada), `post.M42c.enums` (los valores nuevos al final, los
+viejos sin moverse), `post.M42c.rls` (sin RLS nueva; las dos tablas siguen ENABLE + FORCE con su policy de solo lectura) y
+`post.M42c.rows` (informativo). Además `post.M15.indexes`, `post.M15.checks` y `post.M42.checks` pasan a esperar lo de M42c
+cuando está aplicada.
+**Si cae por `lock_timeout` (`55P03`):** los `ADD VALUE` de los enums quedan (están fuera de la tx y son `IF NOT EXISTS`); la
+tx vuelve atrás entera. `--pre` otra vez (el FAIL de `pre.migrations.failed` es el esperado) → `npx prisma migrate resolve
+--rolled-back 20261125130000_ga_wa2_whatsapp_v2` → reintentar `npm run db:prod:deploy` (aplica M42c y M42d).
+**Rollback:** revertir el código sin tocar M42c. Volver al índice viejo = migración nueva y solo con una cuenta viva por
+consultorio; no sin decisión de Martin.
+
+**M42d en prod (PRC-MIG, GA tanda WA2 · ola W0b, 25-nov; `wip-20/ga-wa2-design.md` §D, decisiones 3 y 6 de Martin del 24-nov).**
+
+**Qué hace (solo datos, sin DDL):** publica los precios. Con **el mismo rastro que Plataforma** (historial + auditoría
+`platform.billing.plan_price` / `platform.offer.change` con `source: 'M42d'`, actor «Script o cron»), en este orden:
+1. Precios de lista: Individual **$ 29.900**, Consultorio **$ 79.900** y Clínica **$ 139.900** por mes, solo donde
+   `priceCents` es NULL **y** el plan no tiene ninguna fila en su historial (un «Consultá» puesto a mano es una decisión).
+   Libre no se toca.
+2. Prueba de Individual **14 → 30 días**, solo si hoy es 14 y sin historial `TRIAL_DAYS`. Consultorio y Clínica quedan en 0
+   hasta BIL.
+3. Oferta lanzamiento con fechas: **desde el día (AR) en que corre hasta el 31-03-2027**, solo si hoy no tiene fechas, sin
+   historial y si no pasó el 31-03-2027. Conserva los planes y el interruptor vigentes.
+4. Último: **etapa «anual» prendida** (`ANNUAL_PUBLIC = true`; 15 % y Sitio bonificado ya los sembró M41), solo con los tres
+   precios cargados.
+Idempotente: ids deterministas (`m42d_…`), auditoría con `idempotencyKey` y `ON CONFLICT DO NOTHING`; corrida dos veces no
+suma filas. Fechas en UTC explícito con el offset −03:00 (no depende del timezone de la sesión).
+**Por qué en la migración:** cargarlo a mano después del deploy dejaba la cara pública en «Consultá» entre el deploy y la carga.
+Y con `SAAS_BILLING_MODE=off` (prod hoy) **los cambios programados nunca se aplican** (el cron sale antes): por eso escribe
+directo, con `appliedAt` = ahora.
+**Plata:** con `SAAS_BILLING_MODE=off` no hay cargos ni mails. El mail «Nuevo precio del plan» mira los cambios de los últimos
+40 días: si BIL prende el cobro dentro de esa ventana, sale (paridad con la carga manual; D-PRC-3, lo decide BIL).
+**Locks:** primero la fila `'default'` de `SaasOfferConfig` y después las de `SaasPlanConfig`, FOR UPDATE (5 filas frías).
+`lock_timeout` 5 s.
+**Cache:** si corre antes del build (lo previsto), el catálogo y la oferta se regeneran; si corre después, hasta 1-2 h de
+«Consultá» o revalidar desde Plataforma.
+**Efecto colateral conocido:** con los precios cargados, `/configuracion` suma una sentencia (pf2 45 → 46): `readLedger` de
+`lib/saas-billing-internal.ts:1339` cuenta `saasAdjustment` del stub. Es esperado, también en prod.
+**Verificada en PRC-MIG (25-nov):** `[GA-PRC-MIG*]` (`tests/integration/ga-prc-mig.test.ts`, dos corridas seguidas sin filas
+de más) y `tests/unit/ga-prc-precheck.test.ts` (los valores del SQL = los `M42D_*` del precheck). Los tests que fijaban precios
+NULL (`pl-m8`, `saas-billing-cron`, `saas-plan-change`, `ga-c6-mig`, `ga-c6-precheck`, `inf-prod-precheck`) se ajustaron.
+sha256 = checksum = `PENDING_MIGRATIONS`: `3e2857bb835851502585c6d98b2cfa0b8c865ed5a202608a2553fd7bdf46abbf`.
+**Precheck:** `pre.M42d.lastMigration` («última = M42c», o M33b en el push único), `pre.M42d.targets` (gate: los 3 planes,
+historial, auditoría con su único de idempotencia y la oferta de M41), y los informativos **`pre.M42d.prices`** (precio de hoy y
+cuáles carga), **`pre.M42d.pending`** (aviso: cambios programados sin aplicar; M42d no los pisa), `pre.M42d.trial` y
+**`pre.M42d.audience`** (consultorios activos por plan, sin nombres, que verían el precio de lista: los que recibirían el mail
+si se prende el cobro). **Leer `prices` y `audience` antes de aplicar.**
+**Postcheck:** `post.M42d.prices` (los 3 con su historial; otro precio con historial ajeno = WARN, es Plataforma),
+`post.M42d.offer` (etapa «anual» y oferta hasta el 31-03-2027), `post.M42d.trial` (Individual 30), `post.M42d.audit` (cada
+cambio con su auditoría `m42d:<id>` y ninguna suelta) y `post.M42d.noPending` (aviso).
+**Si cae por `lock_timeout`:** `--pre` → `npx prisma migrate resolve --rolled-back 20261127120000_ga_precios_lista_anual` →
+reintentar el deploy (aplica solo M42d).
+**Rollback:** revertir el código no saca los precios: siguen en la base y el código viejo los muestra igual (es el catálogo de
+PL). Volver atrás un precio o la etapa = Plataforma › Precios, que deja su propio rastro.
+
+**Orden para prod de M41 → M42d (dentro del push único de CF6; lo corre Martin, paso a paso, el agente no toca prod):**
 
 | Paso | Qué | Cuándo |
 |---|---|---|
-| 1 | `npm run db:prod:precheck -- --pre`: todos los `pre.M36..M42b.*`, `pre.WEB.*` y `pre.SIT.reservedSlugs` sin FAIL. Leer `pre.M42.legacySites` (a quién le queda el Sitio) y `pre.M41.trialDays` | Antes de todo |
+| 0 | Antes de la ventana: `diagnose-auth` S20..S28 y «Secure password change» apagado ([EXTERNAL-CONFIG §0.23](EXTERNAL-CONFIG.md#ga-c7)); confirmar `SAAS_BILLING_MODE=off` y que **`WHATSAPP_MODE` no esté seteada o diga `off`** en Vercel › Production; el abogado vio `/condiciones`, la casilla pretildada y las plantillas ([LEGALES-ABOGADO](LEGALES-ABOGADO.md) A19-A24) | Días antes |
+| 1 | `npm run db:prod:precheck -- --pre`: todos los `pre.M36..M42d.*`, `pre.WEB.*` y `pre.SIT.reservedSlugs` sin FAIL; **`pre.M42c.liveAccounts` en 0**. Leer `pre.M42.legacySites` (a quién le queda el Sitio), `pre.M42c.phoneShapes`, `pre.M42d.prices`, `pre.M42d.pending` y `pre.M42d.audience` | Antes de todo |
 | 2 | `npm run db:prod:backup` | Antes de migrar |
-| 3 | `npm run db:prod:deploy` → M36 → M37 → M38 → M39 → M40 → **M41 → M42 → M42b** | Con poca actividad, fuera del horario del turnero (M38), sin importaciones abiertas (M40) |
-| 4 | `npm run db:prod:status` + `npm run db:prod:precheck -- --post`: `post.M36..M42b.*` sin FAIL | Antes del push |
-| 5 | Push del código (lo hace Martin) → deploy de Vercel | Después del `--post` |
+| 3 | `npm run db:prod:deploy` → M36 → M37 → M38 → M39 → M40 → **M41 → M42 → M42b → M42c → M42d** | Con poca actividad, fuera del horario del turnero (M38), sin importaciones abiertas (M40) |
+| 4 | `npm run db:prod:status` + `npm run db:prod:precheck -- --post`: `post.M36..M42d.*` sin FAIL | Antes del push |
+| 5 | Push del código (lo hace Martin) con `WHATSAPP_MODE=off` → deploy de Vercel | Después del `--post` |
 | 6 | `--post` otra vez: mirar `post.M42.legacyGap`; si lista algo, Plataforma › consultorio › «Sitio web» → Otorgar «Ya lo tenía» | Apenas termina el deploy |
-| 7 | Plataforma › Precios: la oferta en 15 %, $ 149.000 y la etapa apagada; **«Días de prueba · Individual» a 30** (la base dice 14); Consultorio y Clínica en 0 hasta BIL | Después del deploy |
-| 8 | **No prender** «Mostrar pago anual y oferta en el sitio» hasta poder cobrar el año (C-OFE4) | Decisión de Martin |
+| 7 | Mirar `/precios` y la home (precio equivalente grande, 15 %, Sitio bonificado, «hasta el 31 de marzo de 2027»), `/condiciones` y los botones del pie («Botón de arrepentimiento», «Darme de baja»: el pedido llega a Plataforma › Tickets con su tema) y el historial de Plataforma › Precios (las filas de M42d como «Script o cron») | Después del deploy |
+| 8 | Meta, con el código ya en prod: el checklist de [EXTERNAL-CONFIG §0.13](EXTERNAL-CONFIG.md#whatsapp). `live` sin redeploy de código | Cuando Meta apruebe |
 
-Ninguna variable de entorno nueva ni tarea de consola en Supabase por estas tres (el bucket `practice-assets` ya existe,
-EXTERNAL-CONFIG §0.11). `--post` local con las 8 pendientes aplicadas: **188 PASS · 0 WARN · 0 FAIL · 3 SKIP**.
+Ninguna tarea de consola en Supabase por estas cinco (el bucket `practice-assets` ya existe, EXTERNAL-CONFIG §0.11). La
+variable nueva de WA2, `WHATSAPP_SIGNUP_FEATURE`, se setea recién con el sandbox de Meta en verde (§0.13), no en el push.
 
 ### <a id="repetir-supresiones"></a>Repetir supresiones después de un restore
 
@@ -3502,14 +3605,15 @@ de abajo (el `--pre` del precheck lo confirma contra `_prisma_migrations`):
 | 53 | `20261122120000_cf6d_nota_consultorio` | M40: CF6d «Nota del consultorio» — `Patient.officeNote` + sello (`officeNoteUpdatedAt`, `officeNoteUpdatedByUserId` sin FK), `PatientImportRow.note`, 3 CHECK y el índice parcial `PatientImportRow_tenantId_resultPatientId_applied_idx` («Ya importados»). Aditiva (4 columnas NULL, solo catálogo); quinta y última del push de CF6, **sin importaciones abiertas** | QF-MIG (CF6d) — **ver «M40 en prod»** · ⏳ pendiente en prod |
 | 54 | `20261123120000_ga_planes_oferta` | M41: GA oferta configurable — `SaasOfferConfig` (una fila: 15 %, Sitio $ 149.000, etapa «lista», oferta lanzamiento; GLOBAL_READONLY) y `SaasOfferChange` (historial por tipo, solo inserción por trigger; SERVICE_ONLY). Aditiva; sexta del push único | C6-MIG (GA c6) — **ver «M41 en prod»** · ⏳ pendiente en prod |
 | 55 | `20261124120000_ga_sitio_niveles` | M42: GA sitio en niveles — `TenantSite`, `TenantSiteGrant` (TENANT_READONLY, backfill LEGACY de D-GA-5), `TenantSiteImage`, `Location.arrivalNote`, `SupportThread.topic`, `Practitioner_bio_check`; 2 únicos parciales. Aditiva | C6-MIG (GA c6) — **ver «M42 en prod»** · ⏳ pendiente en prod |
-| 56 | `20261125120000_ga_sesiones_revocadas` | M42b: GA corte de sesiones — `UserProfile.sessionsValidAfter TIMESTAMPTZ NULL`. Aditiva; última del push único | C6-MIG (GA c6) — **ver «M42b en prod»** · ⏳ pendiente en prod |
+| 56 | `20261125120000_ga_sesiones_revocadas` | M42b: GA corte de sesiones — `UserProfile.sessionsValidAfter TIMESTAMPTZ NULL`. Aditiva | C6-MIG (GA c6) — **ver «M42b en prod»** · ⏳ pendiente en prod |
+| 57 | `20261125130000_ga_wa2_whatsapp_v2` | M42c: GA WA2 WhatsApp v2 — `WhatsAppAccount.practitionerId` (FK compuesta RESTRICT) / `coexistence` / `autoReplyMessage`, 2 únicos parciales de cuenta viva y DROP de `WhatsAppAccount_tenant_live_key` (excepción aprobada, decisión 5), CHECK `cancel_refs`, `SupportThread_topic_check` ensanchado y `Tenant.waConsentDefault*` | WA2-MIG (GA WA2) — **ver «M42c en prod»** · ⏳ pendiente en prod |
+| 58 | `20261127120000_ga_precios_lista_anual` | M42d: GA precios — solo datos e idempotente: precios de lista, prueba de 30 días, vigencia de la oferta y etapa anual, con historial y auditoría de Plataforma. Última del push único | PRC-MIG (GA WA2) — **ver «M42d en prod»** · ⏳ pendiente en prod |
 
 **#1-#32 están aplicadas en prod** desde el reset del 29/30-oct (más las 15 de base de [DEPLOYMENT.md](DEPLOYMENT.md):
 47 en total), **#33 (M20) y #34 (M21)** desde el push de CF2 del 02-nov (49), **#35 (M22), #36 (M23) y #37 (M24)**
 desde el push de CF3 del 05-nov (52) y **#38 (M25) a #48 (M33b)** desde el push único del Bloque C del 16-nov (**63**).
-Pendientes: **#49 (M36)** y **#50 (M37)**, de CF6a (cerrada el 17-nov), **#51 (M38)**, de CF6b (cerrada el 18-nov), y
-**#52 (M39)**, de CF6c W0 (18-nov), aplicadas solo en local; salen con el push único de CF6 al final de CF6c.
-Local: 67 (`migrate status` al día).
+Pendientes: **#49 (M36) a #53 (M40)**, de CF6 (CF6a..CF6d), y **#54 (M41) a #58 (M42d)**, de GA (corrida 6 y tanda WA2),
+aplicadas solo en local; salen juntas en el push único. Local: 73 (`migrate status` al día).
 
 ⚠️ La #7 además crea políticas RLS (`ENABLE`/`FORCE` + `SELECT` en las dos tablas nuevas).
 ⚠️ La #3 falla si ya existieran dos turnos activos del **mismo paciente en el mismo instante**

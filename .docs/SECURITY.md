@@ -1301,7 +1301,7 @@ IP; token realtime con los mismos claims y topic que el staff (M5 sin cambios), 
 Desvincular desde `/sala` corta en el próximo request. CSP **enforced** solo en `/tv` (`next.config.mjs:182-216`):
 `frame-src` nocookie, sin imágenes de Storage, `frame-ancestors 'none'`; `noindex` y fuera de robots.
 
-**WhatsApp: canal service y credenciales selladas.** `WhatsAppAccount`, `WhatsAppTemplate`, `WhatsAppMessage` y
+**WhatsApp: canal service y credenciales selladas** (desde WA2, con cuentas por profesional: [§38](#whatsapp-v2)). `WhatsAppAccount`, `WhatsAppTemplate`, `WhatsAppMessage` y
 `WhatsAppInbound` son TENANT_READONLY (el consultorio lee, escribe solo el canal service con `tenantId` a mano) y
 `WhatsAppCredential` es **SERVICE_ONLY**: ENABLE + FORCE sin policy (M15 `migration.sql:163`), invisible para
 `kinesoft_app` con cualquier GUC. Token y PIN van sellados con el secret box (AES-256-GCM, AAD
@@ -1317,7 +1317,7 @@ no guarda cuerpos; Plataforma → WhatsApp no muestra teléfonos. La CSP de Face
 **Webhook de WhatsApp.** `app/api/webhooks/whatsapp/route.ts`: con `off`, 404; tope de **1 MB** (413); firma
 `X-Hub-Signature-256` = HMAC-SHA256 del **App Secret** sobre los **bytes crudos** (`:58-68`;
 `lib/whatsapp/crypto.ts:23-33`, tiempo constante); inválida o secreto vacío → 401. El ruteo es por
-`metadata.phone_number_id` (un número vivo pertenece a un solo consultorio: índice parcial de M15). Error de base
+`metadata.phone_number_id` (un número vivo pertenece a una sola cuenta de toda la plataforma: `phone_live_key` de M15). Error de base
 procesando `messages` → 500 para que Meta reintente; el claim del `wamid` va en la misma tx que el efecto, así que el
 reintento no duplica. El texto libre del paciente nunca se guarda.
 
@@ -1889,3 +1889,54 @@ barrido AST propio: sin bloqueantes; ZA-1 (media) quedó arreglada en ZF1.
   change» apagado), S23 = `signOut("others")`, S24 = el cliente sin persistencia, S25/S26 = cuentas de Google, S27 = vida
   del access token, S28 = TOTP + AAL1. Los corre Martin contra su Supabase antes del push
   ([EXTERNAL-CONFIG §0.23](EXTERNAL-CONFIG.md#ga-c7)); **con S20 o S21 en FAIL el cambio de email no sale a prod.**
+
+## <a id="whatsapp-v2"></a>38. WhatsApp v2: cuentas por profesional, consentimiento por defecto y teléfonos (GA WA2, 25-nov-2026; en la rama `refactor-landing-social-manual`, sin push)
+
+> M42c (`ga_wa2_whatsapp_v2`) sale en el push único después de M42b, con `WHATSAPP_MODE=off`. Diseño
+> `wip-20/ga-wa2-design.md` §B; ADR-062 (enmienda ADR-029); hallazgos en [AUDIT «Ronda GA · WA2»](AUDIT.md#ronda-ga-wa2).
+> Lo de §25 (canal service, credenciales selladas, webhook firmado, simuladores bloqueados) sigue igual; esto es lo que cambia.
+
+- **Dos clases de cuenta, mismo aislamiento.** `WhatsAppAccount` sigue TENANT_READONLY (escribe solo el canal service con
+  `tenantId` a mano) y `WhatsAppCredential` SERVICE_ONLY; M42c no suma RLS. La cuenta de un profesional lleva `practitionerId`
+  con **FK compuesta** a `Practitioner(id, tenantId)` (no puede apuntar a un profesional de otro consultorio aunque la FK
+  saltee RLS) y RESTRICT. `phone_live_key` y `waba_live_key` siguen **globales**: un número o WABA vivo pertenece a una sola
+  cuenta de toda la plataforma, y el webhook rutea por `phone_number_id` sin ambigüedad (D-WA2-2).
+- **Quién conecta (`lib/whatsapp-actions.ts`).**
+  - Consultorio: conectar, retomar y desconectar = Titular (`account.owner`, no se delega) **con step-up**; switches, prueba
+    y texto de la respuesta = `tenant.sensitive`.
+  - Número propio («Mi WhatsApp»): solo el profesional del actor, **con step-up** para conectar, retomar y desconectar
+    (D-WA2-5: ese número también le escribe a pacientes y quien conecta paga en Meta). Nunca en sesión de soporte. **Nadie
+    conecta por otro**: el target «practitioner» sale siempre del actor, nunca del input.
+  - El Titular ve las cuentas de los profesionales (estado y `…6789`, nunca el número completo) y puede **desconectar** una
+    con step-up (D-WA2-4); no le cambia ajustes ni el texto. Administración ve la pestaña, no esa lista.
+  - La cookie del alta (`kine_wa_signup`) suma alcance, profesional y coexistencia (`k`/`p`/`f`) y el complete exige que
+    coincidan con el target: un alta empezada como «propia» no se completa como del consultorio ni de otro profesional.
+- **Profesional inactivo no envía (ZA-2).** El despacho de la cola re-chequea, **en la misma sentencia** que lee la cuenta,
+  que el profesional siga activo (usuario no deshabilitado, membresía aceptada y no deshabilitada, que atiende; archivar
+  también la deshabilita). Lo que ya estaba en la cola o se encoló durante el TTL del caché de cuentas no sale por el número de
+  un ex miembro, que con coexistencia lo vería en su celular. La cuenta **no** se desconecta sola: sigue reteniendo el número
+  hasta que el consultorio o Plataforma la corten (pregunta abierta en la Ronda). `revalidateTeam` de invitaciones y de
+  Plataforma invalida el caché; `setPlatformUserDisabled` y restaurar desde Archivados todavía esperan el TTL (los frena el
+  despacho igual).
+- **Plataforma sin teléfonos completos.** Plataforma › WhatsApp muestra una fila por cuenta con iniciales del profesional,
+  estado, calidad y plantillas; «Forzar desconexión» (motivo obligatorio, audit de Plataforma y del consultorio) y
+  «Resincronizar plantillas» van con `requirePlatformAdmin("repair.run")` (medium, 30 cada 10 min). Ni la respuesta ni los
+  payloads del audit llevan teléfonos: solo ids y el tipo de cuenta.
+- **Consentimiento por defecto (decisión 2).** Lo prende el Titular o co-titular (`account.manage`) aceptando la declaración
+  `wa-default-2026-11-v1`; queda en `Tenant.waConsentDefault*` con fecha, autor y versión (CHECK) y audit
+  `tenant.whatsapp_consent_default`. La casilla aparece pretildada **con el texto legal a la vista** solo si el paciente nunca
+  respondió: un REVOKED (BAJA) nunca se pretilda y «Editar paciente» no pretilda. El audit `patient.whatsapp_consent` suma
+  `preset`, que **el server confirma** (GRANTED, ficha sin respuesta previa y el default prendido leído en la misma tx, no del
+  caché): el cliente solo puede afirmarlo. Sin columna nueva en `Patient`. **BAJA siempre:** por cualquier cuenta del
+  consultorio revoca en todo el consultorio y cancela lo encolado en todas sus cuentas. El turnero no audita el
+  consentimiento (desde T6): pregunta al abogado A24.
+- **Respuesta automática sin bucle.** `{telefono}` nunca es el número de la propia cuenta (se compara con `phoneKey`); un
+  mensaje que llega desde otro número vivo del consultorio da `own_number` y no se responde; tope de una cada 24 h por cuenta
+  y número. El texto que escribe el consultorio se valida en el server (≤ 600, sin caracteres de control salvo `\n`,
+  variables de una lista cerrada) y lo ata un CHECK. El texto libre del paciente sigue sin guardarse.
+- **Coexistencia sin datos del celular.** Los campos `smb_message_echoes`, `smb_app_state_sync` y `history` no se suscriben
+  (S17) y, si llegan, se responden 200 como `ignored`, sin filas ni log del cuerpo (D-WA2-6): los chats personales del
+  profesional no entran a la base.
+- **Teléfonos E.164.** Todo teléfono que entra pasa por `phoneField` / `phonePatchField` (`lib/phone-schema.ts`) en el server
+  y se guarda en E.164; los links de WhatsApp salen de `waMeHref` (antes había `wa.me` armados con dígitos crudos). Los
+  ratchets `ga-tel-input` y `ga-tel-schema` están en 0. `pre.M42c.phoneShapes` cuenta formas por columna **sin PHI**.

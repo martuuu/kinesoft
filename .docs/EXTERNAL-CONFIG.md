@@ -26,7 +26,7 @@ Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 >    de consola.
 > 2. **Mercado Pago Connect** sandbox → `live` (§0.12).
 > 3. Sentry (§5) → Google OAuth (§8) → `SAAS_BILLING_MODE=manual` cuando quiera cobrar (§0.14) → WhatsApp (§0.13,
->    diferido) → TV real (§0.15). **Upstash (§4) diferido por Martin (09-nov)** hasta el final.
+>    después del push único, con el checklist de WA2) → TV real (§0.15). **Upstash (§4) diferido por Martin (09-nov)** hasta el final.
 > 4. **MB2** (§0.19), **F2**, **F1** (§0.21) y **Bloque C**: en prod desde el 16-nov; nada nuevo en consolas. Falta el QA en
 >    dispositivos reales y confirmar `NEXT_PUBLIC_APP_URL` y el 308 de `kinesoft.vercel.app` si no quedaron hechos en el P0.
 >    - El link del cargo por ausencia de BC3 usa la conexión de Mercado Pago que ya existe (§0.12). Es un LINK FREE con
@@ -53,10 +53,13 @@ Estado: 🔴 pendiente · 🟡 en progreso · 🟢 hecho.
 >      (`LEGAL_VERSION` y el borrado de fichas). Ninguno toca consolas.
 > 7. **GA** (plan §38, 19-nov): las consolas de ENT-1 W0 (staging, Vercel y Supabase Pro, Sentry, monitor, `main`
 >    protegida, Upstash, Mercado Pago de staging y Talo) van en el orden de [ENT-0 §4](plannings-claude/ga-ent0-auditoria.md).
->    **Corrida 6 (OFE y SIT, M41/M42/M42b):** después del deploy, Plataforma › Precios (días de prueba de Individual a 30,
->    etapa anual y precios de lista cuando quiera); detalle en [§0.22](#ga-c6).
+>    **Corrida 6 (OFE y SIT, M41/M42/M42b):** después del deploy, revisar Plataforma › Precios (los 30 días de Individual,
+>    los precios de lista y la etapa anual ya los carga M42d); detalle en [§0.22](#ga-c6).
 >    **Corrida 7 (SET, sin migración nueva):** antes del push, `diagnose-auth` S20..S28 contra Supabase y «Secure password
 >    change» apagado (S22); si S20 o S21 fallan, el cambio de email no sale. Detalle en [§0.23](#ga-c7).
+>    **Tanda WA2 (M42c y M42d, WhatsApp v2, teléfonos, precios y `/condiciones`):** antes del push, `WHATSAPP_MODE=off`,
+>    `SAAS_BILLING_MODE=off` y el abogado (A19-A24); después del push, Meta con el checklist de [§0.13](#whatsapp).
+>    Detalle en [§0.24](#ga-wa2).
 >
 > Las guías viejas del día del push (T3-T7) y del reset quedaron en [historico/](historico/PUSH-DIA.md).
 
@@ -436,71 +439,114 @@ desde «Mi Mercado Pago» → un turno o link de $ 1 → pagar → ver «Pagado 
 Pago** → ver «Reintegrado». Plataforma → Sistema → «Cobros online (Mercado Pago)» muestra modo, presencias, huellas de
 las claves, firma, cuentas por estado, último webhook y última renovación.
 
-### 0.13 T6 — Avisos por WhatsApp (Meta, 23-oct-2026) 🔴
+### <a id="whatsapp"></a>0.13 T6 + GA WA2 — Avisos por WhatsApp (Meta; 23-oct, al día con WA2 el 25-nov) 🔴 después del push
 
-**Con migración M15** (`whatsapp_messaging`, [RUNBOOK «M15 en prod»](MIGRACIONES-RUNBOOK.md)). Diseño en
-[ARCHITECTURE ADR-029](ARCHITECTURE.md). Cada consultorio conecta **su propio número** por Embedded Signup y paga sus
-conversaciones a Meta; Consultorio Online es el **Tech Provider**. En T6 nada tocó Meta real: todo corrió contra el Meta falso
-(`npm run dev:local`). Reemplaza al viejo §13 (Twilio / 360dialog, descartados).
+**Con migraciones M15** (`whatsapp_messaging`, T6, en prod desde el reset) **y M42c** (`ga_wa2_whatsapp_v2`, WA2, en el push
+único; [RUNBOOK «M42c en prod»](MIGRACIONES-RUNBOOK.md#m42cd)). Diseño en [ARCHITECTURE ADR-029 y ADR-062](ARCHITECTURE.md).
+Cada consultorio conecta **su propio número** por Embedded Signup y, si no tiene, **cada profesional puede conectar el
+suyo** desde «Mi WhatsApp» (con coexistencia: lo sigue usando en la app WhatsApp Business del celular). Quien conecta paga
+sus conversaciones a Meta; Consultorio Online es el **Tech Provider**. Hasta acá nada tocó Meta real: todo corrió contra el
+Meta falso (`npm run dev:local`). `fake` en Vercel frena el boot; `live` en Preview se lee como `off` (D26: un «copiar de
+Production» no manda WhatsApps).
 
-**Progresión:** `WHATSAPP_MODE=off` en el deploy (no se encola nada, no hay queries extra en los write paths de turnos y
-no sale ningún request a Meta) → verificación del negocio → app de Meta → **sandbox** S1-S13 → `live` + redeploy.
-`fake` en Vercel frena el boot; `live` en Preview se lee como `off` (D26: un «copiar de Production» no manda WhatsApps).
+**Antes de empezar:** el push único ya está en prod con `WHATSAPP_MODE=off` (M42c y M42d aplicadas antes del deploy). Con
+`off` no se encola nada ni sale ningún pedido a Meta. Ningún paso de esta lista lo corre un agente.
 
-1. **Verificación del negocio en Meta Business Manager, desde el día 1.** Es lo que más tarda (días a semanas) y sin ella
-   no hay Tech Provider ni números reales. Datos fiscales de Consultorio Online, dominio verificado y sitio con política de
-   privacidad y condiciones.
-2. **App aparte** en developers.facebook.com, de tipo **Empresa** (Business), **separada de la de Facebook Login** (§0.6):
-   mezclarlas pide revisiones cruzadas y un problema en una frena la otra. Producto **WhatsApp** agregado.
-3. **Tech Provider:** desde la app, solicitar el acceso de Tech Provider (proveedor de tecnología) y los permisos
-   `whatsapp_business_management` y `whatsapp_business_messaging` (revisión de la app con video del alta y del envío).
-4. **Embedded Signup v4:** Facebook Login for Business → Configuraciones → nueva configuración «WhatsApp Embedded Signup»
-   (variante v4) → su id va en `WHATSAPP_CONFIG_ID`. Dominio permitido = el de prod (y el túnel para el sandbox). El
-   `code` del popup vive **30 s** y se canjea una vez (S1). Coexistencia con la app WhatsApp Business del celular
-   (`WHATSAPP_SIGNUP_FEATURE=whatsapp_business_app_onboarding`) **recién después del sandbox** (WA-D30).
-5. **Webhook:** WhatsApp → Configuración → URL `https://<dominio>/api/webhooks/whatsapp` (GET verifica, POST recibe),
-   token de verificación = `WHATSAPP_WEBHOOK_VERIFY_TOKEN` (**≥ 32 caracteres**: `openssl rand -hex 32`; el boot rechaza
-   uno más corto). Suscribir los campos `messages`, `message_template_status_update`, `account_update` y
-   `phone_number_quality_update`. Meta firma cada POST con el **App Secret** (`X-Hub-Signature-256`, S9).
-6. **Plantillas:** las da de alta la app por cada cuenta conectada (es_AR, UTILITY, con el pie «Respondé BAJA para no
-   recibir más avisos.»): `cs_turno_agendado_v1`, `cs_turno_reprogramado_v1`, `cs_turnos_actualizados_v1`,
-   `cs_recordatorio_turno_v1` (botones «Confirmo» / «No puedo ir») y `cs_documento_v1` (header DOCUMENT). La prueba usa
-   `hello_world`. Meta las aprueba una por una (estado en Configuración → WhatsApp).
-7. **Medio de pago por consultorio, en Meta:** cada consultorio carga su tarjeta en su WhatsApp Manager (la app lo muestra
-   como checklist en Configuración → WhatsApp). Sin medio de pago, Meta devuelve 131042 y el aviso queda fallido con el
-   motivo; la campana avisa al Titular.
-8. **Variables (Vercel → Production):**
+**Orden:** verificación del negocio → app Empresa → Tech Provider → Embedded Signup v4 con coexistencia → webhook →
+variables → sandbox S1..S19 → plantillas aprobadas → medio de pago por cuenta → `live`.
+
+1. **Verificación del negocio** (Meta Business Suite › Configuración del negocio › Centro de seguridad › «Iniciar
+   verificación» *(verificar en la consola)*). Es lo que más tarda (días a semanas): arrancarlo primero. Pide los datos
+   fiscales de Consultorio Online, el dominio verificado (Configuración del negocio › Seguridad de la marca › Dominios
+   *(verificar en la consola)*) y el sitio con `/privacidad` y `/condiciones` publicados.
+2. **App de tipo Empresa (Business) con WhatsApp**, en developers.facebook.com › «Mis apps» › «Crear app». **Separada de
+   la de Facebook Login** (§0.6). Agregarle el producto **WhatsApp**. De «Configuración de la app › Básica» salen
+   `WHATSAPP_APP_ID` y `WHATSAPP_APP_SECRET`.
+3. **Tech Provider con revisión de permisos:** desde la app, pedir el acceso de proveedor de tecnología (Tech Provider) y
+   mandar a **revisión de la app** los permisos `whatsapp_business_management` y `whatsapp_business_messaging`
+   («Revisión de la app › Permisos y funciones» *(verificar en la consola)*). La revisión pide un video del alta (popup
+   de Embedded Signup) y de un envío desde la app; grabarlo con el sandbox del paso 7.
+4. **Embedded Signup v4 con coexistencia:** Facebook Login for Business › Configuraciones › nueva configuración
+   «WhatsApp Embedded Signup» (variante v4) *(verificar el nombre exacto de la plantilla de configuración en la
+   consola)*. Su id va en `WHATSAPP_CONFIG_ID`. Dominios permitidos: el de prod y el del túnel del sandbox. Habilitar la
+   **incorporación de usuarios de la app WhatsApp Business** (coexistencia; en el código es
+   `featureType: "whatsapp_business_app_onboarding"`) *(verificar en la consola dónde se activa: en la configuración
+   o solo por el `extras` del popup)*. El `code` del popup vive 30 s y se canjea una vez (S1). En coexistencia el popup
+   termina con `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING` y, en general, solo trae `waba_id`: la app resuelve el número
+   con `/{waba}/phone_numbers` (S14).
+5. **Webhook con 4 campos, sin `smb_*`:** producto WhatsApp › Configuración › Webhook: URL
+   `https://<dominio>/api/webhooks/whatsapp`, token de verificación = `WHATSAPP_WEBHOOK_VERIFY_TOKEN`
+   (`openssl rand -hex 32`, ≥ 32 caracteres) → «Verificar y guardar» (S10). Suscribir **solo** estos 4 campos:
+   `messages`, `message_template_status_update`, `account_update` y `phone_number_quality_update`. **No** suscribir
+   `smb_message_echoes`, `smb_app_state_sync` ni `history` (D-WA2-6: no se sincronizan contactos, historial ni ecos de
+   la app del celular). S17 lo verifica con `GET /{app-id}/subscriptions`.
+6. **Variables en Vercel → Production:**
 
    | Variable | Valor | Nota |
    |---|---|---|
-   | `WHATSAPP_MODE` | `off` → `sandbox` → `live` | `sandbox`/`live` en Production exigen las 4 de abajo + `SECRET_BOX_KEYS` (si falta una, el boot falla) |
-   | `WHATSAPP_APP_ID` / `WHATSAPP_APP_SECRET` | de la app de Meta (Configuración básica) | server-only; el secret firma el webhook |
-   | `WHATSAPP_CONFIG_ID` | id de la configuración de Embedded Signup | no es secreto (viaja al browser en el alta) |
-   | `WHATSAPP_WEBHOOK_VERIFY_TOKEN` | `openssl rand -hex 32` | ≥ 32 en cualquier entorno |
+   | `WHATSAPP_MODE` | `off` → `sandbox` → `live` | `sandbox`/`live` exigen las de abajo + `SECRET_BOX_KEYS` (si falta una, el boot falla) |
+   | `WHATSAPP_APP_ID` / `WHATSAPP_APP_SECRET` | app del paso 2 («Configuración de la app › Básica») | server-only; el secret firma el webhook (S9) |
+   | `WHATSAPP_CONFIG_ID` | id de la configuración del paso 4 | no es secreto |
+   | `WHATSAPP_WEBHOOK_VERIFY_TOKEN` | `openssl rand -hex 32` | el mismo del paso 5 |
    | `WHATSAPP_GRAPH_VERSION` | sin setear (= `v23.0`) | se sube a mano, probando el sandbox antes |
-   | `WHATSAPP_SIGNUP_FEATURE` | sin setear | coexistencia, después del sandbox |
+   | `WHATSAPP_SIGNUP_FEATURE` | `whatsapp_business_app_onboarding` | **nueva en WA2:** habilita la casilla «Usar el número que ya tengo en la app WhatsApp Business» (coexistencia) en Configuración › WhatsApp y en «Mi WhatsApp». Vacía = solo alta clásica. Cualquier otro valor frena el boot. Ponerla **después** de que S14..S19 den verde |
 
-   El token de cada consultorio no va en variables: queda sellado en `WhatsAppCredential` con `SECRET_BOX_KEYS`
-   (propósito `wa-credential`; se rota con `scripts/secret-box-rotate.ts --store=wa|all`).
-9. **Cron:** el segundo cron de `vercel.json`, `/api/cron/whatsapp` a las `0 21 * * *` (18:00 AR; en Hobby dispara dentro
-   de esa hora), manda los recordatorios del día siguiente y re-drena la cola. Usa el mismo `CRON_SECRET`.
-10. **Sandbox S1-S13** (lo corrés vos, en local, con la app de prueba de Meta, un número de prueba y un túnel apuntando a
-    `/api/webhooks/whatsapp`; nunca un agente). Sin flags corre contra el simulador (lo mismo que CI:
-    `npm run diagnose:whatsapp`). Con el sandbox:
+   El token de cada cuenta (consultorio o profesional) no va en variables: queda sellado en `WhatsAppCredential` con
+   `SECRET_BOX_KEYS`.
+7. **Sandbox S1..S19** (local, con la app de prueba de Meta y un túnel a `/api/webhooks/whatsapp`; nunca un agente). Sin
+   flags, `npm run diagnose:whatsapp` corre contra el simulador (lo mismo que CI: tiene que dar 19 ✓). Contra Meta, dos
+   corridas, cada una con un alta nueva desde el popup (el `code` vive 30 s):
 
-    ```bash
-    WHATSAPP_MODE=sandbox WHATSAPP_APP_ID=… WHATSAPP_APP_SECRET=… NEXT_PUBLIC_APP_URL=https://<túnel> \
-      npx tsx --conditions=react-server scripts/diagnose-whatsapp.ts --sandbox \
-        --code <code del popup, < 30 s> --waba <waba_id> --phone-number-id <id> --pin <6 dígitos> --to <+549…>
-    ```
+   ```bash
+   # a) Alta clásica (número de prueba nuevo, con PIN): S1..S13
+   WHATSAPP_MODE=sandbox WHATSAPP_APP_ID=… WHATSAPP_APP_SECRET=… NEXT_PUBLIC_APP_URL=https://<túnel> \
+     npx tsx --conditions=react-server scripts/diagnose-whatsapp.ts --sandbox \
+       --code <code> --waba <waba_id> --phone-number-id <id> --pin <6 dígitos> --to <+549…>
 
-    S1-S7 y S12 son automáticos; S8-S11 y S13 se miran en el log del webhook (el script lo explica al final). Imprime
-    ✓/✗, nunca tokens, PINs ni teléfonos completos. Lo que verifica: canje del `code` (S1), `debug_token` con los dos
-    `granular_scopes` (S2), teléfonos (S3), `subscribed_apps` (S4), `register` con PIN (S5), plantilla PENDING → webhook
-    (S6), `wamid` y estados (S7), botón con nuestro payload y `context.id` (S8), firma (S9), GET de verificación (S10),
-    PDF por media (S11), formas de error 131026/131042/130429/190 (S12) y PARTNER_REMOVED (S13).
-11. **Pasar a `live`:** app aprobada + Tech Provider → `WHATSAPP_MODE=live` → redeploy → conectar el número del cliente
-    vivo desde Configuración → WhatsApp → prueba con `hello_world` → un turno real de prueba.
+   # b) Coexistencia (número que está en la app WhatsApp Business de un celular de prueba): S14..S19
+   #    Sin --pin ni --phone-number-id: el número se resuelve del WABA y NUNCA se registra.
+   WHATSAPP_MODE=sandbox WHATSAPP_APP_ID=… WHATSAPP_APP_SECRET=… NEXT_PUBLIC_APP_URL=https://<túnel> \
+     npx tsx --conditions=react-server scripts/diagnose-whatsapp.ts --sandbox --coexistence \
+       --code <code> --waba <waba_id> --to <+549…>
+   ```
+
+   La corrida b) verifica: S14 el WABA lista un número (y a mano: el `postMessage` del popup es
+   `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING`; anotar si trae `phone_number_id`) · S15 `is_on_biz_app=true` y
+   `platform_type=CLOUD_API` sin `/register` · S16 envía `hello_world` sin `smb_app_data` · S17 los 4 campos del webhook
+   de la app, ninguno `smb_*`/`history` · S18 crea las plantillas que falten en ese WABA y, cuando
+   `cs_turno_cancelado_v1` esté aprobada, la manda (volver a correr después de la aprobación) · S19 **manual**: en el
+   celular, WhatsApp Business › Configuración › Cuenta › Plataforma comercial › desconectar; en el log del webhook tiene
+   que llegar `account_update` con `event: PARTNER_REMOVED` (anotar si trae `disconnection_info`) y la cuenta pasa a
+   desconectada en Configuración › WhatsApp. Si algún supuesto da ✗, frenar: se corrige el simulador y la app antes de
+   `live`.
+8. **Plantillas aprobadas:** las da de alta la app por cada cuenta conectada (consultorio o profesional), es_AR, UTILITY,
+   con el pie «Respondé BAJA para no recibir más avisos.». Son 7: `cs_turno_agendado_v1`, `cs_turno_reprogramado_v1`,
+   `cs_turnos_actualizados_v1`, `cs_recordatorio_turno_v1` (botones «Confirmo» / «No puedo ir»), `cs_documento_v1`
+   (header DOCUMENT), y las nuevas de WA2 `cs_turno_cancelado_v1` y `cs_turnos_cancelados_v1`. Meta las revisa una por
+   una (estado en WhatsApp Manager › Administrar plantillas *(verificar en la consola)* y en Configuración › WhatsApp
+   «n/7»). Si una cuenta quedó con menos de 7, el cron las completa y Plataforma › WhatsApp tiene «Resincronizar». El
+   abogado revisa los textos antes (§13.8 «Antes del push»).
+9. **Medio de pago por cuenta:** cada consultorio **y cada profesional con número propio** carga su tarjeta en su
+   WhatsApp Manager (WhatsApp Manager › Configuración de pagos / «Agregar método de pago» *(verificar en la consola)*).
+   La app lo muestra como checklist en Configuración › WhatsApp y en «Mi WhatsApp». Sin medio de pago Meta devuelve
+   131042 y el aviso queda fallido con el motivo.
+10. **`WHATSAPP_MODE=live`:** app aprobada + Tech Provider + S1..S19 verdes → `WHATSAPP_MODE=live` (y
+    `WHATSAPP_SIGNUP_FEATURE` si no estaba) → redeploy → conectar el número del cliente vivo desde Configuración ›
+    WhatsApp (o un profesional desde «Mi WhatsApp») → prueba con `hello_world` → un turno real de prueba → cancelarlo
+    desde la agenda y ver que llega el aviso de cancelación.
+
+**Cron (sin cambios desde T6):** el segundo cron de `vercel.json`, `/api/cron/whatsapp` a las `0 21 * * *` (18:00 AR; en
+Hobby dispara dentro de esa hora), manda los recordatorios del día siguiente, re-drena la cola, completa las plantillas que
+falten y reintenta una vez por día las que no se pudieron mandar a revisión. Usa el mismo `CRON_SECRET`. Desde WA2, si el
+recordatorio sale por WhatsApp no sale ni mail ni push.
+
+**Qué verifica cada supuesto** (`scripts/diagnose-whatsapp.ts`; imprime ✓/✗, nunca tokens, PINs ni teléfonos completos):
+canje del `code` (S1), `debug_token` con los dos `granular_scopes` (S2), teléfonos (S3), `subscribed_apps` (S4), `register`
+con PIN (S5), plantilla PENDING → webhook (S6), `wamid` y estados (S7), botón con nuestro payload y `context.id` (S8), firma
+(S9), GET de verificación (S10), PDF por media (S11), formas de error 131026/131042/130429/190 (S12), PARTNER_REMOVED (S13);
+y los de coexistencia de WA2, S14..S19 (paso 7). S1-S7 y S12 son automáticos con `--sandbox`; S8-S11 y S13 se miran en el log
+del webhook (el script lo explica al final). El token de cada cuenta se rota con `scripts/secret-box-rotate.ts
+--store=wa|all` (propósito `wa-credential`).
 
 ### 0.14 T6 — Suscripción con Mercado Pago (MPS, 23-oct-2026) 🔴
 
@@ -711,13 +757,12 @@ F1 trajo **M31** ([RUNBOOK «M31 en prod»](MIGRACIONES-RUNBOOK.md)), en prod de
 ### <a id="ga-c6"></a>0.22 GA corrida 6 — Oferta y sitio en niveles (21-nov-2026) 🔴 después del deploy
 
 Trae **M41, M42 y M42b** ([RUNBOOK «M41/M42/M42b en prod»](MIGRACIONES-RUNBOOK.md)), que salen en el push único después
-de M40. No hay variables ni flags nuevos: la etapa de precios ya no es `PRICING_STAGE` sino un interruptor de la base.
+de M40 (y antes de M42c y M42d, de WA2). No hay variables ni flags nuevos: la etapa de precios ya no es `PRICING_STAGE` sino un interruptor de la base.
 
 | Qué | Dónde | Cuándo / cómo |
 |---|---|---|
-| Revisar la oferta sembrada | Plataforma › Precios | Después del deploy: **15 %** anual, Sitio **$ 149.000** y la etapa en «lista» (apagada) |
-| **Días de prueba · Individual = 30** | Plataforma › Precios | Después del deploy. La fila de la base dice 14 (el 30 de `PLAN_DEFAULTS` solo rige sin fila). Consultorio y Clínica quedan en 0 hasta BIL: con días, toda alta desde Plataforma nacería en prueba sin cobro que la cierre |
-| Precios de lista y «Mostrar pago anual y oferta» | Plataforma › Precios | Cuando Martin quiera, con el cobro del año resuelto (a mano por transferencia, o con BIL; C-OFE4: el Drawer avisa qué falta). Prender la etapa muestra el precio equivalente, el % anual y la oferta lanzamiento en `/precios` y la home |
+| Revisar la oferta y los precios | Plataforma › Precios | Después del deploy: **15 %** anual, Sitio **$ 149.000**, precios de lista, Individual con **30 días** de prueba, oferta hasta el 31-03-2027 y la etapa en «anual». Todo eso lo carga **M42d** (WA2, decisiones 3 y 6 del 24-nov) con su historial: no hay que cargarlo a mano. Consultorio y Clínica siguen en 0 días hasta BIL |
+| Cobro del año | Plataforma › Precios / tickets | Con la etapa «anual» prendida por M42d, el pago anual se coordina por ticket (`/condiciones`) hasta BIL. Apagar la etapa o cambiar un precio desde Plataforma deja su propio rastro |
 | Pedidos de Sitio PRO | Plataforma › Tickets, filtro «Tema» = «Sitio PRO» | Entran por `/contacto?motivo=sitio-pro` (origen `PRICING`, tema `SITE_PRO`); «Pedir el Sitio» desde Configuración entra con tema «Pedido del Sitio». Se otorga desde Plataforma › Sitios |
 | Bucket `practice-assets` | Supabase → Storage | Lo mira `pre.M42.storage` (WARN): privado, con `image/jpeg` y límite ≥ 1 MB (las imágenes del sitio) |
 | `/consultorios` | — | Visible desde el día 1; se indexa sola con 3 consultorios listados o más (`SHOWCASE_INDEX_MIN`). Moderación desde Plataforma › Sitios |
@@ -730,8 +775,20 @@ No trae migración nueva (usa M42b de §0.22) ni variables. Lo que tiene que est
 |---|---|---|
 | **`diagnose-auth` S20..S28** | Local, Node ≥ 22, contra el Supabase real | `npx dotenv -e <env del proyecto> -- npx tsx --conditions=react-server scripts/diagnose-auth.ts --email <descartable> --confirm=<ref>`; **S25** pide `--oauth-user-id <id>` de una cuenta de prueba creada con Google (sin él, SKIP) y **S26** es manual (entrar con Google después de S20: mismo usuario, email sin pisar). S27 avisa si el access token dura más de 3.600 s. En seco antes: `… --fake`. **Si S20 o S21 dan FAIL, el cambio de email no sale a prod** (avisar: se rediseña) |
 | **«Secure password change» = OFF** | Supabase → Authentication → Providers → Email | Antes del push. Lo afirma **S22**: con ON, cambiar la contraseña con la sesión pide un nonce por mail y falla |
-| Precios anuales de las guías de redes | `brand-kit/guidelines/` (`BRAND.md`, `investigacion-redes.md`) | Confirmar los recalculados con el 15 % |
-| Fechas de la promo de la oferta lanzamiento | `brand-kit/video/_fuente/videos.mjs` (`DATOS`) | El video `promo-oferta-lanzamiento` no las tiene: pasarlas y regenerar ([README](../brand-kit/video/README.md)) |
+| Render de los videos | `brand-kit/` | `cd brand-kit && npm run video:render` (lo corre Martin). Las redes ya no llevan montos ni % (decisión 4 de WA2) y la promo de la oferta dice «hasta el 31 de marzo de 2027» (decisión 6) |
+
+### <a id="ga-wa2"></a>0.24 GA tanda WA2 — WhatsApp v2, teléfonos, precios y `/condiciones` (25-nov-2026) 🔴 antes y después del push
+
+Trae **M42c y M42d** ([RUNBOOK «M42c en prod» y «M42d en prod»](MIGRACIONES-RUNBOOK.md#m42cd)), últimas del push único. La
+única variable nueva es `WHATSAPP_SIGNUP_FEATURE`, y va recién con Meta (§0.13).
+
+| Qué | Dónde | Cuándo / cómo |
+|---|---|---|
+| **`WHATSAPP_MODE` sin setear o `off`** | Vercel › Production | Antes del push. WhatsApp sale apagado (decisión 8) y se prende sin redeploy de código cuando Meta apruebe |
+| **`SAAS_BILLING_MODE=off`** | Vercel › Production | Antes del push. Con `off` los precios de M42d no generan cargos ni mails (RUNBOOK «M42d en prod») |
+| **Abogado** | [LEGALES-ABOGADO](LEGALES-ABOGADO.md) §9b, A19-A24 | Antes del push: `/condiciones`, los botones del pie, la casilla de WhatsApp pretildada y los textos de las plantillas (las de cancelación son nuevas) |
+| Mirar la cara pública | `/precios`, la home, `/condiciones` y el pie | Después del deploy: precios de lista, 15 %, Sitio bonificado, vigencia de la oferta; los dos botones del pie abren el pedido con número y entra a Plataforma › Tickets con el tema «Arrepentimiento» o «Baja» |
+| **Meta** | §0.13 | Después del push, en el orden del checklist (verificación del negocio primero: es lo que más tarda) |
 
 ### 1. Hosting / plataforma de despliegue — Vercel
 - **Qué configura:** proyecto en Vercel (región `gru1` ya fijada en `vercel.json`); env vars de prod;
@@ -990,13 +1047,15 @@ prod `supabase` + redeploy. Volver atrás = `REALTIME_DRIVER=off` + redeploy.
 - **Gate de activación:** assets entregados.
 
 ### 13. Mensajería — WhatsApp Business (Cloud API de Meta)
-- **Qué configura:** avisos automáticos por WhatsApp (turno agendado/reprogramado, recordatorio con «Confirmo» / «No
-  puedo ir», compartir ficha) con el número **de cada consultorio**, por Embedded Signup v4 y la Cloud API de Meta, con
-  Consultorio Online como Tech Provider. **Se descartaron Twilio y 360dialog** (T6, ADR-029): sin intermediario, el consultorio paga
+- **Qué configura:** avisos automáticos por WhatsApp (turno agendado, reprogramado y **cancelado**, recordatorio con
+  «Confirmo» / «No puedo ir», compartir ficha) con el número **del consultorio** o, si no tiene, **el del profesional** del
+  turno (con coexistencia: sigue en la app WhatsApp Business), por Embedded Signup v4 y la Cloud API de Meta, con
+  Consultorio Online como Tech Provider (ADR-029 y ADR-062). **Se descartaron Twilio y 360dialog** (T6, ADR-029): sin intermediario, el consultorio paga
   sus conversaciones a Meta. El link `wa.me` de «Compartir turno» sigue igual y no necesita nada.
 - **Bloquea:** solo los avisos automáticos. El código está completo y probado con el Meta falso.
-- **Responsable:** dueño (verificación del negocio, app, Tech Provider, sandbox) + cada consultorio (su número y su
-  medio de pago en Meta).
+- **Responsable:** dueño (verificación del negocio, app, Tech Provider, sandbox) + cada consultorio y cada profesional
+  con número propio (su número y su medio de pago en Meta).
 - **Estado:** 🔴 consola de Meta pendiente; código listo (`WHATSAPP_MODE=off`).
 - **Gate de activación:** `WHATSAPP_MODE` + `WHATSAPP_APP_ID/SECRET` + `WHATSAPP_CONFIG_ID` +
-  `WHATSAPP_WEBHOOK_VERIFY_TOKEN` + `SECRET_BOX_KEYS`. Paso a paso en **§0.13**.
+  `WHATSAPP_WEBHOOK_VERIFY_TOKEN` + `SECRET_BOX_KEYS` (+ `WHATSAPP_SIGNUP_FEATURE` para la coexistencia). Paso a paso en
+  **§0.13**.

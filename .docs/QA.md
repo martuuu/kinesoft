@@ -2531,11 +2531,10 @@ Cubierto por E2E: `[GA-OFE-E2E1..4]` y `[GA-SIT-E2E1..8]`. A mano, en Chrome con
 el script de WebKit no logró loguearse), a 390 y a 1728. Nunca en TMP; en prod, en el consultorio de QA.
 
 ### Oferta en Plataforma › Precios (OFE)
-- [ ] Recién migrado: 15 %, Sitio $ 149.000, etapa «lista» (apagada). `/precios` y la home: precios por mes, sin
-  interruptor «Pagar mensual» ni oferta lanzamiento.
-- [ ] Prender «Mostrar pago anual y oferta»: el Drawer avisa qué falta para cobrar el año; al confirmar, `/precios` y la
-  home pasan a «anual» (precio equivalente grande, regular chico sin tachar, «Pagar mensual» muestra los de lista). Apagar:
-  vuelve a «lista» *(E2E2)*.
+- [ ] Recién migrado (con M42d, WA2): 15 %, Sitio $ 149.000, precios de lista y etapa «anual» prendida (ver «GA WA2»).
+- [ ] Apagar «Mostrar pago anual y oferta»: `/precios` y la home pasan a «lista» (precios por mes, sin «Pagar mensual» ni
+  oferta); volver a prenderla: el Drawer avisa qué falta para cobrar el año y vuelve a «anual» (precio equivalente grande,
+  regular chico sin tachar) *(E2E2)*.
 - [ ] Cambiar el precio del Sitio → `/precios` y la home lo muestran *(E2E1)*. Con `$ 0` no deja guardar.
 - [ ] Programar el % anual para mañana: hoy no cambia y aparece como próximo; programar otro para la misma fecha → el
   próximo es el último. Aplicar uno «ya» del mismo tipo → el programado desaparece (no vuelve mañana) *(C6-ZA-1)*.
@@ -2645,3 +2644,92 @@ con sesión recién en staging (sobre http las cookies `Secure` no quedan). Nunc
   solo lectura, cerrar sesión, en todos lados, eliminar). `/portal/ajustes` redirige a `#cuenta`.
 - [ ] Dentro de un consultorio: «Mis datos en <consultorio>» con «Pedir un cambio», WhatsApp, contacto del consultorio y
   «Cerrar sesión» (también desde la PWA instalada del consultorio).
+
+## GA WA2 · WhatsApp v2, teléfonos, modal «Nuevo turno», precios y `/condiciones` (25-nov-2026)
+
+Tanda pre-push WA2 de GA (M42c y M42d; ADR-062). Hallazgos, defaults y preguntas en
+[AUDIT «Ronda GA · WA2»](AUDIT.md#ronda-ga-wa2). Cubierto por E2E: `[GA-WA2-E2E1..7]` (`tests/e2e/ga-wa2.spec.ts`) y
+`[GA-BK-E2E1..2]` (`ga-bk-nuevo-turno.spec.ts`), más `npm run diagnose:whatsapp` con el simulador (19 ✓). A mano en Chrome
+con ventana (puerto ≥ 3200), a 390, 1366×695 y 1728; WhatsApp siempre con el Meta falso (`npm run dev:local`), nunca contra
+Meta real. Nunca en TMP; en prod, en el consultorio de QA.
+
+### Modal «Nuevo turno» (BK)
+- [ ] **Desde el botón:** profesional → la lista de servicios nunca queda vacía («Servicios de X» arriba, «De otros
+  profesionales» abajo con quién lo atiende); cambiar de profesional no borra el servicio *(E2E1)*.
+- [ ] Sin servicio, fecha y hora quedan plegadas («Se habilita al elegir el servicio»); con servicio, la tira de días marca
+  los que tienen libres y los horarios dependen del servicio. Teclado: flechas recorren la tira de días *(ZB)*.
+- [ ] Par profesional-servicio inválido → tarjeta + selector «cualquiera»; elegir un horario fija al profesional *(E2E2)*.
+- [ ] «¿Otro horario?» despliega la hora manual (D-BK-1); con un par inválido no deja guardar con un error claro. «Bloquear
+  horario» desde el botón arranca a las 09:00.
+- [ ] **Desde una celda de la agenda:** la fecha y la hora vienen de la celda y el servicio se elige igual primero.
+- [ ] Con un solo profesional en todo el consultorio, viene elegido; con más, no (D-BK-2). Un servicio que nadie atiende:
+  «Ningún profesional lo atiende todavía».
+- [ ] Paciente nuevo en línea: el texto legal de WhatsApp topado a 3 renglones con scroll; las validaciones saltan
+  **antes** de crear el paciente (un error de horario no deja un paciente suelto). A 1366×695 con el alta abierta, los
+  horarios piden scroll (conocido).
+
+### `PhoneInput` en cada superficie (TEL)
+- [ ] Alta de paciente (drawer y modal), «Editar paciente» y otros teléfonos; turnero (Celular y emergencia); portal
+  (incorporación, «Mis datos», pedido de cambio); Configuración › Datos del consultorio (Teléfono y WhatsApp), Sedes, Mi
+  agenda; onboarding (los dos teléfonos y la sede); Plataforma › consultorio; landing (contacto) y ticket de sesión; prueba de
+  WhatsApp.
+- [ ] En cada uno: adorno «+54», teclado telefónico en el celular, formato nacional al salir y «Se guarda como +54 9 …» con
+  «WhatsApp ✓». Un fijo donde se pide celular da error; en un campo libre, «Es un fijo: no sirve para WhatsApp».
+- [ ] «Falta el código de área» con 8 dígitos; el error de «incompleto» aparece al salir del campo (en el celular, el del
+  fijo al instante). Un número ambiguo de 10 dígitos muestra el interruptor Celular / Fijo; con un celular o un fijo ya
+  guardado, no *(ZB)*.
+- [ ] Extranjero con «+598…»: «Número del exterior», apto para WhatsApp (no en Mi agenda › contacto ni en el import).
+- [ ] Un teléfono viejo mal guardado se muestra con un aviso, no bloquea, y no viaja si no se toca (D-TEL-4). En el
+  onboarding, uno viejo ilegible obliga a corregirlo para avanzar.
+- [ ] Mostrar: perfil y lista de pacientes con `+54 9 11 2345-6789`; los links de WhatsApp (turno no disponible,
+  directorio, «Compartir») abren `wa.me/549…`.
+
+### WhatsApp del consultorio (Configuración › WhatsApp, con el fake)
+- [ ] Conectar con step-up; con `WHATSAPP_SIGNUP_FEATURE` aparece «Usar el número que ya tengo en la app WhatsApp Business»
+  (coexistencia): el popup termina sin PIN y la cuenta queda ACTIVE con la marca de coexistencia. «Volver a conectar» repite
+  la coexistencia si la tenía.
+- [ ] Plantillas «n/7» (con las dos de cancelación) y checklist de medio de pago. Prueba: «Se guarda como …» antes de enviar.
+- [ ] Respuesta automática en Drawer: variables `{consultorio}`, `{telefono}`, `{email}`, `{turnero}`; más de 600
+  caracteres o una variable desconocida da error. Con coexistencia nace apagada.
+- [ ] Tarjeta «Avisos por WhatsApp activados por defecto» (Titular o co-titular): prender pide aceptar la declaración; la ve
+  solo con el modo ≠ off.
+- [ ] Lista «Números de los profesionales»: estado y `…6789`, nunca el número entero; desconectar uno con step-up *(E2E7)*.
+
+### Mi WhatsApp (pestaña personal, `?tab=mi-whatsapp`)
+- [ ] Un profesional conecta su número con coexistencia (step-up) → ACTIVE; respuesta y switches sin step-up *(E2E1)*. Con
+  la cuenta del consultorio ACTIVE, el texto dice que los avisos salen por el del consultorio y el suyo queda de respaldo.
+- [ ] No aparece en sesión de soporte ni para quien no es profesional; Mi agenda solo enlaza (hogar único).
+- [ ] Desconectar: el texto explica cómo cortarlo también en la app (WhatsApp Business › Configuración › Cuenta ›
+  Plataforma comercial). En el simulador, «PARTNER_REMOVED desde la app» la deja desconectada.
+
+### Remitente, avisos y respuestas (con el fake)
+- [ ] Sin cuenta del consultorio: el aviso de un turno sale por el número del profesional del turno; con la del consultorio
+  ACTIVE, por la del consultorio.
+- [ ] Recordatorio de las 18:00 → «Confirmo» en el simulador → la agenda muestra «Confirmó» *(E2E5)*. Ese turno no recibe el
+  mail/push de las 08:00.
+- [ ] **Cancelación:** el equipo cancela un turno que el paciente conocía → «Turno cancelado» *(E2E6)*; una serie entera →
+  un solo «se cancelaron N»; en un replan, primero la cancelación y después «tenés N turnos» *(ZA-1, ZA-3)*. No sale si
+  cancela el paciente (portal o link), si se archiva, si el turno ya pasó o si se creó y canceló sin aviso previo.
+- [ ] Un profesional suspendido o archivado deja de enviar aunque su cuenta siga conectada *(ZA-2)*.
+- [ ] Texto libre al número → la respuesta propia, una vez cada 24 h; desde otro número del consultorio, no responde.
+  BAJA por un número revoca en todo el consultorio.
+
+### Consentimiento por defecto
+- [ ] Con el default prendido: alta del staff, modal con paciente nuevo, turnero y portal muestran la casilla **tildada con
+  el texto legal a la vista** *(E2E3, E2E4)*; se puede destildar. «Editar paciente» no la pretilda (muestra la pista).
+- [ ] Un paciente con BAJA nunca aparece pretildado. Tildada sin celular (o con un fijo): el alta sigue sin registrar
+  consentimiento. El texto nuevo dice «se cancelan» y «o del profesional que te atiende».
+
+### Plataforma › WhatsApp
+- [ ] Una fila por cuenta (consultorio o profesional con iniciales), con coexistencia, estado, calidad y plantillas; sin
+  teléfonos completos. «Forzar desconexión» pide motivo; «Resincronizar plantillas» completa las que falten.
+
+### Precios, `/condiciones` y botones del pie (PRC, LEGC)
+- [ ] `/precios` y la home: Individual $ 29.900, Consultorio $ 79.900, Clínica $ 139.900; etapa anual con el precio
+  equivalente grande y el 15 %, Sitio bonificado y «hasta el 31 de marzo de 2027»; «Pagar mensual» muestra los de lista.
+- [ ] `/signup` y `/condiciones` dicen 30 días de prueba en Individual. Plataforma › Precios › historial: las filas de M42d
+  como «Script o cron».
+- [ ] `/condiciones` (precios leídos del catálogo, arrepentimiento, baja) a 390 y a 1728.
+- [ ] Pie de toda página pública: «Botón de arrepentimiento» y «Darme de baja» → formulario sin login, mensaje ya escrito,
+  número de pedido en pantalla; el ticket llega a Plataforma › Tickets con el tema «Arrepentimiento» o «Baja». Con sesión
+  abierta tampoco pide nada.
