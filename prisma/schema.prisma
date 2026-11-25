@@ -134,6 +134,14 @@ model Tenant {
   portalCancelMinMinutes      Int?
   portalRescheduleMinMinutes  Int?
   patientDayReminderHour      Int?      @db.SmallInt
+  // GA WA2 M42c (ga_wa2_whatsapp_v2, ADR-062, D-WA2-10): consentimiento de WhatsApp POR DEFECTO del consultorio. Lo prende
+  // el Titular o un co-titular aceptando la declaración `wa-default-2026-11-v1`; con él prendido, la casilla de avisos
+  // arranca tildada (con el texto a la vista) solo para pacientes con `waConsent` NULL. Prendido ⇒ los tres sellos
+  // (CHECK Tenant_waConsentDefault_check en la base, drift aceptado); apagarlo no los borra (rastro).
+  waConsentDefault            Boolean   @default(false)
+  waConsentDefaultAt          DateTime?
+  waConsentDefaultByUserId    String? // sin FK: rastro
+  waConsentDefaultVersion     String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -751,6 +759,8 @@ model Practitioner {
   onlineCharges        OnlineCharge[]
   // CF2 M21: reparto de % — reglas donde este profesional DESTINA parte de lo suyo / RECIBE de otro. RESTRICT (la
   // historia del reparto explica la caja ya cobrada; la baja del profesional es lógica).
+  // GA WA2 M42c: su número propio de WhatsApp (a lo sumo una cuenta viva: único PARCIAL). FK compuesta, RESTRICT.
+  whatsAppAccounts      WhatsAppAccount[]
   revenueSharesGiven    PractitionerRevenueShare[] @relation("RevenueShareGiver")
   revenueSharesReceived PractitionerRevenueShare[] @relation("RevenueShareReceiver")
   // BC1 M30: lotes de importación que asignan sus pacientes a este profesional (FK compuesta, RESTRICT).
@@ -1663,7 +1673,8 @@ model SupportThread {
   // GA M42 (ga_sitio_niveles, C6-H1): tema del ticket: SITE_PRO (presupuesto del Sitio PRO) | SITE_REQUEST («Pedir el
   // Sitio» desde Configuración). TEXT + CHECK SupportThread_topic_check (drift aceptado), NO un valor del enum `source`
   // (ADD VALUE no corre en la tx del CHECK y el cliente viejo revienta al leer un valor desconocido). El origen sigue
-  // siendo PRICING / PLAN_CHANGE.
+  // siendo PRICING / PLAN_CHANGE. GA WA2 M42c (LEGC) ensancha el CHECK con WITHDRAWAL («Botón de arrepentimiento») y
+  // CANCELLATION («Darme de baja»): superset, mismo nombre.
   topic             String?
 
   tenant          Tenant?                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
@@ -3244,6 +3255,9 @@ enum WhatsAppTemplateKey {
   BOOKINGS_UPDATED
   BOOKING_REMINDER
   DOCUMENT_SHARED
+  // GA WA2 M42c (D-WA2-7): aviso de turno cancelado (uno) y de lote cancelado (serie o plan).
+  BOOKING_CANCELLED
+  BOOKINGS_CANCELLED
 }
 
 enum WhatsAppTemplateStatus {
@@ -3263,6 +3277,9 @@ enum WhatsAppMessageKind {
   DOCUMENT_SHARED
   TEST
   REPLY
+  // GA WA2 M42c: CHECK WhatsAppMessage_cancel_refs_check (paciente + horario; el lote, con seriesCount 2..500).
+  BOOKING_CANCELLED
+  BOOKINGS_CANCELLED
 }
 
 enum WhatsAppMessageTrigger {
@@ -3305,12 +3322,20 @@ enum WhatsAppConsentSource {
   WHATSAPP
 }
 
-/// Una cuenta viva por consultorio y un número/WABA vivo en UN consultorio (únicos PARCIALES `*_live_key`, drift:
-/// el webhook rutea por phone_number_id). Lo que manda Meta (nombre, calidad, límite) solo con tope de largo: un
-/// CHECK de valores convertiría el webhook en 500 (lección M18).
+/// Una cuenta viva DEL CONSULTORIO (`practitionerId` NULL) y una por PROFESIONAL (GA WA2 M42c, D-WA2-1: el remitente es
+/// la del consultorio y, si no hay, la del profesional del turno); un número/WABA vivo en UNA cuenta de toda la plataforma
+/// (únicos PARCIALES `*_live_key`, drift: el webhook rutea por phone_number_id). Lo que manda Meta (nombre, calidad,
+/// límite) solo con tope de largo: un CHECK de valores convertiría el webhook en 500 (lección M18).
 model WhatsAppAccount {
   id                   String                @id @default(cuid())
   tenantId             String
+  // M42c: NULL = cuenta del consultorio; con valor = número propio del profesional (FK compuesta por consultorio,
+  // RESTRICT). `coexistence` = el número sigue en la app WhatsApp Business (Embedded Signup de coexistencia, D-WA2-6).
+  // `autoReplyMessage` = respuesta automática editable (1..600, no en blanco: CHECK WhatsAppAccount_autoReply_check;
+  // NULL = el texto de siempre, D-WA2-13).
+  practitionerId       String?
+  coexistence          Boolean               @default(false)
+  autoReplyMessage     String?
   mode                 String // fake | sandbox | live (CHECK)
   wabaId               String
   phoneNumberId        String
@@ -3337,7 +3362,8 @@ model WhatsAppAccount {
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
 
-  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  practitioner Practitioner?        @relation(fields: [practitionerId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: NoAction, map: "WhatsAppAccount_practitioner_tenant_fkey")
   // 1:n solo para Prisma: un 1:1 sobre la FK compuesta exigiría un @@unique([accountId, tenantId]) que la base no
   // tiene; la base garantiza una credencial por cuenta con WhatsAppCredential_accountId_key.
   credentials WhatsAppCredential[]
@@ -3347,6 +3373,7 @@ model WhatsAppAccount {
 
   @@unique([id, tenantId], map: "WhatsAppAccount_id_tenantId_key") // destino de las FKs compuestas
   @@index([tenantId, status])
+  @@index([practitionerId])
 }
 
 /// Token de sistema y PIN de 2 pasos del número, siempre SELLADOS con lib/secret-box.ts (el CHECK de la base

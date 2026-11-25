@@ -173,16 +173,18 @@ describe.skipIf(!RUN)("M8 pl_accounts_billing · objetos", () => {
     });
   });
 
-  it("SaasPlanConfig: las 4 filas con límites PL-D3, 14 días de prueba en Individual y precios NULL", async () => {
+  // GA WA2 M42d (PRC-MIG, 25-nov): M8 sembró los precios en NULL y 14 días en Individual; M42d (solo datos, decisión 3 de Martin
+  // del 24-nov) carga los precios de lista y pasa Individual a 30. Este test lee la base con TODAS las migraciones aplicadas.
+  it("SaasPlanConfig: las 4 filas con límites PL-D3; con M42d, precios de lista y 30 días de prueba en Individual (Libre NULL)", async () => {
     const rows = await db.saasPlanConfig.findMany({ orderBy: { sortOrder: "asc" } });
     expect(
       rows.map((r) => [r.plan, r.label, r.priceCents, r.maxUsers, r.maxProfessionals, r.maxStaff, r.trialDays, r.isPublic, r.sortOrder])
     ).toEqual([
-      ["INDIVIDUAL", "Individual", null, 1, 1, 1, 14, true, 1],
+      ["INDIVIDUAL", "Individual", 2990000, 1, 1, 1, 30, true, 1],
       // M8 la sembró con 4 + 1; M8b (`20261015200000_pl_admin_consultorio`, §20.17: «5 usuarios de cualquier tipo»)
       // pone los topes por tipo en NULL. Este test lee la base con TODAS las migraciones aplicadas.
-      ["CONSULTORIO", "Consultorio", null, 5, null, null, 0, true, 2],
-      ["CLINICA", "Clínica", null, 10, null, null, 0, true, 3],
+      ["CONSULTORIO", "Consultorio", 7990000, 5, null, null, 0, true, 2],
+      ["CLINICA", "Clínica", 13990000, 10, null, null, 0, true, 3],
       ["LIBRE", "Libre", null, null, null, null, 0, true, 4],
     ]);
   });

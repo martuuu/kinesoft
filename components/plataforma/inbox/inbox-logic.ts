@@ -87,7 +87,13 @@ const KIND_PARAM: Record<string, InboxKindFilter> = { consultorios: "TENANT", le
  * GA SIT-UT (C-SIT18): slug de `?tema=` ↔ tema. «sitio-pro» repite el `?motivo=` de `/contacto` que lo abre; el pedido
  * del Sitio entra por «Pedir el Sitio» de Configuración (sin motivo propio), así que su slug es solo de este filtro.
  */
-export const TOPIC_SLUG: Record<TicketTopicValue, string> = { SITE_PRO: "sitio-pro", SITE_REQUEST: "pedido-sitio" };
+// GA WA2 (M42c, LEGC): los dos temas nuevos repiten el `?motivo=` de `/contacto` que los abre, como «sitio-pro».
+export const TOPIC_SLUG: Record<TicketTopicValue, string> = {
+  SITE_PRO: "sitio-pro",
+  SITE_REQUEST: "pedido-sitio",
+  WITHDRAWAL: "arrepentimiento",
+  CANCELLATION: "baja",
+};
 const TOPIC_PARAM: Record<string, TicketTopicValue> = Object.fromEntries(
   TICKET_TOPICS.map((t) => [TOPIC_SLUG[t], t])
 ) as Record<string, TicketTopicValue>;

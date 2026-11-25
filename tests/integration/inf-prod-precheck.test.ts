@@ -98,7 +98,8 @@ const APPLIED_KEYS = [
 ];
 /** Las pendientes de CF6 (CF6a W0a suma M36, W0b M37, CF6b W0 M38, CF6c W0 M39) y de CF6d (W0 M40). */
 // GA corrida 6 W0 (C6-MIG, 21-nov): M41, M42 y M42b, en el mismo push único.
-const PENDING_KEYS = ["M36", "M37", "M38", "M39", "M40", "M41", "M42", "M42b"];
+// GA WA2 W0a (WA2-MIG, 25-nov): M42c, detrás de M42b. GA WA2 W0b (PRC-MIG, 25-nov): M42d (solo datos), detrás de M42c.
+const PENDING_KEYS = ["M36", "M37", "M38", "M39", "M40", "M41", "M42", "M42b", "M42c", "M42d"];
 const TRACKED_KEYS = [...APPLIED_KEYS, ...PENDING_KEYS];
 /** Booking con M36 aplicada (lista acumulada: M30 + M33 + M33b + M36). */
 const FOUR = "Booking: Booking_close_stamp, Booking_import_autoassign, Booking_reject_import_undone, Booking_reject_import_undone_reopen";
@@ -301,7 +302,7 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
     // SupportThread por la FK de PatientErasureRequest; M40 de CF6d: PatientImportRow, justo después de Patient), no las del
     // Bloque C.
     expect(pre.rows.find((r) => r.id === "pre.activity.locks")?.title).toMatch(
-      /\(Booking, PatientFile, Patient, PatientImportRow, Exercise, TreatmentProgram, BookingFee, OnlineChargeAllocation, Practitioner, Tenant, SupportThread, Location, SaasPlanConfig, UserProfile\)$/
+      /\(Booking, PatientFile, Patient, PatientImportRow, Exercise, TreatmentProgram, BookingFee, OnlineChargeAllocation, Practitioner, Tenant, SupportThread, Location, SaasPlanConfig, UserProfile, WhatsAppAccount, WhatsAppMessage\)$/
     );
     // P0C-6 de CF6c: corre siempre (no depende de una migración) y en el Docker da PASS.
     expect(pre.rows.find((r) => r.id === "pre.LEG.portalTerms")).toMatchObject({ group: "LEG", status: "PASS" });
@@ -357,6 +358,8 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
       "20261123120000_ga_planes_oferta",
       "20261124120000_ga_sitio_niveles",
       "20261125120000_ga_sesiones_revocadas",
+      "20261125130000_ga_wa2_whatsapp_v2",
+      "20261127120000_ga_precios_lista_anual",
     ]);
     expect(TRACKED_MIGRATIONS.map((m) => m.key)).toEqual(TRACKED_KEYS);
     expect(LAST_APPLIED_BEFORE_PENDING).toBe("20261117120000_bc_guardas_import_autor");

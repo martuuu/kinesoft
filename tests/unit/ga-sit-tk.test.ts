@@ -55,7 +55,11 @@ describe("[GA-SIT-TK4] los orígenes no cambiaron", () => {
   it("los temas son el dominio del CHECK de M42", () => {
     const sql = readFileSync(join(process.cwd(), "prisma/migrations/20261124120000_ga_sitio_niveles/migration.sql"), "utf8");
     expect(sql).toContain(`"topic" IN ('SITE_PRO','SITE_REQUEST')`);
-    expect(TICKET_TOPICS).toEqual(["SITE_PRO", "SITE_REQUEST"]);
+    // GA WA2 (M42c, LEGC) ensancha el CHECK con WITHDRAWAL y CANCELLATION: los dos primeros siguen siendo los de M42.
+    expect(TICKET_TOPICS.slice(0, 2)).toEqual(["SITE_PRO", "SITE_REQUEST"]);
+    const m42c = readFileSync(join(process.cwd(), "prisma/migrations/20261125130000_ga_wa2_whatsapp_v2/migration.sql"), "utf8");
+    expect(m42c).toContain(`"topic" IN ('SITE_PRO','SITE_REQUEST','WITHDRAWAL','CANCELLATION')`);
+    expect(TICKET_TOPICS).toEqual(["SITE_PRO", "SITE_REQUEST", "WITHDRAWAL", "CANCELLATION"]);
   });
 });
 
@@ -80,7 +84,8 @@ describe("[GA-SIT-TK6] tema ↔ tipo de hilo y origen", () => {
     expect(isTicketTopicAllowed("LEAD", "LANDING", undefined)).toBe(true);
   });
   it("asunto: el prefijo del tema le gana al del origen; sin tema, igual que antes", () => {
-    expect(TICKET_TOPIC_LABEL).toEqual({ SITE_PRO: "Sitio PRO", SITE_REQUEST: "Pedido del Sitio" });
+    // GA WA2 (M42c, LEGC) suma «Arrepentimiento» y «Baja»; los de SIT no cambian.
+    expect(TICKET_TOPIC_LABEL).toEqual({ SITE_PRO: "Sitio PRO", SITE_REQUEST: "Pedido del Sitio", WITHDRAWAL: "Arrepentimiento", CANCELLATION: "Baja" });
     expect(ticketSubject("PRICING", "Consulta de Ana", "SITE_PRO")).toBe("Sitio PRO · Consulta de Ana");
     expect(ticketSubject("PLAN_CHANGE", "Quiero el Sitio", "SITE_REQUEST")).toBe("Pedido del Sitio · Quiero el Sitio");
     expect(ticketSubject("PRICING", "Consulta de Ana")).toBe("Precio · Consulta de Ana");

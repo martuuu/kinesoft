@@ -17,6 +17,11 @@
  * `post.M30.checks` acumulados —PatientImportRow con `note` y su CHECK—):
  * GA corrida 6 W0 (C6-MIG, 21-nov) suma M41 `ga_planes_oferta`, M42 `ga_sitio_niveles` y M42b `ga_sesiones_revocadas` a las
  * pendientes del mismo push: `pre.M41/M42/M42b.*` y `post.M41/M42/M42b.*`, más `pre.SIT.reservedSlugs` (corre siempre).
+ * GA WA2 W0a (WA2-MIG, 25-nov) suma M42c `ga_wa2_whatsapp_v2`: `pre.M42c.*` y `post.M42c.*`, más los `post.M15.indexes`,
+ * `post.M15.checks` y `post.M42.checks` que pasan a depender de si M42c está aplicada (el índice que borra, los 2 CHECK que suma
+ * a las tablas de M15 y el CHECK de temas que ensancha).
+ * GA WA2 W0b (PRC-MIG, 25-nov) suma M42d `ga_precios_lista_anual` (SOLO DATOS: precios de lista, prueba de 30 días, vigencia
+ * de la oferta y etapa anual, con el rastro de Plataforma): `pre.M42d.*` y `post.M42d.*`.
  *  - el `--pre` exige las 23 PRESENTES (aplicadas con su checksum y con sus objetos: `pre.state.*` y `pre.<key>.present`)
  *    y corre lo que no depende de una migración (`pre.M22.reservedSlugs`, `pre.WEB.reservedSlugs` —los slugs de las
  *    páginas públicas de GA, WEB-0 A—, `pre.WEB.dormantRooms` —informativo: las salas que despiertan en un Consultorio
@@ -140,6 +145,14 @@ export const PENDING_MIGRATIONS = [
   { key: "M41", name: "20261123120000_ga_planes_oferta", sha256: "7e508559320f12581121b3f6c06338addf1be350dee8390cf45e90edbb40838e" },
   { key: "M42", name: "20261124120000_ga_sitio_niveles", sha256: "fbe75c1bdd4a763673b10b38a7b0524c19b0aa655084f755fc000b17bee50fb9" },
   { key: "M42b", name: "20261125120000_ga_sesiones_revocadas", sha256: "cf2f9ba842e4d692075938efb0cbe8ce5d80096db95015f28075aac2935b5eef" },
+  // GA WA2 W0a (WA2-MIG, 25-nov): WhatsApp v2 —cuenta por profesional, coexistencia, avisos de cancelación—, consentimiento por
+  // defecto del consultorio y los temas de ticket de LEGC (ADR-062; SQL de wip-20/ga-wa2-design.md §B «M42c»). Mismo literal:
+  // `PendingKey` pasa a "M36" | … | "M42c". Va DESPUÉS de M42b en el push único, antes del deploy del código.
+  { key: "M42c", name: "20261125130000_ga_wa2_whatsapp_v2", sha256: "699ced5ae0600ce177624d91ca0516ceb9de93d796ac33c9427a2b1fb3ddf78c" },
+  // GA WA2 W0b (PRC-MIG, 25-nov): SOLO DATOS. Precios de lista, prueba de Individual de 30 días, vigencia de la oferta
+  // lanzamiento y etapa anual (decisiones 3 y 6 de Martin del 24-nov; SQL de wip-20/ga-wa2-design.md §D). Mismo literal:
+  // `PendingKey` pasa a "M36" | … | "M42d". Va DESPUÉS de M42c en el push único, antes del deploy del código.
+  { key: "M42d", name: "20261127120000_ga_precios_lista_anual", sha256: "3e2857bb835851502585c6d98b2cfa0b8c865ed5a202608a2553fd7bdf46abbf" },
 ] as const satisfies readonly { key: string; name: string; sha256: string }[];
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
@@ -4277,8 +4290,11 @@ export async function m42ObjectsCheck(tx: Tx): Promise<Pick<CheckRow, "status" |
   );
 }
 /** `post.M42.checks`: los CHECK de las 3 tablas y los 3 sobre tablas existentes, con su definición exacta; ninguno de más en las nuevas. */
-export async function m42ChecksCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
-  return checksExact(tx, M42_CHECK_DEFS, M42_TABLES, M42_CHECKS.length - M42_EXISTING_CHECKS.length);
+export async function m42ChecksCheck(tx: Tx, m42cApplied = false): Promise<Pick<CheckRow, "status" | "detail">> {
+  // GA WA2: con M42c aplicada, `SupportThread_topic_check` es el ensanchado (superset con WITHDRAWAL y CANCELLATION; lo fija
+  // `post.M42c.checks`). El resto de las definiciones de M42 no cambia.
+  const defs = m42cApplied ? { ...M42_CHECK_DEFS, SupportThread_topic_check: M42C_CHECK_DEFS.SupportThread_topic_check } : M42_CHECK_DEFS;
+  return checksExact(tx, defs, M42_TABLES, M42_CHECKS.length - M42_EXISTING_CHECKS.length);
 }
 /** `post.M42.indexes`: los índices de las 3 tablas válidos y exactos; los 2 únicos parciales con su WHERE exacto. */
 export async function m42IndexesCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
@@ -4420,6 +4436,545 @@ export async function m42bRowsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "
     const n = await scalar(tx, `SELECT count(*) AS n FROM "UserProfile" WHERE "sessionsValidAfter" IS NOT NULL`);
     return pass(`${n} cuentas con corte de sesiones (recién migrado: 0)`);
   });
+}
+
+// ─── M42c (GA · WA2 · W0a · sesión WA2-MIG: WhatsApp v2 —cuenta por profesional, coexistencia, cancelación—, consentimiento
+// por defecto y temas de ticket de LEGC) ───────────────────────────────────────────────────────────────────────────────
+// RUNBOOK «M42c en prod»; diseño `wip-20/ga-wa2-design.md` §B «M42c». Va en el push único DESPUÉS de M42b, ANTES del deploy.
+// Las definiciones EXACTAS son las de `pg_get_*def` del Docker local tras `migrate deploy` (25-nov). Ningún detalle trae
+// teléfonos, nombres ni mails: conteos, ids de consultorio y nombres de objetos ([GA-WA2-PRE8]).
+
+/** Las 3 columnas nuevas de WhatsAppAccount y las 4 de Tenant (`udt NULLABLE default`; timestamp con precisión 3). */
+export const M42C_COLUMN_SHAPE = {
+  "WhatsAppAccount.practitionerId": "text YES -",
+  "WhatsAppAccount.coexistence": "bool NO false",
+  "WhatsAppAccount.autoReplyMessage": "text YES -",
+  "Tenant.waConsentDefault": "bool NO false",
+  "Tenant.waConsentDefaultAt": "timestamp YES -",
+  "Tenant.waConsentDefaultByUserId": "text YES -",
+  "Tenant.waConsentDefaultVersion": "text YES -",
+} as const;
+export const M42C_COLUMNS = Object.keys(M42C_COLUMN_SHAPE) as (keyof typeof M42C_COLUMN_SHAPE)[];
+export const M42C_CHECK_DEFS = {
+  SupportThread_topic_check:
+    "CHECK (((topic IS NULL) OR (topic = ANY (ARRAY['SITE_PRO'::text, 'SITE_REQUEST'::text, 'WITHDRAWAL'::text, 'CANCELLATION'::text]))))",
+  Tenant_waConsentDefault_check:
+    "CHECK (((NOT \"waConsentDefault\") OR ((\"waConsentDefaultAt\" IS NOT NULL) AND (\"waConsentDefaultByUserId\" IS NOT NULL) AND (\"waConsentDefaultVersion\" IS NOT NULL) AND (\"waConsentDefaultVersion\" ~ '^[a-z0-9.-]{1,32}$'::text))))",
+  WhatsAppAccount_autoReply_check:
+    "CHECK (((\"autoReplyMessage\" IS NULL) OR (((char_length(\"autoReplyMessage\") >= 1) AND (char_length(\"autoReplyMessage\") <= 600)) AND (\"autoReplyMessage\" ~ '\\S'::text))))",
+  WhatsAppMessage_cancel_refs_check:
+    "CHECK (((((kind)::text <> ALL (ARRAY['BOOKING_CANCELLED'::text, 'BOOKINGS_CANCELLED'::text])) OR ((\"patientId\" IS NOT NULL) AND (\"bookingScheduledFor\" IS NOT NULL))) AND (((kind)::text <> 'BOOKINGS_CANCELLED'::text) OR ((\"seriesCount\" IS NOT NULL) AND ((\"seriesCount\" >= 2) AND (\"seriesCount\" <= 500))))))",
+} as const;
+export const M42C_CHECKS = Object.keys(M42C_CHECK_DEFS) as (keyof typeof M42C_CHECK_DEFS)[];
+/** Los CHECK que M42c CREA (el de `SupportThread` lo REEMPLAZA: `pre.M42c.absent` no lo busca, `pre.M42c.oldIndex` sí). */
+export const M42C_NEW_CHECKS = M42C_CHECKS.filter((n) => n !== "SupportThread_topic_check");
+/** El CHECK de temas que deja M42 (= `M42_CHECK_DEFS.SupportThread_topic_check`): el que M42c ensancha. */
+export const M42C_REPLACED_TOPIC_DEF = "CHECK (((topic IS NULL) OR (topic = ANY (ARRAY['SITE_PRO'::text, 'SITE_REQUEST'::text]))))";
+/** Cantidad de CHECK por tabla después de M42c (M15 dejó 4 en la cuenta y 4 en la cola; M42c suma uno a cada una). */
+export const M42C_CHECK_COUNT = { WhatsAppAccount: 5, WhatsAppMessage: 5 } as const;
+export const M42C_FK_DEFS = {
+  WhatsAppAccount_practitioner_tenant_fkey:
+    "FOREIGN KEY (\"practitionerId\", \"tenantId\") REFERENCES \"Practitioner\"(id, \"tenantId\") ON DELETE RESTRICT",
+  WhatsAppAccount_tenantId_fkey: "FOREIGN KEY (\"tenantId\") REFERENCES \"Tenant\"(id) ON DELETE RESTRICT",
+} as const;
+/** TODOS los índices de WhatsAppAccount después de M42c: el viejo `…_tenant_live_key` ausente y phone/waba intactos (D-WA2-2). */
+export const M42C_INDEX_DEFS = {
+  WhatsAppAccount_id_tenantId_key:
+    "CREATE UNIQUE INDEX \"WhatsAppAccount_id_tenantId_key\" ON public.\"WhatsAppAccount\" USING btree (id, \"tenantId\")",
+  WhatsAppAccount_phone_live_key:
+    "CREATE UNIQUE INDEX \"WhatsAppAccount_phone_live_key\" ON public.\"WhatsAppAccount\" USING btree (\"phoneNumberId\") WHERE (status <> 'DISCONNECTED'::\"WhatsAppAccountStatus\")",
+  WhatsAppAccount_pkey: "CREATE UNIQUE INDEX \"WhatsAppAccount_pkey\" ON public.\"WhatsAppAccount\" USING btree (id)",
+  WhatsAppAccount_practitionerId_idx:
+    "CREATE INDEX \"WhatsAppAccount_practitionerId_idx\" ON public.\"WhatsAppAccount\" USING btree (\"practitionerId\")",
+  WhatsAppAccount_tenantId_status_idx:
+    "CREATE INDEX \"WhatsAppAccount_tenantId_status_idx\" ON public.\"WhatsAppAccount\" USING btree (\"tenantId\", status)",
+  WhatsAppAccount_tenant_clinic_live_key:
+    "CREATE UNIQUE INDEX \"WhatsAppAccount_tenant_clinic_live_key\" ON public.\"WhatsAppAccount\" USING btree (\"tenantId\") WHERE ((\"practitionerId\" IS NULL) AND (status <> 'DISCONNECTED'::\"WhatsAppAccountStatus\"))",
+  WhatsAppAccount_tenant_practitioner_live_key:
+    "CREATE UNIQUE INDEX \"WhatsAppAccount_tenant_practitioner_live_key\" ON public.\"WhatsAppAccount\" USING btree (\"tenantId\", \"practitionerId\") WHERE ((\"practitionerId\" IS NOT NULL) AND (status <> 'DISCONNECTED'::\"WhatsAppAccountStatus\"))",
+  WhatsAppAccount_waba_live_key:
+    "CREATE UNIQUE INDEX \"WhatsAppAccount_waba_live_key\" ON public.\"WhatsAppAccount\" USING btree (\"wabaId\") WHERE (status <> 'DISCONNECTED'::\"WhatsAppAccountStatus\")",
+} as const;
+/** Los 3 índices que M42c crea (`pre.M42c.absent` los busca por nombre). */
+export const M42C_NEW_INDEXES = [
+  "WhatsAppAccount_practitionerId_idx", "WhatsAppAccount_tenant_clinic_live_key", "WhatsAppAccount_tenant_practitioner_live_key",
+] as const;
+/** El índice que M42c BORRA (D-WA2-M1, excepción aprobada): `pre.M42c.oldIndex` lo exige con esta definición EXACTA. */
+export const M42C_OLD_INDEX = "WhatsAppAccount_tenant_live_key";
+export const M42C_OLD_INDEX_DEF =
+  "CREATE UNIQUE INDEX \"WhatsAppAccount_tenant_live_key\" ON public.\"WhatsAppAccount\" USING btree (\"tenantId\") WHERE (status <> 'DISCONNECTED'::\"WhatsAppAccountStatus\")";
+/** Destino de la FK compuesta nueva (EV2 M9). */
+export const M42C_FK_TARGET_DEF = "CREATE UNIQUE INDEX \"Practitioner_id_tenantId_key\" ON public.\"Practitioner\" USING btree (id, \"tenantId\")";
+/** Los 2 enums con su orden EXACTO después de M42c (ADD VALUE suma al final; el orden de los previos no cambia). */
+export const M42C_ENUMS = {
+  WhatsAppTemplateKey: ["BOOKING_CREATED", "BOOKING_MOVED", "BOOKINGS_UPDATED", "BOOKING_REMINDER", "DOCUMENT_SHARED", "BOOKING_CANCELLED", "BOOKINGS_CANCELLED"],
+  WhatsAppMessageKind: [
+    "BOOKING_CREATED", "BOOKING_MOVED", "BOOKINGS_UPDATED", "BOOKING_REMINDER", "DOCUMENT_SHARED", "TEST", "REPLY", "BOOKING_CANCELLED", "BOOKINGS_CANCELLED",
+  ],
+} as const;
+export const M42C_NEW_ENUM_VALUES = ["BOOKING_CANCELLED", "BOOKINGS_CANCELLED"] as const;
+/** Lo que M42c lockea (ACCESS EXCLUSIVE breve): WhatsAppAccount (columnas, FK, índices), WhatsAppMessage (CHECK), SupportThread
+ * (CHECK) y Tenant (columnas); SHARE ROW EXCLUSIVE sobre Practitioner por la FK. Con WhatsApp apagado, las dos de WA están quietas. */
+export const M42C_LOCK_TABLES = ["WhatsAppAccount", "WhatsAppMessage", "SupportThread", "Tenant", "Practitioner"] as const;
+/**
+ * `pre.M42c.phoneShapes` (D-TEL-2, informativo y SIN PHI): las columnas de teléfono que el código nuevo lee tolerante y escribe en
+ * E.164. Solo las que existen en la base (`to_regclass` + `information_schema`); `otherPhones` (array) y los de WhatsApp quedan afuera.
+ */
+export const M42C_PHONE_COLUMNS = [
+  "Patient.phone", "Tenant.phone", "Tenant.whatsapp", "Location.phone", "Practitioner.contactWhatsapp",
+  "PatientUserProfile.phone", "Booking.guestPhone", "EmergencyContact.phone", "SupportThread.leadPhone",
+] as const;
+/** Clasificación de `phoneShapes` (la misma que usa `lib/phone.ts`): celular AR, otro E.164 (fijo AR o extranjero), vacío y crudo. */
+export const M42C_PHONE_SQL = {
+  mobile: `^\\+549[0-9]{10}$`,
+  e164: `^\\+[1-9][0-9]{7,14}$`,
+} as const;
+
+/** El SQL de `oldIndex` / `post.M42c.*` de una consulta de índice por nombre. */
+async function indexDef(tx: Tx, name: string): Promise<{ def: string; v: boolean } | null> {
+  const [x] = await rows<{ def: string; v: boolean }>(
+    tx,
+    `SELECT pg_get_indexdef(i.indexrelid) AS def, i.indisvalid AS v FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relname = $1`,
+    name
+  );
+  return x ?? null;
+}
+
+/**
+ * `pre.M42c.absent`: no existen las 7 columnas, los 3 CHECK y la FK nuevos (por nombre, en cualquier tabla) ni los 3 índices
+ * nuevos. Los 2 valores de enum van APARTE: `ADD VALUE IF NOT EXISTS` corre FUERA de la tx, así que un deploy que cayó por
+ * `lock_timeout` deja los valores y nada más; volver a aplicar funciona (es idempotente). Por eso dan WARN, no FAIL.
+ */
+export async function m42cAbsentCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const base = await absent(tx, { columns: M42C_COLUMNS });
+  const cons = await rows<{ n: string }>(
+    tx,
+    `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[]) ORDER BY 1`,
+    [...M42C_NEW_CHECKS, "WhatsAppAccount_practitioner_tenant_fkey"]
+  );
+  const more = [
+    ...cons.map((x) => `restricción ${x.n}`),
+    ...(await indexesNamed(tx, M42C_NEW_INDEXES)).map((n) => `índice ${n}`),
+  ];
+  const total = M42C_COLUMNS.length + M42C_NEW_CHECKS.length + 1 + M42C_NEW_INDEXES.length;
+  if (base.status !== "PASS") return more.length ? fail(`${base.detail}; además: ${list(more)}`) : base;
+  if (more.length) return fail(`ya existen (alguien los creó a mano o la migración quedó a medias): ${list(more)}`);
+  const labels = await rows<{ t: string; l: string }>(
+    tx,
+    `SELECT t.typname AS t, e.enumlabel AS l FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
+      WHERE t.typname = ANY($1::text[]) AND e.enumlabel = ANY($2::text[]) ORDER BY 1, 2`,
+    Object.keys(M42C_ENUMS),
+    [...M42C_NEW_ENUM_VALUES]
+  );
+  return labels.length
+    ? warn(
+        `ninguno de los ${total} objetos existe, pero ya están los valores de enum ${list(labels.map((x) => `${x.t}.${x.l}`))} ` +
+          "(un deploy anterior de M42c cayó después del ADD VALUE, que corre fuera de la tx): re-aplicar es seguro, son IF NOT EXISTS"
+      )
+    : pass(`ninguno de los ${total} objetos ni los ${M42C_NEW_ENUM_VALUES.length * 2} valores de enum existe todavía`);
+}
+/**
+ * `pre.M42c.oldIndex`: lo que M42c BORRA o REEMPLAZA está como lo dejó el repo: `WhatsAppAccount_tenant_live_key` válido y con
+ * su definición EXACTA (D-WA2-M1: si falta o difiere, el DROP INDEX tira o borra otra cosa que la que se aprobó) y
+ * `SupportThread_topic_check` con la de M42 (el DROP CONSTRAINT lo exige; otra definición = alguien lo cambió a mano).
+ */
+export async function m42cOldIndexCheck(tx: Tx, m42Pending = false): Promise<Pick<CheckRow, "status" | "detail">> {
+  const idx = await indexDef(tx, M42C_OLD_INDEX);
+  if (!idx) return fail(`${M42C_OLD_INDEX} no existe: el DROP INDEX de M42c tiraría (y nada garantiza una cuenta viva por consultorio)`);
+  if (!idx.v) return fail(`${M42C_OLD_INDEX} quedó inválido (indisvalid = false)`);
+  if (idx.def !== M42C_OLD_INDEX_DEF) return fail(`${M42C_OLD_INDEX} con otra definición (≠ la de M15): ${idx.def}`);
+  const [t] = await rows<{ def: string }>(
+    tx,
+    `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = to_regclass('public."SupportThread"') AND conname = 'SupportThread_topic_check'`
+  );
+  // PRC-MIG (25-nov): en el push único M42 va en el MISMO deploy que M42c (M36 → … → M42 → M42b → M42c), así que en el `--pre`
+  // de prod el CHECK de temas todavía no existe y lo crea M42 antes que M42c: no es FAIL (antes frenaba el push entero).
+  if (!t && m42Pending) {
+    return pass(`${M42C_OLD_INDEX} = el de M15 (único parcial por consultorio); SupportThread_topic_check lo crea M42 en este mismo deploy, antes que M42c`);
+  }
+  if (!t) return fail("SupportThread_topic_check no existe (M42 no está aplicada o lo borraron): el DROP CONSTRAINT de M42c tiraría");
+  if (t.def !== M42C_REPLACED_TOPIC_DEF) return fail(`SupportThread_topic_check con otra definición (≠ la de M42): ${t.def}`);
+  return pass(`${M42C_OLD_INDEX} = el de M15 (único parcial por consultorio) y SupportThread_topic_check = el de M42 (SITE_PRO, SITE_REQUEST)`);
+}
+/** `pre.M42c.fkTarget`: `Practitioner_id_tenantId_key` (destino de la FK compuesta nueva) existe, válido, único y exacto. */
+export async function m42cFkTargetCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const x = await indexDef(tx, "Practitioner_id_tenantId_key");
+  if (!x) return fail("Practitioner_id_tenantId_key no existe: la FK compuesta de M42c no tiene destino (42830)");
+  if (!x.v) return fail("Practitioner_id_tenantId_key quedó inválido (indisvalid = false)");
+  return x.def === M42C_FK_TARGET_DEF ? pass("Practitioner_id_tenantId_key (id, tenantId) único y válido") : fail(`otra definición: ${x.def}`);
+}
+/**
+ * `pre.M42c.liveAccounts` (gate): ningún consultorio con más de una cuenta viva. Hoy lo garantiza el índice que M42c borra; si
+ * hubiera dos, el CREATE UNIQUE INDEX del consultorio (todas las cuentas existentes quedan con `practitionerId` NULL) daría 23505.
+ */
+export async function m42cLiveAccountsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const dup = await rows<{ t: string; n: unknown }>(
+    tx,
+    `SELECT "tenantId" AS t, count(*) AS n FROM "WhatsAppAccount" WHERE status <> 'DISCONNECTED' GROUP BY 1 HAVING count(*) > 1 ORDER BY 1`
+  );
+  if (dup.length) return fail(`consultorios con más de una cuenta viva (el único nuevo daría 23505): ${list(dup.map((d) => `${d.t} (${num(d.n)})`))}`);
+  const [x] = await rows<{ live: unknown; all: unknown }>(
+    tx,
+    `SELECT count(*) FILTER (WHERE status <> 'DISCONNECTED') AS live, count(*) AS all FROM "WhatsAppAccount"`
+  );
+  return pass(`${num(x?.live)} cuentas vivas (todas quedan como cuenta del consultorio), ${num(x?.all)} en total; ninguna repetida`);
+}
+/** `pre.M42c.consents` (informativo, sin PHI): pacientes por estado de consentimiento y consultorios con cuenta viva. */
+export async function m42cConsentsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return infoCheck(tx, "m42c_consents", async () => {
+    const [x] = await rows<{ g: unknown; r: unknown; n: unknown; t: unknown }>(
+      tx,
+      `SELECT count(*) FILTER (WHERE "waConsent" = 'GRANTED') AS g, count(*) FILTER (WHERE "waConsent" = 'REVOKED') AS r,
+              count(*) FILTER (WHERE "waConsent" IS NULL) AS n,
+              (SELECT count(DISTINCT "tenantId") FROM "WhatsAppAccount" WHERE status <> 'DISCONNECTED') AS t
+         FROM "Patient"`
+    );
+    return pass(
+      `pacientes con avisos aceptados ${num(x?.g)} · dados de baja ${num(x?.r)} · sin respuesta ${num(x?.n)} ` +
+        `(el consentimiento por defecto solo pretilda a los «sin respuesta»); consultorios con cuenta viva ${num(x?.t)}`
+    );
+  });
+}
+/**
+ * `pre.M42c.phoneShapes` (informativo, SIN PHI, D-TEL-2): por columna de teléfono, cuántos valores son celular AR en E.164,
+ * otro E.164, vacíos o crudos. Sin backfill: el código nuevo los lee tolerante y los guarda en E.164 al editarlos.
+ */
+export async function m42cPhoneShapesCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return infoCheck(tx, "m42c_phone_shapes", async () => {
+    const have = await existingColumns(tx, M42C_PHONE_COLUMNS);
+    const parts: string[] = [];
+    for (const col of M42C_PHONE_COLUMNS) {
+      if (!have.includes(col)) continue;
+      const [t, c] = col.split(".");
+      const v = `"${c}"`;
+      const [x] = await rows<{ m: unknown; e: unknown; z: unknown; r: unknown }>(
+        tx,
+        `SELECT count(*) FILTER (WHERE ${v} ~ $1) AS m,
+                count(*) FILTER (WHERE ${v} ~ $2 AND ${v} !~ $1) AS e,
+                count(*) FILTER (WHERE ${v} IS NULL OR btrim(${v}) = '') AS z,
+                count(*) FILTER (WHERE btrim(${v}) <> '' AND ${v} !~ $2) AS r
+           FROM "${t}"`,
+        M42C_PHONE_SQL.mobile,
+        M42C_PHONE_SQL.e164
+      );
+      parts.push(`${col}: ${num(x?.m)} cel · ${num(x?.e)} otro E.164 · ${num(x?.z)} vacío · ${num(x?.r)} crudo`);
+    }
+    return pass(parts.length ? parts.join("; ") : "ninguna columna de teléfono encontrada");
+  });
+}
+/** `post.M42c.columns`: las 7 columnas con su forma exacta (DEFAULT constante: solo catálogo, sin reescribir la tabla). */
+export async function m42cColumnsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ n: string; t: string; nullable: string; d: string | null; prec: number | null }>(
+    tx,
+    `SELECT table_name || '.' || column_name AS n, udt_name AS t, is_nullable AS nullable, column_default AS d, datetime_precision::int AS prec
+       FROM information_schema.columns WHERE table_schema = 'public' AND (table_name || '.' || column_name) = ANY($1::text[])`,
+    [...M42C_COLUMNS]
+  );
+  const bad: string[] = [];
+  for (const n of M42C_COLUMNS) {
+    const x = r.find((y) => y.n === n);
+    const s = x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe";
+    if (s !== M42C_COLUMN_SHAPE[n]) bad.push(`${n}: ${s} (≠ ${M42C_COLUMN_SHAPE[n]})`);
+    if (x?.t === "timestamp" && x.prec !== 3) bad.push(`${n}: precisión ${x.prec} (≠ 3)`);
+  }
+  return bad.length ? fail(list(bad, 8)) : pass(`${M42C_COLUMNS.length} columnas exactas (WhatsAppAccount 3, Tenant 4)`);
+}
+/** `post.M42c.indexes`: TODOS los índices de WhatsAppAccount exactos: el viejo ausente, phone/waba intactos y los 3 nuevos. */
+export async function m42cIndexesCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const v = await indexesExact(tx, M42C_INDEX_DEFS, ["WhatsAppAccount"]);
+  if (v.status !== "PASS") return v;
+  return (await indexDef(tx, M42C_OLD_INDEX)) ? fail(`${M42C_OLD_INDEX} sigue existiendo`) : pass(`${v.detail}; ${M42C_OLD_INDEX} ausente`);
+}
+/** `post.M42c.checks`: los 4 CHECK exactos y convalidados; WhatsAppAccount y WhatsAppMessage con 5 cada una, ninguno de más. */
+export async function m42cChecksCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(
+    () => checksExact(tx, M42C_CHECK_DEFS, [], 0),
+    () => checkCount(tx, ["WhatsAppAccount"], M42C_CHECK_COUNT.WhatsAppAccount),
+    () => checkCount(tx, ["WhatsAppMessage"], M42C_CHECK_COUNT.WhatsAppMessage)
+  );
+}
+/** `post.M42c.fk`: las 2 FK de WhatsAppAccount exactas (la compuesta nueva, RESTRICT) y ninguna de más. */
+export async function m42cFkCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return fksExact(tx, M42C_FK_DEFS, ["WhatsAppAccount"]);
+}
+/** `post.M42c.enums`: los 2 enums con su orden EXACTO (los valores previos no se movieron; los nuevos, al final). */
+export async function m42cEnumsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const bad: string[] = [];
+  for (const [t, want] of Object.entries(M42C_ENUMS)) {
+    const got = await enumLabels(tx, t);
+    if (got.join(",") !== want.join(",")) bad.push(`${t}: ${got.join(",")}`);
+  }
+  return bad.length ? fail(`orden distinto al del repo: ${list(bad)}`) : pass("WhatsAppTemplateKey (7) y WhatsAppMessageKind (9) con BOOKING_CANCELLED y BOOKINGS_CANCELLED al final");
+}
+/** `post.M42c.rls`: sin RLS nueva; WhatsAppAccount / WhatsAppMessage siguen ENABLE + FORCE con su policy de solo lectura exacta. */
+export async function m42cRlsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const read = (name: string) => [{ name, cmd: "SELECT", qual: TENANT_PREDICATE, check: null }];
+  return allOf(
+    () => rlsAndPolicies(tx, { WhatsAppAccount: ["WhatsAppAccount_tenant_read:SELECT"], WhatsAppMessage: ["WhatsAppMessage_tenant_read:SELECT"] }),
+    () => policiesExact(tx, "WhatsAppAccount", read("WhatsAppAccount_tenant_read")),
+    () => policiesExact(tx, "WhatsAppMessage", read("WhatsAppMessage_tenant_read"))
+  );
+}
+/** `post.M42c.rows` (informativo): cuentas por alcance, coexistencia, respuestas propias, consentimiento por defecto, avisos de cancelación y tickets de LEGC. */
+export async function m42cRowsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return infoCheck(tx, "m42c_rows", async () => {
+    const [x] = await rows<{ c: unknown; p: unknown; x: unknown; a: unknown; d: unknown; m: unknown; t: unknown }>(
+      tx,
+      `SELECT (SELECT count(*) FROM "WhatsAppAccount" WHERE "practitionerId" IS NULL AND status <> 'DISCONNECTED') AS c,
+              (SELECT count(*) FROM "WhatsAppAccount" WHERE "practitionerId" IS NOT NULL AND status <> 'DISCONNECTED') AS p,
+              (SELECT count(*) FROM "WhatsAppAccount" WHERE coexistence) AS x,
+              (SELECT count(*) FROM "WhatsAppAccount" WHERE "autoReplyMessage" IS NOT NULL) AS a,
+              (SELECT count(*) FROM "Tenant" WHERE "waConsentDefault") AS d,
+              (SELECT count(*) FROM "WhatsAppMessage" WHERE kind::text IN ('BOOKING_CANCELLED','BOOKINGS_CANCELLED')) AS m,
+              (SELECT count(*) FROM "SupportThread" WHERE topic IN ('WITHDRAWAL','CANCELLATION')) AS t`
+    );
+    return pass(
+      `cuentas vivas: consultorio ${num(x?.c)} · profesional ${num(x?.p)}; coexistencia ${num(x?.x)} · respuesta propia ${num(x?.a)}; ` +
+        `consultorios con consentimiento por defecto ${num(x?.d)}; avisos de cancelación ${num(x?.m)}; tickets de arrepentimiento o baja ${num(x?.t)} ` +
+        "(recién migrado: profesional 0 y el resto 0)"
+    );
+  });
+}
+
+// ─── M42d (GA · WA2 · W0b · sesión PRC-MIG: precios de lista, prueba de 30 días, vigencia de la oferta y etapa anual) ────
+// RUNBOOK «M42d en prod»; diseño `wip-20/ga-wa2-design.md` §D. SOLO DATOS, idempotente, con el rastro de Plataforma. Va en el
+// push único DESPUÉS de M42c, ANTES del deploy. Los valores de acá son los del SQL: `tests/unit/ga-prc-precheck.test.ts` los
+// compara contra el archivo ([GA-PRC-PRE2]). Ningún detalle trae nombres ni mails: planes, conteos e ids de fila.
+
+/** Precios de lista por mes, en centavos (decisión 3 de Martin del 24-nov). Libre no: es a medida. */
+export const M42D_PRICES = { INDIVIDUAL: 2990000, CONSULTORIO: 7990000, CLINICA: 13990000 } as const;
+export type M42dPlan = keyof typeof M42D_PRICES;
+export const M42D_PLANS = Object.keys(M42D_PRICES) as M42dPlan[];
+/** Prueba de Individual: de los 14 de M8 a 30 (Consultorio y Clínica siguen en 0 hasta BIL). */
+export const M42D_TRIAL = { plan: "INDIVIDUAL", from: 14, to: 30 } as const;
+/** Fin de la oferta lanzamiento (decisión 6 de Martin): desde el día AR en que corre M42d hasta este, inclusive. */
+export const M42D_LAUNCH_ENDS_ON = "2027-03-31";
+export const M42D_NOTE_PRICE = "Precio de lista inicial (M42d, decisión de Martin del 24-nov)";
+/** Ids deterministas de las filas de historial que escribe (y su auditoría: `'m42d:' || id`). */
+export const M42D_PRICE_IDS = {
+  INDIVIDUAL: "m42d_price_INDIVIDUAL",
+  CONSULTORIO: "m42d_price_CONSULTORIO",
+  CLINICA: "m42d_price_CLINICA",
+} as const satisfies Record<M42dPlan, string>;
+export const M42D_OFFER_IDS = { trial: "m42d_trial_INDIVIDUAL", launch: "m42d_launch", annual: "m42d_annual_public" } as const;
+export const M42D_CHANGE_IDS = [...Object.values(M42D_PRICE_IDS), ...Object.values(M42D_OFFER_IDS)] as const;
+export const m42dAuditKey = (id: string): string => `m42d:${id}`;
+
+type M42dPlanRow = { plan: M42dPlan; priceCents: number | null; history: number; pending: number };
+/** Precio vigente e historial de los 3 planes (`history` = filas de `SaasPlanPriceChange` que NO son de M42d). */
+async function m42dPlanRows(tx: Tx): Promise<M42dPlanRow[]> {
+  const r = await rows<{ plan: M42dPlan; p: unknown; h: unknown; q: unknown }>(
+    tx,
+    `SELECT c.plan::text AS plan, c."priceCents" AS p,
+            (SELECT count(*) FROM "SaasPlanPriceChange" h WHERE h.plan = c.plan AND h.id NOT LIKE 'm42d\\_%') AS h,
+            (SELECT count(*) FROM "SaasPlanPriceChange" h WHERE h.plan = c.plan AND h."appliedAt" IS NULL) AS q
+       FROM "SaasPlanConfig" c WHERE c.plan::text = ANY($1::text[]) ORDER BY c."sortOrder", c.plan`,
+    [...M42D_PLANS]
+  );
+  return r.map((x) => ({ plan: x.plan, priceCents: x.p === null ? null : num(x.p), history: num(x.h), pending: num(x.q) }));
+}
+const ars = (cents: number | null) => (cents === null ? "NULL («Consultá»)" : `${cents} centavos`);
+
+/**
+ * `pre.M42d.targets` (gate): lo que M42d lee y escribe está. `SaasPlanConfig` con las filas de los 3 planes, el historial de
+ * precios, `PlatformAuditEvent` con su único de `idempotencyKey` (el blanco del ON CONFLICT: sin él, 42P10) y la fila 'default'
+ * de `SaasOfferConfig` con `SaasOfferChange`. Esas dos son de M41: si M41 va en este mismo deploy (`m41Pending`) las crea con la
+ * siembra antes que M42d, y no faltar acá no es FAIL.
+ */
+export async function m42dTargetsCheck(tx: Tx, m41Pending: boolean): Promise<Pick<CheckRow, "status" | "detail">> {
+  const have = await existingTables(tx, ["SaasPlanConfig", "SaasPlanPriceChange", "PlatformAuditEvent", "SaasOfferConfig", "SaasOfferChange"]);
+  const missing = ["SaasPlanConfig", "SaasPlanPriceChange", "PlatformAuditEvent"].filter((t) => !have.includes(t));
+  if (missing.length) return fail(`faltan las tablas ${list(missing)}`);
+  const plans = (await rows<{ p: string }>(tx, `SELECT plan::text AS p FROM "SaasPlanConfig" WHERE plan::text = ANY($1::text[])`, [...M42D_PLANS])).map((x) => x.p);
+  const noPlan = M42D_PLANS.filter((p) => !plans.includes(p));
+  if (noPlan.length) return fail(`SaasPlanConfig sin la fila de ${list(noPlan)}: M42d no le cargaría el precio`);
+  const [uq] = await rows<{ v: boolean; u: boolean }>(
+    tx,
+    `SELECT i.indisvalid AS v, i.indisunique AS u FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+      WHERE c.relnamespace = 'public'::regnamespace AND c.relname = 'PlatformAuditEvent_idempotencyKey_key'`
+  );
+  if (!uq?.v || !uq.u) return fail("PlatformAuditEvent_idempotencyKey_key falta, no es único o quedó inválido: el ON CONFLICT de M42d tiraría (42P10)");
+  const offerTables = ["SaasOfferConfig", "SaasOfferChange"].filter((t) => have.includes(t));
+  if (offerTables.length < 2) {
+    return m41Pending
+      ? pass(`SaasPlanConfig con los 3 planes, historial y auditoría listos; SaasOfferConfig / SaasOfferChange las crea M41 en este mismo deploy, antes que M42d`)
+      : fail(`faltan ${list(["SaasOfferConfig", "SaasOfferChange"].filter((t) => !have.includes(t)))} y M41 no está pendiente`);
+  }
+  const def = await scalar(tx, `SELECT count(*) AS n FROM "SaasOfferConfig" WHERE id = 'default'`);
+  return def === 1
+    ? pass("SaasPlanConfig con los 3 planes, historial de precios, auditoría con su único de idempotencia y la fila 'default' de la oferta")
+    : fail("SaasOfferConfig sin la fila 'default' (M41): M42d tiraría «falta la fila default»");
+}
+
+/** `pre.M42d.prices` (informativo): por plan, el precio de hoy y qué hace M42d (lo carga solo si es NULL y sin historial). */
+export async function m42dPricesCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return infoCheck(tx, "m42d_prices", async () => {
+    const r = await m42dPlanRows(tx);
+    const parts = r.map((x) =>
+      x.priceCents === null && x.history === 0 && x.pending === 0
+        ? `${x.plan}: ${ars(null)} → ${ars(M42D_PRICES[x.plan])}`
+        : `${x.plan}: ${ars(x.priceCents)}, NO lo toca (${x.priceCents !== null ? "precio ya cargado" : "tiene historial"}${x.history ? `, ${x.history} cambios previos` : ""})`
+    );
+    return pass(`${parts.join(" · ")}; Libre no se toca`);
+  });
+}
+
+/**
+ * `pre.M42d.pending` (aviso): cambios programados sin aplicar de los 3 planes o de los tipos de la oferta que toca M42d. Con
+ * uno, M42d no carga ese valor (el pendiente es una decisión de Plataforma) y el cron lo aplica cuando rija; un precio pendiente,
+ * además, solo lo aplica la etapa 1 de `runSaasBilling`, que con `SAAS_BILLING_MODE=off` no corre. WARN, no frena.
+ */
+export async function m42dPendingCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const prices = await rows<{ id: string; plan: string; d: string }>(
+    tx,
+    `SELECT id, plan::text AS plan, to_char("effectiveFrom", 'YYYY-MM-DD HH24:MI') AS d FROM "SaasPlanPriceChange"
+      WHERE "appliedAt" IS NULL AND plan::text = ANY($1::text[]) ORDER BY "effectiveFrom", id`,
+    [...M42D_PLANS]
+  );
+  const offer = (await existingTables(tx, ["SaasOfferChange"])).length
+    ? await rows<{ id: string; k: string; d: string }>(
+        tx,
+        `SELECT id, kind AS k, to_char("effectiveFrom", 'YYYY-MM-DD HH24:MI') AS d FROM "SaasOfferChange"
+          WHERE "appliedAt" IS NULL AND (kind IN ('LAUNCH_OFFER','ANNUAL_PUBLIC') OR (kind = 'TRIAL_DAYS' AND plan = 'INDIVIDUAL'))
+          ORDER BY "effectiveFrom", id`
+      )
+    : [];
+  const all = [...prices.map((x) => `precio ${x.plan} ${x.id} (${x.d} UTC)`), ...offer.map((x) => `${x.k} ${x.id} (${x.d} UTC)`)];
+  return all.length
+    ? warn(`cambios programados sin aplicar: ${list(all)}. M42d no pisa esos valores; los precios pendientes los aplica el cron solo con SAAS_BILLING_MODE ≠ off`)
+    : pass("ningún cambio programado sin aplicar de los 3 planes ni de la prueba de Individual, la oferta o la etapa");
+}
+
+/** `pre.M42d.trial` (informativo): la prueba de hoy por plan; Individual pasa a 30 solo si es 14 y sin historial. */
+export async function m42dTrialCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return infoCheck(tx, "m42d_trial", async () => {
+    const r = await m41TrialDays(tx);
+    const ind = r.find((x) => x.plan === M42D_TRIAL.plan);
+    const hist = (await existingTables(tx, ["SaasOfferChange"])).length
+      ? await scalar(tx, `SELECT count(*) AS n FROM "SaasOfferChange" WHERE kind = 'TRIAL_DAYS' AND plan = 'INDIVIDUAL' AND id NOT LIKE 'm42d\\_%'`)
+      : 0;
+    const what =
+      ind?.trialDays === M42D_TRIAL.from && hist === 0
+        ? `Individual ${M42D_TRIAL.from} → ${M42D_TRIAL.to}`
+        : `Individual queda en ${ind?.trialDays ?? "?"} (no es ${M42D_TRIAL.from} o tiene historial)`;
+    return pass(`${r.map((x) => `${x.plan} ${x.trialDays} días`).join(" · ")}; ${what}. No cambia el fin de prueba de ningún consultorio (C-OFE11)`);
+  });
+}
+
+/**
+ * `pre.M42d.audience` (informativo): consultorios ACTIVOS por plan, sin cancelar y SIN precio a medida: los que verían el precio
+ * de lista y a los que el cron les mandaría «Nuevo precio del plan» si el cobro se prende dentro de 40 días (mismo filtro que
+ * `runSaasBilling`). Los de precio a medida, aparte. Solo conteos.
+ */
+export async function m42dAudienceCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return infoCheck(tx, "m42d_audience", async () => {
+    const r = await rows<{ plan: string; list: unknown; custom: unknown }>(
+      tx,
+      `SELECT t."saasPlan"::text AS plan,
+              count(*) FILTER (WHERE s."tenantId" IS NULL OR s."customPriceCents" IS NULL) AS list,
+              count(*) FILTER (WHERE s."customPriceCents" IS NOT NULL) AS custom
+         FROM "Tenant" t LEFT JOIN "SaasSubscription" s ON s."tenantId" = t.id
+        WHERE t.status = 'ACTIVE' AND t."subscriptionStatus" <> 'CANCELLED' AND t."saasPlan"::text = ANY($1::text[])
+        GROUP BY 1`,
+      [...M42D_PLANS]
+    );
+    const by = (p: string) => r.find((x) => x.plan === p);
+    return pass(
+      `con precio de lista: ${M42D_PLANS.map((p) => `${p} ${num(by(p)?.list)}`).join(" · ")}; con precio a medida (no cambia): ` +
+        `${M42D_PLANS.map((p) => `${p} ${num(by(p)?.custom)}`).join(" · ")}. Con SAAS_BILLING_MODE=off no sale ningún mail ni cargo`
+    );
+  });
+}
+
+/** `post.M42d.prices`: los 3 planes con el precio de M42d y su fila de historial. Otro precio con historial ajeno = WARN (Plataforma). */
+export async function m42dPricesPostCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await m42dPlanRows(tx);
+  const mine = await rows<{ id: string; p: unknown }>(tx, `SELECT id, "priceCents" AS p FROM "SaasPlanPriceChange" WHERE id = ANY($1::text[])`, [
+    ...Object.values(M42D_PRICE_IDS),
+  ]);
+  const bad: string[] = [];
+  const other: string[] = [];
+  for (const x of r) {
+    const row = mine.find((m) => m.id === M42D_PRICE_IDS[x.plan]);
+    if (x.priceCents === M42D_PRICES[x.plan] && row && num(row.p) === M42D_PRICES[x.plan]) continue;
+    if (x.history > 0) other.push(`${x.plan} ${ars(x.priceCents)} (${x.history} cambios de Plataforma)`);
+    else bad.push(`${x.plan}: ${ars(x.priceCents)}${row ? "" : ", sin la fila m42d"} (≠ ${ars(M42D_PRICES[x.plan])})`);
+  }
+  if (bad.length) return fail(list(bad));
+  if (other.length) return warn(`no los cargó M42d: ${list(other)}`);
+  return pass(`${M42D_PLANS.map((p) => `${p} ${ars(M42D_PRICES[p])}`).join(" · ")}, cada uno con su fila de historial`);
+}
+
+/** `post.M42d.offer`: etapa «anual» prendida y la oferta con fechas hasta el 31-03-2027. Otro valor con historial ajeno = WARN. */
+export async function m42dOfferPostCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const [c] = await rows<{ pub: boolean; on: boolean; s: string | null; e: string | null; plans: string[] }>(
+    tx,
+    `SELECT "annualPublic" AS pub, "launchEnabled" AS on, "launchStartsOn"::text AS s, "launchEndsOn"::text AS e, "launchPlans" AS plans
+       FROM "SaasOfferConfig" WHERE id = 'default'`
+  );
+  if (!c) return fail("SaasOfferConfig sin la fila 'default'");
+  const ext = await rows<{ k: string; n: unknown }>(
+    tx,
+    `SELECT kind AS k, count(*) AS n FROM "SaasOfferChange" WHERE kind IN ('LAUNCH_OFFER','ANNUAL_PUBLIC') AND id NOT LIKE 'm42d\\_%' GROUP BY 1`
+  );
+  const extOf = (k: string) => num(ext.find((x) => x.k === k)?.n);
+  const [l] = await rows<{ s: string }>(tx, `SELECT "launchStartsOn"::text AS s FROM "SaasOfferChange" WHERE id = $1`, M42D_OFFER_IDS.launch);
+  const bad: string[] = [];
+  const other: string[] = [];
+  if (!c.pub) (extOf("ANNUAL_PUBLIC") ? other : bad).push("etapa «lista» (pago anual apagado)");
+  const launchOk = c.e === M42D_LAUNCH_ENDS_ON && c.s !== null && (!l || c.s === l.s);
+  if (!launchOk) (extOf("LAUNCH_OFFER") ? other : bad).push(`oferta ${c.s ?? "—"} → ${c.e ?? "—"} (≠ día de M42d → ${M42D_LAUNCH_ENDS_ON})`);
+  const desc = `etapa ${c.pub ? "«anual»" : "«lista»"} · oferta ${c.on ? "prendida" : "apagada"} {${(c.plans ?? []).join(",")}} ${c.s ?? "—"} → ${c.e ?? "—"}`;
+  if (bad.length) return fail(`${list(bad)} (${desc})`);
+  if (other.length) return warn(`no lo dejó M42d (cambiado desde Plataforma): ${list(other)} (${desc})`);
+  return pass(desc);
+}
+
+/** `post.M42d.trial`: Individual con 30 días; Consultorio y Clínica, informativos. Otro valor con historial ajeno = WARN. */
+export async function m42dTrialPostCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await m41TrialDays(tx);
+  const ind = r.find((x) => x.plan === M42D_TRIAL.plan);
+  const desc = r.filter((x) => x.plan !== "LIBRE").map((x) => `${x.plan} ${x.trialDays} días`).join(" · ");
+  if (ind?.trialDays === M42D_TRIAL.to) return pass(desc);
+  const ext = await scalar(tx, `SELECT count(*) AS n FROM "SaasOfferChange" WHERE kind = 'TRIAL_DAYS' AND plan = 'INDIVIDUAL' AND id NOT LIKE 'm42d\\_%'`);
+  return ext ? warn(`Individual en ${ind?.trialDays} (cambiado desde Plataforma): ${desc}`) : fail(`Individual en ${ind?.trialDays ?? "?"} (≠ ${M42D_TRIAL.to}): ${desc}`);
+}
+
+/**
+ * `post.M42d.audit`: cada fila de historial de M42d con UNA auditoría `'m42d:' || id` de la acción y entidad de Plataforma y
+ * `source: 'M42d'`, y ninguna auditoría m42d sin su fila. Sin filas de M42d (todo lo había decidido Plataforma) = PASS con 0.
+ */
+export async function m42dAuditPostCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const changes = await rows<{ id: string; t: string }>(
+    tx,
+    `SELECT id, 'SaasPlanPriceChange' AS t FROM "SaasPlanPriceChange" WHERE id = ANY($1::text[])
+     UNION ALL SELECT id, 'SaasOfferChange' FROM "SaasOfferChange" WHERE id = ANY($1::text[]) ORDER BY 1`,
+    [...M42D_CHANGE_IDS]
+  );
+  const audits = await rows<{ k: string; a: string; e: string; eid: string | null; src: string | null }>(
+    tx,
+    `SELECT "idempotencyKey" AS k, action AS a, entity AS e, "entityId" AS eid, payload->>'source' AS src
+       FROM "PlatformAuditEvent" WHERE "idempotencyKey" LIKE 'm42d:%' ORDER BY 1`
+  );
+  const bad: string[] = [];
+  for (const ch of changes) {
+    const a = audits.filter((x) => x.k === m42dAuditKey(ch.id));
+    const action = ch.t === "SaasPlanPriceChange" ? "platform.billing.plan_price" : "platform.offer.change";
+    if (a.length !== 1) bad.push(`${ch.id}: ${a.length} auditorías`);
+    else if (a[0].a !== action || a[0].e !== ch.t || a[0].eid !== ch.id || a[0].src !== "M42d") bad.push(`${ch.id}: auditoría con otra forma`);
+  }
+  for (const a of audits) if (!changes.some((ch) => m42dAuditKey(ch.id) === a.k)) bad.push(`${a.k}: auditoría sin su fila`);
+  return bad.length ? fail(list(bad)) : pass(`${changes.length} cambios de M42d, cada uno con su auditoría de Plataforma (source M42d)`);
+}
+
+/**
+ * `post.M42d.noPending` (aviso): ningún cambio programado sin aplicar de los 3 planes ni de los tipos de la oferta que tocó M42d
+ * (uno pendiente pisaría lo publicado cuando rija). Hallazgo aparte (AUDIT): con `SAAS_BILLING_MODE=off` la etapa 1 de
+ * `runSaasBilling` (aplicar precios programados) no corre, así que un precio pendiente quedaría sin aplicar.
+ */
+export async function m42dNoPendingPostCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return m42dPendingCheck(tx);
 }
 
 /**
@@ -4776,9 +5331,11 @@ async function commonChecks(c: Collector, tx: Tx, o: PrecheckOptions, phase: str
 // GA corrida 6 (C6-MIG): M41 toma SHARE ROW EXCLUSIVE sobre SaasPlanConfig (FK de SaasOfferChange); M42, SHARE ROW EXCLUSIVE
 // sobre Tenant (ya está) y ACCESS EXCLUSIVE breve sobre Location, SupportThread (ya está) y Practitioner (ya está); M42b,
 // ACCESS EXCLUSIVE breve sobre UserProfile (se lee en cada request con sesión). Van AL FINAL: la cola de CF6 no cambia.
+// GA WA2 (WA2-MIG): M42c, ACCESS EXCLUSIVE breve sobre WhatsAppAccount y WhatsAppMessage (el cron de la cola y el webhook las
+// tocan si WhatsApp está prendido); SupportThread, Tenant y Practitioner ya están. Al final, detrás de UserProfile.
 const ACTIVITY_LOCK_TABLES = [
   "Booking", "PatientFile", "Patient", "PatientImportRow", "Exercise", ...M38_LOCK_TABLES, "SupportThread",
-  "Location", "SaasPlanConfig", "UserProfile",
+  "Location", "SaasPlanConfig", "UserProfile", "WhatsAppAccount", "WhatsAppMessage",
 ] as const;
 
 async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState): Promise<void> {
@@ -4971,6 +5528,35 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   await gate("pre.M42b.absent", "M42b", "M42b: no existe UserProfile.sessionsValidAfter", () => m42bAbsentCheck(tx));
   await gate("pre.M42b.lastMigration", "M42b", "M42b: la última aplicada es M42 (o M33b si M36 → M42b van juntas)", lastMigrationGate("M42b"));
   await gate("pre.M42b.target", "M42b", "M42b: UserProfile con su PK (id) y sin RLS", () => m42bTargetCheck(tx));
+  // M42c (GA WA2 W0a, WA2-MIG; RUNBOOK «M42c en prod»). FAIL frena el deploy; `absent` da WARN si solo quedaron los valores de
+  // enum de un intento anterior (ADD VALUE fuera de la tx); `consents` y `phoneShapes` son informativos (sin PHI).
+  await gate("pre.M42c.absent", "M42c", "M42c: no existen las 7 columnas (WhatsAppAccount 3, Tenant 4), sus 3 CHECK, la FK compuesta ni los 3 índices nuevos", () =>
+    m42cAbsentCheck(tx)
+  );
+  await gate("pre.M42c.lastMigration", "M42c", "M42c: la última aplicada es M42b (o M33b si M36 → M42c van juntas)", lastMigrationGate("M42c"));
+  await gate("pre.M42c.oldIndex", "M42c", "M42c: lo que borra o reemplaza está como lo dejó el repo (WhatsAppAccount_tenant_live_key de M15 y SupportThread_topic_check de M42, exactos)", () =>
+    m42cOldIndexCheck(tx, ms.pending.includes(migrationName("M42")))
+  );
+  await gate("pre.M42c.fkTarget", "M42c", "M42c: Practitioner_id_tenantId_key (destino de la FK compuesta) único y válido", () => m42cFkTargetCheck(tx));
+  await gate("pre.M42c.liveAccounts", "M42c", "M42c: ningún consultorio con más de una cuenta de WhatsApp viva (tiene que dar 0)", () => m42cLiveAccountsCheck(tx));
+  await gate("pre.M42c.consents", "M42c", "M42c (informativo, sin PHI): pacientes por estado del consentimiento de WhatsApp y consultorios con cuenta viva", () =>
+    m42cConsentsCheck(tx)
+  );
+  await gate("pre.M42c.phoneShapes", "M42c", "M42c (informativo, sin PHI): teléfonos por columna —celular E.164, otro E.164, vacío y crudo— (D-TEL-2: sin backfill)", () =>
+    m42cPhoneShapesCheck(tx)
+  );
+  // M42d (GA WA2 W0b, PRC-MIG; RUNBOOK «M42d en prod»). SOLO DATOS: `targets` y `lastMigration` frenan; `pending` avisa (WARN) y
+  // `prices`, `trial` y `audience` son informativos (sin nombres ni mails). Con M41 en el mismo deploy, la oferta la crea M41.
+  await gate("pre.M42d.lastMigration", "M42d", "M42d: la última aplicada es M42c (o M33b si M36 → M42d van juntas)", lastMigrationGate("M42d"));
+  await gate("pre.M42d.targets", "M42d", "M42d: SaasPlanConfig con los 3 planes, historial de precios, auditoría con su único de idempotencia y la oferta de M41", () =>
+    m42dTargetsCheck(tx, ms.pending.includes(migrationName("M41")))
+  );
+  await gate("pre.M42d.prices", "M42d", "M42d (informativo): precio de hoy por plan y cuáles carga (solo NULL y sin historial)", () => m42dPricesCheck(tx));
+  await gate("pre.M42d.pending", "M42d", "M42d (aviso): cambios de precio, prueba, oferta o etapa programados sin aplicar (M42d no los pisa)", () => m42dPendingCheck(tx));
+  await gate("pre.M42d.trial", "M42d", "M42d (informativo): días de prueba por plan; Individual 14 → 30", () => m42dTrialCheck(tx));
+  await gate("pre.M42d.audience", "M42d", "M42d (informativo, sin nombres): consultorios activos por plan que verían el precio de lista (y su mail si se prende el cobro)", () =>
+    m42dAudienceCheck(tx)
+  );
 
   // LEG (P0C-6 de CF6c): no depende de una migración, corre siempre (como `pre.M22.reservedSlugs`). `pre.LEG.notice` lo sumó
   // INT-W1 (handoff de LEG-K).
@@ -5294,10 +5880,19 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
       WhatsAppInbound: ["WhatsAppInbound_tenant_read:SELECT"],
     })
   );
-  await c.check("post.M15.indexes", "M15", "M15: 5 índices parciales", () => partialIndexes(tx, M15_PARTIAL));
-  await c.check("post.M15.checks", "M15", "M15: 11 CHECK en las tablas nuevas + Patient/Booking", () =>
+  // GA WA2 (M42c): borra `WhatsAppAccount_tenant_live_key` (lo reemplazan los 2 parciales nuevos, que mira `post.M42c.indexes`)
+  // y suma un CHECK a WhatsAppAccount y otro a WhatsAppMessage. Listas ACUMULADAS, como `post.M30.columns` con M40.
+  const m42cApplied = ms.applied.has(migrationName("M42c"));
+  const m15Partial = m42cApplied
+    ? [...M15_PARTIAL.filter((n) => n !== M42C_OLD_INDEX), "WhatsAppAccount_tenant_clinic_live_key", "WhatsAppAccount_tenant_practitioner_live_key"]
+    : M15_PARTIAL;
+  await c.check("post.M15.indexes", "M15", `M15: ${m15Partial.length} índices parciales${m42cApplied ? " (con los 2 de M42c en lugar del de consultorio)" : ""}`, () =>
+    partialIndexes(tx, m15Partial)
+  );
+  const m15Checks = 11 + (m42cApplied ? 2 : 0);
+  await c.check("post.M15.checks", "M15", `M15: ${m15Checks} CHECK en las tablas nuevas + Patient/Booking${m42cApplied ? " (+2 de M42c)" : ""}`, () =>
     allOf(
-      () => checkCount(tx, M15_TABLES, 11),
+      () => checkCount(tx, M15_TABLES, m15Checks),
       () => constraintsByName(tx, ["Patient_wa_consent_check", "Booking_patient_reply_check"], "c")
     )
   );
@@ -6700,7 +7295,9 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   await c.check("post.M42.objects", "M42", "M42: TenantSite, TenantSiteGrant, TenantSiteImage con sus columnas exactas, Location.arrivalNote / SupportThread.topic y las 3 FK", () =>
     m42ObjectsCheck(tx)
   );
-  await c.check("post.M42.checks", "M42", `M42: ${M42_CHECKS.length} CHECK validados con su definición exacta; las tablas nuevas sin CHECK de más`, () => m42ChecksCheck(tx));
+  await c.check("post.M42.checks", "M42", `M42: ${M42_CHECKS.length} CHECK validados con su definición exacta; las tablas nuevas sin CHECK de más${m42cApplied ? " (el de temas, ensanchado por M42c)" : ""}`, () =>
+    m42ChecksCheck(tx, m42cApplied)
+  );
   await c.check("post.M42.indexes", "M42", `M42: ${M42_INDEXES.length} índices válidos y exactos (2 únicos parciales con su WHERE)`, () => m42IndexesCheck(tx));
   await c.check("post.M42.rls", "M42", "M42: ENABLE + FORCE; TenantSite / TenantSiteImage con la policy de tenant, TenantSiteGrant solo SELECT", () => m42RlsCheck(tx));
   await c.check("post.M42.legacy", "M42", "M42: todo consultorio publicado antes de M42 con su otorgamiento LEGACY (D-GA-5) y ninguno de más", () => m42LegacyCheck(tx));
@@ -6710,6 +7307,33 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   await c.check("post.M42.rows", "M42", "M42 (informativo): filas en TenantSite, TenantSiteImage, tickets con tema y otorgamientos", () => m42RowsCheck(tx));
   await c.check("post.M42b.column", "M42b", "M42b: UserProfile.sessionsValidAfter timestamptz NULL sin DEFAULT; sin CHECK, índice ni FK", () => m42bColumnCheck(tx));
   await c.check("post.M42b.rows", "M42b", "M42b (informativo): cuentas con corte de sesiones (recién migrado, 0)", () => m42bRowsCheck(tx));
+  // M42c (GA WA2 · WA2-MIG; RUNBOOK «M42c en prod»): definiciones EXACTAS, como M41/M42. `rows` es informativo.
+  await c.check("post.M42c.columns", "M42c", "M42c: WhatsAppAccount.practitionerId / coexistence / autoReplyMessage y Tenant.waConsentDefault* con su forma exacta", () =>
+    m42cColumnsCheck(tx)
+  );
+  await c.check("post.M42c.indexes", "M42c", `M42c: los ${Object.keys(M42C_INDEX_DEFS).length} índices de WhatsAppAccount exactos (2 parciales nuevos, phone/waba intactos) y ${M42C_OLD_INDEX} ausente`, () =>
+    m42cIndexesCheck(tx)
+  );
+  await c.check("post.M42c.checks", "M42c", `M42c: ${M42C_CHECKS.length} CHECK validados con su definición exacta (SupportThread_topic_check con WITHDRAWAL y CANCELLATION)`, () =>
+    m42cChecksCheck(tx)
+  );
+  await c.check("post.M42c.fk", "M42c", "M42c: WhatsAppAccount_practitioner_tenant_fkey (practitionerId, tenantId) → Practitioner ON DELETE RESTRICT, convalidada", () =>
+    m42cFkCheck(tx)
+  );
+  await c.check("post.M42c.enums", "M42c", "M42c: WhatsAppTemplateKey y WhatsAppMessageKind con BOOKING_CANCELLED y BOOKINGS_CANCELLED al final", () => m42cEnumsCheck(tx));
+  await c.check("post.M42c.rls", "M42c", "M42c: sin RLS nueva; WhatsAppAccount y WhatsAppMessage ENABLE + FORCE con su policy de solo lectura", () => m42cRlsCheck(tx));
+  await c.check("post.M42c.rows", "M42c", "M42c (informativo): cuentas por alcance, coexistencia, consentimiento por defecto, avisos de cancelación y tickets de LEGC", () =>
+    m42cRowsCheck(tx)
+  );
+  // M42d (GA WA2 · PRC-MIG; RUNBOOK «M42d en prod»): lo publicado = lo decidido el 24-nov, con el rastro de Plataforma. Un valor
+  // distinto con historial ajeno (Plataforma lo cambió) es WARN, no FAIL.
+  await c.check("post.M42d.prices", "M42d", `M42d: precios de lista ${M42D_PLANS.map((p) => `${p} ${M42D_PRICES[p]}`).join(" · ")} centavos, con su historial`, () =>
+    m42dPricesPostCheck(tx)
+  );
+  await c.check("post.M42d.offer", "M42d", `M42d: etapa «anual» prendida y oferta lanzamiento hasta el ${M42D_LAUNCH_ENDS_ON}`, () => m42dOfferPostCheck(tx));
+  await c.check("post.M42d.trial", "M42d", `M42d: prueba de Individual de ${M42D_TRIAL.to} días`, () => m42dTrialPostCheck(tx));
+  await c.check("post.M42d.audit", "M42d", "M42d: cada cambio con su auditoría de Plataforma (m42d:<id>, source M42d) y ninguna suelta", () => m42dAuditPostCheck(tx));
+  await c.check("post.M42d.noPending", "M42d", "M42d (aviso): ningún cambio programado sin aplicar que pise lo publicado", () => m42dNoPendingPostCheck(tx));
 }
 
 /**

@@ -1372,7 +1372,7 @@ describe.skipIf(!RUN)("[CF6-MIG38] M38: seña y multa propias del plan (PlanPoli
     expect(by["pre.state.M38"]).toMatchObject({ status: "WARN" });
     for (const id of gates) expect(by[id], id).toMatchObject({ status: "SKIP", detail: "M38 ya aplicada" });
     // P0-4: la actividad mira también las 5 tablas que M38 toma o referencia (y, desde CF6c W0, SupportThread al final: P0C-3).
-    expect(by["pre.activity.locks"].title).toMatch(/TreatmentProgram, BookingFee, OnlineChargeAllocation, Practitioner, Tenant, SupportThread, Location, SaasPlanConfig, UserProfile\)$/);
+    expect(by["pre.activity.locks"].title).toMatch(/TreatmentProgram, BookingFee, OnlineChargeAllocation, Practitioner, Tenant, SupportThread, Location, SaasPlanConfig, UserProfile, WhatsAppAccount, WhatsAppMessage\)$/);
 
     const forced = await runProdPrecheck({ ...PRECHECK, db, evaluateApplied: true });
     const f = Object.fromEntries(forced.rows.map((r) => [r.id, r]));

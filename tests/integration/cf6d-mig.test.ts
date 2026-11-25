@@ -574,7 +574,7 @@ describe.skipIf(!RUN)("[CF6D-MIG] M40: «Nota del consultorio», la nota de la f
       detail: "0 pendientes (la base ya está al día)",
     });
     expect(by["pre.activity.locks"].title).toMatch(
-      /\(Booking, PatientFile, Patient, PatientImportRow, Exercise, TreatmentProgram, BookingFee, OnlineChargeAllocation, Practitioner, Tenant, SupportThread, Location, SaasPlanConfig, UserProfile\)$/
+      /\(Booking, PatientFile, Patient, PatientImportRow, Exercise, TreatmentProgram, BookingFee, OnlineChargeAllocation, Practitioner, Tenant, SupportThread, Location, SaasPlanConfig, UserProfile, WhatsAppAccount, WhatsAppMessage\)$/
     );
 
     const forced = await runProdPrecheck({ ...PRECHECK, db, evaluateApplied: true });

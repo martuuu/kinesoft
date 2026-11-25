@@ -151,7 +151,8 @@ describe.skipIf(!RUN)("[PL-1c] cambio de plan con cupos por tipo", () => {
     expect(p!.invitesToRevoke).toEqual([{ invitationId: inv.id, email: inv.email, role: "PRACTITIONER" }]);
     expect(p!.modulesLost).toEqual(expect.arrayContaining(["plantillas", "favoritos", "ejerciciosGlobales"]));
     expect(p!.modulesGained).toEqual([]);
-    expect(p!.priceCents).toBeNull();
+    // El precio del plan destino es el de lista vigente (GA WA2 M42d lo cargó; antes era NULL de M8).
+    expect(p!.priceCents).toBe((await db.saasPlanConfig.findUniqueOrThrow({ where: { plan: "INDIVIDUAL" } })).priceCents);
     expect(new Date(p!.tenantUpdatedAt).getTime()).toBe((await updatedAt(t)).getTime());
   });
 

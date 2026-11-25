@@ -264,6 +264,7 @@ describe.skipIf(!RUN)("[GA-OFE-S] oferta editable desde Plataforma", () => {
     const n0 = await changeCount();
     const r = await updateOffer({ kind: "SITE_PRICE", sitePriceCents: cfg0.sitePriceCents, effectiveFrom: today() });
     expect(r).toEqual({ ok: false, error: "No cambiaste nada." });
+    expect(revalidateTagSpy).not.toHaveBeenCalledWith(SAAS_PLANS_TAG);
     const l = await updateOffer({
       kind: "LAUNCH_OFFER",
       launchEnabled: cfg0.launchEnabled,
@@ -276,7 +277,9 @@ describe.skipIf(!RUN)("[GA-OFE-S] oferta editable desde Plataforma", () => {
     if (cfg0.launchStartsOn === null && cfg0.launchEndsOn === null) expect(l.ok).toBe(false);
     else expect(l.ok).toBe(true);
     if (!l.ok) expect(await changeCount()).toBe(n0);
-    expect(revalidateTagSpy).not.toHaveBeenCalledWith(SAAS_PLANS_TAG);
+    // GA WA2 M42d le pone fechas a la oferta: sacárselas es un cambio aplicado y revalida (C-OFE6). Sin fechas, nada.
+    if (l.ok) expect(revalidateTagSpy).toHaveBeenCalledWith(SAAS_PLANS_TAG);
+    else expect(revalidateTagSpy).not.toHaveBeenCalledWith(SAAS_PLANS_TAG);
   });
 
   it("[GA-OFE-S9] revalida saas-plans, / y /precios solo si aplicó", async () => {

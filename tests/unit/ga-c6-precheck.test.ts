@@ -50,10 +50,12 @@ describe("[GA-C6-PRE] precheck de M41 · M42 · M42b (sin base)", () => {
   });
 
   it("[GA-C6-PRE1] M41, M42 y M42b son las 3 últimas pendientes, en orden de timestamp, con el sha256 del archivo", () => {
-    const tail = PENDING_MIGRATIONS.slice(-3);
+    // GA WA2 (WA2-MIG) suma M42c detrás de M42b: las tres de GA corrida 6 se fijan por posición desde M40, no por la cola.
+    const at = PENDING_MIGRATIONS.findIndex((m) => m.key === "M41");
+    const tail = PENDING_MIGRATIONS.slice(at, at + 3);
     expect(tail.map((m) => m.key)).toEqual(["M41", "M42", "M42b"]);
     expect(tail.map((m) => m.name)).toEqual([M41, M42, M42B]);
-    expect(PENDING_MIGRATIONS[PENDING_MIGRATIONS.length - 4].key).toBe("M40");
+    expect(PENDING_MIGRATIONS[at - 1].key).toBe("M40");
     for (const m of tail) expect(m.sha256, m.key).toBe(createHash("sha256").update(readFileSync(path.join(DIR, m.name, "migration.sql"))).digest("hex"));
   });
 

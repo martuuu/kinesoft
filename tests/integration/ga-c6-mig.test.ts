@@ -113,12 +113,14 @@ describe.skipIf(!RUN)("[GA-C6-MIG] M41 · M42 · M42b: oferta configurable, siti
       `BEGIN; SET LOCAL lock_timeout = '5s'; ALTER TABLE "UserProfile" ADD COLUMN "sessionsValidAfter" TIMESTAMPTZ; COMMIT;`
     );
     // Las tres al final de PENDING, con el sha256 del archivo = el checksum que dejó `migrate deploy` en el Docker.
-    expect(PENDING_MIGRATIONS.slice(-3).map((m) => [m.key, m.name])).toEqual([["M41", M41_NAME], ["M42", M42_NAME], ["M42b", M42B_NAME]]);
+    // GA WA2 (WA2-MIG) suma M42c detrás: las tres se buscan por clave, no por la cola de la lista.
+    const ga = PENDING_MIGRATIONS.filter((m) => ["M41", "M42", "M42b"].includes(m.key));
+    expect(ga.map((m) => [m.key, m.name])).toEqual([["M41", M41_NAME], ["M42", M42_NAME], ["M42b", M42B_NAME]]);
     const ck = await db.$queryRawUnsafe<{ n: string; c: string }[]>(
       `SELECT migration_name AS n, checksum AS c FROM _prisma_migrations WHERE migration_name = ANY($1::text[]) AND finished_at IS NOT NULL AND rolled_back_at IS NULL`,
       [M41_NAME, M42_NAME, M42B_NAME]
     );
-    for (const m of PENDING_MIGRATIONS.slice(-3)) {
+    for (const m of ga) {
       expect(m.sha256, m.key).toBe(sha(m.name));
       expect(ck.find((x) => x.n === m.name)?.c, m.key).toBe(m.sha256);
     }
@@ -148,15 +150,20 @@ describe.skipIf(!RUN)("[GA-C6-MIG] M41 · M42 · M42b: oferta configurable, siti
     expect(out).toEqual({ cfgRead: 1, cfgInsert: "42501", cfgUpdate: 0, cfgDelete: 0, chRead: 0, chInsert: "42501", chDelete: 0 });
   });
 
-  it("[GA-OFE-MIG2] siembra: una fila 'default' con 15 · 14900000 · false · true · {CONSULTORIO,CLINICA} · sin fechas; otra fila → 23514", async () => {
+  it("[GA-OFE-MIG2] siembra: una fila 'default' con 15 · 14900000 · true (M42d) · {CONSULTORIO,CLINICA} · con las fechas de M42d; otra fila → 23514", async () => {
     const rows = await db.$queryRawUnsafe<Record<string, unknown>[]>(
       `SELECT id, "annualDiscountPct" AS pct, "sitePriceCents" AS site, "annualPublic" AS pub, "launchEnabled" AS on, "launchStartsOn" AS s,
               "launchEndsOn" AS e, "launchPlans" AS plans, "updatedById" AS by FROM "SaasOfferConfig"`
     );
-    expect(rows).toEqual([{ id: "default", pct: 15, site: 14900000, pub: false, on: true, s: null, e: null, plans: ["CONSULTORIO", "CLINICA"], by: null }]);
+    // GA WA2 M42d (solo datos, decisiones 3 y 6 de Martin del 24-nov) prende la etapa anual y le pone fechas a la oferta, con el
+    // rastro de Plataforma (`m42d_launch`, `m42d_annual_public`); el resto sigue siendo la siembra de M41.
+    const launch = await db.saasOfferChange.findUniqueOrThrow({ where: { id: "m42d_launch" } });
+    expect(rows).toEqual([
+      { id: "default", pct: 15, site: 14900000, pub: true, on: true, s: launch.launchStartsOn, e: new Date("2027-03-31T00:00:00.000Z"), plans: ["CONSULTORIO", "CLINICA"], by: null },
+    ]);
     // El cliente generado: @default(15) y la lista NOT NULL.
     const cfg = await db.saasOfferConfig.findUnique({ where: { id: "default" } });
-    expect(cfg).toMatchObject({ annualDiscountPct: 15, sitePriceCents: 14900000, annualPublic: false, launchPlans: ["CONSULTORIO", "CLINICA"] });
+    expect(cfg).toMatchObject({ annualDiscountPct: 15, sitePriceCents: 14900000, annualPublic: true, launchPlans: ["CONSULTORIO", "CLINICA"] });
     const out = await inTx(db, async (tx) => ({
       other: (await run(tx, `INSERT INTO "SaasOfferConfig" (id) VALUES ('otra')`)).code,
       dup: (await run(tx, `INSERT INTO "SaasOfferConfig" (id) VALUES ('default')`)).code,

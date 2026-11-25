@@ -150,19 +150,28 @@ export function isTicketSourceAllowed(kind: "TENANT" | "LEAD", source: unknown):
  *   • `SITE_PRO` = pedido de presupuesto del Sitio PRO (`/contacto?motivo=sitio-pro`): hilo LEAD con origen PRICING.
  *   • `SITE_REQUEST` = «Pedir el Sitio» desde Configuración › «Sitio web»: hilo TENANT con origen PLAN_CHANGE.
  * El enum, el CHECK de orígenes, `TICKET_MOTIVO_ALIAS` y las tres listas de arriba NO cambian ([GA-SIT-TK4]).
+ *
+ * GA WA2 (M42c, LEGC, decisión 7 de Martin del 24-nov): `WITHDRAWAL` = «Botón de arrepentimiento» y `CANCELLATION` =
+ * «Darme de baja», los dos links del pie de la web (`/contacto?motivo=arrepentimiento|baja`). M42c ensancha el CHECK
+ * (superset, mismo nombre). Su regla es la que hoy produce `/contacto` con un motivo sin origen propio (LEAD + LANDING,
+ * el default de `ticketSourceFromMotivo`); el flujo (motivos, alias, acuse con número de pedido) lo arma LEGC-K.
  */
-export const TICKET_TOPICS = ["SITE_PRO", "SITE_REQUEST"] as const;
+export const TICKET_TOPICS = ["SITE_PRO", "SITE_REQUEST", "WITHDRAWAL", "CANCELLATION"] as const;
 export type TicketTopicValue = (typeof TICKET_TOPICS)[number];
 
 export const TICKET_TOPIC_LABEL: Record<TicketTopicValue, string> = {
   SITE_PRO: "Sitio PRO",
   SITE_REQUEST: "Pedido del Sitio",
+  WITHDRAWAL: "Arrepentimiento",
+  CANCELLATION: "Baja",
 };
 
 /** El origen y el tipo de hilo con los que va cada tema (la regla la aplica el escritor antes de insertar). */
 export const TICKET_TOPIC_RULE: Record<TicketTopicValue, { kind: "TENANT" | "LEAD"; source: SupportTicketSourceValue }> = {
   SITE_PRO: { kind: "LEAD", source: "PRICING" },
   SITE_REQUEST: { kind: "TENANT", source: "PLAN_CHANGE" },
+  WITHDRAWAL: { kind: "LEAD", source: "LANDING" },
+  CANCELLATION: { kind: "LEAD", source: "LANDING" },
 };
 
 /** Slug de `?motivo=` → tema. Solo los motivos que lo llevan; el resto no tiene tema. */

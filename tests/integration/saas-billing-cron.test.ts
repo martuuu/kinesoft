@@ -196,9 +196,11 @@ describe.skipIf(!RUN)("[PL-2b] cron diario: cobros", () => {
   });
 
   it("sin precio (plan en «Consultá», sin precio a medida) → no hay cargo, el cursor avanza un mes", async () => {
-    const t = await tenant({ saasPlan: "CLINICA" });
-    const cfg = await db.saasPlanConfig.findUniqueOrThrow({ where: { plan: "CLINICA" } });
-    expect(cfg.priceCents).toBeNull(); // M8 sembró los precios en NULL (PL-D19)
+    // GA WA2 M42d cargó los precios de lista de Individual, Consultorio y Clínica: el único plan que sigue sin precio es Libre
+    // (a medida). M8 los había sembrado en NULL (PL-D19).
+    const t = await tenant({ saasPlan: "LIBRE" });
+    const cfg = await db.saasPlanConfig.findUniqueOrThrow({ where: { plan: "LIBRE" } });
+    expect(cfg.priceCents).toBeNull();
     const start = await subscribed(t, { daysAgo: 2, customPriceCents: null });
     const r = await run([t.tenantId]);
     expect(r.chargesCreated).toBe(0);

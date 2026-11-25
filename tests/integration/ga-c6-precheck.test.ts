@@ -128,7 +128,10 @@ describe.skipIf(!RUN)("[GA-C6-PRE] precheck de M41 · M42 · M42b", () => {
     for (const [k, v] of Object.entries(out.ok)) expect(v.status, `${k}: ${v.detail}`).toBe("PASS");
     expect(out.ok.objects.detail).toBe("2 tablas con sus 27 columnas exactas · 1 FK exactas · 4 índices válidos y exactos");
     expect(out.ok.checks.detail).toBe(`${M41_CHECKS.length} CHECK validados · definiciones = las del SQL del repo · las tablas nuevas con sus ${M41_CHECKS.length} CHECK y ninguno de más`);
-    expect(out.ok.seed.detail).toMatch(/^una fila 'default': 15 % · Sitio 14900000 centavos · pago anual apagado \(etapa «lista»\) · oferta prendida \{CONSULTORIO,CLINICA\} · fechas — → — \(= la siembra de M41\)$/);
+    // GA WA2 M42d (solo datos) prende la etapa anual y le pone fechas a la oferta: la fila ya no es la siembra (informativo, PASS).
+    expect(out.ok.seed.detail).toMatch(
+      /^una fila 'default': 15 % · Sitio 14900000 centavos · pago anual PRENDIDO · oferta prendida \{CONSULTORIO,CLINICA\} · fechas \d{4}-\d{2}-\d{2} → 2027-03-31 \(distinta de la siembra: cambiada desde Plataforma, no es FAIL\)$/
+    );
     expect(out.missing).toEqual({ status: "FAIL", detail: "CHECK faltantes o sin validar: SaasOfferChange_note_check" });
     expect(out.changed).toEqual({ status: "FAIL", detail: "definición distinta a la del repo (¿creado a mano?): SaasOfferChange_note_check" });
     expect(out.guard.status).toBe("FAIL");
@@ -215,7 +218,8 @@ describe.skipIf(!RUN)("[GA-C6-PRE] precheck de M41 · M42 · M42b", () => {
       const after = {
         absent: await m42AbsentCheck(tx),
         objects: await m42ObjectsCheck(tx),
-        checks: await m42ChecksCheck(tx),
+        // GA WA2: con M42c aplicada en el Docker, el CHECK de temas es el ensanchado (`m42ChecksCheck(tx, true)`).
+        checks: await m42ChecksCheck(tx, true),
         rls: await m42RlsCheck(tx),
         rows: await m42RowsCheck(tx),
       };
@@ -265,7 +269,7 @@ describe.skipIf(!RUN)("[GA-C6-PRE] precheck de M41 · M42 · M42b", () => {
       expect(gates.length, k).toBeGreaterThan(0);
       for (const g of gates) expect(g, g.id).toMatchObject({ status: "SKIP", detail: `${k} ya aplicada` });
     }
-    expect(pre.rows.find((r) => r.id === "pre.activity.locks")?.title).toMatch(/, SupportThread, Location, SaasPlanConfig, UserProfile\)$/);
+    expect(pre.rows.find((r) => r.id === "pre.activity.locks")?.title).toMatch(/, SupportThread, Location, SaasPlanConfig, UserProfile, WhatsAppAccount, WhatsAppMessage\)$/);
     const forced = await runProdPrecheck({ ...PRECHECK, db, evaluateApplied: true });
     expect(forced.rows.filter((r) => /la consulta falló/.test(r.detail))).toEqual([]);
     const f = Object.fromEntries(forced.rows.map((r) => [r.id, r]));

@@ -185,9 +185,12 @@ describe.skipIf(!RUN)("M15 whatsapp_messaging · objetos", () => {
     ).toEqual({
       WhatsAppAccountStatus: ["SETUP", "ACTIVE", "REAUTH_REQUIRED", "DISCONNECTED"],
       WhatsAppSetupStep: ["TOKEN", "SUBSCRIBED", "REGISTERED", "TEMPLATES", "DONE"],
-      WhatsAppTemplateKey: ["BOOKING_CREATED", "BOOKING_MOVED", "BOOKINGS_UPDATED", "BOOKING_REMINDER", "DOCUMENT_SHARED"],
+      // GA WA2 M42c: BOOKING_CANCELLED y BOOKINGS_CANCELLED con ADD VALUE, AL FINAL (los de M15 no se mueven; [GA-WA2-MIG11]).
+      WhatsAppTemplateKey: ["BOOKING_CREATED", "BOOKING_MOVED", "BOOKINGS_UPDATED", "BOOKING_REMINDER", "DOCUMENT_SHARED", "BOOKING_CANCELLED", "BOOKINGS_CANCELLED"],
       WhatsAppTemplateStatus: ["NOT_SUBMITTED", "PENDING", "APPROVED", "REJECTED", "PAUSED", "DISABLED"],
-      WhatsAppMessageKind: ["BOOKING_CREATED", "BOOKING_MOVED", "BOOKINGS_UPDATED", "BOOKING_REMINDER", "DOCUMENT_SHARED", "TEST", "REPLY"],
+      WhatsAppMessageKind: [
+        "BOOKING_CREATED", "BOOKING_MOVED", "BOOKINGS_UPDATED", "BOOKING_REMINDER", "DOCUMENT_SHARED", "TEST", "REPLY", "BOOKING_CANCELLED", "BOOKINGS_CANCELLED",
+      ],
       WhatsAppMessageTrigger: ["AUTO", "CRON", "MANUAL", "INBOUND"],
       WhatsAppMessageStatus: ["QUEUED", "SENDING", "SENT", "DELIVERED", "READ", "FAILED", "SKIPPED", "CANCELLED", "EXPIRED"],
       WhatsAppInboundKind: ["CONFIRM", "CANCEL_REQUEST", "OPT_OUT", "OPT_IN", "TEXT", "OTHER"],
@@ -237,6 +240,10 @@ describe.skipIf(!RUN)("M15 whatsapp_messaging · objetos", () => {
       disconnectedByUserId: "text YES",
       createdAt: "timestamp NO CURRENT_TIMESTAMP",
       updatedAt: "timestamp NO",
+      // GA WA2 M42c (ADD COLUMN: al final del catálogo; las fija [GA-WA2-MIG1]).
+      practitionerId: "text YES",
+      coexistence: "bool NO false",
+      autoReplyMessage: "text YES",
     });
     expect(await columns(db, "WhatsAppCredential")).toEqual({
       id: "text NO",
@@ -338,7 +345,9 @@ describe.skipIf(!RUN)("M15 whatsapp_messaging · objetos", () => {
     });
     expect(await partialIndexes(db, [...WA_TABLES])).toEqual({
       WhatsAppAccount_phone_live_key: `("phoneNumberId") WHERE (status <> 'DISCONNECTED'::"WhatsAppAccountStatus")`,
-      WhatsAppAccount_tenant_live_key: `("tenantId") WHERE (status <> 'DISCONNECTED'::"WhatsAppAccountStatus")`,
+      // GA WA2 M42c: `…_tenant_live_key` se BORRÓ (D-WA2-M1) y lo reemplazan el del consultorio y el del profesional.
+      WhatsAppAccount_tenant_clinic_live_key: `("tenantId") WHERE (("practitionerId" IS NULL) AND (status <> 'DISCONNECTED'::"WhatsAppAccountStatus"))`,
+      WhatsAppAccount_tenant_practitioner_live_key: `("tenantId", "practitionerId") WHERE (("practitionerId" IS NOT NULL) AND (status <> 'DISCONNECTED'::"WhatsAppAccountStatus"))`,
       WhatsAppAccount_waba_live_key: `("wabaId") WHERE (status <> 'DISCONNECTED'::"WhatsAppAccountStatus")`,
       WhatsAppMessage_due_idx: `("nextAttemptAt") WHERE (status = ANY (ARRAY['QUEUED'::"WhatsAppMessageStatus", 'SENDING'::"WhatsAppMessageStatus"]))`,
     });
@@ -348,6 +357,7 @@ describe.skipIf(!RUN)("M15 whatsapp_messaging · objetos", () => {
     expect(idx.map((i) => `${i.u ? "U" : "-"} ${i.indexname}`)).toEqual([
       "U WhatsAppAccount_id_tenantId_key",
       "U WhatsAppAccount_pkey",
+      "- WhatsAppAccount_practitionerId_idx", // GA WA2 M42c
       "- WhatsAppAccount_tenantId_status_idx",
       "U WhatsAppCredential_accountId_key",
       "U WhatsAppCredential_pkey",
@@ -372,6 +382,8 @@ describe.skipIf(!RUN)("M15 whatsapp_messaging · objetos", () => {
     ]);
 
     expect(await constraintDefs(db, WA_TABLES, "f")).toEqual({
+      // GA WA2 M42c: la cuenta propia de un profesional (FK compuesta por consultorio; MATCH SIMPLE: NULL = del consultorio).
+      WhatsAppAccount_practitioner_tenant_fkey: `FOREIGN KEY ("practitionerId", "tenantId") REFERENCES "Practitioner"(id, "tenantId") ON DELETE RESTRICT`,
       WhatsAppAccount_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON DELETE RESTRICT`,
       WhatsAppCredential_account_tenant_fkey: `FOREIGN KEY ("accountId", "tenantId") REFERENCES "WhatsAppAccount"(id, "tenantId") ON DELETE CASCADE`,
       WhatsAppCredential_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON DELETE RESTRICT`,
@@ -386,12 +398,14 @@ describe.skipIf(!RUN)("M15 whatsapp_messaging · objetos", () => {
       WhatsAppTemplate_tenantId_fkey: `FOREIGN KEY ("tenantId") REFERENCES "Tenant"(id) ON DELETE RESTRICT`,
     });
     expect(Object.keys(await constraintDefs(db, WA_TABLES, "c"))).toEqual([
+      "WhatsAppAccount_autoReply_check", // GA WA2 M42c
       "WhatsAppAccount_ids_check",
       "WhatsAppAccount_mode_check",
       "WhatsAppAccount_status_check",
       "WhatsAppAccount_text_check",
       "WhatsAppCredential_box_check",
       "WhatsAppInbound_check",
+      "WhatsAppMessage_cancel_refs_check", // GA WA2 M42c
       "WhatsAppMessage_key_check",
       "WhatsAppMessage_refs_check",
       "WhatsAppMessage_state_check",

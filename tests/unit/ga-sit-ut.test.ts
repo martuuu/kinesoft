@@ -78,7 +78,7 @@ describe("[GA-SIT-UT] tema del ticket en Plataforma › Tickets", () => {
     expect(TOPIC_FILTERS.map((o) => o.label)).toEqual(["Todos los temas", ...TICKET_TOPICS.map((t) => TICKET_TOPIC_LABEL[t])]);
     const html = render({ rows: [], nextCursor: null }, { tema: "pedido-sitio", estado: "todos" });
     const select = /<select[^>]*name="tema"[^>]*>([\s\S]*?)<\/select>/.exec(html)?.[1] ?? "";
-    expect(Array.from(select.matchAll(/<option value="([^"]*)"/g)).map((m) => m[1])).toEqual(["", "sitio-pro", "pedido-sitio"]);
+    expect(Array.from(select.matchAll(/<option value="([^"]*)"/g)).map((m) => m[1])).toEqual(["", "sitio-pro", "pedido-sitio", "arrepentimiento", "baja"]); // + los 2 de LEGC (GA WA2, M42c)
     expect(select).toMatch(/<option value="pedido-sitio"[^>]*selected=""[^>]*>Pedido del Sitio<\/option>/);
     expect(text(html)).toContain("Tema");
     // El mismo form manda origen y tema, con la etapa como hidden.
