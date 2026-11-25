@@ -365,7 +365,10 @@ const childEnv = {
   WHATSAPP_CONFIG_ID: DEV_WAFAKE_LITERALS.WHATSAPP_CONFIG_ID,
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: DEV_WAFAKE_LITERALS.WHATSAPP_WEBHOOK_VERIFY_TOKEN,
   WHATSAPP_GRAPH_VERSION: "",
-  WHATSAPP_SIGNUP_FEATURE: "",
+  // GA WA2 (WA2-E2E): se OFRECE la coexistencia (la casilla «Seguir usando el número en la app WhatsApp Business» arranca
+  // destildada, así que el alta clásica de `whatsapp.spec.ts` no cambia) para que `ga-wa2.spec.ts` la ejercite por la UI
+  // contra el popup del simulador con `?feature=whatsapp_business_app_onboarding`. Nunca sale a Meta: modo fake.
+  WHATSAPP_SIGNUP_FEATURE: "whatsapp_business_app_onboarding",
   // Una pausa de 2FA del `.env` cambiaría el login de Plataforma en la suite.
   SUPERADMIN_2FA_BYPASS: "",
   // C6-QA-2: secreto del cron LOCAL (literal de `e2e-constants.mjs`, nunca de `.env*`),

@@ -1,6 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { ownerClient } from "../helpers/tenant-factory";
 import { WA_COPY, WA_MESSAGE_STATUS_LABEL } from "../../lib/whatsapp/copy";
+import { WA_TEMPLATE_KEYS } from "../../lib/whatsapp/types";
 import { E2E_BASE_URL, E2E_STATE_DIR } from "./support/e2e-constants.mjs";
 import { readFixture } from "./support/fixture";
 import { cardMenu, insertNote, openHc, uid } from "./support/fichas";
@@ -111,8 +112,9 @@ test("whatsapp 1: «Conectar» con el simulador de Meta → «Conectado» y plan
   await expect(async () => {
     await openWhatsAppTab();
     const tpl = page.locator("[data-wa-template]");
-    await expect(tpl).toHaveCount(5);
-    await expect(tpl.filter({ hasText: "Aprobada" })).toHaveCount(5, { timeout: 1_000 });
+    // GA WA2 (D-WA2-7): 7 desde que se sumaron las de cancelación; se cuenta del registro, no un literal.
+    await expect(tpl).toHaveCount(WA_TEMPLATE_KEYS.length);
+    await expect(tpl.filter({ hasText: "Aprobada" })).toHaveCount(WA_TEMPLATE_KEYS.length, { timeout: 1_000 });
   }).toPass({ timeout: 30_000 });
 
   const fx = readFixture();
@@ -173,6 +175,8 @@ test("whatsapp 3: turno de mañana → «Turno agendado» sale solo y el histori
   await dialog.getByLabel("Servicio").selectOption(fx.serviceId);
   await dialog.getByRole("combobox", { name: "Buscar paciente" }).fill(person.lastName);
   await dialog.getByRole("option", { name: new RegExp(person.lastName) }).first().click();
+  // GA WA2 (BK-E2E, D-BK-1): la hora manual va plegada detrás de «¿Otro horario? Cargalo a mano»: se abre antes de cargarla.
+  await dialog.getByRole("button", { name: "¿Otro horario? Cargalo a mano" }).click();
   await dialog.locator('input[type="date"]').first().fill(day);
   await dialog.getByLabel("Hora", { exact: true }).selectOption("16");
   await dialog.getByLabel("Minutos", { exact: true }).selectOption("00");

@@ -293,7 +293,7 @@ test.describe("[IMP-E2E] Importar pacientes", () => {
     expect(await db.patient.count({ where: { tenantId: f.tenantId, importBatchId: batchId, assignedPractitionerId: { not: null } } })).toBe(0);
 
     // Reporte CSV: una fila por fila del archivo y sin PHI (ni nombres ni DNI).
-    const rep = await readDownload(page, () => page.getByRole("link", { name: IMPORT_COPY.reportCta }).click());
+    const rep = await readDownload(page, () => page.getByRole("button", { name: IMPORT_COPY.reportCta }).click());
     expect(rep.name).toMatch(/\.csv$/);
     const lines = rep.text.trim().split(/\r?\n/);
     expect(lines.length).toBeGreaterThanOrEqual(synth.rows.length + 1);
@@ -349,6 +349,8 @@ test.describe("[IMP-E2E] Importar pacientes", () => {
     await expect(modal).toBeVisible();
     await modal.getByLabel("Profesional").selectOption(f.owner.practitionerId);
     await modal.getByLabel("Servicio").selectOption(f.serviceId);
+    // GA WA2 (BK-E2E, D-BK-1): la hora manual va plegada detrás de «¿Otro horario? Cargalo a mano»: se abre antes de cargarla.
+    await modal.getByRole("button", { name: "¿Otro horario? Cargalo a mano" }).click();
     await modal.locator('input[type="date"]').first().fill(arDay(1));
     await modal.getByLabel("Hora", { exact: true }).selectOption("15");
     await modal.getByLabel("Minutos", { exact: true }).selectOption("00");
@@ -498,7 +500,8 @@ test.describe("[IMP-E2E-7] ficha: Sexo, otros teléfonos/emails y chip «Import 
           await drawer.getByRole("button", { name: "Agregar teléfono" }).click();
           await drawer.getByRole("textbox", { name: "Otros emails" }).fill(`familia.${key}@example.org`);
           await drawer.getByRole("button", { name: "Agregar email" }).click();
-          await expect(drawer.getByRole("button", { name: "Quitar 11 4444-0001" })).toBeVisible();
+          // GA WA2 (TEL-U-PAT1, C-TEL-1): el chip muestra el número normalizado (10 dígitos sin 0 ni 15 = celular ambiguo).
+          await expect(drawer.getByRole("button", { name: "Quitar +54 9 11 4444-0001" })).toBeVisible();
           // La Secretaria no atiende: elige el profesional a cargo (obligatorio para ella; el Titular queda a cargo solo).
           const lead = drawer.getByLabel(/Profesional a cargo/);
           if (await lead.count()) await lead.selectOption(f.owner.practitionerId);

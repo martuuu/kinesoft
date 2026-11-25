@@ -283,7 +283,7 @@ test.describe("[CF6D-E2E] Importar: nota del consultorio, «No importar», «Apl
     expect(shared.ePhone, "E entró con celular").not.toBe("");
 
     // ── Reporte (C-QF-IMP7): «Con nota» = «Sí» en A y F1, vacío en el resto; el texto nunca ──
-    const rep = await readDownload(page, () => page.getByRole("link", { name: IMPORT_COPY.reportCta }).click());
+    const rep = await readDownload(page, () => page.getByRole("button", { name: IMPORT_COPY.reportCta }).click());
     const { header, rows } = reportRows(rep.text);
     expect(header).toContain("Con nota");
     const repRow = (n: number) => rows.find((r) => r["Fila"] === String(n))!;
@@ -460,7 +460,7 @@ test.describe("[CF6D-E2E] Importar: nota del consultorio, «No importar», «Apl
     expect((await db.patient.findUniqueOrThrow({ where: { id: shared.patientF1 }, select: { officeNote: true } })).officeNote).toBe(noteF);
 
     // Reporte: A con NOTE_KEPT y «Con nota: Sí», el texto nunca; B «Marcado «No importar»».
-    const rep = await readDownload(page, () => page.getByRole("link", { name: IMPORT_COPY.reportCta }).click());
+    const rep = await readDownload(page, () => page.getByRole("button", { name: IMPORT_COPY.reportCta }).click());
     const { rows } = reportRows(rep.text);
     const repRow = (n: number) => rows.find((r) => r["Fila"] === String(n))!;
     expect(repRow(A)["Motivos"]).toContain("La ficha ya tenía una nota del consultorio: no la cambiamos.");

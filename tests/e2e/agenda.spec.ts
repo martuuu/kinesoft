@@ -16,6 +16,8 @@ async function fillNewBooking(page: Page, o: { serviceId: string; patientQuery: 
   await dialog.getByLabel("Servicio").selectOption(o.serviceId);
   await dialog.getByRole("combobox", { name: "Buscar paciente" }).fill(o.patientQuery);
   await dialog.getByRole("option", { name: o.patientName }).first().click();
+  // GA WA2 (BK-E2E, D-BK-1): la hora manual va plegada detrás de «¿Otro horario? Cargalo a mano»: se abre antes de cargarla.
+  await dialog.getByRole("button", { name: "¿Otro horario? Cargalo a mano" }).click();
   await dialog.locator('input[type="date"]').first().fill(o.day);
   await dialog.getByLabel("Hora", { exact: true }).selectOption(o.hh);
   await dialog.getByLabel("Minutos", { exact: true }).selectOption("00");

@@ -630,6 +630,7 @@ export async function fakeGraphHandle(req: Request): Promise<Response> {
   // Resumable Upload API (WA-S6). El id de la app no es numérico en el fake (`DEV_WAFAKE_LITERALS`): va antes del ruteo
   // por id de WABA/número.
   if (method === "POST" && a === appId() && b === "uploads" && parts.length === 2) return uploadSessionStart(req, url);
+  if (method === "GET" && a === appId() && b === "subscriptions" && parts.length === 2) return appSubscriptions(req);
   if (method === "POST" && a?.startsWith("upload:") && parts.length === 1) return uploadSessionData(req, a, url);
 
   if (a && ID_RE.test(a)) {
@@ -662,6 +663,28 @@ function signupPage(url: URL): Response {
     return html(signupPageHtml({ action, appId: "", configId: "", error: "El app_id o el config_id no son los de la app (WHATSAPP_APP_ID / WHATSAPP_CONFIG_ID)." }), 400);
   }
   return html(signupPageHtml({ action, appId: appId(), configId: configId(), coexistence: q.get("feature") === COEXISTENCE_FEATURE }));
+}
+
+/**
+ * GA WA2 · [GA-WA2-DIAG] (S17): los campos del webhook a nivel de APP (en Meta: App Dashboard › WhatsApp › Configuración ›
+ * campos del webhook). Son los 4 de EXTERNAL-CONFIG §0.13 y NINGUNO de coexistencia (`smb_message_echoes`, `history`,
+ * `smb_app_state_sync`): D-WA2-6, no se sincroniza nada de la app WhatsApp Business. Meta los lista con
+ * `GET /{app-id}/subscriptions` y el app token (`appId|secret`); el diagnose hace el MISMO pedido contra el sandbox.
+ */
+export const FAKE_APP_WEBHOOK_FIELDS = ["messages", "message_template_status_update", "account_update", "phone_number_quality_update"] as const;
+
+function appSubscriptions(req: Request): Response {
+  if (bearer(req) !== `${appId()}|${appSecret()}`) return graphError(400, 190, "Invalid OAuth access token - Cannot parse access token");
+  return json({
+    data: [
+      {
+        object: "whatsapp_business_account",
+        callback_url: `${appUrl()}/api/webhooks/whatsapp`,
+        active: true,
+        fields: FAKE_APP_WEBHOOK_FIELDS.map((name) => ({ name, version: "v23.0" })),
+      },
+    ],
+  });
 }
 
 /** `extras.featureType` del Embedded Signup de coexistencia (el mismo valor que manda `FB.login`). */

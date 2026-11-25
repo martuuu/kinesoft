@@ -51,6 +51,8 @@ test("[CF-E2E] otro servicio a la misma hora: aviso, «Elegir otro horario» no 
     await dialog.getByLabel("Servicio").selectOption(fx.cappedService.id);
     await dialog.getByRole("combobox", { name: "Buscar paciente" }).fill(newcomer.lastName);
     await dialog.getByRole("option", { name: new RegExp(newcomer.lastName) }).first().click();
+    // GA WA2 (BK-E2E, D-BK-1): la hora manual va plegada detrás de «¿Otro horario? Cargalo a mano»: se abre antes de cargarla.
+    await dialog.getByRole("button", { name: "¿Otro horario? Cargalo a mano" }).click();
     await dialog.locator('input[type="date"]').first().fill(day);
     await dialog.getByLabel("Hora", { exact: true }).selectOption("10");
     await dialog.getByLabel("Minutos", { exact: true }).selectOption("00");

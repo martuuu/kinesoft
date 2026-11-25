@@ -34,6 +34,22 @@
  *         limit), 190 (token) y el timeout, clasificados por `classifyGraphError`.
  *   [S13] PARTNER_REMOVED (`account_update`) revoca el token: después, `debug_token` da `is_valid: false`.
  *
+ *   GA WA2 · [GA-WA2-DIAG] coexistencia (el número sigue en la app WhatsApp Business del celular; diseño
+ *   `wip-20/ga-wa2-design.md` §B «Embedded Signup con coexistencia» y «Fake y diagnose (B8)»):
+ *   [S14] El popup con `featureType: whatsapp_business_app_onboarding` termina en
+ *         `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING` con `waba_id` (el `phone_number_id` puede no venir) y
+ *         `/{waba}/phone_numbers` lista UN número: el server lo resuelve así (0 o >1 → `phone_not_in_waba`).
+ *   [S15] Sin `/register`: el número ya está en la Cloud API, `GET /{phone}?fields=is_on_biz_app,platform_type` da
+ *         `is_on_biz_app=true` y `platform_type=CLOUD_API` (lo que verifica `runSetupSteps` para pasar a REGISTERED).
+ *   [S16] Operativa sin `smb_app_data`: la app nunca pide la sincronización de contactos ni historial (D-WA2-6) y aun
+ *         así el número de coexistencia envía y recibe los estados.
+ *   [S17] Sin suscribir `smb_*` ni `history`: los campos del webhook de la app (`GET /{app-id}/subscriptions`) son los 4
+ *         de EXTERNAL-CONFIG §0.13 y `subscribed_apps` no pide campos de más. Un eco de la app (`smb_message_echoes`) que
+ *         igual llegue lo ignora la ruta con 200 sin tocar la base (eso lo prueba `tests/integration/ga-wa2-wh.test.ts`).
+ *   [S18] El WABA de coexistencia acepta las 7 plantillas (UTILITY, es_AR) y envía (las de cancelación incluidas).
+ *   [S19] Desconectar desde la app (WhatsApp Business › Configuración › Cuenta › Plataforma comercial) produce
+ *         `account_update` PARTNER_REMOVED y después `debug_token` da `is_valid: false`.
+ *
  * Seguridad: imprime ✓/✗ y códigos. Nunca tokens, codes, PINs, secretos ni teléfonos completos.
  *
  * Uso:
@@ -43,8 +59,17 @@
  *   #     npx tsx --conditions=react-server scripts/diagnose-whatsapp.ts --sandbox \
  *   #       --code <code del popup, < 30 s> --waba <waba_id> --phone-number-id <id> --pin <6 dígitos> --to <+549…>
  *   #   → S1-S7 y S12 automáticos; S8-S11 y S13 se miran en el log del webhook (instrucciones al final).
+ *   # Coexistencia (SOLO Martin, OTRA alta: el popup con la opción de coexistencia y un número que esté en la app
+ *   # WhatsApp Business; sin --pin ni --phone-number-id: el número se resuelve del WABA y NUNCA se registra):
+ *   #   WHATSAPP_MODE=sandbox WHATSAPP_APP_ID=… WHATSAPP_APP_SECRET=… NEXT_PUBLIC_APP_URL=https://<túnel> \
+ *   #     npx tsx --conditions=react-server scripts/diagnose-whatsapp.ts --sandbox --coexistence \
+ *   #       --code <code del popup, < 30 s> --waba <waba_id> --to <+549…>
+ *   #   → S1, S2, S4, S12 y S14-S18 automáticos; S19 se mira en el log del webhook.
  * Sale con código 1 si algún supuesto automático da ✗.
  */
+
+import * as fs from "node:fs";
+import * as path from "node:path";
 
 const NAME = "diagnose-whatsapp";
 type Check = { id: string; desc: string; pass: boolean | null; detail: string };
@@ -112,9 +137,13 @@ async function runFake(): Promise<void> {
   const fakeBase = `${APP}${graph.WA_FAKE_PATH}`;
   type Hook = { raw: string; signature: string | null; signatureOk: boolean; body: Record<string, unknown> };
   const hooks: Hook[] = [];
+  const graphCalls: { method: string; path: string; body: string | null }[] = [];
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     if (url.startsWith(fakeBase)) {
+      // [S17] qué le pide la app al simulador (método, ruta y cuerpo), para afirmar lo que NO manda.
+      const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+      graphCalls.push({ method, path: new URL(url).pathname, body: typeof init?.body === "string" ? init.body : null });
       const res = fake.fakeGraphHandle(input instanceof Request && !init ? input : new Request(url, init));
       // Como un fetch de verdad: si el caller aborta (timeout de `graph.ts`), la promesa rechaza aunque el fake siga
       // colgado (el número mágico …0003). Sin esto el timeout de S12 se vería como un 200.
@@ -376,6 +405,194 @@ async function runFake(): Promise<void> {
     const pass = v.field === "account_update" && v.value.event === "PARTNER_REMOVED" && dbg.ok && !dbg.data.isValid && !list.ok && list.errorClass === "auth";
     return { pass, detail: `debug_token is_valid ${dbg.ok ? dbg.data.isValid : "error"} · listar ${errDetail(list)}` };
   });
+
+  // ── GA WA2 · coexistencia (S14..S19) ─────────────────────────────────────────────────────────────────────────────
+  const { parseSignupMessage, WA_COEXISTENCE_FINISH } = await import("../components/configuracion/panels/whatsapp-signup");
+  const coex = { wabaId: "", phoneNumberId: "", token: "" };
+
+  /** El popup del simulador, como lo aprieta el consultorio: devuelve el mensaje crudo que la ventana le postea a la app. */
+  const popup = async (includePhone: boolean): Promise<{ raw: unknown; event: unknown; data: Record<string, unknown> }> => {
+    const res = await fetch(`${fakeBase}/dialog/signup`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        app_id: L.WHATSAPP_APP_ID,
+        config_id: L.WHATSAPP_CONFIG_ID,
+        decision: "finish",
+        grant: "both",
+        feature: fake.COEXISTENCE_FEATURE,
+        include_phone: includePhone ? "1" : "0",
+      }),
+    });
+    const html = await res.text();
+    // `signupDoneHtml` embebe el STRING JSON que Meta postea (`var m="…"`): se lee igual que lo lee la ventana de la app.
+    const lit = /var m=("(?:[^"\\]|\\.)*");var o=/.exec(html)?.[1];
+    const raw: unknown = lit ? JSON.parse(lit) : null;
+    const obj = (typeof raw === "string" ? JSON.parse(raw) : raw) as { event?: unknown; data?: Record<string, unknown> } | null;
+    return { raw, event: obj?.event, data: obj?.data ?? {} };
+  };
+
+  await step("S14", "el FINISH de coexistencia trae waba_id (sin phone_number_id) y phone_numbers lista UNO", async () => {
+    const bare = await popup(false);
+    const parsed = parseSignupMessage(bare.raw);
+    if (!parsed || parsed.event !== "FINISH" || !parsed.code) return { pass: false, detail: `evento ${String(bare.event)} · parse ${parsed?.event ?? "null"}` };
+    const ex = await graph.exchangeCode(parsed.code);
+    if (!ex.ok) return { pass: false, detail: `canje ${errDetail(ex)}` };
+    const phones = await graph.listPhoneNumbers(ex.data.accessToken, parsed.wabaId);
+    if (!phones.ok) return { pass: false, detail: `phone_numbers ${errDetail(phones)}` };
+    coex.wabaId = parsed.wabaId;
+    coex.phoneNumberId = phones.data[0]?.id ?? "";
+    coex.token = ex.data.accessToken;
+    // La variante con el id tildado (`include_phone`): el parser lo toma, pero la app no depende de que venga.
+    const withPhone = parseSignupMessage((await popup(true)).raw);
+    const pass =
+      bare.event === WA_COEXISTENCE_FINISH &&
+      typeof bare.data.waba_id === "string" &&
+      !("phone_number_id" in bare.data) &&
+      parsed.phoneNumberId === null &&
+      phones.data.length === 1 &&
+      withPhone?.event === "FINISH" &&
+      withPhone.phoneNumberId !== null;
+    return { pass, detail: `${String(bare.event)} · ${phones.data.length} número(s) en el WABA` };
+  });
+
+  await step("S15", "sin /register: is_on_biz_app=true y platform_type=CLOUD_API desde el alta", async () => {
+    if (!coex.token) return { pass: false, detail: "sin alta de S14" };
+    const sub = await graph.subscribeApp(coex.token, coex.wabaId);
+    const p = await graph.getPhone(coex.token, coex.phoneNumberId);
+    if (!p.ok) return { pass: false, detail: `GET phone ${errDetail(p)}` };
+    // Registrar con PIN sacaría el número de la app del celular: el simulador lo rechaza (en Meta NO se prueba).
+    const reg = await graph.registerPhone(coex.token, coex.phoneNumberId, "246810");
+    const pass = sub.ok && p.data.isOnBizApp === true && p.data.platformType === "CLOUD_API" && !reg.ok;
+    return { pass, detail: `is_on_biz_app ${String(p.data.isOnBizApp)} · ${p.data.platformType} · register ${errDetail(reg)}` };
+  });
+
+  await step("S16", "operativa sin smb_app_data: la app no lo pide y el número envía con estados", async () => {
+    if (!coex.token) return { pass: false, detail: "sin alta de S14" };
+    const callers = smbAppDataCallers();
+    const { TEST_TEMPLATE } = await import("../lib/whatsapp/templates");
+    const r = await graph.sendTemplate(coex.token, coex.phoneNumberId, {
+      to: "+5491155550100",
+      name: TEST_TEMPLATE.name,
+      language: TEST_TEMPLATE.language,
+      components: [],
+      callbackData: "diag-coex-0001",
+    });
+    if (!r.ok) return { pass: false, detail: `envío ${errDetail(r)}` };
+    const n = hooks.length;
+    await fake.fakeGraphAdvance(r.data.wamid, "delivered");
+    const sts = hooks.slice(n).map((h) => (valueOf(h).value.statuses as Record<string, unknown>[] | undefined)?.[0]?.status);
+    const pass = callers.length === 0 && sts.join(",") === "sent,delivered";
+    return { pass, detail: `smb_app_data en ${callers.length ? callers.join(",") : "ningún módulo"} · estados ${sts.join(" → ")}` };
+  });
+
+  await step("S17", "sin smb_* ni history: 4 campos de webhook, subscribed_apps sin campos y el eco llega firmado", async () => {
+    if (!coex.token) return { pass: false, detail: "sin alta de S14" };
+    const fields = await appWebhookFields(graph, L.WHATSAPP_APP_ID, L.WHATSAPP_APP_SECRET);
+    if (!fields.ok) return { pass: false, detail: fields.detail };
+    const subscribeBodies = graphCalls.filter((c) => c.path.endsWith("/subscribed_apps") && c.method === "POST").map((c) => c.body);
+    const n = hooks.length;
+    await fake.fakeGraphAppEcho({ phoneNumberId: coex.phoneNumberId, to: "+5491155550100", text: "hola desde el celular" });
+    // Que la ruta lo ignore (200 `ignored`, sin base) lo prueba `tests/integration/ga-wa2-wh.test.ts`: el handler
+    // (`webhook-internal.ts`) no se puede importar fuera de Next (usa `next/cache`). Acá: que llega firmado y con ese campo.
+    const echo = hooks[n];
+    const pass =
+      fields.pass &&
+      subscribeBodies.length > 0 &&
+      subscribeBodies.every((b) => !b || !/subscribed_fields|override_callback/.test(b)) &&
+      valueOf(echo).field === "smb_message_echoes" &&
+      echo.signatureOk;
+    return { pass, detail: `${fields.detail} · subscribed_apps sin campos · eco ${valueOf(echo).field ?? "no llegó"}` };
+  });
+
+  await step("S18", "el WABA de coexistencia acepta las 7 plantillas (UTILITY) y envía", async () => {
+    if (!coex.token) return { pass: false, detail: "sin alta de S14" };
+    const { WA_TEMPLATE_KEYS } = await import("../lib/whatsapp/types");
+    const handle = await graph.uploadHeaderSample(coex.token, L.WHATSAPP_APP_ID, {
+      bytes: graph.documentHeaderSamplePdf(),
+      mimeType: "application/pdf",
+      filename: "ejemplo.pdf",
+    });
+    if (!handle.ok) return { pass: false, detail: `header_handle ${errDetail(handle)}` };
+    const created: string[] = [];
+    for (const key of WA_TEMPLATE_KEYS) {
+      const spec = TEMPLATE_SPECS[key];
+      const c = await graph.createTemplate(coex.token, coex.wabaId, {
+        name: spec.name,
+        language: spec.language,
+        category: spec.category,
+        components: graph.templateCreateComponents(spec, spec.header === "DOCUMENT" ? { headerHandle: handle.data.handle } : {}),
+      });
+      if (!c.ok) return { pass: false, detail: `${spec.name} ${errDetail(c)}` };
+      created.push(spec.name);
+    }
+    await fake.fakeGraphDecideTemplates({ wabaId: coex.wabaId, names: created, decision: "APPROVED" });
+    const list = await graph.listTemplates(coex.token, coex.wabaId);
+    if (!list.ok) return { pass: false, detail: `listar ${errDetail(list)}` };
+    const approved = created.filter((name) => list.data.some((t) => t.name === name && t.status === "APPROVED"));
+    const at = new Date(Date.now() + 48 * 3600_000);
+    const sendKey = async (key: "BOOKING_CANCELLED" | "BOOKINGS_CANCELLED", cb: string) => {
+      const built = buildTemplateParams(key, { firstName: "Martina", clinicName: "Consultorio de prueba", scheduledFor: at, count: 3 });
+      return graph.sendTemplate(coex.token, coex.phoneNumberId, {
+        to: "+5491155550100",
+        name: built.name,
+        language: built.language,
+        components: graph.templateSendComponents(built),
+        callbackData: cb,
+      });
+    };
+    const one = await sendKey("BOOKING_CANCELLED", "diag-coex-bx");
+    const many = await sendKey("BOOKINGS_CANCELLED", "diag-coex-bxs");
+    const allUtility = WA_TEMPLATE_KEYS.every((k) => TEMPLATE_SPECS[k].category === "UTILITY");
+    const pass = WA_TEMPLATE_KEYS.length === 7 && approved.length === 7 && allUtility && one.ok && many.ok;
+    return { pass, detail: `${approved.length}/${WA_TEMPLATE_KEYS.length} aprobadas · cancelado ${errDetail(one)} · lote ${errDetail(many)}` };
+  });
+
+  await step("S19", "desconectar desde la app: PARTNER_REMOVED (con disconnection_info) y debug_token inválido", async () => {
+    if (!coex.token) return { pass: false, detail: "sin alta de S14" };
+    const n = hooks.length;
+    await fake.fakeGraphPartnerRemoved(coex.wabaId, { fromApp: true });
+    const v = valueOf(hooks[n]);
+    const entryId = (hooks[n]?.body.entry as { id?: string }[] | undefined)?.[0]?.id;
+    const dbg = await graph.debugToken(coex.token);
+    const info = v.value.disconnection_info as Record<string, unknown> | undefined;
+    // La app rutea por `entry.id` (WABA) y mira solo `event`: `disconnection_info` se informa, no se exige.
+    const pass = v.field === "account_update" && v.value.event === "PARTNER_REMOVED" && entryId === coex.wabaId && dbg.ok && !dbg.data.isValid;
+    return { pass, detail: `debug_token is_valid ${dbg.ok ? dbg.data.isValid : "error"} · disconnection_info ${info ? String(info.initiated_by) : "no vino"}` };
+  });
+}
+
+/** [S16] Los módulos de la app que piden la sincronización de la app WhatsApp Business (`smb_app_data`): tiene que ser
+ * ninguno (D-WA2-6). El simulador no cuenta: no es código que hable con Meta. Lee del disco, sin red ni base. */
+function smbAppDataCallers(): string[] {
+  const roots = ["lib/whatsapp", "lib", "app/api/webhooks/whatsapp", "components/configuracion/panels"].map((r) => path.resolve(process.cwd(), r));
+  const out = new Set<string>();
+  for (const dir of roots) {
+    if (!fs.existsSync(dir)) throw new Error(`no existe ${path.relative(process.cwd(), dir)}: correr desde la raíz del repo`);
+    for (const f of fs.readdirSync(dir)) {
+      if (!/\.(ts|tsx)$/.test(f) || /^fake-graph/.test(f)) continue;
+      const full = path.join(dir, f);
+      if (fs.statSync(full).isFile() && fs.readFileSync(full, "utf8").includes("smb_app_data")) out.add(path.relative(process.cwd(), full));
+    }
+  }
+  return [...out];
+}
+
+/** [S17] Los campos del webhook de la APP (`GET /{app-id}/subscriptions`, app token). Los mismos en el simulador y en Meta. */
+const WEBHOOK_FIELDS_EXPECTED = ["account_update", "message_template_status_update", "messages", "phone_number_quality_update"];
+async function appWebhookFields(
+  graph: typeof import("../lib/whatsapp/graph"),
+  appId: string,
+  appSecret: string
+): Promise<{ ok: boolean; pass: boolean; detail: string }> {
+  const r = await graph.graphFetch(`/${encodeURIComponent(appId)}/subscriptions`, { token: `${appId}|${appSecret}` });
+  if (!r.ok) return { ok: false, pass: false, detail: `subscriptions ${errDetail(r)}` };
+  const data = ((r.data as { data?: unknown })?.data ?? []) as { object?: string; active?: boolean; fields?: { name?: string }[] }[];
+  const waba = data.find((d) => d.object === "whatsapp_business_account");
+  const names = (waba?.fields ?? []).map((f) => String(f.name)).sort();
+  const coexistence = names.filter((n) => n.startsWith("smb_") || n === "history");
+  const pass = Boolean(waba?.active) && coexistence.length === 0 && names.join(",") === WEBHOOK_FIELDS_EXPECTED.join(",");
+  return { ok: true, pass, detail: `campos ${names.join(",") || "ninguno"}${coexistence.length ? ` · de más: ${coexistence.join(",")}` : ""}` };
 }
 
 // ── Sandbox (solo Martin) ───────────────────────────────────────────────────────────────────────────────────────
@@ -394,6 +611,13 @@ async function runSandbox(): Promise<number> {
   const phoneNumberId = argValue("phone-number-id");
   const pin = argValue("pin");
   const to = argValue("to");
+  if (hasFlag("coexistence")) {
+    if (!code || !wabaId || !to) {
+      console.error(`[${NAME}] Coexistencia: faltan --code --waba --to (+549…). Sin --pin: el número de coexistencia NO se registra.`);
+      return 2;
+    }
+    return runSandboxCoexistence(code, wabaId, to);
+  }
   if (!code || !wabaId || !phoneNumberId || !pin || !/^[0-9]{6}$/.test(pin) || !to) {
     console.error(`[${NAME}] Faltan --code --waba --phone-number-id --pin (6 dígitos) --to (+549…). El code vive 30 s.`);
     return 2;
@@ -460,6 +684,115 @@ async function runSandbox(): Promise<number> {
   check("S10", "GET verify", null, "manual: «Verificar y guardar» en la consola de Meta con WHATSAPP_WEBHOOK_VERIFY_TOKEN");
   check("S11", "media + header DOCUMENT", null, "manual: compartir una ficha por WhatsApp desde la app");
   check("S13", "PARTNER_REMOVED", null, "manual: quitar la app desde Meta Business y ver account_update en el log");
+  for (const id of ["S14", "S15", "S16", "S17", "S18", "S19"]) {
+    check(id, "coexistencia", null, "otra corrida: --sandbox --coexistence con un alta de coexistencia");
+  }
+  return 0;
+}
+
+/**
+ * GA WA2 · [GA-WA2-DIAG] S14..S19 contra Meta (SOLO Martin): un alta CON coexistencia (`WHATSAPP_SIGNUP_FEATURE` puesto
+ * en local, número que está en la app WhatsApp Business del celular). Nunca llama a `/register` (sacaría el número de
+ * la app) ni a `smb_app_data` (D-WA2-6). Crea las plantillas que falten en ese WABA (las mismas 7 que crea la app al
+ * conectar): Meta las revisa; si todavía no hay ninguna aprobada, el envío de S18 queda manual.
+ */
+async function runSandboxCoexistence(code: string, wabaId: string, to: string): Promise<number> {
+  const graph = await import("../lib/whatsapp/graph");
+  const { TEST_TEMPLATE, TEMPLATE_SPECS, buildTemplateParams } = await import("../lib/whatsapp/templates");
+  const { WA_TEMPLATE_KEYS } = await import("../lib/whatsapp/types");
+  const appId = process.env.WHATSAPP_APP_ID ?? "";
+  const appSecret = process.env.WHATSAPP_APP_SECRET ?? "";
+
+  let token = "";
+  await step("S1", "canje del code de coexistencia (un uso; vive 30 s)", async () => {
+    const r = await graph.exchangeCode(code);
+    if (!r.ok) return { pass: false, detail: errDetail(r) };
+    token = r.data.accessToken;
+    const again = await graph.exchangeCode(code);
+    return { pass: !again.ok, detail: `reuso ${errDetail(again)}` };
+  });
+  if (!token) {
+    console.error(`[${NAME}] Sin token no sigue (¿el code venció? pedí otro en el popup y corré enseguida).`);
+    return 1;
+  }
+  await step("S2", "debug_token: app_id propio, is_valid, WABA en los dos scopes", async () => {
+    const r = await graph.debugToken(token);
+    if (!r.ok) return { pass: false, detail: errDetail(r) };
+    const has = (s: string) => r.data.granularScopes.some((g) => g.scope === s && g.targetIds.includes(wabaId));
+    return {
+      pass: r.data.appId === appId && r.data.isValid && has("whatsapp_business_management") && has("whatsapp_business_messaging"),
+      detail: r.data.granularScopes.map((g) => g.scope).join(","),
+    };
+  });
+  let phoneId = "";
+  await step("S14", "phone_numbers del WABA de coexistencia lista UNO (el FINISH se mira en la consola del navegador)", async () => {
+    const r = await graph.listPhoneNumbers(token, wabaId);
+    if (!r.ok) return { pass: false, detail: errDetail(r) };
+    phoneId = r.data.length === 1 ? r.data[0].id : "";
+    return { pass: r.data.length === 1, detail: `${r.data.length} número(s)` };
+  });
+  check("S14", "evento del popup", null, "manual: el postMessage es FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING con waba_id (anotá si trae phone_number_id)");
+  await step("S4", "subscribed_apps (sin campos de más)", async () => {
+    const r = await graph.subscribeApp(token, wabaId);
+    return { pass: r.ok, detail: errDetail(r) };
+  });
+  await step("S15", "sin /register: is_on_biz_app=true y platform_type=CLOUD_API", async () => {
+    if (!phoneId) return { pass: false, detail: "sin número (S14)" };
+    const r = await graph.getPhone(token, phoneId);
+    if (!r.ok) return { pass: false, detail: errDetail(r) };
+    return { pass: r.data.isOnBizApp === true && r.data.platformType === "CLOUD_API", detail: `is_on_biz_app ${String(r.data.isOnBizApp)} · ${r.data.platformType}` };
+  });
+  await step("S16", "operativa sin smb_app_data: la app no lo pide y hello_world sale", async () => {
+    if (!phoneId) return { pass: false, detail: "sin número (S14)" };
+    const callers = smbAppDataCallers();
+    const r = await graph.sendTemplate(token, phoneId, { to, name: TEST_TEMPLATE.name, language: TEST_TEMPLATE.language, components: [], callbackData: "diag-coex-0001" });
+    return { pass: callers.length === 0 && r.ok, detail: `smb_app_data en ${callers.length ? callers.join(",") : "ningún módulo"} · envío ${r.ok ? "wamid recibido" : errDetail(r)}` };
+  });
+  await step("S17", "campos del webhook de la app: los 4, sin smb_* ni history", async () => {
+    const f = await appWebhookFields(graph, appId, appSecret);
+    return { pass: f.pass, detail: f.detail };
+  });
+  await step("S18", "las 7 plantillas en el WABA de coexistencia (crea las que falten, UTILITY)", async () => {
+    const before = await graph.listTemplates(token, wabaId);
+    if (!before.ok) return { pass: false, detail: errDetail(before) };
+    const missing = WA_TEMPLATE_KEYS.filter((k) => !before.data.some((t) => t.name === TEMPLATE_SPECS[k].name && t.language === TEMPLATE_SPECS[k].language));
+    let handle: string | undefined;
+    if (missing.some((k) => TEMPLATE_SPECS[k].header === "DOCUMENT")) {
+      const h = await graph.uploadHeaderSample(token, appId, { bytes: graph.documentHeaderSamplePdf(), mimeType: "application/pdf", filename: "ejemplo.pdf" });
+      if (!h.ok) return { pass: false, detail: `header_handle ${errDetail(h)}` };
+      handle = h.data.handle;
+    }
+    const errs: string[] = [];
+    for (const k of missing) {
+      const spec = TEMPLATE_SPECS[k];
+      const c = await graph.createTemplate(token, wabaId, {
+        name: spec.name,
+        language: spec.language,
+        category: spec.category,
+        components: graph.templateCreateComponents(spec, spec.header === "DOCUMENT" && handle ? { headerHandle: handle } : {}),
+      });
+      if (!c.ok) errs.push(`${spec.name} ${errDetail(c)}`);
+    }
+    const after = await graph.listTemplates(token, wabaId);
+    const st = after.ok ? WA_TEMPLATE_KEYS.map((k) => `${TEMPLATE_SPECS[k].name}:${after.data.find((t) => t.name === TEMPLATE_SPECS[k].name)?.status ?? "—"}`) : [];
+    return { pass: errs.length === 0 && after.ok, detail: (errs.length ? errs.join(" · ") : st.join(" ")).slice(0, 400) };
+  });
+  await step("S18", "envío UTILITY por el número de coexistencia (cs_turno_cancelado si ya está aprobada)", async () => {
+    if (!phoneId) return { pass: false, detail: "sin número (S14)" };
+    const list = await graph.listTemplates(token, wabaId);
+    const spec = TEMPLATE_SPECS.BOOKING_CANCELLED;
+    if (!list.ok || !list.data.some((t) => t.name === spec.name && t.status === "APPROVED")) {
+      return { pass: true, detail: `${spec.name} todavía no aprobada: volver a correr cuando Meta la apruebe` };
+    }
+    const built = buildTemplateParams("BOOKING_CANCELLED", { firstName: "Prueba", clinicName: "Consultorio de prueba", scheduledFor: new Date(Date.now() + 48 * 3600_000), count: null });
+    const r = await graph.sendTemplate(token, phoneId, { to, name: built.name, language: built.language, components: graph.templateSendComponents(built), callbackData: "diag-coex-bx" });
+    return { pass: r.ok, detail: r.ok ? "wamid recibido" : errDetail(r) };
+  });
+  await step("S12", "token inválido → 190 / auth", async () => {
+    const r = await graph.listTemplates("token-invalido-diag", wabaId);
+    return { pass: !r.ok && r.errorClass === "auth", detail: errDetail(r) };
+  });
+  check("S19", "desconectar desde la app", null, "manual: en el celular WhatsApp Business › Configuración › Cuenta › Plataforma comercial › desconectar; ver account_update PARTNER_REMOVED en el log y anotar si trae disconnection_info");
   return 0;
 }
 

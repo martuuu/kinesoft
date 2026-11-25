@@ -311,6 +311,8 @@ test("[CF5-E4] crear un turno sin red → toast de red, el modal queda abierto c
     await dialog.getByLabel("Servicio").selectOption(f.serviceA.id);
     await dialog.getByRole("combobox", { name: "Buscar paciente" }).fill(patient.lastName);
     await dialog.getByRole("option", { name: new RegExp(patient.lastName) }).first().click();
+    // GA WA2 (BK-E2E, D-BK-1): la hora manual va plegada detrás de «¿Otro horario? Cargalo a mano»: se abre antes de cargarla.
+    await dialog.getByRole("button", { name: "¿Otro horario? Cargalo a mano" }).click();
     await dialog.locator('input[type="date"]').first().fill(day);
     await dialog.getByLabel("Hora", { exact: true }).selectOption("12");
     await dialog.getByLabel("Minutos", { exact: true }).selectOption("00");
