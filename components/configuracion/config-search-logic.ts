@@ -109,9 +109,9 @@ export function normalizeSearchText(s: string): string {
 const ROLE_FLAGS: readonly ConfigSearchFlag[] = ["tenantAdmin", "sensitive", "custody"];
 const OFF_FLAGS: readonly ConfigSearchFlag[] = ["evoluciones", "onlinePayments"];
 /** Pestañas que se caen por una función apagada (las de `OFF_TABS` del mapa por rol, C-SET4.2). */
-const FEATURE_TABS: readonly ConfigTabKey[] = ["cobros-online", "whatsapp", "directorio", "mercado-pago"];
+const FEATURE_TABS: readonly ConfigTabKey[] = ["cobros-online", "whatsapp", "directorio", "mercado-pago", "mi-whatsapp"];
 /** Pestañas personales de quien atiende: si no se ven, es porque no atiende. */
-const CLINICAL_TABS: readonly ConfigTabKey[] = ["mi-agenda", "mercado-pago"];
+const CLINICAL_TABS: readonly ConfigTabKey[] = ["mi-agenda", "mercado-pago", "mi-whatsapp"];
 
 /**
  * `null` = la opción se ofrece. Si no, el motivo, en este orden: el rol (lo que maneja el titular o un administrador)

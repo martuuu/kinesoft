@@ -33,19 +33,38 @@
  * libre» puede caer fuera de la grilla (paso 30 y `firstFree` en 15) y se
  * muestra igual, con aviso si queda elegido (`offGridPickTime`).
  *
+ * GA WA2 (BK-U2, `ga-wa2-design.md` §C «Días con libres»): la tira de días va en TODOS los anchos (el «‹ Hoy ›» del
+ * escritorio se fue) y cada chip dice «6 libres» / «Lleno» / «—» con una sola consulta por ventana de 14 días
+ * (`listAvailableDays`, solo con un profesional puntual: en «cualquiera» los chips no cuentan). En el escritorio ‹ ›
+ * pasan de a 7. Si el día elegido no tiene libres, «Próximo día con horarios: jue 12/11 →» lo lleva al próximo con
+ * un toque; NO salta solo (el staff puede querer ese día igual, como sobreturno o a mano). La hora manual quedó
+ * plegada detrás de «¿Otro horario? Cargalo a mano» (D-BK-1, `schedule-section.tsx`): los textos de acá la nombran
+ * así en vez de «la fecha y hora de abajo», que ya no está a la vista.
+ *
  * Accesibilidad: cada grilla es un `radiogroup` con roving tabindex (←→↑↓,
  * Home/End saltan los no elegibles); el estado de carga se anuncia en una
  * región `aria-live`. Fechas: todo en DayKey AR y `slot.time` del server; el
  * cliente no recalcula horas con el huso del navegador.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { listAvailableSlots } from "@/lib/availability-actions";
+import { listAvailableDays, listAvailableSlots } from "@/lib/availability-actions";
 import { ServicesHintPath } from "./service-section";
 import styles from "./booking-modal.module.css";
-import { dayChips } from "./day-chips";
+import {
+  availableDaysQuery,
+  dayAvailabilityView,
+  deskPageOf,
+  inStrip,
+  nextDayTarget,
+  pageStrip,
+  stripChips,
+  stripFor,
+  type StripState,
+} from "./day-chips";
 import { servicesFixHint, type ServicesHintViewer } from "./services-hint";
 import type {
   AnySlots,
+  AvailableDay,
   ListSlotsResult,
   PractitionerSlots,
   StaffSlot,
@@ -56,15 +75,15 @@ import {
   anyRows,
   chipView,
   createSequencer,
-  dayLabelLong,
   firstFreeView,
   groupByHour,
   offGridPickTime,
   slotStepHeader,
   moveRoving,
+  nextDayWithFreeLabel,
+  OTHER_TIME_CTA,
   rovingEntry,
   sanitizeDuration,
-  shiftDay,
   slotQueryKey,
   summarizeSlots,
   todayDayKey,
@@ -95,6 +114,8 @@ type Load<T> =
   | { status: "error"; error: string };
 
 const GENERIC_ERROR = "No pudimos cargar los horarios. Probá de nuevo.";
+/** GA WA2 (BK-U2, D-BK-1): la hora manual ya no está a la vista; se la nombra por su botón. */
+const OFF_GRID_HINT = `Para cargar fuera de grilla, tocá «${OTHER_TIME_CTA}».`;
 
 /**
  * Pide `listAvailableSlots` con debounce. `query` null = no pedir (falta la
@@ -140,6 +161,41 @@ function useSlots<T extends ListSlotsResult>(
   return { state, retry };
 }
 
+/**
+ * GA WA2 (BK-U2): la tira de días con libres (`listAvailableDays`), mismo debounce y secuencia que `useSlots`. Si
+ * falla, los chips quedan sin conteo (no se muestra error: la grilla del día tiene el suyo y es la que importa).
+ */
+function useDays(query: Parameters<typeof listAvailableDays>[0] | null, key: string): AvailableDay[] | null {
+  const [days, setDays] = useState<AvailableDay[] | null>(null);
+  const seq = useRef(createSequencer());
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  useEffect(() => {
+    const q = queryRef.current;
+    const s = seq.current;
+    setDays(null);
+    if (!q) {
+      s.cancel();
+      return;
+    }
+    const n = s.next();
+    const t = setTimeout(() => {
+      listAvailableDays(q)
+        .then((res) => {
+          if (s.isCurrent(n)) setDays(res.ok ? res.data : null);
+        })
+        .catch(() => {
+          if (s.isCurrent(n)) setDays(null);
+        });
+    }, SLOT_QUERY_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(t);
+      s.cancel();
+    };
+  }, [key]);
+  return days;
+}
+
 export function SlotPicker(props: SlotPickerProps) {
   const {
     practitionerId,
@@ -165,12 +221,30 @@ export function SlotPicker(props: SlotPickerProps) {
     onDayChange?.(next);
   };
 
+  // GA WA2 (BK-U2): ventana de la tira. Se recalcula solo si el día elegido cae afuera (una celda lejana, «Usar» el
+  // primer libre de otro día) o en la otra mitad del escritorio; ‹ › la mueven sin tocar el día elegido.
+  const [strip, setStrip] = useState<StripState>(() => stripFor(props.dayKey, today));
+  useEffect(() => {
+    setStrip((cur) => {
+      if (!inStrip(cur.start, day)) return stripFor(day, today);
+      const page = deskPageOf(cur.start, day);
+      return page === cur.page ? cur : { ...cur, page };
+    });
+  }, [day, today]);
+
   const labelOf = useCallback(
     (pid: string) => practitionerLabels?.[pid] ?? "Profesional",
     [practitionerLabels]
   );
 
   const dur = sanitizeDuration(durationMin);
+  const daysQuery = availableDaysQuery({ practitionerId, serviceId, start: strip.start, locationId, patientId, durationMin: dur });
+  const days = useDays(
+    daysQuery,
+    daysQuery ? [daysQuery.practitionerId, daysQuery.serviceId, daysQuery.from, daysQuery.locationId ?? "", daysQuery.patientId ?? "", dur ?? ""].join("|") : "none"
+  );
+  const nextFree = nextDayTarget(days, day);
+
   const base = { serviceId, dayKey: day, locationId, patientId, insurerId, durationMin: dur };
   const mainKey = slotQueryKey({ practitionerId, ...base });
   const main = useSlots<ListSlotsResult>(
@@ -218,9 +292,16 @@ export function SlotPicker(props: SlotPickerProps) {
         gap: 8,
       }}
     >
-      {/* MB2-BOOK: ‹ Hoy › en el escritorio, chips de día en el celular (CSS: uno u otro). */}
-      <DayNav day={day} today={today} onGo={goTo} />
-      <DayChips day={day} today={today} onGo={goTo} />
+      {/* GA WA2 (BK-U2): la tira de días en todos los anchos; en el escritorio, 7 a la vez con ‹ ›. */}
+      <DayChips
+        day={day}
+        today={today}
+        onGo={goTo}
+        strip={strip}
+        onPage={(dir) => setStrip((cur) => pageStrip(cur, dir))}
+        days={days}
+      />
+      {nextFree && <NextDayLink day={nextFree} onGo={goTo} />}
 
       {!serviceId ? (
         <Muted>Elegí una práctica para ver los horarios disponibles.</Muted>
@@ -279,40 +360,49 @@ const navBtn: React.CSSProperties = {
   cursor: "pointer",
 };
 
-function DayNav({ day, today, onGo }: { day: string; today: string; onGo: (d: string) => void }) {
+/** GA WA2 (BK-U2): «Próximo día con horarios: jue 12/11 →». Un toque lleva a ese día; no salta solo. */
+export function NextDayLink({ day, onGo }: { day: string; onGo: (d: string) => void }) {
   return (
-    <div className={styles.dayNav}>
-      <button type="button" style={navBtn} onClick={() => onGo(shiftDay(day, -1))} aria-label="Día anterior">
-        ‹
+    <div>
+      <button type="button" className={styles.nextDay} onClick={() => onGo(day)}>
+        {nextDayWithFreeLabel(day)}
       </button>
-      <button
-        type="button"
-        style={{ ...navBtn, opacity: day === today ? 0.5 : 1, cursor: day === today ? "default" : "pointer" }}
-        onClick={() => onGo(today)}
-        disabled={day === today}
-      >
-        Hoy
-      </button>
-      <button type="button" style={navBtn} onClick={() => onGo(shiftDay(day, 1))} aria-label="Día siguiente">
-        ›
-      </button>
-      <span
-        aria-live="polite"
-        style={{ marginLeft: 6, fontSize: 13, fontWeight: 700, color: "var(--navy-900)" }}
-        title={dayLabelLong(day, today)}
-      >
-        {dayLabelLong(day, today)}
-      </span>
     </div>
   );
 }
 
+function Chevron({ dir }: { dir: 1 | -1 }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={dir === 1 ? "m9 6 6 6-6 6" : "m15 6-6 6 6 6"} />
+    </svg>
+  );
+}
+
 /**
- * MB2-BOOK (C-MB2-SCR): chips de día del celular (dos semanas desde hoy, `dayChips`). Radiogroup con roving tabindex
- * como la grilla de horarios: ←/→ mueven y eligen. Bajo 768 reemplaza al `DayNav` (CSS); en el escritorio no se ve.
+ * MB2-BOOK (C-MB2-SCR) + GA WA2 (BK-U2): la tira de días, en todos los anchos. Radiogroup con roving tabindex como la
+ * grilla de horarios: ←/→ mueven y eligen. Cada chip suma «6 libres» / «Lleno» / «—» si llegó `days`. En el escritorio
+ * se ve la mitad `strip.page` de la ventana (CSS con `data-page` / `data-desk`) y ‹ › (`onPage`) pasan de a 7; en el
+ * celular se ven los 14 con scroll y ‹ › no están. Sin `strip`, la ventana sale del día elegido (como en MB2).
  */
-export function DayChips({ day, today, onGo }: { day: string; today: string; onGo: (d: string) => void }) {
-  const chips = dayChips(day, today);
+export function DayChips({
+  day,
+  today,
+  onGo,
+  strip,
+  onPage,
+  days = null,
+}: {
+  day: string;
+  today: string;
+  onGo: (d: string) => void;
+  strip?: StripState;
+  onPage?: (dir: 1 | -1) => void;
+  days?: ReadonlyArray<AvailableDay> | null;
+}) {
+  const s = strip ?? stripFor(day, today);
+  const chips = stripChips(s.start, today);
+  const byKey = new Map((days ?? []).map((d) => [d.dayKey, d]));
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const current = chips.findIndex((c) => c.key === day);
   const onKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
@@ -324,33 +414,51 @@ export function DayChips({ day, today, onGo }: { day: string; today: string; onG
     onGo(chips[next].key);
   };
   return (
-    <div role="radiogroup" aria-label="Día" className={styles.dayChips}>
-      {chips.map((c, i) => {
-        const on = c.key === day;
-        return (
-          <button
-            key={c.key}
-            ref={(el) => {
-              refs.current[i] = el;
-            }}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            aria-label={c.label}
-            tabIndex={on || (current < 0 && i === 0) ? 0 : -1}
-            className={styles.dayChip}
-            onClick={() => onGo(c.key)}
-            onKeyDown={(e) => onKey(e, i)}
-          >
-            <span className={styles.dayChipTop} aria-hidden="true">
-              {c.top}
-            </span>
-            <span className={styles.dayChipBottom} aria-hidden="true">
-              {c.bottom}
-            </span>
-          </button>
-        );
-      })}
+    <div className={styles.dayStrip}>
+      {onPage && (
+        <button type="button" className={styles.dayPage} onClick={() => onPage(-1)} aria-label="Semana anterior">
+          <Chevron dir={-1} />
+        </button>
+      )}
+      <div role="radiogroup" aria-label="Día" className={styles.dayChips} data-page={s.page}>
+        {chips.map((c, i) => {
+          const on = c.key === day;
+          const avail = dayAvailabilityView(byKey.get(c.key));
+          return (
+            <button
+              key={c.key}
+              ref={(el) => {
+                refs.current[i] = el;
+              }}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              aria-label={avail ? `${c.label}, ${avail.aria}` : c.label}
+              tabIndex={on || (current < 0 && i === 0) ? 0 : -1}
+              className={styles.dayChip}
+              data-desk={c.desk}
+              onClick={() => onGo(c.key)}
+              onKeyDown={(e) => onKey(e, i)}
+            >
+              <span className={styles.dayChipTop} aria-hidden="true">
+                {c.top}
+              </span>
+              <span className={styles.dayChipBottom} aria-hidden="true">
+                {c.bottom}
+              </span>
+              {/* Siempre el renglón (vacío mientras carga): que los chips no cambien de alto al llegar el conteo. */}
+              <span className={styles.dayChipFree} data-tone={avail?.tone ?? "none"} aria-hidden="true">
+                {avail?.text ?? "\u00a0"}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {onPage && (
+        <button type="button" className={styles.dayPage} onClick={() => onPage(1)} aria-label="Semana siguiente">
+          <Chevron dir={1} />
+        </button>
+      )}
     </div>
   );
 }
@@ -429,8 +537,8 @@ export function PractitionerGrid({
       {data.slots.length === 0 ? (
         <Muted>
           {lock.status === "locked"
-            ? `Día bloqueado${lock.detail ? `: ${lock.detail}` : ""}. Podés cargar fuera de grilla con la fecha y hora de abajo.`
-            : "Sin horario de atención este día. Podés cargar fuera de grilla con la fecha y hora de abajo."}
+            ? `Día bloqueado${lock.detail ? `: ${lock.detail}` : ""}. ${OFF_GRID_HINT}`
+            : `Sin horario de atención este día. ${OFF_GRID_HINT}`}
         </Muted>
       ) : (
         <>

@@ -117,15 +117,16 @@ describe("[CF-U2] encabezado «Horarios cada N min»", () => {
 describe("[CF-U2] hora manual más visible", () => {
   it("[CF-U2] estado: abrir enfoca (nonce) y marca manual; editar a mano marca manual; elegir un chip lo apaga", () => {
     let s = MANUAL_ENTRY_INITIAL;
-    expect(s).toEqual({ manual: false, focusNonce: 0 });
+    // GA WA2 (BK-U1, D-BK-1): el estado suma `edited` (abierta y editada no se pliega con un chip; ver [GA-BK-K8]).
+    expect(s).toEqual({ manual: false, focusNonce: 0, edited: false });
     s = manualEntryReducer(s, { type: "open" });
-    expect(s).toEqual({ manual: true, focusNonce: 1 });
+    expect(s).toEqual({ manual: true, focusNonce: 1, edited: false });
     s = manualEntryReducer(s, { type: "open" });
     expect(s.focusNonce).toBe(2);
     s = manualEntryReducer(s, { type: "picked" });
-    expect(s).toEqual({ manual: false, focusNonce: 2 });
+    expect(s).toEqual({ manual: false, focusNonce: 2, edited: false });
     s = manualEntryReducer(s, { type: "edit" });
-    expect(s).toEqual({ manual: true, focusNonce: 2 });
+    expect(s).toEqual({ manual: true, focusNonce: 2, edited: true });
     // Editar estando en manual no crea un estado nuevo (sin re-render de más).
     expect(manualEntryReducer(s, { type: "edit" })).toBe(s);
   });
@@ -135,7 +136,7 @@ describe("[CF-U2] hora manual más visible", () => {
     expect(off.cta).toBe("¿Otro horario? Cargalo a mano");
     expect(off.label).toBe("Fecha y hora");
     expect(off.highlighted).toBe(false);
-    const on = manualEntryView({ manual: true, focusNonce: 1 }, true);
+    const on = manualEntryView({ manual: true, focusNonce: 1, edited: false }, true);
     expect(on.label).toBe("Fecha y hora exacta");
     expect(on.highlighted).toBe(true);
     expect(on.hint).toMatch(/fuera de la grilla/);

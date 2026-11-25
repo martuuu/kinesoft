@@ -115,8 +115,21 @@ export type WaConsentDefaultView = {
 };
 
 /** Configuración → WhatsApp (`getWhatsAppPanel`). `null` en la action = el actor no ve la pestaña. */
+/**
+ * GA WA2 (WA2-U-CLINIC): datos del consultorio para la vista previa de la respuesta automática (misma regla que
+ * `loadReplyContext` de `reply-internal.ts`). `{telefono}` lo calcula el cliente con `contactForAutoReply`.
+ */
+export type WaAutoReplyPreview = {
+  clinicName: string;
+  phone: string | null;
+  whatsapp: string | null;
+  email: string | null;
+  turneroUrl: string | null;
+};
+
 export type WaPanel = {
   mode: WaMode;
+  autoReplyPreview?: WaAutoReplyPreview | null;
   /** La cuenta viva, o la última desconectada (para «Desconectado el …»), o null (nunca se conectó). */
   account: WaAccountView | null;
   /** Conectar, retomar y desconectar: solo el Titular (`account.owner`), con step-up. */
@@ -136,6 +149,7 @@ export type WaPanel = {
 /** Pestaña «Mi WhatsApp» (`getMyWhatsAppPanel`). `null` en la action = el actor no tiene profesional propio. */
 export type WaMyPanel = {
   mode: WaMode;
+  autoReplyPreview?: WaAutoReplyPreview | null;
   account: WaAccountView | null;
   /** El consultorio tiene una cuenta ACTIVE en el modo vigente: la propia queda de respaldo (copy `clinicHasActive`). */
   clinicHasActive: boolean;

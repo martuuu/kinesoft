@@ -211,17 +211,23 @@ describe("[MB2-BOOK14] chips de día (celular)", () => {
 
   it("render: radiogroup «Día» con el elegido marcado y nombres completos", () => {
     const html = renderToStaticMarkup(<DayChips day="2026-11-11" today="2026-11-10" onGo={() => {}} />);
-    expect(html).toContain(`<div role="radiogroup" aria-label="Día" class="${modalStyles.dayChips}">`);
+    // GA WA2 (BK-U2): la tira suma `data-page` (la mitad que ve el escritorio, 0 = la del día elegido).
+    expect(html).toContain(`<div role="radiogroup" aria-label="Día" class="${modalStyles.dayChips}" data-page="0">`);
     expect(html).toMatch(/role="radio" aria-checked="true" aria-label="Mañana, miércoles 11\/11" tabindex="0"/);
     expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
   });
 
-  it("CSS: chips solo < 768 (el ‹ Hoy › del escritorio se oculta ahí)", () => {
+  // GA WA2 (BK-U2, `ga-wa2-design.md` §C «Días con libres»): INVERTIDO. Antes los chips eran solo del celular y el
+  // escritorio tenía «‹ Hoy ›» (`.dayNav`); ahora la tira con «6 libres» va en todos los anchos (7 a la vez con ‹ ›
+  // en el escritorio) y `.dayNav` ya no existe. En el celular siguen los 14 con scroll y sin ‹ ›.
+  it("CSS: chips en todos los anchos; ‹ › solo en el escritorio; ya no hay `.dayNav`", () => {
     const css = src(MODAL_CSS);
-    expect(rule(topLevel(css), ".dayChips")).toMatch(/display: none/);
+    expect(rule(topLevel(css), ".dayChips")).toMatch(/display: flex/);
+    expect(rule(topLevel(css), ".dayChips")).not.toMatch(/display: none/);
     const phone = mediaBlocks(css, "(max-width: 767px)");
-    expect(rule(phone, ".dayChips")).toMatch(/display: flex/);
-    expect(rule(phone, ".dayNav")).toMatch(/display: none/);
+    expect(rule(phone, ".dayChips")).toMatch(/overflow-x: auto/);
+    expect(rule(phone, ".dayPage")).toMatch(/display: none/);
+    expect(css).not.toMatch(/\.dayNav\b/);
   });
 });
 

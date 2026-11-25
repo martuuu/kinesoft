@@ -79,8 +79,10 @@ describe("[IAM-4b] modal de turno nuevo sin profesional por defecto", () => {
     const html = renderToStaticMarkup(<BookingModal {...base} practitioners={TWO} defaultPractitionerId={null} />);
     expect(selectedValue(html, "practitionerId")).toBe("");
     expect(html).toContain("Elegí un profesional");
-    // Sin profesional no se piden horarios libres.
-    expect(html).toContain("Elegí el profesional y el servicio para ver los horarios libres.");
+    // GA WA2 (BK-U1, invertido): el servicio va primero (sin profesional, el selector «cualquiera»), así que la ayuda
+    // ya no pide el profesional.
+    expect(html).toContain("Elegí el servicio para ver días y horarios.");
+    expect(html).not.toContain("Elegí el profesional y el servicio");
   });
 
   it("con default (filtro o profesional del usuario) queda ese, sin placeholder", () => {

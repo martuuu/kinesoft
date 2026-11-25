@@ -292,6 +292,8 @@ const TAB_KEYWORDS: Partial<Record<ConfigTabKey, string>> = {
   avisos: "notificaciones push dispositivos celular",
   "mi-agenda": "agenda propia",
   "mercado-pago": "mp cobrar cuenta",
+  // GA WA2 (WA2-U-MINE): «whatsapp» solo ya trae la del consultorio; acá lo que dice quien busca su número.
+  "mi-whatsapp": "whatsapp numero propio mi celular avisos recordatorios respuesta automatica app business coexistencia",
   general: "nombre razon social cuit datos fiscales contacto logo",
   sedes: "sede sucursal direccion salas consultorios donde atienden",
   "sitio-web": "pagina web sitio",

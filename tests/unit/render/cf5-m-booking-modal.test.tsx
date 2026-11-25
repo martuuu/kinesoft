@@ -106,7 +106,6 @@ describe("[CF5-M3] aviso de servicios como PathHint", () => {
         services={[]}
         serviceId=""
         onServiceChange={() => {}}
-        serviceEnabled={null}
         viewer={viewer}
       />
     );

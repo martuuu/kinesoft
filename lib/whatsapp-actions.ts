@@ -43,6 +43,9 @@ import { z } from "zod";
 import { assertWritable, getActor, type Actor } from "@/lib/session";
 import { capabilitiesForActor } from "@/lib/authz";
 import { isActorPractitioner } from "@/lib/practitioner-scope";
+import { TENANT_ACCESS_SELECT } from "@/lib/tenant-access";
+import { bookingHref } from "@/lib/public-booking-links";
+import { isPublicTurneroOpen } from "@/lib/public-booking-internal";
 import { getSessionUser } from "@/lib/session-user";
 import { requireStepUp } from "@/lib/two-factor-step-up";
 import { env, whatsappGraphVersion, whatsappMode } from "@/lib/env";
@@ -73,6 +76,7 @@ import {
   WA_CONNECT_TARGETS,
   WA_SIGNUP_ERROR_COPY,
   WA_TEST_DAILY_LIMIT,
+  type WaAutoReplyPreview,
   type WaConnectInput,
   type WaConnectStart,
   type WaConnectTarget,
@@ -466,18 +470,50 @@ export async function sendWhatsAppTest(input: { phone: string; target?: WaConnec
 // ── Consentimiento por defecto (B2, D-WA2-10) ────────────────────────────────────────────────────────────────
 
 async function readConsentDefault(tenantId: string, canManage: boolean): Promise<WaConsentDefaultView | null> {
+  return (await readPanelTenant(tenantId, canManage)).consentDefault;
+}
+
+/**
+ * La fila del Tenant que leen los paneles, en UNA sentencia: el consentimiento por defecto y los datos de la vista previa
+ * de la respuesta automática (handoff de WA2-U-CLINIC; misma regla que `loadReplyContext` de `reply-internal.ts`: el
+ * turnero solo si está abierto, `isPublicTurneroOpen`).
+ */
+async function readPanelTenant(
+  tenantId: string,
+  canManage: boolean
+): Promise<{ consentDefault: WaConsentDefaultView | null; autoReplyPreview: WaAutoReplyPreview | null }> {
   const t = await runWithRls(tenantId, (tx) =>
     tx.tenant.findFirst({
       where: { id: tenantId },
-      select: { waConsentDefault: true, waConsentDefaultAt: true, waConsentDefaultVersion: true },
+      select: {
+        waConsentDefault: true,
+        waConsentDefaultAt: true,
+        waConsentDefaultVersion: true,
+        name: true,
+        slug: true,
+        phone: true,
+        whatsapp: true,
+        publicEmail: true,
+        publicBookingEnabled: true,
+        ...TENANT_ACCESS_SELECT,
+      },
     })
   );
-  if (!t) return null;
+  if (!t) return { consentDefault: null, autoReplyPreview: null };
   return {
-    on: t.waConsentDefault,
-    at: t.waConsentDefaultAt?.toISOString() ?? null,
-    version: t.waConsentDefaultVersion,
-    canManage,
+    consentDefault: {
+      on: t.waConsentDefault,
+      at: t.waConsentDefaultAt?.toISOString() ?? null,
+      version: t.waConsentDefaultVersion,
+      canManage,
+    },
+    autoReplyPreview: {
+      clinicName: t.name,
+      phone: t.phone,
+      whatsapp: t.whatsapp,
+      email: t.publicEmail,
+      turneroUrl: isPublicTurneroOpen(t) ? `${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}${bookingHref(t.slug)}` : null,
+    },
   };
 }
 
@@ -586,9 +622,9 @@ export async function getWhatsAppPanel(): Promise<WaPanel | null> {
   if (!caps.has("tenant.sensitive")) return null;
   const canManage = !actor.support && caps.has("account.owner");
   const account = await loadAccountView(actor.tenantId);
-  const [left, consentDefault, practitionerAccounts] = await Promise.all([
+  const [left, tenantRow, practitionerAccounts] = await Promise.all([
     testsLeftFor(actor.tenantId, account),
-    readConsentDefault(actor.tenantId, !actor.support && caps.has("account.manage")),
+    readPanelTenant(actor.tenantId, !actor.support && caps.has("account.manage")),
     canManage ? loadPractitionerAccountRows(actor.tenantId) : Promise.resolve([]),
   ]);
   return {
@@ -598,7 +634,8 @@ export async function getWhatsAppPanel(): Promise<WaPanel | null> {
     canConfigure: true,
     testsLeftToday: left,
     coexistenceAvailable: coexistenceAvailable(),
-    consentDefault,
+    consentDefault: tenantRow.consentDefault,
+    autoReplyPreview: tenantRow.autoReplyPreview,
     practitionerAccounts,
   };
 }
@@ -614,9 +651,10 @@ export async function getMyWhatsAppPanel(): Promise<WaMyPanel | null> {
   if (!pid) return null;
   const mode = whatsappMode();
   const account = await loadAccountView(actor.tenantId, { kind: "practitioner", practitionerId: pid });
-  const [left, clinic] = await Promise.all([
+  const [left, clinic, tenantRow] = await Promise.all([
     testsLeftFor(actor.tenantId, account),
     mode === "off" ? Promise.resolve(null) : getLiveAccountsCached(actor.tenantId).then((a) => a.clinic),
+    mode === "off" ? Promise.resolve(null) : readPanelTenant(actor.tenantId, false),
   ]);
   return {
     mode,
@@ -625,5 +663,6 @@ export async function getMyWhatsAppPanel(): Promise<WaMyPanel | null> {
     coexistenceAvailable: coexistenceAvailable(),
     canManage: !actor.support,
     testsLeftToday: left,
+    autoReplyPreview: tenantRow?.autoReplyPreview ?? null,
   };
 }

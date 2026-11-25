@@ -190,9 +190,11 @@ describe("[ARC-U-AG7] gate por fila del perfil", async () => {
 });
 
 describe("[ARC-U-AG8] «Nuevo turno» no ofrece servicios archivados (ARC-SVC-H4, W2-REV-6)", () => {
-  it("el picker filtra `archived` (salvo el elegido) antes de servicesForPractitioner", () => {
+  // GA WA2 (BK-U1): el select ya no filtra con `servicesForPractitioner` (lo dejaba vacío, el bug del 24-nov): agrupa
+  // con `serviceOptionGroups`. El filtro de archivados sigue ANTES, sobre `liveServices`.
+  it("el picker filtra `archived` (salvo el elegido) antes de serviceOptionGroups", () => {
     const src = read(MODAL);
-    expect(src).toMatch(/servicesForPractitioner\(liveServices, enabledServiceIds, practitionerId, serviceId\)/);
+    expect(src).toMatch(/serviceOptionGroups\(liveServices, enabledServiceIds, practitionerId, serviceId\)/);
     // ZF2: `isArchivedService(s)` pasó a `s.archived` (el tipo de `Props["services"]` ya trae el campo).
     expect(src).toMatch(/services\.filter\(\(s\) => !s\.archived \|\| s\.id === serviceId\)/);
   });

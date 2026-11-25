@@ -7,7 +7,7 @@ import { AnimatePresence } from "framer-motion";
 import { useTweaks } from "@/components/layout/tweaks-context";
 import { useToast } from "@/components/ui/toast";
 import { useNavigate } from "@/hooks/use-navigate";
-import { localToARIso, toARDateKey } from "@/lib/datetime-ar";
+import { toARDateKey } from "@/lib/datetime-ar";
 import { dayWindow, instantAt } from "@/lib/availability/day";
 import {
   DEFAULT_AGENDA_VISIBILITY,
@@ -1375,16 +1375,6 @@ export function AgendaClient(props: Props) {
           : selectedIds[0]
         : ownPractitionerId;
 
-  // Default datetime for the "Nuevo turno" button (no slot clicked):
-  // the anchor day at the start of business hours, in AR wall-clock.
-  // Previously this fell back to `anchor.toISOString()` (local midnight),
-  // which dropped new turnos at 00:00 — off-screen above the timeline and
-  // outside the visible hour range. See item: "Externos no se ven".
-  const defaultCreateISO = useMemo(() => {
-    const hh = String(hours.start).padStart(2, "0");
-    return localToARIso(`${dayKey}T${hh}:00`);
-  }, [dayKey, hours.start]);
-
   // ── Navegación (DayKeys AR, `lib/agenda-client-state`) ─────────────────────
   const go = (next: { view?: AgendaView; dayKey?: string; open?: string }) =>
     navigate(
@@ -1906,7 +1896,9 @@ export function AgendaClient(props: Props) {
         {creating && (
           <BookingModal
             key="booking-create"
-            defaultISO={creating.defaultISO ?? defaultCreateISO}
+            // GA WA2 (BK): el botón «Nuevo turno» precarga solo el día; la hora la da la celda o el servicio (orden servicio → días → horas).
+            defaultISO={creating.defaultISO}
+            defaultDayKey={dayKey}
             defaultPatientId={creating.defaultPatientId ?? null}
             defaultPractitionerId={creating.practitionerId ?? defaultPractitionerId}
             services={props.services}

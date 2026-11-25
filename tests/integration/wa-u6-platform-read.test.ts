@@ -11,11 +11,17 @@
  *    webhook global salen bien;
  *  - en el DTO serializado no aparece ningún teléfono (ni el E.164, ni el displayPhone, ni la máscara de los mensajes),
  *    ni el phoneNumberId, ni el wabaId completo, ni un valor de las variables de Meta.
+ *
+ * GA WA2 (WA2-U-PLAT, D-WA2-15): la lectura pasó a UNA FILA POR CUENTA y el total de plantillas es el que la cuenta
+ * tiene que tener (`WA_TEMPLATE_KEYS.length`, 7 desde M42c con las de cancelación), no las filas que tiene. Por eso las
+ * filas se buscan por `accountId` y el total sale de la constante (antes estaba fijo en 5). La regla nueva y el
+ * desempate por cuenta los cubre `ga-wa2-plat.test.ts` `[GA-WA2-PLAT*]`.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 import type { PrismaClient } from "@prisma/client";
 import { ForbiddenError } from "@/lib/session";
 import { getPlatformWhatsAppOverview } from "@/lib/platform-whatsapp-read";
+import { WA_TEMPLATE_KEYS } from "@/lib/whatsapp/types";
 import { asUser } from "@/tests/helpers/actor";
 import { ownerClient, createEphemeralTenant, uniqueSuffix, type EphemeralTenant } from "@/tests/helpers/tenant-factory";
 import { installFakeGraph, connectFakeWhatsApp, FAKE_WA, FAKE_WA_PHONES, type FakeWhatsAppAccount, type InstalledFakeGraph } from "@/tests/helpers/whatsapp-fake";
@@ -139,14 +145,17 @@ describe.skipIf(!RUN)("[WA-U6] getPlatformWhatsAppOverview", () => {
     expect(o.env.every((e) => e.present)).toBe(true);
     expect(o.stats.lastWebhookAt).toBe(webhookAt.toISOString());
 
-    const a = o.stats.accounts.find((r) => r.tenantId === A.tenantId)!;
+    const a = o.stats.accounts.find((r) => r.accountId === accA.accountId)!;
     expect(a).toMatchObject({
       tenantName: expect.stringMatching(/^Test /),
       status: "ACTIVE",
       qualityRating: "GREEN",
       messagingLimit: "TIER_250",
-      templatesApproved: 5,
-      templatesTotal: 5,
+      tenantId: A.tenantId,
+      owner: { kind: "clinic" },
+      coexistence: false,
+      templatesApproved: WA_TEMPLATE_KEYS.length,
+      templatesTotal: WA_TEMPLATE_KEYS.length,
       lastWebhookAt: webhookAt.toISOString(),
       lastErrorCode: "rate_limit:131056",
       wabaIdTail: accA.wabaId.slice(-4),
@@ -157,11 +166,12 @@ describe.skipIf(!RUN)("[WA-U6] getPlatformWhatsAppOverview", () => {
       { code: "undeliverable:131026", count: 1 },
     ]);
 
-    const b = o.stats.accounts.find((r) => r.tenantId === B.tenantId)!;
+    const b = o.stats.accounts.find((r) => r.accountId === accB.accountId)!;
     expect(b).toMatchObject({
       status: "REAUTH_REQUIRED",
+      tenantId: B.tenantId,
       templatesApproved: 0,
-      templatesTotal: 5,
+      templatesTotal: WA_TEMPLATE_KEYS.length,
       messages7d: { sent: 0, delivered: 0, read: 0, failed: 0, skipped: 0 },
       topErrors: [],
     });

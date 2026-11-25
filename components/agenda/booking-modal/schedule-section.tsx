@@ -41,6 +41,14 @@
  *     Cargalo a mano» lleva el foco a la HORA de la entrada manual (la fecha
  *     casi siempre ya es la del día que se mira) y la resalta con un rótulo
  *     «Fecha y hora exacta» + ayuda. Estado puro en `manualEntryReducer`.
+ *   • GA WA2 · BK-U1 (diseño `wip-20/ga-wa2-design.md` §C, D-BK-1): `gate` (`scheduleGate`) ordena el bloque como
+ *     pidió Martin el 24-nov («lo de abajo depende de lo de arriba»). `needService` = plegado «Fecha y hora · Se
+ *     habilita al elegir el servicio», sin Duración ni aviso en vivo (desde una celda, «Horario de la celda: …. Elegí
+ *     el servicio para confirmarlo»). Con servicio: días → horas (el `slotPicker`) → Duración, y la hora manual PLEGADA
+ *     detrás de «¿Otro horario? Cargalo a mano» (`manualEntryView.collapsed`): antes estaba siempre a la vista,
+ *     `required` y precargada antes del servicio, así que el formulario pedía la hora primero. Plegada muestra
+ *     «Elegido: lun 05/10 · 09:00» y el aviso en vivo. Sin `gate` = `slots` (el comportamiento de antes).
+ *     El `<input type="hidden" name="scheduledFor">` sale SIEMPRE: el submit y el dirty-guard lo leen.
  *   • `onInstantStatus?: (c: InstantCheck | null) => void` — el último
  *     resultado, por si index quiere usarlo (p. ej. preparar el prompt de
  *     bloqueado/fuera de horario). Es un aviso: la decisión final es del
@@ -53,7 +61,7 @@ import styles from "./booking-modal.module.css";
 import { classifyBookingInstant } from "@/lib/availability-actions";
 import type { InstantCheck } from "@/lib/availability-actions-types";
 import { isoToARLocalInput, localToARIso } from "@/lib/datetime-ar";
-import { roomBusyLiveLine } from "@/lib/booking-modal-state";
+import { cellPendingLine, pickedLine, roomBusyLiveLine, SCHEDULE_NEEDS_SERVICE_COPY, type ScheduleGate } from "@/lib/booking-modal-state";
 import {
   MANUAL_ENTRY_INITIAL,
   SLOT_QUERY_DEBOUNCE_MS,
@@ -111,6 +119,7 @@ export function ScheduleSection({
   onInstantChange,
   classify,
   onInstantStatus,
+  gate = "slots",
 }: {
   /** Instante inicial (ISO) que viene de la celda clickeada en la agenda. */
   defaultISO?: string;
@@ -122,6 +131,8 @@ export function ScheduleSection({
   onInstantChange?: (iso: string | null) => void;
   classify?: ScheduleClassifyContext | null;
   onInstantStatus?: (c: InstantCheck | null) => void;
+  /** GA WA2 (BK-U1): qué muestra el bloque (`scheduleGate`). Sin él, `slots`. */
+  gate?: ScheduleGate;
 }) {
   const [local, setLocal] = useState(() => (defaultISO ? isoToARLocalInput(defaultISO) : ""));
   const localRef = useRef(local);
@@ -230,8 +241,40 @@ export function ScheduleSection({
     };
   }, [key]);
 
+  // El hidden viaja siempre (submit y dirty-guard), aunque el bloque esté plegado.
+  const hidden = <input type="hidden" name="scheduledFor" value={local} />;
+
+  if (gate === "needService") {
+    return (
+      <div data-schedule-gate="needService" style={{ display: "grid", gap: 4 }}>
+        <div style={{ fontSize: 12 }}>
+          <span style={{ fontWeight: 600, color: "var(--navy-500)" }}>{SCHEDULE_NEEDS_SERVICE_COPY.title}</span>
+          <span style={{ color: "var(--navy-400)" }}> · {SCHEDULE_NEEDS_SERVICE_COPY.hint}</span>
+        </div>
+        {iso && <div style={{ fontSize: 12, color: "var(--navy-500)" }}>{cellPendingLine(iso)}</div>}
+        {hidden}
+      </div>
+    );
+  }
+  // Par inválido sin nadie que atienda el servicio: no hay horarios que ofrecer (la tarjeta de arriba lo explica y el
+  // guardado lo frena con `scheduleSubmitError`); no se invita a cargar una hora que igual no se puede guardar.
+  if (gate === "notOffered" && !slotPicker) return <div data-schedule-gate="notOffered">{hidden}</div>;
+
+  const duration = (
+    <FormField
+      label="Duración"
+      tooltip="En minutos"
+      name="durationMin"
+      type="number"
+      min={15}
+      max={240}
+      value={durationMin}
+      onChange={(v) => onDurationMinChange(Math.max(15, Math.min(240, Number(v) || 45)))}
+    />
+  );
+
   return (
-    <div style={{ display: "grid", gap: 8 }}>
+    <div data-schedule-gate={gate} style={{ display: "grid", gap: 8 }}>
       {slotPicker}
       {manualView.cta && (
         <div>
@@ -240,6 +283,8 @@ export function ScheduleSection({
             variant="ghost"
             size="sm"
             aria-controls={manualId}
+            aria-expanded={!manualView.collapsed}
+            data-manual-cta=""
             onClick={() => dispatchManual({ type: "open" })}
           >
             {manualView.cta}
@@ -257,26 +302,24 @@ export function ScheduleSection({
             : undefined
         }
       >
-        {/* Controlado: FormField no emite el hidden en ese modo, va abajo. */}
-        <FormField
-          label={manualView.label}
-          hint={manualView.hint ?? undefined}
-          type="datetime-local"
-          required
-          value={local}
-          onChange={onManual}
-        />
-        <input type="hidden" name="scheduledFor" value={local} />
-        <FormField
-          label="Duración"
-          tooltip="En minutos"
-          name="durationMin"
-          type="number"
-          min={15}
-          max={240}
-          value={durationMin}
-          onChange={(v) => onDurationMinChange(Math.max(15, Math.min(240, Number(v) || 45)))}
-        />
+        {manualView.collapsed ? (
+          // D-BK-1: plegada, el horario elegido en la lista (o el de la celda) se lee en una línea.
+          <div style={{ alignSelf: "end", paddingBottom: 10, fontSize: 13, fontWeight: 600, color: "var(--navy-900)" }}>
+            {iso ? pickedLine(iso) : null}
+          </div>
+        ) : (
+          /* Controlado: FormField no emite el hidden en ese modo, va abajo. */
+          <FormField
+            label={manualView.label}
+            hint={manualView.hint ?? undefined}
+            type="datetime-local"
+            required
+            value={local}
+            onChange={onManual}
+          />
+        )}
+        {hidden}
+        {duration}
       </div>
       {classify && <InstantStatusLine live={live} iso={iso} practitionerName={classify.practitionerName ?? null} />}
     </div>

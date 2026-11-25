@@ -89,6 +89,7 @@ export default async function ConfiguracionPage({
     myMp,
     previewServicePriceCents,
     whatsapp,
+    myWhatsApp,
     miAgenda,
     miPerfil,
     avisos,
@@ -188,6 +189,8 @@ export default async function ConfiguracionPage({
       mpReturn={parseMpReturn(searchParams?.mp)}
       // WA-U1: pestaña WhatsApp (null = sin `tenant.sensitive` o `WHATSAPP_MODE=off`: la pestaña no aparece).
       whatsapp={whatsapp}
+      // GA WA2 (WA2-U-MINE): pestaña personal «Mi WhatsApp» (null = no aparece).
+      myWhatsApp={myWhatsApp}
       // CF2 (T.C): «Mi agenda» sale de la misma tx del loader (0 queries nuevas). De VAPID viaja SOLO la clave pública
       // (la que el navegador necesita para `pushManager.subscribe`); la privada y el subject no salen del server.
       miAgenda={miAgenda}

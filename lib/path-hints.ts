@@ -32,6 +32,8 @@ export const CONFIG_TAB_KEYS = [
   "avisos",
   "mi-agenda",
   "mercado-pago",
+  // GA WA2 (W3a, WA2-U-MINE): el número propio de WhatsApp del profesional (§B «Quién conecta» del diseño WA2).
+  "mi-whatsapp",
   // Consultorio
   "general",
   "sedes",
@@ -76,6 +78,7 @@ export const CONFIG_TAB_LABEL: Readonly<Record<ConfigTabKey, string>> = {
   avisos: "Avisos",
   "mi-agenda": "Mi agenda",
   "mercado-pago": "Mi Mercado Pago",
+  "mi-whatsapp": "Mi WhatsApp",
   general: "Datos del consultorio",
   sedes: "Sedes y salas",
   "sitio-web": "Sitio web",
@@ -106,6 +109,7 @@ export const CONFIG_TAB_DESC: Readonly<Record<ConfigTabKey, string>> = {
   avisos: "Qué te avisamos y en qué dispositivos.",
   "mi-agenda": "Cómo atendés vos en este consultorio.",
   "mercado-pago": "La cuenta donde entra la plata de tus turnos online.",
+  "mi-whatsapp": "Tu número para los avisos de tus turnos por WhatsApp.",
   general: "Nombre, datos fiscales, contacto y logo.",
   sedes: "Dónde atienden y qué salas tiene cada sede.",
   "sitio-web": "La página pública del consultorio.",
@@ -139,7 +143,7 @@ export type ConfigTabGroup = { id: ConfigTabGroupId; label: string; hint: string
  * orden (lo fija `[GA-SET-1A-1]`).
  */
 export const CONFIG_TAB_GROUPS: readonly ConfigTabGroup[] = [
-  { id: "cuenta", label: "Mi cuenta", hint: "Lo tuyo. Lo cambiás vos y nadie más.", tabs: ["mi-perfil", "seguridad", "avisos", "mi-agenda", "mercado-pago"] },
+  { id: "cuenta", label: "Mi cuenta", hint: "Lo tuyo. Lo cambiás vos y nadie más.", tabs: ["mi-perfil", "seguridad", "avisos", "mi-agenda", "mercado-pago", "mi-whatsapp"] },
   {
     id: "consultorio",
     label: "Consultorio",

@@ -135,7 +135,13 @@ describe("[CF-U2] hora manual más visible y aviso en vivo", () => {
     const controls = btn.match(/aria-controls="([^"]+)"/)?.[1];
     expect(controls).toBeTruthy();
     expect(html).toContain(`id="${controls}"`);
-    expect(html).toContain(">Fecha y hora<");
+    // GA WA2 (BK-U1, D-BK-1, invertido): con selector la hora manual arranca PLEGADA detrás del botón (antes estaba a la
+    // vista, `required` y precargada: el modal pedía la hora antes que el servicio). Plegada, la línea «Elegido».
+    expect(btn).toContain('aria-expanded="false"');
+    expect(html).not.toContain(">Fecha y hora<");
+    expect(html).not.toContain('aria-label="Hora"');
+    expect(html).toContain("Elegido: lun 05/10 · 10:00");
+    expect(html).toContain('name="scheduledFor" value="2026-10-05T10:00"');
     expect(html).not.toContain("o cargá a mano");
     const plain = renderToStaticMarkup(
       <ScheduleSection defaultISO="2026-10-05T13:00:00.000Z" durationMin={45} onDurationMinChange={noop} />

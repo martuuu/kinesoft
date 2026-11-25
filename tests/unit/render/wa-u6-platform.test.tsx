@@ -3,11 +3,19 @@
  * teléfonos»). La garantía de que el DTO real no trae teléfonos está en la integración `wa-u6-platform-read.test.ts`;
  * acá se prueba lo que la vista pinta: el aviso de apagado, la presencia de variables (nunca un valor), la fila por
  * consultorio con sus agregados y la entrada del nav. Correr con TZ=UTC: las fechas tienen que salir en hora AR.
+ *
+ * GA WA2 (WA2-U-PLAT, D-WA2-15): la fila pasó a ser POR CUENTA (`data-wa-account` = id de la cuenta, «Consultorio» o
+ * «Profesional AP», «Coexistencia») y suma la columna «Acciones» (cliente, con `useConfirm` y `usePlatformSave`): por
+ * eso la vista se pinta dentro de los providers de UI, como en el layout de Plataforma, y `next/cache` va mockeado
+ * (lo importa la action). Las plantillas se leen «n de 7». Los `[GA-WA2-PLAT-U*]` son lo nuevo.
  */
 import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/plataforma/whatsapp" }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/plataforma/whatsapp",
+  useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, prefetch: () => {} }),
+}));
 vi.mock("@/components/plataforma/inbox/use-inbox-unread", () => ({ useInboxUnread: () => 0 }));
 // Para «con off no consulta tablas»: un prismaService que anota y tira en CUALQUIER acceso, y el guard resuelto (la
 // barrera real se prueba en la integración, con un no superadmin de verdad).
@@ -24,11 +32,26 @@ vi.mock("@/lib/db", () => ({
   ),
 }));
 vi.mock("@/lib/platform-actor", () => ({ requirePlatformAdmin: vi.fn(async () => ({ userId: "super" })) }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {}, unstable_cache: (f: unknown) => f }));
 
-import { WhatsAppOverview } from "@/components/plataforma/whatsapp/whatsapp-overview";
+import type { ReactElement } from "react";
+import { WhatsAppOverview as RawOverview } from "@/components/plataforma/whatsapp/whatsapp-overview";
+import { DisconnectWhatsAppForm, waReasonError } from "@/components/plataforma/whatsapp/whatsapp-account-actions";
+import { ConfirmProvider } from "@/components/ui/confirm-dialog";
+import { ToastProvider } from "@/components/ui/toast";
 import { PlatformNav, PLATFORM_NAV_ITEMS } from "@/components/plataforma/platform-nav";
 import { getPlatformWhatsAppOverview } from "@/lib/platform-whatsapp-read";
 import type { PlatformWhatsAppAccountRow, PlatformWhatsAppOverview, WaEnvPresence } from "@/lib/platform-whatsapp-read";
+
+function WhatsAppOverview(p: { overview: PlatformWhatsAppOverview }): ReactElement {
+  return (
+    <ToastProvider>
+      <ConfirmProvider>
+        <RawOverview {...p} />
+      </ConfirmProvider>
+    </ToastProvider>
+  );
+}
 
 const ENV_ALL: WaEnvPresence[] = [
   { name: "WHATSAPP_APP_ID", present: true },
@@ -39,8 +62,11 @@ const ENV_ALL: WaEnvPresence[] = [
 
 function row(over: Partial<PlatformWhatsAppAccountRow> = {}): PlatformWhatsAppAccountRow {
   return {
+    accountId: "acc-1",
     tenantId: "t-1",
     tenantName: "Consultorio Norte",
+    owner: { kind: "clinic" },
+    coexistence: false,
     mode: "fake",
     status: "ACTIVE",
     qualityRating: "GREEN",
@@ -50,8 +76,9 @@ function row(over: Partial<PlatformWhatsAppAccountRow> = {}): PlatformWhatsAppAc
     lastErrorCode: null,
     // 15:30 UTC = 12:30 AR.
     lastWebhookAt: "2026-10-20T15:30:00.000Z",
+    disconnectedAt: null,
     templatesApproved: 4,
-    templatesTotal: 5,
+    templatesTotal: 7,
     messages7d: { sent: 12, delivered: 10, read: 7, failed: 2, skipped: 3 },
     topErrors: [
       { code: "rate_limit:131056", count: 2 },
@@ -87,18 +114,18 @@ describe("[WA-U6] Plataforma → WhatsApp", () => {
       stats: {
         available: true,
         lastWebhookAt: "2026-10-20T15:30:00.000Z",
-        accounts: [row(), row({ tenantId: "t-2", tenantName: "Sur", status: "REAUTH_REQUIRED", paymentIssue: true, topErrors: [] })],
+        accounts: [row(), row({ accountId: "acc-2", tenantId: "t-2", tenantName: "Sur", status: "REAUTH_REQUIRED", paymentIssue: true, topErrors: [] })],
       },
     };
     const html = renderToStaticMarkup(<WhatsAppOverview overview={o} />);
-    const start = html.indexOf('data-wa-account="t-1"');
+    const start = html.indexOf('data-wa-account="acc-1"');
     expect(start).toBeGreaterThan(-1);
-    const a = html.slice(start, html.indexOf('data-wa-account="t-2"'));
+    const a = html.slice(start, html.indexOf('data-wa-account="acc-2"'));
     expect(a).toContain("Consultorio Norte");
     expect(a).toContain("Activa");
     expect(a).toContain("Alta");
     expect(a).toContain("250");
-    expect(a).toContain("4 de 5");
+    expect(a).toContain("4 de 7");
     expect(a).toContain("…4321");
     for (const [k, v] of [["sent", 12], ["delivered", 10], ["read", 7], ["failed", 2], ["skipped", 3]] as const) {
       expect(a).toContain(`data-wa-count="${k}">${v}<`);
@@ -106,11 +133,63 @@ describe("[WA-U6] Plataforma → WhatsApp", () => {
     expect(a).toContain("rate_limit:131056");
     expect(a).toContain("×2");
     expect(a).toContain("12:30");
-    const b = html.slice(html.indexOf('data-wa-account="t-2"'));
+    const b = html.slice(html.indexOf('data-wa-account="acc-2"'));
     expect(b).toContain("Hay que reconectar");
     expect(b).toContain("Problema con el medio de pago");
     expect(html).toContain("Modo");
     expect(html).toContain("fake");
+  });
+
+  it("[GA-WA2-PLAT-U1] una fila por cuenta: consultorio, profesional con iniciales y coexistencia; acciones solo en las vivas", () => {
+    const o: PlatformWhatsAppOverview = {
+      mode: "fake",
+      env: ENV_ALL,
+      windowDays: 7,
+      stats: {
+        available: true,
+        lastWebhookAt: null,
+        accounts: [
+          row(),
+          row({ accountId: "acc-p", owner: { kind: "practitioner", initials: "AP" }, coexistence: true }),
+          row({ accountId: "acc-old", status: "DISCONNECTED", disconnectedAt: "2026-10-21T15:30:00.000Z" }),
+        ],
+      },
+    };
+    const html = renderToStaticMarkup(<WhatsAppOverview overview={o} />);
+    const at = (id: string, next?: string) => html.slice(html.indexOf(`data-wa-account="${id}"`), next ? html.indexOf(`data-wa-account="${next}"`) : undefined);
+    const c = at("acc-1", "acc-p");
+    const p = at("acc-p", "acc-old");
+    const d = at("acc-old");
+    expect(c).toContain('data-wa-owner="clinic"');
+    expect(c).toContain(">Consultorio<");
+    expect(c).not.toContain("Coexistencia");
+    expect(c).toContain('data-wa-actions="acc-1"');
+    expect(c).toContain("Resincronizar plantillas");
+    expect(c).toContain("Forzar desconexión");
+    expect(p).toContain("Profesional AP");
+    expect(p).toContain("Coexistencia");
+    expect(p).toContain('data-wa-actions="acc-p"');
+    expect(d).toContain("Desconectada");
+    expect(d).toContain("Desde");
+    expect(d).toContain("12:30");
+    expect(d).not.toContain("data-wa-actions");
+    expect(html).not.toContain("›");
+  });
+
+  it("[GA-WA2-PLAT-U2] el formulario de desconexión pide motivo y avisa de la coexistencia", () => {
+    const props = { label: "Sur · profesional AP", reason: "", error: null, serverError: null, pending: false, onChange: () => {}, onSubmit: () => {}, onCancel: () => {} };
+    const withCoex = renderToStaticMarkup(<DisconnectWhatsAppForm {...props} coexistence />);
+    expect(withCoex).toContain("Motivo");
+    expect(withCoex).toContain("Sur · profesional AP");
+    expect(withCoex).toContain("app WhatsApp Business");
+    expect(renderToStaticMarkup(<DisconnectWhatsAppForm {...props} coexistence={false} />)).not.toContain("app WhatsApp Business");
+    const busy = renderToStaticMarkup(<DisconnectWhatsAppForm {...props} coexistence={false} pending />);
+    expect(busy).toContain("Desconectando…");
+    expect(busy).toContain('aria-busy="true"');
+    expect(waReasonError("")).not.toBeNull();
+    expect(waReasonError("ab ")).not.toBeNull();
+    expect(waReasonError("Número dado de baja")).toBeNull();
+    expect(waReasonError("x".repeat(201))).not.toBeNull();
   });
 
   it("[WA-U6] estadísticas no disponibles: lo dice, sin tabla", () => {

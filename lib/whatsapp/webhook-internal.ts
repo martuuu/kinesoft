@@ -317,9 +317,9 @@ const PARTNER_REMOVED_COPY = {
   body: `Se quitó el acceso de la plataforma a la cuenta de WhatsApp Business del consultorio desde Meta. Los avisos por WhatsApp quedan apagados hasta que el titular lo vuelva a conectar desde ${pathHintText(PATH_HINTS.whatsapp)}.`,
 } as const;
 
-/** GA WA2: la pestaña personal de la cuenta propia (la crea W3; `PATH_HINTS["mi-whatsapp"]` todavía no existe). */
-const OWN_LINK = "/configuracion?tab=mi-whatsapp";
-const OWN_HINT = pathHintText({ label: "Mi WhatsApp", within: "Configuración" });
+/** GA WA2 «Quién conecta»: la pestaña personal de la cuenta propia («Mi WhatsApp», WA2-U-MINE). */
+const OWN_LINK = PATH_HINTS["mi-whatsapp"].href as string;
+const OWN_HINT = pathHintText(PATH_HINTS["mi-whatsapp"]);
 
 /**
  * D-WA2-14: si la cuenta es el número propio de un profesional, el aviso va a él. Con coexistencia el corte pudo venir

@@ -286,20 +286,22 @@ export function offGridPickTime(
  *   • «open»   — el botón «¿Otro horario? Cargalo a mano»: entra en modo manual y pide foco (`focusNonce` sube
  *                aunque ya esté en manual, así un segundo click vuelve a llevar el foco a la hora);
  *   • «edit»   — el staff tocó la fecha/hora a mano: modo manual sin robar el foco;
- *   • «picked» — eligió un chip o «Usar» el primer libre: vuelve al rótulo normal.
+ *   • «picked» — eligió un chip o «Usar» el primer libre: vuelve al rótulo normal (y, desde GA WA2, se pliega),
+ *                SALVO que la hora ya se haya editado a mano: D-BK-1 «queda abierta una vez editada» (GA WA2, BK-U1;
+ *                antes un chip la cerraba y escondía lo que la Secretaria venía cargando). `edited` lo recuerda.
  */
-export type ManualEntryState = { manual: boolean; focusNonce: number };
+export type ManualEntryState = { manual: boolean; focusNonce: number; edited: boolean };
 export type ManualEntryEvent = { type: "open" } | { type: "edit" } | { type: "picked" };
-export const MANUAL_ENTRY_INITIAL: ManualEntryState = { manual: false, focusNonce: 0 };
+export const MANUAL_ENTRY_INITIAL: ManualEntryState = { manual: false, focusNonce: 0, edited: false };
 
 export function manualEntryReducer(s: ManualEntryState, e: ManualEntryEvent): ManualEntryState {
   switch (e.type) {
     case "open":
-      return { manual: true, focusNonce: s.focusNonce + 1 };
+      return { ...s, manual: true, focusNonce: s.focusNonce + 1 };
     case "edit":
-      return s.manual ? s : { ...s, manual: true };
+      return s.manual && s.edited ? s : { ...s, manual: true, edited: true };
     case "picked":
-      return s.manual ? { ...s, manual: false } : s;
+      return s.manual && !s.edited ? { ...s, manual: false } : s;
   }
 }
 

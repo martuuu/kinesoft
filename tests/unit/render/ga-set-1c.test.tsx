@@ -66,6 +66,8 @@ vi.mock(`@/components/configuracion/panels/site-panel`, () => ({ SitePanel: stub
 vi.mock(`@/components/configuracion/panels/plan-tab`, () => ({ PlanTab: stub("PlanTab") }));
 vi.mock(`@/components/configuracion/panels/billing-panel`, () => ({ BillingPanel: stub("BillingPanel") }));
 vi.mock(`@/components/configuracion/panels/whatsapp-panel`, () => ({ WhatsAppPanel: stub("WhatsAppPanel") }));
+// GA WA2 (WA2-U-MINE): «Mi WhatsApp».
+vi.mock(`@/components/configuracion/panels/my-whatsapp-panel`, () => ({ MyWhatsAppPanel: stub("MyWhatsAppPanel") }));
 vi.mock(`@/components/configuracion/panels/archivados-panel`, () => ({ ArchivadosPanel: stub("ArchivadosPanel") }));
 vi.mock("@/components/configuracion/panels/security-panel", () => ({ SecurityPanel: stub("SecurityPanel") }));
 
@@ -124,6 +126,7 @@ function page(initialTab: string | undefined, extra: Extra = {}) {
           previewServicePriceCents={1000}
           myMp={{} as never}
           whatsapp={{} as never}
+          myWhatsApp={{} as never}
           miAgenda={{ practitionerId: "p_me" } as never}
           miPerfil={{} as never}
           avisos={{ events: [] } as never}
@@ -139,7 +142,7 @@ function page(initialTab: string | undefined, extra: Extra = {}) {
 const calls = (name: string) => CALLS.filter((c) => c.name === name).map((c) => c.props);
 
 describe("[GA-SET-1C-1] cada clave monta su panel (Anexo D)", () => {
-  it("con todo visible, las 26 claves pintan algo y ninguna queda sin panel", () => {
+  it("con todo visible, las 27 claves pintan algo y ninguna queda sin panel", () => {
     for (const t of CONFIG_TAB_KEYS) {
       CALLS.length = 0;
       const html = page(t);
@@ -157,6 +160,8 @@ describe("[GA-SET-1C-1] cada clave monta su panel (Anexo D)", () => {
     ["politica", "MercadoPagoTab", { tab: "politica", portal: PORTAL, bookingPolicy: POLICY, settings: SETTINGS, previewServicePriceCents: 1000 }],
     ["cobros-online", "MercadoPagoTab", { tab: "cobros-online", settings: SETTINGS }],
     ["mercado-pago", "MercadoPagoTab", { tab: "mercado-pago" }],
+    // GA WA2 (WA2-U-MINE): sin datos del loader (pide `getMyWhatsAppPanel()` al montar).
+    ["mi-whatsapp", "MyWhatsAppPanel", { readOnly: false }],
     // GA SET-2E: la prop `showCustody` se borró (Usuarios nunca monta la custodia); se afirma solo el montaje.
     ["usuarios", "UsersPanel", {}],
     ["profesionales", "PractitionerPanel", { bookingPolicy: POLICY }],

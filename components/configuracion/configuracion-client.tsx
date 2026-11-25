@@ -24,6 +24,7 @@ import type {
   ConfiguracionMiPerfilData,
   ConfiguracionWhatsAppData,
 } from "@/lib/configuracion-page-loader";
+import type { ConfiguracionMyWhatsAppData } from "@/lib/whatsapp/my-whatsapp-tab";
 import { PageHeader } from "@/components/ui/page-header";
 import { SkelForm } from "@/components/ui/skeleton";
 import styles from "./configuracion.module.css";
@@ -76,6 +77,8 @@ const PANEL_LOADERS = {
   "mi-agenda": () => import("./panels/mi-agenda-panel"),
   // TP-3a: el MISMO chunk que «Mercado Pago del consultorio» (ver abajo).
   "mercado-pago": () => import("./panels/online-payments-panel"),
+  // GA WA2 (WA2-U-MINE): «Mi WhatsApp», su propio chunk (pide `getMyWhatsAppPanel()` al montar).
+  "mi-whatsapp": () => import("./panels/my-whatsapp-panel"),
   general: () => import("./panels/general-panel"),
   sedes: () => import("./panels/locations-panel"),
   "sitio-web": () => import("./panels/site-panel"),
@@ -185,6 +188,12 @@ const MercadoPagoTab = dynamic(() => import("./panels/online-payments-panel").th
 // WA-U1 (§26.5 «UI», ~0 kB de primer load): fuera del JS inicial como las demás. El SDK de Facebook ni siquiera viaja
 // en el chunk: lo inyecta el panel al tocar «Conectar» (sandbox/live).
 const WhatsAppPanel = dynamic(() => import("./panels/whatsapp-panel").then((m) => m.WhatsAppPanel), { loading: PanelSkeleton });
+// GA WA2 (W3a, WA2-U-MINE, §B «Quién conecta»): «Mi WhatsApp», el número propio del profesional. Chunk propio (no el de
+// «WhatsApp» del consultorio): quien lo abre es un Profesional sin «Configuración», que nunca baja el panel del
+// consultorio. Sin props del loader más allá del flag: el panel pide `getMyWhatsAppPanel()` al montar.
+const MyWhatsAppPanel = dynamic(() => import("./panels/my-whatsapp-panel").then((m) => m.MyWhatsAppPanel), {
+  loading: PanelSkeleton,
+});
 
 // BC4 ARC-U-CFG (C-ARC3, brief BC4: «el panel de Archivados es `next/dynamic` y carga al abrir»): su propio chunk, sin
 // props del loader. Pide el resumen y la primera página al montar (2 sentencias) y nada más hasta «Cargar más».
@@ -282,6 +291,12 @@ type Props = {
    */
   whatsapp?: ConfiguracionWhatsAppData | null;
   /**
+   * GA WA2 (WA2-U-MINE): pestaña «Mi WhatsApp» (`myWhatsAppTabFor`: profesional propio, no soporte, modo ≠ off):
+   * modo y destino del popup del alta (0 sentencias). null/ausente = sin pestaña. La cuenta propia la pide el panel al
+   * montar (`getMyWhatsAppPanel`).
+   */
+  myWhatsApp?: ConfiguracionMyWhatsAppData | null;
+  /**
    * CF2 (T.C): «Mi agenda» del que mira (mismo gate que «Mis fichas»). null/ausente = sin pestaña (Secretaria,
    * Facturación, un Titular/Admin que no atiende, soporte).
    */
@@ -322,6 +337,7 @@ export function ConfiguracionClient(props: Props) {
   const onlinePayments = props.onlinePayments ?? null;
   const myMp = props.myMp ?? null;
   const whatsapp = props.whatsapp ?? null;
+  const myWhatsApp = props.myWhatsApp ?? null;
   const miAgenda = props.miAgenda ?? null;
   const miPerfil = props.miPerfil ?? null;
   const avisos = props.avisos ?? null;
@@ -332,6 +348,7 @@ export function ConfiguracionClient(props: Props) {
     fichas: fichas !== null,
     onlinePayments: onlinePayments !== null,
     myMp: myMp !== null,
+    myWhatsApp: myWhatsApp !== null && !props.support,
     whatsapp: whatsapp !== null,
     miAgenda: miAgenda !== null,
     miPerfil: miPerfil !== null,
@@ -592,6 +609,7 @@ export function ConfiguracionClient(props: Props) {
       {tab === "mercado-pago" && can("mercado-pago") && myMp && (
         <MercadoPagoTab tab="mercado-pago" account={myMp} mpReturn={mpReturn} support={props.support} />
       )}
+      {tab === "mi-whatsapp" && can("mi-whatsapp") && myWhatsApp && <MyWhatsAppPanel config={myWhatsApp} readOnly={!!props.readOnly} />}
 
       {/* ── Consultorio ───────────────────────────────────────────────────────────────────────────── */}
       {tab === "general" && can("general") && props.tenant && (

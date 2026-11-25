@@ -151,7 +151,6 @@ describe("[AS-0a] Servicio sin servicios habilitados: copy explícito", () => {
         services={[]}
         serviceId=""
         onServiceChange={noop}
-        serviceEnabled={null}
       />
     );
     expect(empty).toContain("— Lucía Méndez no tiene servicios habilitados —");
@@ -167,7 +166,6 @@ describe("[AS-0a] Servicio sin servicios habilitados: copy explícito", () => {
         services={[{ id: "s1", name: "Kine", durationMin: 45 }] as never}
         serviceId=""
         onServiceChange={noop}
-        serviceEnabled={null}
       />
     );
     expect(ok).toContain("— Seleccioná un servicio —");

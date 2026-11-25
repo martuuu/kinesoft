@@ -24,21 +24,35 @@ import "server-only";
  * READ. Fallidos y salteados por su estado. QUEUED/SENDING/CANCELLED/EXPIRED no se muestran (no son señal de salud de
  * la cuenta; la cola pendiente la drena el cron). Ventana por `createdAt` (hay índice `[tenantId, createdAt]`).
  *
- * Una fila por consultorio: la cuenta más nueva (un consultorio que desconectó y volvió a conectar tiene varias; la
- * vieja DISCONNECTED es historia). Los mensajes se agrupan por consultorio, no por cuenta: lo que importa es qué le
- * llegó a sus pacientes.
+ * GA WA2 (D-WA2-15, diseño §B «Plataforma (B7)»): UNA FILA POR CUENTA, sin deduplicar por consultorio. Desde M42c un
+ * consultorio puede tener la cuenta del consultorio y una por cada profesional con número propio, y quedarse con la
+ * más nueva escondía justo la que andaba mal. Las DISCONNECTED también salen (son la historia: cuándo se cortó), al
+ * final de su consultorio. Mensajes, errores y plantillas se cuentan POR CUENTA (`accountId`), no por consultorio:
+ * con dos números, sumar los dos escondía cuál falla. Del profesional, solo las INICIALES (`personInitials`): para
+ * distinguir las filas alcanza, y el nombre completo no le hace falta a la pantalla. «Plantillas n de 7»: el total es
+ * `WA_TEMPLATE_KEYS.length` (las que la cuenta TIENE que tener), no las filas que tiene: a una cuenta de antes de WA2
+ * le faltan las de cancelación y eso es lo que el superadmin tiene que ver para «Resincronizar plantillas».
  */
 import { prismaService } from "@/lib/db";
 import { whatsappMode } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { requirePlatformAdmin } from "@/lib/platform-actor";
+import { personInitials } from "@/lib/person-initials";
+import { WA_TEMPLATE_KEYS } from "@/lib/whatsapp/types";
 
 export type WaEnvName = "WHATSAPP_APP_ID" | "WHATSAPP_APP_SECRET" | "WHATSAPP_CONFIG_ID" | "WHATSAPP_WEBHOOK_VERIFY_TOKEN";
 export type WaEnvPresence = { name: WaEnvName; present: boolean };
 export type WaMessages7d = { sent: number; delivered: number; read: number; failed: number; skipped: number };
+/** De quién es el número: el consultorio o un profesional (solo sus iniciales; nunca el nombre ni el id). */
+export type PlatformWhatsAppOwner = { kind: "clinic" } | { kind: "practitioner"; initials: string };
 export type PlatformWhatsAppAccountRow = {
+  /** Id de la cuenta: lo usan «Forzar desconexión» y «Resincronizar plantillas». No es un dato del número. */
+  accountId: string;
   tenantId: string;
   tenantName: string;
+  owner: PlatformWhatsAppOwner;
+  /** El número sigue en la app WhatsApp Business (coexistencia, D-WA2-6). */
+  coexistence: boolean;
   mode: string;
   status: "SETUP" | "ACTIVE" | "REAUTH_REQUIRED" | "DISCONNECTED";
   qualityRating: string | null;
@@ -48,7 +62,9 @@ export type PlatformWhatsAppAccountRow = {
   paymentIssue: boolean;
   lastErrorCode: string | null;
   lastWebhookAt: string | null;
+  disconnectedAt: string | null;
   templatesApproved: number;
+  /** Las que la cuenta tiene que tener (`WA_TEMPLATE_KEYS.length`), no las filas que tiene. */
   templatesTotal: number;
   messages7d: WaMessages7d;
   topErrors: Array<{ code: string; count: number }>;
@@ -82,6 +98,8 @@ async function readStats(): Promise<PlatformWhatsAppStats> {
         select: {
           id: true,
           tenantId: true,
+          practitionerId: true,
+          coexistence: true,
           mode: true,
           status: true,
           qualityRating: true,
@@ -90,34 +108,39 @@ async function readStats(): Promise<PlatformWhatsAppStats> {
           paymentIssueAt: true,
           lastErrorCode: true,
           lastWebhookAt: true,
+          disconnectedAt: true,
           tenant: { select: { name: true } },
+          practitioner: { select: { user: { select: { fullName: true } } } },
         },
       }),
       prismaService.whatsAppAccount.aggregate({ _max: { lastWebhookAt: true } }),
       prismaService.whatsAppTemplate.groupBy({ by: ["accountId", "status"], _count: { _all: true } }),
       prismaService.whatsAppMessage.groupBy({
-        by: ["tenantId", "status"],
+        by: ["accountId", "status"],
         where: { createdAt: { gte: since } },
         _count: { _all: true },
       }),
       prismaService.whatsAppMessage.groupBy({
-        by: ["tenantId", "errorCode"],
+        by: ["accountId", "errorCode"],
         where: { createdAt: { gte: since }, errorCode: { not: null } },
         _count: { _all: true },
       }),
     ]);
 
-    const seen = new Set<string>();
     const rows: PlatformWhatsAppAccountRow[] = [];
+    const createdOrder = new Map(accounts.map((a, i) => [a.id, i] as const)); // orderBy createdAt desc
     for (const a of accounts) {
-      if (seen.has(a.tenantId)) continue; // ya está la cuenta más nueva (orderBy createdAt desc)
-      seen.add(a.tenantId);
       const tpl = templates.filter((t) => t.accountId === a.id);
       const msgCount = (...st: string[]) =>
-        messages.filter((m) => m.tenantId === a.tenantId && st.includes(m.status)).reduce((s, m) => s + m._count._all, 0);
+        messages.filter((m) => m.accountId === a.id && st.includes(m.status)).reduce((s, m) => s + m._count._all, 0);
       rows.push({
+        accountId: a.id,
         tenantId: a.tenantId,
         tenantName: a.tenant.name,
+        owner: a.practitionerId
+          ? { kind: "practitioner", initials: personInitials(a.practitioner?.user.fullName ?? "") || "?" }
+          : { kind: "clinic" },
+        coexistence: a.coexistence,
         mode: a.mode,
         status: a.status,
         qualityRating: a.qualityRating,
@@ -126,8 +149,9 @@ async function readStats(): Promise<PlatformWhatsAppStats> {
         paymentIssue: a.paymentIssueAt !== null,
         lastErrorCode: a.lastErrorCode,
         lastWebhookAt: a.lastWebhookAt?.toISOString() ?? null,
+        disconnectedAt: a.disconnectedAt?.toISOString() ?? null,
         templatesApproved: tpl.filter((t) => t.status === "APPROVED").reduce((s, t) => s + t._count._all, 0),
-        templatesTotal: tpl.reduce((s, t) => s + t._count._all, 0),
+        templatesTotal: WA_TEMPLATE_KEYS.length,
         messages7d: {
           sent: msgCount("SENT", "DELIVERED", "READ"),
           delivered: msgCount("DELIVERED", "READ"),
@@ -136,13 +160,23 @@ async function readStats(): Promise<PlatformWhatsAppStats> {
           skipped: msgCount("SKIPPED"),
         },
         topErrors: errors
-          .filter((e) => e.tenantId === a.tenantId && e.errorCode)
+          .filter((e) => e.accountId === a.id && e.errorCode)
           .map((e) => ({ code: e.errorCode as string, count: e._count._all }))
           .sort((x, y) => y.count - x.count || x.code.localeCompare(y.code))
           .slice(0, TOP_ERRORS),
       });
     }
-    rows.sort((x, y) => x.tenantName.localeCompare(y.tenantName, "es"));
+    // Por consultorio; adentro, las vivas antes que la historia, la del consultorio primero y después la más nueva.
+    const live = (r: PlatformWhatsAppAccountRow) => (r.status === "DISCONNECTED" ? 1 : 0);
+    const clinicFirst = (r: PlatformWhatsAppAccountRow) => (r.owner.kind === "clinic" ? 0 : 1);
+    rows.sort(
+      (x, y) =>
+        x.tenantName.localeCompare(y.tenantName, "es") ||
+        x.tenantId.localeCompare(y.tenantId) ||
+        live(x) - live(y) ||
+        clinicFirst(x) - clinicFirst(y) ||
+        (createdOrder.get(x.accountId) ?? 0) - (createdOrder.get(y.accountId) ?? 0)
+    );
     return { available: true, lastWebhookAt: lastHook._max.lastWebhookAt?.toISOString() ?? null, accounts: rows };
   } catch (err) {
     // Mismo criterio que `/plataforma/sistema`: si el rol service no puede leer las tablas de M15, la página lo dice

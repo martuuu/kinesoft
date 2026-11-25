@@ -29,7 +29,7 @@ import { ProfileMenu } from "@/components/global/profile-menu";
 import { Sidebar } from "@/components/layout/sidebar";
 import { TenantModulesProvider } from "@/components/layout/tenant-modules-context";
 import { MY_AGENDA_HREF } from "@/components/layout/shell-links";
-import { ServiceSection, noServicesCopy } from "@/components/agenda/booking-modal/service-section";
+import { NotOfferedCard, ServiceSection, noServicesCopy } from "@/components/agenda/booking-modal/service-section";
 import { PractitionerGrid } from "@/components/agenda/booking-modal/slot-picker";
 import {
   ADMIN_SERVICES_HREF,
@@ -128,16 +128,15 @@ describe("[CF4-NAV3] aviso «sin servicios» según quién lo lee", () => {
     expect(SELF_SERVICES_HREF.startsWith(`${MY_AGENDA_HREF}#`)).toBe(true);
   });
 
-  const section = (viewer: ReturnType<typeof servicesHintViewer> | null, serviceEnabled: boolean | null = null, withServices = false) =>
+  const section = (viewer: ReturnType<typeof servicesHintViewer> | null) =>
     renderToStaticMarkup(
       <ServiceSection
         practitioners={[{ id: "pr-1", name: "Lucía Méndez" } as never]}
         practitionerId="pr-1"
         onPractitionerChange={() => {}}
-        services={withServices ? ([{ id: "s-1", name: "Kinesio", durationMin: 45 }] as never) : []}
-        serviceId={withServices ? "s-1" : ""}
+        services={[]}
+        serviceId=""
         onServiceChange={() => {}}
-        serviceEnabled={serviceEnabled}
         viewer={viewer}
       />
     );
@@ -160,14 +159,29 @@ describe("[CF4-NAV3] aviso «sin servicios» según quién lo lee", () => {
     expect(html).toContain(`href="${ADMIN_SERVICES_HREF}"`);
   });
 
-  it("ServiceSection «no atiende este servicio»: mismo criterio", () => {
-    const self = section(SELF, false, true);
+  // GA WA2 (BK-U1, invertido): la línea «no atiende este servicio (se habilita en …)» bajo el select pasó a ser la
+  // tarjeta del par inválido (`NotOfferedCard`, copy de `notOfferedCopy`). El criterio del link es el mismo.
+  it("NotOfferedCard (par inválido): mismo criterio", () => {
+    const card = (viewer: ReturnType<typeof servicesHintViewer> | null) =>
+      renderToStaticMarkup(
+        <NotOfferedCard
+          practitionerName="Lucía Méndez"
+          practitionerId="pr-1"
+          serviceName="Kinesio"
+          byNames={["Luis Gómez"]}
+          viewer={viewer}
+        />
+      );
+    const self = card(SELF);
     // [CF5-ZF5-9] hallazgo 58: sin « de Configuración» cuando el rótulo ya dice dónde está.
-    expect(text(self)).toContain("(se habilita en Servicios y precios de Mi agenda)");
+    expect(text(self)).toContain("habilitáselo en Servicios y precios de Mi agenda.");
     expect(text(self)).not.toContain("Mi agenda de Configuración");
-    const owner = section(OWNER, false, true);
-    expect(text(owner)).toContain("(se habilita en Profesionales de Configuración)");
+    const owner = card(OWNER);
+    expect(text(owner)).toContain(
+      "Lucía Méndez no atiende Kinesio. Lo atiende Luis Gómez: elegí uno de sus horarios abajo, o habilitáselo en Profesionales de Configuración."
+    );
     expect(owner).toContain(`href="${ADMIN_SERVICES_HREF}"`);
+    expect(text(owner)).not.toMatch(/[→›]/);
   });
 
   it("PractitionerGrid del SlotPicker: el aviso «No atiende este servicio» sigue al lector", () => {

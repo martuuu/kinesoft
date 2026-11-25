@@ -64,12 +64,14 @@ function positions(html: string, marks: string[]): number[] {
 }
 
 describe("[PF1.2 G6] «Nuevo turno»: orden y «Detalles» colapsable", () => {
+  // GA WA2 (BK-U1, se invirtió el copy): el servicio libera días y horarios, así que la ayuda dice eso (antes «para ver
+  // los horarios libres»). Sigue saliendo UNA vez y pegada al select; el bloque plegado de fecha y hora no la repite.
   it("Profesional → Servicio (+ayuda) → Fecha y hora → Detalles (título, descripción, notas) → footer", () => {
     const html = kine(<BookingModal {...props} />);
     const pos = positions(html, [
       'name="practitionerId"',
       'name="serviceId"',
-      "Elegí el servicio para ver los horarios libres.",
+      "Elegí el servicio para ver días y horarios.",
       'name="scheduledFor"',
       "<details",
       'name="title"',
@@ -79,7 +81,7 @@ describe("[PF1.2 G6] «Nuevo turno»: orden y «Detalles» colapsable", () => {
     ]);
     expect([...pos].sort((a, b) => a - b)).toEqual(pos);
     // La ayuda sale UNA vez (antes vivía en el hueco del picker, lejos del selector).
-    expect(html.split("para ver los horarios libres").length - 1).toBe(1);
+    expect(html.split("para ver días y horarios").length - 1).toBe(1);
   });
 
   it("«Detalles» arranca cerrado y es un <summary> (foco y teclado nativos)", () => {

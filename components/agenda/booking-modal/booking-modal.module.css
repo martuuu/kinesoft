@@ -153,14 +153,102 @@
   display: contents;
 }
 
-/* Navegador de días del escritorio y chips de día del celular (uno u otro, nunca los dos). */
-.dayNav {
+/*
+ * GA WA2 (BK-U2): tira de días en TODOS los anchos (antes, «‹ Hoy ›» en el escritorio y chips solo en el celular).
+ * Escritorio: 7 chips parejos entre ‹ y ›; la ventana trae 14 y se ve la mitad `data-page` (abajo, ≥ 768).
+ * Celular: los 14 con scroll horizontal y sin ‹ › (abajo, ≤ 767).
+ */
+.dayStrip {
   display: flex;
   align-items: center;
   gap: 6px;
 }
+.dayPage {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(15, 30, 51, 0.1);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--navy-700);
+  cursor: pointer;
+}
 .dayChips {
-  display: none;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+}
+.dayChip {
+  flex: 1 1 0;
+  min-width: 0;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 4px 2px;
+  border-radius: 10px;
+  border: 1px solid var(--navy-100);
+  background: #fff;
+  color: var(--navy-900);
+  cursor: pointer;
+}
+.dayChip[aria-checked="true"] {
+  background: var(--navy-900);
+  border-color: var(--navy-900);
+  color: #fff;
+}
+.dayChipTop {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+.dayChipBottom {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+/* «6 libres» / «Lleno» / «—»: el tono acompaña al texto (no es el único canal). */
+.dayChipFree {
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--navy-300);
+}
+.dayChipFree[data-tone="free"] {
+  color: var(--sky-700);
+}
+.dayChipFree[data-tone="full"] {
+  color: var(--warn-fg);
+}
+.dayChip[aria-checked="true"] .dayChipFree {
+  color: inherit;
+  opacity: 0.85;
+}
+/* «Próximo día con horarios: jue 12/11 →»: un enlace, no salta solo. */
+.nextDay {
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sky-700);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+@media (min-width: 768px) {
+  .dayChips[data-page="0"] .dayChip[data-desk="1"],
+  .dayChips[data-page="1"] .dayChip[data-desk="0"] {
+    display: none;
+  }
 }
 
 /* Grilla de horarios: por fila de hora en el escritorio (con su tope de alto y scroll propio, como siempre). */
@@ -211,12 +299,11 @@
     white-space: nowrap;
   }
 
-  .dayNav {
+  .dayPage {
     display: none;
   }
   /* Tira horizontal de dos semanas, a sangre hasta el borde de la tarjeta del selector (padding 10). */
   .dayChips {
-    display: flex;
     gap: 8px;
     overflow-x: auto;
     scrollbar-width: none;
@@ -231,35 +318,19 @@
     flex: none;
     scroll-snap-align: start;
     min-width: 72px;
-    height: 56px;
-    display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
+    height: 64px;
     gap: 2px;
     padding: 0 12px;
     border-radius: 14px;
-    border: 1px solid var(--navy-100);
-    background: #fff;
-    color: var(--navy-900);
-    cursor: pointer;
-  }
-  .dayChip[aria-checked="true"] {
-    background: var(--navy-900);
-    border-color: var(--navy-900);
-    color: #fff;
   }
   .dayChipTop {
     font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    opacity: 0.75;
   }
   .dayChipBottom {
     font-size: 15px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
+  }
+  .dayChipFree {
+    font-size: 11.5px;
   }
 
   /* Horarios: grilla PAREJA de 3 columnas con chips de 44 px; sin tope de alto (scrollea la hoja, no una cajita). */

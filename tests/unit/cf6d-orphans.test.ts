@@ -56,10 +56,6 @@ const ORPHAN_MODULES: Record<string, string> = {
   "components/screens/diagnostico-wizard.tsx": DIAG,
   "components/ui/coming-soon.tsx":
     "muerto, ver QF-GRD-H2: su único montaje era el «Próximamente» de /diagnostico (CF, 476bdf5) y CF4 W2 (efcf3e9) lo sacó; cf-nav-layouts fija que no vuelva",
-  "components/ui/phone-input-logic.ts":
-    "GA WA2 TEL-UI (W2b): lógica de PhoneInput; la adoptan TEL-U-* en W3 (inputs de teléfono), que sacan esta entrada",
-  "components/ui/phone-input.tsx":
-    "GA WA2 TEL-UI (W2b): input de teléfono E.164; lo adoptan TEL-U-* en W3 (inputs de teléfono), que sacan esta entrada",
 };
 
 const LOADER = (who: string) =>
@@ -67,7 +63,6 @@ const LOADER = (who: string) =>
 
 /** Exports de `"use server"` que ningún módulo alcanzable importa por nombre. Clave `<archivo>#<export>`. */
 const ORPHAN_ACTIONS: Record<string, string> = {
-  "lib/availability-actions.ts#listAvailableDays": "GA WA2 BK-S (W1b): tira de días del modal «Nuevo turno»; la monta BK-U2 en W3, que saca esta entrada en el mismo cambio",
   "lib/bookings.ts#listBookingsInRange":
     "solo tests: la agenda usa listAgendaBookings desde B4.1; lo usan 8 tests de integración y 3 de perf (= server-surface-guard)",
   "lib/catalog.ts#suggestPayerForInsurer": "muerto, ver QF-GRD-H5: la UI de «Vincular a <Payer>» (M-cat) nunca se construyó",
@@ -104,9 +99,6 @@ const ORPHAN_ACTIONS: Record<string, string> = {
   "lib/time-blocks.ts#deleteTimeBlock": "muerto, ver QF-GRD-H5: borrar un bloqueo nunca tuvo botón (git log -S vacío en app/ y components/); la agenda usa removeDayLock",
   "lib/time-blocks.ts#listTimeBlocks": "solo tests: la agenda lee los bloqueos por availability-loader",
   "lib/user-license.ts#getOwnLicense": LOADER("configuracion-page-loader («Mi perfil»)"),
-  "lib/whatsapp-actions.ts#getMyWhatsAppPanel": "GA WA2-ACT (W2a): pestaña «Mi WhatsApp»; la monta WA2-U-MINE en W3, que saca esta entrada",
-  "lib/whatsapp-actions.ts#setWhatsAppConsentDefault": "GA WA2-ACT (W2a): tarjeta «Avisos por WhatsApp activados por defecto»; la monta WA2-U-CLINIC en W3, que saca esta entrada",
-  "lib/whatsapp-actions.ts#updateWhatsAppAutoReply": "GA WA2-ACT (W2a): editor de la respuesta automática; lo montan WA2-U-CLINIC/WA2-U-MINE en W3, que sacan esta entrada",
 };
 
 // ─── Analizador (puro) ──────────────────────────────────────────────────────────────────────────────────────────────

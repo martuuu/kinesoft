@@ -22,23 +22,29 @@
  *
  * Los flujos de los botones son funciones exportadas con sus dependencias inyectadas: el repo no tiene DOM en los tests
  * y el test llama al mismo código que el click (patrón de `clinic-mp-account-card.tsx`).
+ *
+ * GA WA2 · WA2-U-CLINIC (W3a; diseño `wip-20/ga-wa2-design.md` §B, D-WA2-4/6/10/13). Lo nuevo, cada cosa en su módulo
+ * hermano (los reusa «Mi WhatsApp», WA2-U-MINE):
+ *   - el alta (`whatsapp-connect-block.tsx`): `target: "clinic"` y, si el server la habilita (`coexistenceAvailable`),
+ *     la casilla «Usar el número que ya tengo en la app WhatsApp Business» con lo que implica a la vista;
+ *   - la respuesta automática editable de la cuenta (`whatsapp-auto-reply-editor.tsx`, en Drawer con dirty-guard);
+ *   - «Avisos por WhatsApp activados por defecto» (`whatsapp-consent-default-card.tsx`): Titular o co-titular;
+ *   - «Números de los profesionales» (`whatsapp-practitioner-accounts.tsx`): solo el Titular, con «Desconectar».
+ * Lo puro (copy, estados, flujos) vive en `whatsapp-panel-logic.ts` y se re-exporta acá.
  */
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { Tag } from "@/components/ui/tag";
 import { SkelForm } from "@/components/ui/skeleton";
-import type { ConfirmOptions } from "@/components/ui/confirm-dialog";
-import { useToast } from "@/components/ui/toast";
-import { StepUpProvider, useStepUpAction, type RunStepUpAction, type StepUpFailure } from "@/components/account/step-up-modal";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { StepUpProvider, useStepUpAction } from "@/components/account/step-up-modal";
 import {
-  completeWhatsAppConnect,
   disconnectWhatsApp,
   getWhatsAppPanel,
   resumeWhatsAppSetup,
   sendWhatsAppTest,
-  startWhatsAppConnect,
   updateWhatsAppSettings,
 } from "@/lib/whatsapp-actions";
 import { formatDateAR } from "@/lib/format";
@@ -50,24 +56,51 @@ import {
   WA_TEMPLATE_STATUS_LABEL,
   waErrorLabel,
 } from "@/lib/whatsapp/copy";
-import type { WaConnectStart, WaPanel, WaSettingsInput, WaSetupOutcome, WaTestResult } from "@/lib/whatsapp/account-types";
+import type { WaPanel, WaSettingsInput } from "@/lib/whatsapp/account-types";
 import type { WaAccountMode, WaAccountView, WaTemplateStatus } from "@/lib/whatsapp/types";
-import type { ActionResult } from "@/lib/validation";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { ErrorBox, Switch } from "../controls";
 import { useTrackedConfirm } from "./use-tracked-confirm";
+import type { WaDialogTarget } from "./whatsapp-signup";
 import {
-  WA_SIGNUP_WINDOW,
-  WA_SIGNUP_WINDOW_FEATURES,
-  fakeDialogHref,
-  loadFacebookSdk,
-  runFacebookLogin,
-  startSignupSession,
-  type FbSdk,
-  type WaDialogTarget,
-  type WaSignupResult,
-  type WaSignupSession,
-} from "./whatsapp-signup";
+  WA2_PANEL_COPY,
+  WA_U1_COPY,
+  disconnectConfirmOptions,
+  disconnectWhatsAppFlow,
+  messagingLimitLabel,
+  panelAutoReplyPreview,
+  qualityLabel,
+  reconnectCoexistence,
+  resumeWhatsAppFlow,
+  testResultNotice,
+  testsLeftCopy,
+  toggleWhatsAppSetting,
+  waPanelState,
+  type WaAutoReplyPreview,
+} from "./whatsapp-panel-logic";
+import { WaSignupPendingButtons, WhatsAppConnectBlock, signupPending, useWhatsAppSignup } from "./whatsapp-connect-block";
+import { WhatsAppAutoReplyEditor } from "./whatsapp-auto-reply-editor";
+import { WhatsAppConsentDefaultCard } from "./whatsapp-consent-default-card";
+import { WhatsAppPractitionerAccounts } from "./whatsapp-practitioner-accounts";
+
+// GA WA2 · WA2-U-CLINIC: lo puro se mudó a `whatsapp-panel-logic.ts` (lo reusa «Mi WhatsApp»); se re-exporta para los
+// imports de siempre (tests de WA-U1, ZF3).
+export {
+  WA2_PANEL_COPY,
+  WA_U1_COPY,
+  beginWhatsAppConnect,
+  disconnectConfirmOptions,
+  disconnectWhatsAppFlow,
+  messagingLimitLabel,
+  qualityLabel,
+  resumeWhatsAppFlow,
+  signupResultNotice,
+  testResultNotice,
+  testsLeftCopy,
+  toggleWhatsAppSetting,
+  waPanelState,
+  type WaPanelState,
+} from "./whatsapp-panel-logic";
 
 /** Lo que manda el loader de Configuración (`ConfiguracionWhatsAppData`): sin lecturas de base. */
 export type WhatsAppTabConfig = {
@@ -77,110 +110,8 @@ export type WhatsAppTabConfig = {
   canManage: boolean;
 };
 
-export const WA_U1_COPY = {
-  connectTitle: "Conectá el WhatsApp del consultorio",
-  connectBody:
-    "Les mandamos a tus pacientes el aviso del turno agendado y el recordatorio del día anterior desde el número del consultorio, y ellos confirman o avisan que no pueden ir con un botón. Solo les escribimos a quienes aceptaron recibir avisos por WhatsApp.",
-  connectHint:
-    "Necesitás una cuenta de WhatsApp Business: en la ventana de Meta elegís la cuenta y el número. Te vamos a pedir el código de la verificación en dos pasos.",
-  connectFakeHint: "Simulador local: la ventana es un Meta falso y no se conecta ningún número real.",
-  connect: "Conectar",
-  ownerOnly: "Solo el titular de la cuenta conecta o desconecta el WhatsApp del consultorio.",
-  setupTitle: "Configuración en curso",
-  setupBody: "La conexión con Meta quedó a mitad de camino. Retomala desde donde quedó: no hace falta volver a elegir el número.",
-  resume: "Continuar configuración",
-  reauthBody:
-    "Meta dejó de aceptar el acceso al WhatsApp del consultorio: hasta que lo vuelvas a conectar no sale ningún aviso.",
-  openMeta: "Abrir la ventana de Meta",
-  openFake: "Abrir el simulador de Meta",
-  cancelSignup: "Cancelar",
-  starting: "Preparando la conexión…",
-  loadingSdk: "Cargando la ventana de Meta…",
-  ready: "Todo listo: abrí la ventana de Meta para elegir la cuenta y el número.",
-  waiting: "Completá los pasos en la ventana de Meta. Cuando termines, la conexión sigue sola.",
-  completing: "Conectando el número…",
-  connected: "Conectamos el WhatsApp del consultorio.",
-  connectedPartial: "El número quedó conectado, pero falta terminar la configuración.",
-  cancelled: "Cancelaste la conexión en Meta: no se cambió nada.",
-  noPhone: "Para terminar la conexión tenés que elegir un número de teléfono en la ventana de Meta.",
-  sdkError:
-    "No pudimos abrir la ventana de Meta. Revisá que el navegador no bloquee las ventanas emergentes ni el contenido de Facebook y probá de nuevo.",
-  network: "No pudimos hablar con el servidor. Revisá la conexión y probá de nuevo.",
-  loadError: "No pudimos cargar la configuración de WhatsApp. Probá de nuevo en unos minutos.",
-  retry: "Reintentar",
-  off: "Los avisos por WhatsApp todavía no están habilitados.",
-  badgeFake: "Simulador",
-  badgeSandbox: "Prueba",
-  number: "Número",
-  verifiedName: "Nombre verificado",
-  quality: "Calidad",
-  limit: "Límite de Meta",
-  connectedSince: (date: string) => `Conectado desde el ${date}`,
-  templatesTitle: "Plantillas de mensajes",
-  templatesHint: "Meta revisa cada plantilla antes de que se pueda usar. Las aprobadas son las que salen.",
-  rejectedReason: (r: string) => `Motivo de Meta: ${r}`,
-  paymentTitle: "Medio de pago en Meta",
-  // ZF3: no sabemos si el medio de pago está cargado (Meta solo avisa problemas): no se afirma «Cargado».
-  paymentOk: "Meta no avisó problemas con el cobro. Si avisa alguno, lo vas a ver acá.",
-  paymentIssue: (date: string) =>
-    `Meta avisó un problema con el medio de pago el ${date}. Hasta que lo resuelvas, los avisos pueden no salir.`,
-  openManager: "Abrir WhatsApp Manager",
-  settingsTitle: "Avisos automáticos",
-  bookingNotice: "Aviso de turno agendado",
-  bookingNoticeHint: "Cuando se agenda o se reprograma un turno confirmado.",
-  reminder: "Recordatorio del día anterior",
-  reminderHint: "A las 18 h del día anterior, con los botones «Confirmo» y «No puedo ir».",
-  autoReply: "Respuesta automática",
-  autoReplyHint: "Si un paciente escribe, le contestamos con el contacto del consultorio (una vez por día).",
-  testTitle: "Enviar un mensaje de prueba",
-  testLabel: "Celular",
-  testHint: "Te mandamos el mensaje de prueba de Meta a ese número.",
-  testSend: "Enviar prueba",
-  testSent: (left: number) => `Mandamos el mensaje de prueba. ${testsLeftCopy(left)}`,
-  disconnectTitle: "¿Desconectar el WhatsApp del consultorio?",
-  disconnected: (n: number) =>
-    n === 0
-      ? "Desconectamos el WhatsApp del consultorio"
-      : `Desconectamos el WhatsApp del consultorio y cancelamos ${n} ${n === 1 ? "mensaje en cola" : "mensajes en cola"}`,
-} as const;
-
 /** Link al WhatsApp Manager (medio de pago, plantillas, calidad). Es un link que abre el usuario: no es un fetch. */
 export const WA_MANAGER_HREF = "https://business.facebook.com/wa/manage/home/";
-
-export function testsLeftCopy(left: number): string {
-  if (left <= 0) return "Ya no te quedan pruebas por hoy.";
-  return left === 1 ? "Te queda 1 prueba por hoy." : `Te quedan ${left} pruebas por hoy.`;
-}
-
-export type WaPanelState = "off" | "connect" | "setup" | "reauth" | "connected";
-
-/** Qué pantalla toca (puro). Sin cuenta o desconectada = «Conectá…». */
-export function waPanelState(p: Pick<WaPanel, "mode" | "account">): WaPanelState {
-  if (p.mode === "off") return "off";
-  const a = p.account;
-  if (!a || a.status === "DISCONNECTED") return "connect";
-  if (a.status === "SETUP") return "setup";
-  if (a.status === "REAUTH_REQUIRED") return "reauth";
-  return "connected";
-}
-
-const QUALITY_LABEL: Record<string, string> = { GREEN: "Alta", YELLOW: "Media", RED: "Baja" };
-
-/** Calidad del número según Meta (`GREEN|YELLOW|RED`, o lo que mande Meta → «Sin calificar»). */
-export function qualityLabel(q: string | null | undefined): string {
-  return (q && QUALITY_LABEL[q.toUpperCase()]) || "Sin calificar";
-}
-
-/** `TIER_1K` → «Hasta 1.000 contactos por día»; `TIER_UNLIMITED` → «Sin límite»; otro valor → null (no se muestra). */
-export function messagingLimitLabel(tier: string | null | undefined): string | null {
-  if (!tier) return null;
-  const t = tier.toUpperCase();
-  if (t === "TIER_UNLIMITED" || t === "UNLIMITED") return "Sin límite";
-  const m = /^TIER_(\d+)(K?)$/.exec(t);
-  if (!m) return null;
-  const n = Number(m[1]) * (m[2] ? 1000 : 1);
-  return `Hasta ${n.toLocaleString("es-AR")} contactos por día`;
-}
 
 const TEMPLATE_TONE: Record<WaTemplateStatus, "lime" | "sky" | "soft"> = {
   APPROVED: "lime",
@@ -191,88 +122,18 @@ const TEMPLATE_TONE: Record<WaTemplateStatus, "lime" | "sky" | "soft"> = {
   DISABLED: "soft",
 };
 
-// ── Flujos (exportados para el test: el botón llama exactamente esto) ───────────────────────────────────────────
-
-/** «Conectar» / «Volver a conectar»: la action corre dentro de `runStepUp` (2FA). */
-export function beginWhatsAppConnect(deps: {
-  runStepUp: RunStepUpAction;
-  start: typeof startWhatsAppConnect;
-}): Promise<ActionResult<WaConnectStart> | StepUpFailure> {
-  return deps.runStepUp(() => deps.start());
-}
-
-/** «Continuar configuración»: pasos retomables (SUBSCRIBED → REGISTERED → TEMPLATES → DONE), con step-up. */
-export function resumeWhatsAppFlow(deps: {
-  runStepUp: RunStepUpAction;
-  resume: typeof resumeWhatsAppSetup;
-}): Promise<ActionResult<WaSetupOutcome> | StepUpFailure> {
-  return deps.runStepUp(() => deps.resume());
-}
-
-/** «Desconectar WhatsApp»: `useConfirm` (AGENTS §5) y después la action con step-up. null = canceló la confirmación. */
-export async function disconnectWhatsAppFlow(deps: {
-  confirm: (o: ConfirmOptions) => Promise<boolean>;
-  runStepUp: RunStepUpAction;
-  disconnect: typeof disconnectWhatsApp;
-}): Promise<ActionResult<{ cancelledMessages: number }> | StepUpFailure | null> {
-  const ok = await deps.confirm({
-    title: WA_U1_COPY.disconnectTitle,
-    message: WA_COPY.disconnectConfirm,
-    confirmLabel: WA_COPY.disconnect,
-    tone: "danger",
-  });
-  if (!ok) return null;
-  return deps.runStepUp(() => deps.disconnect());
-}
-
-/** Un switch: manda SOLO la clave tocada (la action rechaza un patch vacío). */
-export function toggleWhatsAppSetting(
-  update: typeof updateWhatsAppSettings,
-  key: keyof WaSettingsInput,
-  next: boolean
-): Promise<ActionResult> {
-  return update({ [key]: next });
-}
-
-/** Resultado de la prueba → texto a mostrar y si es error. */
-export function testResultNotice(r: ActionResult<WaTestResult>): { tone: "ok" | "error"; text: string } {
-  if (!r.ok) return { tone: "error", text: r.error };
-  if (r.data.status === "SENT") return { tone: "ok", text: WA_U1_COPY.testSent(r.data.testsLeftToday) };
-  return { tone: "error", text: `${waErrorLabel(r.data.errorCode) ?? "No se pudo enviar."} ${testsLeftCopy(r.data.testsLeftToday)}` };
-}
-
-/** Copy de cómo terminó la ventana de Meta. */
-export function signupResultNotice(r: WaSignupResult): { tone: "ok" | "error"; text: string } {
-  if (r.kind === "done") return { tone: "ok", text: r.outcome.done ? WA_U1_COPY.connected : WA_U1_COPY.connectedPartial };
-  if (r.kind === "cancelled") return { tone: "error", text: WA_U1_COPY.cancelled };
-  if (r.kind === "no_phone") return { tone: "error", text: WA_U1_COPY.noPhone };
-  return { tone: "error", text: r.error };
-}
-
 // ── Componente ───────────────────────────────────────────────────────────────────────────────────────────────────
-
-type Flow =
-  | { kind: "idle" }
-  | { kind: "starting" }
-  | { kind: "loading_sdk" }
-  /** Falta el click que abre la ventana (Meta real siempre; simulador si el navegador bloqueó el popup). */
-  | { kind: "ready"; start: WaConnectStart; fb: FbSdk | null }
-  | { kind: "waiting" }
-  | { kind: "completing" };
-
-const FLOW_STATUS: Partial<Record<Flow["kind"], string>> = {
-  starting: WA_U1_COPY.starting,
-  loading_sdk: WA_U1_COPY.loadingSdk,
-  ready: WA_U1_COPY.ready,
-  waiting: WA_U1_COPY.waiting,
-  completing: WA_U1_COPY.completing,
-};
 
 export function WhatsAppPanel(props: {
   config: WhatsAppTabConfig;
   /** Solo para los tests (render sin efectos): sin esto el panel pide `getWhatsAppPanel()` al montar. */
   initial?: WaPanel | null;
   support?: boolean;
+  /**
+   * GA WA2: datos del consultorio para la vista previa de la respuesta automática, si los manda quien monta el panel.
+   * Manda el `autoReplyPreview` de `getWhatsAppPanel` cuando exista (handoff a Z); sin ninguno, solo el nombre.
+   */
+  preview?: WaAutoReplyPreview | null;
 }) {
   return (
     <StepUpProvider>
@@ -285,10 +146,12 @@ function WhatsAppPanelBody({
   config,
   initial,
   support = false,
+  preview = null,
 }: {
   config: WhatsAppTabConfig;
   initial?: WaPanel | null;
   support?: boolean;
+  preview?: WaAutoReplyPreview | null;
 }) {
   const [panel, setPanel] = useState<WaPanel | null | undefined>(initial === undefined ? undefined : initial);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -333,7 +196,15 @@ function WhatsAppPanelBody({
   }
   // null = la action dice que no ve la pestaña (perdió `tenant.sensitive` entre la página y el click).
   if (!panel) return null;
-  return <WhatsAppPanelView config={config} panel={panel} support={support} onReload={reload} />;
+  return (
+    <WhatsAppPanelView
+      config={config}
+      panel={panel}
+      support={support}
+      onReload={reload}
+      preview={panelAutoReplyPreview(panel) ?? preview}
+    />
+  );
 }
 
 function WhatsAppPanelView({
@@ -341,141 +212,45 @@ function WhatsAppPanelView({
   panel,
   support,
   onReload,
+  preview,
 }: {
   config: WhatsAppTabConfig;
   panel: WaPanel;
   support: boolean;
   onReload: () => Promise<void>;
+  preview: WaAutoReplyPreview | null;
 }) {
   const [confirm, confirming] = useTrackedConfirm();
-  const toast = useToast();
   const runStepUp = useStepUpAction();
   // CF5-U: «Seguir con la configuración» y «Desconectar» pasan por `useSaveAction` con su `key` (cada botón dice lo
   // suyo desde el clic; un throw de red no traba nada). El step-up lo siguen haciendo los flujos exportados
   // (`resumeWhatsAppFlow`, `disconnectWhatsAppFlow`) con `runStepUp`, así que el `run` va sin `stepUp`. Conectar es la
-  // máquina de estados de la ventana de Meta (`flow`), que ya atrapa todo; su botón dice «Conectando…» mientras arranca.
+  // máquina de estados de la ventana de Meta (`useWhatsAppSignup`, GA WA2: compartida con «Mi WhatsApp»), que ya atrapa
+  // todo; su botón dice «Conectando…» mientras arranca.
   const save = useSaveAction({ errorTo: "none" });
   const state = waPanelState(panel);
   const account = panel.account;
   // El panel manda (lo recalcula la action); el loader es el respaldo si la action todavía no volvió.
   const manage = panel.canManage && config.canManage && !support;
   const configure = panel.canConfigure && !support;
+  const coexistenceAvailable = panel.coexistenceAvailable === true;
+  const live = account !== null && account.status !== "DISCONNECTED";
 
-  const [flow, setFlow] = useState<Flow>({ kind: "idle" });
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const pending = save.busy;
-  const session = useRef<WaSignupSession | null>(null);
+  const signup = useWhatsAppSignup({ dialog: config.dialog, target: "clinic", onConnected: onReload });
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const busy = save.busy || signup.active;
+  const error = signup.error ?? actionError;
 
-  useEffect(() => () => session.current?.dispose(), []);
-
-  const busy = pending || flow.kind !== "idle";
-
-  const onSignupResult = useCallback(
-    (r: WaSignupResult) => {
-      session.current = null;
-      const n = signupResultNotice(r);
-      setFlow({ kind: "idle" });
-      if (n.tone === "ok") {
-        toast.success(n.text);
-        setNotice(n.text);
-        void onReload();
-      } else {
-        setError(n.text);
-      }
-    },
-    [toast, onReload]
-  );
-
-  /** Arranca la escucha de la ventana. `complete` corre en cuanto llegan code + ids (el code vive 30 s). */
-  const listenSignup = useCallback(
-    (start: WaConnectStart) => {
-      session.current?.dispose();
-      session.current = startSignupSession({
-        start,
-        target: config.dialog,
-        listen: (fn) => {
-          const h = (e: MessageEvent) => fn({ origin: e.origin, data: e.data });
-          window.addEventListener("message", h);
-          return () => window.removeEventListener("message", h);
-        },
-        complete: (input) => {
-          setFlow({ kind: "completing" });
-          return runStepUp(() => completeWhatsAppConnect(input));
-        },
-        onResult: onSignupResult,
-        networkError: WA_U1_COPY.network,
-      });
-      return session.current;
-    },
-    [config.dialog, runStepUp, onSignupResult]
-  );
-
-  /** Abre la ventana. Tiene que correr dentro del click (si no, el navegador bloquea el popup). */
-  function openDialog(start: WaConnectStart, fb: FbSdk | null): boolean {
-    if (config.dialog.mode === "fake") {
-      const href = fakeDialogHref(start);
-      if (!href) return false;
-      const w = window.open(href, WA_SIGNUP_WINDOW, WA_SIGNUP_WINDOW_FEATURES);
-      if (!w) return false;
-      listenSignup(start);
-      setFlow({ kind: "waiting" });
-      return true;
-    }
-    if (!fb) return false;
-    const s = listenSignup(start);
-    setFlow({ kind: "waiting" });
-    runFacebookLogin(fb, start, s);
-    return true;
-  }
-
-  async function onConnect() {
-    setError(null);
-    setNotice(null);
-    setFlow({ kind: "starting" });
-    let res: ActionResult<WaConnectStart> | StepUpFailure;
-    try {
-      res = await beginWhatsAppConnect({ runStepUp, start: startWhatsAppConnect });
-    } catch {
-      res = { ok: false, error: WA_U1_COPY.network };
-    }
-    if (!res.ok) {
-      setFlow({ kind: "idle" });
-      setError(res.error);
-      return;
-    }
-    const start = res.data;
-    if (config.dialog.mode === "fake") {
-      // Simulador: se intenta abrir directo (mismo origen); bloqueado → botón «Abrir el simulador».
-      if (!openDialog(start, null)) setFlow({ kind: "ready", start, fb: null });
-      return;
-    }
-    setFlow({ kind: "loading_sdk" });
-    try {
-      const fb = await loadFacebookSdk(start, { win: window as never, doc: document as never });
-      setFlow({ kind: "ready", start, fb });
-    } catch {
-      setFlow({ kind: "idle" });
-      setError(WA_U1_COPY.sdkError);
-    }
-  }
-
-  function onOpenReady() {
-    if (flow.kind !== "ready") return;
-    if (!openDialog(flow.start, flow.fb)) {
-      setFlow({ kind: "idle" });
-      setError(WA_U1_COPY.sdkError);
-    }
-  }
-
-  function onCancelSignup() {
-    if (session.current) session.current.cancel();
-    else setFlow({ kind: "idle" });
+  function clearMessages() {
+    signup.setError(null);
+    signup.setNotice(null);
+    setActionError(null);
+    setActionNotice(null);
   }
 
   async function onResume() {
-    setError(null);
-    setNotice(null);
+    clearMessages();
     // La recarga va adentro del `run`: el botón sigue en «Guardando…» hasta que llega el estado nuevo.
     const o = await save.run(
       async () => {
@@ -485,40 +260,36 @@ function WhatsAppPanelView({
       },
       { key: "resume", success: (d) => (d.done ? WA_U1_COPY.connected : null) }
     );
-    if (o.kind === "rejected" || o.kind === "thrown") return setError(o.error);
+    if (o.kind === "rejected" || o.kind === "thrown") return setActionError(o.error);
     if (o.kind !== "ok") return;
-    setNotice(o.data.done ? WA_U1_COPY.connected : WA_U1_COPY.connectedPartial);
-    if (!o.data.done && o.data.errorCode) setError(waErrorLabel(o.data.errorCode));
+    setActionNotice(o.data.done ? WA_U1_COPY.connected : WA_U1_COPY.connectedPartial);
+    if (!o.data.done && o.data.errorCode) setActionError(waErrorLabel(o.data.errorCode));
   }
 
   async function onDisconnect() {
-    setError(null);
-    setNotice(null);
+    clearMessages();
     // CF5-E2E2 (H-E2E2-2): la confirmación va ANTES de `save.run`, fuera de su transition. Adentro, el `setState` que
     // abre el diálogo quedaba retenido por la transition async (que a su vez esperaba la respuesta del diálogo): el
-    // botón se quedaba en «Desconectando…» sin diálogo, para siempre.
-    const ok = await confirm({
-      title: WA_U1_COPY.disconnectTitle,
-      message: WA_COPY.disconnectConfirm,
-      confirmLabel: WA_COPY.disconnect,
-      tone: "danger",
-    });
+    // botón se quedaba en «Desconectando…» sin diálogo, para siempre. GA WA2: con coexistencia, el aviso suma cómo
+    // cortarlo también en la app.
+    const coexistence = account?.coexistence === true;
+    const ok = await confirm(
+      disconnectConfirmOptions({ title: WA_U1_COPY.disconnectTitle, message: WA_COPY.disconnectConfirm, coexistence })
+    );
     if (!ok) return;
     const o = await save.run(
       async () => {
-        const r = await disconnectWhatsAppFlow({ confirm: async () => true, runStepUp, disconnect: disconnectWhatsApp });
+        const r = await disconnectWhatsAppFlow({ confirm: async () => true, runStepUp, disconnect: disconnectWhatsApp, coexistence });
         if (r?.ok) await onReload();
         return r;
       },
       { key: "disconnect", success: (d) => WA_U1_COPY.disconnected(d.cancelledMessages) }
     );
-    if (o.kind === "rejected" || o.kind === "thrown") setError(o.error);
+    if (o.kind === "rejected" || o.kind === "thrown") setActionError(o.error);
   }
 
-  const connecting = flow.kind === "starting" || flow.kind === "loading_sdk";
   const disconnectBusy = save.isBusy("disconnect") && !confirming;
-
-  const statusText = FLOW_STATUS[flow.kind] ?? notice ?? "";
+  const statusText = signup.statusText || actionNotice || "";
 
   if (state === "off") {
     return (
@@ -528,36 +299,24 @@ function WhatsAppPanelView({
     );
   }
 
-  const connectButtons =
-    manage &&
-    (flow.kind === "ready" ? (
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <Button type="button" size="sm" onClick={onOpenReady}>
-          {config.dialog.mode === "fake" ? WA_U1_COPY.openFake : WA_U1_COPY.openMeta}
-        </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={onCancelSignup}>
-          {WA_U1_COPY.cancelSignup}
-        </Button>
-      </div>
-    ) : flow.kind === "waiting" ? (
-      <div>
-        <Button type="button" size="sm" variant="ghost" onClick={onCancelSignup}>
-          {WA_U1_COPY.cancelSignup}
-        </Button>
-      </div>
-    ) : null);
+  const pending = manage && signupPending(signup) ? <WaSignupPendingButtons signup={signup} dialogMode={config.dialog.mode} /> : null;
 
   return (
     <div style={{ display: "grid", gap: 16 }} data-wa-state={state}>
       <Card style={{ padding: 18, display: "grid", gap: 12 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <EyebrowLabel>{WA_COPY.sectionTitle}</EyebrowLabel>
-          {account && account.status !== "DISCONNECTED" && (
+          {live && account && (
             <Tag tone={account.status === "ACTIVE" ? "lime" : account.status === "SETUP" ? "sky" : "soft"}>
               {WA_ACCOUNT_STATUS_LABEL[account.status]}
             </Tag>
           )}
-          <ModeBadge mode={account && account.status !== "DISCONNECTED" ? account.mode : config.mode} />
+          {live && account?.coexistence && (
+            <Tag tone="sky" variant="outline">
+              {WA2_PANEL_COPY.coexistenceBadge}
+            </Tag>
+          )}
+          <ModeBadge mode={live && account ? account.mode : config.mode} />
         </div>
 
         {state === "connect" && (
@@ -565,20 +324,13 @@ function WhatsAppPanelView({
             <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: "var(--navy-900)" }}>{WA_U1_COPY.connectTitle}</h2>
             <p style={{ margin: 0, fontSize: 13, color: "var(--navy-700)", lineHeight: 1.5 }}>{WA_U1_COPY.connectBody}</p>
             {manage ? (
-              <>
-                <p style={{ margin: 0, fontSize: 12.5, color: "var(--navy-500)" }}>
-                  {config.mode === "fake" ? WA_U1_COPY.connectFakeHint : WA_U1_COPY.connectHint}
-                </p>
-                {flow.kind === "ready" || flow.kind === "waiting" ? (
-                  connectButtons
-                ) : (
-                  <div>
-                    <Button type="button" size="sm" disabled={busy} busy={connecting} busyText="Conectando…" onClick={() => void onConnect()}>
-                      {WA_U1_COPY.connect}
-                    </Button>
-                  </div>
-                )}
-              </>
+              <WhatsAppConnectBlock
+                signup={signup}
+                dialogMode={config.dialog.mode}
+                coexistenceAvailable={coexistenceAvailable}
+                hint={config.mode === "fake" ? WA_U1_COPY.connectFakeHint : WA_U1_COPY.connectHint}
+                disabled={save.busy}
+              />
             ) : (
               <p style={{ margin: 0, fontSize: 12.5, color: "var(--navy-500)" }}>{WA_U1_COPY.ownerOnly}</p>
             )}
@@ -612,12 +364,20 @@ function WhatsAppPanelView({
             <AccountFacts account={account} />
             {state === "reauth" && <ErrorBox>{WA_U1_COPY.reauthBody}</ErrorBox>}
             {manage ? (
-              flow.kind === "ready" || flow.kind === "waiting" ? (
-                connectButtons
-              ) : (
+              pending ?? (
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {state === "reauth" && (
-                    <Button type="button" size="sm" disabled={busy} busy={connecting} busyText="Conectando…" onClick={() => void onConnect()}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={busy}
+                      busy={signup.connecting}
+                      busyText="Conectando…"
+                      onClick={() => {
+                        clearMessages();
+                        void signup.connect(reconnectCoexistence(account, coexistenceAvailable));
+                      }}
+                    >
                       {WA_COPY.reconnect}
                     </Button>
                   )}
@@ -639,16 +399,24 @@ function WhatsAppPanelView({
         {error && <ErrorBox>{error}</ErrorBox>}
       </Card>
 
-      {account && account.status !== "DISCONNECTED" && account.templates.length > 0 && (
-        <TemplatesCard account={account} />
-      )}
-      {account && account.status !== "DISCONNECTED" && <PaymentCard account={account} />}
-      {account && account.status !== "DISCONNECTED" && (
+      {live && account && account.templates.length > 0 && <TemplatesCard account={account} />}
+      {live && account && <PaymentCard account={account} />}
+      {live && account && (
         <SettingsCard account={account} disabled={!configure} key={`${account.id}:${account.autoBookingNotice}:${account.autoReminder}:${account.autoReplyText}`} />
       )}
-      {state === "connected" && account && (
-        <TestCard disabled={!configure} initialLeft={panel.testsLeftToday} />
+      {live && account && (
+        <WhatsAppAutoReplyEditor
+          key={`${account.id}:${account.autoReplyMessage ?? ""}`}
+          account={account}
+          preview={preview}
+          disabled={!configure}
+        />
       )}
+      {state === "connected" && account && <TestCard disabled={!configure} initialLeft={panel.testsLeftToday} />}
+      {/* D-WA2-10: solo Titular/co-titular (`account.manage`), con el modo ≠ off (con off el panel ya cortó arriba). */}
+      {panel.consentDefault?.canManage && !support && <WhatsAppConsentDefaultCard initial={panel.consentDefault} />}
+      {/* D-WA2-4: solo el Titular (`account.owner`): la action manda la lista solo a él. */}
+      {manage && <WhatsAppPractitionerAccounts rows={panel.practitionerAccounts ?? []} onChanged={onReload} />}
     </div>
   );
 }
@@ -684,6 +452,11 @@ function AccountFacts({ account }: { account: WaAccountView }) {
       <div style={{ fontSize: 12.5, color: "var(--navy-500)" }}>
         {WA_U1_COPY.connectedSince(formatDateAR(account.connectedAt, "short"))}
       </div>
+      {account.coexistence && (
+        <div data-wa-coexistence="" style={{ fontSize: 12.5, color: "var(--navy-500)", lineHeight: 1.45 }}>
+          {WA2_PANEL_COPY.coexistenceHint}
+        </div>
+      )}
     </div>
   );
 }
@@ -778,9 +551,14 @@ function SettingsCard({ account, disabled }: { account: WaAccountView; disabled:
   );
 }
 
+/**
+ * La prueba. GA WA2 (TEL, adopción #21 del diseño): el celular se carga con `PhoneInput` en modo `mobile` (un fijo no
+ * sirve para WhatsApp) y viaja en E.164; antes era un `<input type="tel">` suelto que mandaba lo tipeado.
+ */
 function TestCard({ disabled, initialLeft }: { disabled: boolean; initialLeft: number }) {
   const id = useId();
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState(false);
   const [left, setLeft] = useState(initialLeft);
   // CF5-U: el envío de prueba pasa por `useSaveAction` («Enviando…» desde el clic). El resultado (salió / por qué no)
   // sigue en la línea de estado de la card, no en un toast: es la respuesta a la prueba.
@@ -789,10 +567,11 @@ function TestCard({ disabled, initialLeft }: { disabled: boolean; initialLeft: n
   const [result, setResult] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
   async function onSend() {
-    if (!phone.trim() || sending) return;
+    if (!phone || invalid || sending) return;
     setResult(null);
+    const to = phone;
     const o = await save.run(async () => {
-      const r = await sendWhatsAppTest({ phone: phone.trim() });
+      const r = await sendWhatsAppTest({ phone: to });
       if (r.ok) setLeft(r.data.testsLeftToday);
       setResult(testResultNotice(r));
       // El rechazo ya quedó en `result` (con su copy de `testResultNotice`): para el hook es un ok.
@@ -812,26 +591,23 @@ function TestCard({ disabled, initialLeft }: { disabled: boolean; initialLeft: n
           void onSend();
         }}
       >
-        <label htmlFor={`${id}-phone`} className="k-label">
-          {WA_U1_COPY.testLabel}
-        </label>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <input
-            id={`${id}-phone`}
-            className="k-input"
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            placeholder="11 2345-6789"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            disabled={off || sending}
-            aria-describedby={`${id}-hint`}
-            style={{ flex: "1 1 200px", minWidth: 0 }}
-          />
-          <Button type="submit" size="sm" disabled={off || sending || !phone.trim()} busy={sending} busyText="Enviando…">
-            {WA_U1_COPY.testSend}
-          </Button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-start" }}>
+          <div style={{ flex: "1 1 220px", minWidth: 0 }}>
+            <PhoneInput
+              id={`${id}-phone`}
+              label={WA_U1_COPY.testLabel}
+              mode="mobile"
+              value={phone}
+              onChange={(e164) => setPhone(e164)}
+              onInvalidChange={setInvalid}
+              disabled={off || sending}
+            />
+          </div>
+          <div style={{ paddingTop: 26 }}>
+            <Button type="submit" size="sm" disabled={off || sending || !phone || invalid} busy={sending} busyText="Enviando…">
+              {WA_U1_COPY.testSend}
+            </Button>
+          </div>
         </div>
         <span id={`${id}-hint`} className="k-hint">
           {WA_U1_COPY.testHint} {testsLeftCopy(left)}

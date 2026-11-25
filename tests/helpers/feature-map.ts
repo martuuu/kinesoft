@@ -53,7 +53,8 @@ export const CONTRACT_ROLES: readonly Name[] = [
 // ─── Pestañas (Anexo A, literal; `seguridad` entró en SET-3, 3-T: todo miembro la tiene, nunca el soporte) ─────────
 
 /** Mi cuenta de quien atiende (con ficha propia). */
-export const CUENTA_ATIENDE: readonly Tab[] = ["mi-perfil", "seguridad", "avisos", "mi-agenda", "mercado-pago"];
+/** GA WA2 (WA2-U-MINE): «Mi WhatsApp» = profesional propio, no soporte, `WHATSAPP_MODE` ≠ off (§B «Quién conecta»). */
+export const CUENTA_ATIENDE: readonly Tab[] = ["mi-perfil", "seguridad", "avisos", "mi-agenda", "mercado-pago", "mi-whatsapp"];
 /** Mi cuenta de quien opera la agenda de todos sin atender (D-SET-11: «Avisos» por la sala de espera). */
 export const CUENTA_OPERA: readonly Tab[] = ["mi-perfil", "seguridad", "avisos"];
 export const CUENTA_BASE: readonly Tab[] = ["mi-perfil", "seguridad"];
@@ -67,7 +68,7 @@ export const DEL_CONSULTORIO: readonly Tab[] = [...CONSULTORIO, ...AGENDA, ...CO
 export const AYUDA: readonly Tab[] = ["soporte", "accesos-soporte"];
 
 /** «Todo apagado» (el entorno de prod de hoy): lo que cae, sin excepciones (C-SET4.2: «Avisos» ya no se cae a nadie). */
-export const OFF_TABS: readonly Tab[] = ["cobros-online", "whatsapp", "directorio", "mercado-pago"];
+export const OFF_TABS: readonly Tab[] = ["cobros-online", "whatsapp", "directorio", "mercado-pago", "mi-whatsapp"];
 
 // ─── Menús (GA SET-2M, Anexo A del diseño: D-SET-8 y D-SET-12) ──────────────────────────────────────────────────────
 // «Turnero online» es un enlace con el estado (el interruptor vive en Mi agenda) y «Ajustes» pasa a «Indicadores de
@@ -120,6 +121,8 @@ const SET3_SEG =
   "SET-3 (D-SET-14): «Seguridad» (contraseña, email de acceso, verificación en dos pasos y sesiones) como pestaña de Mi cuenta; «Seguridad de la cuenta» de los dos menús lleva ahí.";
 const SET1_SALA =
   "SET-1 (D-SET-11): gana «Avisos» por la tarjeta de la sala de espera (opera la agenda de todos, `agenda.operateAll`); antes estaba en General, que sin «Configuración» no abre.";
+/** GA WA2 (W3a, WA2-U-MINE, §B «Quién conecta»): el número propio de WhatsApp, hogar único de la cuenta propia. */
+const WA2_MINE = "«Mi WhatsApp» (GA WA2): quien tiene ficha propia conecta su número; nunca el soporte, y con WhatsApp apagado se cae.";
 const SET2_MENUS =
   "SET-2 (D-SET-8 y D-SET-12): en los menús de cuenta, quien atiende ve «Turnero online» con su estado y un enlace a Mi agenda (el interruptor salió de los menús), y «Ajustes» del Inicio pasa a «Indicadores de Inicio», sin la paleta.";
 const SET1_FICHAS =
@@ -132,7 +135,7 @@ export const MAP: Record<Name, Row> = {
     menu: MENU_ATIENDE,
     sidebar: SIDEBAR_ATIENDE,
     mas: [...CLINICO, "Caja", "Cobros", "Reportes", ...AJUSTES, "Mi perfil", "Mi perfil público", "Cerrar sesión"],
-    why: `Todo (OWNER + clínico). Entra por Datos del consultorio (D-CF3-13, D-SET-25); «Mi cuenta» primera (D-SET-2). ${SET1_FICHAS} ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS}`,
+    why: `Todo (OWNER + clínico). Entra por Datos del consultorio (D-CF3-13, D-SET-25); «Mi cuenta» primera (D-SET-2). ${SET1_FICHAS} ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS} ${WA2_MINE}`,
   },
   "Titular que no atiende": {
     tabs: [...CUENTA_OPERA, ...DEL_CONSULTORIO, "plan", "facturacion", "archivados", "exportar", ...AYUDA],
@@ -148,7 +151,7 @@ export const MAP: Record<Name, Row> = {
     menu: MENU_ATIENDE,
     sidebar: SIDEBAR_ATIENDE,
     mas: [...CLINICO, "Caja", "Cobros", "Reportes", ...AJUSTES, "Mi perfil", "Mi perfil público", "Cerrar sesión"],
-    why: `Lo del Titular salvo la Suscripción: nunca «Plan y uso» ni «Facturación»; «Respaldo y exportación» sí (CF3b, decisión de Martin del 05-nov, CT-K1). ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS}`,
+    why: `Lo del Titular salvo la Suscripción: nunca «Plan y uso» ni «Facturación»; «Respaldo y exportación» sí (CF3b, decisión de Martin del 05-nov, CT-K1). ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS} ${WA2_MINE}`,
   },
   Profesional: {
     tabs: [...CUENTA_ATIENDE, "diagnosticos", "archivados", "exportar", ...AYUDA],
@@ -156,7 +159,7 @@ export const MAP: Record<Name, Row> = {
     menu: MENU_ATIENDE,
     sidebar: SIDEBAR_ATIENDE,
     mas: [...CLINICO, "Caja", "Reportes", ...AJUSTES, "Mi perfil", "Mi perfil público", "Cerrar sesión"],
-    why: `Lo personal + Archivados de lo propio + Ayuda (PL-F1b). Entra por «Mi agenda» (D-CF3-13). Sin «Cobros» (la plata online del consultorio). ${SET1_FICHAS} ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS}`,
+    why: `Lo personal + Archivados de lo propio + Ayuda (PL-F1b). Entra por «Mi agenda» (D-CF3-13). Sin «Cobros» (la plata online del consultorio). ${SET1_FICHAS} ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS} ${WA2_MINE}`,
   },
   "Profesional con «Configuración»": {
     tabs: [...CUENTA_ATIENDE, ...DEL_CONSULTORIO, "archivados", "exportar", ...AYUDA],
@@ -164,7 +167,7 @@ export const MAP: Record<Name, Row> = {
     menu: MENU_ATIENDE,
     sidebar: SIDEBAR_ATIENDE,
     mas: [...CLINICO, "Caja", "Reportes", ...AJUSTES, "Mi perfil", "Mi perfil público", "Cerrar sesión"],
-    why: `«Configuración» le abre lo del consultorio y lo delicado (T3, decisión 4 del 19-oct); la Suscripción y el export del consultorio, no. ${SET1_FICHAS} ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS}`,
+    why: `«Configuración» le abre lo del consultorio y lo delicado (T3, decisión 4 del 19-oct); la Suscripción y el export del consultorio, no. ${SET1_FICHAS} ${SET1_AYUDA} ${SET3_SEG} ${SET2_MENUS} ${WA2_MINE}`,
   },
   Secretaria: {
     tabs: [...CUENTA_OPERA, "archivados", ...AYUDA],

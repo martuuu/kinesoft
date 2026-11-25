@@ -31,7 +31,6 @@ import ts from "typescript";
  * (b) lo exige). El motivo dice por qué el endpoint queda expuesto igual y qué lo protege.
  */
 const ALLOWLIST: Record<string, string> = {
-  "lib/availability-actions.ts#listAvailableDays": "GA WA2 BK-S (W1b): tira de días del modal «Nuevo turno»; la monta BK-U2 en W3, que saca esta entrada en el mismo cambio",
   "lib/user-license.ts#getOwnLicense":
     "CT-L (M23): «Mi agenda» recibe la matrícula del loader de /configuracion (ownLicenseInTx en su tx); la action queda para tests. Gate getAccessSnapshot (perfil, no deshabilitado, 2FA no pendiente), userId de la sesión, sin input.",
   // BC3 W1 (INT-W1): 5 actions nuevas de W1 sin llamador de producción todavía. Las saca la ola de UI (W3) en el mismo
@@ -87,9 +86,6 @@ const ALLOWLIST: Record<string, string> = {
   "lib/tenant-settings.ts#getTenantSettings": "PF2-d: /configuracion lee estos datos en su tx única (configuracion-page-loader); la action queda para tests. Gate getActor, where id = tenant del actor.",
   "lib/time-blocks.ts#deleteTimeBlock": "Borrado soft de un bloqueo o su grupo: la agenda solo usa createTimeBlock y el bloqueo de día (removeDayLock); sin botón. safeParse + permiso por fila (todas o ninguna), withReadOnlyResult.",
   "lib/time-blocks.ts#listTimeBlocks": "Lista de bloqueos sin UI (la agenda los lee por availability-loader); la usan los tests de time-blocks. Gate requireCapability agenda.viewAll + safeParse.",
-  "lib/whatsapp-actions.ts#getMyWhatsAppPanel": "GA WA2-ACT (W2a): pestaña «Mi WhatsApp»; la monta WA2-U-MINE en W3, que saca esta entrada",
-  "lib/whatsapp-actions.ts#setWhatsAppConsentDefault": "GA WA2-ACT (W2a): tarjeta «Avisos por WhatsApp activados por defecto»; la monta WA2-U-CLINIC en W3, que saca esta entrada",
-  "lib/whatsapp-actions.ts#updateWhatsAppAutoReply": "GA WA2-ACT (W2a): editor de la respuesta automática; lo montan WA2-U-CLINIC/WA2-U-MINE en W3, que sacan esta entrada",
 };
 
 const ROOT = process.cwd();

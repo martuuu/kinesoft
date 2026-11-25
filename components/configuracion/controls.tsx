@@ -56,6 +56,10 @@ export function parseConfigTab(raw: string | string[] | null | undefined): Tab {
  *    manda en null sin él). La Secretaría y Facturación con «Configuración» no la ven, ni con `?tab=cobros-online`.
  *  - `myMp` (TP-3a, TP-UI-D2): «Mi Mercado Pago» = quien tiene profesional propio (el loader manda su cuenta; null sin
  *    profesional o en soporte). Personal como «Mis fichas»: un Profesional sin delegaciones la ve.
+ *  - `myWhatsApp` (GA WA2, W3a WA2-U-MINE, §B «Quién conecta»): «Mi WhatsApp» = quien tiene profesional propio, nunca
+ *    una sesión de soporte, con `WHATSAPP_MODE` ≠ off (`myWhatsAppTabFor`, 0 sentencias). Personal como «Mi Mercado
+ *    Pago»: un Profesional sin delegaciones la ve. Hogar único de la cuenta propia (Mi agenda solo enlaza). Opcional;
+ *    ausente = no se ve.
  *  - `sensitive` (T3d-1g, C-AS1: `tenant.sensitive`): lo delicado. Usuarios y Directorio lo exigen además de sus datos
  *    (el loader ya los manda en null sin él; la pestaña no depende solo de eso). La Secretaria y Facturación con
  *    «Configuración» no lo tienen (corte de staff): ven lo operativo y no el equipo ni el directorio. Opcional para los
@@ -91,6 +95,7 @@ export type ConfigTabAccess = {
   avisos?: boolean;
   onlinePayments?: boolean;
   myMp?: boolean;
+  myWhatsApp?: boolean;
   whatsapp?: boolean;
   coOwner?: boolean;
   archives?: boolean;
@@ -140,6 +145,8 @@ const VISIBLE: Readonly<Record<Tab, TabDef["visible"]>> = {
   "mi-agenda": (a) => !!a.miAgenda,
   // TP-3a (TP-UI-D2): la cuenta propia de Mercado Pago.
   "mercado-pago": (a) => !!a.myMp,
+  // GA WA2 (WA2-U-MINE): el número propio de WhatsApp (profesional propio, no soporte, modo ≠ off).
+  "mi-whatsapp": (a) => !!a.myWhatsApp,
   // Consultorio. SET-1 (§10 P7): todo lo que queda en «Datos del consultorio» es delicado.
   general: adminSensitive,
   sedes: admin,

@@ -35,8 +35,8 @@
  *   `name` del `<form>` + `extra`. Todo estado nuevo que el usuario pueda
  *   cambiar y que no viva en un input con `name` tiene que sumarse a `extra`.
  *   El modo "Bloquear horario" suma `blockDirty` (lo reporta BlockMode).
- * - `service-section.tsx`: Profesional + Servicio (controlados; servicios ya
- *   filtrados por profesional) + aviso "No atiende este servicio".
+ * - `service-section.tsx`: Profesional + Servicio (controlados; agrupados con
+ *   `<optgroup>` según el mapa, GA WA2) + `NotOfferedCard` (par inválido).
  * - `patient-section.tsx`: picker o alta inline («Nuevo paciente»).
  * - `billing-section.tsx` + `use-patient-billing.ts`: obra social + copago
  *   editable (preview; la precedencia real es del server, `lib/copago.ts`).
@@ -72,6 +72,20 @@
  * sala"). Estado `roomChoice` ("" = según el horario → `roomId` no viaja;
  * "none" → null; id). Sin salas, el modal y el payload quedan idénticos.
  *
+ * GA WA2 · BK-U1 (diseño `wip-20/ga-wa2-design.md` §C; pedido de Martin del 24-nov: «al seleccionar un profesional se
+ * deshabilita el servicio y me obliga a elegir horario; tiene que ser al revés»). El servicio manda: libera días y
+ * horarios y lo de abajo depende de lo de arriba (`scheduleGate`):
+ *   • el select Servicio nunca queda vacío (`serviceOptionGroups`) y cambiar de profesional ya NO lo borra;
+ *   • sin servicio, fecha y hora plegadas; servicio sin profesional → `SlotPicker` «cualquiera» (elegir un horario
+ *     fija el profesional); par inválido → `NotOfferedCard` + «cualquiera» (el server ya limita ese modo a quienes
+ *     atienden el servicio, `eligiblePractitioners`);
+ *   • la hora manual plegada detrás de «¿Otro horario?» (D-BK-1); no se autoelige el profesional que atiende el
+ *     servicio (D-BK-2: aunque sea uno solo, se elige con su horario);
+ *   • `defaultISO` (celda) precarga día y hora; `defaultDayKey` (botón «Nuevo turno» / `?new=1`) solo el día
+ *     (`initialSchedule`);
+ *   • `scheduleSubmitError` (sin horario / par inválido) corre ANTES de `createPatient`: con un par inválido el modal
+ *     creaba la ficha del paciente nuevo y después el server rechazaba el turno.
+ *
  * Handoff (B4.3, `agenda-client.tsx`): pasar `enabledServiceIds`
  * (`initialAvailability?.enabledServiceIds`), `locations`, `capabilities`
  * (array) y `viewerPractitionerId`. Todas opcionales: sin ellas el modal
@@ -93,7 +107,7 @@ import { createPatient, setPatientDefaultCopago } from "@/lib/patients";
 import { bookingFieldAccess, bookingPractitionerVisibleFor } from "@/lib/booking-field-access";
 import { capabilitySet } from "@/lib/agenda-client-state";
 import { classifyBookingInstant } from "@/lib/availability-actions";
-import { isoToARLocalInput, localToARIso, toARDateKey } from "@/lib/datetime-ar";
+import { localToARIso, toARDateKey } from "@/lib/datetime-ar";
 import type { Frequency } from "@/lib/availability/types";
 import type { InstantCheck } from "@/lib/availability-actions-types";
 import type { RoomOption } from "@/lib/rooms-types";
@@ -111,18 +125,24 @@ import {
   displayDuration,
   effectiveLocationId,
   initialRoomChoice,
+  initialSchedule,
   batchLateOtherServiceCount,
   batchLateOtherServiceLine,
   intervalCapNoticeOf,
   isBatchSubmit,
   otherServicePromptOf,
-  isServiceEnabledFor,
+  notOfferedCopy,
+  pairState,
+  practitionerGroupLabels,
+  practitionerOptionGroups,
   reconcileRoomOnLocationChange,
   reconcileServiceOnPractitionerChange,
   roomBusyOf,
   roomPayloadValue,
   roomsForModal,
-  servicesForPractitioner,
+  scheduleGate,
+  scheduleSubmitError,
+  serviceOptionGroups,
   submitLabel,
   telemedicineUrlError,
   withConfirmation,
@@ -133,7 +153,13 @@ import {
 } from "@/lib/booking-modal-state";
 import type { Props } from "../agenda-client";
 import { Select } from "../controls";
-import { ServiceSection, initialPractitionerId } from "./service-section";
+import {
+  NotOfferedCard,
+  ServiceSection,
+  initialPractitionerId,
+  type PractitionerSelectGroups,
+  type ServiceSelectGroups,
+} from "./service-section";
 import { servicesHintViewer } from "./services-hint";
 import { PatientSection } from "./patient-section";
 import { BillingSection } from "./billing-section";
@@ -222,6 +248,7 @@ const CREATE_STEP_DONE = { ok: true as const, data: undefined };
 
 export function BookingModal({
   defaultISO,
+  defaultDayKey,
   defaultPatientId,
   defaultPractitionerId,
   services,
@@ -238,7 +265,10 @@ export function BookingModal({
   rooms,
   defaultRoomId,
 }: {
+  /** Celda clickeada: precarga día y hora (se validan contra el servicio al elegirlo). */
   defaultISO?: string;
+  /** GA WA2: botón «Nuevo turno» o `?new=1`: solo el día que se mira (sin hora; antes la agenda armaba una). */
+  defaultDayKey?: string | null;
   defaultPatientId?: string | null;
   /** Filtro de profesional de la agenda, o el profesional del usuario. */
   defaultPractitionerId?: string | null;
@@ -444,27 +474,46 @@ export function BookingModal({
     () => services.filter((s) => !s.archived || s.id === serviceId),
     [services, serviceId]
   );
-  const visibleServices = useMemo(
-    () =>
-      // CZ (BC4 ZA-8): el único archivado que puede quedar en la lista es el ya elegido; se rotula «<Servicio> ·
-      // archivado» para que no parezca uno vivo (el server ya no ofrece horarios para él, ver `listAvailableSlots`).
-      servicesForPractitioner(liveServices, enabledServiceIds, practitionerId, serviceId).map((s) =>
-        s.archived ? { ...s, name: `${s.name}${ARCHIVED_SERVICE_SUFFIX}` } : s
-      ),
+  // GA WA2 (BK-U1): nombres para los grupos y la tarjeta (antes se armaba más abajo, solo para los avisos).
+  const practitionerLabels = useMemo(
+    () => Object.fromEntries(practitioners.map((p) => [p.id, p.name])),
+    [practitioners]
+  );
+  // GA WA2 (BK-U1): el select Servicio nunca queda vacío. Antes era `servicesForPractitioner` (solo los del profesional
+  // elegido): con uno sin servicios o sin el que se buscaba, el select quedaba «deshabilitado» y obligaba a cambiar de
+  // profesional o a cargar la hora primero (el bug que reportó Martin el 24-nov).
+  const serviceGroups = useMemo(
+    () => serviceOptionGroups(liveServices, enabledServiceIds, practitionerId, serviceId),
     [liveServices, enabledServiceIds, practitionerId, serviceId]
   );
+  const { flatServices, groupedServices } = useMemo(() => {
+    // CZ (BC4 ZA-8): el único archivado que puede quedar en la lista es el ya elegido; se rotula «<Servicio> ·
+    // archivado» para que no parezca uno vivo (el server ya no ofrece horarios para él, ver `listAvailableSlots`).
+    const shown = <S extends { name: string; archived?: boolean }>(s: S): S =>
+      s.archived ? { ...s, name: `${s.name}${ARCHIVED_SERVICE_SUFFIX}` } : s;
+    const names = (ids: readonly string[]) => ids.map((id) => practitionerLabels[id]).filter((n): n is string => !!n);
+    if (serviceGroups.flat) return { flatServices: serviceGroups.flat.map(shown), groupedServices: null };
+    const grouped: ServiceSelectGroups = {
+      offered: serviceGroups.offered.map(shown),
+      others: serviceGroups.others.map(({ service, by }) => ({ service: shown(service), byNames: names(by) })),
+    };
+    return { flatServices: [], groupedServices: grouped };
+  }, [serviceGroups, practitionerLabels]);
+  const serviceName = services.find((s) => s.id === serviceId)?.name ?? "";
+  const practitionerGroups = useMemo((): PractitionerSelectGroups | null => {
+    const g = practitionerOptionGroups(practitioners, enabledServiceIds, serviceId);
+    if (g.flat) return null;
+    return { offering: g.offering, others: g.others, labels: practitionerGroupLabels(serviceName) };
+  }, [practitioners, enabledServiceIds, serviceId, serviceName]);
   const serviceArchived = services.some((s) => s.id === serviceId && s.archived);
 
   // ── Fecha/hora (controlada por schedule-section; acá el ISO para el resto) ─
-  const [instantIso, setInstantIso] = useState<string | null>(() => {
-    const local = defaultISO ? isoToARLocalInput(defaultISO) : "";
-    return local ? localToARIso(local) : null;
-  });
+  // GA WA2 (BK-U1): celda → día y hora; botón / `?new=1` → solo el día (`initialSchedule`, pared AR).
+  const [initial] = useState(() => initialSchedule({ defaultISO, defaultDayKey, today: todayDayKey(new Date()) }));
+  const [instantIso, setInstantIso] = useState<string | null>(initial.instantIso);
   const instantRef = useRef(instantIso);
   instantRef.current = instantIso;
-  const [pickerDay, setPickerDay] = useState<string>(() =>
-    instantIso ? toARDateKey(instantIso) : todayDayKey(new Date())
-  );
+  const [pickerDay, setPickerDay] = useState<string>(initial.pickerDay);
   const onInstantChange = (iso: string | null) => {
     setInstantIso(iso);
     if (iso) setPickerDay(toARDateKey(iso));
@@ -501,7 +550,23 @@ export function BookingModal({
     return () => clearTimeout(t);
   }, [ruleKey]);
   const ruleHit = rule && rule.key === ruleKey ? rule : null;
-  const serviceEnabled = ruleHit?.serviceEnabled ?? isServiceEnabledFor(enabledServiceIds, practitionerId, serviceId);
+  // GA WA2 (BK-U1): ¿el profesional atiende el servicio? El chequeo en vivo gana sobre el mapa (`pairState`), y de eso
+  // depende qué muestra el bloque de fecha y hora (`scheduleGate`).
+  const pair = pairState(enabledServiceIds, practitionerId, serviceId, ruleHit?.serviceEnabled);
+  const gate = scheduleGate(serviceId, practitionerId, pair);
+  const practitionerName = practitionerLabels[practitionerId] ?? "";
+  // Quiénes atienden el servicio (los OTROS reservables), para la tarjeta del par inválido.
+  const offeredByNames = useMemo(() => {
+    if (!serviceId || !enabledServiceIds) return [];
+    return Object.keys(enabledServiceIds)
+      .filter((pid) => pid !== practitionerId && (enabledServiceIds[pid] ?? []).includes(serviceId))
+      .map((pid) => practitionerLabels[pid])
+      .filter((n): n is string => !!n);
+  }, [enabledServiceIds, serviceId, practitionerId, practitionerLabels]);
+  const notOffered = gate === "notOffered" ? notOfferedCopy({ practitionerName, serviceName, byNames: offeredByNames }) : null;
+  // «Cualquiera»: servicio sin profesional, o par inválido con alguien que lo atienda. El server limita ese modo a los
+  // que atienden el servicio; elegir un horario fija el profesional (`onSlotPicked`).
+  const anyPicker = gate === "pickPractitioner" || (notOffered?.showAnyPicker ?? false);
   const defaultDuration = displayDuration({
     serviceId,
     services,
@@ -582,10 +647,6 @@ export function BookingModal({
     }),
   });
   const insurerForSlots = isGuest && newCoverage.startsWith("ins:") ? newCoverage.slice(4) : null;
-  const practitionerLabels = useMemo(
-    () => Object.fromEntries(practitioners.map((p) => [p.id, p.name])),
-    [practitioners]
-  );
 
   // Dirty-guard del drawer: la foto incluye los inputs con `name` + el estado
   // que vive fuera de ellos (modo, switches, días, obra social del alta inline…).
@@ -797,6 +858,21 @@ export function BookingModal({
       setError("Elegí el profesional del turno.");
       return;
     }
+    // GA WA2 (BK-U1): sin horario o con un par profesional–servicio inválido, se frena ACÁ, antes de crear la ficha del
+    // paciente nuevo (`createPatient`, más abajo). Antes la ficha quedaba creada y el server rechazaba el turno; y sin
+    // la hora manual a la vista (plegada, D-BK-1) ya no hay un `required` nativo que frene un horario vacío.
+    const scheduleError = scheduleSubmitError({
+      serviceId,
+      practitionerId,
+      instantIso,
+      pair,
+      practitionerName,
+      serviceName,
+    });
+    if (scheduleError) {
+      setError(scheduleError);
+      return;
+    }
     // El link de telemedicina se valida ANTES de crear la ficha del paciente
     // inline: si no, un link mal escrito dejaba la ficha creada y el turno no.
     if (urlError) {
@@ -939,7 +1015,10 @@ export function BookingModal({
   // Fijo por instancia: un `new Date()` por render cambiaría la `key` de
   // BlockMode en cada render y lo remontaría (perdiendo lo cargado).
   const [openedAtIso] = useState(() => new Date().toISOString());
-  const blockStartIso = instantIso ?? (defaultISO || openedAtIso);
+  // GA WA2: desde el botón llega solo el día (`defaultDayKey`): el bloqueo arranca ese día a las 09:00 (el mismo
+  // respaldo de `initialBlockForm`); sin día, ahora.
+  const [dayStartIso] = useState(() => (defaultDayKey ? localToARIso(`${initial.pickerDay}T09:00`) : null));
+  const blockStartIso = instantIso ?? (defaultISO || dayStartIso || openedAtIso);
 
   return (
     <Drawer
@@ -1019,15 +1098,27 @@ export function BookingModal({
               practitioners={practitioners}
               practitionerId={practitionerId}
               onPractitionerChange={onPractitionerChange}
-              services={visibleServices}
+              services={flatServices}
+              serviceGroups={groupedServices}
+              practitionerGroups={practitionerGroups}
               serviceId={serviceId}
               onServiceChange={applyService}
-              serviceEnabled={serviceEnabled}
               durationHint={ruleHit?.durationMin ?? null}
               viewer={hintViewer}
             />
           </div>
           {/* CZ (BC4 ZA-8): fuera de `proSvc` para no sumarle una celda a la grilla de dos columnas. Copy literal del §35.4 (f). */}
+          {/* GA WA2 (BK-U1): par inválido, a todo el ancho (fuera de la grilla de dos columnas de `proSvc`). El
+              selector «cualquiera» va abajo, en el bloque de fecha y hora («elegí uno de sus horarios abajo»). */}
+          {notOffered && (
+            <NotOfferedCard
+              practitionerName={practitionerName}
+              practitionerId={practitionerId}
+              serviceName={serviceName}
+              byNames={offeredByNames}
+              viewer={hintViewer}
+            />
+          )}
           {serviceArchived && (
             <div role="status" style={{ fontSize: 12, color: "var(--warn-fg)" }}>
               {ARCHIVED_SERVICE_HINT}
@@ -1063,7 +1154,8 @@ export function BookingModal({
           />
 
           <ScheduleSection
-            defaultISO={defaultISO}
+            defaultISO={initial.instantIso ?? undefined}
+            gate={gate}
             durationMin={shownDuration}
             onDurationMinChange={setDurationOverride}
             value={instantIso}
@@ -1080,9 +1172,9 @@ export function BookingModal({
             onInstantStatus={onInstantStatus}
             // En «Bloquear horario» el form queda oculto: no pedir slots.
             slotPicker={
-              mode === "block" ? null : serviceId && practitionerId ? (
+              mode === "block" || gate === "needService" ? null : gate === "slots" || anyPicker ? (
                 <SlotPicker
-                  practitionerId={practitionerId}
+                  practitionerId={gate === "slots" ? practitionerId : "any"}
                   serviceId={serviceId}
                   dayKey={pickerDay}
                   onDayChange={setPickerDay}
@@ -1096,8 +1188,8 @@ export function BookingModal({
                   viewer={hintViewer}
                 />
               ) : null
-              // G6: la ayuda «Elegí el servicio para ver los horarios libres» vive debajo del selector de
-              // servicio (`ServiceSection`), no acá: quedaba lejos del control que la resuelve.
+              // G6: la ayuda «Elegí el servicio para ver días y horarios.» vive debajo del selector de servicio
+              // (`ServiceSection`), no acá: quedaba lejos del control que la resuelve.
             }
           />
 
@@ -1271,7 +1363,11 @@ export function BookingModal({
                 setOtherServicePrompt(null);
                 // El aviso tenía el foco; sin esto caía al body del modal. Lo lleva a la hora del form: desde CF el
                 // horario es el `DateTime24Picker` (select «Hora»), ya no hay `input[type="datetime-local"]` (ZB M3).
-                formRef.current?.querySelector<HTMLSelectElement>('select[aria-label="Hora"]')?.focus();
+                // GA WA2 (D-BK-1): con la hora manual plegada no hay select «Hora»: el foco va a «¿Otro horario?».
+                (
+                  formRef.current?.querySelector<HTMLElement>('select[aria-label="Hora"]') ??
+                  formRef.current?.querySelector<HTMLElement>("[data-manual-cta]")
+                )?.focus();
               }}
             />
           )}

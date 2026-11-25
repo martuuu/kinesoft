@@ -90,6 +90,7 @@ import { archiveAccessOf, canSeeArchives } from "@/lib/archive-logic";
 import { mpConnectMode, webPushVapid } from "@/lib/env";
 import { directoryMode } from "@/lib/directory-mode";
 import { miPerfilTabFor, whatsappTabFor } from "@/lib/configuracion-page-loader";
+import { myWhatsAppTabFor } from "@/lib/whatsapp/my-whatsapp-tab";
 
 const ENT = {
   vertical: "KINESIOLOGY",
@@ -170,6 +171,8 @@ function accessOf(p: Profile): Required<ConfigTabAccess> {
     fichas: g.fichas,
     onlinePayments: g.onlinePayments,
     myMp: g.myMp,
+    // GA WA2 (WA2-U-MINE): el flag del loader sale de `myWhatsAppTabFor` (mismo símbolo; lee el modo mockeado).
+    myWhatsApp: myWhatsAppTabFor(actor) !== null,
     whatsapp: whatsappTabFor(actor, caps) !== null,
     miAgenda: g.miAgenda,
     miPerfil: g.miPerfil,
@@ -398,7 +401,7 @@ describe("[CF6D-GRD1] anclas: el armado de `access` que replica `accessOf` sigue
     expect(keysOf(page).sort()).toEqual(["archives", "billing", "coOwner", "sensitive", "team", "tenantAdmin"]);
     const client = between(read("components/configuracion/configuracion-client.tsx"), "const access: ConfigTabAccess = {", "\n  };");
     expect(keysOf(client).sort()).toEqual(
-      ["avisos", "canExport", "directory", "fichas", "miAgenda", "miPerfil", "myMp", "onlinePayments", "supportAccess", "whatsapp"].sort()
+      ["avisos", "canExport", "directory", "fichas", "miAgenda", "miPerfil", "myMp", "myWhatsApp", "onlinePayments", "supportAccess", "whatsapp"].sort()
     );
   });
 

@@ -80,6 +80,9 @@ import {
 } from "./mi-agenda-logic";
 import { FICHA_SECTIONS } from "./practitioners/practitioner-panel-logic";
 import { ErrorBox } from "../controls";
+import { useConfigTabNav } from "../config-tab-nav";
+import { PathHintLink } from "@/components/ui/path-hint-link";
+import { PATH_HINTS } from "@/lib/path-hints";
 import styles from "../configuracion.module.css";
 
 function SectionSkeleton() {
@@ -241,6 +244,7 @@ export function MiAgendaPanel({
           <LeadContactForm data={data} readOnly={readOnly} onDirtyChange={setContactDirty} />
         </div>
         <InsuredContactSwitch data={data} readOnly={readOnly} />
+        <MyWhatsAppLink />
       </Section>
 
       {data.bookingPolicy && (
@@ -255,6 +259,22 @@ export function MiAgendaPanel({
         </Section>
       )}
     </div>
+  );
+}
+
+/**
+ * GA WA2 (W3a, WA2-U-MINE, §B «Quién conecta»): el número propio de WhatsApp se configura SOLO en «Mi WhatsApp» (hogar
+ * único, ADR-061); desde acá, un enlace. Sin la pestaña (modo off, soporte) no se muestra: un texto sin link a un lugar
+ * que no ve sería una promesa vacía (`PathHintLink` ya falla cerrado, pero dejaría la frase).
+ */
+export function MyWhatsAppLink() {
+  const nav = useConfigTabNav();
+  if (!nav?.canOpen?.("mi-whatsapp")) return null;
+  return (
+    <p style={{ ...intro, margin: 0 }} data-mi-agenda-wa-link>
+      Los avisos de tus turnos por WhatsApp desde tu propio número se configuran en{" "}
+      <PathHintLink hint={PATH_HINTS["mi-whatsapp"]} showWithin={false} />.
+    </p>
   );
 }
 

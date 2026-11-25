@@ -140,6 +140,7 @@ import {
   type PushEventKey,
 } from "@/lib/notification-prefs";
 import { signupDialogTarget } from "@/lib/whatsapp/graph";
+import { myWhatsAppTabFor, type ConfiguracionMyWhatsAppData } from "@/lib/whatsapp/my-whatsapp-tab";
 import type { WaAccountMode } from "@/lib/whatsapp/types";
 import { publicPractitionerName } from "@/lib/display-name";
 import { DEFAULT_PAYMENT_POLICY, type PaymentPolicyInput } from "@/lib/booking-payment-policy-types";
@@ -1298,6 +1299,8 @@ export type ConfiguracionPageData = Omit<ConfiguracionTxData, "directory"> & {
   snapshot: Awaited<ReturnType<typeof getAccessSnapshot>>;
   /** WA-U1: pestaña «WhatsApp» (null = modo off o sin `tenant.sensitive`). */
   whatsapp: ConfiguracionWhatsAppData | null;
+  /** GA WA2 (WA2-U-MINE): «Mi WhatsApp» (null = sin profesional propio, soporte o modo off). Sin consultas. */
+  myWhatsApp: ConfiguracionMyWhatsAppData | null;
 };
 
 /**
@@ -1369,5 +1372,6 @@ export async function loadConfiguracionPage(
     catalog,
     snapshot,
     whatsapp: whatsappTabFor(actor, caps),
+    myWhatsApp: myWhatsAppTabFor(actor),
   };
 }

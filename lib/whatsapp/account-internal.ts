@@ -980,10 +980,9 @@ export async function getLiveAccountCached(tenantId: string): Promise<LiveWaAcco
 // ── Problemas de la cuenta ─────────────────────────────────────────────────────────────────────────────────────
 
 const CLINIC_LINK = "/configuracion?tab=whatsapp";
-/** GA WA2 «Quién conecta»: la pestaña personal de la cuenta propia (la crea W3). */
-const OWN_LINK = "/configuracion?tab=mi-whatsapp";
-/** `PATH_HINTS["mi-whatsapp"]` todavía no existe (la pestaña la suma W3): mismo texto que daría `pathHintText`. */
-const OWN_HINT = pathHintText({ label: "Mi WhatsApp", within: "Configuración" });
+/** GA WA2 «Quién conecta»: la pestaña personal de la cuenta propia («Mi WhatsApp», WA2-U-MINE). */
+const OWN_LINK = PATH_HINTS["mi-whatsapp"].href as string;
+const OWN_HINT = pathHintText(PATH_HINTS["mi-whatsapp"]);
 
 type ProblemClass = "auth" | "payment" | "account";
 

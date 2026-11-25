@@ -13,11 +13,15 @@
  *     espera los dos y llama `completeWhatsAppConnect` en el mismo tick en que tiene el segundo.
  *   - Simulador: el popup es del MISMO origen (`/api/whatsapp/fake/dialog/signup`) y manda todo junto en el mensaje,
  *     `code` incluido (WA-P3).
+ *   - GA WA2 (D-WA2-6, coexistencia): el número sigue en la app WhatsApp Business. Meta cierra con
+ *     `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING` y solo documenta `waba_id`: el `phone_number_id` puede no venir y el
+ *     server resuelve el único número del WABA (`listPhoneNumbers`). Antes ese FINISH caía en `NO_PHONE` y la
+ *     coexistencia no se podía completar (hallazgo 2 del §B del diseño).
  *
  * El SDK (`connect.facebook.net`) se carga SOLO al tocar «Conectar» en sandbox/live: nunca en el simulador y nunca al
  * abrir la pestaña (ni peso ni un tercero que vea a quien solo mira la configuración).
  */
-import type { WaConnectStart, WaSetupOutcome } from "@/lib/whatsapp/account-types";
+import type { WaConnectStart, WaConnectTarget, WaSetupOutcome } from "@/lib/whatsapp/account-types";
 import type { ActionResult } from "@/lib/validation";
 
 /** Lo que el loader de Configuración saca de `signupDialogTarget()` (lib/whatsapp/graph.ts, server-only). */
@@ -44,8 +48,12 @@ export function isSignupOrigin(origin: string, target: WaDialogTarget): boolean 
 /** Mismo formato que valida `completeWhatsAppConnect` (zod): un id que no lo cumple ni se manda. */
 const META_ID = /^[0-9]{5,25}$/;
 
+/** El FINISH de coexistencia (el único que puede venir sin `phone_number_id`). */
+export const WA_COEXISTENCE_FINISH = "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING";
+
 export type WaSignupMessage =
-  | { event: "FINISH"; wabaId: string; phoneNumberId: string; code: string | null }
+  /** `phoneNumberId` null solo en el FINISH de coexistencia: lo resuelve el server. */
+  | { event: "FINISH"; wabaId: string; phoneNumberId: string | null; code: string | null }
   /** Terminó sin número (`FINISH_ONLY_WABA`, o un FINISH sin ids válidos): no hay qué conectar. */
   | { event: "NO_PHONE" }
   | { event: "CANCEL" }
@@ -73,15 +81,24 @@ export function parseSignupMessage(raw: unknown): WaSignupMessage | null {
   const d = (m.data && typeof m.data === "object" ? m.data : {}) as { waba_id?: unknown; phone_number_id?: unknown };
   const wabaId = typeof d.waba_id === "string" ? d.waba_id : "";
   const phoneNumberId = typeof d.phone_number_id === "string" ? d.phone_number_id : "";
-  if (!META_ID.test(wabaId) || !META_ID.test(phoneNumberId)) return { event: "NO_PHONE" };
   const code = typeof m.code === "string" && m.code.length > 0 ? m.code : null;
+  if (!META_ID.test(wabaId)) return { event: "NO_PHONE" };
+  // Coexistencia: alcanza el WABA. Un `phone_number_id` que no cumple el formato no se manda (el server no lo
+  // aceptaría): se resuelve igual que si no hubiera venido.
+  if (m.event === WA_COEXISTENCE_FINISH) {
+    return { event: "FINISH", wabaId, phoneNumberId: META_ID.test(phoneNumberId) ? phoneNumberId : null, code };
+  }
+  if (!META_ID.test(phoneNumberId)) return { event: "NO_PHONE" };
   return { event: "FINISH", wabaId, phoneNumberId, code };
 }
 
-/** URL del popup del simulador (WA-P3: valida `app_id` y `config_id` contra los de la app). */
-export function fakeDialogHref(start: Pick<WaConnectStart, "fakeDialogUrl" | "appId" | "configId">): string | null {
+/**
+ * URL del popup del simulador (WA-P3: valida `app_id` y `config_id` contra los de la app). GA WA2: con coexistencia
+ * suma `feature` (el mismo `featureType` que va en `FB.login`), así el simulador abre el modo «sigue en la app».
+ */
+export function fakeDialogHref(start: Pick<WaConnectStart, "fakeDialogUrl" | "appId" | "configId"> & { feature?: string | null }): string | null {
   if (!start.fakeDialogUrl) return null;
-  const q = new URLSearchParams({ app_id: start.appId, config_id: start.configId });
+  const q = new URLSearchParams({ app_id: start.appId, config_id: start.configId, ...(start.feature ? { feature: start.feature } : {}) });
   return `${start.fakeDialogUrl}?${q.toString()}`;
 }
 
@@ -191,6 +208,17 @@ export type WaSignupSession = {
 
 type MessageLike = { origin: string; data: unknown };
 
+/** Lo que recibe `completeWhatsAppConnect` desde la sesión (GA WA2: `phoneNumberId` opcional, `target`, `coexistence`). */
+export type WaCompleteInput = {
+  code: string;
+  wabaId: string;
+  /** null = FINISH de coexistencia sin número: el server toma el único número del WABA (`CompleteSchema` lo acepta). */
+  phoneNumberId: string | null;
+  nonce: string;
+  target?: WaConnectTarget;
+  coexistence?: boolean;
+};
+
 /**
  * Una sesión de alta: escucha la ventana, junta `code` + `waba_id` + `phone_number_id` y llama `complete` APENAS los
  * tiene (el code vence a los 30 s: nada de esperar otro click). Termina una sola vez: lo que llegue después se ignora.
@@ -200,13 +228,18 @@ export function startSignupSession(deps: {
   target: WaDialogTarget;
   /** `window.addEventListener("message", …)`; devuelve cómo sacarlo. */
   listen: (fn: (e: MessageLike) => void) => () => void;
-  complete: (input: { code: string; wabaId: string; phoneNumberId: string; nonce: string }) => Promise<ActionResult<WaSetupOutcome>>;
+  /**
+   * GA WA2: a quién y cómo se abrió el alta (`startWhatsAppConnect`). La cookie del alta lleva lo mismo (`k`/`p`/`f`) y
+   * el server exige que coincida: el complete repite lo que se pidió, no lo que diga el mensaje de Meta.
+   */
+  connect?: { target: WaConnectTarget; coexistence: boolean };
+  complete: (input: WaCompleteInput) => Promise<ActionResult<WaSetupOutcome>>;
   onResult: (r: WaSignupResult) => void;
   /** Error de red de la action (para el copy). */
   networkError: string;
 }): WaSignupSession {
   let code: string | null = null;
-  let ids: { wabaId: string; phoneNumberId: string } | null = null;
+  let ids: { wabaId: string; phoneNumberId: string | null } | null = null;
   let finished = false;
   let unlisten: (() => void) | null = null;
 
@@ -223,7 +256,13 @@ export function startSignupSession(deps: {
     finished = true;
     unlisten?.();
     unlisten = null;
-    const input = { code, ...ids, nonce: deps.start.nonce };
+    const input: WaCompleteInput = {
+      code,
+      wabaId: ids.wabaId,
+      phoneNumberId: ids.phoneNumberId,
+      nonce: deps.start.nonce,
+      ...(deps.connect ? { target: deps.connect.target, coexistence: deps.connect.coexistence } : {}),
+    };
     void deps
       .complete(input)
       .then((r) => deps.onResult(r.ok ? { kind: "done", outcome: r.data } : { kind: "error", error: r.error }))

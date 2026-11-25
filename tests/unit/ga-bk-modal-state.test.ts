@@ -224,6 +224,10 @@ describe("[GA-BK-K8] hora manual plegada (D-BK-1)", () => {
     expect(manualEntryView(edited, true).collapsed).toBe(false);
     // Una vez editada queda abierta: otro «edit» no la pliega.
     expect(manualEntryView(manualEntryReducer(edited, { type: "edit" }), true).collapsed).toBe(false);
+    // BK-U1 (D-BK-1, «queda abierta una vez editada»): editada, elegir después un chip NO la pliega; abierta sin
+    // editar, sí (el chip es el horario y la línea «Elegido» lo muestra).
+    expect(manualEntryView(manualEntryReducer(edited, { type: "picked" }), true).collapsed).toBe(false);
+    expect(manualEntryView(manualEntryReducer(opened, { type: "picked" }), true).collapsed).toBe(true);
     expect(manualEntryView(MANUAL_ENTRY_INITIAL, false).collapsed).toBe(false);
   });
 });
