@@ -113,6 +113,8 @@ export const PRECIOS_PATH = "/precios" as const;
 export const SEGURIDAD_PATH = "/seguridad" as const;
 export const AYUDA_PATH = "/ayuda" as const;
 export const CONSULTORIOS_PATH = "/consultorios" as const;
+/** GA WA2 LEGC-K (decisión 7 de Martin): condiciones de contratación (precios, prueba, oferta, baja y arrepentimiento). */
+export const CONDICIONES_PATH = "/condiciones" as const;
 
 export const modulePath = (slug: ModuleSlug): MarketingPath => `${FUNCIONALIDADES_PATH}/${slug}`;
 export const segmentPath = (slug: SegmentSlug): MarketingPath => `${PARA_PATH}/${slug}`;
@@ -358,6 +360,22 @@ const STATIC_ROUTES: readonly MarketingRoute[] = [
     sitemap: { priority: 0.2, changeFrequency: "yearly" },
     parent: "/",
     block: "existente",
+    ga4: false,
+  },
+  {
+    path: CONDICIONES_PATH,
+    kind: "legal",
+    label: "Condiciones de contratación",
+    title: "Condiciones de contratación",
+    description:
+      "Precios finales de cada plan, prueba gratis, pago anual, oferta lanzamiento, cómo dar de baja la suscripción y el botón de arrepentimiento.",
+    // Indexable y en el sitemap: es la página que cita el pie («Botón de arrepentimiento», «Darme de baja») y la que
+    // tiene que encontrar quien busca cómo cancelar. Cambia con los precios (Plataforma › Precios): `monthly`.
+    indexable: true,
+    sitemap: { priority: 0.3, changeFrequency: "monthly" },
+    parent: "/",
+    block: "WEB",
+    // Como los otros legales: no es un paso del embudo.
     ga4: false,
   },
   {

@@ -40,7 +40,7 @@ trazado de `logo/svg/lockup-color.svg`; los videos incrustan A5, A6 y C2 de `log
 | `prototipos/lab-2-patrones/` | LAB-2 · patrones y fondos: galería en movimiento (`index.html`, que además es la **fuente** de todos los patrones: objeto `LAB2`), los SVG exportados en `assets/` y `NOTAS.md`. La Bruma va sin el punto lima sólido desde MKT-1. |
 | `prototipos/lab-3-landing/` | LAB-3 · tres direcciones de landing (`direccion-a.html` sobria, `direccion-b.html` audaz, `direccion-c.html` libre) con su portada comparativa y `NOTAS.md`. Elegida: B. |
 | `prototipos/lab-4-sistema/` | LAB-4 · **el sistema visual aprobado** (`sistema.html`), la home v2 (`landing-home.html`) y las páginas secundarias (`landing-paginas.html`), con sus fuentes en `_fuente/` (`kit.css`, patrones y escenas, que también usa el prototipo de redes). |
-| `prototipos/mkt-1-redes/` | MKT-1 · **la grilla de 9 (dos variantes) y los 6 posteos** en un HTML, para aprobar antes de exportar. `NOTAS.md` y `_fuente/build.mjs`. |
+| `prototipos/mkt-1-redes/` | MKT-1 · **la grilla de 9 (dos variantes) y los 6 posteos** en un HTML. `NOTAS.md`, `_fuente/build.mjs` (arma el HTML) y `_fuente/export.mjs` (los PNG finales). |
 | `prototipos/mkt-2-videos/` | MKT-2 · **los diez videos reproduciéndose en loop**, a tamaño de celular, con pausa, barra y zona segura, para aprobar antes de exportar. Lo genera `video/_fuente/build.mjs`; cada marco carga su composición de `video/`. |
 | `prototipos/set-0-configuracion/` | SET-0 · prototipo de la Configuración ordenada (un solo `index.html`). |
 | `prototipos/ayu-0-ayuda/` | AYU-0 · prototipos de la ayuda: portada de `/ayuda`, artículo, página por rol, ayuda del paciente y la ayuda dentro de la app. |
@@ -57,8 +57,12 @@ con sus propias reglas (tokens de `app/globals.css`, presupuesto de bundle, supe
   compuestos en HTML con lo que ya había, sin Remotion.
 - **Hecho en MKT-3 (20-nov):** los diez MP4 en `out/video/` (H.264 con el codificador de macOS, sin instalar nada),
   aire al principio y al final para la música, promos de 16 s, prueba de **30 días** y **15 %** pagando el año.
-- **Falta:** elegir la música y sumarla ([`video/README.md` §5](video/README.md)), las fechas de la oferta, y lo que el plan llamaba MKT-2: plantillas HTML → PNG, las 15 piezas exportadas con su texto en `instagram/`,
-  las portadas de destacadas y `extras/`. El detalle está en el §5.4 del plan.
+- **Hecho en MKT-4 (25-nov):** copy final de redes (sin montos ni %, 30 días sin tarjeta, turnero integrado al sitio,
+  oferta hasta el 31-03-2027), `npm run redes:png` (las 39 piezas a PNG de 1080 × 1350 en `out/redes/`), A6 sin la
+  dirección web, y el test `tests/unit/ga-mkt-brand-kit-no-prices.test.ts` en la raíz.
+- **Cómo se publica todo:** [`ENTREGA.md`](ENTREGA.md) (exportar, Canva, CapCut, música, orden de publicación).
+- **Para otros productos (Traze, track SC):** [`INDICE-CONTEXTO.md`](INDICE-CONTEXTO.md).
+- **Falta:** la música, la fecha de inicio de la oferta, el dominio y el usuario finales, y las portadas de destacadas.
 
 ## Cómo está aislada de la app
 

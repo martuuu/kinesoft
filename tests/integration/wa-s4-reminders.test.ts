@@ -271,7 +271,7 @@ describe.skipIf(!RUN)("[WA-S4] cron de recordatorios de WhatsApp", () => {
     });
 
     const r = await runWhatsAppCron(now);
-    expect(r.sync.templatesUpdated).toBe(4);
+    expect(r.sync.templatesUpdated).toBe(6); // GA WA2: 7 plantillas (se sumaron las 2 de cancelación) − 1 recién enviada
     expect(r.sync.qualityUpdated).toBe(1);
     const tpl = await db.whatsAppTemplate.findMany({ where: { tenantId: T.tenantId }, select: { key: true, status: true } });
     for (const t of tpl) expect(t.status).toBe(t.key === "DOCUMENT_SHARED" ? "PENDING" : "APPROVED");

@@ -9,6 +9,7 @@
  *   listAvailableSlots     slots de un día (un profesional o "any")
  *   classifyBookingInstant aviso en vivo del modal antes de enviar
  *   previewRecurrence      fechas + resumen + clase por fecha (modo Sesiones)
+ *   listAvailableDays      libres por día de un profesional (tira de días del modal, GA WA2)
  *
  * Patrón de cada action: `requireCapability("agenda.viewAll")` (ForbiddenError
  * si falta; la tienen OWNER/ADMIN/PRACTITIONER/ASSISTANT/BILLING, sin
@@ -74,8 +75,11 @@ import { BAD_ROOM_ERROR } from "@/lib/bookings-constants";
 import { ARCHIVE_COPY } from "@/lib/archive-types";
 import { modulesFor, roomsEnabled } from "@/lib/tenant-modules";
 import { bookingUnitOf } from "@/lib/copy/booking-unit";
+import { toARDateKey } from "@/lib/datetime-ar";
+import { summarizeSlots } from "@/lib/slot-picker-state";
 import {
   AgendaAvailabilityQuery,
+  AvailableDaysQuery,
   ClassifyInstantQuery,
   ListSlotsQuery,
   RecurrencePreviewQuery,
@@ -87,6 +91,8 @@ import {
   type AgendaBlockView,
   type AgendaRoomBlockView,
   type AnyPractitionerSlot,
+  type AvailableDay,
+  type AvailableDaysQueryInput,
   type ClassifyInstantQueryInput,
   type InstantCheck,
   type ListSlotsQueryInput,
@@ -540,6 +546,93 @@ export async function listAvailableSlots(
       firstFree,
     },
   };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 2b. Días con horarios libres (tira de días del modal «Nuevo turno», GA WA2)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * GA WA2 (BK-S, `ga-wa2-design.md` §C «Días con libres»): para `days` (≤ 14) días AR desde `from`, cuántos horarios
+ * libres tiene UN profesional para el servicio. Es lo que la tira de días del modal muestra como «6 libres» / «Lleno» /
+ * «—» (BK-U2, W3).
+ *
+ * Paridad con el selector: el conteo de cada día es `summarizeSlots(staffSlots(...)).free` con los MISMOS parámetros
+ * que `listAvailableSlots` en modo profesional (duración pedida ?? la del profesional para el servicio, paso de la
+ * regla del profesional, sede, paciente). Si divergieran, la tira diría «3 libres» y al elegir el día el selector
+ * mostraría otra cosa. Una sola carga (`loadAvailabilityInputs` sobre toda la ventana, molde del modo "any") y el
+ * motor por día en memoria: 14 llamadas a `listAvailableSlots` serían 14 transacciones y 14 cargas.
+ *
+ * Mismo authz y validación que las demás: `agenda.viewAll`, ids contra el tenant (error explícito, no una tira vacía)
+ * y servicio archivado rechazado (sin turno a reprogramar: la tira es del alta). Sin PHI: solo días, conteos y estado.
+ */
+export async function listAvailableDays(raw: AvailableDaysQueryInput): Promise<ActionResult<AvailableDay[]>> {
+  const { actor } = await requireCapability("agenda.viewAll", VIEW_MSG);
+  const parsed = AvailableDaysQuery.safeParse(raw);
+  if (!parsed.success) return invalid(parsed.error);
+  const q = parsed.data;
+  const tenantId = actor.tenantId;
+  const locationId = q.locationId ?? null;
+  const patientId = q.patientId ?? null;
+  const now = new Date();
+  const to = addDays(q.from, q.days - 1);
+  const pid = q.practitionerId;
+
+  const loaded = await runWithRls(tenantId, async (tx) => {
+    const err = await checkTenantIds(tx, tenantId, {
+      practitionerIds: [pid],
+      serviceId: q.serviceId,
+      locationId,
+      patientId,
+      archivedService: { bookingId: null },
+    });
+    if (err) return { err, input: null } as const;
+    const input = await loadAvailabilityInputs(tx, {
+      tenantId,
+      practitionerIds: [pid],
+      serviceId: q.serviceId,
+      locationId: locationId ?? undefined,
+      patientId: patientId ?? undefined,
+      from: q.from,
+      to,
+    });
+    return { err: null, input } as const;
+  });
+  if (loaded.err !== null) return { ok: false, error: loaded.err };
+  const { input } = loaded;
+
+  const eff = ruleFor(input, pid, q.serviceId)!;
+  const durationMin = q.durationMin ?? eff.durationMin;
+  // Mismo paso que `listAvailableSlots` sin `stepMin` (el `SlotPicker` no lo manda): regla del profesional ?? 15.
+  const stepMin = input.agendaRules[pid]?.agendaStepMin ?? STAFF_SLOT_STEP_MIN;
+  // «Hoy» AR con `lib/datetime-ar.ts`: con el reloj del host (UTC en Vercel), después de las 21 AR ya sería mañana.
+  const today = toARDateKey(now);
+
+  const out: AvailableDay[] = dayKeyRange(q.from, to).map((dayKey) => {
+    if (dayKey < today) return { dayKey, free: 0, status: "past" };
+    const lock = dayLockState(pid, dayKey, input, { locationId });
+    if (lock.status === "locked") {
+      // Sin franjas o excepción «Cerrado» = no atiende; solo bloqueos que tapan todo = bloqueado.
+      return { dayKey, free: 0, status: lock.reason === "bloqueo" ? "locked" : "closed" };
+    }
+    const slots = staffSlots(input, {
+      practitionerId: pid,
+      serviceId: q.serviceId,
+      dayKey,
+      locationId,
+      patientId,
+      durationMin,
+      cap: eff.cap,
+      stepMin,
+      now,
+    });
+    const free = summarizeSlots(slots).free;
+    if (free > 0) return { dayKey, free, status: "free" };
+    // Hoy con todo lo que queda ya pasado (la tarde después del último horario): «pasado», no «lleno».
+    const allPast = slots.length > 0 && slots.every((s) => !s.available && s.reason === "pasado");
+    return { dayKey, free: 0, status: allPast ? "past" : "full" };
+  });
+  return { ok: true, data: out };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

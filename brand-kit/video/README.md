@@ -1,6 +1,7 @@
 # Videos cortos para reels y promos
 
-MKT-2 · 19-nov-2026 y MKT-3 · 20-nov-2026 · Plan «GA» §5.4. Diez videos compuestos por código, **sin sonido** (la música
+MKT-2 · 19-nov-2026, MKT-3 · 20-nov-2026 y MKT-4 · 25-nov-2026 (copy final: sin montos ni %, sin la dirección web
+debajo del logo, turnero «en tu sitio y en tu app», R3 sin «Cada consultorio ve lo suyo», oferta hasta el 31-03-2027) · Plan «GA» §5.4 y §13. Diez videos compuestos por código, **sin sonido** (la música
 se suma después en un editor: §5), con la estética de la grilla B «Ondas sobre Navy» y las escenas de producto de LAB-4.
 Cada uno tiene **aire** al principio y al final y dura un número entero de compases de 120 BPM, para que la pista entre,
 salga con un fundido y no corte nada.
@@ -15,10 +16,10 @@ Los MP4 quedan en `brand-kit/out/video/<video>.mp4` (ignorado por git: se regene
 
 | Video | Formato | Dura | Leyenda | Qué es |
 |---|---|---|---|---|
-| `r1-turnos-online` | 9:16 · 1080 × 1920 | 26 s (13 compases) | de 19,5 a 26 (6,5 s) | R1 · «Tus turnos entran solos, desde tu link» (el «Tu agenda se llena sola» del plan). Abre A5, cierra A6. |
+| `r1-turnos-online` | 9:16 · 1080 × 1920 | 26 s (13 compases) | de 19,5 a 26 (6,5 s) | R1 · «Tus turnos entran solos, en tu propia app» (el «Tu agenda se llena sola» del plan). Abre A5, cierra A6. |
 | `r2-consultorio-en-el-celular` | 9:16 | 28 s (14) | no lleva | R2 · «Tu consultorio, en el celular». Abre A5, cierra A6. |
 | `r3-datos-cuidados` | 9:16 | 28 s (14) | no lleva | R3 · «Tus datos, cuidados» (el «Tus datos, seguros» del plan: «seguros» promete de más). Abre A5, cierra con C2 sobre Navy. |
-| `promo-oferta-lanzamiento` | 9:16 | 16 s (8) | todo el video | Oferta lanzamiento: el Sitio bonificado pagando el año, con **15 %** menos. **Le faltan las fechas.** |
+| `promo-oferta-lanzamiento` | 9:16 | 16 s (8) | todo el video | Oferta lanzamiento: abonás el año entero y el sitio web queda bonificado, sin montos ni %. Vence el 31-03-2027; **le falta la fecha de inicio** (el día del push). |
 | `promo-prueba-30-dias` | 9:16 | 16 s (8) | todo el video | Prueba gratis de **30 días**, sin tarjeta. |
 | `promo-sitio-web` | 9:16 | 16 s (8) | no lleva | El sitio web del consultorio y sus tres niveles (sin precio). |
 | `promo-toda-la-gestion` | 9:16 | 16 s (8) | no lleva | «Toda la gestión de tu consultorio, en un solo lugar.» |
@@ -57,7 +58,7 @@ node brand-kit/video/_fuente/build.mjs        # desde la raíz del repo (o: npm 
 - **Cambiar un texto o un tiempo:** `_fuente/videos.mjs`. Los renglones están cortados a mano (un render no puede
   depender de dónde corta el navegador): si un texto crece, se reparte en más renglones o se le pasa un tamaño menor
   (`{ c: 'm' }`).
-- **Datos a completar:** el objeto `DATOS` de `videos.mjs` (dominio y fechas de la oferta). Con las fechas vacías la
+- **Datos a completar:** el objeto `DATOS` de `videos.mjs` (dominio y fecha de inicio de la oferta; la de fin ya está). Con las fechas vacías la
   promo de la oferta las muestra con borde punteado, y `build.mjs` y `render.mjs` avisan. **Un video con un dato
   punteado no se publica.**
 

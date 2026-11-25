@@ -45,6 +45,21 @@ import {
  *     130429 (rate limit);
  *   - `/panel`: Confirmo, No puedo ir, BAJA, ALTA, texto, calidad y PARTNER_REMOVED.
  *
+ * GA WA2 (WA2-FAKE, diseño `wip-20/ga-wa2-design.md` §B «Fake y diagnose (B8)»): números de COEXISTENCIA (el número
+ * sigue en la app WhatsApp Business y además entra a la Cloud API):
+ *   - se crean con `coexistence: true` (`fakeGraphSignup`, `fakeGraphProvision`, el popup con
+ *     `?feature=whatsapp_business_app_onboarding`): `onBizApp: true` y REGISTRADOS de arranque (en Meta el alta de
+ *     coexistencia no pasa por `/register`: el número ya está en la app);
+ *   - `GET /{phone}` respeta `fields` (como Graph: solo devuelve lo pedido) y suma `is_on_biz_app` y `platform_type`
+ *     (`CLOUD_API` registrado, `NOT_APPLICABLE` sin registrar). `listPhoneNumbers` no los pide y no le llegan;
+ *   - `POST /{phone}/register` sobre un número de coexistencia → error (así un test prueba que la app nunca lo llama:
+ *     re-registrar con PIN sacaría el número de la app del consultorio);
+ *   - el popup de coexistencia emite `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING`: Meta solo documenta `waba_id`, así que
+ *     por default va SIN `phone_number_id` y el popup deja elegir mandarlo (`include_phone`);
+ *   - panel: «PARTNER_REMOVED desde la app» (`account_update` con `disconnection_info`, el consultorio cortó desde
+ *     WhatsApp Business › Plataforma comercial) y «Eco de la app» (`smb_message_echoes` firmado: lo que el consultorio
+ *     escribió desde el celular; la app lo tiene que ignorar con 200, D-WA2-6).
+ *
  * Estado en `globalThis` (un solo proceso). Los ids llevan la hora: reiniciar el server no choca con las cuentas que
  * quedaron en la base local (índice único parcial de `phoneNumberId`).
  *
@@ -75,6 +90,8 @@ type FakePhone = {
   messagingLimit: string;
   registered: boolean;
   pin: string | null;
+  /** GA WA2: número de coexistencia (sigue en la app WhatsApp Business). `/register` sobre él → error. */
+  onBizApp: boolean;
 };
 type FakeTemplate = {
   id: string;
@@ -251,7 +268,7 @@ const tplKey = (name: string, language: string) => `${name}|${language}`;
 
 // ── Cuentas (alta) ─────────────────────────────────────────────────────────────────────────────────────────────
 
-function createAccount(): { waba: FakeWaba; phone: FakePhone } {
+function createAccount(o: { coexistence?: boolean } = {}): { waba: FakeWaba; phone: FakePhone } {
   const s = store();
   const waba: FakeWaba = { id: nextId("1"), businessId: nextId("3"), subscribed: false, phoneIds: [], templates: new Map() };
   // Meta da de alta `hello_world` (en_US) aprobada en toda WABA nueva: la prueba de envío la usa (WA-D28).
@@ -274,8 +291,10 @@ function createAccount(): { waba: FakeWaba; phone: FakePhone } {
     verifiedName: "Consultorio de prueba",
     qualityRating: "GREEN",
     messagingLimit: "TIER_250",
-    registered: false,
+    // Coexistencia: el número ya está en la app del consultorio y el alta lo deja en la Cloud API sin `/register`.
+    registered: o.coexistence === true,
     pin: null,
+    onBizApp: o.coexistence === true,
   };
   waba.phoneIds.push(phone.id);
   s.wabas.set(waba.id, waba);
@@ -285,10 +304,13 @@ function createAccount(): { waba: FakeWaba; phone: FakePhone } {
 
 export type FakeSignupResult = { code: string; wabaId: string; phoneNumberId: string; businessId: string; displayPhone: string };
 
-/** Lo mismo que el botón del popup: cuenta + número nuevos y un `code` de 30 s y un solo uso. */
-export function fakeGraphSignup(o: { grant?: FakeSignupGrant } = {}): FakeSignupResult {
+/**
+ * Lo mismo que el botón del popup: cuenta + número nuevos y un `code` de 30 s y un solo uso. `coexistence: true` = el
+ * número sigue en la app WhatsApp Business (registrado de arranque, `is_on_biz_app: true`).
+ */
+export function fakeGraphSignup(o: { grant?: FakeSignupGrant; coexistence?: boolean } = {}): FakeSignupResult {
   if (!fakeGraphAllowed()) throw new FakeGraphError("not_allowed");
-  const { waba, phone } = createAccount();
+  const { waba, phone } = createAccount({ coexistence: o.coexistence });
   const code = `FAKEWA-CODE-${rand()}`;
   store().codes.set(code, { wabaId: waba.id, phoneNumberId: phone.id, grant: o.grant ?? "both", expMs: Date.now() + CODE_TTL_MS, used: false });
   return { code, wabaId: waba.id, phoneNumberId: phone.id, businessId: waba.businessId, displayPhone: phone.displayPhone };
@@ -300,10 +322,12 @@ export function fakeGraphSignup(o: { grant?: FakeSignupGrant } = {}): FakeSignup
  */
 export function fakeGraphProvision(o: {
   pin: string;
+  /** GA WA2: número de coexistencia (registrado sin `/register`; el `pin` se guarda igual, como el sellado de la app). */
+  coexistence?: boolean;
   templates?: { name: string; language: string; body: string; header: "DOCUMENT" | null; buttons: number; status: FakeTemplateStatus }[];
 }): { wabaId: string; phoneNumberId: string; businessId: string; displayPhone: string; token: string } {
   if (!fakeGraphAllowed()) throw new FakeGraphError("not_allowed");
-  const { waba, phone } = createAccount();
+  const { waba, phone } = createAccount({ coexistence: o.coexistence });
   const token = `FAKEWA-${rand(24)}`;
   store().tokens.set(token, { wabaId: waba.id, grant: "both", revoked: false });
   waba.subscribed = true;
@@ -508,18 +532,45 @@ export async function fakeGraphQuality(phoneNumberId: string, event: "FLAGGED" |
   });
 }
 
-/** El consultorio sacó la app desde Meta (`account_update` PARTNER_REMOVED): se revocan los tokens y la suscripción. */
-export async function fakeGraphPartnerRemoved(wabaId: string): Promise<FakeHookResult> {
+/**
+ * El consultorio sacó la app desde Meta (`account_update` PARTNER_REMOVED): se revocan los tokens y la suscripción.
+ * `fromApp: true` (GA WA2, coexistencia) = lo cortó desde la app WhatsApp Business (Configuración › Cuenta › Plataforma
+ * comercial): el aviso suma `disconnection_info` con el número. La forma exacta de ese bloque la confirma S19 del
+ * diagnose contra el sandbox; la app no depende de ella (rutea por `entry.id` = WABA y mira solo `event`).
+ */
+export async function fakeGraphPartnerRemoved(wabaId: string, o: { fromApp?: boolean } = {}): Promise<FakeHookResult> {
   const s = store();
   const w = s.wabas.get(wabaId);
   if (!w) throw new FakeGraphError("not_found");
+  const phoneId = w.phoneIds.find((id) => s.phones.get(id)?.onBizApp) ?? w.phoneIds[0];
   const hook = await postWebhook(wabaId, "account_update", {
     event: "PARTNER_REMOVED",
     waba_info: { waba_id: wabaId, owner_business_id: w.businessId },
+    ...(o.fromApp
+      ? { disconnection_info: { initiated_by: "WHATSAPP_BUSINESS_APP", reason: "USER_INITIATED", phone_number_id: phoneId ?? null } }
+      : {}),
   });
   w.subscribed = false;
   for (const t of s.tokens.values()) if (t.wabaId === wabaId) t.revoked = true;
   return hook;
+}
+
+/**
+ * GA WA2 · «Eco de la app»: el consultorio le escribió a un paciente DESDE la app WhatsApp Business de un número de
+ * coexistencia y Meta manda el eco (`smb_message_echoes`, firmado como todo webhook). Solo si la app está suscripta
+ * (como cualquier aviso de mensajes). La app lo ignora con 200 sin filas (D-WA2-6). `to` en E.164 o dígitos.
+ */
+export async function fakeGraphAppEcho(o: { phoneNumberId: string; to: string; text: string }): Promise<FakeHookResult> {
+  const p = store().phones.get(o.phoneNumberId);
+  if (!p || !p.onBizApp) throw new FakeGraphError("not_found");
+  const meta = metadata(p.id);
+  return postWebhook(p.wabaId, "smb_message_echoes", {
+    messaging_product: "whatsapp",
+    metadata: meta,
+    message_echoes: [
+      { from: meta.display_phone_number, to: o.to.replace(/^\+/, ""), id: `wamid.ECHO${rand(16)}`, timestamp: nowS(), type: "text", text: { body: o.text } },
+    ],
+  });
 }
 
 // ── Lectura (tests y panel) ────────────────────────────────────────────────────────────────────────────────────
@@ -592,7 +643,7 @@ export async function fakeGraphHandle(req: Request): Promise<Response> {
       if (b === "message_templates" && method === "GET") return listTemplates(req, waba);
     }
     if (phone) {
-      if (!b && method === "GET") return phoneById(req, phone);
+      if (!b && method === "GET") return phoneById(req, phone, url);
       if (b === "register" && method === "POST") return register(req, phone);
       if (b === "media" && method === "POST") return uploadMedia(req, phone);
       if (b === "messages" && method === "POST") return sendMessage(req, phone);
@@ -610,8 +661,11 @@ function signupPage(url: URL): Response {
   if (q.get("app_id") !== appId() || q.get("config_id") !== configId()) {
     return html(signupPageHtml({ action, appId: "", configId: "", error: "El app_id o el config_id no son los de la app (WHATSAPP_APP_ID / WHATSAPP_CONFIG_ID)." }), 400);
   }
-  return html(signupPageHtml({ action, appId: appId(), configId: configId() }));
+  return html(signupPageHtml({ action, appId: appId(), configId: configId(), coexistence: q.get("feature") === COEXISTENCE_FEATURE }));
 }
+
+/** `extras.featureType` del Embedded Signup de coexistencia (el mismo valor que manda `FB.login`). */
+export const COEXISTENCE_FEATURE = "whatsapp_business_app_onboarding";
 
 async function signupDecide(req: Request): Promise<Response> {
   const b = await readBody(req);
@@ -623,14 +677,18 @@ async function signupDecide(req: Request): Promise<Response> {
     return html(signupDoneHtml({ message: { type: "WA_EMBEDDED_SIGNUP", event: "CANCEL", data: { current_step: "PHONE_NUMBER_SETUP" } }, targetOrigin, cancelled: true }));
   }
   const grant = FAKE_SIGNUP_GRANTS.some((g) => g.value === b.grant) ? (b.grant as FakeSignupGrant) : "both";
-  const r = fakeGraphSignup({ grant });
+  const coexistence = b.feature === COEXISTENCE_FEATURE;
+  const r = fakeGraphSignup({ grant, coexistence });
+  // Coexistencia: Meta documenta solo `waba_id` en `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING`; el `phone_number_id` va
+  // solo si se tildó (la app tiene que resolver el número con `/{waba}/phone_numbers` cuando no viene).
+  const withPhone = !coexistence || b.include_phone === "1";
   return html(
     signupDoneHtml({
       message: {
         type: "WA_EMBEDDED_SIGNUP",
-        event: "FINISH",
+        event: coexistence ? "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING" : "FINISH",
         version: 4,
-        data: { waba_id: r.wabaId, phone_number_id: r.phoneNumberId, business_id: r.businessId },
+        data: { waba_id: r.wabaId, ...(withPhone ? { phone_number_id: r.phoneNumberId } : {}), business_id: r.businessId },
         // Solo en el simulador: en Meta real el `code` llega por el callback de `FB.login`.
         code: r.code,
       },
@@ -693,8 +751,8 @@ function authFor(req: Request, wabaId: string): FakeToken | Response {
   return rec;
 }
 
-function phoneJson(p: FakePhone) {
-  return {
+function phoneJson(p: FakePhone, fields?: string | null) {
+  const full: Record<string, unknown> = {
     id: p.id,
     display_phone_number: p.displayPhone,
     verified_name: p.verifiedName,
@@ -703,19 +761,26 @@ function phoneJson(p: FakePhone) {
     code_verification_status: "VERIFIED",
     messaging_limit_tier: p.messagingLimit,
     platform_type: p.registered ? "CLOUD_API" : "NOT_APPLICABLE",
+    is_on_biz_app: p.onBizApp,
   };
+  // Como Graph: con `fields`, solo lo pedido (más el id). GA WA2: así `listPhoneNumbers` (que no pide `is_on_biz_app`
+  // ni `platform_type`) no los ve, y un test que afirme la coexistencia tiene que pasar por `getPhone`.
+  if (!fields) return full;
+  const want = new Set(["id", ...fields.split(",").map((f) => f.trim()).filter(Boolean)]);
+  return Object.fromEntries(Object.entries(full).filter(([k]) => want.has(k)));
 }
 
 function phoneNumbers(req: Request, w: FakeWaba): Response {
   const auth = authFor(req, w.id);
   if (auth instanceof Response) return auth;
-  return json({ data: w.phoneIds.map((id) => phoneJson(store().phones.get(id)!)) });
+  const fields = new URL(req.url).searchParams.get("fields");
+  return json({ data: w.phoneIds.map((id) => phoneJson(store().phones.get(id)!, fields)) });
 }
 
-function phoneById(req: Request, p: FakePhone): Response {
+function phoneById(req: Request, p: FakePhone, url: URL): Response {
   const auth = authFor(req, p.wabaId);
   if (auth instanceof Response) return auth;
-  return json(phoneJson(p));
+  return json(phoneJson(p, url.searchParams.get("fields")));
 }
 
 function subscribedApps(req: Request, w: FakeWaba, method: string): Response {
@@ -733,6 +798,9 @@ async function register(req: Request, p: FakePhone): Promise<Response> {
   if (auth instanceof Response) return auth;
   const b = await readBody(req);
   if (b.messaging_product !== "whatsapp") return graphError(400, 100, "Param messaging_product is required");
+  // GA WA2: un número de coexistencia ya está en la Cloud API desde el alta. Registrarlo con PIN lo sacaría de la app
+  // WhatsApp Business del consultorio: el simulador lo rechaza para que un test pruebe que la app nunca lo llama.
+  if (p.onBizApp) return graphError(400, 100, "Phone number is on the WhatsApp Business app (coexistence): /register is not allowed");
   if (typeof b.pin !== "string" || !/^[0-9]{6}$/.test(b.pin)) return graphError(400, 100, "Param pin must be 6 digits");
   // Un número ya registrado con OTRO PIN (alta anterior desde otro lado): Meta pide el PIN viejo.
   if (p.registered && p.pin && p.pin !== b.pin) return graphError(400, 133005, "Two step verification PIN Mismatch");
@@ -978,7 +1046,7 @@ function panelView(flash: string | null): FakePanelView {
       subscribed: w.subscribed,
       phones: w.phoneIds.map((id) => {
         const p = s.phones.get(id)!;
-        return { id: p.id, displayPhone: p.displayPhone, qualityRating: p.qualityRating, registered: p.registered };
+        return { id: p.id, displayPhone: p.displayPhone, qualityRating: p.qualityRating, registered: p.registered, onBizApp: p.onBizApp };
       }),
       templates: [...w.templates.values()].map((t) => ({ name: t.name, language: t.language, status: t.status })),
     })),
@@ -1031,6 +1099,12 @@ async function panelAction(req: Request, action: string): Promise<Response> {
       }
       case "partner-removed":
         return panelPage(hookFlash(await fakeGraphPartnerRemoved(str("waba_id"))));
+      case "partner-removed-app":
+        return panelPage(hookFlash(await fakeGraphPartnerRemoved(str("waba_id"), { fromApp: true })));
+      case "app-echo": {
+        const text = str("text").slice(0, 200) || "Hola, te escribo desde el consultorio";
+        return panelPage(hookFlash(await fakeGraphAppEcho({ phoneNumberId: str("phone_number_id"), to: FAKE_ECHO_TO, text })));
+      }
       case "template": {
         const d = str("decision");
         const decision = d === "REJECTED" || d === "PAUSED" || d === "DISABLED" ? d : "APPROVED";
@@ -1051,6 +1125,9 @@ async function panelAction(req: Request, action: string): Promise<Response> {
     throw e;
   }
 }
+
+/** Destinatario fijo del «Eco de la app» del panel (el panel no muestra ni pide teléfonos enteros). */
+const FAKE_ECHO_TO = "5491155550100";
 
 function nextStatus(wamid: string): "sent" | "delivered" | "read" {
   const m = store().messages.get(wamid);

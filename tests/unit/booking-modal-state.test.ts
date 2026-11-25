@@ -115,8 +115,10 @@ describe("servicios por profesional", () => {
     expect(isServiceEnabledFor(enabled, "pr-1", "")).toBeNull();
   });
 
-  it("cambiar de profesional limpia el servicio que el nuevo no atiende (no lo cambia por otro)", () => {
-    expect(reconcileServiceOnPractitionerChange("s-osteo", enabled, "pr-2")).toBe("");
+  // GA WA2 (BK-K, [GA-BK-K3]): se invirtió. Antes limpiaba el servicio que el profesional nuevo no atendía; ahora el
+  // servicio manda y el par inválido lo resuelven la tarjeta y la validación del guardado.
+  it("cambiar de profesional conserva el servicio aunque el nuevo no lo atienda", () => {
+    expect(reconcileServiceOnPractitionerChange("s-osteo", enabled, "pr-2")).toBe("s-osteo");
     expect(reconcileServiceOnPractitionerChange("s-rpg", enabled, "pr-2")).toBe("s-rpg");
     expect(reconcileServiceOnPractitionerChange("s-osteo", undefined, "pr-2")).toBe("s-osteo");
   });

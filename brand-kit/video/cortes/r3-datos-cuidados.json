@@ -75,15 +75,7 @@
       "codigo": "00:08:00",
       "pulso": 17,
       "tipo": "corte",
-      "que": "Dos consultorios separados; en uno, tres personas con su rol"
-    },
-    {
-      "t": 8.5,
-      "cuadro": 255,
-      "codigo": "00:08:15",
-      "pulso": 18,
-      "tipo": "acento",
-      "que": "la línea que separa"
+      "que": "El consultorio: tres personas con su rol"
     },
     {
       "t": 9,
@@ -91,29 +83,21 @@
       "codigo": "00:09:00",
       "pulso": 19,
       "tipo": "acento",
-      "que": "el otro consultorio"
+      "que": "rol «Titular»"
+    },
+    {
+      "t": 9.5,
+      "cuadro": 285,
+      "codigo": "00:09:15",
+      "pulso": 20,
+      "tipo": "acento",
+      "que": "rol «Profesional»"
     },
     {
       "t": 10,
       "cuadro": 300,
       "codigo": "00:10:00",
       "pulso": 21,
-      "tipo": "acento",
-      "que": "cambia el texto · rol «Titular»"
-    },
-    {
-      "t": 10.5,
-      "cuadro": 315,
-      "codigo": "00:10:15",
-      "pulso": 22,
-      "tipo": "acento",
-      "que": "rol «Profesional»"
-    },
-    {
-      "t": 11,
-      "cuadro": 330,
-      "codigo": "00:11:00",
-      "pulso": 23,
       "tipo": "acento",
       "que": "rol «Secretaría»"
     },

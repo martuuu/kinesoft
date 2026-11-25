@@ -37,7 +37,8 @@ import {
   type IntervalCapPromptData,
   type OtherServicePromptData,
 } from "@/lib/booking-force-flags";
-import { toARDateKey } from "@/lib/datetime-ar";
+import { isoToARLocalInput, localToARIso, toARDateKey, toARMinutes } from "@/lib/datetime-ar";
+import { dowOfDayKey, formatWallTime } from "@/lib/availability/day";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Modos
@@ -145,17 +146,258 @@ export function isServiceEnabledFor(
 }
 
 /**
- * Al cambiar de profesional: si el servicio elegido no lo atiende (según el
- * mapa), se limpia para que la Secretaria elija de nuevo (sin sorpresas: no se
- * cambia solo por otro). Sin mapa, se conserva.
+ * Al cambiar de profesional el servicio elegido SE CONSERVA siempre (GA WA2, BK-K, `[GA-BK-K3]`).
+ *
+ * Antes se limpiaba si el profesional nuevo no lo atendía (según el mapa): era la mitad del bug que reportó Martin el
+ * 24-nov («al seleccionar un profesional se deshabilita el servicio y me obliga a elegir horario; tiene que ser al
+ * revés»). El servicio es lo de arriba y libera días y horarios; un par profesional–servicio inválido ya no se
+ * resuelve borrando, sino con la tarjeta de `notOfferedCopy` + el selector «cualquiera» limitado a quienes lo atienden
+ * (`scheduleGate` → `notOffered`) y, al guardar, con `scheduleSubmitError` antes de crear la ficha del paciente.
+ * Se deja la firma de siempre (los otros dos argumentos sin usar) para no tocar los call sites en esta ola.
  */
 export function reconcileServiceOnPractitionerChange(
   serviceId: string,
-  enabledServiceIds: Record<string, readonly string[]> | null | undefined,
-  practitionerId: string
+  _enabledServiceIds?: Record<string, readonly string[]> | null,
+  _practitionerId?: string
 ): string {
-  if (!serviceId) return "";
-  return isServiceEnabledFor(enabledServiceIds, practitionerId, serviceId) === false ? "" : serviceId;
+  return serviceId;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GA WA2 · BK-K: el servicio manda (grupos, par, compuerta de horarios, textos)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Mapa `AgendaAvailability.enabledServiceIds`: profesional → servicios que atiende. */
+export type EnabledServiceMap = Record<string, readonly string[]> | null | undefined;
+
+export type ServiceOptionGroups<S> = {
+  /** Lista plana (sin mapa, sin profesional o sin entrada del profesional en el mapa). `null` = va agrupada. */
+  flat: S[] | null;
+  /** «Servicios de Ana Pérez»: los que atiende. Vacío → la UI mantiene el aviso «no tiene servicios habilitados». */
+  offered: S[];
+  /** «De otros profesionales»: `by` = ids de los OTROS profesionales que lo atienden (orden del mapa). El ya elegido
+   *  que no atiende nadie entra con `by: []` (si no, el `<select>` controlado mostraría otra cosa). */
+  others: { service: S; by: string[] }[];
+};
+
+/**
+ * Opciones del select «Servicio» (diseño §C «Comportamiento»): el servicio NUNCA queda sin opciones. Con profesional y
+ * mapa, se agrupa en lo que atiende y lo que atienden otros; los que no atiende nadie no se ofrecen salvo
+ * `keepServiceId`. Sin mapa o sin entrada para el profesional (no se sabe) → lista plana con todo, mismo criterio que
+ * `servicesForPractitioner`: no se le esconde nada a la Secretaria por un dato que falta.
+ */
+export function serviceOptionGroups<S extends ModalService>(
+  services: readonly S[],
+  enabledServiceIds: EnabledServiceMap,
+  practitionerId: string,
+  keepServiceId?: string | null
+): ServiceOptionGroups<S> {
+  const own = practitionerId ? enabledServiceIds?.[practitionerId] : undefined;
+  if (!enabledServiceIds || !own) return { flat: [...services], offered: [], others: [] };
+  const ownSet = new Set(own);
+  const offered: S[] = [];
+  const others: { service: S; by: string[] }[] = [];
+  for (const s of services) {
+    if (ownSet.has(s.id)) {
+      offered.push(s);
+      continue;
+    }
+    const by = Object.keys(enabledServiceIds).filter(
+      (pid) => pid !== practitionerId && (enabledServiceIds[pid] ?? []).includes(s.id)
+    );
+    if (by.length > 0 || (keepServiceId && s.id === keepServiceId)) others.push({ service: s, by });
+  }
+  return { flat: null, offered, others };
+}
+
+export type PractitionerOptionGroups<P> = {
+  /** Lista plana (sin servicio o sin mapa). `null` = va agrupada. */
+  flat: P[] | null;
+  /** «Atienden Osteopatía». Un profesional sin entrada en el mapa cuenta acá (no se sabe → se asume que atiende). */
+  offering: P[];
+  /** «No atienden Osteopatía». */
+  others: P[];
+};
+
+/** Select «Profesional» con servicio elegido (diseño §C): agrupa quién lo atiende. Conserva el orden de entrada. */
+export function practitionerOptionGroups<P extends { id: string }>(
+  practitioners: readonly P[],
+  enabledServiceIds: EnabledServiceMap,
+  serviceId: string
+): PractitionerOptionGroups<P> {
+  if (!serviceId || !enabledServiceIds) return { flat: [...practitioners], offering: [], others: [] };
+  const offering: P[] = [];
+  const others: P[] = [];
+  for (const p of practitioners) {
+    const enabled = enabledServiceIds[p.id];
+    if (!enabled || enabled.includes(serviceId)) offering.push(p);
+    else others.push(p);
+  }
+  return { flat: null, offering, others };
+}
+
+export type PairState = "incomplete" | "ok" | "unknown" | "notOffered";
+
+/**
+ * ¿El profesional atiende el servicio? `probe` = `serviceEnabled` del chequeo en vivo (`classifyBookingInstant`):
+ * cuando llegó, GANA sobre el mapa (el mapa puede estar viejo o faltar). Sin probe, el mapa; sin dato → `unknown`
+ * (no se frena: el server valida igual al crear).
+ */
+export function pairState(
+  enabledServiceIds: EnabledServiceMap,
+  practitionerId: string,
+  serviceId: string,
+  probe?: boolean | null
+): PairState {
+  if (!practitionerId || !serviceId) return "incomplete";
+  if (probe === true) return "ok";
+  if (probe === false) return "notOffered";
+  const known = isServiceEnabledFor(enabledServiceIds, practitionerId, serviceId);
+  if (known === null) return "unknown";
+  return known ? "ok" : "notOffered";
+}
+
+export type ScheduleGate = "needService" | "pickPractitioner" | "notOffered" | "slots";
+
+/**
+ * Qué muestra el bloque «Fecha y hora» (lo de abajo depende de lo de arriba):
+ *   • needService      — sin servicio: plegado «Se habilita al elegir el servicio», sin Duración;
+ *   • pickPractitioner — servicio sin profesional: selector «cualquiera» (elegir horario fija el profesional);
+ *   • notOffered       — par inválido: tarjeta de `notOfferedCopy` + selector «cualquiera» limitado a quienes lo atienden;
+ *   • slots            — días → horas → Duración (con `unknown` también: el server es la barrera).
+ */
+export function scheduleGate(serviceId: string, practitionerId: string, pair: PairState): ScheduleGate {
+  if (!serviceId) return "needService";
+  if (!practitionerId) return "pickPractitioner";
+  if (pair === "notOffered") return "notOffered";
+  return "slots";
+}
+
+export type InitialSchedule = {
+  /** Instante precargado (solo desde una celda), truncado al minuto en pared AR. */
+  instantIso: string | null;
+  /** Día que abre el selector de días. */
+  pickerDay: string;
+  /** Vino de una celda: hay hora precargada para validar contra el servicio. */
+  fromCell: boolean;
+};
+
+/**
+ * Estado inicial de fecha y hora (diseño §C): desde una celda (`defaultISO`) se precarga día y hora; desde el botón
+ * «Nuevo turno» o `?new=1` (`defaultDayKey`) solo el día. Antes el botón también armaba una hora
+ * (`agenda-client.tsx` `defaultCreateISO`) y la hora manual quedaba activa antes del servicio: invertía el orden.
+ * `today` = `todayDayKey(now)` (AR, no el día del host).
+ */
+export function initialSchedule(i: {
+  defaultISO?: string | null;
+  defaultDayKey?: string | null;
+  today: string;
+}): InitialSchedule {
+  const local = i.defaultISO ? isoToARLocalInput(i.defaultISO) : "";
+  if (local) {
+    const instantIso = localToARIso(local);
+    return { instantIso, pickerDay: toARDateKey(instantIso), fromCell: true };
+  }
+  return { instantIso: null, pickerDay: i.defaultDayKey || i.today, fromCell: false };
+}
+
+/** Textos del bloque de fecha y hora sin servicio (diseño §C, literales). */
+export const SCHEDULE_NEEDS_SERVICE_COPY = {
+  title: "Fecha y hora",
+  hint: "Se habilita al elegir el servicio",
+  /** Ayuda bajo el select Servicio (una sola vez). */
+  serviceHelp: "Elegí el servicio para ver días y horarios.",
+} as const;
+
+/** «lun 05/10 · 09:00» en pared AR (el día de la semana sale del calendario, sin huso del host). */
+export function scheduleWhenLabel(iso: string): string {
+  const dayKey = toARDateKey(iso);
+  const [, m, d] = dayKey.split("-");
+  return `${MODAL_DOW_SHORT[dowOfDayKey(dayKey)]} ${d}/${m} · ${formatWallTime(toARMinutes(iso))}`;
+}
+
+const MODAL_DOW_SHORT = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"] as const;
+
+/** Con la hora manual plegada: «Elegido: lun 05/10 · 09:00». */
+export function pickedLine(iso: string): string {
+  return `Elegido: ${scheduleWhenLabel(iso)}`;
+}
+
+/** Desde una celda y antes del servicio: «Horario de la celda: lun 05/10 · 09:00. Elegí el servicio para confirmarlo». */
+export function cellPendingLine(iso: string): string {
+  return `Horario de la celda: ${scheduleWhenLabel(iso)}. Elegí el servicio para confirmarlo`;
+}
+
+/** Rótulos de los `<optgroup>` del select Servicio. */
+export function serviceGroupLabels(practitionerName: string): { offered: string; others: string } {
+  return { offered: `Servicios de ${practitionerName}`, others: "De otros profesionales" };
+}
+
+/** Rótulos de los `<optgroup>` del select Profesional con servicio elegido. */
+export function practitionerGroupLabels(serviceName: string): { offering: string; others: string } {
+  return { offering: `Atienden ${serviceName}`, others: `No atienden ${serviceName}` };
+}
+
+/** «Luis Gómez» / «Luis Gómez y Marta Ruiz» / «Luis Gómez, Marta Ruiz y Juan Paz». */
+function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}`;
+}
+
+/** «Lo atiende Luis Gómez» / «Lo atienden Luis Gómez y Marta Ruiz»; nadie → null. `byNames` ya resueltos a nombre. */
+export function offeredByLine(byNames: readonly string[]): string | null {
+  if (byNames.length === 0) return null;
+  return `${byNames.length === 1 ? "Lo atiende" : "Lo atienden"} ${joinNames(byNames)}`;
+}
+
+/** Opción del grupo «De otros profesionales»: «Osteopatía — lo atiende Luis Gómez» / «— lo atienden 2 profesionales». */
+export function otherServiceOptionLabel(serviceName: string, byNames: readonly string[]): string {
+  if (byNames.length === 0) return `${serviceName} — no lo atiende ningún profesional`;
+  if (byNames.length === 1) return `${serviceName} — lo atiende ${byNames[0]}`;
+  return `${serviceName} — lo atienden ${byNames.length} profesionales`;
+}
+
+/**
+ * Tarjeta del par inválido (diseño §C): «Ana Pérez no atiende Osteopatía. Lo atiende Luis Gómez: elegí uno de sus
+ * horarios abajo, o habilitáselo en [Profesionales de Configuración]». `lead` termina en «habilitáselo en»: el link lo
+ * pone la UI con `PATH_HINTS` (y el punto final). `showAnyPicker` = hay a quién ofrecerle horarios.
+ */
+export function notOfferedCopy(p: { practitionerName: string; serviceName: string; byNames: readonly string[] }): {
+  title: string;
+  lead: string;
+  showAnyPicker: boolean;
+} {
+  const by = offeredByLine(p.byNames);
+  return {
+    title: `${p.practitionerName} no atiende ${p.serviceName}.`,
+    lead: by
+      ? `${by}: elegí uno de sus horarios abajo, o habilitáselo en`
+      : "Ningún profesional lo atiende todavía: habilitáselo en",
+    showAnyPicker: by !== null,
+  };
+}
+
+export const SCHEDULE_MISSING_ERROR = "Elegí un horario de la lista o cargalo a mano con «¿Otro horario?».";
+
+/**
+ * Validación del guardado que va ANTES de crear la ficha del paciente nuevo (diseño §C: con un par inválido el modal
+ * creaba la ficha y después el server rechazaba el turno, `index.tsx` `createPatient`). Orden: horario → par. Sin
+ * servicio o sin profesional devuelve null: eso ya lo frenan el `required` del select y el chequeo del profesional.
+ */
+export function scheduleSubmitError(i: {
+  serviceId: string;
+  practitionerId: string;
+  instantIso: string | null | undefined;
+  pair: PairState;
+  practitionerName: string;
+  serviceName: string;
+}): string | null {
+  if (!i.serviceId || !i.practitionerId) return null;
+  if (!i.instantIso) return SCHEDULE_MISSING_ERROR;
+  if (i.pair === "notOffered") {
+    return `${i.practitionerName} no atiende ${i.serviceName}: elegí otro servicio o un profesional que lo atienda.`;
+  }
+  return null;
 }
 
 /**

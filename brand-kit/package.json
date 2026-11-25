@@ -11,6 +11,7 @@
     "tokens": "node tokens/build.mjs",
     "fondos": "node backgrounds/build.mjs",
     "redes": "node prototipos/mkt-1-redes/_fuente/build.mjs",
+    "redes:png": "node prototipos/mkt-1-redes/_fuente/export.mjs",
     "video": "node video/_fuente/build.mjs",
     "video:render": "node video/render.mjs"
   }

@@ -259,13 +259,18 @@ mismo `index.html` las muestra todas.
 | link de pago | preferencia, cupón |
 | reintegro | reembolso |
 | Mercado Pago | MP, MercadoPago |
-| Secretaría (con tilde) | secretaria (como rol), recepcionista |
+| En la app: Secretaría (con tilde, el rol). En redes y la web: secretario/a (25-nov, Martin) | «Secretaría» en el copy de redes, recepcionista |
+| turnero integrado a tu sitio web y tu app | «tu link» como mensaje principal (el link existe, pero el turnero viene en el sitio) |
 | turnero | agenda pública, booking |
 | sitio web · Base · Sitio · Sitio PRO | sede (en la app «sede» es el lugar físico), landing del consultorio |
 | bonificado (el Sitio con la oferta) | gratis, de regalo |
 | historia clínica · ficha | expediente, HC |
 | pantalla de TV | pantalla de la sala |
 | archivar · restaurar | eliminar, borrar (salvo la supresión a pedido del paciente) |
+
+**WhatsApp (25-nov):** los avisos y recordatorios por WhatsApp entran con la tanda WA2 y salen con `WHATSAPP_MODE=off`
+hasta que Meta apruebe. Recién con `live` en prod se pueden nombrar en redes (P1 ya los nombra: no se publica antes) y
+se saca WhatsApp de la lista de abajo y de `public-claims.test.ts`.
 
 **No se promete** (lo frena un test de la app, `tests/unit/public-claims.test.ts`): integración con WhatsApp, Google
 Calendar, factura electrónica, siglas de normas de seguridad, «servidores en Argentina», app en las tiendas, IA,
@@ -280,37 +285,47 @@ WhatsApp, no.
 Orientación para el equipo, **no asesoramiento legal**: antes de publicar un precio o la oferta, lo revisa el abogado. El
 detalle de cada norma está en [`investigacion-redes.md` §1.4](investigacion-redes.md).
 
-### 8.1 Cómo se muestran los precios (regla de §2b y §2c, en todos lados)
+### 8.0 En redes, sin montos ni % (decisión 4 de la tanda WA2, 24-nov)
+
+**Ninguna pieza de redes muestra montos ni porcentajes.** Se dicen los beneficios y se manda a la web: «Pagando el año
+tenés descuento y tu sitio web bonificado. Mirá los precios en la web.» Así las piezas de planes no necesitan leyenda,
+y los precios se cambian en un solo lugar (Plataforma › Precios), sin rehacer piezas. Las únicas excepciones son los montos
+ficticios dentro de escenas rotuladas «Datos ficticios» (D-MKT-1). La leyenda sigue en las piezas con **prueba gratis u
+oferta**.
+
+### 8.1 Cómo se muestran los precios en la web (regla de §2b y §2c)
+
+Los valores son los de la migración M42d (tanda WA2): Individual $ 29.900, Consultorio $ 79.900, Clínica $ 139.900 por
+mes; pagando el año, **15 % menos**; Sitio $ 149.000 por única vez; prueba de **30 días sin tarjeta** en Individual
+(Consultorio y Clínica en 0 hasta BIL); oferta lanzamiento desde el día del push **hasta el 31-03-2027**. Son datos de
+Plataforma: si cambian ahí, manda Plataforma.
 
 | Plan | En grande: por mes, pagando el año | Más chico, **sin tachar** | Total por año |
 |---|---|---|---|
-| Individual · 1 usuario | **$ 26.910** | Precio regular: $ 29.900 por mes | $ 322.920 |
-| Consultorio · hasta 5 usuarios | **$ 71.910** | Precio regular: $ 79.900 por mes | $ 862.920 |
-| Clínica · hasta 10 usuarios | **$ 125.910** | Precio regular: $ 139.900 por mes | $ 1.510.920 |
+| Individual · 1 usuario | **$ 25.415** | Precio regular: $ 29.900 por mes | $ 304.980 |
+| Consultorio · hasta 5 usuarios | **$ 67.915** | Precio regular: $ 79.900 por mes | $ 814.980 |
+| Clínica · hasta 10 usuarios | **$ 118.915** | Precio regular: $ 139.900 por mes | $ 1.426.980 |
 | Libre | A medida | | |
 
 - El precio grande lleva siempre al lado **«por mes, pagando el año»**. Sin esa aclaración, el número engaña.
 - El precio regular **no se tacha**: va más chico o no se muestra.
-- **30 días de prueba, sin tarjeta** (decisión del 21-nov; antes eran 14). Pagando el año, **15 % menos** (antes 10 %).
-  No decir «en todos los planes» hasta confirmar en qué planes está la prueba (hoy, por defecto, en Individual).
-- **Sitio web:** $ 149.000 por única vez. Con la oferta lanzamiento va **bonificado** (nunca «gratis») pagando el año en
-  Consultorio o Clínica, **mientras la suscripción esté paga**. En Individual se muestra el precio.
-- El porcentaje del descuento anual, las fechas de la oferta y el precio del Sitio se configuran desde Plataforma: en
-  toda pieza son **datos**, no texto fijo. El día que se diseña una pieza se copian de ahí, no de esta guía.
-- Formato: `$ 71.910` (signo, espacio fino, punto de miles, sin decimales). Nunca «+ IVA»: son precios finales.
+- No decir «en todos los planes» por la prueba.
+- **Sitio web:** con la oferta lanzamiento va **bonificado** (nunca «gratis») pagando el año en Consultorio o Clínica.
+  En Individual se muestra el precio.
+- Formato: `$ 67.915` (signo, espacio fino, punto de miles, sin decimales). Nunca «+ IVA»: son precios finales.
 
-### 8.2 Lo que lleva toda pieza con precio, prueba gratis u oferta
+### 8.2 Lo que lleva toda pieza con prueba gratis u oferta
 
-1. **La leyenda** «PARA MÁS INFORMACIÓN O LIMITACIONES APLICABLES CONSULTE EN www.[web]/condiciones»: al pie, de lado a
-   lado, en negrita y mayúsculas, sobre una banda navy de al menos el **5 % del alto** (68 px en una pieza de 1350; se
-   usa 112 px porque la frase ocupa dos líneas). En video, **al menos 5 segundos** (Res. SIyC 446/2025).
-2. **Precio final en pesos.** Mientras el titular sea monotributista no se discrimina IVA (§2c); si eso cambia, se suma
-   debajo «PRECIO SIN IMPUESTOS NACIONALES» en letra más chica (Res. SIyC 4/2025). Lo confirma el contador.
-3. **La oferta, con fecha de inicio y de fin** a la vista (Ley 24.240, art. 7). En las plantillas es un dato a completar:
-   una pieza de oferta **no sale** sin las dos fechas.
-4. **Una página de condiciones que exista** antes de publicar: vigencia, nombre, domicilio y CUIT de quien ofrece, y las
-   condiciones. Es la dirección que nombra la leyenda.
-5. El sitio al que lleva el link tiene que tener el **botón de arrepentimiento** y el **botón de baja** (Disp. 954/2025).
+1. **La leyenda** «Para más información o limitaciones aplicables consulte en www.[web]/condiciones»: al pie, de lado a
+   lado, en negrita, sobre una banda navy de **68 px** (el 5 % del alto de 1350, el piso de la norma) y en letra chica
+   (18 px), sin mayúsculas sostenidas (25-nov, Martin: «bien chicos»). En video, **al menos 5 segundos** (Res. SIyC
+   446/2025). Lo confirma el abogado.
+2. Si algún día vuelve un precio a una pieza: precio final en pesos y, si el titular deja de ser monotributista,
+   «PRECIO SIN IMPUESTOS NACIONALES» debajo en letra más chica (Res. SIyC 4/2025).
+3. **La oferta, con fecha de inicio y de fin** a la vista (Ley 24.240, art. 7): no sale sin las dos.
+4. **Una página de condiciones que exista** antes de publicar (`/condiciones`, tanda WA2 · LEGC).
+5. El sitio al que lleva el link tiene que tener el **botón de arrepentimiento** y el **botón de baja** (Disp. 954/2025;
+   tanda WA2 · LEGC).
 
 ### 8.3 Lo que no se hace
 
@@ -326,6 +341,7 @@ detalle de cada norma está en [`investigacion-redes.md` §1.4](investigacion-re
 ## 9. Pendientes de esta guía
 
 - Dominio final (los prototipos usan `consultorio-online.com`) y usuario de Instagram.
+- El test `brand-kit-no-prices` (plan §13.3, MKT) está escrito: `tests/unit/ga-mkt-brand-kit-no-prices.test.ts`.
 - Tamaños mínimos de impresión: sin probar en imprenta.
 - Ícono «maskable» de la app con zona segura (lo arrastra LAB-1).
 - El test de sincronía entre `tokens/tokens.json` y `app/globals.css` (`tests/unit/brand-kit-sync.test.ts`, plan §5.4) no

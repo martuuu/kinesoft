@@ -76,6 +76,29 @@ export function dayLabelLong(dayKey: DayKey, today: DayKey): string {
   return short.startsWith(named) ? short : `${short}, ${named}`;
 }
 
+/**
+ * GA WA2 (BK-K, «Días con libres»): el próximo día de la tira con horarios libres, estrictamente DESPUÉS de `dayKey`
+ * (`days` = `listAvailableDays`, en orden). Lo usa el enlace «Próximo día con horarios: jue 12/11 →» cuando el día
+ * elegido no tiene libres: la UI decide mostrarlo, el selector NO salta solo. Estructural para no atarse al tipo del
+ * server (`AvailableDay`). Un día `past`/`closed`/`locked` no cuenta aunque traiga libres. null = no hay en la tira.
+ */
+export function nextDayWithFree(
+  days: ReadonlyArray<{ dayKey: DayKey; free: number; status?: string }>,
+  dayKey: DayKey
+): DayKey | null {
+  for (const d of days) {
+    if (d.dayKey <= dayKey) continue;
+    if (d.free > 0 && (d.status === undefined || d.status === "free")) return d.dayKey;
+  }
+  return null;
+}
+
+/** «Próximo día con horarios: jue 12/11 →» (siempre con día de la semana y fecha, sin «Mañana»). */
+export function nextDayWithFreeLabel(dayKey: DayKey): string {
+  const [, m, d] = dayKey.split("-");
+  return `Próximo día con horarios: ${DOW_SHORT[dowOfDayKey(dayKey)]} ${d}/${m} →`;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Chips de horario
 // ─────────────────────────────────────────────────────────────────────────────
@@ -287,22 +310,30 @@ export type ManualEntryView = {
   hint: string | null;
   /** Resalta el bloque de la entrada manual. */
   highlighted: boolean;
+  /**
+   * GA WA2 (BK-K, D-BK-1): la hora manual va plegada detrás de «¿Otro horario? Cargalo a mano» mientras haya
+   * selector y no se haya abierto o editado. Antes estaba siempre a la vista y precargada antes del servicio, e
+   * invertía el orden del modal (se elegía la hora primero). Plegada, la UI muestra `pickedLine` y el aviso en vivo.
+   */
+  collapsed: boolean;
 };
 
 /** ZB B14: «Cargalo» (no «Escribilo»): es el verbo del resto del modal. */
 export const OTHER_TIME_CTA = "¿Otro horario? Cargalo a mano";
 
 export function manualEntryView(s: ManualEntryState, hasPicker: boolean): ManualEntryView {
-  if (!hasPicker) return { cta: null, label: "Fecha y hora", hint: null, highlighted: false };
+  const collapsed = hasPicker && !s.manual;
+  if (!hasPicker) return { cta: null, label: "Fecha y hora", hint: null, highlighted: false, collapsed };
   if (!s.manual) {
     // ZB B14: el rótulo vuelve a «Fecha y hora»; «(o cargá a mano)» repetía el botón de arriba.
-    return { cta: OTHER_TIME_CTA, label: "Fecha y hora", hint: null, highlighted: false };
+    return { cta: OTHER_TIME_CTA, label: "Fecha y hora", hint: null, highlighted: false, collapsed };
   }
   return {
     cta: OTHER_TIME_CTA,
     label: "Fecha y hora exacta",
     hint: "Podés cargar cualquier hora, también fuera de la grilla o en el pasado: si choca con algo, te lo avisamos antes de guardar.",
     highlighted: true,
+    collapsed,
   };
 }
 

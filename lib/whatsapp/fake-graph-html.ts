@@ -59,7 +59,8 @@ export const FAKE_SIGNUP_GRANTS: { value: FakeSignupGrant; label: string }[] = [
   { value: "other_waba", label: "Permisos sobre OTRA cuenta de WhatsApp Business" },
 ];
 
-export function signupPageHtml(v: { action: string; appId: string; configId: string; error?: string | null }): string {
+/** `coexistence` (GA WA2): el popup se abrió con `?feature=whatsapp_business_app_onboarding` (el número sigue en la app). */
+export function signupPageHtml(v: { action: string; appId: string; configId: string; coexistence?: boolean; error?: string | null }): string {
   if (v.error) {
     return fakeMetaPage(
       "Alta de WhatsApp · simulador",
@@ -69,12 +70,18 @@ export function signupPageHtml(v: { action: string; appId: string; configId: str
   const grants = FAKE_SIGNUP_GRANTS.map(
     (g, i) => `<label><span><input type="radio" name="grant" value="${esc(g.value)}"${i === 0 ? " checked" : ""}> ${esc(g.label)}</span></label>`
   ).join("");
+  // Coexistencia: Meta documenta solo `waba_id` en el FINISH; mandar también el número es opcional (default: no).
+  const coex = v.coexistence
+    ? `<input type="hidden" name="feature" value="whatsapp_business_app_onboarding">
+<p class="muted">Modo coexistencia: el número sigue funcionando en la app WhatsApp Business del consultorio.</p>
+<label><span><input type="checkbox" name="include_phone" value="1"> Mandar también el id del número (Meta suele mandar solo la cuenta)</span></label>`
+    : "";
   return fakeMetaPage(
     "Alta de WhatsApp · simulador",
-    `<h1>Conectar un número de WhatsApp</h1>
+    `<h1>${v.coexistence ? "Conectar el número de la app WhatsApp Business" : "Conectar un número de WhatsApp"}</h1>
 <p class="muted">Así se ve, simplificado, el alta de Meta: el consultorio elige su cuenta de WhatsApp Business y su número. Acá se crean una cuenta y un número de prueba.</p>
 <div class="card"><form method="post" action="${esc(v.action)}">
-<input type="hidden" name="app_id" value="${esc(v.appId)}"><input type="hidden" name="config_id" value="${esc(v.configId)}">
+<input type="hidden" name="app_id" value="${esc(v.appId)}"><input type="hidden" name="config_id" value="${esc(v.configId)}">${coex}
 <fieldset style="border:0;padding:0;margin:0 0 12px"><legend>Permisos que concede</legend>${grants}</fieldset>
 <div class="row"><button class="primary" type="submit" name="decision" value="finish">Conectar número de prueba</button>
 <button type="submit" name="decision" value="cancel">Cancelar</button></div></form></div>`
@@ -104,7 +111,7 @@ export type FakePanelView = {
   wabas: {
     id: string;
     subscribed: boolean;
-    phones: { id: string; displayPhone: string; qualityRating: string; registered: boolean }[];
+    phones: { id: string; displayPhone: string; qualityRating: string; registered: boolean; onBizApp: boolean }[];
     templates: { name: string; language: string; status: string }[];
   }[];
   messages: { wamid: string; toMasked: string; label: string; status: string; hasButtons: boolean }[];
@@ -133,12 +140,17 @@ export function panelHtml(v: FakePanelView): string {
         .map((w) => {
           const phones = w.phones
             .map(
-              (p) => `<div class="row"><span>Número ${esc(p.displayPhone)} · calidad ${esc(p.qualityRating)}${p.registered ? "" : " · sin registrar"}</span>
+              (p) => `<div class="row"><span>Número ${esc(p.displayPhone)} · calidad ${esc(p.qualityRating)}${p.registered ? "" : " · sin registrar"}${p.onBizApp ? " · coexistencia (sigue en la app)" : ""}</span>
 <form method="post" action="${esc(`${b}/panel/quality`)}"><input type="hidden" name="phone_number_id" value="${esc(p.id)}">
 <label>Calidad<select name="event">${QUALITY_EVENTS.map((q) => `<option value="${esc(q.value)}">${esc(q.label)}</option>`).join("")}</select></label>
-<button type="submit">Mandar aviso de calidad</button></form></div>`
+<button type="submit">Mandar aviso de calidad</button></form>${
+                p.onBizApp
+                  ? `<form method="post" action="${esc(`${b}/panel/app-echo`)}"><input type="hidden" name="phone_number_id" value="${esc(p.id)}"><label>Texto desde la app<input name="text" maxlength="200" value="Hola, te escribo desde el consultorio"></label><button type="submit">Eco de la app</button></form>`
+                  : ""
+              }</div>`
             )
             .join("");
+          const coexWaba = w.phones.some((p) => p.onBizApp);
           const tpls = w.templates
             .map((t) => {
               const decide =
@@ -154,7 +166,9 @@ export function panelHtml(v: FakePanelView): string {
           return `<div class="card"><h2>Cuenta de WhatsApp Business ${esc(w.id)}</h2>
 <p class="muted">${w.subscribed ? "Webhooks activos" : "Sin webhooks (la app no está suscripta)"}</p>${phones}
 <table><thead><tr><th>Plantilla</th><th>Idioma</th><th>Estado</th><th></th></tr></thead><tbody>${tpls}</tbody></table>
-${postForm(b, "partner-removed", { waba_id: w.id }, "Simular PARTNER_REMOVED (el consultorio sacó la app)")}</div>`;
+${postForm(b, "partner-removed", { waba_id: w.id }, "Simular PARTNER_REMOVED (el consultorio sacó la app)")}${
+            coexWaba ? postForm(b, "partner-removed-app", { waba_id: w.id }, "PARTNER_REMOVED desde la app") : ""
+          }</div>`;
         })
         .join("")
     : `<p class="muted">Todavía no hay cuentas conectadas. Conectá una desde ${esc(pathHintText(PATH_HINTS.whatsapp))}.</p>`;

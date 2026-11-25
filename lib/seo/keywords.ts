@@ -232,6 +232,11 @@ export const SEARCH_INTENTS: Readonly<Record<string, SearchIntent>> = {
     related: ["tratamiento de datos de salud", "derechos sobre mis datos", "supresión de datos personales"],
     intent: "navegacional",
   },
+  "/condiciones": {
+    primary: `condiciones de contratación ${BRAND_NAME}`,
+    related: ["cómo cancelar la suscripción", "botón de arrepentimiento", "precio final de los planes", "prueba gratis"],
+    intent: "navegacional",
+  },
   "/login": {
     primary: `ingresar a ${BRAND_NAME}`,
     related: ["iniciar sesión", "entrar a mi agenda", "recuperar contraseña"],

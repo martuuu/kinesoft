@@ -35,7 +35,30 @@ import styles from "./contact-form.module.css";
 export type PlanOption = { value: SaasPlan; label: string };
 export type ContactFormLimits = { name: number; email: number; phone: number; clinicName: number; message: number };
 
-type LeadState = ActionResult<{ received: true }> | null;
+/**
+ * GA WA2 LEGC-K: `ticketRef` = número de pedido del ticket (`ticketRef` de `lib/support-ticket-sources.ts`). Opcional:
+ * el acuse de un bot descartado no lo trae, y el form tiene que andar igual con la action de antes.
+ */
+type LeadState = ActionResult<{ received: true; ticketRef?: string }> | null;
+
+/**
+ * GA WA2 LEGC-K: copy de un pedido legal («Botón de arrepentimiento», «Darme de baja»; `LEGAL_REQUEST_COPY`). Con él, el
+ * form no pregunta el plan, trae el mensaje escrito y el acuse muestra el número de pedido.
+ */
+export type ContactRequestCopy = {
+  messageLabel: string;
+  defaultMessage: string;
+  submit: string;
+  successTitle: string;
+  successText: string;
+};
+
+/** Puro: frase del número de pedido del acuse, o null si la action no lo trajo. */
+export function requestRefText(state: LeadState): string | null {
+  if (!state || !state.ok) return null;
+  const ref = state.data.ticketRef?.trim();
+  return ref ? `Tu número de pedido es ${ref}.` : null;
+}
 
 export const CONTACT_SUCCESS_TITLE = "Recibimos tu consulta.";
 export const CONTACT_SUCCESS_TEXT = "Te respondemos al email que dejaste.";
@@ -54,7 +77,7 @@ export function contactFieldError(state: LeadState, field: string): string | und
   return state.fieldErrors?.[field]?.[0];
 }
 
-function SubmitButton({ look }: { look: "app" | "site" }) {
+function SubmitButton({ look, label = "Enviar consulta" }: { look: "app" | "site"; label?: string }) {
   const { pending } = useFormStatus();
   // aria-disabled y no `disabled`: el botón no pierde el foco mientras envía; el doble click se corta acá.
   const guard = (e: { preventDefault: () => void }) => {
@@ -65,7 +88,7 @@ function SubmitButton({ look }: { look: "app" | "site" }) {
     // el mismo `.btn` de las páginas de la marca. Mientras envía, el spinner ocupa el lugar de la flecha.
     return (
       <button type="submit" className={styles.cta} aria-disabled={pending || undefined} aria-busy={pending || undefined} onClick={guard}>
-        {pending ? "Enviando…" : "Enviar consulta"}
+        {pending ? "Enviando…" : label}
         <span className={styles.ctaIcon} aria-hidden="true">
           {pending ? <span className="k-spinner" /> : <ArrowIcon />}
         </span>
@@ -80,7 +103,7 @@ function SubmitButton({ look }: { look: "app" | "site" }) {
           Enviando…
         </>
       ) : (
-        "Enviar consulta"
+        label
       )}
     </Button>
   );
@@ -98,6 +121,7 @@ export function ContactForm({
   gaLeadType = "contacto",
   gaLocation,
   submitLook = "app",
+  request,
 }: {
   startedAt: number;
   planOptions: PlanOption[];
@@ -120,6 +144,8 @@ export function ContactForm({
   gaLocation?: string;
   /** [GA WEB-PUL 3] `site` = el CTA lima del sitio de la marca (`/contacto`, dentro de `MarketingShell`). */
   submitLook?: "app" | "site";
+  /** GA WA2 LEGC-K: pedido legal (arrepentimiento o baja). */
+  request?: ContactRequestCopy;
 }) {
   const [state, formAction] = useFormState(submitLeadForm, null);
   const [shownAt, setShownAt] = useState(startedAt);
@@ -140,6 +166,9 @@ export function ContactForm({
 
   const feedback = contactFeedback(state);
   const err = (f: string) => contactFieldError(state, f);
+  const refText = request ? requestRefText(state) : null;
+  const successTitle = request ? request.successTitle : CONTACT_SUCCESS_TITLE;
+  const successText = request ? request.successText : feedback?.text;
 
   // PV ZF2 (M5): en /contacto (`stacked`) el éxito dejaba el form vacío debajo del aviso, y un segundo «Enviar consulta»
   // abría otro ticket igual en /plataforma. Ahí la página es solo el form: con éxito queda el aviso y la salida. En la
@@ -150,7 +179,13 @@ export function ContactForm({
         <div ref={messageRef} tabIndex={-1} role="status" className={`k-alert k-alert-success ${styles.message}`}>
           <IconCheckCircle />
           <span>
-            <strong>{CONTACT_SUCCESS_TITLE}</strong> {feedback.text}
+            <strong>{successTitle}</strong> {successText}
+            {refText ? (
+              <>
+                {" "}
+                <strong data-ticket-ref>{refText}</strong>
+              </>
+            ) : null}
           </span>
         </div>
         <div>
@@ -176,7 +211,13 @@ export function ContactForm({
         <div ref={messageRef} tabIndex={-1} role="status" className={`k-alert k-alert-success ${styles.message}`}>
           <IconCheckCircle />
           <span>
-            <strong>{CONTACT_SUCCESS_TITLE}</strong> {feedback.text}
+            <strong>{successTitle}</strong> {successText}
+            {refText ? (
+              <>
+                {" "}
+                <strong data-ticket-ref>{refText}</strong>
+              </>
+            ) : null}
           </span>
         </div>
       )}
@@ -219,19 +260,28 @@ export function ContactForm({
         </Field>
       </div>
 
-      <Field id="contact-plan" label="Plan que te interesa" optional error={err("planInterest")}>
-        <select className="k-input k-input-lg" name="planInterest" defaultValue={defaultPlan ?? ""}>
-          <option value="">Todavía no sé</option>
-          {planOptions.map((p) => (
-            <option key={p.value} value={p.value}>
-              {p.label}
-            </option>
-          ))}
-        </select>
-      </Field>
+      {request ? null : (
+        <Field id="contact-plan" label="Plan que te interesa" optional error={err("planInterest")}>
+          <select className="k-input k-input-lg" name="planInterest" defaultValue={defaultPlan ?? ""}>
+            <option value="">Todavía no sé</option>
+            {planOptions.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
 
-      <Field id="contact-message" label="Mensaje" hint="No incluyas datos de pacientes." error={err("message")}>
-        <textarea className="k-input" name="message" rows={5} required maxLength={limits.message} />
+      <Field id="contact-message" label={request?.messageLabel ?? "Mensaje"} hint="No incluyas datos de pacientes." error={err("message")}>
+        <textarea
+          className="k-input"
+          name="message"
+          rows={5}
+          required
+          maxLength={limits.message}
+          defaultValue={request?.defaultMessage}
+        />
       </Field>
 
       <div className={styles.hp} aria-hidden="true">
@@ -243,7 +293,7 @@ export function ContactForm({
       {topic && <input type="hidden" name="topic" value={topic} />}
 
       <div>
-        <SubmitButton look={submitLook} />
+        <SubmitButton look={submitLook} label={request?.submit} />
       </div>
     </form>
   );

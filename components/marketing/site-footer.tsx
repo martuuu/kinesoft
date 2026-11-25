@@ -2,8 +2,10 @@ import Link from "next/link";
 import { KineLogo } from "@/components/ui/kine-logo";
 import { BRAND_NAME } from "@/lib/brand";
 import { LEGAL_ENTITY, PRIVACY_PATH, TERMS_PATH } from "@/lib/legal";
+import { LEGAL_REQUEST_HREF, LEGAL_REQUEST_LABEL, LEGAL_REQUEST_TOPICS } from "@/lib/support-ticket-sources";
 import {
   AYUDA_PATH,
+  CONDICIONES_PATH,
   CONSULTORIOS_PATH,
   FUNCIONALIDADES_PATH,
   PRECIOS_PATH,
@@ -25,8 +27,10 @@ import s from "./site-footer.module.css";
  *
  * Lo que el prototipo dibuja y acá NO va todavía (eran marcadores «pendientes a completar», no diseño; ver handoffs):
  *   - «Sitio web» (columna «Para tu consultorio»): no hay ruta registrada; la oferta vive en `/precios` (WEB-2).
- *   - «Botón de arrepentimiento» y «Botón de baja de servicio» (Disp. 954/2025) y la leyenda de la Res. 446/2025 con
- *     `/condiciones`: esas páginas no existen (dependen del abogado). Un link legal a un 404 es peor que no tenerlo.
+ *   - La leyenda de la Res. 446/2025 que dibuja el prototipo: la revisa el abogado (`.docs/LEGALES-ABOGADO.md`, A19).
+ * GA WA2 LEGC-K (decisión 7 de Martin, 24-nov): `/condiciones` entra en «Legales», y «Botón de arrepentimiento» y
+ * «Darme de baja» van en la base, a la vista en toda página del sitio (no metidos en una columna). Llevan a
+ * `/contacto?motivo=arrepentimiento|baja`, que abre el pedido como ticket con su tema y le muestra el número de pedido.
  *   - Razón social, CUIT y domicilio: salen de `LEGAL_ENTITY` y solo si están cargados (hoy `null`: nunca un dato
  *     inventado ni un «CUIT: null»).
  *   - El dominio a la derecha de la base: el de prod sale de una variable de entorno (`siteOrigin()`), y en local o en
@@ -63,7 +67,7 @@ export function footerColumns(): Column[] {
     },
     {
       title: "Legales",
-      items: [navItem(TERMS_PATH), navItem(PRIVACY_PATH)],
+      items: [navItem(TERMS_PATH), navItem(PRIVACY_PATH), navItem(CONDICIONES_PATH)],
     },
   ];
 }
@@ -118,6 +122,13 @@ export function SiteFooter() {
             © 2026 {BRAND_NAME}
             {entity ? ` · ${entity}` : null}
           </span>
+          <nav className={s.requests} aria-label="Pedidos de arrepentimiento y baja">
+            {LEGAL_REQUEST_TOPICS.map((t) => (
+              <Link key={t} href={LEGAL_REQUEST_HREF[t]} prefetch={false} className={s.request}>
+                {LEGAL_REQUEST_LABEL[t]}
+              </Link>
+            ))}
+          </nav>
         </div>
       </div>
     </footer>

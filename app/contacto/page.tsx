@@ -12,6 +12,8 @@ import { getAccessSnapshot, sessionBlockOf, type AccessSnapshot } from "@/lib/se
 import { getSessionUser } from "@/lib/session-user";
 import { supportEmail } from "@/lib/support-contact";
 import {
+  LEGAL_REQUEST_COPY,
+  isLegalRequestTopic,
   isTicketSourceAllowed,
   motivoOfSource,
   ticketSourceFromMotivo,
@@ -73,7 +75,8 @@ const first = (v: string | string[] | undefined): string | undefined => (Array.i
 export function generateMetadata({ searchParams }: { searchParams: SearchParams }): Metadata {
   const motivo = first(searchParams.motivo);
   const source = ticketSourceFromMotivo(motivo);
-  const title = TICKET_PAGE_COPY[source].title;
+  const topic = ticketTopicFromMotivo(motivo);
+  const title = isLegalRequestTopic(topic) ? LEGAL_REQUEST_COPY[topic].title : TICKET_PAGE_COPY[source].title;
   // Solo `/contacto` pelado se indexa: las variantes por motivo son entradas desde otras pantallas (o de una sesión
   // bloqueada) y no tienen nada que buscar.
   const isDefault = !motivo && !first(searchParams.plan);
@@ -115,14 +118,19 @@ const ONBOARDING_SOURCES: ReadonlySet<SupportTicketSourceValue> = new Set(["SIGN
 
 export default async function ContactoPage({ searchParams }: { searchParams: SearchParams }) {
   const source = ticketSourceFromMotivo(first(searchParams.motivo));
+  const topic = ticketTopicFromMotivo(first(searchParams.motivo));
   const slug = motivoOfSource(source);
-  const snap = await readSnapshot();
+  // GA WA2 LEGC-K: «Botón de arrepentimiento» y «Darme de baja» van SIEMPRE al form público, con o sin sesión (ver
+  // `LEGAL_REQUEST_HREF`): el arrepentimiento no puede pedir iniciar sesión, y la baja la puede pedir quien ya no entra.
+  // Sin leer la sesión: el form es el mismo para todos.
+  const legalRequest = isLegalRequestTopic(topic) ? topic : null;
+  const snap = legalRequest ? null : await readSnapshot();
 
   const block = snap ? sessionBlockOf(snap) : null;
   const leadForm = !snap || (!block && snap.state.kind === "needs_onboarding" && !ONBOARDING_SOURCES.has(source));
 
   if (leadForm) {
-    const copy = TICKET_PAGE_COPY[source];
+    const copy = legalRequest ? LEGAL_REQUEST_COPY[legalRequest] : TICKET_PAGE_COPY[source];
     // [GA WEB-PUL 3] El form de lead es la cara pública: va en el shell del sitio de la marca (encabezado, menú y pie,
     // como `/precios` o `/seguridad`), sobre Claro (`HEADER_ON_CLARO`). Las ramas con sesión siguen en `AuthShell`: son
     // de alguien bloqueado o sin consultorio, no del sitio.
@@ -146,8 +154,9 @@ export default async function ContactoPage({ searchParams }: { searchParams: Sea
                   planOptions={CONTACT_PLAN_OPTIONS}
                   limits={CONTACT_LIMITS}
                   source={isTicketSourceAllowed("LEAD", source) ? source : undefined}
-                  topic={ticketTopicFromMotivo(first(searchParams.motivo)) ?? undefined}
+                  topic={topic ?? undefined}
                   defaultPlan={contactPlanOf(first(searchParams.plan))}
+                  request={legalRequest ? LEGAL_REQUEST_COPY[legalRequest] : undefined}
                   title={copy.title}
                   stacked
                   submitLook="site"

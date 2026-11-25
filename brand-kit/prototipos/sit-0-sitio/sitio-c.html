@@ -102,14 +102,14 @@ h1 em{color:var(--lime-300)}
 .lead{max-width:46ch;color:rgba(247,243,233,.88);font-size:18px}
 .ctas{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
 .plate{position:relative;margin-bottom:-72px}
-.plate-img{aspect-ratio:4/3.4;overflow:hidden;background:var(--sky-600)}
+.plate-img{aspect-ratio:4/3;overflow:hidden;background:var(--sky-600)}
 .plate svg{display:block;width:100%;height:100%}
 .plate figcaption{font-size:12.5px;color:var(--navy-400);margin-top:10px}
 @media(min-width:1000px){
   .hero-in{grid-template-columns:minmax(0,7.6fr) minmax(0,4.4fr);gap:64px;padding-top:56px;align-items:end}
   .hero-copy{padding-bottom:88px}
   .hero-sub{grid-template-columns:minmax(0,1fr);margin-top:40px}
-  .plate{margin-bottom:-150px}.plate-img{aspect-ratio:3/4}
+  .plate{margin-bottom:-96px}
 }
 @media(max-width:999px){.hero-sub{margin-top:26px}}
 
@@ -137,7 +137,7 @@ h3{font:400 30px/1.08 var(--serif);letter-spacing:-.005em}
 .car{display:flex;gap:16px;margin:44px -16px 0;padding:0 16px 8px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
 .car::-webkit-scrollbar{display:none}
 .pl{flex:0 0 74%;scroll-snap-align:center;display:flex;flex-direction:column;gap:6px}
-.pl-img{aspect-ratio:4/5;overflow:hidden;margin-bottom:12px}
+.pl-img{aspect-ratio:1/1;overflow:hidden;margin-bottom:12px}
 .pl-img svg{display:block;width:100%;height:100%;transition:scale 1s var(--ease)}
 .pl:hover .pl-img.in svg,html:not(.js) .pl:hover .pl-img svg{scale:1.045}
 .pl-spec{font-weight:600;color:var(--brand);font-size:15px;line-height:1.35}
@@ -177,11 +177,10 @@ h3{font:400 30px/1.08 var(--serif);letter-spacing:-.005em}
 /* El lugar: mosaico */
 .mos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:44px}
 .mos figure:first-child{grid-column:1/-1}
-.mos .im{overflow:hidden;aspect-ratio:1/1}
-.mos figure:first-child .im{aspect-ratio:16/10}
+.mos .im{overflow:hidden;aspect-ratio:4/3}
 .mos svg{display:block;width:100%;height:100%}
 .mos figcaption{font:italic 400 19px/1.3 var(--serif);margin-top:8px}
-@media(min-width:1000px){.mos{grid-template-columns:7fr 3fr 4fr;gap:32px;align-items:end;margin-top:72px}.mos figure:first-child{grid-column:auto}.mos figure:nth-child(2){align-self:start;margin-top:64px}.mos figure:nth-child(3) .im{aspect-ratio:4/5}}
+@media(min-width:1000px){.mos{grid-template-columns:7fr 3fr 4fr;gap:32px;align-items:end;margin-top:72px}.mos figure:first-child{grid-column:auto}.mos figure:nth-child(2){align-self:start;margin-top:64px}}
 
 /* Visita */
 .visit{display:grid;gap:56px;margin-top:44px}
@@ -189,6 +188,7 @@ h3{font:400 30px/1.08 var(--serif);letter-spacing:-.005em}
 .loc .eye{color:var(--brand)}
 .addr{font:400 clamp(30px,3.4vw,46px)/1.05 var(--serif);margin-top:8px}
 .loc p{color:var(--navy-700);margin-top:8px;max-width:40ch}
+.loc-map{margin:18px 0 6px}.loc-map .gmap{background:var(--sky-100)}
 .hrs li{display:flex;align-items:baseline;gap:12px;padding:13px 0;border-top:1px solid var(--rule)}
 .hrs li:last-child{border-bottom:1px solid var(--rule)}
 .hrs .d{font:400 24px/1.1 var(--serif)}
@@ -245,6 +245,12 @@ html.js .dock:not(.on){transform:translateY(150%);opacity:0;visibility:hidden;tr
   @supports (animation-timeline:view()){.plate svg{animation:drift linear both;animation-timeline:view();animation-range:exit 0% exit 100%}@keyframes drift{to{translate:0 9%}}}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* 25-nov · Mapa de Google por dirección (16:9). El iframe tapa la lámina de abajo; si no carga, la lámina queda. */
+.gmap{position:relative;display:block;width:100%;aspect-ratio:16/9;overflow:hidden;background:var(--sky-100)}
+.gmap>svg,.gmap>.gmap-fb{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto}
+.gmap-fb{display:grid;place-items:center;color:var(--sky-700)}.gmap-fb svg{width:32px;height:32px}
+.gmap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 </style>
 </head>
 <body>
@@ -270,7 +276,7 @@ const CLINICS = {
     openingSummary: "Lunes a viernes de 8 a 20 h · Sábados de 9 a 13 h",
     visitNote: "Traé tu orden médica y los estudios que tengas. Vení con ropa cómoda.", /* NUEVO («Antes de venir») */
     locations: [
-      { name: "Sede Echesortu", address: "Mendoza 3840, PB", city: "Rosario", province: "Santa Fe", note: "A dos cuadras de Av. Francia. Entrada con rampa." /* NUEVO */ },
+      { name: "Sede Echesortu", address: "Mendoza 3840", line2: "PB", city: "Rosario", province: "Santa Fe", note: "A dos cuadras de Av. Francia. Entrada con rampa." /* NUEVO */ },
       { name: "Sede Fisherton", address: "Brassey 8215", city: "Rosario", province: "Santa Fe", note: "Se puede estacionar sobre la calle." }
     ],
     coverages: ["OSDE", "Swiss Medical", "Galeno", "Sancor Salud", "IAPOS", "PAMI", "Medifé", "OSECAC", "Federada Salud", "Avalian"],
@@ -305,7 +311,7 @@ const CLINICS = {
     phone: null, whatsapp: "351 555-0177", instagram: "salvatierra.osteopatia",
     openingSummary: "Lunes a jueves de 9 a 13 y de 15 a 19:30 h · Viernes de 9 a 13 h",
     visitNote: "Si tenés estudios o una derivación, traelos. La primera consulta dura una hora.",
-    locations: [{ name: "Consultorio", address: "Obispo Trejo 1180, 3.º A", city: "Córdoba", province: "Córdoba", note: "Tocá el timbre 3 A. Hay ascensor." }],
+    locations: [{ name: "Consultorio", address: "Obispo Trejo 1180", line2: "3.º A", city: "Córdoba", province: "Córdoba", note: "Tocá el timbre 3 A. Hay ascensor." }],
     coverages: [],
     services: [
       { name: "Osteopatía · primera consulta", desc: "Entrevista, evaluación y primer tratamiento." },
@@ -352,7 +358,18 @@ function serviceList(c) {
   }).filter(s => s.by.length);
 }
 const priceLabel = s => s.price == null ? "" : (s.from ? "desde " : "") + ars(s.price);
-const placeText = l => [l.address, l.city && l.province && l.province !== l.city ? l.city + ", " + l.province : l.city].filter(Boolean).join(" · ");
+const placeText = l => [street(l), l.city && l.province && l.province !== l.city ? l.city + ", " + l.province : l.city].filter(Boolean).join(" · ");
+/* 25-nov · Mapa con la dirección exacta. La búsqueda va SIN piso ni depto (`line2`): «PB» o «3.º A» confunden a Google y
+   el pin cae en otra cuadra. Embed sin clave por texto (`maps?q=…&output=embed`) + el link oficial `?api=1&query=`
+   (el mismo formato que `locationMapsUrl`, lib/clinic-site-logic.ts:106). Debajo del iframe queda el dibujo de siempre:
+   si el mapa no carga (sin red, bloqueador, CSP), se ve la lámina y siguen la dirección y el botón. */
+const street = l => [l.address, l.line2].filter(Boolean).join(", ");
+const mapQ = l => [l.address, l.city, l.province, "Argentina"].filter((v, k, a) => v && a.indexOf(v) === k).join(", ");
+const mapOpen = l => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(mapQ(l));
+const mapEmbed = l => "https://www.google.com/maps?q=" + encodeURIComponent(mapQ(l)) + "&z=16&hl=es&output=embed";
+const gmap = (l, under) => `<div class="gmap">${under || `<span class="gmap-fb">${IC.pin}</span>`}<iframe src="${mapEmbed(l)}" loading="lazy" title="Mapa de Google: ${esc(mapQ(l))}" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe></div>`;
+const openMaps = (l, cls, label, where) => `<a class="${cls}" href="${mapOpen(l)}" target="_blank" rel="noopener">${label || "Abrir en Google Maps"}<span class="sr">${where ? " de " + esc(where) : ""} (se abre en otra pestaña)</span>${IC.out}</a>`;
+
 const todayDow = () => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(new Intl.DateTimeFormat("en-US", { timeZone: "America/Argentina/Buenos_Aires", weekday: "short" }).format(new Date()));
 const daysOf = p => WEEK.filter(d => proDay(p, d).length).map(d => DSHORT[d]);
 
@@ -417,7 +434,7 @@ const SHAPES = [
 ];
 const art = (v, w, h, label) => { const id = "lg" + (uid++); return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMidYMid slice" ${label ? `role="img" aria-label="${label}"` : `aria-hidden="true"`}><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--sky-300)"/><stop offset="1" style="stop-color:var(--sky-600)"/></linearGradient></defs><rect width="${w}" height="${h}" fill="url(#${id})"/>${SHAPES[v % SHAPES.length](w, h)}<rect width="${w}" height="${h}" filter="url(#grain)"/></svg>`; };
 const PT = [["var(--sky-200)", "var(--sky-700)", .72, .2], ["var(--lime-300)", "var(--navy-900)", .26, .26], ["var(--sky-300)", "var(--sky-800)", .76, .62], ["var(--sky-100)", "var(--sky-600)", .22, .58]];
-const portrait = i => { const [bg, fg, hx, hy] = PT[i % 4]; return `<svg viewBox="0 0 400 500" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="400" height="500" style="fill:${bg}"/><circle cx="${400 * hx}" cy="${500 * hy}" r="150" fill="#fff" opacity=".38"/><circle cx="200" cy="205" r="74" style="fill:${fg}"/><path d="M40 510c0-108 70-170 160-170s160 62 160 170z" style="fill:${fg}"/><rect width="400" height="500" filter="url(#grain)"/></svg>`; };
+const portrait = i => { const [bg, fg, hx, hy] = PT[i % 4]; return `<svg viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="400" height="400" style="fill:${bg}"/><circle cx="${400 * hx}" cy="${400 * hy}" r="140" fill="#fff" opacity=".38"/><circle cx="200" cy="170" r="68" style="fill:${fg}"/><path d="M50 410c0-100 66-158 150-158s150 58 150 158z" style="fill:${fg}"/><rect width="400" height="400" filter="url(#grain)"/></svg>`; };
 
 /* La frase como titular: lo que viene después del último « en » va en itálica (el lugar). Sin « en », va todo recto. */
 function headline(t) { const k = t.lastIndexOf(" en "); return k < 0 ? `<span class="ln">${esc(t)}</span>` : `<span class="ln">${esc(t.slice(0, k))}</span> <span class="ln"><em>${esc(t.slice(k + 1))}</em></span>`; }
@@ -444,12 +461,12 @@ function render(c, key) {
         <div class="ctas" id="hero-ctas">${book(IC.cal + "Sacar turno", "btn-l")}<a class="ul" href="#profesionales">${solo ? "Conocé a " + esc(firstName(c.pros[0].name)) : "Conocé al equipo"}${IC.arrow}</a></div>
       </div>
     </div>
-    <figure class="plate"><div class="plate-img">${art(key === "alameda" ? 0 : 1, 600, 800, "Lámina de ejemplo en el lugar de la foto de portada del consultorio")}</div><figcaption>Acá va la foto de portada. La lámina es de ejemplo.</figcaption></figure>
+    <figure class="plate"><div class="plate-img">${art(key === "alameda" ? 0 : 1, 800, 600, "Lámina de ejemplo en el lugar de la foto de portada del consultorio")}</div><figcaption>Acá va la foto de portada (4:3, 1600 × 1200 px). La lámina es de ejemplo.</figcaption></figure>
   </section></main>
 </div>
 
 <div class="wrap"><dl class="colo">
-  <div data-rv><dt class="eye">Dónde</dt><dd>${esc(loc0.address)}<small>${esc([loc0.city, loc0.province].filter((v, k, a) => a.indexOf(v) === k).join(", "))}${c.locations.length > 1 ? ` · <a class="ul" href="#visita">y ${c.locations.length - 1} sede más</a>` : ""}</small></dd></div>
+  <div data-rv><dt class="eye">Dónde</dt><dd>${esc(street(loc0))}<small>${esc([loc0.city, loc0.province].filter((v, k, a) => a.indexOf(v) === k).join(", "))}${c.locations.length > 1 ? ` · <a class="ul" href="#visita">y ${c.locations.length - 1} sede más</a>` : ""}</small></dd></div>
   <div data-rv style="--i:1"><dt class="eye">Hoy</dt><dd data-today>${esc(c.openingSummary)}</dd></div>
   <div data-rv style="--i:2"><dt class="eye">Horarios</dt><dd>${esc(c.openingSummary).replace(" · ", "<br>")}</dd></div>
 </dl></div>
@@ -480,14 +497,14 @@ function render(c, key) {
 
 ${c.gallery.length ? `<section class="sec" aria-labelledby="t-gal"><div class="wrap">
   <div class="sec-h" data-rv><span class="eye">El lugar</span><h2 id="t-gal">El consultorio <em>por dentro</em></h2></div>
-  <div class="mos">${c.gallery.map((g, i) => `<figure><div class="im" data-rv="clip" style="--i:${i}">${art(i + 2, 400, 400)}</div><figcaption>${esc(g.cap)}</figcaption></figure>`).join("")}</div>
-  <p class="note" style="margin-top:20px">Galería de fotos del consultorio. Las láminas son de ejemplo.</p>
+  <div class="mos">${c.gallery.map((g, i) => `<figure><div class="im" data-rv="clip" style="--i:${i}">${art(i + 2, 400, 300)}</div><figcaption>${esc(g.cap)}</figcaption></figure>`).join("")}</div>
+  <p class="note" style="margin-top:20px">Galería de fotos del consultorio (4:3, 1200 × 900 px, hasta 6). Las láminas son de ejemplo.</p>
 </div></section>` : ""}
 
 <section class="sec" id="visita" ${c.gallery.length ? `style="padding-top:0"` : ""} aria-labelledby="t-vis"><div class="wrap">
   <div class="sec-h" data-rv><span class="eye">Cómo llegar y horarios</span><h2 id="t-vis">Cuándo y dónde <em>atendemos</em></h2></div>
   <div class="visit">
-    <div>${c.locations.map((l, i) => `<article class="loc" data-rv style="--i:${i}"><span class="eye">${esc(c.locations.length > 1 ? l.name : "Dirección")}</span><h3 class="addr">${esc(l.address)}</h3><p>${esc([l.city, l.province].filter((v, k, a) => a.indexOf(v) === k).join(", "))}${l.note ? ". " + esc(l.note) : ""}</p><a class="ul" href="#" data-proto="abre Google Maps en otra pestaña">Ver en el mapa<span class="sr">${c.locations.length > 1 ? " de " + esc(l.name) : ""} (se abre en otra pestaña)</span>${IC.out}</a></article>`).join("")}</div>
+    <div>${c.locations.map((l, i) => `<article class="loc" data-rv style="--i:${i}"><span class="eye">${esc(c.locations.length > 1 ? l.name : "Dirección")}</span><h3 class="addr">${esc(street(l))}</h3><p>${esc([l.city, l.province].filter((v, k, a) => a.indexOf(v) === k).join(", "))}${l.note ? ". " + esc(l.note) : ""}</p><div class="loc-map">${gmap(l)}</div>${openMaps(l, "ul", "Abrir en Google Maps", c.locations.length > 1 ? l.name : "")}</article>`).join("")}</div>
     <div data-rv style="--i:1"><ul class="hrs" role="list" aria-label="Horario de atención por día">${week.map(r => `<li data-d="${r.d}" class="${r.ranges.length ? "" : "closed"}"><span class="d">${DAYS[r.d]}</span><span class="dots" aria-hidden="true"></span><span class="r">${rangeLabel(r.ranges)}</span></li>`).join("")}</ul><p class="note" style="margin-top:16px">Los feriados y las vacaciones se ven al sacar turno.</p></div>
   </div>
 </div></section>

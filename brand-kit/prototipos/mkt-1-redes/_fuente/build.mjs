@@ -19,6 +19,8 @@ const kit = fs.readFileSync(path.join(here, '../../lab-4-sistema/_fuente/kit.css
 // ── Datos a completar (se ven en las piezas con borde punteado) ───────────
 const WEB = 'consultorio-online.com';            // dominio de los prototipos de LAB-4: confirmar el final
 const USER = '@consultorioonline';               // usuario de Instagram: sin verificar disponibilidad
+// 25-nov: la leyenda va solo en piezas con prueba gratis u oferta (decisión 4 de WA2: redes sin montos ni %), en una
+// banda fina de 68 px (el 5 por ciento del alto, el piso de la norma) y con letra chica.
 const LEY = `Para más información o limitaciones aplicables consulte en www.${WEB}/condiciones`;
 const todo = (t) => `<span class="todo">${t}</span>`;
 const fin = '<i class="fin"></i>';
@@ -56,15 +58,15 @@ const tile = (v, i) => `<svg class="mos" viewBox="${(i % 3) * 1012 - 34} ${Math.
 
 // Qué dice cada pieza. Cada una tiene sentido sola (en el feed se ve una por vez) y juntas arman el logo.
 const G = [
-  { id: 'G1', obj: 'Agenda', pos: 'top', k: 'Agenda', t: 'Tu día, de un vistazo', s: 'Agenda por profesional, en vivo: quién llegó y quién está en atención.' },
-  { id: 'G2', obj: 'Turnero', pos: 'top', k: 'Turnero online', t: 'Turnos online, con tu link', s: 'Tus pacientes eligen día y horario. Vos ponés las reglas.' },
-  { id: 'G3', obj: 'Para quién', pos: 'top', sm: 1, k: 'Para quién', t: 'Para quien atiende solo y para el consultorio con Secretaría', s: 'Kinesiología, osteopatía, psicología, nutrición, medicina de consultorio.' },
+  { id: 'G1', obj: 'Agenda', pos: 'top', k: 'Agenda', t: 'Tu día, de un vistazo', s: 'Agenda por profesional: quién llegó y quién está en atención.' },
+  { id: 'G2', obj: 'Turnero', pos: 'top', k: 'Turnero online', t: 'Turnos online, desde tu sitio', s: 'Tus pacientes eligen día y horario. Vos ajustás los parámetros.' },
+  { id: 'G3', obj: 'Para quién', pos: 'top', sm: 1, k: 'Para quién', t: 'Para quien atiende solo y para el consultorio con secretario/a', s: 'Kinesiología, osteopatía, psicología, nutrición, medicina de consultorio.' },
   { id: 'G4', obj: 'Historia clínica', pos: 'band', k: 'Historia clínica', t: 'La historia clínica, ordenada', s: 'Cada registro con su fecha y su autor.' },
   { id: 'G5', obj: 'Marca', pos: 'mid', t: 'Toda la gestión de tu consultorio, en un solo lugar' },
   { id: 'G6', obj: 'Portal del paciente', pos: 'dot', k: 'Portal del paciente', t: 'Online', s: 'Tus pacientes cancelan, reprograman y pagan desde el celular.' },
   { id: 'G7', obj: 'Cobros', pos: 'bot', k: 'Cobros', t: 'Cobrá la seña antes del turno', s: 'Links de pago con Mercado Pago, cargos por ausencia y caja del día.', band: `<span class="todo-l">${USER}</span>` },
   { id: 'G8', obj: 'Datos', pos: 'bot', k: 'Seguridad', t: 'Tus datos, cuidados', s: 'Verificación en dos pasos, exportación y supresión a pedido.', band: `<span class="todo-l">${WEB}</span>` },
-  { id: 'G9', obj: 'Llamado a la acción', pos: 'bot', k: 'Empezá hoy', t: 'Probalo 14 días gratis', s: 'Sin tarjeta. Link en la bio.', band: LEY, ley: 1 },
+  { id: 'G9', obj: 'Llamado a la acción', pos: 'bot', k: 'Empezá hoy', t: 'Probalo 30 días gratis', s: 'Sin tarjeta. Link en la bio.', band: LEY, ley: 1 },
 ];
 function gpiece(v, i) {
   const g = G[i];
@@ -80,14 +82,15 @@ const profile = (v, name) => `<div class="ig">
   <div class="ig-bar"><span>${USER.slice(1)}</span><i></i></div>
   <div class="ig-hd"><div class="ig-av"><svg viewBox="0 0 60 60" aria-hidden="true"><rect width="60" height="60" fill="url(#co-sky)"/><path d="M36.28 20.17A12 12 0 1 0 36.28 39.83" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round"/><circle cx="41.4" cy="30" r="4.4" fill="#c8f564"/></svg></div>
     <dl><div><dt>9</dt><dd>publicaciones</dd></div><div><dt>—</dt><dd>seguidores</dd></div><div><dt>—</dt><dd>seguidos</dd></div></dl></div>
-  <div class="ig-bio"><b>Consultorio Online | Turnos y agenda</b><span>Software</span><p>Toda la gestión de tu consultorio, en un solo lugar: agenda, turnos online, historia clínica y cobros. Probalo 14 días, sin tarjeta.</p><a>${WEB}</a></div>
+  <div class="ig-bio"><b>Consultorio Online | Turnos y agenda</b><span>Software</span><p>Toda la gestión de tu consultorio, en un solo lugar: agenda, turnos online, historia clínica y cobros. Probalo 30 días gratis, sin tarjeta.</p><a>${WEB}</a></div>
   <div class="ig-hl">${['Empezá', 'Turnero', 'Portal', 'Cobros', 'Planes'].map((h, j) => `<div><i class="${j % 2 ? 'n' : 's'}"></i><span>${h}</span></div>`).join('')}</div>
   <div class="ig-grid" aria-label="Grilla ${name} como se ve en el perfil">${G.map((_, i) => `<div class="fr crop">${gpiece(v, i)}</div>`).join('')}</div>
 </div>`;
 const loose = (v) => `<div class="loose">${G.map((g, i) => `<figure><div class="fr">${gpiece(v, i)}</div><figcaption><b>${g.id}</b><span>${g.obj}</span><em>se sube ${ORDER[g.id]}.ª</em></figcaption></figure>`).join('')}</div>`;
 
 // ══ 2 · Los 6 posteos ═════════════════════════════════════════════════════
-const top = (tone, i, N) => `<div class="pz-top">${logo(tone)}<span class="pz-n">${i}/${N}</span></div>`;
+// 25-nov: sin contador «i/N»: Instagram ya muestra los puntos del carrusel abajo.
+const top = (tone) => `<div class="pz-top">${logo(tone)}</div>`;
 const ley = () => `<div class="pz-ley">${LEY}</div>`;
 const wrap = (tone, cls, body, o = {}) => `<div class="pz ${tone} ${cls}${o.ley ? ' has-ley' : ''}${o.grain ? ' grain' : ''}">${o.pat || ''}<div class="pz-in">${body}</div>${o.ley ? ley() : ''}</div>`;
 
@@ -101,12 +104,12 @@ const step = ({ k, t, s, scene, z = 2.3, i, N, ...o }) => wrap('t-app', 'pz-step
   `${top('t-app', i, N)}<div class="pz-hd"><div class="pz-k">${k}</div><div class="pz-t m">${t}${fin}</div><div class="pz-s">${s}</div></div><div class="pz-sc"><div class="pz-z" style="zoom:${z}">${scene}</div></div><div class="fict">Datos ficticios</div>`,
   { ...o, grain: true, pat: pat('bruma', 1080, 1350, { fx: .66, fy: .7 }) });
 
-/** Plan: en grande el equivalente mensual pagando el año; debajo, más chico y SIN tachar, el precio regular (§2c del plan). */
-const plan = ({ tone, name, users, price, reg, who, items, gift, sitio, i, N }) => wrap(tone, 'pz-plan',
+/** Plan (25-nov, decisión 4 de WA2): sin montos ni %. En grande el nombre; abajo para quién y qué trae. Los precios
+ *  viven solo en la web («Mirá los precios en la web»), así ninguna pieza de planes necesita la leyenda. */
+const plan = ({ tone, name, users, who, items, gift, i, N }) => wrap(tone, 'pz-plan',
   `${top(tone, i, N)}<div class="pz-hd"><div class="pz-k">${users}</div><div class="pl-name">${name}</div></div>`
-  + (price ? `<div class="pl-price"><span>$</span>${price}</div><div class="pl-unit">por mes, pagando el año</div><div class="pl-reg">Precio regular: $&nbsp;${reg} por mes</div>` : '<div class="pl-price wide">A medida</div><div class="pl-unit">lo armamos con vos</div>')
   + `<p class="pl-who">${who}</p><ul class="pl-list">${items.map((x) => `<li>${x}</li>`).join('')}</ul>`
-  + `<div class="pz-end">${gift ? '<div class="pz-chip">+ Sitio web bonificado</div><div class="pl-note">Oferta lanzamiento, pagando el año.</div>' : ''}${sitio ? '<div class="pl-note">Sitio web: $&nbsp;149.000 por única vez.</div>' : ''}</div>`, { ley: !!price });
+  + `<div class="pz-end">${gift ? '<div class="pz-chip">+ Sitio web bonificado</div><div class="pl-note">Con la oferta lanzamiento, pagando el año.</div>' : '<div class="pl-note">Precios en la web · link en la bio</div>'}</div>`);
 
 /** Texto: una idea, una lista corta y, si cierra el carrusel, el llamado a la acción. */
 const text = ({ tone = 't-navy', p, po = {}, k, t, tc = 'm', s, items, extra = '', cta, i, N, ...o }) => wrap(tone, 'pz-text',
@@ -118,40 +121,39 @@ const baseMock = `<div class="bm"><i>CA</i><b>Consultorio Almagro</b><span>Kines
 const appIcon = `<div class="ai"><div><i>CA</i><span>Almagro</span></div><p>Agregar a la pantalla de inicio</p></div>`;
 
 const POSTS = [
-  { id: 'P1', name: 'Planes', goal: 'Que se entienda en 30 segundos qué plan corresponde y cuánto sale. Aplica la regla nueva de precios: en grande el equivalente mensual pagando el año; el regular, más chico y sin tachar.',
-    need: 'Precios cargados en Plataforma, BIL (prueba y pago anual), página de condiciones y OK del abogado.', slides: (N) => [
-      cover({ p: 'ondas', po: { fx: .8, fy: .27, k: .92 }, k: 'Planes y precios', t: 'Elegí tu plan', s: 'Tres planes con precio cerrado y uno a medida. Todos con 14 días de prueba, sin tarjeta.', N, ley: 1 }),
-      plan({ tone: 't-claro', name: 'Individual', users: '1 usuario', price: '26.910', reg: '29.900', who: 'Para atender solo.', items: ['Agenda y turnero online', 'Historia clínica con fichas en PDF', 'Cobros, obras sociales y reportes', 'Portal del paciente'], sitio: 1, i: 2, N }),
-      plan({ tone: 't-sky', name: 'Consultorio', users: 'Hasta 5 usuarios', price: '71.910', reg: '79.900', who: 'Para un equipo.', items: ['Todo lo del plan Individual', 'Agenda compartida con tu equipo', 'Salas: los turnos por consultorio físico'], gift: 1, i: 3, N }),
-      plan({ tone: 't-navy', name: 'Clínica', users: 'Hasta 10 usuarios', price: '125.910', reg: '139.900', who: 'Para equipos más grandes.', items: ['Todo lo del plan Consultorio', 'Sala de espera con llamado de pacientes', 'Pantalla de TV para la sala'], gift: 1, i: 4, N }),
+  { id: 'P1', name: 'Planes', goal: 'Que se entienda en 30 segundos qué plan corresponde. Sin montos ni % (decisión 4 de WA2, 24-nov): los precios viven en la web. Prueba de 30 días sin tarjeta y avisos por WhatsApp.',
+    need: 'Prueba de 30 días y etapa anual prendidas (M42d), página de condiciones y OK del abogado. WhatsApp: publicar cuando Meta apruebe y esté en `live`.', slides: (N) => [
+      cover({ p: 'ondas', po: { fx: .8, fy: .27, k: .92 }, k: 'Planes', t: 'Elegí tu plan', s: 'Tres planes y uno a medida. Probalo 30 días gratis: no te pedimos tarjeta.', N, ley: 1 }),
+      plan({ tone: 't-claro', name: 'Individual', users: '1 usuario', who: 'Para atender solo.', items: ['Agenda y turnero online', 'Avisos y recordatorios por WhatsApp', 'Historia clínica con fichas en PDF', 'Cobros, obras sociales y reportes', 'Portal del paciente'], i: 2, N }),
+      plan({ tone: 't-sky', name: 'Consultorio', users: 'Hasta 5 usuarios', who: 'Para un equipo.', items: ['Todo lo del plan Individual', 'Agenda compartida con tu equipo', 'WhatsApp del consultorio o de cada profesional', 'Salas: los turnos por consultorio físico'], i: 3, N }),
+      plan({ tone: 't-navy', name: 'Clínica', users: 'Hasta 10 usuarios', who: 'Para equipos más grandes.', items: ['Todo lo del plan Consultorio', 'Sala de espera con llamado de pacientes', 'Pantalla de TV para la sala'], i: 4, N }),
       text({ tone: 't-app', p: 'bruma', po: { fx: .66, fy: .68 }, k: 'Más de 10 usuarios', t: 'Libre', tc: '', s: 'A medida, para instituciones o necesidades especiales. Usuarios y cupos según lo que haga falta: lo armamos con vos.', cta: 'Escribinos · link en la bio', i: 5, N }),
-      text({ tone: 't-navy', p: 'ondas', po: { fx: .92, fy: .8, k: .7 }, k: 'Cómo se paga', t: 'Pagando el año, 10&nbsp;% menos', i: 6, N, ley: 1, cta: 'Probalo 14 días gratis · link en la bio',
-        extra: `<dl class="pz-dl"><div><dt>Individual</dt><dd>$&nbsp;322.920 <small>por año</small></dd></div><div><dt>Consultorio</dt><dd>$&nbsp;862.920 <small>por año</small></dd></div><div><dt>Clínica</dt><dd>$&nbsp;1.510.920 <small>por año</small></dd></div></dl><p class="pz-fine">Mes a mes se paga el precio regular. Precios finales en pesos, vigentes desde ${todo('[fecha]')}.</p>` }),
+      text({ tone: 't-navy', p: 'ondas', po: { fx: .92, fy: .8, k: .7 }, k: 'Cómo se paga', t: 'Pagando el año, tenés descuento', i: 6, N, ley: 1, cta: 'Probalo 30 días gratis · link en la bio',
+        s: 'Y en Consultorio y Clínica, tu sitio web bonificado. Mirá los precios en la web.' }),
     ] },
-  { id: 'P2', name: 'Oferta lanzamiento', goal: 'Empujar el pago anual en Consultorio y Clínica. Una sola etiqueta lima por pieza; la fecha de fin es un dato a completar.',
-    need: 'Lo mismo que P1, más las fechas de inicio y de fin de la oferta.', slides: (N) => [
-      cover({ p: 'ondas', po: { fx: .8, fy: .27, k: .92 }, chip: 'Oferta lanzamiento', k: 'Planes Consultorio y Clínica', t: 'Pagás el año y tu sitio web va bonificado', tc: 'm', s: `Hasta el ${todo('[fecha de fin]')}.`, N, ley: 1 }),
-      step({ k: 'Qué es el Sitio', t: 'La página de tu consultorio', s: 'Turnos, servicios, profesionales y contacto. Vale $&nbsp;149.000 por única vez.', scene: S.site(), z: 1.36, i: 2, N, ley: 1 }),
+  { id: 'P2', name: 'Oferta lanzamiento', goal: 'Empujar el pago anual en Consultorio y Clínica, sin montos ni %. Una sola etiqueta lima por pieza.',
+    need: 'Lo mismo que P1. Vigencia: desde el día en que corre M42d hasta el 31-03-2027 (decisión 6 de WA2): completar la fecha de inicio.', slides: (N) => [
+      cover({ p: 'ondas', po: { fx: .8, fy: .27, k: .92 }, chip: 'Oferta lanzamiento', k: 'Planes Consultorio y Clínica', t: 'Pagás el año completo y tu sitio web va bonificado', tc: 'm', s: 'Hasta el 31 de marzo de 2027.', N, ley: 1 }),
+      step({ k: 'Qué es el Sitio', t: 'La página de tu consultorio', s: 'Turnos, servicios, profesionales y contacto, con tus fotos y tus colores.', scene: S.site(), z: 1.36, i: 2, N, ley: 1 }),
       text({ tone: 't-navy', p: 'cadena', po: { y: .9, k: .8, ecos: 3, rot: -8 }, k: 'Cómo funciona', t: 'Tres pasos', i: 3, N, ley: 1,
-        items: ['Elegís el plan Consultorio o Clínica.', 'Pagás el año entero, con 10&nbsp;% menos.', 'El sitio web queda bonificado mientras la suscripción esté paga.'],
-        extra: `<p class="pz-fine">Vigencia: del ${todo('[fecha de inicio]')} al ${todo('[fecha de fin]')}.</p>` }),
+        items: ['Elegís el plan Consultorio o Clínica.', 'Abonás el año entero.', 'El sitio web queda bonificado.'],
+        extra: `<p class="pz-fine">Vigencia: del ${todo('[fecha de inicio]')} al 31 de marzo de 2027.</p>` }),
     ] },
-  { id: 'P3', name: 'Sitio web del consultorio', goal: 'Explicar los tres niveles (Base, Sitio y Sitio PRO) sin prometer posicionamiento en buscadores.',
-    need: 'SIT (los tres niveles) y, por el precio, condiciones y OK del abogado.', slides: (N) => [
+  { id: 'P3', name: 'Sitio web del consultorio', goal: 'Explicar los tres niveles (Base, Sitio y Sitio PRO) sin prometer posicionamiento en buscadores ni mostrar montos.',
+    need: 'SIT (los tres niveles). Sin montos: no lleva leyenda.', slides: (N) => [
       cover({ tone: 't-navy', p: 'trama', po: { cx: .78, cy: .43, R: .23 }, k: 'Sitio web del consultorio', t: 'Tu consultorio, con página propia', tc: 'm', s: 'Tres niveles, según lo que necesites.', N }),
       text({ tone: 't-claro', k: 'Nivel 1 · Incluido en todos los planes', t: 'Base', tc: '', s: 'Tu logo, tu nombre y los accesos para sacar turno e ingresar.', extra: `<div class="pz-sc"><div class="pz-z">${baseMock}</div></div><div class="fict">Datos ficticios</div>`, i: 2, N }),
-      step({ k: 'Nivel 2 · $&nbsp;149.000 por única vez', t: 'Sitio', s: 'Turnos, servicios, profesionales y contacto. Tres estilos para elegir, con tus fotos y tus colores.', scene: S.site(), z: 1.36, i: 3, N, ley: 1 }),
+      step({ k: 'Nivel 2 · Pago único', t: 'Sitio', s: 'Turnos, servicios, profesionales, contacto y mapa. Tres estilos para elegir, con tus fotos y tus colores.', scene: S.site(), z: 1.36, i: 3, N }),
       text({ tone: 't-sky', p: 'bruma', po: { fx: .7, fy: .72 }, k: 'Nivel 3 · A presupuesto', t: 'Sitio PRO', tc: '', s: 'Dominio propio y diseño a medida, con tu identidad también en el portal del paciente.', cta: 'Escribinos · link en la bio', i: 4, N }),
       text({ tone: 't-navy', p: 'ondas', po: { fx: .82, fy: .8, k: .8 }, k: 'Lo manejás vos', t: 'Se configura desde la app', s: 'En Configuración › Sitio web: tus textos, tus fotos y tus colores.', cta: 'Conocelo · link en la bio', i: 5, N }),
     ] },
-  { id: 'P4', name: 'Turnero online', goal: 'Mostrar la mecánica de punta a punta, con la pantalla real (datos ficticios).',
-    need: 'Nada legal. No prometer recordatorios por WhatsApp (está apagado).', slides: (N) => [
-      cover({ p: 'cadena', po: { y: .4, k: 1.05, ecos: 5 }, k: 'Turnero online', t: 'Tus pacientes sacan turno desde tu link', tc: 'm', s: 'Así funciona, paso a paso.', N }),
-      text({ tone: 't-claro', k: 'Paso 1', t: 'Compartís tu link', s: 'Por WhatsApp, en tu bio de Instagram o en tu sitio web.', extra: `<div class="pz-sc"><div class="pz-z">${linkPill}</div></div>`, i: 2, N }),
+  { id: 'P4', name: 'Turnero online', goal: 'Mostrar que el turnero viene integrado en el sitio web del consultorio (no es solo un link), con la pantalla real (datos ficticios).',
+    need: 'Nada legal.', slides: (N) => [
+      cover({ p: 'cadena', po: { y: .4, k: 1.05, ecos: 5 }, k: 'Turnero online', t: 'Tus pacientes sacan turno desde tu sitio web', tc: 'm', s: 'Así funciona, paso a paso.', N }),
+      text({ tone: 't-claro', k: 'Paso 1', t: 'Tu sitio ya trae el turnero', s: 'El botón «Sacar turno» está en tu página. Y el mismo turnero va en tu bio o por WhatsApp.', extra: `<div class="pz-sc"><div class="pz-z">${baseMock}</div></div><div class="fict">Datos ficticios</div>`, i: 2, N }),
       step({ k: 'Paso 2', t: 'Tu paciente elige', s: 'Profesional, servicio, día y horario, desde el celular.', scene: S.turneroPick(), z: 2.25, i: 3, N }),
-      step({ k: 'Paso 3 · Si la pedís', t: 'Paga la seña', s: 'Con Mercado Pago, directo a la cuenta del consultorio.', scene: S.cobrosOnline(), z: 2.2, i: 4, N }),
-      step({ k: 'Paso 4', t: 'Te llega el aviso', s: 'Por mail y en el celular. El turno ya está en tu agenda.', scene: S.lockPush(), z: 2.15, i: 5, N }),
-      text({ tone: 't-navy', p: 'ondas', po: { fx: .84, fy: .82, k: .8 }, k: 'Tus reglas', t: 'Vos decidís cómo se reserva', items: ['Qué servicios se pueden reservar.', 'Con cuánta anticipación.', 'Si se paga una seña y de cuánto.'], cta: 'Conocé el turnero · link en la bio', i: 6, N }),
+      step({ k: 'Paso 3', t: 'Te llega el aviso', s: 'Por mail y en el celular. El turno ya está en tu agenda.', scene: S.lockPush(), z: 2.15, i: 4, N }),
+      text({ tone: 't-navy', p: 'ondas', po: { fx: .84, fy: .82, k: .8 }, k: 'Tus reglas', t: 'Vos decidís cómo se reserva', items: ['Qué servicios se pueden reservar.', 'Con cuánta anticipación.', 'Si se paga una seña y de cuánto.'], cta: 'Conocé el turnero · link en la bio', i: 5, N }),
     ] },
   { id: 'P5', name: 'Portal del paciente', goal: 'Que el profesional vea el valor para sus pacientes: menos mensajes para el consultorio, más autonomía para ellos.',
     need: 'Confirmar qué puede pagar el paciente desde el portal antes de la pieza 4.', slides: (N) => [
@@ -229,7 +231,7 @@ body{background:var(--bg-claro);color:var(--navy-900);font-size:17px}
 
 /* ── Piezas: lo común ── */
 .pz-in{position:absolute;inset:0;padding:92px 94px 96px;display:flex;flex-direction:column}
-.pz.has-ley .pz-in{padding-bottom:164px}
+.pz.has-ley .pz-in{padding-bottom:120px}
 .pz-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:64px}
 .pz .logo{font-size:34px;gap:16px;color:var(--ink);--logo-2:var(--ink3)}.pz .logo .lg{--m:58px}
 .pz.t-claro .logo,.pz.t-app .logo{--logo-2:var(--sky-700)}
@@ -243,8 +245,8 @@ body{background:var(--bg-claro);color:var(--navy-900);font-size:17px}
 .pz-end{margin-top:auto}
 .pz .velo{--velo:var(--p-bgat)}
 .pz-sw{position:absolute;right:94px;top:1244px;font-family:var(--mono);font-size:22px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3)}
-.pz.has-ley .pz-sw{top:1150px}
-.pz-ley{position:absolute;left:0;right:0;bottom:0;min-height:112px;background:#0a1626;color:#fff;font-size:25px;font-weight:700;text-transform:uppercase;line-height:1.25;letter-spacing:.01em;padding:16px 94px;display:flex;align-items:center;justify-content:center;text-align:center;z-index:2}
+.pz.has-ley .pz-sw{top:1196px}
+.pz-ley{position:absolute;left:0;right:0;bottom:0;min-height:68px;background:#0a1626;color:#fff;font-size:18px;font-weight:700;line-height:1.2;letter-spacing:.01em;padding:10px 94px;display:flex;align-items:center;justify-content:center;text-align:center;z-index:2}
 .fict{font-family:var(--mono);font-size:20px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3)}
 .pz .todo{font-size:.78em;padding:.1em .45em;border-width:3px;border-radius:12px;vertical-align:.06em;white-space:nowrap}
 .todo-l{text-decoration:underline dashed;text-decoration-thickness:3px;text-underline-offset:8px;text-decoration-color:var(--lime-300)}
@@ -317,7 +319,7 @@ body{background:var(--bg-claro);color:var(--navy-900);font-size:17px}
 .g-in{left:428px;top:675px;translate:-50% -52%;font-size:128px;font-weight:800;letter-spacing:-.06em;line-height:1;color:var(--navy-900);white-space:nowrap}
 .g-low{left:330px;right:94px;top:1040px}.g-low .g-s{margin:0}
 .gband{position:absolute;left:0;right:0;bottom:0;height:112px;background:#0a1626;color:#fff;display:flex;align-items:center;padding:0 94px;font-family:var(--mono);font-size:27px;letter-spacing:.02em}
-.gband.is-ley{font-family:var(--font);font-size:25px;font-weight:700;text-transform:uppercase;line-height:1.25;letter-spacing:.01em;justify-content:center;text-align:center}
+.gband.is-ley{height:68px;font-family:var(--font);font-size:18px;font-weight:700;line-height:1.25;letter-spacing:.01em;justify-content:center;text-align:center}
 .gp-b .gband{background:var(--sky-700)}
 /* B · sobre Navy las ondas pasan por debajo del texto: un velo navy lo sostiene. */
 .gp-b .g-top,.gp-b .g-bot,.gp-b .g-low{isolation:isolate}
@@ -353,7 +355,7 @@ export function build() {
 <header class="pg-hd">
   <span class="mono kick">MKT-1 · Prototipo para aprobar</span>
   <h1 class="d2">Redes: la grilla de 9 y los 6 posteos${fin}</h1>
-  <p class="lead">Las piezas de Instagram con la identidad final: el Sello C, los fondos Sky y Navy, los patrones aprobados, las escenas de producto y la regla nueva de precios. Es HTML: nada está exportado todavía.</p>
+  <p class="lead">Las piezas de Instagram con la identidad final: el Sello C, los fondos Sky y Navy, los patrones aprobados y las escenas de producto. Desde el 25-nov, <b>sin montos ni %</b>: los precios viven en la web. Los PNG finales salen con <code>npm run redes:png</code> (desde <code>brand-kit/</code>).</p>
   <p class="note"><b>Qué hay que decidir:</b> la variante de grilla (A o B), y si el contenido y el orden de cada carrusel están bien. Lo que tiene <span class="todo">borde punteado</span> es un dato a completar (fechas, dominio, usuario), no diseño. Los textos de cada publicación, el calendario y las reglas están en <code>brand-kit/guidelines/SOCIAL.md</code>.</p>
   <button class="tog" id="safe" type="button" aria-pressed="false">Mostrar zona segura y recorte del perfil</button>
 </header>
@@ -371,7 +373,7 @@ export function build() {
 
 <section class="sec2" id="posteos">
   <header><span class="mono kick">2 · Los seis posteos</span><h2 class="d3">Carruseles a 4:5${fin}</h2>
-  <p class="note">Todos siguen la misma diagonal: logo arriba a la izquierda, titular abajo a la izquierda y el foco del patrón arriba a la derecha. Las portadas van sobre Sky o Navy con un patrón; los pasos con pantalla, sobre App claro con Bruma (ya sin el punto lima) y el rótulo «Datos ficticios». Toda pieza con precio, prueba gratis u oferta lleva la banda con la leyenda.</p></header>
+  <p class="note">Todos siguen la misma diagonal: logo arriba a la izquierda, titular abajo a la izquierda y el foco del patrón arriba a la derecha. Las portadas van sobre Sky o Navy con un patrón; los pasos con pantalla, sobre App claro con Bruma (ya sin el punto lima) y el rótulo «Datos ficticios». Solo las piezas con prueba gratis u oferta llevan la leyenda, en una banda fina (la mínima que pide la norma) y en letra chica. Sin contador de pasos: Instagram ya muestra los puntos del carrusel.</p></header>
   ${POSTS.map(post).join('\n')}
 </section>
 </div>

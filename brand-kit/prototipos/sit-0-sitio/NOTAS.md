@@ -92,8 +92,8 @@ horarios por profesional, sedes, link al mapa, obras sociales, teléfono, WhatsA
   Serif). En producción van self-hosteadas y solo se carga la del estilo elegido.
 - **Un bug que encontré y dejé resuelto en C:** un elemento recortado entero por su propio `clip-path` no cuenta como
   visible para `IntersectionObserver`, así que nunca se revelaba. El recorte tiene que ir en el hijo.
-- **Mapa.** No hay mapa embebido (pide una API key y no conviene exponerla en una página pública): es un dibujo decorativo con el
-  link «Ver en el mapa». Si se quiere un mapa real, es una imagen estática por sede y tiene costo.
+- **Mapa.** ~~No hay mapa embebido (pide una API key…)~~ Corregido el 25-nov: el embed por texto no pide clave ni tiene
+  costo; ver la sección de abajo.
 - **Titular de C.** La frase se parte en el último « en » y lo que sigue va en itálica («…*en Rosario*»). Si la frase
   no tiene « en », va toda recta. Conviene guiar la frase desde el editor («Qué hacés + dónde»).
 - **Cosas de prototipo que no van:** el armado desde datos en el navegador, los conmutadores, las ilustraciones en el
@@ -121,3 +121,52 @@ horarios por profesional, sedes, link al mapa, obras sociales, teléfono, WhatsA
    «¿Necesitás cambiarlo? Lo hacés desde el mismo aviso» y «Turnos: online, a cualquier hora».
 10. **Consultorios que ya tienen la página de hoy** (D-GA-5 los deja como Sitio): ¿se les asigna un estilo por defecto
     (propongo B, que no necesita nada nuevo) o conservan el diseño actual hasta que elijan?
+
+## 25-nov · Tamaños de las fotos y mapa con la dirección exacta
+
+Pedido de Martin: que se respeten los tamaños de las imágenes, que la ubicación en Google Maps sea la exacta (con
+autocompletado) y que cada sitio muestre el mapa de su dirección con el botón para abrirlo. Manda la app: donde el
+prototipo no coincidía, se llevó a lo que la app recorta y guarda.
+
+**Medidas (fuente: `SITE_IMAGE_SPECS`, `lib/site-image-logic.ts:36`; foto de persona: `lib/photo-resize.ts:24`; logo:
+`lib/file-sniff.ts:141`).**
+
+| Lugar | Proporción | Recomendado (lo que guarda) | Mínimo | Dónde se ve |
+|---|---|---|---|---|
+| Portada (`COVER`) | 4:3 | 1600 × 1200 px | 1200 × 900 | A (en el arco) y C (lámina) |
+| Galería (`GALLERY`, hasta 6) | 4:3 | 1200 × 900 px | 800 × 600 | A y C |
+| Lateral de «Partida» (`BASE_SIDE`) | 1:1 | 1600 × 1600 px | 1200 × 1200 | Base 2 (`?v=2&foto=1`, botón «Con foto») |
+| Foto del profesional | 1:1 | 512 × 512 px (recorte centrado) | — | A y C |
+| Logo | libre, sin recorte | PNG o JPG, ≤ 3000 px y ≤ 1 MB | — | todos |
+
+- **Cambiado respecto del 19-nov:** el arco de A era 1:1,08 (y 4:4,9 en escritorio) → 4:3; la lámina de C era 4:3,4 y
+  3:4 en escritorio → 4:3; el mosaico de C mezclaba 1:1, 16:10 y 4:5 → todo 4:3; la primera foto de la galería de A se
+  estiraba al alto de dos → 4:3 grande; las fotos de profesionales eran 1:0,86, 1:0,9 y 4:5 → 1:1. B «Precisa» no usa
+  fotos (igual que la app).
+- **Ojo en la app:** el lateral de «Partida» se guarda 1:1 pero se pinta con `object-fit: cover` en un panel que no es
+  exactamente cuadrado (≈ 1:1 en escritorio, algo más ancho en el celular); el punto de foco cubre la diferencia.
+  Portada y galería todavía no se suben desde la app (el recortador hoy es solo del lateral): cuando se construyan A y C
+  tienen que salir con estas medidas.
+- `configuracion.html` muestra en cada subida «Recomendado: … px, proporción · mínimo …» y una miniatura del recorte (el
+  marco 4:3 o 1:1 sobre la foto, con lo de afuera oscurecido).
+
+**Mapa.**
+- Cada sede (A, B, C y Base con «Con dirección») muestra el **mapa de Google embebido**, 16:9, con el pin en la dirección,
+  y el botón **«Abrir en Google Maps»** (otra pestaña). Embed sin clave por texto (`google.com/maps?q=…&output=embed`,
+  `loading="lazy"`) y el link oficial `maps/search/?api=1&query=…`, el mismo formato que ya arma la app. Debajo del
+  iframe queda la lámina de siempre: si el mapa no carga, siguen la dirección y el botón.
+- **La búsqueda va sin piso ni depto.** Los datos de ejemplo ahora separan `address` («Mendoza 3840») de `line2` («PB»,
+  «3.º A»): la línea 2 se muestra pero no se manda a Google. Hoy la app los junta (`lib/clinic-site-logic.ts:452`) y los
+  manda juntos a Maps (línea 460), lo que puede correr el pin.
+- Las direcciones de ejemplo siguen siendo las de los consultorios ficticios (Rosario y Córdoba), no de Buenos Aires,
+  para no romper el resto del prototipo.
+- En Base el mapa hace que la pantalla pueda pasar el alto del celular (antes no tenía scroll): **decisión de Martin** si
+  Base lleva mapa o solo el link «Abrir en Google Maps».
+- `configuracion.html` suma la tarjeta **«Dónde queda»** (en los tres estados): buscador con sugerencias tipo Google
+  Places (lista ficticia fija, con teclado: flechas, Enter, Escape), al elegir llena calle, número, localidad, provincia y
+  CP; el piso o depto van aparte. Escribir sin elegir deja «Sin verificar». Abajo, un plano con el pin, arrastrable (o con
+  las flechas): «¿El pin está bien? Si no, arrastralo hasta la puerta», «Volver al pin de la dirección» y «Ver en Google
+  Maps».
+- QA (Playwright, 1366 y 390): sin errores de consola ni scroll horizontal. En headless, dos mapas (C en escritorio y
+  Base «Partida» en el celular) se pintaron a medias hasta un resize: el iframe medía bien (602 × 338) y el mapa de Google
+  se redibujó entero al cambiar el tamaño; revisar en Chrome con ventana.

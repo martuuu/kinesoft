@@ -1,6 +1,6 @@
 {
   "video": "r1-turnos-online",
-  "nombre": "R1 · Tus turnos entran solos, desde tu link",
+  "nombre": "R1 · Tus turnos entran solos, en tu propia app",
   "formato": "1080x1920",
   "cuadros_por_segundo": 30,
   "duracion_s": 26,
@@ -71,7 +71,7 @@
       "codigo": "00:07:15",
       "pulso": 16,
       "tipo": "corte",
-      "que": "El link del consultorio"
+      "que": "Dónde está el turnero: el sitio web y la app"
     },
     {
       "t": 8,
@@ -79,7 +79,7 @@
       "codigo": "00:08:00",
       "pulso": 17,
       "tipo": "acento",
-      "que": "el link"
+      "que": "el sitio web"
     },
     {
       "t": 8.5,
@@ -87,7 +87,7 @@
       "codigo": "00:08:15",
       "pulso": 18,
       "tipo": "acento",
-      "que": "WhatsApp"
+      "que": "la app"
     },
     {
       "t": 9,
@@ -95,15 +95,7 @@
       "codigo": "00:09:00",
       "pulso": 19,
       "tipo": "acento",
-      "que": "bio de Instagram"
-    },
-    {
-      "t": 9.5,
-      "cuadro": 285,
-      "codigo": "00:09:15",
-      "pulso": 20,
-      "tipo": "acento",
-      "que": "sitio web"
+      "que": "WhatsApp y bio"
     },
     {
       "t": 10.5,

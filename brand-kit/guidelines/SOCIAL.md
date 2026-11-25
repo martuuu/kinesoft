@@ -1,7 +1,13 @@
 # Plan de redes · Consultorio Online
 
 MKT-1 · 19-nov-2026 · Plan «GA» §5.4. Es el plan de Instagram **reescrito con la identidad final** (Sello C, fondos Sky y
-Navy, patrones aprobados, animaciones oficiales, regla nueva de precios y tono profesional).
+Navy, patrones aprobados, animaciones oficiales y tono profesional).
+
+> **25-nov (MKT-4, copy final):** redes **sin montos ni %** (decisión 4 de la tanda WA2: «Pagando el año tenés descuento y
+> tu sitio web bonificado. Mirá los precios en la web.»), prueba de **30 días sin tarjeta**, oferta **hasta el
+> 31-03-2027**, turnero «desde tu sitio web y tu app» (no «tu link»), sin contador de pasos en los carruseles, leyenda
+> solo donde hay prueba gratis u oferta y en banda fina, y sin la dirección web debajo del logo en los videos. Cómo se
+> exporta y se lleva a Canva / CapCut: [`../ENTREGA.md`](../ENTREGA.md).
 
 - **Parte de** [`investigacion-redes.md`](investigacion-redes.md) (MKT-0) y **no lo repite**: allá siguen valiendo la
   investigación, las normas, las zonas seguras y los textos largos de cada publicación. Acá está lo que cambió y lo que
@@ -22,8 +28,8 @@ Navy, patrones aprobados, animaciones oficiales, regla nueva de precios y tono p
 | Logo | Pendiente (Sello C o CO) | **Sello C.** El concepto B «CO» de la grilla queda descartado. |
 | Fondo de las piezas | Degradé de la baldosa en todas | **Sky profundo y Navy** en portadas y piezas de marca; **App claro con Bruma** detrás de las escenas; Claro para planes. El degradé de la baldosa queda para la grilla de 9 (que es el logo) y el avatar. |
 | Patrones | No había | Ondas (portadas y oferta), Trama (datos), Cadena (pasos) y Bruma (detrás de pantallas, **sin punto lima sólido**). |
-| Precios | Precio de lista en grande | **En grande el equivalente mensual pagando el año** ($ 26.910 · $ 71.910 · $ 125.910); el regular, más chico y **sin tachar**. |
-| Oferta | «Bonificado» | Igual, y se aclara que el Sitio se mantiene **mientras la suscripción esté paga**. La fecha de fin es un dato a completar. |
+| Precios | Precio de lista en grande | **Sin montos ni % en redes** (25-nov). Los precios viven solo en la web (`/precios`); las piezas de planes dicen «Precios en la web». La regla del precio equivalente en grande ([`BRAND.md` §8](BRAND.md)) rige para la web. |
+| Oferta | «Bonificado» | «Abonás el año entero. El sitio web queda bonificado.» Sin más detalle en la pieza (el detalle va en `/condiciones`). Vigencia: del día del push (M42d) al **31-03-2027**. |
 | Tono | Con guiños («Bueno: la llenan tus pacientes») | **Claro y profesional.** Titulares que dicen qué es (tabla de [`BRAND.md` §7.1](BRAND.md)). |
 | Titular de la marca | Bajada de `lib/brand.ts` | «Toda la gestión de tu consultorio, en un solo lugar.» (G5, bio y cierre de reels). |
 | Reels | Cierre con «logo animado» | **A5** abre y **A6** cierra; **C2** para cierres donde el nombre es el mensaje. Escenas de producto de LAB-4. |
@@ -83,9 +89,9 @@ logo). Los videos de §4b ya usan el lenguaje de B.
 
 | Pieza | Tema | Titular | Bajada | Dónde va el texto |
 |---|---|---|---|---|
-| **G1** | Agenda | Tu día, de un vistazo. | Agenda por profesional, en vivo: quién llegó y quién está en atención. | Arriba a la izquierda |
-| **G2** | Turnero | Turnos online, con tu link. | Tus pacientes eligen día y horario. Vos ponés las reglas. | Arriba (el arco ocupa la mitad de abajo) |
-| **G3** | Para quién | Para quien atiende solo y para el consultorio con Secretaría. | Kinesiología, osteopatía, psicología, nutrición, medicina de consultorio. | Arriba a la izquierda |
+| **G1** | Agenda | Tu día, de un vistazo. | Agenda por profesional: quién llegó y quién está en atención. | Arriba a la izquierda |
+| **G2** | Turnero | Turnos online, desde tu sitio. | Tus pacientes eligen día y horario. Vos ajustás los parámetros. | Arriba (el arco ocupa la mitad de abajo) |
+| **G3** | Para quién | Para quien atiende solo y para el consultorio con secretario/a. | Kinesiología, osteopatía, psicología, nutrición, medicina de consultorio. | Arriba a la izquierda |
 | **G4** | Historia clínica | La historia clínica, ordenada. | Cada registro con su fecha y su autor. | En navy, **sobre el trazo blanco** de la C |
 | **G5** | Marca | **Toda la gestión de tu consultorio, en un solo lugar.** | «Consultorio Online» arriba · «Gestión para consultorios de salud» abajo | En el hueco de la C |
 | **G6** | Portal del paciente | Online. (**adentro del punto lima**, en navy) | Tus pacientes cancelan, reprograman y pagan desde el celular. | La bajada, debajo del punto |
@@ -93,8 +99,10 @@ logo). Los videos de §4b ya usan el lenguaje de B.
 | **G8** | Datos | Tus datos, cuidados. | Verificación en dos pasos, exportación y supresión a pedido. | Abajo · banda: dirección web |
 | **G9** | Llamado a la acción | Probalo 30 días gratis. | Sin tarjeta. Link en la bio. | Abajo · banda: **leyenda legal** |
 
-- **Banda de la fila de abajo:** continua en las tres piezas, de 112 px. En G9 lleva la leyenda (habla de la prueba
-  gratis); en G7 y G8, el usuario y la dirección web.
+- **Banda de la fila de abajo:** de 112 px en G7 y G8 (usuario y dirección web). En G9 la leyenda va en una banda fina de
+  68 px (5 % del alto, el piso de la norma) y en letra chica (25-nov).
+- **«Secretaría» no va en redes** (25-nov, Martin): para el cliente se dice «secretario/a». En la app el rol sigue siendo
+  «Secretaría» (ver §9).
 - **Variante de G9 sin BIL** (si la prueba de 30 días todavía no funciona): «Conocelo: link en la bio.» y la banda con la
   dirección web, sin leyenda.
 - **Textos de cada publicación y textos alternativos:** los de [`investigacion-redes.md` §3.1](investigacion-redes.md),
@@ -120,48 +128,52 @@ Todos son carruseles a 4:5. Están completos en el prototipo, pieza por pieza. `
 
 | # | Fondo | Qué dice |
 |---|---|---|
-| 1 | Sky + Ondas · leyenda | **Elegí tu plan.** Tres planes con precio cerrado y uno a medida. Todos con 30 días de prueba, sin tarjeta. |
-| 2 | Claro · leyenda | **Individual** · 1 usuario · **$ 26.910** por mes, pagando el año · Precio regular: $ 29.900 por mes · Para atender solo. · Sitio web: $ 149.000 por única vez. |
-| 3 | Sky · leyenda | **Consultorio** · hasta 5 usuarios · **$ 71.910** · Precio regular: $ 79.900 · Para un equipo. · etiqueta lima «+ Sitio web bonificado». |
-| 4 | Navy · leyenda | **Clínica** · hasta 10 usuarios · **$ 125.910** · Precio regular: $ 139.900 · Para equipos más grandes. · «+ Sitio web bonificado». |
+| 1 | Sky + Ondas · leyenda | **Elegí tu plan.** Tres planes y uno a medida. Probalo 30 días gratis: no te pedimos tarjeta. |
+| 2 | Claro | **Individual** · 1 usuario · Para atender solo. · Agenda y turnero online · Avisos y recordatorios por WhatsApp · Historia clínica con fichas en PDF · Cobros, obras sociales y reportes · Portal del paciente · «Precios en la web · link en la bio». |
+| 3 | Sky | **Consultorio** · hasta 5 usuarios · Para un equipo. · Todo lo del plan Individual · Agenda compartida con tu equipo · WhatsApp del consultorio o de cada profesional · Salas. |
+| 4 | Navy | **Clínica** · hasta 10 usuarios · Para equipos más grandes. · Todo lo del plan Consultorio · Sala de espera con llamado · Pantalla de TV. |
 | 5 | App + Bruma | **Libre.** A medida, para instituciones o necesidades especiales. Escribinos. |
-| 6 | Navy + Ondas · leyenda | **Pagando el año, 15 % menos.** Individual $ 304.980 · Consultorio $ 814.980 · Clínica $ 1.426.980 por año (recalculados con 15 % el 20-nov sobre $ 29.900, $ 79.900 y $ 139.900 por mes: confirmar contra Plataforma › Precios). Mes a mes se paga el precio regular. Probalo 30 días gratis. |
+| 6 | Navy + Ondas · leyenda | **Pagando el año, tenés descuento.** Y en Consultorio y Clínica, tu sitio web bonificado. Mirá los precios en la web. · Botón «Probalo 30 días gratis · link en la bio». |
 
-- Los puntos de cada plan **se copian de `lib/saas-plans-public.ts` el día que se exporta** (salen de la matriz real). En
-  el prototipo están resumidos de ahí.
+- **Sin montos ni %** (decisión 4 de WA2). Las piezas 2 a 5 no llevan leyenda; la 1 y la 6 sí (prueba gratis y oferta).
+- **WhatsApp:** la app lo trae en todos los planes (no hay módulo por plan), pero sale con `WHATSAPP_MODE=off` hasta que
+  Meta apruebe. **P1 no se publica con la línea de WhatsApp hasta que esté en `live`**; si hay que salir antes, se saca
+  esa línea en `_fuente/build.mjs`.
+- Los puntos de cada plan se revisan contra `lib/saas-plans-public.ts` el día que se exporta.
+- **Prueba:** hoy solo Individual tiene 30 días (Consultorio y Clínica en 0 hasta BIL); por eso las piezas dicen
+  «Probalo 30 días gratis», nunca «todos los planes con prueba».
 - **Texto de la publicación:**
 
-> Planes de Consultorio Online: tres con precio cerrado y uno a medida. Todos traen agenda, turnero online, historia
-> clínica, cobros, reportes y portal del paciente; cambia cuántas personas usan la cuenta y algunas funciones para
-> equipos. Los precios que ves son por mes pagando el año, con 15 % de descuento; mes a mes se paga el precio regular.
-> Probalo 30 días, sin tarjeta.
+> Planes de Consultorio Online: tres planes y uno a medida. Todos traen agenda, turnero online integrado a tu sitio,
+> avisos por WhatsApp, historia clínica, cobros, reportes y portal del paciente; cambia cuántas personas usan la cuenta y
+> algunas funciones para equipos. Pagando el año tenés descuento y, en Consultorio y Clínica, tu sitio web bonificado.
+> Mirá los precios en la web. Probalo 30 días gratis: no te pedimos tarjeta.
 >
-> Precios finales en pesos, vigentes desde [fecha]. Condiciones en [web].
+> Condiciones en [web].
 >
 > #gestiondeconsultorios #softwaremedico #consultorio #turnosonline #historiaclinica
 
-- **Texto alternativo (pieza 1):** «Carrusel de planes de Consultorio Online. Elegí tu plan: tres planes con precio
-  cerrado y uno a medida, todos con 30 días de prueba sin tarjeta.»
+- **Texto alternativo (pieza 1):** «Carrusel de planes de Consultorio Online. Elegí tu plan: tres planes y uno a medida.
+  Probalo 30 días gratis, sin tarjeta.»
 
 ### P2 · Oferta lanzamiento (3 piezas)
 
 | # | Fondo | Qué dice |
 |---|---|---|
-| 1 | Sky + Ondas · leyenda | Etiqueta lima «Oferta lanzamiento» · Planes Consultorio y Clínica · **Pagás el año y tu sitio web va bonificado.** · Hasta el `[fecha de fin]`. |
-| 2 | App + Bruma · leyenda | **La página de tu consultorio.** Turnos, servicios, profesionales y contacto. Vale $ 149.000 por única vez. · Escena del sitio. |
-| 3 | Navy + Cadena · leyenda | **Tres pasos.** 1. Elegís Consultorio o Clínica. 2. Pagás el año entero, con 15 % menos. 3. El sitio web queda bonificado mientras la suscripción esté paga. · Vigencia: del `[fecha de inicio]` al `[fecha de fin]`. |
+| 1 | Sky + Ondas · leyenda | Etiqueta lima «Oferta lanzamiento» · Planes Consultorio y Clínica · **Pagás el año completo y tu sitio web va bonificado.** · Hasta el 31 de marzo de 2027. |
+| 2 | App + Bruma · leyenda | **La página de tu consultorio.** Turnos, servicios, profesionales y contacto, con tus fotos y tus colores. · Escena del sitio. |
+| 3 | Navy + Cadena · leyenda | **Tres pasos.** 1. Elegís el plan Consultorio o Clínica. 2. Abonás el año entero. 3. El sitio web queda bonificado. · Vigencia: del `[fecha de inicio]` al 31 de marzo de 2027. |
 
 - **Texto de la publicación:**
 
-> Oferta lanzamiento: si elegís el plan Consultorio o Clínica y pagás el año entero, el sitio web de tu consultorio (que
-> vale $ 149.000 por única vez) queda bonificado mientras tu suscripción esté paga. Además, pagando el año tenés 15 % de
-> descuento.
+> Oferta lanzamiento: si elegís el plan Consultorio o Clínica y abonás el año entero, el sitio web de tu consultorio queda
+> bonificado. Mirá los precios en la web.
 >
-> Válida del [fecha de inicio] al [fecha de fin]. Condiciones en [web].
+> Válida del [fecha de inicio] al 31 de marzo de 2027. Condiciones en [web].
 >
 > #gestiondeconsultorios #consultorio #softwaremedico #turnosonline #saludargentina
 
-- Nunca «gratis» ni «para siempre». Sin las dos fechas, no sale.
+- Nunca «gratis» ni «para siempre». La fecha de inicio es el día en que corre M42d (el push): sin ella, no sale.
 
 ### P3 · Sitio web del consultorio (5 piezas)
 
@@ -169,28 +181,29 @@ Todos son carruseles a 4:5. Están completos en el prototipo, pieza por pieza. `
 |---|---|---|
 | 1 | Navy + Trama | **Tu consultorio, con página propia.** Tres niveles, según lo que necesites. |
 | 2 | Claro | Nivel 1 · incluido en todos los planes · **Base.** Tu logo, tu nombre y los accesos para sacar turno e ingresar. |
-| 3 | App + Bruma · leyenda | Nivel 2 · $ 149.000 por única vez · **Sitio.** Turnos, servicios, profesionales y contacto. Tres estilos para elegir, con tus fotos y tus colores. |
+| 3 | App + Bruma | Nivel 2 · pago único · **Sitio.** Turnos, servicios, profesionales, contacto y mapa. Tres estilos para elegir, con tus fotos y tus colores. |
 | 4 | Sky + Bruma | Nivel 3 · a presupuesto · **Sitio PRO.** Dominio propio y diseño a medida, con tu identidad también en el portal del paciente. Escribinos. |
 | 5 | Navy + Ondas | **Se configura desde la app.** En Configuración › Sitio web: tus textos, tus fotos y tus colores. |
 
-- No prometer «aparecer en Google». El texto de la publicación es el de
+- Sin monto: no lleva leyenda. No prometer «aparecer en Google». Texto de la publicación: el de
   [`investigacion-redes.md` §3.2 · P3](investigacion-redes.md), cambiando «por $149.000 una sola vez (o bonificado con la
-  oferta lanzamiento)» por «por $ 149.000 por única vez, o bonificado con la oferta lanzamiento mientras tu suscripción
-  esté paga».
+  oferta lanzamiento)» por «con un pago único (mirá el precio en la web)».
+- «Mapa»: el sitio muestra la dirección con el mapa de Google para abrir (prototipo SIT-0 del 25-nov; en la app es un
+  ítem a planificar, ver `prototipos/sit-0-sitio/NOTAS.md`). Si sale antes de que esté en la app, se saca «y mapa».
 
-### P4 · Turnero online (6 piezas)
+### P4 · Turnero online (5 piezas)
 
 | # | Fondo | Qué dice | Escena |
 |---|---|---|---|
-| 1 | Sky + Cadena | **Tus pacientes sacan turno desde tu link.** Así funciona, paso a paso. | |
-| 2 | Claro | Paso 1 · **Compartís tu link.** Por WhatsApp, en tu bio de Instagram o en tu sitio web. | El link |
+| 1 | Sky + Cadena | **Tus pacientes sacan turno desde tu sitio web.** Así funciona, paso a paso. | |
+| 2 | Claro | Paso 1 · **Tu sitio ya trae el turnero.** El botón «Sacar turno» está en tu página. Y el mismo turnero va en tu bio o por WhatsApp. | El sitio Base |
 | 3 | App + Bruma | Paso 2 · **Tu paciente elige.** Profesional, servicio, día y horario, desde el celular. | `turneroPick` |
-| 4 | App + Bruma | Paso 3, si la pedís · **Paga la seña.** Con Mercado Pago, directo a la cuenta del consultorio. | `cobrosOnline` |
-| 5 | App + Bruma | Paso 4 · **Te llega el aviso.** Por mail y en el celular. El turno ya está en tu agenda. | `lockPush` |
-| 6 | Navy + Ondas | **Vos decidís cómo se reserva.** Qué servicios, con cuánta anticipación y si se paga una seña. | |
+| 4 | App + Bruma | Paso 3 · **Te llega el aviso.** Por mail y en el celular. El turno ya está en tu agenda. | `lockPush` |
+| 5 | Navy + Ondas | **Vos decidís cómo se reserva.** Qué servicios, con cuánta anticipación y si se paga una seña. | |
 
-- Texto de la publicación: el de [`investigacion-redes.md` §3.2 · P4](investigacion-redes.md). No se prometen
-  recordatorios por WhatsApp.
+- El mensaje es que el turnero **viene integrado al sitio del consultorio** (no es solo un link). Se sacó «Paga la seña»
+  (25-nov). Texto de la publicación: el de [`investigacion-redes.md` §3.2 · P4](investigacion-redes.md), cambiando «desde
+  tu link» por «desde tu sitio web».
 
 ### P5 · Portal del paciente (5 piezas)
 
@@ -250,22 +263,23 @@ tiempos reales están corridos al pulso** (un corte cada medio segundo, a 120 BP
   interfaz de Instagram.
 - Portada (se elige al subir): el titular entre y 420 y 1500, sobre Sky con Ondas.
 
-### R1 · «Tus turnos entran solos, desde tu link» (24 s)
+### R1 · «Tus turnos entran solos, en tu propia app» (24 s)
 
 Nombre de trabajo en el plan: «Tu agenda se llena sola». El titular en pantalla baja la promesa a la mecánica.
 
 | Tiempo | Plano | En pantalla | Texto |
 |---|---|---|---|
 | 0,0 a 3,7 | **A5.** La pantalla azul es la baldosa, el punto dibuja la C, se encoge al sello y el iris lima abre. | Texto abajo desde el primer cuadro | «Son las 23:47. Y entró un turno.» |
-| 3,7 a 6,5 | `lockPush`: la pantalla bloqueada con el aviso «Nuevo turno online». Hora de la escena: 23:47. | App + Bruma | «Tus pacientes sacan turno desde tu link.» |
-| 6,5 a 9,5 | El link del consultorio, grande, y los tres lugares donde se comparte. | Claro | «Lo compartís una vez.» |
+| 3,7 a 6,5 | `lockPush`: la pantalla bloqueada con el aviso «Nuevo turno online». Hora de la escena: 23:47. | App + Bruma | «Tus pacientes sacan turno desde tu sitio web.» |
+| 6,5 a 9,5 | Dónde está el turnero: tres etiquetas (25-nov). | Claro | «Ya viene integrado en todo tu consultorio.» · En tu sitio web · En la app de tus pacientes · Y en tu bio o por WhatsApp |
 | 9,5 a 13 | `turneroPick`: elige profesional y horario (se marca 10:30). | App + Bruma | «Eligen profesional, día y horario.» |
 | 13 a 16 | `cobrosOnline`: la fila de la seña pasa a «Pagado». | App + Bruma | «Si la pedís, pagan la seña.» |
 | 16 a 19 | `semana`: la semana de la agenda se va completando. | App + Bruma | «Y el turno aparece en tu agenda.» |
-| 19 a 24,5 | **A6.** El aro lima se cierra, la C abraza el punto, salen el nombre y la dirección. Leyenda al pie los 5,5 s. | Sobre el último plano | «Turnos online con tu link. Probalo 30 días gratis · link en la bio.» |
+| 19 a 24,5 | **A6.** El aro lima se cierra, la C abraza el punto, sale el nombre (sin la dirección web debajo, 25-nov). Leyenda al pie los 5,5 s. | Sobre el último plano | «Turnos online, en tu propia app. Probalo 30 días gratis · link en la bio.» |
 
 - Texto de la publicación: el de [`investigacion-redes.md` §3.3 · R1](investigacion-redes.md), sin «(bueno: la llenan tus
-  pacientes, desde tu link)»: «Tus turnos entran solos, desde tu link. Elegís qué se puede reservar…».
+  pacientes, desde tu link)» y con «desde tu sitio web y tu app» en lugar de «desde tu link»: «Tus turnos entran solos,
+  desde tu sitio web y tu app. Elegís qué se puede reservar…».
 
 ### R2 · «Tu consultorio en el celular» (25 s)
 
@@ -289,11 +303,11 @@ producir.**
 |---|---|---|---|
 | 0,0 a 3,7 | **A5.** | Texto abajo | «¿Dónde están hoy las historias clínicas de tus pacientes?» |
 | 3,7 a 7,5 | Ingreso con código de verificación. | **Navy + Trama**, pantalla al centro | «Verificación en dos pasos.» |
-| 7,5 a 11,5 | Dos consultorios separados por una línea; en uno, tres personas con su rol. | Navy | «Cada consultorio ve solo lo suyo. Cada persona, lo que su rol necesita.» |
+| 7,5 a 11,5 | El consultorio con tres personas y su rol (25-nov: sin «Cada consultorio ve solo lo suyo»). | Navy | «Cada persona, lo que su rol necesita.» |
 | 11,5 a 15 | `ficha`: una ficha «Compartida con vos» y otra «Solo vos». | App + Bruma | «La historia clínica la ve quien atiende.» |
 | 15 a 18,5 | Exportación: el botón y el archivo que baja. | App + Bruma | «Exportás tus datos cuando quieras.» |
 | 18,5 a 21,5 | Configuración › Archivados: algo se restaura. | App + Bruma | «Lo que eliminás se archiva. Y se puede restaurar.» |
-| 21,5 a 26,1 | **C2** («la O encendida») sobre Navy, y debajo la dirección. | Navy | «Tus datos, cuidados. Más en la bio.» |
+| 21,5 a 26,1 | **C2** («la O encendida») sobre Navy, sin la dirección debajo (25-nov). | Navy | «Tus datos, cuidados. Más en la bio.» |
 
 - R3 cierra con **C2 y no con A6**: es el reel de la marca, y el nombre es el mensaje.
 - **Las escenas que faltaban** (verificación en dos pasos, consultorios y roles, exportación, Archivados y el marco de
@@ -309,13 +323,14 @@ reels cortos y anuncios. Cierran con el lockup entrando con A1. Detalle y export
 
 | Video | Dura | 9:16 | 4:5 (feed) | Leyenda | Qué dice |
 |---|---|---|---|---|---|
-| **Oferta lanzamiento** | 16 s | sí | sí | todo el video | «Pagás el año y tu sitio web va bonificado.» · la página del consultorio ($ 149.000 por única vez) · tres pasos, «mientras la suscripción esté paga» y las dos fechas. |
+| **Oferta lanzamiento** | 16 s | sí | sí | todo el video | «Pagás el año completo y tu sitio web va bonificado.» · la página del consultorio (sin precio) · tres pasos («Abonás el año entero.» «El sitio web queda bonificado.») y las dos fechas. |
 | **Prueba gratis de 30 días** | 16 s | sí | sí | todo el video | El contador llega a 30 · «días gratis. Sin tarjeta.» · «Agenda, turnos online, historia clínica y cobros.» · «Probalo 30 días gratis.» |
 | **Sitio web del consultorio** | 16 s | sí | no | no lleva (sin precio) | «Tu consultorio, con página propia.» · los tres niveles (Base, Sitio, Sitio PRO) · «Se configura desde la app.» |
 | **Toda la gestión, en un solo lugar** | 16 s | sí | sí | no lleva | El titular de la marca, un renglón por pulso · la agenda y el turnero · el logo. |
 
-- **La oferta no sale sin las dos fechas** (hoy van punteadas; se cargan en `video/_fuente/videos.mjs` › `DATOS`).
-- La promo del sitio no nombra el precio para no llevar leyenda; si se quiere el precio, se suma la leyenda.
+- **La oferta no sale sin las dos fechas.** La de fin ya está (31-03-2027); la de inicio es el día del push (se carga en
+  `video/_fuente/videos.mjs` › `DATOS.ofertaDesde` y se vuelve a renderizar).
+- Ningún video nombra montos ni % (25-nov).
 - La de la prueba gratis depende de BIL, igual que G9: si la prueba todavía no funciona, no se publica. Ya **no dice «en
   todos los planes»**: desde el 21-nov la prueba por defecto es la del plan Individual y Plataforma la configura por plan
   (si se confirma que vale en todos, se puede volver a sumar).
@@ -413,7 +428,8 @@ dure) · **Seguridad** · **Novedades**.
    aparecen, se suben los archivos de Google Fonts (subir fuentes es de Canva Pro).
 4. **Fondos:** subir los PNG de `backgrounds/` (hay de 1080 × 1350, 1080 × 1920 y 1920 × 1080), ponerlos como fondo y
    **bloquearlos**. El logo y el texto van encima, con la diagonal de §1.
-5. **Plantillas:** cuando MKT-2 exporte las piezas, cada PNG entra como fondo bloqueado y el texto se edita arriba. La
+5. **Plantillas:** las piezas ya salen en PNG (`npm run redes:png`, ver [`../ENTREGA.md`](../ENTREGA.md)); cada PNG
+   entra como fondo bloqueado y, si hace falta, el texto se edita arriba. La
    cuenta regresiva y la «funcionalidad de la semana» se arman con «Creación masiva» (una planilla, una pieza por fila).
 6. **Lo que no se hace en Canva:** redibujar el logo, cambiar un degradé a ojo, usar las plantillas y los elementos de
    Canva sin transformar (Instagram le baja el alcance a lo reciclado) ni sumar una tercera tipografía.
@@ -446,12 +462,14 @@ El texto ya está escrito en pantalla: no hacen falta subtítulos automáticos.
 - [ ] Lo importante cae en la zona segura (botón «Mostrar zona segura» del prototipo).
 - [ ] Si muestra una pantalla: datos ficticios, rótulos reales y «Datos ficticios».
 - [ ] Si la función es de un plan o de Kinesiología, lo dice.
-- [ ] Si hay precio, prueba gratis u oferta: precio final con «pagando el año», vigencia, leyenda y página de
-      condiciones publicada.
+- [ ] **Sin montos ni %** (25-nov). Si hay prueba gratis u oferta: leyenda en banda fina, vigencia (la oferta, con las
+      dos fechas) y `/condiciones` publicada.
+- [ ] «Secretaría» solo dentro de una pantalla de la app; en el copy de redes, «secretario/a».
+- [ ] Si nombra WhatsApp: `WHATSAPP_MODE=live` en prod.
 - [ ] No queda ningún dato punteado.
 - [ ] Texto alternativo cargado y hasta 5 hashtags.
 - [ ] Si es un video: la lista de [`video/README.md` §6](../video/README.md) (música con licencia o sin música, leyenda
       5 s o más, mirado en un celular).
 
-**Datos que faltan para exportar:** dominio final · usuario de Instagram · fecha de vigencia de los precios · fechas de
-inicio y de fin de la oferta · dirección de la página de condiciones.
+**Datos que faltan para exportar (25-nov):** dominio final · usuario de Instagram · fecha de inicio de la oferta (el día
+del push; la de fin es el 31-03-2027) · `/condiciones` publicada (tanda WA2, LEGC).

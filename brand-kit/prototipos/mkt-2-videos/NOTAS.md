@@ -32,3 +32,13 @@ Las fechas de inicio y de fin de la oferta, en la promo de la oferta (las dos ve
 Playwright (Chromium) sobre `file://`: los diez videos en hojas de cuadros cada medio segundo, una pasada automática de
 zonas seguras cada 0,25 s, y el prototipo a 1500 y a 390 px sin errores de consola ni scroll horizontal.
 **No verificado:** Safari y Firefox, un celular de verdad, y los MP4.
+
+
+## 25-nov · MKT-4: copy final
+
+- Sin la dirección web debajo del logo: A6 (`logo-motion/build.mjs`, `WEB` vacía) y el cierre C2 de R3.
+- **R1:** «desde tu sitio web», el plano del link pasa a «Ya viene integrado en todo tu consultorio» (En tu sitio web · En
+  la app de tus pacientes · Y en tu bio o por WhatsApp) y cierra «Turnos online, en tu propia app.».
+- **R3:** sin «Cada consultorio ve solo lo suyo»: el plano queda en «Cada persona, lo que su rol necesita».
+- **Promo de la oferta:** sin $ ni %, «Abonás el año entero.» / «El sitio web queda bonificado.», fin 31-03-2027.
+- Prueba, sitio y marca: sin cambios (ya estaban a 30 días y sin precio).

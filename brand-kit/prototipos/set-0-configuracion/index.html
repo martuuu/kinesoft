@@ -10,6 +10,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 /* SET-0 · prototipo de la Configuración nueva. Tokens copiados de app/globals.css (sky, lima, navy, radios, vidrio). */
+/* Actualizado el 25-nov a lo construido en la corrida 7 (SET, 14727f1b..86093c94: registro de lib/path-hints.ts y
+   controls.tsx) y a lo planificado en la tanda WA2 (plan §13, wip-20/ga-wa2-design.md), marcado «Tanda WA2 · pendiente».
+   «Ver de dónde viene» muestra cómo era antes de SET. */
 :root{
   --sky-50:#f3f8fe;--sky-100:#e6effa;--sky-200:#d2e2f4;--sky-300:#b5cfec;--sky-500:#5e92cc;--sky-600:#3d74b5;--sky-700:#1f4fbe;--sky-800:#0f3781;
   --lime-100:#ebfac1;--lime-300:#c8f564;--lime-700:#3d7010;
@@ -127,6 +130,10 @@ svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .tag.soft{background:rgba(15,30,51,.06);color:var(--navy-700)}
 .tag.warn{background:var(--warn-bg);color:var(--warn-fg)}
 .tag.line{background:#fff;color:var(--navy-500);border:1px solid var(--navy-100)}
+.tag.pend{background:#fff;color:var(--sky-800);border:1px dashed var(--sky-600)}
+.it i,.subbar i{font-style:normal;font-size:9.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;background:#fff;color:var(--sky-800);border:1px dashed var(--sky-600);border-radius:999px;padding:0 5px;margin-left:auto}
+.subbar i{margin-left:6px}
+.it[aria-current="page"] i{background:transparent;color:#fff;border-color:rgba(255,255,255,.6)}
 .tag.from{text-transform:none;letter-spacing:0;font-weight:600;font-size:11.5px;background:transparent;border:1px dashed var(--navy-200);color:var(--navy-500);white-space:normal}
 .kind{font-size:11px;font-weight:600;color:var(--navy-400);white-space:nowrap}
 .sw{width:38px;height:22px;border-radius:999px;background:var(--sky-700);position:relative;display:inline-block}
@@ -224,24 +231,26 @@ const IA = [
       ["i","Subir, cambiar o quitar foto","Tu avatar en la app. Es la misma en todos tus consultorios."],
       ["s","Mostrar mi foto en el turnero y en el sitio del consultorio","Los pacientes la ven al elegir con quién sacar turno.",null,null,clin]]},
     {t:"Matrícula",scope:"yo",see:clin,o:[
-      ["f","Tipo de matrícula, número y provincia","Tu matrícula profesional. La ve el titular; no se publica."],
-      ["f","Cómo sale impresa en tus fichas","Se completa sola con tu matrícula («MN 12345») y la podés ajustar.","Mis fichas › Cómo firmás","unifica"],
-      ["l","Mi perfil público","La matrícula que se ve en el directorio sale de acá. El resto del perfil se edita en su página.","Mi perfil público (fuera de la app)","enlace"]]},
+      ["f","Tipo de matrícula, número y provincia","Es de tu usuario: vale para todos los consultorios donde atendés. La ve el titular; no se publica."],
+      ["f","Cómo sale en tus fichas y en el turnero","La matrícula impresa de este consultorio. Con «Usar MN 12345» copiás la de arriba; se guarda recién con «Guardar». Si la dejás vacía, no sale.","Mis fichas › Cómo firmás","unifica"]]},
+    {t:"Presentación para el sitio",scope:"aqui",see:clin,o:[
+      ["f","Tu presentación","Unas líneas sobre vos para el sitio web del consultorio: tu formación, qué tratás y cómo trabajás. Es solo de este consultorio y no es la del directorio (Mi perfil público).",null,"nuevo"]]},
     {t:"Cómo firmás",scope:"aqui",see:clin,o:[
-      ["c","Título","Lic., Dr., Klgo. Sale delante de tu nombre en cada ficha.","Mis fichas"],
+      ["c","Título","Lic., Dr., Klgo. Sale delante de tu nombre en cada ficha. Con el módulo Evoluciones.","Mis fichas"],
       ["i","Firma","Tu firma escaneada, al pie de cada ficha que escribiste.","Mis fichas"]]},
   ]},
-  {key:"seguridad",label:"Seguridad",isNew:1,desc:"Cómo entrás a tu cuenta y cómo la protegés.",see:all,cards:[
+  {key:"seguridad",label:"Seguridad",isNew:1,desc:"Cómo entrás a tu cuenta y cómo la protegés.",see:all,
+   note:"Es la misma pieza que «Seguridad de la cuenta» (/cuenta/seguridad), que sigue para quien no tiene consultorio. Una sesión de soporte no ve esta pestaña.",cards:[
     {t:"Acceso",scope:"yo",o:[
-      ["f","Email de acceso","El email con el que entrás. Para cambiarlo te mandamos un link de confirmación al nuevo.",null,"nuevo"],
-      ["a","Cambiar contraseña","Te pedimos la actual y la nueva. Hoy solo se puede saliendo y usando «Olvidé mi contraseña».",null,"nuevo"]]},
+      ["a","Email de acceso","«Cambiar email»: pide tu contraseña (y un código si tenés la verificación en dos pasos) y te mandamos un link al email nuevo. Hasta que lo confirmes, seguís entrando con el de siempre. Si entrás con Google, tu email es el de esa cuenta.",null,"nuevo"],
+      ["a","Contraseña","«Cambiar contraseña»: la actual y la nueva (mínimo 8 caracteres, con una letra y un número). Si todavía no tenés, «Mandame el link» para crearla.","«Olvidé mi contraseña»","nuevo"]]},
     {t:"Verificación en dos pasos",scope:"yo",o:[
       ["a","App de autenticación","Un código de 6 números desde tu app.","Seguridad de la cuenta (fuera de la app)"],
       ["a","Código por email","Te mandamos un código de 6 números a tu email.","Seguridad de la cuenta (fuera de la app)"],
       ["a","Códigos de recuperación","Para entrar si perdés el celular. Podés generar nuevos.","Seguridad de la cuenta (fuera de la app)"]]},
     {t:"Sesiones y actividad",scope:"yo",o:[
-      ["L","Cambios de seguridad","El historial de cambios de seguridad de tu cuenta.","Seguridad de la cuenta (fuera de la app)"],
-      ["a","Cerrar sesión en todos los dispositivos","Por si perdiste el celular o entraste desde una compu ajena.",null,"nuevo"]]},
+      ["a","Cerrar sesión en los otros dispositivos","Seguís con esta sesión; en los demás hay que volver a entrar, en el acto. Los avisos al celular de esos dispositivos se quitan en Avisos.",null,"nuevo"],
+      ["L","Actividad reciente","Los cambios de seguridad de tu cuenta: contraseña, email, dos pasos, matrícula y foto.","Seguridad de la cuenta (fuera de la app)"]]},
   ]},
   {key:"avisos",label:"Avisos",desc:"Qué te avisamos y en qué dispositivos.",see:r=>!!(r.clin||r.pnew||r.ops),cards:[
     {t:"Dispositivos",scope:"disp",see:r=>!!(r.clin||r.pnew),o:[
@@ -273,8 +282,9 @@ const IA = [
       ["a","Tu link para sacar turno","Copiar o compartir por WhatsApp: entran con vos ya elegido."],
       ["s","Mostrar mi precio en el turnero","Los pacientes ven tu precio al elegir el servicio."],
       ["f","Tu anticipación del turnero","Con cuánta anticipación te pueden pedir un turno online."],
-      ["f","Si te piden un turno antes","Tu celular con WhatsApp y si se muestra en el turnero."],
-      ["s","Mostrar mi WhatsApp a pacientes con obra social para que consulten su cobertura",""]]},
+      ["f","Si te piden un turno antes","Tu celular con WhatsApp y si se muestra en el turnero. Con «+54» a la vista: «Se guarda como +54 9 11 2345-6789» y «WhatsApp ✓».",null,"wa2"],
+      ["s","Mostrar mi WhatsApp a pacientes con obra social para que consulten su cobertura",""],
+      ["l","Mi WhatsApp","El número por el que salen los avisos de tus turnos se conecta en Mi WhatsApp. Acá queda el enlace.",null,"wa2"]]},
     {t:"Cancelaciones, seña y cargo por ausencia",scope:"aqui",o:[
       ["c","Cancelar desde la app","Hasta cuándo te pueden cancelar. Pasado ese plazo cuenta como cancelación tardía."],
       ["c","Cambiar día y horario desde la app","Hasta cuándo el paciente lo cambia solo."],
@@ -282,10 +292,25 @@ const IA = [
       ["c","Cargo por ausencia","Usar el del consultorio o uno propio."],
       ["c","Planes: seña y multa","La seña y el cargo por ausencia de tus planes."]]},
   ]},
-  {key:"mercado-pago",label:"Mi Mercado Pago",desc:"La cuenta donde entra la plata de tus turnos online.",see:clin,cards:[
+  {key:"mercado-pago",label:"Mi Mercado Pago",cond:"Si los cobros online están prendidos",desc:"La cuenta donde entra la plata de tus turnos online.",see:clin,cards:[
     {t:"Mi Mercado Pago",scope:"aqui",o:[
       ["a","Conectar Mercado Pago","También Reconectar y Desconectar."],
       ["s","Permitir que la Secretaría y los administradores generen links de pago a mi cuenta",""]]},
+  ]},
+  {key:"mi-whatsapp",label:"Mi WhatsApp",pend:1,cond:"Si WhatsApp está habilitado",desc:"Tu número de WhatsApp para los avisos de tus turnos.",see:clin,
+   note:"Tanda WA2 · pendiente (planificada el 24-nov, sin construir). Molde de «Mi Mercado Pago»: los avisos salen por el número del consultorio; si no tiene uno activo, por el del profesional del turno. Una sesión de soporte no ve esta pestaña.",cards:[
+    {t:"Mi WhatsApp",scope:"aqui",o:[
+      ["a","Conectar mi WhatsApp","Con coexistencia: seguís usando tu número en la app WhatsApp Business. Pide la verificación en dos pasos. No se copian tus contactos ni tus chats.",null,"wa2"],
+      ["r","Estado de tu número","Número, nombre verificado y calidad. Si el consultorio tiene número propio: «Los avisos salen por ese número. El tuyo queda conectado como respaldo».",null,"wa2"],
+      ["a","Desconectar","Para cortarlo también en la app: WhatsApp Business, Configuración, Cuenta, Plataforma comercial.",null,"wa2"]]},
+    {t:"Avisos automáticos",scope:"aqui",o:[
+      ["s","Aviso de turno agendado","También cuando se cancela un turno que el paciente ya conocía.",null,"wa2"],
+      ["s","Recordatorio del día anterior","A las 18 h, con «Confirmo» y «No puedo ir». Si sale por WhatsApp, no sale el mail ni la notificación.",null,"wa2"],
+      ["s","Respuesta automática","Con coexistencia nace apagada: contestás vos desde la app.",null,"wa2"],
+      ["f","Texto de la respuesta","Hasta 600 caracteres, con {consultorio}, {telefono}, {email} y {turnero}. Vacío, sale el texto de siempre.",null,"wa2"]]},
+    {t:"Plantillas y pago",scope:"aqui",o:[
+      ["L","Plantillas de mensajes","Meta revisa cada plantilla antes de que se pueda usar.",null,"wa2"],
+      ["r","Medio de pago en Meta","Quien conecta el número es quien le paga a Meta.",null,"wa2"]]},
   ]},
   {key:"apariencia",label:"Apariencia",launcher:1,desc:"Cómo ves la app vos. Se abre como panel, encima de cualquier pantalla, para ver el cambio en vivo.",see:all,
    note:"Acá no hay una pestaña nueva: la entrada abre el panel «Apariencia» de siempre, que queda como único hogar de estas opciones.",cards:[
@@ -305,8 +330,8 @@ const IA = [
     {t:"Datos del consultorio",scope:"cons",o:[
       ["f","Nombre del consultorio",""],["f","Razón social",""],["f","CUIT / Identificador fiscal",""]]},
     {t:"Contacto",scope:"cons",o:[
-      ["f","Teléfono","Lo usan el sitio, el turnero y el portal del paciente.","Sitio web"],
-      ["f","WhatsApp","Un celular. Arma el botón de WhatsApp del sitio y del portal.","Sitio web"],
+      ["f","Teléfono","Lo usan el sitio, el turnero y el portal del paciente. Con «+54» a la vista; un fijo dice «Es un fijo: no sirve para WhatsApp».","Sitio web","wa2"],
+      ["f","WhatsApp","Un celular. Arma el botón de WhatsApp del sitio y del portal. «Se guarda como +54 9 11 2345-6789» y «WhatsApp ✓».","Sitio web","wa2"],
       ["f","Email del consultorio","No se publica en el sitio.","Sitio web"]]},
     {t:"Marca",scope:"cons",o:[
       ["i","Logo del consultorio","Sale en la app, en el sitio y en el membrete de las fichas."],
@@ -319,12 +344,21 @@ const IA = [
     {t:"Salas",scope:"cons",o:[["L","Salas de cada sede","Nombre y tipo. Si tu plan las incluye."]]},
   ]},
   {key:"sitio-web",label:"Sitio web",desc:"La página pública del consultorio.",see:sens,cards:[
+    {t:"Nivel del sitio",scope:"cons",o:[
+      ["r","Tu nivel","Base (incluido en todos los planes), Sitio o Sitio PRO.",null,"nuevo"],
+      ["a","Pedir el Sitio","$149.000 por única vez, o bonificado pagando el año en Consultorio o Clínica. No se cobra nada al pedirlo: te escribimos al mail del consultorio.",null,"nuevo"],
+      ["l","Sitio PRO","Dominio propio, tu marca en el portal del paciente y desarrollo a medida. A presupuesto: «Consultanos».",null,"nuevo"]]},
     {t:"Sitio web",scope:"cons",o:[
       ["s","Publicar el sitio del consultorio","Publicado, cualquiera lo ve con el link y aparece en Google."],
       ["a","Dirección del sitio","Copiar la dirección."],
+      ["c","Diseño de tu página Base","Centrada o Partida. Con el Sitio, la página usa el estilo del Sitio («Precisa»).",null,"nuevo"],
       ["f","Frase","Va arriba de todo, debajo del nombre."],
       ["f","Descripción","El único lugar donde se edita. El directorio usa la misma.","Sitio web y Directorio","unifica"],
+      ["f","Instagram","Se queda acá: no es contacto del consultorio."],
       ["c","Colores del sitio y del turnero","No cambian cómo ve la app cada uno (eso es Apariencia)."]]},
+    {t:"Página de consultorios",scope:"cons",o:[
+      ["s","Aparecer en la página de consultorios","Nombre, logo, ciudad y los accesos a tu sitio y a tu turnero. Sin teléfonos, mails ni nombres de profesionales.",null,"nuevo"],
+      ["f","Qué atienden","Opcional. Si lo dejás vacío, dice el tipo de consultorio.",null,"nuevo"]]},
     {t:"Contacto",scope:"cons",o:[["l","Teléfono, WhatsApp y email","Se editan en Datos del consultorio. Acá queda el resumen.","Sitio web","enlace"]]},
   ]},
   {key:"directorio",label:"Directorio",cond:"Si el directorio está prendido",desc:"Aparecer en el directorio público de profesionales.",see:adminSens,cards:[
@@ -392,12 +426,27 @@ const IA = [
       ["c","Aviso el día del turno","A qué hora le recordamos el turno de ese día.","General › Portal del paciente"],
       ["l","Plazos para cancelar o cambiar un turno","Están en Cancelaciones, seña y ausencias.",null,"enlace"]]},
   ]},
-  {key:"whatsapp",label:"WhatsApp",cond:"Si WhatsApp está habilitado",desc:"Los avisos automáticos por WhatsApp a los pacientes.",see:sens,cards:[
-    {t:"Avisos por WhatsApp",scope:"cons",o:[
-      ["a","Conectar el WhatsApp del consultorio","Solo el titular conecta o desconecta."],
-      ["L","Plantillas de mensajes","Meta revisa cada plantilla antes de que se pueda usar."],
-      ["s","Aviso de turno agendado",""],["s","Recordatorio del día anterior",""],["s","Respuesta automática",""],
-      ["a","Enviar un mensaje de prueba",""]]},
+  {key:"whatsapp",label:"WhatsApp",cond:"Si WhatsApp está habilitado",desc:"Los avisos automáticos por WhatsApp a los pacientes.",see:sens,
+   note:"Lo marcado «Tanda WA2 · pendiente» está planificado (24-nov) y no construido: el número de cada profesional con coexistencia, el texto editable de la respuesta, los avisos activados por defecto y la lista de cuentas de los profesionales.",cards:[
+    {t:"WhatsApp del consultorio",scope:"cons",o:[
+      ["a","Conectar el WhatsApp del consultorio","Solo el titular conecta o desconecta, con la verificación en dos pasos."],
+      ["c","Con coexistencia","El número sigue andando en la app WhatsApp Business del consultorio. No se copian contactos ni chats.",null,"wa2"],
+      ["r","Número, nombre verificado, calidad y límite de Meta",""]]},
+    {t:"Avisos automáticos",scope:"cons",o:[
+      ["s","Aviso de turno agendado","Cuando se agenda o se reprograma un turno confirmado."],
+      ["r","Aviso de turno cancelado","Sale con el aviso de turno cuando el consultorio cancela un turno que el paciente ya conocía.",null,"wa2"],
+      ["s","Recordatorio del día anterior","A las 18 h, con «Confirmo» y «No puedo ir». Con WA2, si sale por WhatsApp no sale el mail ni la notificación."],
+      ["s","Respuesta automática","Si un paciente escribe, le contestamos con el contacto del consultorio (una vez por día)."],
+      ["f","Texto de la respuesta","Hasta 600 caracteres, con {consultorio}, {telefono}, {email} y {turnero}. Con coexistencia nace apagada.",null,"wa2"]]},
+    {t:"Avisos por WhatsApp activados por defecto",scope:"cons",o:[
+      ["s","Avisos por WhatsApp activados por defecto","En el alta del paciente, el turnero y el portal la casilla arranca tildada, con el texto a la vista. Al prenderlo confirmás que le informás a cada paciente que puede darse de baja respondiendo BAJA.",null,"wa2"]]},
+    {t:"Cuentas de los profesionales",scope:"pro",o:[
+      ["L","WhatsApp de cada profesional","Estado, número (…6789), plantillas y calidad. Cada uno conecta el suyo en Mi WhatsApp.",null,"wa2"],
+      ["a","Desconectar una cuenta","Solo el titular, con la verificación en dos pasos.",null,"wa2"]]},
+    {t:"Plantillas, pago y prueba",scope:"cons",o:[
+      ["L","Plantillas de mensajes","Meta revisa cada plantilla antes de que se pueda usar. Las aprobadas son las que salen."],
+      ["r","Medio de pago en Meta","Meta solo avisa problemas con el cobro: si avisa alguno, se ve acá."],
+      ["a","Enviar un mensaje de prueba","A un celular, con el mensaje de prueba de Meta."]]},
   ]},
 ]},
 {id:"cobros",label:"Cobros",icon:"wallet",hint:"Qué se le cobra al paciente, cuándo, y por dónde entra la plata.",tabs:[
@@ -410,7 +459,8 @@ const IA = [
       ["s","¿Cobrás el turno online?","El paciente paga con Mercado Pago al sacar turno.","Cobros online"],
       ["s","Permitir reservar sin pagar","Prendido, elige pagar ahora o en el consultorio.","Cobros online"],
       ["c","¿Cuánto se cobra online?","El valor del turno, una seña fija o un porcentaje.","Cobros online"],
-      ["f","Nota de cancelación (opcional)","La ve el paciente en el turnero antes de pagar.","Cobros online"]]},
+      ["f","Nota de cancelación (opcional)","La ve el paciente en el turnero antes de pagar.","Cobros online"],
+      ["s","Usar la cuenta del consultorio para los profesionales sin Mercado Pago","Quedó acá, junto a la seña, y no en «Mercado Pago del consultorio».","Cobros online"]]},
     {t:"Cargo por ausencia",scope:"cons",o:[
       ["s","Cobrar un cargo por ausencia","Si no viene o cancela tarde.","General"],
       ["c","Cuándo y cuánto","Si no viene, si cancela tarde; monto fijo o porcentaje.","General"],
@@ -422,10 +472,10 @@ const IA = [
     {t:"Por profesional",scope:"pro",o:[
       ["l","Quién tiene reglas propias","«Todo como el consultorio» o personalizado. Se edita en la ficha de cada profesional.","General › Por profesional","enlace"]]},
   ]},
-  {key:"cobros-online",label:"Mercado Pago del consultorio",was:"Cobros online",desc:"Las cuentas por donde entra la plata de los cobros online.",see:adminSens,cards:[
+  {key:"cobros-online",label:"Mercado Pago del consultorio",was:"Cobros online",cond:"Si los cobros online están prendidos",desc:"Las cuentas por donde entra la plata de los cobros online.",see:adminSens,cards:[
     {t:"Cuenta del consultorio",scope:"cons",o:[
       ["a","Conectar Mercado Pago","También Reconectar y Desconectar. Solo el titular."],
-      ["s","Usar la cuenta del consultorio para los profesionales sin Mercado Pago",""]]},
+      ["l","Seña online","Lo que se cobra y la cuenta para los profesionales sin Mercado Pago están en Cancelaciones, seña y ausencias.",null,"enlace"]]},
     {t:"Profesionales",scope:"pro",o:[["L","Estado de cada cuenta","Quién conectó la suya y quién autorizó links de pago."]]},
   ]},
 ]},
@@ -452,7 +502,8 @@ const IA = [
   {key:"plan",label:"Plan y uso",desc:"Qué plan tenés, qué incluye y cuánto estás usando.",see:r=>!!r.bill,cards:[
     {t:"Plan y uso",scope:"cons",o:[
       ["r","Plan y estado",""],["r","Usuarios del plan",""],["r","Incluye","Las funciones del plan."],
-      ["a","Cambiar de plan",""]]},
+      ["a","Cambiar de plan","Individual $29.900, Consultorio $79.900 y Clínica $139.900 por mes; pagando el año, 15 % menos. Individual con 30 días de prueba.",null,"prc"],
+      ["l","Turnos online","Se prenden y se apagan en Turnero y portal. Acá queda el enlace.","Plan y uso (fila «Turnos online»)","enlace"]]},
   ]},
   {key:"facturacion",label:"Facturación",desc:"Los cargos de tu suscripción y tus pagos.",see:r=>!!r.bill,cards:[
     {t:"Facturación",scope:"cons",o:[
@@ -496,31 +547,33 @@ const SCOPE = {
   aqui:["Tuyo · en este consultorio","lime"], disp:["En este dispositivo","line"],
 };
 const KIND = {f:"Campo",c:"Opción",a:"Acción",r:"Solo lectura",l:"Enlace",L:"Lista",i:"Imagen"};
-const FLAG = {nuevo:["Función nueva","lime"],unifica:["Junta duplicados","sky"],enlace:["Acá queda el enlace","warn"],prox:["Llega con Ayuda","line"]};
+const FLAG = {nuevo:["Función nueva","lime"],unifica:["Junta duplicados","sky"],enlace:["Acá queda el enlace","warn"],prox:["Llega con Ayuda (AYU)","line"],
+  wa2:["Tanda WA2 · pendiente","pend"],prc:["Precios nuevos · pendiente (M42d)","pend"]};
 
 /* ───────────────────────── Datos: portal del paciente ───────────────────────── */
 const CLINIC = "Kinesiología Belgrano";
 const PORTAL = {
   hub:{tabs:[["inicio","Inicio","home"],["consultorios","Consultorios","building"],["cuenta","Mi cuenta","user"],["ayuda","Ayuda","help"]],
     cuenta:{title:"Mi cuenta",lead:"Tus datos y tus ajustes. Valen para todos tus consultorios.",lists:[
-      ["Mis datos",[["Nombre y apellido, DNI, fecha de nacimiento y celular","","Perfil"],["Domicilios","Con los que quitaste, para restaurarlos.","Perfil y Ajustes","unifica"],["Datos de facturación","","Perfil"]]],
-      ["Acceso",[["Email de ingreso","Con el que entrás al portal.","Perfil (solo se mostraba)"],["Cerrar sesión","","Ajustes"],["Cerrar sesión en todos lados","","Ajustes"],["Eliminar mi cuenta","","Ajustes"]]],
-      ["Avisos",[["Avisos en este dispositivo","","Ajustes"],["Aviso el día del turno","","Ajustes"]]],
-      ["App",[["Instalar la app","","Ajustes"],["Barra de pestañas","Estilo y «Ocultar al bajar».","Ajustes"]]],
-      ["Legales",[["Términos, privacidad y tus derechos sobre tus datos","","Ajustes"]]]]},
-    ayuda:{title:"Ayuda",lead:"Primero tu consultorio. Si es por la app, nosotros.",lists:[
-      ["Tus consultorios",[[CLINIC,"WhatsApp · Llamar · Cómo llegar","Perfil de cada consultorio"]]],
+      ["Mis datos",[["Datos personales","Nombre y apellido, DNI, fecha de nacimiento y celular.","Perfil"],["Domicilios","Con «Domicilios quitados», para restaurarlos.","Perfil y Ajustes","unifica"],["Datos de facturación","","Perfil"]]],
+      ["Avisos",[["Avisos en este dispositivo","Recordatorio el día antes, cambios en tus turnos, documentos nuevos y pagos acreditados.","Ajustes"],["Aviso el día del turno","Si algún consultorio tuyo lo manda.","Ajustes"]]],
+      ["App",[["Instalar la app","Un ícono en tu pantalla de inicio.","Ajustes"],["Barra de pestañas","Estilo y «Ocultar al bajar». Vale para este dispositivo.","Ajustes"]]],
+      ["Legales",[["Tus derechos sobre tus datos","Ley 25.326 de protección de datos personales.","Ajustes"]]],
+      ["Cuenta",[["Email de ingreso","Con este email entrás al portal. Para cambiarlo, escribinos.","Perfil (solo se mostraba)"],["Cerrar sesión","","Ajustes"],["Cerrar sesión en todos lados","En todos tus dispositivos, por ejemplo si perdiste el celular.","Ajustes"],["Eliminar mi cuenta","Se da de baja en el acto y queda archivada: no se borra.","Ajustes"]]]]},
+    ayuda:{title:"Ayuda",lead:"Pestaña pendiente: la suma AYU. Hasta entonces la barra del hub tiene tres pestañas (Inicio, Consultorios y Mi cuenta).",lists:[
+      ["Tus consultorios",[[CLINIC,"WhatsApp · Llamar · Cómo llegar. Hoy está en «Mis datos» de cada consultorio.",null,"prox"]]],
       ["Preguntas frecuentes",[["Cómo saco, cambio o cancelo un turno","",null,"prox"],["Cómo pago y dónde veo mis pagos","",null,"prox"]]],
-      ["Soporte de Consultorio Online",[["Escribirnos por la web","Queda como ticket.",null,"nuevo"],["Teléfono o WhatsApp de soporte","",null,"nuevo"]]]]}},
+      ["Soporte de Consultorio Online",[["Escribirnos por la web","Queda como ticket.",null,"prox"],["Teléfono o WhatsApp de soporte","",null,"prox"]]]]}},
   clinic:{tabs:[["inicio","Inicio","home"],["turnos","Turnos","cal"],["tratamiento","Tratamiento","star"],["pagos","Pagos","wallet"],["datos","Mis datos","user"]],
-    datos:{title:"Mis datos",lead:"Tus datos en "+CLINIC+".",lists:[
-      ["Lo que tiene este consultorio",[["Nombre y apellido, DNI, fecha de nacimiento","","Perfil"],["Celular, email, obra social y domicilio","","Perfil"],["Pedir un cambio","El consultorio lo revisa antes de cambiar tus datos.","Perfil"]]],
-      ["Avisos de este consultorio",[["Avisos por WhatsApp","Tu consentimiento para este consultorio.","Perfil"]]],
-      ["Cuenta",[["Cambiar de consultorio","","Perfil"],["Mi cuenta","Datos personales, domicilios, facturación, avisos y cerrar sesión.","Perfil («Tu cuenta»)","enlace"]]]]},
-    ayuda:{title:"Ayuda",lead:"Se abre con el botón «Ayuda» de arriba, desde cualquier pestaña.",lists:[
-      ["Contacto de "+CLINIC,[["WhatsApp","","Perfil"],["Llamar","","Perfil"],["Cómo llegar","","Perfil"]]],
+    datos:{title:"Mis datos en "+CLINIC,lead:"Lo que el consultorio tiene cargado de vos. Si algo cambió, pedí el cambio acá.",lists:[
+      ["Lo que tiene este consultorio",[["Nombre y apellido, DNI, fecha de nacimiento","El nombre y el DNI los cambia el consultorio.","Perfil"],["Celular, email, obra social y domicilio","","Perfil"],["Pedir un cambio",CLINIC+" revisa el pedido antes de cambiar tus datos.","Perfil"]]],
+      ["Contacto del consultorio",[["WhatsApp · Llamar · Cómo llegar","Queda acá hasta que AYU lo mude al botón «Ayuda».","Perfil"]]],
+      ["Avisos de este consultorio",[["Avisos por WhatsApp","Tu consentimiento para este consultorio.","Perfil"],["Casilla tildada de entrada","Si el consultorio activó los avisos por defecto, con el texto a la vista. Nunca si te diste de baja.",null,"wa2"]]],
+      ["Cuenta",[["Mi cuenta","Tus datos personales, domicilios, avisos y cerrar sesión.","Perfil («Tu cuenta»)","enlace"]]]]},
+    ayuda:{title:"Ayuda",lead:"Pendiente (AYU): se abrirá con el botón «Ayuda» de arriba, desde cualquier pestaña. Hoy el contacto está en Mis datos.",lists:[
+      ["Contacto de "+CLINIC,[["WhatsApp","",null,"prox"],["Llamar","",null,"prox"],["Cómo llegar","",null,"prox"]]],
       ["Preguntas frecuentes",[["Cómo saco, cambio o cancelo un turno","",null,"prox"]]],
-      ["Soporte de Consultorio Online",[["Escribirnos por la web","",null,"nuevo"]]]]}},
+      ["Soporte de Consultorio Online",[["Escribirnos por la web","",null,"prox"]]]]}},
 };
 
 /* ───────────────────────── Estado ───────────────────────── */
@@ -570,20 +623,20 @@ const whoSees = tab => Object.values(ROLES).filter(r=>tab.see(r)&&visCards(tab,r
 function renderBar(){
   const seg=(name,opts,cur)=>`<span class="seg" role="group" aria-label="${name}">${opts.map(([v,l])=>`<button type="button" data-act="${name}" data-v="${v}" aria-pressed="${cur===v}">${l}</button>`).join("")}</span>`;
   document.getElementById("pbar").innerHTML =
-    `<span class="pbar-title"><i>SET-0</i> Configuración nueva</span>`+
+    `<span class="pbar-title"><i>SET-0</i> Configuración · como se construyó (25-nov)</span>`+
     seg("view",[["equipo","Equipo"],["portal","Portal del paciente"]],st.view)+
     (st.view==="equipo"
       ? seg("v",[["a","A · Lateral"],["b","B · Arriba"]],st.v)+
         `<label>Rol <select id="rol" aria-label="Rol">${Object.entries(ROLES).map(([k,r])=>`<option value="${k}" ${k===st.rol?"selected":""}>${esc(r.label)}</option>`).join("")}</select></label>`
       : seg("pctx",[["hub","Mi cuenta (hub)"],["clinic","Dentro de un consultorio"]],st.pctx))+
-    `<label class="chk"><input type="checkbox" id="mud" ${st.mud?"checked":""}> Ver de dónde viene</label>`;
+    `<label class="chk"><input type="checkbox" id="mud" ${st.mud?"checked":""}> Ver de dónde viene (antes de SET)</label>`;
 }
 
 function optHtml(o,id){
   const [k,label,desc,from,flag]=o;
   const meta=[];
   if (flag) meta.push(`<span class="tag ${FLAG[flag][1]}">${FLAG[flag][0]}</span>`);
-  if (st.mud && from) meta.push(`<span class="tag from">Hoy: ${esc(from)}</span>`);
+  if (st.mud && from) meta.push(`<span class="tag from">Antes: ${esc(from)}</span>`);
   return `<div class="opt${st.flash===id?" flash":""}" id="o-${id}"><div><b>${esc(label)}</b>${desc?`<p>${esc(desc)}</p>`:""}${meta.length?`<div class="meta">${meta.join("")}</div>`:""}</div>${k==="s"?'<span class="sw" aria-hidden="true"></span>':`<span class="kind">${KIND[k]}</span>`}</div>`;
 }
 function tabHtml(){
@@ -591,12 +644,12 @@ function tabHtml(){
   const {s,t}=f, cards=visCards(t,role());
   const head=`<div class="th"><div class="crumb">Configuración ${ic("chev")} ${esc(s.label)}</div><h2>${esc(t.label)}</h2><p>${esc(t.desc)}</p></div>`+
     `<div class="who">La ven: ${whoSees(t).map(x=>`<span>${esc(x)}</span>`).join("")}`+
-    (t.isNew?' <span class="tag lime">Pestaña nueva</span>':"")+(st.mud&&t.was?` <span class="tag from">Hoy se llama «${esc(t.was)}»</span>`:"")+(t.cond?` <span class="tag line">${esc(t.cond)}</span>`:"")+`</div>`+
+    (t.isNew?' <span class="tag lime">Pestaña nueva</span>':"")+(t.pend?' <span class="tag pend">Tanda WA2 · pendiente</span>':"")+(st.mud&&t.was?` <span class="tag from">Antes se llamaba «${esc(t.was)}»</span>`:"")+(t.cond?` <span class="tag line">${esc(t.cond)}</span>`:"")+`</div>`+
     (t.note?`<div class="note">${esc(t.note)}</div>`:"");
   const body=cards.map((c,ci)=>`<section class="card"><div class="card-h"><span class="eyebrow">${esc(c.t)}</span><span class="tag ${SCOPE[c.scope][1]}">${SCOPE[c.scope][0]}</span></div>${c.o.map((o,oi)=>optHtml(o,`${t.key}-${ci}-${oi}`)).join("")}</section>`).join("");
   return head+body+`<div class="legend">Alcance: ${Object.values(SCOPE).filter((x,i,a)=>a.findIndex(y=>y[0]===x[0])===i).map(x=>`<span class="tag ${x[1]}">${x[0]}</span>`).join("")}</div>`;
 }
-const itemLabel = t => `${esc(t.label)}${t.launcher?ic("ext"):t.isNew?"<em>nueva</em>":""}`;
+const itemLabel = t => `${esc(t.label)}${t.launcher?ic("ext"):t.pend?"<i>WA2</i>":t.isNew?"<em>nueva</em>":""}`;
 
 function navA(secs){
   const cur=findTab(st.tab);
@@ -612,7 +665,7 @@ function navB(secs){
     `<div class="subbar" role="tablist" aria-label="${esc(sec.label)}">${sec.tabs.map(t=>`<button type="button" role="tab" data-act="tab" data-v="${t.key}" ${t.key===st.tab?'aria-current="page" aria-selected="true"':'aria-selected="false"'}>${itemLabel(t)}</button>`).join("")}</div>`;
 }
 function homeMobile(secs){
-  return `<div class="mhome">${secs.map(s=>`<h3 class="eyebrow">${esc(s.label)}</h3><div class="mlist">${s.tabs.map(t=>`<button type="button" class="mrow" data-act="tab" data-v="${t.key}"><span><b>${esc(t.label)}${t.isNew?' <span class="tag lime">Nueva</span>':""}</b><small>${esc(t.desc)}</small></span>${ic(t.launcher?"ext":"chev")}</button>`).join("")}</div>`).join("")}</div>`;
+  return `<div class="mhome">${secs.map(s=>`<h3 class="eyebrow">${esc(s.label)}</h3><div class="mlist">${s.tabs.map(t=>`<button type="button" class="mrow" data-act="tab" data-v="${t.key}"><span><b>${esc(t.label)}${t.pend?' <span class="tag pend">WA2 · pendiente</span>':t.isNew?' <span class="tag lime">Nueva</span>':""}</b><small>${esc(t.desc)}</small></span>${ic(t.launcher?"ext":"chev")}</button>`).join("")}</div>`).join("")}</div>`;
 }
 function searchIndex(){
   const out=[];
@@ -632,9 +685,9 @@ function resultsHtml(){
 
 function renderEquipo(){
   ensureTab();
-  const r=role(), secs=visSections(r), nTabs=secs.reduce((n,s)=>n+s.tabs.filter(t=>!t.launcher).length,0), init=findTab(r.init);
+  const r=role(), secs=visSections(r), nTabs=secs.reduce((n,s)=>n+s.tabs.filter(t=>!t.launcher&&!t.pend).length,0), nPend=secs.reduce((n,s)=>n+s.tabs.filter(t=>t.pend).length,0), init=findTab(r.init);
   const mobile=mq.matches, showHome=mobile&&st.v==="a"&&st.home;
-  const strip=`<div class="rolestrip">Como <b>${esc(r.label)}</b> ves <b>${secs.length} secciones</b> y <b>${nTabs} pestañas</b>. Entrás por <b>${esc(init?init.t.label:"")}</b>.</div>`;
+  const strip=`<div class="rolestrip">Como <b>${esc(r.label)}</b> ves <b>${secs.length} secciones</b> y <b>${nTabs} pestañas</b>${nPend?` (más ${nPend} de la tanda WA2, pendiente)`:""}. Entrás por <b>${esc(init?init.t.label:"")}</b>.</div>`;
   let body;
   if (st.v==="a") body = showHome ? homeMobile(secs)
     : `<div class="cfg-a">${navA(secs)}<div class="content">${mobile?`<button type="button" class="back" data-act="home">${ic("back")}Configuración</button>`:""}${tabHtml()}</div></div>`;
@@ -648,7 +701,7 @@ function renderEquipo(){
 }
 
 function plistHtml(lists){
-  return lists.map(([title,rows])=>`<div class="plist"><h4 class="eyebrow">${esc(title)}</h4>${rows.map(([b,sm,from,flag])=>`<div class="prow"><b>${esc(b)}</b>${sm?`<small>${esc(sm)}</small>`:""}${(flag||(st.mud&&from))?`<div class="meta">${flag?`<span class="tag ${FLAG[flag][1]}">${FLAG[flag][0]}</span>`:""}${st.mud&&from?`<span class="tag from">Hoy: ${esc(from)}</span>`:""}</div>`:""}</div>`).join("")}</div>`).join("");
+  return lists.map(([title,rows])=>`<div class="plist"><h4 class="eyebrow">${esc(title)}</h4>${rows.map(([b,sm,from,flag])=>`<div class="prow"><b>${esc(b)}</b>${sm?`<small>${esc(sm)}</small>`:""}${(flag||(st.mud&&from))?`<div class="meta">${flag?`<span class="tag ${FLAG[flag][1]}">${FLAG[flag][0]}</span>`:""}${st.mud&&from?`<span class="tag from">Antes: ${esc(from)}</span>`:""}</div>`:""}</div>`).join("")}</div>`).join("");
 }
 function renderPortal(){
   const ctx=PORTAL[st.pctx], isClinic=st.pctx==="clinic";
@@ -657,13 +710,13 @@ function renderPortal(){
   const body=page?`<h2>${esc(page.title)}</h2><p class="lead">${esc(page.lead)}</p>${plistHtml(page.lists)}`
     :`<h2>${esc(ctx.tabs.find(t=>t[0]===tab)[1])}</h2><p class="lead">Sin cambios en esta pestaña.</p>`;
   const rows=isClinic
-    ? [["Inicio · Turnos · Tratamiento · Pagos · Perfil","Inicio · Turnos · Tratamiento · Pagos · Mis datos"],["«Perfil» (igual que el del hub)","«Mis datos», con el nombre del consultorio"],["Contacto del consultorio adentro de Perfil","Botón «Ayuda» arriba, en todas las pestañas"],["Cerrar sesión en Perfil","Un solo lugar: Mi cuenta › Acceso"]]
-    : [["Inicio · Consultorios · Perfil · Ajustes","Inicio · Consultorios · Mi cuenta · Ayuda"],["«Perfil» y «Ajustes» separados","«Mi cuenta» junta los dos"],["Domicilios en Perfil y los quitados en Ajustes","Los dos en Mi cuenta › Mis datos"],["Sin entrada de ayuda","Pestaña «Ayuda»: tu consultorio primero"]];
+    ? [["Inicio · Turnos · Tratamiento · Pagos · Perfil","Inicio · Turnos · Tratamiento · Pagos · Mis datos"],["«Perfil» (igual que el del hub)","«Mis datos en "+CLINIC+"»"],["Contacto del consultorio adentro de Perfil","Sigue en Mis datos (#contacto); el botón «Ayuda» llega con AYU"],["Cerrar sesión en Perfil","Un solo lugar: Mi cuenta › Cuenta"]]
+    : [["Inicio · Consultorios · Perfil · Ajustes","Inicio · Consultorios · Mi cuenta («Ayuda» llega con AYU)"],["«Perfil» y «Ajustes» separados","«Mi cuenta»: Mis datos · Avisos · App · Legales · Cuenta"],["Domicilios en Perfil y los quitados en Ajustes","Los dos en Mi cuenta › Mis datos"],["/portal/ajustes","Redirige a /portal/perfil#cuenta (las URL no cambian)"]];
   return `<main class="page"><div class="ph"><div><div class="eyebrow">Portal del paciente</div><h1>${isClinic?"Dentro de un consultorio":"Mi cuenta (hub)"}</h1></div></div>`+
     `<div class="portal"><div class="phone"><div class="phone-top"><span class="logo">${isClinic?"KB":"CO"}</span><span><b>${isClinic?CLINIC:"Consultorio Online"}</b><small>${isClinic?"Portal del paciente":"Tu cuenta de paciente"}</small></span>${isClinic?`<button type="button" class="q" data-act="ptab" data-v="ayuda">${ic("help")}Ayuda</button>`:""}</div>`+
     `<div class="phone-body">${body}</div>`+
     `<div class="ptabs">${ctx.tabs.map(([k,l,i])=>`<button type="button" data-act="ptab" data-v="${k}" ${k===tab?'aria-current="page"':""}>${ic(i)}${l}</button>`).join("")}</div></div>`+
-    `<div class="pside"><h3>Qué cambia</h3><table><tr><th>Hoy</th><th>Propuesta</th></tr>${rows.map(r=>`<tr><td>${esc(r[0])}</td><td><b>${esc(r[1])}</b></td></tr>`).join("")}</table>`+
+    `<div class="pside"><h3>Qué cambia</h3><table><tr><th>Antes</th><th>Ahora</th></tr>${rows.map(r=>`<tr><td>${esc(r[0])}</td><td><b>${esc(r[1])}</b></td></tr>`).join("")}</table>`+
     `<p>Regla: lo que es de la persona (datos, acceso, avisos, app) vive en <b>Mi cuenta</b>; lo que tiene cada consultorio vive en <b>Mis datos</b> de ese consultorio; y la ayuda arranca siempre por el contacto del consultorio.</p></div></div></main>`;
 }
 

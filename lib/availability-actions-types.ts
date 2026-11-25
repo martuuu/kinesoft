@@ -63,6 +63,9 @@ export const AGENDA_AVAILABILITY_MAX_DAYS = 14;
 export const STAFF_SLOT_STEP_MIN = 15;
 export const STAFF_SLOT_STEPS = [15, 30, 45, 60] as const;
 
+/** GA WA2 (BK-S): tope de días de `listAvailableDays` (la tira de días del modal «Nuevo turno»: dos semanas). */
+export const AVAILABLE_DAYS_MAX = 14;
+
 /** Profesionales por pedido (la agenda de un consultorio grande ronda 10). */
 export const AVAILABILITY_MAX_PRACTITIONERS = 50;
 
@@ -77,6 +80,7 @@ export const AVAILABILITY_MAX_PRACTITIONERS = 50;
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type {
+  AvailableDaysQueryInput,
   AgendaAvailabilityQueryInput,
   ClassifyInstantQueryInput,
   ListSlotsQueryInput,
@@ -216,6 +220,20 @@ export type AnySlots = {
 };
 
 export type ListSlotsResult = PractitionerSlots | AnySlots;
+
+/**
+ * GA WA2 (BK-S): estado de un día de la tira del modal «Nuevo turno».
+ *   • `past`   día anterior a hoy AR, o hoy sin ningún horario por delante (todo lo que queda ya pasó);
+ *   • `closed` el profesional no atiende ese día (sin franjas ese dow, o excepción «Cerrado»);
+ *   • `locked` un bloqueo tapa todo el día;
+ *   • `full`   atiende pero no queda ningún horario libre (cupo, tope, otro servicio, paciente ocupado);
+ *   • `free`   hay al menos un horario libre (`free` > 0).
+ */
+export type AvailableDayStatus = "free" | "full" | "closed" | "locked" | "past";
+
+/** Un día de `listAvailableDays`. `free` = `summarizeSlots(staffSlots).free` de ese día (lo mismo que mostraría el
+ *  selector de horarios al elegirlo); 0 en closed / locked / past. */
+export type AvailableDay = { dayKey: DayKey; free: number; status: AvailableDayStatus };
 
 export type InstantCheck = {
   class: InstantClass;

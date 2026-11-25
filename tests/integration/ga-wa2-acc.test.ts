@@ -8,7 +8,8 @@
  * `startWhatsAppConnect({ target, coexistence })`). Lo externo:
  *   - Meta: el simulador (`installFakeGraph`, solo la RED). Lo que el simulador todavía no sabe hacer (un WABA con dos
  *     números, un segundo `code` para el MISMO WABA) se arma interceptando la respuesta de red, nunca la función bajo
- *     test. La coexistencia (`is_on_biz_app`) la suma WA2-FAKE en la W1b: esos casos van como `it.fails`.
+ *     test. La coexistencia (`is_on_biz_app`, número registrado sin `/register`) la sumó WA2-FAKE en la W1b
+ *     (`fakeGraphSignup({ coexistence: true })`).
  *   - La sesión de Supabase con `session_id`/`aal` (molde de wa-s1-account).
  */
 import { vi, describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
@@ -115,14 +116,9 @@ describe.skipIf(!RUN)("[GA-WA2-ACC] cuentas de WhatsApp por cuenta: consultorio 
 
   const live = () => db.whatsAppAccount.findMany({ where: { tenantId: T.tenantId, status: { not: "DISCONNECTED" } } });
   const pracTarget = (p = P): WaAccountTarget => ({ kind: "practitioner", practitionerId: p.practitionerId });
-  /**
-   * Cuenta propia ya conectada. `connectFakeWhatsApp` todavía inserta con `practitionerId` NULL (WA2-FAKE lo amplía):
-   * se crea ANTES que la del consultorio (parcial `…_tenant_clinic_live_key`) y se le estampa el profesional.
-   */
+  /** Cuenta propia ya conectada (`connectFakeWhatsApp` con `practitionerId`, WA2-FAKE). */
   async function connectOwn(p: { practitionerId: string }, o: Parameters<typeof connectFakeWhatsApp>[2] = {}): Promise<FakeWhatsAppAccount> {
-    const a = await connectFakeWhatsApp(db, T, o);
-    await db.whatsAppAccount.update({ where: { id: a.accountId }, data: { practitionerId: p.practitionerId } });
-    return a;
+    return connectFakeWhatsApp(db, T, { ...o, practitionerId: p.practitionerId });
   }
 
   /** La cookie del alta tal como la va a emitir `startWhatsAppConnect({ target, coexistence })` (W2). */
@@ -180,10 +176,9 @@ describe.skipIf(!RUN)("[GA-WA2-ACC] cuentas de WhatsApp por cuenta: consultorio 
     expect(JSON.stringify(audit.payload)).not.toContain(pin);
   });
 
-  // WA2-FAKE (W1b) suma al simulador los números de coexistencia (`is_on_biz_app`, registrados de arranque, `/register`
-  // → error). Hasta entonces `GET /{phone}` no trae `is_on_biz_app` y el paso REGISTERED no se puede verificar.
-  it.fails("[GA-WA2-ACC2] Coexistencia: 0 llamadas a `/register`, REGISTERED verificado con `GET /{phone}`, `coexistence=true` y `autoReplyText=false`.", async () => {
-    const s = fakeGraphSignup();
+  // Número de coexistencia del simulador (WA2-FAKE): `is_on_biz_app: true`, registrado de arranque y `/register` → error.
+  it("[GA-WA2-ACC2] Coexistencia: 0 llamadas a `/register`, REGISTERED verificado con `GET /{phone}`, `coexistence=true` y `autoReplyText=false`.", async () => {
+    const s = fakeGraphSignup({ coexistence: true });
     const nonce = openSignup(T.userId, { kind: "clinic" }, true);
     const r = await completeSignup({ actor: { userId: T.userId, tenantId: T.tenantId }, code: s.code, wabaId: s.wabaId, nonce, coexistence: true });
     expect(fake.calls.filter((u) => u.includes("/register"))).toHaveLength(0);

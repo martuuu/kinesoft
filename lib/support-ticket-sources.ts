@@ -174,10 +174,90 @@ export const TICKET_TOPIC_RULE: Record<TicketTopicValue, { kind: "TENANT" | "LEA
   CANCELLATION: { kind: "LEAD", source: "LANDING" },
 };
 
-/** Slug de `?motivo=` → tema. Solo los motivos que lo llevan; el resto no tiene tema. */
+/**
+ * Slug de `?motivo=` → tema. Solo los motivos que lo llevan; el resto no tiene tema.
+ *
+ * GA WA2 LEGC-K: `arrepentimiento` y `baja` NO están en `TICKET_MOTIVO` ni en `TICKET_MOTIVO_ALIAS`: su origen es el
+ * default de `ticketSourceFromMotivo` (LANDING), que es justo el de su regla (`TICKET_TOPIC_RULE`), así la biyección de
+ * slugs y el alias de `sitio-pro` no cambian ([GA-SIT-TK4]).
+ */
 const TICKET_TOPIC_MOTIVO = {
   "sitio-pro": "SITE_PRO",
+  arrepentimiento: "WITHDRAWAL",
+  baja: "CANCELLATION",
 } as const satisfies Record<string, TicketTopicValue>;
+
+// ──────────────────────────────────────────────────────────────────────
+// GA WA2 LEGC-K (decisión 7 de Martin, 24-nov): «Botón de arrepentimiento» y «Darme de baja»
+// ──────────────────────────────────────────────────────────────────────
+
+/** Los dos pedidos legales del pie de la web y de `/condiciones`. */
+export const LEGAL_REQUEST_TOPICS = ["WITHDRAWAL", "CANCELLATION"] as const satisfies readonly TicketTopicValue[];
+export type LegalRequestTopic = (typeof LEGAL_REQUEST_TOPICS)[number];
+
+export function isLegalRequestTopic(v: unknown): v is LegalRequestTopic {
+  return v === "WITHDRAWAL" || v === "CANCELLATION";
+}
+
+/**
+ * Destino de cada botón. Van a `/contacto` (la entrada única de tickets) y NO a una página propia: el pedido es un
+ * ticket más de Plataforma › Tickets, filtrable por tema (`?tema=arrepentimiento|baja`).
+ *
+ * Por qué la regla de los dos temas sigue siendo LEAD + LANDING también con sesión (y no un hilo del consultorio): el
+ * botón de arrepentimiento tiene que poder usarse sin iniciar sesión ni registrarse (Res. 424/2020, la revisa el
+ * abogado), y una baja la puede pedir alguien que ya no entra (la contraseña, la cuenta del Titular). `/contacto`
+ * muestra siempre el form público para estos dos motivos; el pedido se identifica por el email y el consultorio que
+ * escribe la persona. Un hilo TENANT pediría la sesión de un Titular y dejaría afuera justo a quien no la tiene.
+ */
+export const LEGAL_REQUEST_HREF: Record<LegalRequestTopic, string> = {
+  WITHDRAWAL: "/contacto?motivo=arrepentimiento",
+  CANCELLATION: "/contacto?motivo=baja",
+};
+
+/** Rótulo visible de cada botón (pie de la web y `/condiciones`). Decisión 7 de Martin, literal. */
+export const LEGAL_REQUEST_LABEL: Record<LegalRequestTopic, string> = {
+  WITHDRAWAL: "Botón de arrepentimiento",
+  CANCELLATION: "Darme de baja",
+};
+
+/**
+ * Copy de `/contacto` para cada pedido. Sin plazos ni promesas que el producto no cumpla: el reintegro y los plazos los
+ * cuenta `/condiciones` (con la revisión del abogado).
+ */
+export const LEGAL_REQUEST_COPY: Record<
+  LegalRequestTopic,
+  { title: string; sub: string; messageLabel: string; defaultMessage: string; submit: string; successTitle: string; successText: string }
+> = {
+  WITHDRAWAL: {
+    title: "Botón de arrepentimiento",
+    sub: "Si contrataste un plan hace 10 días corridos o menos, podés arrepentirte sin dar explicaciones. Dejanos el email con el que creaste la cuenta y el nombre del consultorio.",
+    messageLabel: "Detalle del pedido",
+    defaultMessage: "Quiero arrepentirme de la contratación de mi plan.",
+    submit: "Enviar pedido",
+    successTitle: "Recibimos tu pedido de arrepentimiento.",
+    successText: "Te respondemos al email que dejaste.",
+  },
+  CANCELLATION: {
+    title: "Darme de baja",
+    sub: "Pedí la baja de la suscripción de tu consultorio. Dejanos el email con el que entrás y el nombre del consultorio.",
+    messageLabel: "Detalle del pedido",
+    defaultMessage: "Quiero dar de baja la suscripción de mi consultorio.",
+    submit: "Enviar pedido",
+    successTitle: "Recibimos tu pedido de baja.",
+    successText: "Te respondemos al email que dejaste.",
+  },
+};
+
+/**
+ * Número de pedido que ve quien escribe (el acuse de `/contacto` y la constancia del mail a Plataforma). Son los
+ * últimos 8 caracteres del id del hilo en mayúsculas: en un cuid son los aleatorios, cortos para dictar por teléfono y
+ * para buscarlos en Plataforma (el id completo está en la URL del ticket, `/plataforma/mensajes/<id>`, y termina igual).
+ * No es un secreto ni da acceso a nada. Un id raro (más corto, de un test) sale entero.
+ */
+export function ticketRef(threadId: string): string {
+  const clean = threadId.replace(/[^A-Za-z0-9]/g, "");
+  return (clean.length > 8 ? clean.slice(-8) : clean).toUpperCase();
+}
 
 const TOPIC_SET: ReadonlySet<string> = new Set(TICKET_TOPICS);
 

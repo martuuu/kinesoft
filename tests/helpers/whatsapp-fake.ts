@@ -22,6 +22,7 @@ import { DEV_WAFAKE_LITERALS } from "@/scripts/lib/dev-mp-fake-env.mjs";
 import {
   configureFakeGraph,
   fakeGraphAdvance,
+  fakeGraphAppEcho,
   fakeGraphDecideTemplates,
   fakeGraphGetMessage,
   fakeGraphHandle,
@@ -36,6 +37,7 @@ import {
   fakeGraphSignup,
   fakeGraphWaba,
   resetFakeGraph,
+  COEXISTENCE_FEATURE,
   FAKE_WA_MAGIC,
   type FakeGraphConfig,
   type FakeHookResult,
@@ -48,6 +50,7 @@ import { sealSecret, sealedKid, waCredentialAad } from "@/lib/secret-box";
 
 export {
   fakeGraphAdvance,
+  fakeGraphAppEcho,
   fakeGraphGetMessage,
   fakeGraphHooks,
   fakeGraphMessageByCallback,
@@ -57,6 +60,7 @@ export {
   fakeGraphSignup,
   fakeGraphWaba,
   resetFakeGraph,
+  COEXISTENCE_FEATURE,
   FAKE_WA_MAGIC,
 };
 
@@ -219,6 +223,10 @@ export type FakeWhatsAppAccount = {
   /** En claro SOLO en el test (para afirmar que nunca aparecen en logs, audit ni respuestas). */
   token: string;
   pin: string;
+  /** GA WA2: null = número del consultorio; si no, el profesional dueño de la cuenta. */
+  practitionerId: string | null;
+  /** GA WA2: el número sigue en la app WhatsApp Business (en el fake: `onBizApp`, registrado sin `/register`). */
+  coexistence: boolean;
 };
 
 /**
@@ -226,6 +234,11 @@ export type FakeWhatsAppAccount = {
  * `WhatsAppAccount` (ACTIVE/DONE por default) + `WhatsAppCredential` sellada con la MISMA AAD que el código
  * (`waCredentialAad(accountId, "token"|"pin")`) + una `WhatsAppTemplate` por clave de `TEMPLATE_SPECS`. Las plantillas
  * quedan en el mismo estado en la base y en el fake (default APPROVED). Requiere `installFakeGraph` antes.
+ *
+ * GA WA2 (WA2-FAKE): `practitionerId` = cuenta del número propio de ese profesional (validado contra el tenant por la FK
+ * compuesta de M42c); `coexistence` = número que sigue en la app WhatsApp Business (en el fake, `onBizApp` y registrado
+ * de arranque) y, como `persistConnection`, `autoReplyText=false` salvo que el test lo pida. Antes los tests los
+ * estampaban con un UPDATE después de conectar.
  */
 export async function connectFakeWhatsApp(
   db: PrismaClient,
@@ -236,13 +249,18 @@ export async function connectFakeWhatsApp(
     autoBookingNotice?: boolean;
     autoReminder?: boolean;
     autoReplyText?: boolean;
+    practitionerId?: string | null;
+    coexistence?: boolean;
   } = {}
 ): Promise<FakeWhatsAppAccount> {
   const status = o.status ?? "ACTIVE";
+  const coexistence = o.coexistence === true;
+  const practitionerId = o.practitionerId ?? null;
   const tplStatus = o.templateStatus ?? "APPROVED";
   const pin = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const prov = fakeGraphProvision({
     pin,
+    coexistence,
     templates:
       tplStatus === "NOT_SUBMITTED"
         ? []
@@ -255,6 +273,8 @@ export async function connectFakeWhatsApp(
   const account = await db.whatsAppAccount.create({
     data: {
       tenantId: t.tenantId,
+      practitionerId,
+      coexistence,
       mode: "fake",
       wabaId: prov.wabaId,
       phoneNumberId: prov.phoneNumberId,
@@ -268,7 +288,7 @@ export async function connectFakeWhatsApp(
       setupStep: status === "SETUP" ? "TOKEN" : "DONE",
       autoBookingNotice: o.autoBookingNotice ?? true,
       autoReminder: o.autoReminder ?? true,
-      autoReplyText: o.autoReplyText ?? true,
+      autoReplyText: o.autoReplyText ?? !coexistence,
       connectedByUserId: t.userId,
       connectedAt: now,
       reauthRequiredAt: status === "REAUTH_REQUIRED" ? now : null,
@@ -309,6 +329,8 @@ export async function connectFakeWhatsApp(
     displayPhone: prov.displayPhone,
     token: prov.token,
     pin,
+    practitionerId,
+    coexistence,
   };
 }
 

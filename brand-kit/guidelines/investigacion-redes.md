@@ -3,6 +3,10 @@
 Sesión MKT-0 del plan «GA» (§5.4). Fecha: 19-nov-2026. Base para MKT-1 (guías y logo), MKT-2 (plantillas y piezas) y
 MKT-3 (video). Acá no se diseña ninguna pieza: se fija qué dice cada una, en qué formato y con qué recaudos.
 
+> **25-nov:** los precios, %, días de prueba y textos de P1-P4 de este documento quedaron viejos. Manda
+> [`SOCIAL.md`](SOCIAL.md) (redes sin montos ni %, 30 días, oferta hasta el 31-03-2027) y [`BRAND.md` §8](BRAND.md).
+> Lo de normas, zonas seguras y referentes sigue valiendo.
+
 **Cómo leer este documento**
 
 - **Observado** = lo leí en una página o en el fragmento que muestra el buscador. **Inferido** = conclusión mía a partir
@@ -35,9 +39,11 @@ MKT-3 (video). Acá no se diseña ninguna pieza: se fija qué dice cada una, en 
    APLICABLES CONSULTE EN www.…», al pie, de lado a lado, ≥5 % del alto, en negrita; en video, ≥5 s). El precio se muestra
    como **precio final** y, si se ofrece a consumidores finales, también **sin impuestos nacionales** en letra más chica
    (Res. SIyC 4/2025). La oferta lleva **fecha de inicio y de fin** (Ley 24.240 art. 7).
+   IMPORTANTE: PROCURAMOS NO INCLUIR PRECIOS ASI NO MOSTRAMOS ESTA LEYENDA. TODO LO REFERIDO A PRECIOS O COSTOS SE DERIBA AL SITIO DONDE PUEDEN CONSUTLAR
 6. **El sitio tiene que tener «Botón de arrepentimiento» y «Botón de baja de servicio»** en el primer acceso, sin pedir
    registro (Disposición 954/2025, que reemplazó a la Res. 424/2020). Hoy figura como pendiente con el abogado (A13 en
    `components/legal/next/terminos-content.tsx`). **Resolverlo antes de publicar planes u oferta.**
+   TENEMOS QUE DESARROLLAR LA SPEC
 7. **Nada con pacientes reales.** Ni nombres, ni caras, ni capturas con datos reales. Datos ficticios rotulados. Un caso
    de consultorio, solo con consentimiento escrito (D-GA-7).
 8. **Ojo con lo que no tienen todos los planes ni todos los tipos de consultorio** (verificado en `lib/tenant-modules.ts`):

@@ -9,7 +9,8 @@
 //  - A6 en 9:16 achica el nombre para que entre en 1080 de ancho (el original solo existía en 16:9).
 //  - C1 y C2 usan el nombre trazado (el de `logo/svg/lockup-color.svg`), no texto vivo: no dependen de tener Onest
 //    instalada. Por eso en C2 las letras suben sin cambiar de peso (el original pasaba de 200 a 700 con la variable).
-//  - La dirección web de A6 sí es texto (`WEB`, abajo): es un dato a confirmar y tiene que poder cambiarse.
+//  - La dirección web de A6 sí es texto (`WEB`, abajo). 25-nov: vacía por decisión de Martin (la dirección debajo del
+//    logo «queda horrible»); con `WEB` vacía, A6 no lleva el renglón. Si algún día vuelve, se carga acá.
 // Con «reducir movimiento» activado, cada SVG muestra su estado final quieto.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** Dirección que muestra el cierre A6. PENDIENTE: es la de los prototipos de LAB-4; confirmar el dominio final. */
-export const WEB = 'consultorio-online.com';
+export const WEB = '';
 
 const n = (v) => Math.round(v * 100) / 100;
 const CALMA = 'cubic-bezier(.4,0,.2,1)', TRAZO = 'cubic-bezier(.62,.03,.18,1)', RESORTE = 'cubic-bezier(.3,1.45,.45,1)', SALIDA = 'cubic-bezier(.16,1,.3,1)';
@@ -178,7 +179,7 @@ for (const [fmt, W, H, KF_] of [['16x9', 1920, 1080, 3.24], ['9x16', 1080, 1920,
 .url{animation:url-sube .6s ${SALIDA} 3.5s both}
 .lg-halo{animation:halo-out 1s ${SALIDA} 3.98s}`,
     body: `${r.ring}\n<g mask="url(#fuera)"><rect width="${W}" height="${H}" fill="url(#app)"/><g class="lock">${FIELD}<g class="lg">${GLYPH}</g><g clip-path="url(#sale)"><g class="wmk"><path fill="#0f1e33" d="${D1}"/><path fill="#1f4fbe" d="${D2}"/></g></g></g>`
-      + `<text class="url" x="${r.cx}" y="${n(r.cy + 30 * KF_ + .046 * 1080 + 14.1 * KF_)}">${WEB}</text></g>`,
+      + (WEB ? `<text class="url" x="${r.cx}" y="${n(r.cy + 30 * KF_ + .046 * 1080 + 14.1 * KF_)}">${WEB}</text>` : '') + '</g>',
   });
 }
 

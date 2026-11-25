@@ -1,5 +1,7 @@
 // MKT-2 · Los diez videos: 3 reels (guiones de `guidelines/SOCIAL.md` §4), 4 promos y 3 versiones 4:5 para el feed.
-// MKT-3 (20-nov) · Prueba de 30 días y 15 % pagando el año (decisiones de Martin del 21-nov); promos de 16 s; aire al principio y al final.
+// MKT-3 (20-nov) · Prueba de 30 días; promos de 16 s; aire al principio y al final.
+// MKT-4 (25-nov) · Sin montos ni % (decisión 4 de WA2), sin la dirección web bajo el logo, turnero «en tu sitio y en tu app»,
+// R3 sin «Cada consultorio ve lo suyo» y oferta hasta el 31-03-2027 (decisión 6 de WA2).
 //
 // Ritmo: 120 pulsos por minuto → un pulso cada 0,5 s (15 cuadros). TODOS los cortes y los cambios dentro de un plano
 // caen en un pulso (o en un medio pulso), para que cualquier música a 120 BPM (o a 60) calce sin editar. Por eso los
@@ -11,8 +13,8 @@ import { cap, brand, lockA1, todo, cta, ondasB, bruma, pat, S, scn, sqAt, cel, m
 
 export const DATOS = {
   web: 'consultorio-online.com', // PENDIENTE: es el dominio de los prototipos de LAB-4; confirmar el final
-  ofertaDesde: '',               // p. ej. '1 de diciembre'
-  ofertaHasta: '',               // p. ej. '28 de febrero'
+  ofertaDesde: '',               // completar con el día del push (M42d), p. ej. '1 de diciembre de 2026'
+  ofertaHasta: '31 de marzo de 2027', // decisión 6 de WA2 (24-nov); la de inicio es el día en que corre M42d
 };
 const LEY = `<span>Para más información o limitaciones aplicables consulte en <span class="nb">www.${DATOS.web}/condiciones</span></span>`;
 const DESDE = DATOS.ofertaDesde || todo('[fecha de inicio]'), HASTA = DATOS.ofertaHasta || todo('[fecha de fin]');
@@ -40,22 +42,22 @@ function abre(lines, o = {}) {
 }
 /** A6 sobre el último plano: el aro lima se cierra, la C abraza el punto y salen el nombre y la dirección. */
 function cierra(at, end, lines, boton, ley) {
-  const a6 = motion('a6-cierre-9x16.svg', 'a6', DATOS.web);
+  const a6 = motion('a6-cierre-9x16.svg', 'a6'); // 25-nov: sin la dirección web debajo del logo
   return { css: a6.css, html: `<div class="v-ov" data-at="${at}" data-end="${end}">${a6.svg}<div class="v-close">${cap(lines, 3)}<div class="v-end">${cta(boton, 4)}${boton.includes('bio') ? '' : '<div class="v-bio v-fade" style="--d:4.4">Link en la bio</div>'}</div></div></div>${ley ? `<div class="v-ley slide" data-at="${at}" data-end="${end}">${LEY}</div>` : ''}` };
 }
 
-// ══ R1 · «Tus turnos entran solos, desde tu link» ════════════════════════════
+// ══ R1 · «Tus turnos entran solos, en tu propia app» ══════════════════════════
 function r1() {
   const { W, H } = F[916], A6 = 19, END = 24.5;
-  const a = abre(['Son las 23:47.', 'Y entró un turno']), z = cierra(A6, END, ['Turnos online', 'con tu link'], 'Probalo 30 días gratis', true);
+  const a = abre(['Son las 23:47.', 'Y entró un turno']), z = cierra(A6, END, ['Turnos online,', 'en tu propia app'], 'Probalo 30 días gratis', true);
   const shots = [
     shot(2.5, 7, { tone: app, bg: bruma(W, H), que: 'El aviso en el celular bloqueado, 23:47', acc: [[4, 'entra el aviso «Nuevo turno online»'], [4.5, 'entra el texto']] }, (r, dur) => {
       const q = sqAt(dur);
-      return `<div class="v-safe">${brand('t-app', true)}${cap(['Tus pacientes', 'sacan turno', 'desde tu link'], r(4.5))}<div class="v-grow">${scn(cel(
+      return `<div class="v-safe">${brand('t-app', true)}${cap(['Tus pacientes', 'sacan turno', 'desde tu sitio web'], r(4.5))}<div class="v-grow">${scn(cel(
         `<div class="lock-t">23:47</div><div class="lock-d">miércoles 18 de noviembre</div><div class="nt sq" style="${q(r(4), .4)}">${S.LOGO()}<div><div class="nt-h"><span>Consultorio Online</span><span>ahora</span></div><b>Nuevo turno online</b><p>Lucía Giménez · jueves 10:30 · Primera consulta con Lic. Julia Paredes</p></div></div>`, 'dark'), dur, { zm: 2.6, rise: false })}</div></div>`;
     }),
-    shot(7, 10, { tone: 't-claro', que: 'El link del consultorio', acc: [[7.5, 'el link'], [8, 'WhatsApp'], [8.5, 'bio de Instagram'], [9, 'sitio web']] }, (r) =>
-      `<div class="v-safe">${brand('t-claro', true)}${cap(['Lo compartís', 'una vez'], r(7))}<div class="v-grow mid" style="flex-direction:column;align-items:flex-start;justify-content:center"><div class="v-link v-up" style="--d:${r(7.5)}">${LINK}<span>${DATOS.web}/c/almagro</span></div><ul class="v-list pill">${[['Por WhatsApp', 8], ['En tu bio de Instagram', 8.5], ['En tu sitio web', 9]].map(([l, t]) => `<li class="v-up" style="--d:${r(t)}">${l}</li>`).join('')}</ul></div></div>`),
+    shot(7, 10, { tone: 't-claro', que: 'Dónde está el turnero: el sitio web y la app', acc: [[7.5, 'el sitio web'], [8, 'la app'], [8.5, 'WhatsApp y bio']] }, (r) =>
+      `<div class="v-safe">${brand('t-claro', true)}${cap(['Ya viene integrado', 'en todo tu consultorio'], r(7), { c: 'm' })}<div class="v-grow mid" style="flex-direction:column;align-items:flex-start;justify-content:center"><ul class="v-list pill">${[['En tu sitio web', 7.5], ['En la app de tus pacientes', 8], ['Y en tu bio o por WhatsApp', 8.5]].map(([l, t]) => `<li class="v-up" style="--d:${r(t)}">${l}</li>`).join('')}</ul></div></div>`),
     shot(10, 12.5, { tone: app, bg: bruma(W, H), que: 'El turnero en el celular', acc: [[11, 'elige 10:30'], [11.5, 'resumen del turno'], [12, 'toca «Confirmar turno»']] }, (r, dur) =>
       `<div class="v-safe">${brand('t-app', true)}${cap(['Eligen profesional,', 'día y horario'], r(10))}<div class="v-grow mid"><div class="v-auto v-tapcta" style="--tap:${r(12)}">${scn(S.phoneTurnero(), dur, { zm: 2.4, p: [[0, 0], [.85, .1], [1.12, .22], [1.5, .3], [1.75, .385], [dur, .39]] })}</div></div></div>`),
     shot(12.5, 15.5, { tone: app, bg: bruma(W, H), que: 'Cobros online: la seña', acc: [[14, 'la seña pasa a «Pagado»']] }, (r, dur) => {
@@ -68,7 +70,7 @@ function r1() {
     shot(15.5, A6 + 1.6, { tone: app, bg: bruma(W, H), que: 'La agenda: cae el turno nuevo', acc: [[17, 'el turno aparece en el horario libre']] }, (r, dur) =>
       `<div class="v-safe">${brand('t-app', true)}${cap(['Y el turno aparece', 'en tu agenda'], r(15.5))}<div class="v-grow mid">${scn(S.stripAgenda(), dur, { zm: 2.7, w: 330, p: [[0, 0], [1.4, .62], [1.9, .9], [dur, 1]] })}</div></div>`),
   ];
-  return { id: 'r1-turnos-online', name: 'R1 · Tus turnos entran solos, desde tu link', tipo: 'reel', fmt: 916, dur: END, ley: [A6, END], shots, ov: [a, z],
+  return { id: 'r1-turnos-online', name: 'R1 · Tus turnos entran solos, en tu propia app', tipo: 'reel', fmt: 916, dur: END, ley: [A6, END], shots, ov: [a, z],
     marcas: [[0, 'marca', 'A5 · apertura, con el gancho escrito'], [1.5, 'acento', 'A5 · la pantalla se encoge al sello'], [3, 'marca', 'A5 · se abre el iris lima'], [A6, 'marca', 'A6 · el aro lima se cierra (entra la leyenda)'], [A6 + 1.5, 'acento', 'A6 · la C abraza el punto'], [A6 + 3, 'acento', 'A6 · nombre y titular'], [A6 + 4, 'acento', 'A6 · botón «Probalo 30 días gratis»']] };
 }
 
@@ -123,15 +125,14 @@ function r3() {
 <div class="v-otp">${[4, 1, 9, 0, 3, 7].map((n, i) => `<i><b class="sq" style="${q(r(5 + i * .25), .12)}">${n}</b></i>`).join('')}</div>
 <div class="cb-go"><span>Verificar</span><span class="ok sq" style="${q(r(6.5), .3)}">✓ Verificado</span></div></div>`, dur, { zm: 2.7, w: 290 })}</div></div>`;
     }),
-    shot(7.5, 11.5, { tone: gb, bg: ondasB(W, H, { fx: .86, fy: .84, k: .8 }), que: 'Dos consultorios separados; en uno, tres personas con su rol', acc: [[8, 'la línea que separa'], [8.5, 'el otro consultorio'], [9.5, 'cambia el texto · rol «Titular»'], [10, 'rol «Profesional»'], [10.5, 'rol «Secretaría»']] }, (r, dur) => {
+    shot(7.5, 11.5, { tone: gb, bg: ondasB(W, H, { fx: .86, fy: .84, k: .8 }), que: 'El consultorio: tres personas con su rol', acc: [[8.5, 'rol «Titular»'], [9, 'rol «Profesional»'], [9.5, 'rol «Secretaría»']] }, (r, dur) => {
       const q = sqAt(dur), tg = (t) => ` sq s1" style="${q(r(t), .2)}`;
-      return `<div class="v-safe">${brand('t-navy', true)}<div class="v-cap2 velo">${cap(['Cada consultorio', 've solo lo suyo'], r(7.5), { x: r(9.4) })}${cap(['Cada persona, lo que', 'su rol necesita'], r(9.5), { c: 'm' })}</div><div class="v-grow mid">${scn(`<div class="v-wall sc">
+      return `<div class="v-safe">${brand('t-navy', true)}<div class="v-cap2 velo">${cap(['Cada persona, lo que', 'su rol necesita'], r(7.5), { c: 'm' })}</div><div class="v-grow mid">${scn(`<div class="v-wall sc">
 <div class="card pad v-rise" style="--d:${r(7.5)}"><div class="v-sec"><span class="cm">CA</span>Consultorio Almagro</div>
-<div class="rowl" style="padding-top:0">${JP}<div><b>Lic. Julia Paredes</b></div><span class="tag attending${tg(9.5)}">Titular</span></div>
-<div class="rowl">${MS}<div><b>Lic. Martín Sosa</b></div><span class="tag confirmed${tg(10)}">Profesional</span></div>
-<div class="rowl">${PR}<div><b>Paula Rivas</b></div><span class="tag insala${tg(10.5)}">Secretaría</span></div></div>
-<div class="v-sep v-fade" style="--d:${r(8)}">${CANDADO}Cada consultorio, por separado</div>
-<div class="card pad dim v-rise" style="--d:${r(8.5)}"><div class="v-sec"><span class="cm" style="background:#6a7b96">CN</span>Consultorio Núñez</div>${persona(DR, 'Dr. Diego Roldán', 'Titular', 'pending', ' style="padding-top:0"')}</div></div>`, dur, { zm: 2.7, rise: false })}</div></div>`;
+<div class="rowl" style="padding-top:0">${JP}<div><b>Lic. Julia Paredes</b></div><span class="tag attending${tg(8.5)}">Titular</span></div>
+<div class="rowl">${MS}<div><b>Lic. Martín Sosa</b></div><span class="tag confirmed${tg(9)}">Profesional</span></div>
+<div class="rowl">${PR}<div><b>Paula Rivas</b></div><span class="tag insala${tg(9.5)}">Secretaría</span></div></div>
+</div>`, dur, { zm: 2.7, rise: false })}</div></div>`;
     }),
     shot(11.5, 15, { tone: app, bg: bruma(W, H), que: 'La historia clínica: «Solo vos» y «Compartida con vos»', acc: [[12.5, 'ficha «Solo vos»'], [13.5, 'ficha «Compartida con vos»']] }, (r, dur) => {
       const q = sqAt(dur);
@@ -155,7 +156,7 @@ function r3() {
 <div class="rowl"><div><b>Sesión grupal</b><em>Servicio · archivado el 28 oct</em></div><span class="v-btn">Restaurar</span></div></div>`, dur, { zm: 2.7, w: 330 })}</div></div>`;
     }),
     shot(21.5, END, { tone: gb, bg: ondasB(W, H, { fx: .88, fy: .84, k: .9, dot: false }), que: 'Cierre: C2 «la O encendida» sobre Navy', acc: [[22, 'C2 · suben las letras'], [23, 'C2 · se enciende el punto y se dibuja la O'], [25, 'C2 · late el punto · «Más en la bio»']] }, (r) =>
-      `<div class="v-safe" style="justify-content:center">${cap(['Tus datos,', 'cuidados'], r(21.5), { c: 'xl' })}<div data-t0="22" style="margin-top:120px">${c2.svg.replace('class="v-mo c2"', 'class="v-mo c2 v-c2"')}</div><div class="v-url v-up" style="--d:${r(24.5)}">${DATOS.web}</div><div class="v-bio v-up" style="--d:${r(25)};margin-top:64px;color:#fff;font-size:30px">Más en la bio</div></div>`),
+      `<div class="v-safe" style="justify-content:center">${cap(['Tus datos,', 'cuidados'], r(21.5), { c: 'xl' })}<div data-t0="22" style="margin-top:120px">${c2.svg.replace('class="v-mo c2"', 'class="v-mo c2 v-c2"')}</div><div class="v-bio v-up" style="--d:${r(25)};margin-top:64px;color:#fff;font-size:30px">Más en la bio</div></div>`),
   ];
   return { id: 'r3-datos-cuidados', name: 'R3 · Tus datos, cuidados', tipo: 'reel', fmt: 916, dur: END, ley: null, shots, ov: [a, { css: c2.css, html: '' }],
     marcas: [[0, 'marca', 'A5 · apertura, con la pregunta escrita'], [1.5, 'acento', 'A5 · la pantalla se encoge al sello'], [3, 'marca', 'A5 · se abre el iris lima']] };
@@ -170,11 +171,11 @@ function oferta(fmt) {
   const { W, H } = F[fmt], END = 13, v = fmt === 916;
   const shots = [
     shot(0, 3.5, { tone: gb, ley: 1, bg: ondasB(W, H, { fx: .8, fy: v ? .27 : .25 }), que: 'Portada: «Oferta lanzamiento»', acc: [[.5, 'segundo renglón'], [1, 'tercer renglón'], [1.5, 'punto lima del titular'], [2, 'hasta cuándo']] }, (r) =>
-      `<div class="v-safe">${brand('t-navy')}<div class="v-end velo"><div class="v-chip v-pop" style="--d:-1">Oferta lanzamiento</div><div class="v-k">Planes Consultorio y Clínica</div>${cap(['Pagás el año', 'y tu sitio web', 'va bonificado'], 0, { ds: [-1, .5, 1] })}<div class="v-sub v-up" style="--d:2">Hasta el ${HASTA}.</div></div></div>`),
-    shot(3.5, 7.5, { tone: gb, ley: 1, bg: ondasB(W, H, { fx: .12, fy: .64, k: .8 }), que: 'Qué es el Sitio: la página del consultorio', acc: [[4, 'la página'], [4.5, 'profesionales'], [5, 'servicios'], [5.5, 'el precio']] }, (r, dur) =>
-      `<div class="v-safe">${brand('t-navy', true)}<div class="velo"><div class="v-k">Qué es el Sitio</div>${cap(['La página', 'de tu consultorio'], r(3.5), { c: 'm' })}<div class="v-sub v-up" style="--d:${r(5.5)}">Vale <b>$&nbsp;149.000</b> por única vez.</div></div><div class="v-grow"><div class="v-site" style="--d:${r(4)}">${scn(S.site(), dur, { zm: v ? 2.3 : 2.1, w: 340 })}</div></div></div>`),
+      `<div class="v-safe">${brand('t-navy')}<div class="v-end velo"><div class="v-chip v-pop" style="--d:-1">Oferta lanzamiento</div><div class="v-k">Planes Consultorio y Clínica</div>${cap(['Pagás el año', 'completo y tu sitio', 'web va bonificado'], 0, { ds: [-1, .5, 1], c: 'm' })}<div class="v-sub v-up" style="--d:2">Hasta el ${HASTA}.</div></div></div>`),
+    shot(3.5, 7.5, { tone: gb, ley: 1, bg: ondasB(W, H, { fx: .12, fy: .64, k: .8 }), que: 'Qué es el Sitio: la página del consultorio', acc: [[4, 'la página'], [4.5, 'profesionales'], [5, 'servicios'], [5.5, 'qué trae']] }, (r, dur) =>
+      `<div class="v-safe">${brand('t-navy', true)}<div class="velo"><div class="v-k">Qué es el Sitio</div>${cap(['La página', 'de tu consultorio'], r(3.5), { c: 'm' })}<div class="v-sub v-up" style="--d:${r(5.5)}">Turnos, servicios, profesionales y contacto.</div></div><div class="v-grow"><div class="v-site" style="--d:${r(4)}">${scn(S.site(), dur, { zm: v ? 2.3 : 2.1, w: 340 })}</div></div></div>`),
     shot(7.5, END, { tone: gb, ley: 1, bg: ondasB(W, H, { fx: .84, fy: v ? .3 : .26, k: .8 }), que: 'Cómo funciona, en tres pasos', acc: [[8, 'paso 1 · punto lima del titular'], [8.5, 'paso 2'], [9, 'paso 3'], [9.5, 'vigencia'], [10.5, 'botón']] }, (r) =>
-      `<div class="v-safe">${lockA1(7.2, 't-navy', 72)}<div class="v-end velo"><div class="v-k">Oferta lanzamiento</div>${cap(['Tres pasos'], r(7.5))}<ul class="v-list" style="margin-top:44px">${[['Elegís Consultorio o Clínica.', 8], ['Pagás el año, con 15&nbsp;% menos.', 8.5], ['Tu sitio web queda bonificado.', 9]].map(([l, t]) => `<li class="v-up" style="--d:${r(t)}">${l}</li>`).join('')}</ul><div class="v-fine v-up" style="--d:${r(9.5)}">Mientras la suscripción esté paga.<br>Del ${DESDE} al ${HASTA}.</div><div style="margin-top:44px">${cta('Condiciones · link en la bio', r(10.5))}</div></div></div>`),
+      `<div class="v-safe">${lockA1(7.2, 't-navy', 72)}<div class="v-end velo"><div class="v-k">Oferta lanzamiento</div>${cap(['Tres pasos'], r(7.5))}<ul class="v-list" style="margin-top:44px">${[['Elegís Consultorio o Clínica.', 8], ['Abonás el año entero.', 8.5], ['El sitio web queda bonificado.', 9]].map(([l, t]) => `<li class="v-up" style="--d:${r(t)}">${l}</li>`).join('')}</ul><div class="v-fine v-up" style="--d:${r(9.5)}">Del ${DESDE} al ${HASTA}.</div><div style="margin-top:44px">${cta('Condiciones · link en la bio', r(10.5))}</div></div></div>`),
   ];
   return { id: 'promo-oferta-lanzamiento' + (v ? '' : '-4x5'), name: 'Promo · Oferta lanzamiento', tipo: v ? 'promo' : 'feed', fmt, dur: END, ley: [0, END], shots, ov: [{ css: '', html: `<div class="v-ley">${LEY}</div>` }], marcas: [] };
 }

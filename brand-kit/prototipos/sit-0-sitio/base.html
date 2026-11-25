@@ -124,12 +124,33 @@ svg.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-wid
 .ptog[aria-pressed="true"]{background:#c8f564;color:#0f1e33}
 .ptog:focus-visible{outline:2px solid #c8f564;outline-offset:2px}
 @media(max-width:620px){.pbar .pseg{width:auto;flex:1 1 40%;min-width:0}.pbar .pseg button{padding:0 4px;font-size:12px}.ptog{min-height:44px}}
+
+/* 25-nov · Mapa de Google por dirección (16:9). El iframe tapa la lámina de abajo; si no carga, la lámina queda. */
+.gmap{position:relative;display:block;width:100%;aspect-ratio:16/9;overflow:hidden;background:var(--sky-100)}
+.gmap>svg,.gmap>.gmap-fb{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto}
+.gmap-fb{display:grid;place-items:center;color:var(--sky-700)}.gmap-fb svg{width:32px;height:32px}
+.gmap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+/* Base: el mapa va chico, debajo de la dirección (solo con «Con dirección»). */
+/* Con el mapa la pantalla puede pasar el alto del celular: el cuerpo crece y la Centrada arranca arriba (el margin-block:auto
+   de .b1-in la sigue centrando cuando sobra lugar). Sin esto, el logo quedaba cortado arriba. */
+body{height:auto}.b1{justify-content:flex-start}
+.bmap{width:100%;max-width:360px;margin-top:14px;border-radius:16px;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(15,30,51,.12)}
+.b1 .bmap{margin-inline:auto}
+.info a{display:inline-flex;gap:7px;align-items:center;min-height:44px;text-underline-offset:3px;font-weight:600}
+.info a .ic{width:15px;height:15px}
+/* 25-nov · Imagen propia del lateral de «Partida» (BASE_SIDE): se recorta 1:1 (1600 × 1600 px) y se pinta con
+   object-fit: cover y el punto de foco, con un velo del color profundo (como components/sede/base/base.module.css). */
+.b2-a{isolation:isolate}
+.side-photo{position:absolute;inset:0;z-index:-2;width:100%;height:100%;display:block}
+.side-veil{position:absolute;inset:0;z-index:-1;background:linear-gradient(to top,var(--deep) 0%,color-mix(in srgb,var(--deep) 85%,transparent) 60%,color-mix(in srgb,var(--deep) 35%,transparent) 100%)}
+.b2-a[data-photo]::before,.b2-a[data-photo] .mark{display:none}
 </style>
 </head>
 <body>
 <div class="pbar" role="region" aria-label="Controles del prototipo (no son parte del sitio)">
 <a href="index.html">← SIT-0</a><span class="pbar-t">Base <i>Incluido</i></span>
 <button type="button" class="ptog" id="tog-info" aria-pressed="false">Con dirección</button>
+<button type="button" class="ptog" id="tog-photo" aria-pressed="false">Con foto (Partida)</button>
 <div class="pseg" role="group" aria-label="Variante"><button type="button" data-variant="1" aria-pressed="true">1 · Centrada</button><button type="button" data-variant="2" aria-pressed="false">2 · Partida</button></div>
 <div class="pseg" role="group" aria-label="Consultorio de ejemplo"><button type="button" data-clinic="alameda" aria-pressed="true">Alameda</button><button type="button" data-clinic="salvatierra" aria-pressed="false">Salvatierra</button></div>
 </div>
@@ -149,7 +170,7 @@ const CLINICS = {
     openingSummary: "Lunes a viernes de 8 a 20 h · Sábados de 9 a 13 h",
     visitNote: "Traé tu orden médica y los estudios que tengas. Vení con ropa cómoda.", /* NUEVO («Antes de venir») */
     locations: [
-      { name: "Sede Echesortu", address: "Mendoza 3840, PB", city: "Rosario", province: "Santa Fe", note: "A dos cuadras de Av. Francia. Entrada con rampa." /* NUEVO */ },
+      { name: "Sede Echesortu", address: "Mendoza 3840", line2: "PB", city: "Rosario", province: "Santa Fe", note: "A dos cuadras de Av. Francia. Entrada con rampa." /* NUEVO */ },
       { name: "Sede Fisherton", address: "Brassey 8215", city: "Rosario", province: "Santa Fe", note: "Se puede estacionar sobre la calle." }
     ],
     coverages: ["OSDE", "Swiss Medical", "Galeno", "Sancor Salud", "IAPOS", "PAMI", "Medifé", "OSECAC", "Federada Salud", "Avalian"],
@@ -184,7 +205,7 @@ const CLINICS = {
     phone: null, whatsapp: "351 555-0177", instagram: "salvatierra.osteopatia",
     openingSummary: "Lunes a jueves de 9 a 13 y de 15 a 19:30 h · Viernes de 9 a 13 h",
     visitNote: "Si tenés estudios o una derivación, traelos. La primera consulta dura una hora.",
-    locations: [{ name: "Consultorio", address: "Obispo Trejo 1180, 3.º A", city: "Córdoba", province: "Córdoba", note: "Tocá el timbre 3 A. Hay ascensor." }],
+    locations: [{ name: "Consultorio", address: "Obispo Trejo 1180", line2: "3.º A", city: "Córdoba", province: "Córdoba", note: "Tocá el timbre 3 A. Hay ascensor." }],
     coverages: [],
     services: [
       { name: "Osteopatía · primera consulta", desc: "Entrevista, evaluación y primer tratamiento." },
@@ -231,7 +252,18 @@ function serviceList(c) {
   }).filter(s => s.by.length);
 }
 const priceLabel = s => s.price == null ? "" : (s.from ? "desde " : "") + ars(s.price);
-const placeText = l => [l.address, l.city && l.province && l.province !== l.city ? l.city + ", " + l.province : l.city].filter(Boolean).join(" · ");
+const placeText = l => [street(l), l.city && l.province && l.province !== l.city ? l.city + ", " + l.province : l.city].filter(Boolean).join(" · ");
+/* 25-nov · Mapa con la dirección exacta. La búsqueda va SIN piso ni depto (`line2`): «PB» o «3.º A» confunden a Google y
+   el pin cae en otra cuadra. Embed sin clave por texto (`maps?q=…&output=embed`) + el link oficial `?api=1&query=`
+   (el mismo formato que `locationMapsUrl`, lib/clinic-site-logic.ts:106). Debajo del iframe queda el dibujo de siempre:
+   si el mapa no carga (sin red, bloqueador, CSP), se ve la lámina y siguen la dirección y el botón. */
+const street = l => [l.address, l.line2].filter(Boolean).join(", ");
+const mapQ = l => [l.address, l.city, l.province, "Argentina"].filter((v, k, a) => v && a.indexOf(v) === k).join(", ");
+const mapOpen = l => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(mapQ(l));
+const mapEmbed = l => "https://www.google.com/maps?q=" + encodeURIComponent(mapQ(l)) + "&z=16&hl=es&output=embed";
+const gmap = (l, under) => `<div class="gmap">${under || `<span class="gmap-fb">${IC.pin}</span>`}<iframe src="${mapEmbed(l)}" loading="lazy" title="Mapa de Google: ${esc(mapQ(l))}" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe></div>`;
+const openMaps = (l, cls, label, where) => `<a class="${cls}" href="${mapOpen(l)}" target="_blank" rel="noopener">${label || "Abrir en Google Maps"}<span class="sr">${where ? " de " + esc(where) : ""} (se abre en otra pestaña)</span>${IC.out}</a>`;
+
 const todayDow = () => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(new Intl.DateTimeFormat("en-US", { timeZone: "America/Argentina/Buenos_Aires", weekday: "short" }).format(new Date()));
 const daysOf = p => WEEK.filter(d => proDay(p, d).length).map(d => DSHORT[d]);
 
@@ -285,11 +317,13 @@ function setClinic(key) {
 }
 
 
-let V = Q.get("v") === "2" ? 2 : 1, INFO = Q.get("info") === "1";
+let V = Q.get("v") === "2" ? 2 : 1, INFO = Q.get("info") === "1", PHOTO = Q.get("foto") === "1";
+/* Ilustración 1:1 en el lugar de la foto del lateral (viewBox 1600 × 1600 = la medida que guarda la app). */
+const sidePhoto = () => `<svg class="side-photo" viewBox="0 0 1600 1600" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Ilustración de ejemplo en el lugar de la foto del lateral (1:1, 1600 × 1600 px)"><rect width="1600" height="1600" style="fill:var(--sky-300)"/><rect y="1080" width="1600" height="520" style="fill:var(--sky-500)"/><rect x="180" y="260" width="520" height="640" rx="24" fill="#fff" opacity=".55"/><rect x="900" y="420" width="480" height="660" rx="24" style="fill:var(--sky-200)"/><circle cx="1180" cy="300" r="120" style="fill:var(--lime-300)"/><rect x="260" y="980" width="760" height="110" rx="40" style="fill:var(--sky-700)"/></svg>`;
 function render(c, key) {
   const logo = LOGOS[key], l = c.locations[0];
   const ctas = `<div class="ctas"><a class="btn btn-p" href="#" data-proto="abre el turnero del consultorio (/c/${c.slug}/booking)">${IC.cal}Sacar turno</a><a class="btn btn-g" href="#" data-proto="abre el ingreso del portal del paciente">${IC.user}Ingresar</a></div><p class="help">¿Ya tenés un turno? Ingresá para verlo o cambiarlo.</p>`;
-  const info = INFO ? `<p class="info"><span>${IC.pin}${esc(placeText(l))}</span><span>${IC.chat}${esc(c.whatsapp)}</span></p>` : "";
+  const info = INFO ? `<p class="info"><span>${IC.pin}${esc(placeText(l))}</span>${c.whatsapp ? `<span>${IC.chat}${esc(c.whatsapp)}</span>` : ""}${openMaps(l, "", "Abrir en Google Maps")}</p><div class="bmap">${gmap(l)}</div>` : "";
   const made = `<p class="made">Hecho con <a href="#" data-proto="lleva a consultorio-online.com">Consultorio Online</a></p>`;
   return V === 1 ? `
 <main class="b1">
@@ -298,7 +332,7 @@ function render(c, key) {
   ${made}
 </main>` : `
 <main class="b2">
-  <div class="b2-a"><span class="mark" aria-hidden="true">${logo}</span><span class="logo">${logo}</span><h1>${esc(c.name)}</h1></div>
+  <div class="b2-a"${PHOTO ? " data-photo" : ""}>${PHOTO ? sidePhoto() + `<span class="side-veil" aria-hidden="true"></span>` : ""}<span class="mark" aria-hidden="true">${logo}</span><span class="logo">${logo}</span><h1>${esc(c.name)}</h1></div>
   <div class="b2-b"><div class="b2-in">${c.tagline ? `<p class="tag">${esc(c.tagline)}</p>` : ""}${ctas}${info}</div>${made}</div>
 </main>`;
 }
@@ -307,9 +341,12 @@ document.addEventListener("click", e => {
   if (v) { V = +v.dataset.variant; document.querySelectorAll("[data-variant]").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.variant === V))); setClinic(CUR); }
   const t = e.target.closest("#tog-info");
   if (t) { INFO = !INFO; t.setAttribute("aria-pressed", String(INFO)); setClinic(CUR); }
+  const ph = e.target.closest("#tog-photo");
+  if (ph) { PHOTO = !PHOTO; ph.setAttribute("aria-pressed", String(PHOTO)); if (PHOTO && V !== 2) { V = 2; document.querySelectorAll("[data-variant]").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.variant === V))); } setClinic(CUR); }
 });
 document.querySelectorAll("[data-variant]").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.variant === V)));
 document.getElementById("tog-info").setAttribute("aria-pressed", String(INFO));
+document.getElementById("tog-photo").setAttribute("aria-pressed", String(PHOTO));
 setClinic(CUR);
 </script>
 </body>

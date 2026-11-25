@@ -204,6 +204,45 @@ h3{font-size:16px;font-weight:700;letter-spacing:-.01em}
 .opt:has(input:checked){border-color:var(--sky-700);box-shadow:0 0 0 3px rgba(31,79,190,.14)}
 .opt input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--sky-700)}
 .opt b{display:block;font-size:15px}.opt span{font-size:13px;color:var(--navy-500)}
+
+/* 25-nov · Medidas de cada foto (las de la app: SITE_IMAGE_SPECS, lib/site-image-logic.ts:36) y vista del recorte. */
+.spec{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:12.5px;color:var(--navy-500);margin-top:4px}
+.spec b,.sects .spec b{display:inline;font-size:inherit;font-weight:700;color:var(--navy-700)}
+.spec .r{font:700 11px/1 ui-monospace,Menlo,monospace;background:var(--sky-100);color:var(--sky-700);border-radius:6px;padding:4px 6px}
+.crop{position:relative;width:132px;aspect-ratio:3/2;border-radius:10px;overflow:hidden;flex:none;background:linear-gradient(150deg,var(--sky-300),var(--sky-600))}
+.crop::before{content:"";position:absolute;right:8%;top:-12%;width:44%;aspect-ratio:1;border-radius:50%;background:var(--lime-300)}
+.crop i{position:absolute;top:0;bottom:0;left:50%;translate:-50% 0;border:2px solid #fff;box-shadow:0 0 0 999px rgba(15,30,51,.45);border-radius:4px}
+.crop[data-r="4:3"] i{aspect-ratio:4/3}.crop[data-r="1:1"] i{aspect-ratio:1}
+.crop i::after{content:attr(data-l);position:absolute;left:4px;bottom:4px;font:700 10px/1 ui-monospace,Menlo,monospace;color:#fff;background:rgba(15,30,51,.6);border-radius:4px;padding:3px 4px}
+.crop-h{font-size:12.5px;color:var(--navy-500);line-height:1.4}
+/* 25-nov · Dirección con autocompletado (maqueta de Places) y vista del pin. */
+.seg{display:inline-flex;flex-wrap:wrap;gap:6px}
+.seg button{min-height:44px;padding:0 14px;border-radius:999px;border:1.5px solid var(--line);background:#fff;font-weight:600;font-size:13.5px}
+.seg button[aria-pressed="true"]{border-color:var(--sky-700);box-shadow:0 0 0 3px rgba(31,79,190,.14)}
+.ac{position:relative}
+.ac .k-input{padding-left:40px}
+.ac>svg{position:absolute;left:13px;top:13px;color:var(--navy-400)}
+.ac-list{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:20;background:#fff;border-radius:14px;box-shadow:0 18px 40px -12px rgba(15,30,51,.35),0 0 0 1px var(--line);padding:6px;display:grid;gap:2px}
+.ac-list [role="option"]{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;align-items:start;padding:10px;border-radius:10px;cursor:pointer;min-height:44px}
+.ac-list [role="option"] svg{margin-top:2px;color:var(--navy-400)}
+.ac-list [role="option"] b{display:block;font-size:14.5px}
+.ac-list [role="option"] span{font-size:13px;color:var(--navy-500)}
+.ac-list [aria-selected="true"]{background:var(--sky-50);box-shadow:inset 0 0 0 1.5px var(--sky-200)}
+.ac-list mark{background:none;color:inherit;font-weight:800}
+.ac-by{font-size:11px;color:var(--navy-400);text-align:right;padding:4px 8px 2px}
+.ac-empty{padding:10px;font-size:13px;color:var(--navy-500)}
+.addr-g{display:grid;gap:12px;grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+.addr-g .w{grid-column:1/-1}
+@media(min-width:640px){.addr-g{grid-template-columns:minmax(0,2.2fr) minmax(0,1fr) minmax(0,1fr)}.addr-g .w{grid-column:auto}}
+.k-input[readonly]{background:var(--bg-panel);color:var(--navy-700)}
+.ok-chip{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:var(--success-fg);background:var(--success-bg);border:1px solid var(--success-border);border-radius:999px;padding:3px 10px}
+.warn-chip{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:var(--warn-fg);background:var(--warn-bg);border:1px solid var(--warn-border);border-radius:999px;padding:3px 10px}
+.pinmap{position:relative;max-width:520px;border-radius:14px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--line);background:#eef2f6;touch-action:none}
+.pinmap svg.mp{display:block;width:100%;aspect-ratio:16/9}
+.pin{position:absolute;width:44px;height:44px;margin:-44px 0 0 -22px;border:0;background:none;padding:0;cursor:grab;display:grid;place-items:end center}
+.pin:active{cursor:grabbing}
+.pin svg{width:34px;height:42px;filter:drop-shadow(0 4px 6px rgba(15,30,51,.35))}
+.pin-h{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:space-between;font-size:13px;color:var(--navy-700)}
 [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -233,10 +272,42 @@ h3{font-size:16px;font-weight:700;letter-spacing:-.01em}
           <div class="note note-ok" id="n-pedido" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span><b>Recibimos tu pedido del Sitio.</b> Te escribimos al mail del consultorio para coordinar el pago y la puesta a punto. Mientras tanto, tu página sigue como está.</span></div>
         </section>
 
+
+        <!-- 25-nov · Dónde queda: dirección exacta con autocompletado y pin. Visible en los tres estados (Base también la usa). -->
+        <section class="card" aria-labelledby="c-addr">
+          <div class="sec-h"><h2 id="c-addr">Dónde queda</h2><span class="k-hint">Es la misma dirección de Configuración › Sedes.</span></div>
+          <p class="lead">Elegí la dirección de la lista para que el mapa de tu sitio marque el lugar exacto. El piso o el depto van aparte: no se usan para ubicar el mapa.</p>
+          <div class="seg" role="group" aria-label="Sede" id="addr-sede"></div>
+          <div class="k-field">
+            <label class="k-label" for="addr-q" id="addr-l">Buscá la dirección <span id="addr-state"></span></label>
+            <div class="ac">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+              <input class="k-input" id="addr-q" type="text" autocomplete="off" spellcheck="false" placeholder="Calle y número, por ejemplo «Mendoza 3840»" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="addr-list" aria-describedby="addr-h">
+              <div class="ac-list" id="addr-list" role="listbox" aria-label="Direcciones sugeridas" hidden></div>
+            </div>
+            <span class="k-hint" id="addr-h">Escribí la calle y el número y elegí una opción. Si no aparece, revisá la altura o probá con la esquina.</span>
+          </div>
+          <div class="addr-g">
+            <div class="k-field"><label class="k-label" for="addr-street">Calle</label><input class="k-input" id="addr-street" readonly></div>
+            <div class="k-field"><label class="k-label" for="addr-num">Número</label><input class="k-input" id="addr-num" readonly></div>
+            <div class="k-field w"><label class="k-label" for="addr-l2">Piso / depto</label><input class="k-input" id="addr-l2" placeholder="Opcional"></div>
+            <div class="k-field"><label class="k-label" for="addr-city">Localidad</label><input class="k-input" id="addr-city" readonly></div>
+            <div class="k-field"><label class="k-label" for="addr-prov">Provincia</label><input class="k-input" id="addr-prov" readonly></div>
+            <div class="k-field w"><label class="k-label" for="addr-cp">Código postal</label><input class="k-input" id="addr-cp" readonly></div>
+          </div>
+          <div id="addr-map" hidden>
+            <div class="pinmap" id="pinmap"><svg class="mp" viewBox="0 0 320 180" aria-hidden="true" id="pinmap-svg"></svg><button class="pin" type="button" id="pin" aria-describedby="pin-h"><svg viewBox="0 0 34 42" aria-hidden="true"><path d="M17 41s15-13.5 15-24.5A15 15 0 0 0 2 16.5C2 27.5 17 41 17 41z" fill="#d93025"/><circle cx="17" cy="16" r="5.5" fill="#fff"/></svg><span class="sr">Pin del consultorio. Movelo con las flechas.</span></button></div>
+            <div class="pin-h" style="margin-top:8px"><span id="pin-h">¿El pin está bien? Si no, arrastralo hasta la puerta.</span><span class="row" style="gap:4px 12px"><button class="lnk" type="button" id="pin-reset" hidden>Volver al pin de la dirección</button><a class="lnk" id="addr-open" href="#" target="_blank" rel="noopener">Ver en Google Maps</a></span></div>
+            <p class="k-hint" id="pin-st" role="status"></p>
+          </div>
+        </section>
+
         <!-- ESTADOS «Base» y «Pedido enviado»: lo poco que se edita + la comparación -->
         <section class="card" data-show="base pedido" aria-labelledby="c-base">
           <h2 id="c-base">Lo que muestra tu página</h2>
-          <div class="k-field"><label class="k-label" for="f-tag0">Frase</label><input class="k-input" id="f-tag0" value="Kinesiología y rehabilitación en Rosario"><span class="k-hint">Va debajo del nombre. Una línea. El logo se cambia en General.</span></div>
+          <div class="k-field"><label class="k-label" for="f-tag0">Frase</label><input class="k-input" id="f-tag0" value="Kinesiología y rehabilitación en Rosario"><span class="k-hint">Va debajo del nombre. Una línea. El logo se cambia en General: PNG o JPG de hasta 3000 px y 1 MB, sin recorte (cuadrado u horizontal; mejor PNG con fondo transparente).</span></div>
+          <div class="k-field"><span class="k-label">Imagen del costado <span class="k-hint" style="font-weight:400">Solo en el diseño «Partida»</span></span>
+            <div class="drop"><span class="crop" data-r="1:1" aria-hidden="true"><i data-l="1:1"></i></span><div style="flex:1;min-width:180px"><b>Todavía no subiste una imagen</b><span class="spec"><span class="r">1:1</span><span>Recomendado: <b>1600 × 1600 px, 1:1</b></span><span>· mínimo 1200 × 1200 px</span></span><p class="crop-h">Al subirla la recortás cuadrada: lo que queda dentro del marco es lo que se ve. El nombre y el logo van encima.</p></div><button class="k-btn k-btn-ghost" type="button" data-toast="Abre el selector de archivos y después el recorte 1:1">Subir imagen</button></div></div>
           <div class="k-field"><span class="k-label">Colores del sitio y del turnero</span><div class="pal" data-pal></div></div>
         </section>
 
@@ -286,7 +357,7 @@ h3{font-size:16px;font-weight:700;letter-spacing:-.01em}
         <section class="card" data-show="sitio" aria-labelledby="e-por">
           <h2 id="e-por">Portada</h2>
           <div class="k-field"><span class="k-label">Foto de portada <span class="np">Campo nuevo</span></span>
-            <div class="drop"><span class="pv" aria-hidden="true"></span><div style="flex:1;min-width:180px"><b>Todavía no subiste una foto</b><p class="k-hint">Mientras tanto se ve una lámina con tus colores. Una foto horizontal del consultorio, sin pacientes.</p></div><button class="k-btn k-btn-ghost" type="button" data-toast="Abre el selector de archivos">Subir foto</button></div></div>
+            <div class="drop"><span class="crop" data-r="4:3" aria-hidden="true"><i data-l="4:3"></i></span><div style="flex:1;min-width:180px"><b>Todavía no subiste una foto</b><span class="spec"><span class="r">4:3</span><span>Recomendado: <b>1600 × 1200 px, 4:3</b></span><span>· mínimo 1200 × 900 px</span></span><p class="crop-h">Mientras tanto se ve una lámina con tus colores. Una foto horizontal del consultorio, sin pacientes. Al subirla la recortás en 4:3 y elegís qué parte queda al centro.</p></div><button class="k-btn k-btn-ghost" type="button" data-toast="Abre el selector de archivos y después el recorte 4:3">Subir foto</button></div></div>
           <div class="k-field"><label class="k-label" for="f-tag">Frase</label><input class="k-input" id="f-tag" value="Kinesiología y rehabilitación en Rosario"><span class="k-hint">Una línea. En el estilo Editorial es el título principal.</span></div>
           <div class="k-field"><label class="k-label" for="f-desc">Descripción</label><textarea class="k-input" id="f-desc" rows="4">Somos un equipo de kinesiólogos que trabaja en conjunto. Acompañamos lesiones deportivas, postoperatorios, dolores de columna y rehabilitación respiratoria, en sesiones individuales y con un plan conversado con vos.</textarea><span class="k-hint">Es la misma descripción que usa el directorio.</span></div>
         </section>
@@ -294,18 +365,18 @@ h3{font-size:16px;font-weight:700;letter-spacing:-.01em}
         <section class="card" data-show="sitio" aria-labelledby="e-sec">
           <div><h2 id="e-sec">Secciones</h2><p class="lead" style="margin-top:4px">Casi todo se arma solo con lo que ya está en la app. Acá elegís qué se muestra.</p></div>
           <ul class="sects">
-            <li><b>Profesionales</b><p>Sale de Equipo: nombre, especialidad, matrícula y la foto de quien eligió mostrarla.</p><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar Profesionales"></button>
+            <li><b>Profesionales</b><p>Sale de Equipo: nombre, especialidad, matrícula y la foto de quien eligió mostrarla. La foto es cuadrada (1:1) y se guarda a 512 × 512 px: cada uno la sube en Mi perfil.</p><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar Profesionales"></button>
               <span class="optl"><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar la presentación de cada profesional"></button>Mostrar la presentación de cada profesional <span class="np e">Ya existe</span></span></li>
             <li><b>Servicios</b><p>Sale de Servicios: nombre y duración. El valor se muestra solo si el profesional lo permite.</p><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar Servicios"></button>
               <span class="optl"><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar la descripción de cada servicio"></button>Mostrar la descripción de cada servicio <span class="np e">Ya existe</span></span>
               <span class="optl"><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar los valores"></button>Mostrar los valores <span class="np">Campo nuevo</span></span></li>
             <li><b>Horarios</b><p>Sale de las agendas de cada profesional. Se actualiza solo.</p><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar Horarios"></button></li>
-            <li><b>Cómo llegar</b><p>Sale de Sedes: dirección y link al mapa.</p><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar Cómo llegar"></button>
+            <li><b>Cómo llegar</b><p>Sale de Sedes: la dirección, el mapa de Google con el pin y el botón «Abrir en Google Maps». La dirección se elige más abajo, en «Dónde queda».</p><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar Cómo llegar"></button>
               <span class="optl" style="display:grid;gap:6px;align-items:stretch"><label class="k-label" for="f-ind" style="font-size:13.5px">Indicaciones de la Sede Echesortu <span class="np">Campo nuevo</span></label><input class="k-input" id="f-ind" value="A dos cuadras de Av. Francia. Entrada con rampa."></span></li>
             <li><b>Obras sociales</b><p>Sale de las obras sociales activas del consultorio. Sin montos.</p><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar Obras sociales"></button></li>
             <li><b>Antes de venir <span class="np">Campo nuevo</span></b><p>Un texto corto: qué traer, cómo venir vestido.</p><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar Antes de venir"></button>
               <span class="optl" style="display:grid;align-items:stretch"><label class="sr" for="f-antes">Texto de Antes de venir</label><input class="k-input" id="f-antes" value="Traé tu orden médica y los estudios que tengas. Vení con ropa cómoda."></span></li>
-            <li><b>Galería <span class="np">Campo nuevo</span></b><p>Hasta 6 fotos del lugar, con un epígrafe. Sin pacientes.</p><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar Galería"></button>
+            <li><b>Galería <span class="np">Campo nuevo</span></b><p>Hasta 6 fotos del lugar, con un epígrafe. Sin pacientes.</p><span style="grid-column:1"><span class="spec"><span class="r">4:3</span><span>Recomendado: <b>1200 × 900 px, 4:3</b></span><span>· mínimo 800 × 600 px · hasta 6</span></span></span><button class="sw" role="switch" aria-checked="true" aria-label="Mostrar Galería"></button>
               <span class="optl" style="display:block"><span class="gal"><span></span><span></span><span></span><button type="button" aria-label="Agregar foto" data-toast="Abre el selector de archivos">+</button></span></span></li>
           </ul>
         </section>
@@ -387,8 +458,116 @@ document.addEventListener("click", e => {
   else if (t.closest("#send")) { drawer(false); setState("pedido"); window.scrollTo({ top: 0 }); }
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape") drawer(false); });
-const q = new URLSearchParams(location.search).get("s");
-setState(["base", "pedido", "sitio"].includes(q) ? q : "base");
+const qs = new URLSearchParams(location.search).get("s");
+setState(["base", "pedido", "sitio"].includes(qs) ? qs : "base");
+/* ───────── 25-nov · Dónde queda: maqueta del autocompletado tipo Google Places (lista FICTICIA y fija) ─────────
+   En la app serían las sugerencias de Places (New) pedidas desde el server; acá se filtra una lista local. Elegir una
+   llena calle, número, localidad, provincia y CP; el pin se puede arrastrar (o mover con las flechas) para dejarlo en la
+   puerta. Escribir sin elegir deja la dirección «sin verificar». */
+const PLACES = [
+  { street: "Mendoza", num: "3840", city: "Rosario", prov: "Santa Fe", cp: "S2000", hood: "Echesortu", cross: "Av. Francia" },
+  { street: "Mendoza", num: "3840", city: "Mendoza", prov: "Mendoza", cp: "M5500", hood: "Ciudad", cross: "San Martín" },
+  { street: "Mendoza", num: "384", city: "Rosario", prov: "Santa Fe", cp: "S2000", hood: "Centro", cross: "Sarmiento" },
+  { street: "Av. Mendoza", num: "3840", city: "San Juan", prov: "San Juan", cp: "J5400", hood: "Rivadavia", cross: "Av. Libertador" },
+  { street: "Brassey", num: "8215", city: "Rosario", prov: "Santa Fe", cp: "S2009", hood: "Fisherton", cross: "Wilde" },
+  { street: "Brassey", num: "8125", city: "Rosario", prov: "Santa Fe", cp: "S2009", hood: "Fisherton", cross: "Gutiérrez" },
+  { street: "Av. Francia", num: "1350", city: "Rosario", prov: "Santa Fe", cp: "S2000", hood: "Echesortu", cross: "Mendoza" },
+  { street: "Obispo Trejo", num: "1180", city: "Córdoba", prov: "Córdoba", cp: "X5000", hood: "Nueva Córdoba", cross: "Bv. Illia" }
+];
+const SEDES = [
+  { name: "Sede Echesortu", place: 0, line2: "PB" },
+  { name: "Sede Fisherton", place: 4, line2: "" }
+];
+const norm = t => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const placeLine = p => `${p.street} ${p.num}`;
+const placeSec = p => [p.hood !== "Ciudad" ? p.hood : null, p.city, p.prov, "Argentina"].filter((v, k, a) => v && a.indexOf(v) === k).join(", ");
+const placeQ = p => [placeLine(p), p.city, p.prov, "Argentina"].filter((v, k, a) => a.indexOf(v) === k).join(", ");
+const escH = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const PIN_IC = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
+let SEDE = 0, PICK = null, HITS = [], ACT = -1, PIN = { x: 160, y: 96 }, MOVED = false;
+const q = $("#addr-q"), list = $("#addr-list");
+function hl(text, toks) { let h = escH(text); toks.forEach(t => { if (t.length > 1) h = h.replace(new RegExp("(" + t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "i"), "<mark>$1</mark>"); }); return h; }
+function search(v) {
+  const toks = norm(v).split(/[\s,]+/).filter(Boolean);
+  if (norm(v).replace(/\s/g, "").length < 3) return [];
+  return PLACES.filter(p => { const hay = norm(placeLine(p) + " " + placeSec(p)); return toks.every(t => hay.includes(t)); }).slice(0, 5);
+}
+function openList(v) {
+  HITS = search(v); ACT = HITS.length ? 0 : -1;
+  const toks = norm(v).split(/[\s,]+/).filter(Boolean);
+  list.innerHTML = HITS.length
+    ? HITS.map((p, i) => `<div role="option" id="addr-o${i}" aria-selected="${i === ACT}" data-i="${i}">${PIN_IC}<span><b>${hl(placeLine(p), toks)}</b><span>${escH(placeSec(p))}</span></span></div>`).join("") + `<p class="ac-by" aria-hidden="true">Sugerencias de Google</p>`
+    : `<p class="ac-empty">No encontramos esa dirección. Revisá la altura o probá con la calle y la localidad.</p>`;
+  const show = norm(v).replace(/\s/g, "").length >= 3;
+  list.hidden = !show; q.setAttribute("aria-expanded", String(show && HITS.length > 0));
+  q.setAttribute("aria-activedescendant", ACT >= 0 && show ? "addr-o" + ACT : "");
+}
+function closeList() { list.hidden = true; q.setAttribute("aria-expanded", "false"); q.removeAttribute("aria-activedescendant"); }
+function setActive(i) { ACT = i; $$("[role=option]", list).forEach((o, k) => o.setAttribute("aria-selected", String(k === i))); q.setAttribute("aria-activedescendant", "addr-o" + i); }
+function drawMap(p) {
+  // Plano esquemático: la calle elegida en horizontal, la transversal en vertical y manzanas alrededor. En la app es el
+  // mapa real de Google (con el pin arrastrable de la API de JavaScript, o el embed si no se usa clave).
+  $("#pinmap-svg").innerHTML = `<rect width="320" height="180" fill="#eef2f6"/>
+  ${[[-20, -20], [100, -20], [200, -20], [-20, 112], [100, 112], [200, 112]].map(([x, y]) => `<rect x="${x + 14}" y="${y + 14}" width="92" height="74" rx="6" fill="#dfe6ee"/>`).join("")}
+  <rect x="226" y="126" width="70" height="48" rx="6" fill="#cfe9d4"/>
+  <path d="M-10 96H330" stroke="#fff" stroke-width="18"/><path d="M196 -10V190" stroke="#fff" stroke-width="14"/><path d="M84 -10V190" stroke="#fff" stroke-width="10"/>
+  <path d="M-10 96H330" stroke="#f7d774" stroke-width="2" stroke-dasharray="8 8" opacity=".7"/>
+  <text x="14" y="91" font-size="10" font-weight="600" fill="#5a6b87" font-family="Onest,system-ui">${escH(p.street)}</text>
+  <text x="203" y="14" font-size="10" font-weight="600" fill="#5a6b87" font-family="Onest,system-ui">${escH(p.cross)}</text>
+  <text x="232" y="154" font-size="9" fill="#3d7010" font-family="Onest,system-ui">Plaza</text>`;
+}
+function placePin() { const b = $("#pin"); b.style.left = (PIN.x / 320 * 100) + "%"; b.style.top = (PIN.y / 180 * 100) + "%"; }
+function pinStatus() {
+  const dx = PIN.x - 160, dy = PIN.y - 96, m = Math.round(Math.hypot(dx, dy) * 1.6);
+  $("#pin-reset").hidden = !MOVED;
+  $("#pin-st").textContent = MOVED ? (m < 3 ? "El pin está en la dirección." : `Pin movido unos ${m} m. Se guarda esta ubicación para el mapa de tu sitio.`) : "";
+}
+function choose(p, keepL2) {
+  PICK = p; MOVED = false; PIN = { x: 160, y: 96 };
+  q.value = placeQ(p); closeList();
+  $("#addr-street").value = p.street; $("#addr-num").value = p.num; $("#addr-city").value = p.city; $("#addr-prov").value = p.prov; $("#addr-cp").value = p.cp;
+  if (!keepL2) $("#addr-l2").value = "";
+  $("#addr-state").innerHTML = `<span class="ok-chip">${'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width:14px;height:14px"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'}Dirección verificada</span>`;
+  $("#addr-map").hidden = false; drawMap(p); placePin(); pinStatus();
+  $("#addr-open").href = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(placeQ(p));
+}
+function unverify() {
+  PICK = null; ["street", "num", "city", "prov", "cp"].forEach(k => { $("#addr-" + k).value = ""; });
+  $("#addr-map").hidden = true;
+  $("#addr-state").innerHTML = q.value.trim() ? `<span class="warn-chip">Sin verificar: elegí una opción de la lista</span>` : "";
+}
+function setSede(i) {
+  SEDE = i; $$("#addr-sede button").forEach((b, k) => b.setAttribute("aria-pressed", String(k === i)));
+  const sd = SEDES[i]; choose(PLACES[sd.place]); $("#addr-l2").value = sd.line2;
+}
+$("#addr-sede").innerHTML = SEDES.map((sd, i) => `<button type="button" aria-pressed="${i === 0}">${escH(sd.name)}</button>`).join("");
+$$("#addr-sede button").forEach((b, i) => b.addEventListener("click", () => setSede(i)));
+q.addEventListener("input", () => { unverify(); openList(q.value); });
+q.addEventListener("focus", () => { if (!PICK && q.value.trim()) openList(q.value); });
+q.addEventListener("keydown", e => {
+  if (list.hidden || !HITS.length) { if (e.key === "ArrowDown" && q.value.trim()) { openList(q.value); e.preventDefault(); } return; }
+  if (e.key === "ArrowDown") { setActive((ACT + 1) % HITS.length); e.preventDefault(); }
+  else if (e.key === "ArrowUp") { setActive((ACT - 1 + HITS.length) % HITS.length); e.preventDefault(); }
+  else if (e.key === "Enter") { if (ACT >= 0) { choose(HITS[ACT]); e.preventDefault(); } }
+  else if (e.key === "Escape") { closeList(); e.stopPropagation(); }
+});
+list.addEventListener("mousedown", e => { const o = e.target.closest("[role=option]"); if (o) { e.preventDefault(); choose(HITS[+o.dataset.i]); } });
+document.addEventListener("click", e => { if (!e.target.closest(".ac")) closeList(); });
+// Pin arrastrable (puntero) y con flechas (teclado).
+(() => {
+  const map = $("#pinmap"), pin = $("#pin"); let drag = false;
+  const at = e => { const r = map.getBoundingClientRect(); PIN = { x: Math.min(312, Math.max(8, (e.clientX - r.left) / r.width * 320)), y: Math.min(176, Math.max(20, (e.clientY - r.top) / r.height * 180)) }; MOVED = true; placePin(); };
+  pin.addEventListener("pointerdown", e => { drag = true; pin.setPointerCapture(e.pointerId); e.preventDefault(); });
+  pin.addEventListener("pointermove", e => { if (drag) at(e); });
+  pin.addEventListener("pointerup", () => { if (drag) { drag = false; pinStatus(); } });
+  pin.addEventListener("keydown", e => {
+    const d = { ArrowLeft: [-4, 0], ArrowRight: [4, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[e.key]; if (!d) return;
+    e.preventDefault(); PIN = { x: Math.min(312, Math.max(8, PIN.x + d[0])), y: Math.min(176, Math.max(20, PIN.y + d[1])) }; MOVED = true; placePin(); pinStatus();
+  });
+  $("#pin-reset").addEventListener("click", () => { PIN = { x: 160, y: 96 }; MOVED = false; placePin(); pinStatus(); });
+})();
+setSede(0);
+
 </script>
 </body>
 </html>

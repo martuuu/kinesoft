@@ -55,3 +55,20 @@ fallidos y sin scroll horizontal a 1500 y a 390 px.
 
 **No verificado:** Safari y Firefox; el recorte real del perfil en una cuenta de prueba de Instagram; la lectura en un
 celular de verdad.
+
+
+## 25-nov · MKT-4: copy final (manda sobre lo de arriba)
+
+Pedidos de Martin y decisiones de la tanda WA2 (plan §13.2, decisiones 3, 4 y 6):
+
+- **Sin contador «i/N»** en los carruseles: Instagram ya muestra los puntos.
+- **Grilla:** G1 «Agenda por profesional: quién llegó y quién está en atención.» · G2 «Turnos online, desde tu sitio» y
+  «Vos ajustás los parámetros.» · G3 «…con secretario/a» (no «Secretaría»: no es un término del cliente) · G9 30 días.
+- **Leyenda** solo en piezas con prueba gratis u oferta, en banda de 68 px y letra de 18 px (antes 112 px y mayúsculas).
+- **P1 Planes:** sin montos ni %; 30 días gratis «no te pedimos tarjeta»; WhatsApp en los puntos (no se publica hasta
+  `WHATSAPP_MODE=live`). **P2:** «Pagás el año completo…», «Abonás el año entero.», «El sitio web queda bonificado.»,
+  hasta el 31-03-2027. **P3:** «Nivel 2 · Pago único», sin monto ni leyenda, suma «y mapa». **P4:** «desde tu sitio
+  web», paso 1 «Tu sitio ya trae el turnero» (con el sitio Base), sin «Paga la seña» (5 piezas).
+- **Export:** `_fuente/export.mjs` (`npm run redes:png`) deja los PNG de 1080 × 1350 en `out/redes/` (grilla B por
+  defecto, `--var=a` para la A). Verificado: 39 PNG medidos a 1080 × 1350 y mirados.
+- El «Por pulir» de arriba (P5 pieza 4 con la escena de cobros del consultorio, destacadas) sigue abierto.

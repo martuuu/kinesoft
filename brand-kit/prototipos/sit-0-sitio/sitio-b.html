@@ -195,7 +195,8 @@ h3{font-weight:700;letter-spacing:-.02em;line-height:1.15}
 
 /* Cómo llegar */
 .locs{display:grid;gap:28px}
-.plan{display:block;width:100%;aspect-ratio:16/7;border:1px solid var(--ink)}
+.plan{display:block;width:100%}
+.loc .gmap{border:1px solid var(--ink);background:#fff}
 .plan .x{transform-box:fill-box;transform-origin:center;animation:spin 14s linear infinite}
 @keyframes spin{to{rotate:360deg}}
 .loc h3{font-size:clamp(24px,2.6vw,34px);margin-top:6px;letter-spacing:-.03em}
@@ -250,6 +251,12 @@ html.js .dock:not(.on){transform:translateY(100%);visibility:hidden;transition:t
   @keyframes fade{from{opacity:0;transform:translateY(12px)}}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* 25-nov · Mapa de Google por dirección (16:9). El iframe tapa la lámina de abajo; si no carga, la lámina queda. */
+.gmap{position:relative;display:block;width:100%;aspect-ratio:16/9;overflow:hidden;background:var(--sky-100)}
+.gmap>svg,.gmap>.gmap-fb{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto}
+.gmap-fb{display:grid;place-items:center;color:var(--sky-700)}.gmap-fb svg{width:32px;height:32px}
+.gmap iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 </style>
 </head>
 <body>
@@ -272,7 +279,7 @@ const CLINICS = {
     openingSummary: "Lunes a viernes de 8 a 20 h · Sábados de 9 a 13 h",
     visitNote: "Traé tu orden médica y los estudios que tengas. Vení con ropa cómoda.", /* NUEVO («Antes de venir») */
     locations: [
-      { name: "Sede Echesortu", address: "Mendoza 3840, PB", city: "Rosario", province: "Santa Fe", note: "A dos cuadras de Av. Francia. Entrada con rampa." /* NUEVO */ },
+      { name: "Sede Echesortu", address: "Mendoza 3840", line2: "PB", city: "Rosario", province: "Santa Fe", note: "A dos cuadras de Av. Francia. Entrada con rampa." /* NUEVO */ },
       { name: "Sede Fisherton", address: "Brassey 8215", city: "Rosario", province: "Santa Fe", note: "Se puede estacionar sobre la calle." }
     ],
     coverages: ["OSDE", "Swiss Medical", "Galeno", "Sancor Salud", "IAPOS", "PAMI", "Medifé", "OSECAC", "Federada Salud", "Avalian"],
@@ -307,7 +314,7 @@ const CLINICS = {
     phone: null, whatsapp: "351 555-0177", instagram: "salvatierra.osteopatia",
     openingSummary: "Lunes a jueves de 9 a 13 y de 15 a 19:30 h · Viernes de 9 a 13 h",
     visitNote: "Si tenés estudios o una derivación, traelos. La primera consulta dura una hora.",
-    locations: [{ name: "Consultorio", address: "Obispo Trejo 1180, 3.º A", city: "Córdoba", province: "Córdoba", note: "Tocá el timbre 3 A. Hay ascensor." }],
+    locations: [{ name: "Consultorio", address: "Obispo Trejo 1180", line2: "3.º A", city: "Córdoba", province: "Córdoba", note: "Tocá el timbre 3 A. Hay ascensor." }],
     coverages: [],
     services: [
       { name: "Osteopatía · primera consulta", desc: "Entrevista, evaluación y primer tratamiento." },
@@ -354,7 +361,18 @@ function serviceList(c) {
   }).filter(s => s.by.length);
 }
 const priceLabel = s => s.price == null ? "" : (s.from ? "desde " : "") + ars(s.price);
-const placeText = l => [l.address, l.city && l.province && l.province !== l.city ? l.city + ", " + l.province : l.city].filter(Boolean).join(" · ");
+const placeText = l => [street(l), l.city && l.province && l.province !== l.city ? l.city + ", " + l.province : l.city].filter(Boolean).join(" · ");
+/* 25-nov · Mapa con la dirección exacta. La búsqueda va SIN piso ni depto (`line2`): «PB» o «3.º A» confunden a Google y
+   el pin cae en otra cuadra. Embed sin clave por texto (`maps?q=…&output=embed`) + el link oficial `?api=1&query=`
+   (el mismo formato que `locationMapsUrl`, lib/clinic-site-logic.ts:106). Debajo del iframe queda el dibujo de siempre:
+   si el mapa no carga (sin red, bloqueador, CSP), se ve la lámina y siguen la dirección y el botón. */
+const street = l => [l.address, l.line2].filter(Boolean).join(", ");
+const mapQ = l => [l.address, l.city, l.province, "Argentina"].filter((v, k, a) => v && a.indexOf(v) === k).join(", ");
+const mapOpen = l => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(mapQ(l));
+const mapEmbed = l => "https://www.google.com/maps?q=" + encodeURIComponent(mapQ(l)) + "&z=16&hl=es&output=embed";
+const gmap = (l, under) => `<div class="gmap">${under || `<span class="gmap-fb">${IC.pin}</span>`}<iframe src="${mapEmbed(l)}" loading="lazy" title="Mapa de Google: ${esc(mapQ(l))}" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe></div>`;
+const openMaps = (l, cls, label, where) => `<a class="${cls}" href="${mapOpen(l)}" target="_blank" rel="noopener">${label || "Abrir en Google Maps"}<span class="sr">${where ? " de " + esc(where) : ""} (se abre en otra pestaña)</span>${IC.out}</a>`;
+
 const todayDow = () => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(new Intl.DateTimeFormat("en-US", { timeZone: "America/Argentina/Buenos_Aires", weekday: "short" }).format(new Date()));
 const daysOf = p => WEEK.filter(d => proDay(p, d).length).map(d => DSHORT[d]);
 
@@ -492,7 +510,7 @@ function render(c, key) {
 <section class="sec" id="visita" aria-labelledby="t-vis"><div class="wrap sec-grid">
   <p class="sec-id m">Cómo llegar</p>
   <div><h2 id="t-vis" data-rv>Dónde estamos</h2>
-  <div class="sec-body locs" data-n="${c.locations.length}">${c.locations.map((l, i) => `<article class="loc" data-rv style="--i:${i}">${plan(i)}<div class="loc-t"><span class="m">${c.locations.length > 1 ? "Sede " + String(i + 1).padStart(2, "0") : "Dirección"}</span><h3>${esc(c.locations.length > 1 ? l.name.replace(/^Sede /, "") : l.address)}</h3><p class="loc-n"><b>${esc(c.locations.length > 1 ? placeText(l) : [l.city, l.province].filter((v, k, a) => a.indexOf(v) === k).join(", "))}</b>${l.note ? "<br>" + esc(l.note) : ""}</p><a class="lk" href="#" data-proto="abre Google Maps en otra pestaña">Ver en el mapa<span class="sr">${c.locations.length > 1 ? " de " + esc(l.name) : ""} (se abre en otra pestaña)</span>${IC.out}</a></div></article>`).join("")}</div></div>
+  <div class="sec-body locs" data-n="${c.locations.length}">${c.locations.map((l, i) => `<article class="loc" data-rv style="--i:${i}">${gmap(l, plan(i))}<div class="loc-t"><span class="m">${c.locations.length > 1 ? "Sede " + String(i + 1).padStart(2, "0") : "Dirección"}</span><h3>${esc(c.locations.length > 1 ? l.name.replace(/^Sede /, "") : street(l))}</h3><p class="loc-n"><b>${esc(c.locations.length > 1 ? placeText(l) : [l.city, l.province].filter((v, k, a) => a.indexOf(v) === k).join(", "))}</b>${l.note ? "<br>" + esc(l.note) : ""}</p>${openMaps(l, "lk", "Abrir en Google Maps", c.locations.length > 1 ? l.name : "")}</div></article>`).join("")}</div></div>
 </div></section>
 
 <section class="sec" id="coberturas" aria-labelledby="t-cov"><div class="wrap sec-grid">

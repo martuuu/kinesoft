@@ -101,6 +101,23 @@
   color: var(--navy-200);
 }
 
+/* GA WA2 LEGC-K: «Botón de arrepentimiento» y «Darme de baja», a la vista en la base (decisión 7 de Martin). Subrayados
+   y en blanco para que se lean como links y no como texto legal gris. */
+.requests {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+}
+.request {
+  color: white;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.request:hover {
+  color: var(--lime-300);
+}
+
 /* Con el dedo (celular, tablet), cada link del pie tiene 44 px de alto: el renglón de 9 px de margen del diseño deja
    objetivos de 22. En escritorio con mouse queda el ritmo del prototipo. */
 @media (max-width: 899px), (pointer: coarse) {
@@ -113,6 +130,11 @@
     min-height: 44px;
     /* Un rótulo en dos renglones («Profesionales independientes») no queda pegado al de arriba. */
     padding-block: 10px;
+  }
+  .request {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
   .colTitle {
     margin-bottom: 4px;

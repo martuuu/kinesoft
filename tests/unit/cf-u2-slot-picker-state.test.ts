@@ -140,7 +140,10 @@ describe("[CF-U2] hora manual más visible", () => {
     expect(on.highlighted).toBe(true);
     expect(on.hint).toMatch(/fuera de la grilla/);
     const plain = manualEntryView(MANUAL_ENTRY_INITIAL, false);
-    expect(plain).toMatchObject({ cta: null, label: "Fecha y hora", highlighted: false, hint: null });
+    expect(plain).toMatchObject({ cta: null, label: "Fecha y hora", highlighted: false, hint: null, collapsed: false });
+    // GA WA2 (BK-K, D-BK-1): con selector y sin abrir, la hora manual va plegada; abierta, no.
+    expect(off.collapsed).toBe(true);
+    expect(on.collapsed).toBe(false);
   });
 });
 

@@ -8,7 +8,11 @@ import "server-only";
 import { z } from "zod";
 import { dayKeyDiff, isDayKey } from "@/lib/availability/day";
 import { RECURRENCE_MAX_COUNT } from "@/lib/availability/recurrence";
-import { AGENDA_AVAILABILITY_MAX_DAYS, AVAILABILITY_MAX_PRACTITIONERS } from "@/lib/availability-actions-types";
+import {
+  AGENDA_AVAILABILITY_MAX_DAYS,
+  AVAILABILITY_MAX_PRACTITIONERS,
+  AVAILABLE_DAYS_MAX,
+} from "@/lib/availability-actions-types";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Entrada (zod), movido tal cual desde availability-actions-types.ts
@@ -94,3 +98,20 @@ export const RecurrencePreviewQuery = z.object({
 });
 export type RecurrencePreviewQueryInput = z.input<typeof RecurrencePreviewQuery>;
 
+
+/**
+ * GA WA2 (BK-S, `ga-wa2-design.md` §C «Días con libres»): la tira de días del modal «Nuevo turno». Un profesional
+ * puntual (no "any": la tira cuenta los libres de UNO), un servicio y `days` días desde `from` (tope
+ * `AVAILABLE_DAYS_MAX`, la misma ventana que la agenda: el loader trae los turnos de toda la ventana).
+ */
+export const AvailableDaysQuery = z.object({
+  practitionerId: Id,
+  serviceId: Id,
+  from: DayKeyZ,
+  days: z.number().int().min(1).max(AVAILABLE_DAYS_MAX),
+  locationId: OptId,
+  /** Como en `ListSlotsQuery`: un slot donde el paciente ya está ocupado no cuenta como libre. */
+  patientId: OptId,
+  durationMin: DurationMin.optional(),
+});
+export type AvailableDaysQueryInput = z.input<typeof AvailableDaysQuery>;
