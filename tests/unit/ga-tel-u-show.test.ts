@@ -185,10 +185,14 @@ describe("[GA-TEL-USHOW4] lista de pacientes y ficha con formatPhone", () => {
   });
 
   it("[GA-TEL-USHOW4b] hero y «Datos» pasan el teléfono y los otros teléfonos por formatPhone", () => {
+    // GA WA2 · ZF3 ([GA-WA2-ZF3-6]): `formatPhone` corre en el SERVER (`patientPhoneLabels` en la page) y el hero y
+    // «Datos» leen el texto del contexto (`usePhoneLabel`): el parser ya no viaja en la carga inicial de la ficha.
     const hero = read("components/patients/profile/hero.tsx");
-    expect(hero).toMatch(/const shown = formatPhone\(phone\);/);
-    expect(hero).toMatch(/\{formatPhone\(ph\)\}/);
-    expect(read("components/patients/patient-profile.tsx")).toMatch(/<div key=\{ph\}>\{formatPhone\(ph\)\}<\/div>/);
+    expect(hero).toMatch(/const shown = usePhoneLabel\(\)\(phone\);/);
+    expect(hero).toMatch(/\{phoneLabel\(ph\)\}/);
+    expect(read("components/patients/patient-profile.tsx")).toMatch(/<div key=\{ph\}>\{phoneLabel\(ph\)\}<\/div>/);
+    expect(read("lib/patient-phone-labels.ts")).toMatch(/out\[s\] = formatPhone\(s\)/);
+    expect(read("app/(app)/pacientes/[id]/page.tsx").match(/phoneLabels=\{patientPhoneLabels\(/g)).toHaveLength(2);
   });
 });
 

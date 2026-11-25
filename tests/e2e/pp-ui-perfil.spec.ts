@@ -147,7 +147,13 @@ for (const [w, h] of [
     // ── «Mis datos» dentro del consultorio (C-SET24): el pedido que mandó desde la cuenta ──
     await page.goto(`/portal/c/${slug}/perfil`);
     await expect(page.getByRole("heading", { level: 1, name: `Mis datos en ${clinicName}` })).toBeVisible();
-    await expect(page.locator("[data-pending-change]")).toContainText("Pediste cambiar tu celular a 11 6144-02");
+    // GA WA2 (PhoneInput, W3b): el celular se guarda en E.164 y el pedido pendiente lo mostraba crudo
+    // («+5491161440298»). El fixer de la app lo pasa por `formatPhone` («+54 9 11 6144-0298») o `formatPhoneNational`
+    // («11 6144-0298») de `lib/phone.ts`: se aceptan los dos formatos legibles del MISMO número, nunca el E.164 crudo.
+    const pendingPhone = w === 390 ? "0298" : "0299";
+    const pending = page.locator("[data-pending-change]");
+    await expect(pending).toContainText(new RegExp(`Pediste cambiar tu celular a (\\+54 9 )?11 6144-${pendingPhone}\\b`));
+    await expect(pending).not.toContainText("+549116144");
     await noHorizontalScroll(page);
     await shot(page, `consultorio-perfil-${w}`);
     await page.getByRole("button", { name: "Pedir un cambio" }).click();

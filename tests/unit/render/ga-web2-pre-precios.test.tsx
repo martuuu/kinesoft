@@ -260,11 +260,22 @@ describe("[GA-WEB2-PRE8] la leyenda del sitio bonificado y a quién alcanza", ()
     const h = section(PRICED);
     const legend = "Pagando el año, el sitio web va bonificado en Consultorio y Clínica.";
     expect(text(h)).toContain(legend);
-    // No está dentro de un elemento de un solo modo.
+    // [GA-WA2-ZF3-4] (ZG-4): se lee en LOS DOS modos, cada uno con su frase. En anual, una sola frase con el descuento y
+    // el sitio (antes «Pagando el año tenés 15 % de descuento. Pagando el año, el sitio web va…»: el arranque dos veces).
+    const annual = withClass(h, ANNUAL_ONLY_CLASS).filter((t) => t.includes("de descuento"));
+    expect(annual).toEqual(["Pagando el año tenés 15 % de descuento y, en Consultorio y Clínica, el sitio web bonificado."]);
+    const monthly = withClass(h, MONTHLY_ONLY_CLASS).filter((t) => t.includes("Precios de lista"));
+    expect(monthly).toEqual([`Precios de lista, mes a mes. ${legend}`]);
+    for (const t of [...annual, ...monthly]) expect(t.match(/Pagando el año/g) ?? []).toHaveLength(1);
+    // Va después del interruptor.
+    expect(h.indexOf('role="switch"')).toBeLessThan(h.indexOf("el sitio web bonificado"));
+  });
+
+  it("[GA-WA2-ZF3-4] sin descuento anual, la leyenda del sitio sola y en los dos modos", () => {
+    const h = section(PRICED, { offer: offerWith({ annualDiscountPct: 0 }) });
+    expect(text(h)).toContain("Pagando el año, el sitio web va bonificado en Consultorio y Clínica.");
     expect(withClass(h, ANNUAL_ONLY_CLASS).join(" | ")).not.toContain("el sitio web va bonificado en");
     expect(withClass(h, MONTHLY_ONLY_CLASS).join(" | ")).not.toContain("el sitio web va bonificado en");
-    // Va después del interruptor.
-    expect(h.indexOf('role="switch"')).toBeLessThan(h.indexOf("el sitio web va bonificado en"));
   });
 
   it("Consultorio y Clínica: bonificado pagando el año; con «Pagar mensual», el precio del Sitio", () => {

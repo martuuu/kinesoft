@@ -285,18 +285,25 @@ export function PricingSection({
                 </div>
               ) : null}
               <p>
+                {/* La leyenda del interruptor (§2c): el sitio bonificado se lee en los dos modos; en mensual recuerda lo
+                    que se pierde. GA WA2 · ZF3 (ZG-4): en anual iba «Pagando el año tenés 15 % de descuento.» y, abajo,
+                    «Pagando el año, el sitio web va bonificado en …»: dos frases seguidas con el mismo arranque. En anual
+                    va UNA frase con las dos cosas; en mensual, la de lista y la del sitio (no se repite el arranque). */}
                 {model.discountPct > 0 ? (
                   <>
                     <span className={s.mAnio}>
                       Pagando el año tenés {model.discountPct}
-                      {NBSP}% de descuento.
+                      {NBSP}% de descuento
+                      {model.offerOn ? <> y, en {model.bonusPlans}, el sitio web bonificado.</> : "."}
                     </span>
-                    <span className={s.mMes}>Precios de lista, mes a mes.</span>
+                    <span className={s.mMes}>
+                      Precios de lista, mes a mes.
+                      {model.offerOn ? <> Pagando el año, el sitio web va bonificado en {model.bonusPlans}.</> : null}
+                    </span>
                   </>
+                ) : model.offerOn ? (
+                  <>Pagando el año, el sitio web va bonificado en {model.bonusPlans}.</>
                 ) : null}
-                {model.discountPct > 0 && model.offerOn ? <br /> : null}
-                {/* La leyenda del interruptor (§2c): se ve en los dos modos; en mensual recuerda lo que se pierde. */}
-                {model.offerOn ? <>Pagando el año, el sitio web va bonificado en {model.bonusPlans}.</> : null}
               </p>
             </div>
           ) : null}

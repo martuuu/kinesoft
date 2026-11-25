@@ -284,13 +284,25 @@ test("@390 [MB2-E2E-A2] «Nuevo turno» a 360: pantalla completa, segmentado par
   }
 });
 
-test("@390 [MB2-E2E-P1] perfil del paciente: el hero mide ≤ 200 px", async ({ browser }) => {
+test("@390 [MB2-E2E-P1] perfil del paciente: el hero mide ≤ 200 px (sin la fila «Nota del consultorio» de CF6d)", async ({ browser }) => {
   const s = await mb2Page(browser, fx!.owner, P390);
   try {
     await gotoSettled(s.page, `/pacientes/${fx!.chartPatient.id}`);
     const hero = (await box(s.page, '[data-testid="patient-hero"]'))!;
-    measured(`hero a 390: ${hero.height} px`);
-    expect(hero.height).toBeLessThanOrEqual(200);
+    // CF6d (C-QF-NOTE5, ADR-055) sumó a propósito la «Nota del consultorio» como fila entera al final del hero en el
+    // celular (el ZG de GA WA2 midió el hero en 240 px contra el tope de 200). El tope de MB2 es del hero que existía
+    // (identidad, datos y acciones): se descuenta esa fila (su alto más el gap de la grilla que la separa) en vez de
+    // subir el tope, así un crecimiento de lo demás sigue fallando acá.
+    const noteSpace = await s.page.evaluate(() => {
+      const note = document.querySelector('[data-testid="patient-hero"] [data-testid="office-note"]');
+      if (!(note instanceof HTMLElement) || note.getBoundingClientRect().height === 0) return 0;
+      const cs = getComputedStyle(note);
+      const parent = note.parentElement ? getComputedStyle(note.parentElement) : null;
+      const gap = parent && /flex|grid/.test(parent.display) ? parseFloat(parent.rowGap) || 0 : 0;
+      return note.getBoundingClientRect().height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0) + gap;
+    });
+    measured(`hero a 390: ${hero.height} px (nota del consultorio: ${noteSpace} px)`);
+    expect(hero.height - noteSpace).toBeLessThanOrEqual(200);
   } finally {
     await s.ctx.close();
   }

@@ -13,7 +13,8 @@ import { createImpTenant, deleteImpTenant, impLogin, type ImpTenant, type ImpUse
  *   - Titular: vista de equipo con plata → los 4 bloques a nivel 2.
  *   - Profesional: «Tus números» (Ingresos y caja + Por cobrar) y «Consultorio» (Turnos + Pacientes) a nivel 3.
  *   - Secretaria: vista de equipo SIN plata → sin «Ingresos y caja» (ni el bloque ni su hoja del Excel).
- * «Descargar Excel» = `/api/reportes/export?…` baja un .xlsx que ExcelJS abre, con una hoja por bloque visible.
+ * «Descargar Excel» (botón: pide `/api/reportes/export?…` con `fetch`) baja un .xlsx que ExcelJS abre, con una hoja por
+ * bloque visible.
  *
  * Consultorios propios (plan Consultorio, el que tiene Secretaria) armados con la factory: nunca seeds.
  */
@@ -82,10 +83,14 @@ test.describe("[REP-E2E] /reportes en la matriz de planes", () => {
           // Ningún bloque roto (statement_timeout / error se muestran como «No pudimos armar …»).
           await expect(page.getByText(/No pudimos armar/)).toHaveCount(0);
 
-          const link = page.getByRole("link", { name: REPORTS_COPY.download });
-          await expect(link).toHaveAttribute("href", /^\/api\/reportes\/export\?/);
+          // Desde `db940a4c` «Descargar Excel» es un `DownloadButton` (`fetch` + blob, «Preparando…» y el error en
+          // castellano), no un `<a href>`: no hay `href` que leer. Se afirma lo mismo por el efecto: el clic pide
+          // `/api/reportes/export?…` y baja el archivo (patrón `readDownload` de `imp-importar.spec.ts`).
+          const btn = page.getByRole("button", { name: REPORTS_COPY.download });
+          const req = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/reportes/export" && new URL(r.url()).search.length > 1);
           const wait = page.waitForEvent("download");
-          await link.click();
+          await btn.click();
+          await req;
           const dl = await wait;
           expect(dl.suggestedFilename()).toMatch(/^reporte-\d{4}-\d{2}-\d{2}-a-\d{4}-\d{2}-\d{2}\.xlsx$/);
           const wb = new ExcelJS.Workbook();

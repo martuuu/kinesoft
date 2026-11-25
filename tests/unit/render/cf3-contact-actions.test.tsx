@@ -28,6 +28,8 @@ vi.mock("@/lib/plans-read", () => ({ getPatientPlans: vi.fn(), getPatientPlanBal
 vi.mock("@/lib/clinical-notes-read", () => ({ getPatientClinicalSummary: vi.fn() }));
 
 import { PatientHero, PatientAdminHero } from "@/components/patients/profile/hero";
+import { PhoneLabelsProvider } from "@/components/patients/profile/phone-labels";
+import { patientPhoneLabels } from "@/lib/patient-phone-labels";
 import { PatientBasicView } from "@/components/patients/patient-basic-view";
 import { ContactMenuView } from "@/components/patients/contact-actions";
 import { contactMenuModel, CONTACT_MENU_COPY as C } from "@/components/patients/contact-actions-logic";
@@ -90,17 +92,20 @@ const adminPatient: PatientAdminCore = {
 
 describe("[CF3-SHU] el teléfono por rol", () => {
   it("[CF3-SHU-17] full: el teléfono es un botón de menú con el ícono de WhatsApp", () => {
+    // GA WA2 · ZF3: el texto formateado lo arma la page en el server (`patientPhoneLabels`) y viaja por el contexto.
     const html = wrap(
-      <PatientHero
-        patient={fullPatient}
-        age={40}
-        coverageLabel="Particular"
-        plans={[]}
-        plansEnabled={false}
-        insurers={[]}
-        practitioners={[]}
-        canReassign={false}
-      />
+      <PhoneLabelsProvider labels={patientPhoneLabels(fullPatient)}>
+        <PatientHero
+          patient={fullPatient}
+          age={40}
+          coverageLabel="Particular"
+          plans={[]}
+          plansEnabled={false}
+          insurers={[]}
+          practitioners={[]}
+          canReassign={false}
+        />
+      </PhoneLabelsProvider>
     );
     expect(count(html, 'data-testid="patient-phone-action"')).toBe(1);
     expect(html).toContain('aria-haspopup="menu"');

@@ -277,21 +277,6 @@ export function ScheduleSection({
   return (
     <div data-schedule-gate={gate} style={{ display: "grid", gap: 8 }}>
       {slotPicker}
-      {manualView.cta && (
-        <div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-controls={manualId}
-            aria-expanded={!manualView.collapsed}
-            data-manual-cta=""
-            onClick={() => dispatchManual({ type: "open" })}
-          >
-            {manualView.cta}
-          </Button>
-        </div>
-      )}
       <div
         className={styles.scheduleRow}
         id={manualId}
@@ -305,8 +290,27 @@ export function ScheduleSection({
       >
         {manualView.collapsed ? (
           // D-BK-1: plegada, el horario elegido en la lista (o el de la celda) se lee en una línea.
-          <div style={{ alignSelf: "end", paddingBottom: 10, fontSize: 13, fontWeight: 600, color: "var(--navy-900)" }}>
-            {iso ? pickedLine(iso) : null}
+          // GA WA2 · ZF3 (ZG-3): «¿Otro horario? Cargalo a mano» va en ESTA celda, a la par de la Duración. Antes iba en
+          // su propio renglón arriba y, sin horario elegido, la celda quedaba vacía: «Duración ?» flotaba sola a la
+          // derecha, un renglón más abajo que el botón, como un rótulo sin su campo.
+          // Orden de D-BK-1 (GA-BK-U4): el botón, «Elegido: …» y la Duración.
+          <div data-manual-collapsed="" style={{ alignSelf: "end", display: "grid", gap: 4, justifyItems: "start", minWidth: 0, paddingBottom: 10 }}>
+            {manualView.cta ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-controls={manualId}
+                aria-expanded={!manualView.collapsed}
+                data-manual-cta=""
+                onClick={() => dispatchManual({ type: "open" })}
+              >
+                {manualView.cta}
+              </Button>
+            ) : null}
+            {iso ? (
+              <div style={{ fontSize: 13, fontWeight: 600, color: "var(--navy-900)" }}>{pickedLine(iso)}</div>
+            ) : null}
           </div>
         ) : (
           /* Controlado: FormField no emite el hidden en ese modo, va abajo. */

@@ -18,6 +18,12 @@ vi.mock("react-dom", async (orig) => ({
   useFormStatus: () => ({ pending: form.pending, data: null, method: null, action: null }),
 }));
 vi.mock("@/lib/leads", () => ({ submitLeadForm: vi.fn() }));
+// GA WA2 · ZF3: la home difiere el formulario con `next/dynamic` (`contact-form-lazy.tsx`; en el SSR de prod sale el mismo
+// marcado). `renderToStaticMarkup` no espera un chunk diferido (pintaba el fallback según el orden de los tests): acá el
+// envoltorio es el `ContactForm` real, directo. El diferido lo custodia `[GA-WA2-ZF3-5]`.
+vi.mock("@/components/landing/contact-form-lazy", async () => ({
+  LazyContactForm: (await import("@/components/landing/contact-form")).ContactForm,
+}));
 
 import { LandingContact } from "@/components/landing/contact";
 import {

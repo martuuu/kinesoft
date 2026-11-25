@@ -216,28 +216,27 @@ test("@tablet [MB2-E2E-T5] CLS < 0,01 al cargar: Inicio, Día, Semana, Mes, sala
   }
 });
 
-test("@tablet [MB2-E2E-T6] CLS al cargar Recepción y Lista: bug conocido acotado (≥ 0,01 y < 0,06)", async ({ browser }) => {
+test("@tablet [MB2-E2E-T6] CLS < 0,01 al cargar Recepción y Lista (hallazgo 47 cerrado)", async ({ browser }) => {
   // BUG CONOCIDO, previo a MB2 (medido el 10-nov sobre 2ac0635: Recepción 0,12-0,25 y Lista 0,06-0,07 en 1024/1366;
   // con MB2 quedan en ~0,024 y ~0,05). Al hidratar /agenda la frontera de Suspense de la página se vuelve a pintar en
   // el cliente (el `.agendaRoot` del server se quita y se vuelve a montar, en Día también), y como Recepción y Lista son
   // `next/dynamic`, `SsrHold` las muestra vacías hasta que baja su chunk: la leyenda de abajo sube y vuelve a bajar. En
   // Día no se nota (import estático) y en el celular tampoco (sin leyenda al pie). Ver el reporte de MB2-E2E.
   // [MB2-W3 revisor M3] Sin `test.fail()` (aceptaba cualquier falla: login caído, `goto` roto o NaN como «esperado»):
-  // se afirma el bug con piso y techo. El techo frena que empeore; cuando se arregle, se invierte a < 0,01.
+  // se afirmaba el bug con piso y techo, para invertirlo cuando se arreglara.
+  // ZG de GA WA2 (25-nov, sobre efcc4be5): INVERTIDO. Las dos corridas del gate midieron Recepción 0,0000 y Lista
+  // 0,0000 a 1024×695 (lo mismo que Inicio/Día/Semana/Mes en T5), así que el piso «≥ 0,01» fallaba por el arreglo, no
+  // por una regresión. Ahora afirma el umbral bueno de T5 (< 0,01) por vista: si el salto vuelve, falla acá.
   const s = await mb2Page(browser, fx!.assistant, T1024, { ui: MB2_TABLET });
   try {
     await watchCls(s.page);
-    const out: string[] = [];
-    let worst = 0;
     for (const view of ["reception", "list"]) {
-      const { cls } = await clsOf(s.page, `/agenda?view=${view}&date=${fx!.today}`);
-      out.push(`${view} ${cls.toFixed(4)}`);
-      worst = Math.max(worst, cls);
+      const { cls, shifts } = await clsOf(s.page, `/agenda?view=${view}&date=${fx!.today}`);
+      measured(`CLS tablet 1024×695 ${view}: ${cls.toFixed(4)}`);
+      // Medición rota (NaN) y salto real fallan con mensajes distintos.
+      expect(Number.isFinite(cls), `${view}: CLS medido`).toBe(true);
+      expect(cls, `${view} (hallazgo 47 volvió): ${shifts.join(" | ")}`).toBeLessThan(0.01);
     }
-    measured(`CLS tablet 1024×695 (bug conocido): ${out.join(" · ")}`);
-    expect(Number.isFinite(worst)).toBe(true);
-    expect(worst, "BUG conocido (hallazgo 47): cuando baje de 0,01, invertir").toBeGreaterThanOrEqual(0.01);
-    expect(worst, "el CLS de Recepción/Lista empeoró (hoy ~0,05)").toBeLessThan(0.06);
   } finally {
     await s.ctx.close();
   }

@@ -27,7 +27,7 @@ import type { PatientArchivePlansAction } from "@/lib/plans-lifecycle-state";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import type { Capability } from "@/lib/capabilities";
 import { formatDateAR } from "@/lib/format";
-import { formatPhone } from "@/lib/phone";
+import { usePhoneLabel } from "./phone-labels";
 import { toARDateKey } from "@/lib/datetime-ar";
 import type { ContactPaymentLinkInput } from "@/components/patients/contact-actions-logic";
 import { PATIENT_SEX_LABELS, isPatientSex } from "@/lib/patient-sex";
@@ -732,7 +732,8 @@ export function PatientPhoneAction({
   const menuId = useId();
   // GA WA2 TEL-U-SHOW (D-TEL-2): se muestra como se dicta («+54 9 11 2345-6789»), sea E.164 o el crudo de antes de WA2;
   // lo que no parsea sale tal cual (lectura tolerante, sin backfill).
-  const shown = formatPhone(phone);
+  // GA WA2 · ZF3: el texto ya viene formateado del server (`phone-labels.tsx`); el parser no viaja en la carga inicial.
+  const shown = usePhoneLabel()(phone);
   if (!shown) return <>—</>;
   return (
     <span className={contactStyles.wrap}>
@@ -981,6 +982,7 @@ function HeroExtraFacts({
   otherEmails: string[] | undefined;
 }) {
   const sexText = heroSexText(sex);
+  const phoneLabel = usePhoneLabel();
   // ZB-18: «Sexo» al final, para no partir el grupo de contacto (Tel · Email · Otros tel. · Otros emails).
   return (
     <>
@@ -992,7 +994,7 @@ function HeroExtraFacts({
             <span className={heroStyles.otherList} data-testid="hero-other-phones">
               {otherPhones.map((ph) => (
                 <a key={ph} href={`tel:${ph.replace(/[^\d+]/g, "")}`} className={heroStyles.emailLink}>
-                  {formatPhone(ph)}
+                  {phoneLabel(ph)}
                 </a>
               ))}
             </span>

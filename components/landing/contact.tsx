@@ -1,6 +1,6 @@
 import { IconBuilding, IconHelp, IconTag } from "@/components/ui/icons";
 import { CONTACT_LIMITS, CONTACT_PLAN_OPTIONS } from "@/components/contact/contact-options";
-import { ContactForm } from "./contact-form";
+import { LazyContactForm } from "./contact-form-lazy";
 import styles from "./contact.module.css";
 
 /**
@@ -54,7 +54,8 @@ export function LandingContact({ startedAt }: { startedAt: number }) {
             </ul>
           </div>
           <div className={styles.card}>
-            <ContactForm startedAt={startedAt} planOptions={CONTACT_PLAN_OPTIONS} limits={CONTACT_LIMITS} />
+            {/* GA WA2 · ZF3: diferido (`contact-form-lazy.tsx`); el SSR lo pinta igual y su JS no entra en la carga inicial. */}
+            <LazyContactForm startedAt={startedAt} planOptions={CONTACT_PLAN_OPTIONS} limits={CONTACT_LIMITS} />
           </div>
         </div>
       </div>

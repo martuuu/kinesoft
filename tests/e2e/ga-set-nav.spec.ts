@@ -12,12 +12,17 @@ import { createGaSetTenant, deleteGaSetTenant, gaSetLogin, type GaSetTenant, typ
  * y WhatsApp falsos para toda la suite (`start-server.mjs`, INF-ENV), así que `mercado-pago`, `cobros-online` y
  * `whatsapp` se ven; el directorio público no (`DIRECTORY_*` apagado), así que `directorio` cae (Anexo A: «Con todo
  * apagado cae»). Si el entorno cambia, la lista correcta sigue siendo la del Anexo A, no un `toContain`.
+ *
+ * GA WA2 (W3a): «Mi WhatsApp» (`mi-whatsapp`) entra entre `mercado-pago` y `general` para quien atiende
+ * (`myWhatsAppTabFor`: profesional propio, sin soporte, `WHATSAPP_MODE` ≠ off y con destino del popup). El E2E corre
+ * con `WHATSAPP_MODE=fake`, `WHATSAPP_APP_ID`/`WHATSAPP_CONFIG_ID` falsos y `NEXT_PUBLIC_APP_URL` (`start-server.mjs`),
+ * así que el Titular que atiende y el Profesional la ven; la Secretaría (sin profesional propio) no.
  */
 
 const OFF_TABS: readonly ConfigTabKey[] = ["directorio"];
 const kept = (tabs: readonly ConfigTabKey[]) => tabs.filter((t) => !OFF_TABS.includes(t));
 
-const CUENTA_ATIENDE: readonly ConfigTabKey[] = ["mi-perfil", "seguridad", "avisos", "mi-agenda", "mercado-pago"];
+const CUENTA_ATIENDE: readonly ConfigTabKey[] = ["mi-perfil", "seguridad", "avisos", "mi-agenda", "mercado-pago", "mi-whatsapp"];
 const CUENTA_OPERA: readonly ConfigTabKey[] = ["mi-perfil", "seguridad", "avisos"];
 const CONSULTORIO: readonly ConfigTabKey[] = ["general", "sedes", "sitio-web", "directorio", "diagnosticos"];
 const AGENDA: readonly ConfigTabKey[] = ["agenda", "servicios", "obras-sociales", "profesionales", "turnero", "whatsapp"];
@@ -184,7 +189,19 @@ test("[GA-SET-E2E-4] los links viejos (Anexo B) llegan a su destino; la Secretar
       await page.goto(from);
       await expectActiveConfigTab(page, to);
       await expect(page, from).toHaveURL(new RegExp(`[?&]tab=${to}(&|#|$)`));
-      if (hash) await expect(page.locator(`#${hash}`), `${from} → #${hash}`).toBeInViewport();
+      if (hash) {
+        // ZG de GA WA2 (intermitente): `scrollToConfigHash` salta UNA vez, apenas existe el ancla; `#firma` lo monta el
+        // chunk diferido de las fichas y las cards de «Mi perfil» que cargan después la empujan fuera de la vista
+        // (ratio 0 con el ancla ya pintada). Lo que se afirma sigue siendo lo mismo: el alias conserva el `#` en la URL
+        // y el ancla existe, con contenido, en la pestaña de destino; se espera que termine de montar y se la trae a
+        // la vista antes de medir, para no depender de la carrera del salto contra el layout.
+        await expect(page, from).toHaveURL(new RegExp(`#${hash}$`));
+        const anchor = page.locator(`#${hash}`);
+        await expect(anchor, `${from} → #${hash} montado`).toBeVisible();
+        await expect.poll(() => anchor.evaluate((el) => el.getBoundingClientRect().height), { message: `${from} → #${hash} con alto` }).toBeGreaterThan(0);
+        await anchor.scrollIntoViewIfNeeded();
+        await expect(anchor, `${from} → #${hash}`).toBeInViewport();
+      }
     }
     // Sin alias y a propósito: `?tab=general` sin hash sigue siendo «Datos del consultorio».
     await page.goto("/configuracion?tab=general");

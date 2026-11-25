@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { ResendVerification } from "@/components/screens/resend-verification";
 import { OnboardingShell, StepHeader } from "@/components/onboarding/onboarding-shell";
 import { StepClinic, StepDone, StepHours } from "@/components/onboarding/steps-basic";
-import { StepInsurers, StepServices } from "@/components/onboarding/steps-catalog";
+// GA WA2 · ZF3: Servicios y Obras sociales, diferidos (`lazy-steps.tsx`): su JS no entra en la carga inicial del alta.
+import { StepInsurers, StepServices } from "@/components/onboarding/lazy-steps";
 import { PendingInvites, StepTeam } from "@/components/onboarding/step-team";
 import { StepLocation, StepMyHours } from "@/components/onboarding/steps-agenda";
 import { getSessionUser, loadOnboardingContext } from "@/lib/onboarding-internal";

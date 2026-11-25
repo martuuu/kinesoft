@@ -115,7 +115,9 @@ test.afterAll(async () => {
 
 async function openBilling() {
   await page.goto("/configuracion?tab=facturacion");
-  await expect(page.getByText("Suscripción", { exact: true })).toBeVisible();
+  // GA C7: la barra de Configuración tiene un grupo «Suscripción» (oculto con la pestaña abierta) y `getByText` a secas
+  // chocaba en modo estricto. Se acota al panel de la pestaña (`data-config-content`), donde vive la tarjeta.
+  await expect(page.locator("[data-config-content]").getByText("Suscripción", { exact: true })).toBeVisible();
 }
 
 test("suscripción 1: débito automático autorizado en Mercado Pago → «Débito activo»", async () => {

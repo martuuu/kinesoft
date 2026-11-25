@@ -8,6 +8,7 @@ import { modulesFor } from "@/lib/tenant-modules";
 import { parseProfilePlanParams, type SearchParamsLike } from "@/lib/plans-deeplink";
 import { loadPatientProfilePage, profileNoteBookingId } from "@/lib/patient-profile-loader";
 import { PatientProfile, PatientAdminProfile } from "@/components/patients/patient-profile";
+import { patientPhoneLabels } from "@/lib/patient-phone-labels";
 import { PatientBasicView } from "@/components/patients/patient-basic-view";
 import { PatientBreadcrumbs } from "@/components/patients/profile/breadcrumbs";
 import { mpConnectMode } from "@/lib/env";
@@ -96,6 +97,8 @@ export default async function PatientPage({
           // GA WA2 (D-WA2-11): pista de «Editar paciente».
           whatsappConsentDefault={waFlags.consentDefault}
           canEditOfficeNote={canEditOfficeNote}
+          // GA WA2 · ZF3: los teléfonos formateados acá (server): el parser no viaja en la carga inicial de la ruta.
+          phoneLabels={patientPhoneLabels(data.core)}
         />
       </div>
     );
@@ -171,6 +174,8 @@ export default async function PatientPage({
         whatsappActive={waFlags.active}
         // GA WA2 (D-WA2-11): pista de «Editar paciente».
         whatsappConsentDefault={waFlags.consentDefault}
+        // GA WA2 · ZF3: los teléfonos formateados acá (server): el parser no viaja en la carga inicial de la ruta.
+        phoneLabels={patientPhoneLabels(core)}
         // MB2-PAC: el próximo turno que el loader ya trae (CF3, sin sentencias nuevas) para el hero del celular.
         nextBooking={data.nextBooking}
         canEditOfficeNote={canEditOfficeNote}

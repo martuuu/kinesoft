@@ -46,7 +46,7 @@ import {
   type PlanEditorRequest,
   type PlanEditorSaved,
 } from "@/components/planes/plan-editor-types";
-import { formatPhone } from "@/lib/phone";
+import { PhoneLabelsProvider, usePhoneLabel, type PhoneLabels } from "@/components/patients/profile/phone-labels";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Detail, Grid2, Section } from "@/components/patients/profile/ui";
@@ -271,6 +271,8 @@ export type PatientProfileProps = {
   whatsappActive?: boolean;
   /** GA WA2 (D-WA2-11): pista de «Editar paciente» con los avisos activados por defecto. */
   whatsappConsentDefault?: boolean;
+  /** GA WA2 · ZF3: teléfonos ya formateados en el server (`patientPhoneLabels`): el parser no viaja al navegador. */
+  phoneLabels?: PhoneLabels;
   /**
    * MB2-PAC (C-MB2-SCR): el próximo turno real que ya carga el loader (`nextBooking`, CF3); lo pinta el hero del
    * celular. Opcional: sin él el hero no muestra la fila.
@@ -303,6 +305,7 @@ export function PatientProfile({
   onlinePayments = false,
   whatsappActive = false,
   whatsappConsentDefault = false,
+  phoneLabels = {},
   nextBooking = null,
   canEditOfficeNote = false,
 }: PatientProfileProps) {
@@ -640,6 +643,7 @@ export function PatientProfile({
   const coverage = patient.coverages[0];
 
   return (
+    <PhoneLabelsProvider labels={phoneLabels}>
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <PatientHero
         patient={patient}
@@ -843,6 +847,7 @@ export function PatientProfile({
         />
       )}
     </div>
+    </PhoneLabelsProvider>
   );
 }
 
@@ -906,6 +911,7 @@ export function PatientAdminProfile({
   onlinePayments = false,
   whatsappActive = false,
   whatsappConsentDefault = false,
+  phoneLabels = {},
   canEditOfficeNote = false,
 }: {
   patient: PatientAdminCore;
@@ -929,6 +935,8 @@ export function PatientAdminProfile({
   whatsappActive?: boolean;
   /** GA WA2 (D-WA2-11): pista de «Editar paciente» con los avisos activados por defecto. */
   whatsappConsentDefault?: boolean;
+  /** GA WA2 · ZF3: teléfonos ya formateados en el server (`patientPhoneLabels`): el parser no viaja al navegador. */
+  phoneLabels?: PhoneLabels;
   /** CF6d (C-QF-NOTE5): la nota la edita todo el que abre el perfil (no es `patients.editAdmin`); lo calcula la página. */
   canEditOfficeNote?: boolean;
 }) {
@@ -1007,6 +1015,7 @@ export function PatientAdminProfile({
   }, [patient.id, reloadBalances]);
 
   return (
+    <PhoneLabelsProvider labels={phoneLabels}>
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <PatientAdminHero
         patient={patient}
@@ -1096,6 +1105,7 @@ export function PatientAdminProfile({
         </div>
       )}
     </div>
+    </PhoneLabelsProvider>
   );
 }
 
@@ -1130,6 +1140,7 @@ function AdminDatosView({
   const unpaid = bookings.filter((b) => isBillable(b) && b.paymentStatus !== "PAID");
   const unpaidCents = unpaid.reduce((s, b) => s + b.copagoCents, 0);
   const cov = patient.coverage;
+  const phoneLabel = usePhoneLabel();
   return (
     <Card glass style={{ padding: 18, display: "flex", flexDirection: "column", gap: 12 }}>
       <Grid2>
@@ -1151,7 +1162,7 @@ function AdminDatosView({
             {patient.otherPhones.length > 0 && (
               <Detail label="Otros teléfonos">
                 {patient.otherPhones.map((ph) => (
-                  <div key={ph}>{formatPhone(ph)}</div>
+                  <div key={ph}>{phoneLabel(ph)}</div>
                 ))}
               </Detail>
             )}

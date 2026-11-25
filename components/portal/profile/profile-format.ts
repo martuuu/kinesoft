@@ -73,9 +73,19 @@ export type PendingChangeLike = {
   emergencyContact?: { name: string; phone: string } | null;
 };
 
-export function pendingPhrases(c: PendingChangeLike, addressText: string | null): string[] {
+/**
+ * GA WA2 · ZF3 (ZG-2): desde el `PhoneInput` (W3b) el celular del pedido se guarda en E.164 y la frase lo mostraba crudo
+ * («tu celular a +5491161440298»). El formato lo pasa quien llama (la page, server: `formatPhoneNational` de
+ * `lib/phone.ts`, «11 6144-0298», el mismo que ve el paciente en el campo al salir): este módulo sigue sin imports de la
+ * app porque lo cargan islas de cliente que no traen el parser de teléfonos (ver la cabecera).
+ */
+export function pendingPhrases(
+  c: PendingChangeLike,
+  addressText: string | null,
+  o: { formatPhone?: (raw: string) => string } = {}
+): string[] {
   const out: string[] = [];
-  if (c.phone) out.push(`tu celular a ${c.phone}`);
+  if (c.phone) out.push(`tu celular a ${o.formatPhone ? o.formatPhone(c.phone) : c.phone}`);
   if (c.email) out.push(`tu email a ${c.email}`);
   if (c.dateOfBirth) out.push(`tu fecha de nacimiento a ${formatBirthDate(c.dateOfBirth)}`);
   if (c.coverage) out.push(`tu obra social a ${[c.coverage.insurerName, c.coverage.planName].filter(Boolean).join(" ")}`);

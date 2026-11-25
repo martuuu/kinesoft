@@ -285,12 +285,19 @@ export function SlotPicker(props: SlotPickerProps) {
 
   return (
     <div
+      data-slot-picker=""
       style={{
         border: "1px solid rgba(15,30,51,0.08)",
         borderRadius: "var(--r-sm)",
         background: "rgba(255,255,255,0.7)",
         padding: 10,
         display: "grid",
+        // GA WA2 · ZF3 (ZG-1): columna `minmax(0, 1fr)` y `min-width: 0`. Con la columna implícita (`auto`) el ancho
+        // mínimo de la grilla era el de su contenido más ancho: la tira de días del celular (14 chips de 72 px sin
+        // achicar, `flex: none`) medía ~1100 px, la grilla crecía a eso y arrastraba a todo el modal (pestañas
+        // cortadas, «Nuevo paciente» afuera, horarios corridos a la derecha). Así la tira scrollea ADENTRO de su ancho.
+        gridTemplateColumns: "minmax(0, 1fr)",
+        minWidth: 0,
         gap: 8,
       }}
     >

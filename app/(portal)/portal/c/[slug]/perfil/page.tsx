@@ -34,6 +34,7 @@ import s from "@/components/portal/profile/profile.module.css";
 import { PortalList, PortalListRow } from "@/components/portal/ui/list";
 import list from "@/components/portal/ui/list.module.css";
 import { loadPortalClinicShell } from "@/lib/portal-clinic-shell-internal";
+import { formatPhoneNational } from "@/lib/phone";
 import { pendingAddressText } from "@/lib/portal-pending-changes";
 import { loadPortalClinicProfile } from "@/lib/portal-profile-internal";
 import { clinicHome, hubAddresses, hubProfile } from "@/lib/portal-paths";
@@ -54,7 +55,10 @@ export default async function ClinicProfilePage({ params }: { params: { slug: st
   const asked = new Set<string>(pending?.fields ?? []);
   const changed = (f: string) => (asked.has(f) ? <span className={`${s.tag} ${s.tagWarn}`}>{C.pendingTag}</span> : undefined);
   const phrases = pending
-    ? pendingPhrases(pending.changes, pending.changes.address ? pendingAddressText(pending.changes.address) : null)
+    ? pendingPhrases(pending.changes, pending.changes.address ? pendingAddressText(pending.changes.address) : null, {
+        // GA WA2 · ZF3 (ZG-2): el pedido guarda el celular en E.164; se lee en el formato del campo («11 6144-0298»).
+        formatPhone: formatPhoneNational,
+      })
     : [];
   const cov = pt.coverage;
   const now = new Date();
@@ -89,7 +93,7 @@ export default async function ClinicProfilePage({ params }: { params: { slug: st
               {pt.dateOfBirth || asked.has("dateOfBirth") ? (
                 <PortalListRow labelFirst subtitle={P.dateOfBirth} title={formatBirthDate(pt.dateOfBirth) || P.empty} trailing={changed("dateOfBirth")} />
               ) : null}
-              <PortalListRow labelFirst subtitle={P.phone} title={pt.phone || P.empty} trailing={changed("phone")} />
+              <PortalListRow labelFirst subtitle={P.phone} title={formatPhoneNational(pt.phone) || P.empty} trailing={changed("phone")} />
               <PortalListRow labelFirst subtitle={C.email} title={pt.email || P.empty} trailing={changed("email")} />
               <PortalListRow
                 labelFirst

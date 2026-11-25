@@ -78,7 +78,10 @@ test.describe("marca pública", () => {
 
   test("landing: pestaña y wordmark con la marca, nada de la vieja", async ({ page }) => {
     await page.goto("/");
-    await expect(page).toHaveTitle(new RegExp(`^${BRAND_NAME} — `));
+    // GA corrida 5 (SEO): la home lleva la marca adelante con dos puntos (`formatPageTitle(title, brandFirst)` de
+    // `lib/seo/metadata.ts` sobre el `title` de «/» en `lib/marketing/routes.ts`), ya no «<marca> — …». Literal y no
+    // importado: esos módulos usan los alias `@/` y leen el env, y el spec tiene que fallar si el título cambia.
+    await expect(page).toHaveTitle(`${BRAND_NAME}: sistema de turnos para tu consultorio`);
     const logo = page.getByRole("link", { name: `${BRAND_NAME}, inicio` }).first();
     await expect(logo).toBeVisible();
     await expect(logo).toContainText(BRAND_NAME);

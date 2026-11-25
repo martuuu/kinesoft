@@ -162,6 +162,9 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  /* GA WA2 · ZF3 (ZG-1): sin esto el mínimo de la tira era la suma de sus 14 chips (celular, `flex: none`) y desbordaba
+     el modal a 390; con `min-width: 0` la tira toma el ancho de la tarjeta y los chips scrollean en `.dayChips`. */
+  min-width: 0;
 }
 .dayPage {
   flex: none;
@@ -251,10 +254,17 @@
   }
 }
 
-/* Grilla de horarios: por fila de hora en el escritorio (con su tope de alto y scroll propio, como siempre). */
+/*
+ * Grilla de horarios: por fila de hora en el escritorio (con su tope de alto y scroll propio, como siempre).
+ * GA WA2 · ZF3 (ZG-3): con el paso de 15 min cada hora trae 4 chips y la fila dejaba media tarjeta vacía a la derecha.
+ * Las horas van en columnas de al menos 236 px (4 chips «08:45» de ~56 px + 3 huecos): dos horas por fila en el
+ * drawer de escritorio (la lectura por hora queda: cada celda es una hora) y una sola si el ancho no da. El celular
+ * no cambia: abajo, `.slotHour` se disuelve en la grilla pareja de 3 columnas.
+ */
 .slotGroup {
   display: grid;
-  gap: 4px;
+  grid-template-columns: repeat(auto-fill, minmax(min(236px, 100%), 1fr));
+  gap: 4px 12px;
   max-height: 220px;
   overflow-y: auto;
 }
