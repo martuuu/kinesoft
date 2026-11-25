@@ -6182,6 +6182,7 @@ locales, sin push: `446ae0cb` W0 (M42c + M42d) · `6c3177cc` W1a · `7acbd6ce` M
 | Proceso | — | Varias sesiones (REM, HOOK, SHOW, ZF1) escribieron los tests junto al código en vez de `it.fails` primero | Los rojos previos se verificaron contra el código viejo en HOOK y WH. Anotado para las próximas tandas |
 
 <a id="ga-wa2-pendientes"></a>**Pendientes (para después, no frenan el push):**
+- **Gate (ZG/ZG2, 25-nov):** build aislado OK; E2E del gate 368 ✓ / 14 ✗ → arreglados (ZF3 app: modal a 390 sin desborde, Duración junto a «¿Otro horario?», celular formateado en el portal, copy de `/precios`, bundle bajo el tope en `/`, `/onboarding` y `/pacientes/[id]`; ZF4 specs) y re-corrida final 101 ✓ / 0 ✗. Bundle: `/agenda` 179,3 y `/pacientes/[id]` 179,4 de 180 (menos de 1 kB libre). Vigilar `[MB2-E2E-T6]` (CLS de la vista Lista 0,0496 una vez en la corrida completa, `views_legendRow`; solo pasó 7/7 con 0,0000). `[GA-PRC-MIG2]` se ajustó: la base local compartida con los E2E de Plataforma deja `updatedById` en los planes.
 - Hora del recordatorio configurable (con ENT-1); hoy fija a las 18:00 (D-WA2-9).
 - Backfill de teléfonos viejos, con dry-run (`pre.M42c.phoneShapes` da el tamaño, sin PHI).
 - `consentPhoneError` de `components/patients/whatsapp-consent-field.tsx` sin uso.

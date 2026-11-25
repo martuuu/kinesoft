@@ -177,6 +177,10 @@ describe.skipIf(!RUN)("[GA-PRC-MIG] M42d: precios de lista, prueba de 30 días, 
 
   it("[GA-PRC-MIG2] historial con la forma de la action (schedulePlanPriceInTx / scheduleOfferChangeInTx + auditoría sin usuario)", async () => {
     const out = await inTx(db, async (tx) => {
+      // Cierre de WA2 (gate): la base local es compartida con los E2E, y uno de Plataforma (`tests/e2e/support/arc.ts`)
+      // deja `updatedById` de su superadmin en las filas de planes. Lo que se afirma al final es que las escrituras con
+      // la forma de la action y un actor SIN usuario no estampan usuario: se parte de NULL dentro de esta tx (rollback).
+      await tx.$executeRawUnsafe(`UPDATE "SaasPlanConfig" SET "updatedById" = NULL`);
       const now = new Date();
       const key = toARDateKey(now);
       // Precio: Libre (M42d no lo toca), como `updatePlanPrice` con un actor sin usuario.
