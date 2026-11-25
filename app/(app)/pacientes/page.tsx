@@ -6,7 +6,7 @@ import { loadFilterFacets } from "@/lib/exercises";
 import { getCapabilities, getTenantModules } from "@/lib/authz";
 import { getActor } from "@/lib/session";
 import { listPractitioners } from "@/lib/bookings";
-import { tenantWhatsAppActive } from "@/lib/whatsapp-patient-ui-internal";
+import { whatsAppPatientUiFlags } from "@/lib/whatsapp-patient-ui-internal";
 import { displayMemberName } from "@/lib/display-name";
 import { newPatientMode } from "@/components/patients/patient-form-payload";
 import { listPractitionerNames } from "@/lib/practitioner-names-internal";
@@ -100,10 +100,12 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
   // `practitioners`, reservables y sin suspender: el mismo filtro que valida `createPatient`). Solo se pide en ese modo,
   // y en paralelo con el resto (encadenada a las capabilities, que ya están en el cache del request).
   // WA-U3: casilla de WhatsApp del alta. Con `WHATSAPP_MODE=off`, 0 sentencias; con cuenta, cacheada por tag.
+  // GA WA2 (D-WA2-10): `whatsAppPatientUiFlags` suma `consentDefault` (casilla pretildada) bajo el mismo tag de las
+  // cuentas: sin remitente activo no lee el `Tenant`.
   // HD-10: `listPatients` devuelve UNA página (50) con `total` y `totals` calculados sobre todas las filas visibles.
   // CF2 (decisión 2): nombres de TODOS los profesionales (también suspendidos y quitados) para la celda
   // «Profesional»; cacheado por tag `practitioners`, 0 sentencias en caliente.
-  const [patientsPage, facets, insurers, caps, actor, assigneeRows, whatsappActive, practitionerNameRows] = await Promise.all([
+  const [patientsPage, facets, insurers, caps, actor, assigneeRows, waFlags, practitionerNameRows] = await Promise.all([
     listPatients({
       q,
       filter,
@@ -128,7 +130,7 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
         ? listPractitioners()
         : null
     ),
-    getActor().then((a) => tenantWhatsAppActive(a.tenantId)),
+    getActor().then((a) => whatsAppPatientUiFlags(a.tenantId)),
     listPractitionerNames(),
   ]);
   const practitionerNames: Record<string, string> = Object.fromEntries(
@@ -235,7 +237,8 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
               <NewPatientButton
                 insurers={osOptions}
                 assignees={assignees}
-                whatsappActive={whatsappActive}
+                whatsappActive={waFlags.active}
+                whatsappConsentDefault={waFlags.consentDefault}
               />
             )}
           </>

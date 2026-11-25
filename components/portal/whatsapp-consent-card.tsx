@@ -7,9 +7,12 @@
  * - El número llega ENMASCARADO del server (`getMyWhatsAppConsent`, WA-S5): esta tarjeta nunca ve el número completo,
  *   así que tampoco lo puede mostrar ni loguear. El paciente no tipea un número acá: cambiarlo es un pedido de «Mis
  *   datos» que aprueba el consultorio (WA-D17: el consentimiento queda anclado al número consentido).
- * - Activar exige la casilla DESTILDADA tildada a mano + el texto legal a la vista (mismo criterio que el alta del
- *   paciente y el turnero). Se manda `currentVersion` (la que leyó): si el texto cambió entre la carga y el clic, el
- *   server rechaza y pedimos recargar.
+ * - Activar exige la casilla tildada + el texto legal a la vista (mismo criterio que el alta del paciente y el turnero).
+ *   Arranca DESTILDADA, salvo que el consultorio haya activado los avisos por defecto (GA WA2, D-WA2-10:
+ *   `consentDefault`, que el server solo da con el estado NULL: un REVOKED nunca se pretilda). Ahí arranca tildada y el
+ *   paciente igual tiene que tocar «Activar avisos»: nada se activa solo al entrar. Si confirma sin destildar, va
+ *   `preset: true` (queda en el audit, WA2-CONS). Se manda `currentVersion` (la que leyó): si el texto cambió entre la
+ *   carga y el clic, el server rechaza y pedimos recargar.
  * - Revocar va con segundo paso inline en `<details>` (ES4-D8: el portal no carga Confirm/Modal/Toast, C-F3).
  * - `canGrant` = el consultorio tiene WhatsApp activo. Sin eso no se ofrece activar (no saldría nada), pero un GRANTED
  *   se puede revocar igual: es un pedido de privacidad.
@@ -35,7 +38,8 @@ export function waConsentCardView(c: PortalWaConsent): WaConsentCardView {
 export const WA_PORTAL_COPY = {
   title: "Avisos por WhatsApp",
   activeTitle: "Recibís avisos de tus turnos por WhatsApp",
-  offLead: "Te podemos avisar por WhatsApp cuando se agenda o se reprograma un turno, y el día anterior.",
+  // GA WA2 (D-WA2-12): el texto v2 suma la cancelación; la bajada dice lo mismo.
+  offLead: "Te podemos avisar por WhatsApp cuando se agenda, se reprograma o se cancela un turno, y el día anterior.",
   pausedPhone:
     "Tus avisos están en pausa: cambió el celular cargado en tus datos desde que los activaste. Si querés seguir recibiéndolos, volvé a activarlos.",
   pausedText: "Actualizamos el texto de los avisos. Leelo y volvé a activarlos para seguir recibiéndolos.",
@@ -51,6 +55,15 @@ export const WA_PORTAL_COPY = {
   granted: "Listo: te vamos a avisar por WhatsApp.",
 } as const;
 
+/**
+ * GA WA2 (D-WA2-10) · Puro (testeado): ¿la casilla arranca tildada? Solo con `consentDefault` y con la casilla a la vista
+ * (se puede activar). El server ya lo da solo con el estado NULL; acá además se exige la vista «off» por si llega un
+ * payload raro (un GRANTED en pausa o un REVOKED nunca se pretildan).
+ */
+export function waConsentCardPreset(c: PortalWaConsent, canGrant: boolean): boolean {
+  return canGrant && c.consentDefault === true && c.status === null && waConsentCardView(c) === "off";
+}
+
 export function WhatsAppConsentCard({
   slug,
   consent,
@@ -61,7 +74,10 @@ export function WhatsAppConsentCard({
   canGrant: boolean;
 }) {
   const [c, setC] = useState(consent);
-  const [checked, setChecked] = useState(false);
+  // D-WA2-10: tildada de entrada con los avisos por defecto. `preset` = arrancó tildada y nadie la tocó (si la destilda
+  // y la vuelve a tildar, ya es un acto suyo: `preset: false`).
+  const [preset, setPreset] = useState(() => waConsentCardPreset(consent, canGrant));
+  const [checked, setChecked] = useState(preset);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   // CF5-F: try/catch + busy (`useLightSave`: el portal no puede cargar `useSaveAction`, que trae toast/modal; guard
@@ -77,14 +93,16 @@ export function WhatsAppConsentCard({
     setError(null);
     setDone(null);
     saver.run(granted ? "grant" : "revoke", async () => {
-      const r = await setMyWhatsAppConsent({ slug, granted, version: c.currentVersion });
+      const r = await setMyWhatsAppConsent({ slug, granted, version: c.currentVersion, preset: granted && preset && checked });
       if (!r.ok) {
         setError(r.error);
         return;
       }
       // Lo que el server escribió: GRANTED queda anclado al celular actual y a la versión vigente.
-      setC((prev) => ({ ...prev, status: r.data.status, phoneChanged: false, versionOutdated: false }));
+      // `consentDefault: false`: ya no es NULL (y tras una baja no se vuelve a pretildar).
+      setC((prev) => ({ ...prev, status: r.data.status, phoneChanged: false, versionOutdated: false, consentDefault: false }));
       setChecked(false);
+      setPreset(false);
       setDone(r.data.status === "GRANTED" ? WA_PORTAL_COPY.granted : WA_PORTAL_COPY.revoked);
     });
   };
@@ -138,7 +156,10 @@ export function WhatsAppConsentCard({
               id={id}
               type="checkbox"
               checked={checked}
-              onChange={(e) => setChecked(e.target.checked)}
+              onChange={(e) => {
+                setChecked(e.target.checked);
+                setPreset(false);
+              }}
               aria-describedby={`${id}-legal`}
               style={{ width: 20, height: 20, flex: "none", margin: 0, accentColor: "var(--sky-600)" }}
             />

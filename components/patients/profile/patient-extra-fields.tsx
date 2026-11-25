@@ -11,10 +11,18 @@
  *    (`contactsToSubmit`) y los pasa al dirty-guard como estado extra.
  *
  * Por qué no `TagCombobox` (components/ui): es un buscador de etiquetas con sugerencias y alta remota; acá no hay
- * catálogo ni sugerencias, y el chequeo de repetidos es por clave de teléfono (últimos 8 dígitos), no por slug.
+ * catálogo ni sugerencias, y el chequeo de repetidos es por clave de teléfono (`phoneKey`), no por slug.
+ *
+ * GA WA2 · TEL-U-PAT2 (C-TEL-3, «Adopción» fila 3): el campo para agregar un teléfono es el `PhoneInput` (modo `any`,
+ * compacto, controlado): la persona ve «Se guarda como …» antes de sumarlo y el chip queda en E.164, mostrado con
+ * `formatPhone` (un crudo viejo de la lista se muestra tal cual). El `PhoneInput` no expone `onKeyDown`: el Enter se
+ * agarra en el contenedor (el evento burbujea), y para vaciarlo después de agregar se remonta con `resetKey` (un
+ * `value` nuevo con el foco adentro no pisa lo que se escribe, a propósito) y se le devuelve el foco.
  */
-import { useId, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { IconPlus, IconX } from "@/components/ui/icons";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { formatPhone } from "@/lib/phone";
 import { PATIENT_SEX_LABELS, PATIENT_SEX_VALUES } from "@/lib/patient-sex";
 import {
   CONTACT_LIST_COPY,
@@ -69,6 +77,8 @@ export type ContactListState = {
   remove: (index: number) => void;
   /** La lista a guardar (incluye lo escrito y no agregado: el server lo valida). */
   toSubmit: () => string[];
+  /** Sube con cada «Agregar» que sumó: remonta el campo para dejarlo vacío. */
+  resetKey: number;
 };
 
 /**
@@ -79,10 +89,12 @@ export function useContactList(kind: ContactKind, initial: readonly string[] | u
   const [items, setItems] = useState<string[]>(() => [...(initial ?? [])]);
   const [draft, setDraftRaw] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [resetKey, setResetKey] = useState(0);
   return {
     items,
     draft,
     error,
+    resetKey,
     setDraft: (v) => {
       setDraftRaw(v);
       if (error) setError(null);
@@ -97,6 +109,7 @@ export function useContactList(kind: ContactKind, initial: readonly string[] | u
       setItems(r.list);
       setDraftRaw("");
       setError(null);
+      setResetKey((k) => k + 1);
     },
     remove: (index) => {
       setItems((list) => removeContact(list, index));
@@ -125,13 +138,24 @@ export function ContactListField({
   const errorId = `${id}-error`;
   const full = state.items.length >= PATIENT_OTHER_CONTACTS_MAX;
   const error = state.error ?? serverError ?? null;
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    // Enter agrega el contacto; sin esto enviaría el formulario entero con el dato a medio cargar.
-    if (e.key === "Enter") {
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    // Enter agrega el contacto; sin esto enviaría el formulario entero con el dato a medio cargar. En el teléfono llega
+    // burbujeando desde el `PhoneInput` (solo desde un input: Enter sobre el interruptor Celular / Fijo es un clic).
+    if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") {
       e.preventDefault();
       state.add();
     }
   };
+  // Después de «Agregar», el campo nuevo (remontado) recibe el foco para cargar el siguiente.
+  const addRowRef = useRef<HTMLDivElement>(null);
+  const firstReset = useRef(true);
+  useEffect(() => {
+    if (firstReset.current) {
+      firstReset.current = false;
+      return;
+    }
+    addRowRef.current?.querySelector<HTMLInputElement>("input:not([type=hidden])")?.focus();
+  }, [state.resetKey]);
   return (
     <div className="k-field" style={{ minWidth: 0 }} data-testid={`other-${kind}s`}>
       <label htmlFor={inputId} className="k-label">
@@ -141,13 +165,13 @@ export function ContactListField({
         <ul className={styles.chips} aria-label={copy.label}>
           {state.items.map((v, i) => (
             <li key={`${v}-${i}`} className={styles.chip}>
-              <span className={styles.chipText}>{v}</span>
+              <span className={styles.chipText}>{kind === "phone" ? formatPhone(v) : v}</span>
               <button
                 type="button"
                 className={styles.chipRemove}
                 onClick={() => state.remove(i)}
                 disabled={disabled}
-                aria-label={`Quitar ${v}`}
+                aria-label={`Quitar ${kind === "phone" ? formatPhone(v) : v}`}
               >
                 <IconX size={12} />
               </button>
@@ -156,22 +180,42 @@ export function ContactListField({
         </ul>
       )}
       {!full && (
-        <div className={styles.addRow}>
-          <input
-            id={inputId}
-            className="k-input"
-            // Sin `name` a propósito: la lista no viaja en el FormData (ver el encabezado).
-            type={kind === "email" ? "email" : "tel"}
-            inputMode={kind === "email" ? "email" : "tel"}
-            autoComplete="off"
-            value={state.draft}
-            onChange={(e) => state.setDraft(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder={copy.placeholder}
-            disabled={disabled}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? errorId : hintId}
-          />
+        <div className={styles.addRow} ref={addRowRef} onKeyDown={onKeyDown}>
+          {kind === "phone" ? (
+            <div style={{ flex: 1, minWidth: 0 }}>
+              {/* Sin `name` a propósito: la lista no viaja en el FormData (ver el encabezado). El borrador es el E.164
+                  si ya sirve (respeta el interruptor Celular / Fijo) o el texto tal cual (`addContact` dice qué falta). */}
+              <PhoneInput
+                key={state.resetKey}
+                id={inputId}
+                variant="compact"
+                mode="any"
+                optional
+                autoComplete="off"
+                ariaLabel={copy.label}
+                placeholder={copy.placeholder}
+                value={state.draft}
+                onChange={(e164, meta) => state.setDraft(e164 ?? meta.raw)}
+                disabled={disabled}
+                error={error ?? undefined}
+              />
+            </div>
+          ) : (
+            <input
+              id={inputId}
+              className="k-input"
+              // Sin `name` a propósito: la lista no viaja en el FormData (ver el encabezado).
+              type="email"
+              inputMode="email"
+              autoComplete="off"
+              value={state.draft}
+              onChange={(e) => state.setDraft(e.target.value)}
+              placeholder={copy.placeholder}
+              disabled={disabled}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? errorId : hintId}
+            />
+          )}
           <button
             type="button"
             className={`k-btn k-btn-ghost ${styles.addButton}`}
@@ -187,7 +231,8 @@ export function ContactListField({
           </button>
         </div>
       )}
-      {error ? (
+      {/* En el teléfono el error ya lo muestra el `PhoneInput` debajo del campo (con su `aria-describedby`). */}
+      {error && kind === "phone" && !full ? null : error ? (
         <div id={errorId} className="k-field-error" role="alert">
           {error}
         </div>

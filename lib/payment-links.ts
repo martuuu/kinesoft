@@ -36,8 +36,7 @@ import { patientAccessFor } from "@/lib/visibility";
 import { isPublicReservation, isUnpaidPublicPending } from "@/lib/booking-capacity";
 import { rateLimit, rateLimitedMessage } from "@/lib/rate-limit";
 import { mpConnectMode } from "@/lib/env";
-import { normalizeArMobile } from "@/lib/phone-e164";
-import { whatsAppShareUrl, type ShareContact } from "@/lib/booking-share";
+import { visibleShareContact, whatsAppShareUrl, type ShareContact } from "@/lib/booking-share";
 import "@/lib/email/log";
 import { sendEmail } from "@/lib/email";
 import { maskEmail } from "@/lib/email/transport";
@@ -533,8 +532,7 @@ export async function getPaymentLinkShare(raw: {
     const access = await patientAccessFor(actor, c.patientId, tx);
     let contact: ShareContact = { status: "hidden" };
     if (access === "full" || access === "admin") {
-      const m = normalizeArMobile(c.patient.phone);
-      contact = m.ok ? { status: "ok", e164: m.e164 } : { status: "invalid", reason: m.reason };
+      contact = visibleShareContact(c.patient.phone);
     }
     const url = paymentLinkUrl(c.publicToken!);
     const text = paymentLinkShareText({

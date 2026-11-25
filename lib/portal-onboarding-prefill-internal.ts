@@ -30,8 +30,7 @@ import "server-only";
 import { prismaService } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { clinicPathParts } from "@/lib/portal-paths";
-import { formatArPhone } from "@/lib/phone-format";
-import { toArMobileE164 } from "@/lib/phone-e164";
+import { formatPhoneNational, parsePhone } from "@/lib/phone";
 import type { OnboardingInitial } from "@/components/portal/auth/onboarding-form";
 
 /** La fila de `PatientUserProfile` que la página ya leyó (para el gate legal): no se vuelve a leer. */
@@ -68,9 +67,11 @@ export function splitFullName(full: string | null): { firstName: string; lastNam
 export function prefillPhone(raw: string | null): string | null {
   const s = (raw ?? "").trim();
   if (!s) return null;
-  const e164 = toArMobileE164(s);
-  if (!e164) return s;
-  return formatArPhone(e164).replace(/^\+54 9 /, "");
+  // GA WA2 TEL-U-SHOW: mismo comportamiento que con los shims (`toArMobileE164` + `formatArPhone`): solo un celular AR
+  // pasa a la forma nacional; un extranjero o un fijo van tal cual (el form de la incorporación pide celular).
+  const p = parsePhone(s);
+  if (!p.ok || p.kind !== "mobile") return s;
+  return formatPhoneNational(p.e164);
 }
 
 /**

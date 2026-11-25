@@ -7,6 +7,7 @@ import { submitLeadForm } from "@/lib/leads";
 import type { ActionResult } from "@/lib/validation";
 import type { GaLeadType } from "@/lib/analytics/events";
 import { Field } from "@/components/ui/field";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { IconAlert, IconCheckCircle } from "@/components/ui/icons";
 import { ArrowIcon } from "@/components/marketing/kit/parts";
@@ -150,6 +151,8 @@ export function ContactForm({
   const [state, formAction] = useFormState(submitLeadForm, null);
   const [shownAt, setShownAt] = useState(startedAt);
   const formRef = useRef<HTMLFormElement>(null);
+  // GA WA2 TEL-U-SHOW: `PhoneInput` guarda el texto en su estado (no lo vacía `form.reset()`): se remonta con otra key.
+  const [phoneResetKey, setPhoneResetKey] = useState(0);
   const messageRef = useRef<HTMLDivElement>(null);
 
   // Con JS, el reloj arranca cuando el form de verdad se mostró (el valor SSR puede ser de hace una hora por el ISR).
@@ -161,7 +164,10 @@ export function ContactForm({
     if (!state) return;
     messageRef.current?.focus();
     // Éxito: se vacían los campos para que no quede un segundo envío a un click.
-    if (state.ok) formRef.current?.reset();
+    if (state.ok) {
+      formRef.current?.reset();
+      setPhoneResetKey((k) => k + 1);
+    }
   }, [state]);
 
   const feedback = contactFeedback(state);
@@ -246,8 +252,11 @@ export function ContactForm({
       </div>
 
       <div className={styles.two}>
-        <Field id="contact-phone" label="Teléfono" optional error={err("phone")}>
-          <input className="k-input k-input-lg" name="phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={limits.phone} />
+        {/* GA WA2 TEL-U-SHOW (adopción #19): `PhoneInput` opcional, cualquier tipo; manda el E.164 en el hidden `phone`
+            (`lib/leads.ts` lo valida con `phoneField({ optional: true })`). El error del server va al control (no al
+            `Field`) para no repetirlo debajo del que el control ya pinta. */}
+        <Field id="contact-phone" label="Teléfono" optional>
+          <PhoneInput key={phoneResetKey} id="contact-phone" name="phone" mode="any" optional error={err("phone")} />
         </Field>
         <Field id="contact-clinic" label="Consultorio" optional error={err("clinicName")}>
           <input

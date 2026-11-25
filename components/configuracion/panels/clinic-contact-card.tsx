@@ -24,6 +24,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { FormField } from "@/components/ui/form-field";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { IconAlert } from "@/components/ui/icons";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { SAVE_BUTTON_COPY } from "@/components/ui/save-button";
@@ -294,26 +295,32 @@ function ContactForm({
     <div style={{ display: "grid", gap: 12, marginTop: 10 }}>
       <p style={{ margin: 0, fontSize: 13, color: "var(--navy-500)", lineHeight: 1.45 }}>{CLINIC_CONTACT_CARD_COPY.lead}</p>
       <div className={styles.twoCol}>
-        <FormField
+        {/* GA WA2 · TEL-U-CFG (filas 11-12 de «Adopción»): `PhoneInput` muestra el E.164 que devuelve el server en formato
+            nacional y emite E.164. Lo que no parsea viaja crudo (`m.raw`) para que el zod del server (el mismo que corre
+            `saveClinicContactForm`) lo rechace con su mensaje: con `null` un número a medio cargar se guardaba como «borrar». `autoComplete="off"`:
+            es el número del consultorio, no el de quien edita. */}
+        <PhoneInput
           label="Teléfono"
-          type="tel"
+          mode="any"
           value={form.phone}
-          onChange={(v) => set("phone", v)}
-          placeholder="0341 455-1234"
+          onChange={(e164, m) => set("phone", e164 ?? (m.empty ? "" : m.raw))}
+          placeholder="341 455-1234"
           hint={CLINIC_CONTACT_CARD_COPY.phoneHint}
           error={fieldErrors.phone}
           disabled={pending}
+          optional
           autoComplete="off"
         />
-        <FormField
+        <PhoneInput
           label="WhatsApp"
-          type="tel"
+          mode="mobile"
           value={form.whatsapp}
-          onChange={(v) => set("whatsapp", v)}
+          onChange={(e164, m) => set("whatsapp", e164 ?? (m.empty ? "" : m.raw))}
           placeholder="341 555-1234"
           hint={CLINIC_CONTACT_CARD_COPY.whatsappHint}
           error={fieldErrors.whatsapp}
           disabled={pending}
+          optional
           autoComplete="off"
         />
       </div>

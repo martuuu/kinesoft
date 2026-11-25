@@ -14,8 +14,7 @@
  * siguiente en UTC).
  */
 import { toARDateKey, toARDow, toARMinutes } from "@/lib/datetime-ar";
-import { toArMobileE164 } from "@/lib/phone-e164";
-import { formatArPhone } from "@/lib/phone-format";
+import { formatPhone, toWhatsAppE164, waMeHref } from "@/lib/phone";
 
 const DOW_SHORT = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"] as const;
 
@@ -56,14 +55,15 @@ export function lateCancelWhatsAppMessage(scheduledFor: Date | string): string {
 }
 
 /**
- * `https://wa.me/<dígitos>?text=<mensaje>` al WhatsApp del consultorio, solo con un celular argentino válido
- * (`toArMobileE164`: un fijo cargado como WhatsApp no abre un chat). `null` = no se ofrece el link (la UI muestra el
- * teléfono). Nunca un `wa.me` sin destinatario: el paciente tiene que escribirle a SU consultorio.
+ * `https://wa.me/<dígitos>?text=<mensaje>` al WhatsApp del consultorio, solo con un número apto para WhatsApp
+ * (`toWhatsAppE164`: un fijo cargado como WhatsApp no abre un chat; GA WA2 TEL-U-SHOW: un extranjero con `+` sí,
+ * D-TEL-3). `null` = no se ofrece el link (la UI muestra el teléfono). Nunca un `wa.me` sin destinatario: el paciente
+ * tiene que escribirle a SU consultorio.
  */
 export function lateCancelWhatsAppHref(clinicWhatsapp: string | null | undefined, scheduledFor: Date | string): string | null {
-  const e164 = toArMobileE164(clinicWhatsapp ?? null);
+  const e164 = toWhatsAppE164(clinicWhatsapp ?? null);
   if (!e164) return null;
-  return `https://wa.me/${e164.slice(1)}?text=${encodeURIComponent(lateCancelWhatsAppMessage(scheduledFor))}`;
+  return waMeHref(e164, lateCancelWhatsAppMessage(scheduledFor));
 }
 
 /** `tel:` del teléfono público del consultorio (6 a 15 dígitos, con el `+` inicial si lo tenía). `null` si no sirve. */
@@ -83,7 +83,7 @@ export type LateCancelClinicContact = { whatsapp: string | null; phone: string |
  * número de WhatsApp clickeable y el teléfono. Devuelve DATOS (la UI pone el ícono y el copy alrededor):
  *  - `message`: el texto (también para «Copiar» si no hay WhatsApp);
  *  - `whatsappHref` / `whatsappLabel`: el `wa.me` con el mensaje y el número a mostrar, o null. CZ (ZG-2 (3)): el label va
- *    legible («+54 9 11 2222-3333», `formatArPhone`), no el E.164 pegado; el `wa.me` sigue con los dígitos;
+ *    legible («+54 9 11 2222-3333», `formatPhone`), no el E.164 pegado; el `wa.me` sigue con los dígitos;
  *  - `phoneHref` / `phoneLabel`: el `tel:` y el teléfono tal como lo cargó el consultorio, o null.
  * Con los dos en null, la UI muestra solo el mensaje y «Escribile al consultorio».
  */
@@ -99,12 +99,12 @@ export function lateCancelContact(
 } {
   const message = lateCancelWhatsAppMessage(scheduledFor);
   // claim-ok: lib/clinic-site-settings-schemas.ts:13
-  const e164 = toArMobileE164(contact?.whatsapp ?? null);
+  const e164 = toWhatsAppE164(contact?.whatsapp ?? null);
   const phoneHref = clinicPhoneHref(contact?.phone ?? null);
   return {
     message,
-    whatsappHref: e164 ? `https://wa.me/${e164.slice(1)}?text=${encodeURIComponent(message)}` : null,
-    whatsappLabel: e164 ? formatArPhone(e164) : null,
+    whatsappHref: e164 ? waMeHref(e164, message) : null,
+    whatsappLabel: e164 ? formatPhone(e164) : null,
     phoneHref,
     phoneLabel: phoneHref ? (contact?.phone ?? "").trim() : null,
   };

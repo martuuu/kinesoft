@@ -66,7 +66,7 @@ import type { SelfServiceErrorKey } from "@/lib/portal-self-service-copy";
 import { clinicBookingWizard } from "@/lib/portal-paths";
 import { isSiteSlugShape, siteLogoUrl } from "@/lib/clinic-site-logic";
 import { RESERVED_SLUGS } from "@/lib/onboarding-logic";
-import { toArMobileE164 } from "@/lib/phone-e164";
+import { toWhatsAppE164 } from "@/lib/phone";
 import { publicSurfacesOpenFor } from "@/lib/public-booking-internal";
 
 /**
@@ -896,7 +896,7 @@ async function loadMailContext(tenantId: string, bookingId: string): Promise<Mai
           name: t.name,
           logoUrl: abs(logoPath),
           palette: t.palette,
-          whatsappE164: toArMobileE164(t.whatsapp),
+          whatsappE164: toWhatsAppE164(t.whatsapp),
           phone: t.phone?.trim() || null,
           replyTo: t.publicEmail,
         },

@@ -80,7 +80,7 @@ import {
 import { buildPatientBookingMail, type PatientBookingMailDto } from "@/lib/booking-patient-notify-internal";
 import { publicPractitionerName } from "@/lib/display-name";
 import { publicClinicPhone } from "@/lib/public-insured-contact";
-import { toArMobileE164 } from "@/lib/phone-e164";
+import { toWhatsAppE164 } from "@/lib/phone";
 import { isSiteSlugShape, siteLogoUrl } from "@/lib/clinic-site-logic";
 import { RESERVED_SLUGS } from "@/lib/onboarding-logic";
 
@@ -668,7 +668,7 @@ async function sendRescheduledMail(
       name: t.name,
       logoUrl: logoPath ? `${appUrl}${logoPath}` : null,
       palette: t.palette,
-      whatsappE164: toArMobileE164(t.whatsapp),
+      whatsappE164: toWhatsAppE164(t.whatsapp),
       phone: publicClinicPhone(t.phone),
       replyTo: t.publicEmail,
     },

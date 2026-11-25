@@ -16,8 +16,15 @@ import {
 } from "@/components/patients/patient-form-payload";
 import { useToast } from "@/components/ui/toast";
 import { useSaveAction } from "@/hooks/use-save-action";
-import { WA_CONSENT_UI_COPY, WhatsAppConsentField, consentPhoneError } from "@/components/patients/whatsapp-consent-field";
-import { WA_CONSENT_VERSION } from "@/lib/whatsapp/types";
+import {
+  WA_CONSENT_UI_COPY,
+  WhatsAppConsentField,
+  registerWaConsentAfterCreate,
+  useWaConsentChoice,
+  waConsentBlockedByPhone,
+  waConsentOnSubmit,
+} from "@/components/patients/whatsapp-consent-field";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { PatientAddressFields } from "@/components/patients/patient-address-fields";
 import { PATIENT_ADDRESS_COPY, addressFromForm, validateAddressForm } from "@/lib/patient-address";
 import { ContactListField, PatientSexField, useContactList } from "@/components/patients/profile/patient-extra-fields";
@@ -37,6 +44,7 @@ export function NewPatientModal({
   insurers,
   assignees,
   whatsappActive = false,
+  whatsappConsentDefault = false,
   onClose,
 }: {
   insurers: InsurerOption[];
@@ -52,6 +60,12 @@ export function NewPatientModal({
    * Con true aparece la casilla de consentimiento, destildada. La Secretaría también la ve: es un dato administrativo.
    */
   whatsappActive?: boolean;
+  /**
+   * GA WA2 (D-WA2-10): el consultorio tiene los avisos por WhatsApp activados por defecto (`whatsAppPatientUiFlags`
+   * de la página). La casilla arranca tildada con el texto legal a la vista; el paciente es nuevo, así que nunca tiene
+   * un REVOKED que respetar. Sin `whatsappActive` no tiene efecto.
+   */
+  whatsappConsentDefault?: boolean;
   onClose: () => void;
 }) {
   const mode = assignees ? "admin" : "full";
@@ -72,7 +86,11 @@ export function NewPatientModal({
   const [otherInsurer, setOtherInsurer] = useState("");
   // Sin preselección aunque haya uno solo: la ficha queda a cargo de quien se elija y decide quién ve la HC.
   const [assignTo, setAssignTo] = useState("");
-  const [waConsent, setWaConsent] = useState(false);
+  const wa = useWaConsentChoice(whatsappActive && whatsappConsentDefault);
+  const waConsent = wa.checked;
+  // GA WA2 · TEL-U-PAT1: el E.164 (o el crudo) del `PhoneInput`, para deshabilitar la casilla con un fijo y avisar
+  // que el default necesita un celular. El valor que viaja sigue siendo el hidden `phone` del FormData.
+  const [phoneValue, setPhoneValue] = useState<string | null>(null);
   // BC1 M30 (IMP-UI4): «Otros teléfonos / emails» (chips, ≤ 5). No viajan en el FormData: van aparte al payload.
   const otherPhones = useContactList("phone", []);
   const otherEmails = useContactList("email", []);
@@ -111,12 +129,15 @@ export function NewPatientModal({
       setError(CLINICAL_SUMMARY_TOO_LONG);
       return;
     }
-    // WA-U3: el consentimiento se ancla al celular cargado (WA-D17); sin celular, se frena ANTES de crear para no
-    // dejar un alta a medias.
-    const wantsWa = whatsappActive && waConsent;
-    const phoneError = consentPhoneError(wantsWa, String(formData.get("phone") ?? ""));
-    if (phoneError) {
-      setFieldErrors({ phone: [phoneError] });
+    // WA-U3: el consentimiento se ancla al celular cargado (WA-D17); tildada A MANO sin celular, se frena ANTES de crear
+    // para no dejar un alta a medias. GA WA2: tildada por defecto y sin celular (o con un fijo), el alta sigue sin
+    // registrar nada (`waConsentOnSubmit`).
+    const waPlan = waConsentOnSubmit(
+      { active: whatsappActive, checked: waConsent, preset: wa.preset },
+      String(formData.get("phone") ?? "")
+    );
+    if (waPlan.kind === "error") {
+      setFieldErrors({ phone: [waPlan.message] });
       return;
     }
     // PP-STAFF2 (D-PP-13): domicilio opcional, todo o nada; se valida acá con el schema del server y viaja en la MISMA
@@ -142,18 +163,11 @@ export function NewPatientModal({
           created.current = true;
           // WA-U3: después del alta (la action ancla al teléfono guardado). Si falla, el paciente ya quedó creado: se
           // avisa con un toast (sobrevive a la navegación) y se sigue a su ficha, donde se puede volver a registrar.
-          if (wantsWa) {
-            try {
-              const { setPatientWhatsAppConsent } = await import("@/lib/whatsapp-consent-actions");
-              const c = await setPatientWhatsAppConsent({
-                patientId: result.data.id,
-                granted: true,
-                version: WA_CONSENT_VERSION,
-              });
-              if (!c.ok) toast.warning(WA_CONSENT_UI_COPY.createdWithoutConsent, { description: c.error });
-            } catch {
-              toast.warning(WA_CONSENT_UI_COPY.createdWithoutConsent, { description: "Probá de nuevo desde «Editar paciente»." });
-            }
+          // GA WA2: `preset` (tildada por defecto, sin destildar) va al audit.
+          if (waPlan.kind === "register") {
+            await registerWaConsentAfterCreate(result.data.id, waPlan.preset, (title, description) =>
+              toast.warning(title, { description })
+            );
           }
           return result;
         },
@@ -188,7 +202,16 @@ export function NewPatientModal({
         <FormField label="Nacimiento" name="dateOfBirth" type="date" error={fieldErrors.dateOfBirth?.[0]} />
         <PatientSexField error={fieldErrors.sex?.[0]} />
         <FormField label="Email" name="email" type="email" error={fieldErrors.email?.[0]} />
-        <FormField label="Teléfono" name="phone" error={fieldErrors.phone?.[0]} />
+        {/* GA WA2 · TEL-U-PAT1 (C-TEL-3, adopción #2): modo `any` (celular, fijo o del exterior); el hidden `phone`
+            lleva el E.164 y dispara `input` para el dirty-guard. Que sirva para WhatsApp lo decide la casilla. */}
+        <PhoneInput
+          label="Teléfono"
+          name="phone"
+          mode="any"
+          defaultValue=""
+          onChange={(v, meta) => setPhoneValue(v ?? meta.raw)}
+          error={fieldErrors.phone?.[0]}
+        />
         <ContactListField kind="phone" state={otherPhones} disabled={pending} serverError={fieldErrors.otherPhones?.[0]} />
         <ContactListField kind="email" state={otherEmails} disabled={pending} serverError={fieldErrors.otherEmails?.[0]} />
         <FormField
@@ -213,7 +236,16 @@ export function NewPatientModal({
 
         <PatientAddressFields fieldErrors={fieldErrors} />
 
-        <WhatsAppConsentField active={whatsappActive} checked={waConsent} onChange={setWaConsent} disabled={pending} />
+        <WhatsAppConsentField
+          active={whatsappActive}
+          checked={waConsent}
+          onChange={wa.onChange}
+          disabled={pending}
+          defaultOn={whatsappConsentDefault}
+          preset={wa.preset}
+          blocked={waConsentBlockedByPhone(phoneValue)}
+          note={wa.preset && !phoneValue ? WA_CONSENT_UI_COPY.presetNeedsMobile : null}
+        />
 
         {assignees && (
           <FormField

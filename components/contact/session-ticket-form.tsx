@@ -5,6 +5,7 @@ import { useFormState, useFormStatus } from "react-dom";
 import { submitSessionTicket } from "@/lib/tickets";
 import { sessionTicketReceived, type SessionTicketState } from "@/lib/tickets-types";
 import { Field } from "@/components/ui/field";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Button } from "@/components/ui/button";
 import { IconAlert, IconCheckCircle } from "@/components/ui/icons";
 import styles from "./session-ticket-form.module.css";
@@ -122,14 +123,11 @@ export function SessionTicketForm({
         <textarea className="k-input" name="message" rows={5} required maxLength={limits.message} />
       </Field>
 
-      <Field
-        id="ticket-phone"
-        label="Teléfono"
-        optional
-        hint="Si preferís que te llamemos."
-        error={err("phone")}
-      >
-        <input className="k-input k-input-lg" name="phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={limits.phone} />
+      {/* GA WA2 TEL-U-SHOW (adopción #20): `PhoneInput` opcional, cualquier tipo; el hidden `phone` lleva el E.164
+          (`lib/tickets.ts`, `phoneField({ optional: true })`). Ayuda y error van al control (con su `aria-describedby`):
+          `PhoneInput` no toma el `aria-describedby` que clona el `Field`. */}
+      <Field id="ticket-phone" label="Teléfono" optional>
+        <PhoneInput id="ticket-phone" name="phone" mode="any" optional hint="Si preferís que te llamemos." error={err("phone")} />
       </Field>
 
       <input type="hidden" name="motivo" value={motivo} />

@@ -3,14 +3,15 @@
  * antes de reservar tiene a mano el WhatsApp y el teléfono DEL CONSULTORIO, que abren la consulta directa.
  *
  * Solo los canales que el consultorio publicó (`Tenant.whatsapp` / `Tenant.phone`, los mismos que publican la sede y el
- * directorio): sin ninguno, no se pinta nada (no se promete un canal que no existe). El WhatsApp va normalizado a
- * celular E.164 con `lib/phone-e164.ts` (un fijo cargado en «WhatsApp» no abre un chat: se omite en vez de llevar a
- * «el número no está en WhatsApp»). El mensaje precargado no lleva datos del paciente ni del turno.
+ * directorio): sin ninguno, no se pinta nada (no se promete un canal que no existe). El WhatsApp va con `waMeHref`
+ * de `lib/phone.ts` solo si sirve para WhatsApp (`toWhatsAppE164`: un fijo cargado en «WhatsApp» no abre un chat: se
+ * omite en vez de llevar a «el número no está en WhatsApp»; GA WA2 TEL-U-SHOW: un extranjero con `+` sí, D-TEL-3). El
+ * teléfono se muestra con `formatPhone`. El mensaje precargado no lleva datos del paciente ni del turno.
  *
  * Server-safe (sin hooks): lo pinta el resumen del wizard desde el primer render.
  */
 import { WhatsAppIcon } from "@/components/ui/brand-icons"; // claim-ok: prisma/schema.prisma:58
-import { toArMobileE164 } from "@/lib/phone-e164";
+import { formatPhone, toWhatsAppE164, waMeHref } from "@/lib/phone";
 
 export type ClinicContactLinks = { waUrl: string | null; telUrl: string | null; phoneLabel: string | null };
 
@@ -20,13 +21,13 @@ export const CLINIC_CONTACT_MESSAGE = "Hola, tengo una consulta antes de sacar u
 /** Links ya armados (o null) a partir de lo que publicó el consultorio. Puro. */
 // claim-ok: prisma/schema.prisma:58
 export function clinicContactLinks(c: { whatsapp?: string | null; phone?: string | null }): ClinicContactLinks {
-  const e164 = toArMobileE164(c.whatsapp ?? null); // claim-ok: prisma/schema.prisma:58
+  const e164 = toWhatsAppE164(c.whatsapp ?? null); // claim-ok: prisma/schema.prisma:58
   const phone = (c.phone ?? "").trim();
   const telDigits = phone.replace(/[^\d+]/g, "");
   return {
-    waUrl: e164 ? `https://wa.me/${e164.slice(1)}?text=${encodeURIComponent(CLINIC_CONTACT_MESSAGE)}` : null,
+    waUrl: e164 ? waMeHref(e164, CLINIC_CONTACT_MESSAGE) : null,
     telUrl: telDigits.replace(/\D/g, "").length >= 6 ? `tel:${telDigits}` : null,
-    phoneLabel: telDigits.replace(/\D/g, "").length >= 6 ? phone : null,
+    phoneLabel: telDigits.replace(/\D/g, "").length >= 6 ? formatPhone(phone) : null,
   };
 }
 

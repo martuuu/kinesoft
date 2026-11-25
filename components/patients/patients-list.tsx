@@ -12,6 +12,7 @@ import {
 } from "@/components/patients/patients-grid";
 import type { PatientRow } from "@/lib/patients-types";
 import { IMPORT_BADGES } from "@/lib/patient-import/badges";
+import { formatPhone } from "@/lib/phone";
 import styles from "./patients-directory.module.css";
 
 /**
@@ -66,7 +67,8 @@ export function patientRowFlags(
 export function patientRowSubline(p: Pick<PatientRow, "access" | "documentId" | "phone">): string {
   if (p.access === "basic") return p.documentId ? `DNI ${p.documentId}` : "Sin acceso";
   if (p.documentId) return `DNI ${p.documentId}`;
-  return p.phone ?? "—";
+  // GA WA2 TEL-U-SHOW (D-TEL-2): como se dicta, sea E.164 o el crudo de antes de WA2 (lo que no parsea, tal cual).
+  return p.phone?.trim() ? formatPhone(p.phone) : "—";
 }
 
 /** Retardo de la entrada escalonada: 35 ms por fila, tope en la 12 (una lista de 200 no tarda 7 s en aparecer). */

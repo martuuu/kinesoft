@@ -72,7 +72,7 @@ import { mpAppUrl } from "@/lib/mp-connect/http";
 import { clinicPayments } from "@/lib/portal-paths";
 import { isSiteSlugShape, siteLogoUrl } from "@/lib/clinic-site-logic";
 import { RESERVED_SLUGS } from "@/lib/onboarding-logic";
-import { toArMobileE164 } from "@/lib/phone-e164";
+import { toWhatsAppE164 } from "@/lib/phone";
 import { PAYMENT_METHODS, type PaymentMethod } from "@/lib/payment-method";
 
 /**
@@ -1438,7 +1438,7 @@ async function sendFeeMail(after: FeeAfterCommit, linkChargeId: string | null): 
     name: t.name,
     logoUrl: abs(slugOk ? siteLogoUrl(t.slug, t.logoStorageKey, t.logoUpdatedAt) : null),
     palette: t.palette,
-    whatsappE164: toArMobileE164(t.whatsapp),
+    whatsappE164: toWhatsAppE164(t.whatsapp),
     phone: t.phone?.trim() || null,
   };
   const payUrl = link?.publicToken ? canonicalUrl(paymentLinkUrl(link.publicToken), appUrl) : null;

@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { auditInTx } from "@/lib/audit";
-import { normalizeArMobile } from "@/lib/phone-e164";
+import { toWhatsAppE164 } from "@/lib/phone";
 import type { WaConsentStatus } from "@/lib/whatsapp/types";
 
 /**
@@ -60,7 +60,11 @@ export async function writeWaConsentInTx(tx: Prisma.TransactionClient, w: WaCons
   const status: WaConsentStatus = w.granted ? "GRANTED" : "REVOKED";
 
   if (w.granted) {
-    const n = normalizeArMobile(p.phone);
+    // GA WA2 TEL-U-SHOW (D-TEL-3): apto para WhatsApp = celular AR o extranjero con `+`, el mismo criterio que el envío
+    // (`patientBlock` de `lib/whatsapp/logic.ts`, WA2-K2), el turnero y la casilla del staff. Con el shim
+    // `normalizeArMobile` un paciente del exterior no podía consentir aunque el envío ya lo aceptara.
+    const e164 = toWhatsAppE164(p.phone);
+    const n = e164 ? { ok: true as const, e164 } : { ok: false as const };
     if (!n.ok) return { ok: false, reason: "invalid_phone" };
     if (p.waConsent === "GRANTED" && p.waPhoneE164 === n.e164 && p.waConsentVersion === w.version) {
       return { ok: true, status, changed: false };

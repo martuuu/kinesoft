@@ -183,7 +183,8 @@ describe("[AS-2p] «Editar datos» admin con la proyección nueva", () => {
   it("el drawer pregunta con ese helper en los dos modos y manda `expectedUpdatedAt` del lock", () => {
     const drawer = src("components/patients/profile/edit-patient-drawer.tsx");
     expect(drawer).toMatch(/osChanged \? coverageChangeConfirm\(currentCoverage\?\.copagoCents \?\? null\)/);
-    expect(drawer).toMatch(/patientUpdatePayload\(mode, patient\.id, expectedUpdatedAt\.current, formData\)/);
+    // GA WA2 · TEL-U-PAT2 (D-TEL-4): suma un 5.º argumento (el teléfono inicial, para no mandarlo si no se tocó).
+    expect(drawer).toMatch(/patientUpdatePayload\(mode, patient\.id, expectedUpdatedAt\.current, formData[,)]/);
     expect(drawer).toMatch(/updatedAt: toIso\(p\.updatedAt\)/);
   });
 });

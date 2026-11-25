@@ -395,6 +395,8 @@ export type Props = {
    * false = el drawer de siempre, sin el chunk. El badge «Confirmó» / «Pidió cancelar» de la card no depende de esto.
    */
   whatsapp?: boolean;
+  /** GA WA2 (D-WA2-10): la casilla de WhatsApp del paciente nuevo del modal arranca tildada. */
+  whatsappConsentDefault?: boolean;
   /**
    * CF2 (brief A.4): resumen de la vista Mes que trajo el loader (`?view=month`, ≤ 2 tx, sin las filas de la semana).
    * null/ausente = la vista lo pide sola (`MonthView` con `getAgendaMonthSummary`). Solo se lee en Mes.
@@ -1899,6 +1901,7 @@ export function AgendaClient(props: Props) {
             // GA WA2 (BK): el botón «Nuevo turno» precarga solo el día; la hora la da la celda o el servicio (orden servicio → días → horas).
             defaultISO={creating.defaultISO}
             defaultDayKey={dayKey}
+            whatsappConsent={props.whatsapp ? { active: true, consentDefault: props.whatsappConsentDefault === true } : null}
             defaultPatientId={creating.defaultPatientId ?? null}
             defaultPractitionerId={creating.practitionerId ?? defaultPractitionerId}
             services={props.services}

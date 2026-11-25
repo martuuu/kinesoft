@@ -13,14 +13,10 @@
  */
 import { z } from "zod";
 import { parsePhone } from "@/lib/phone";
+import { PHONE_COPY } from "@/lib/phone-copy";
 
-export const PHONE_COPY = {
-  invalid: "Revisá el teléfono.",
-  missingArea: "Falta el código de área (por ejemplo, 11 o 351).",
-  landlineForWa: "Tiene que ser un celular con WhatsApp: el número que cargaste es un fijo.",
-  foreignNotAllowed: "Tiene que ser un número de Argentina.",
-  required: "Cargá el teléfono.",
-} as const;
+// Los mensajes viven en `lib/phone-copy.ts` (sin zod, para el cliente); acá se reexportan para el server.
+export { PHONE_COPY };
 
 type PhoneFieldOptions = { mobileOnly?: boolean; arOnly?: boolean; optional?: boolean };
 

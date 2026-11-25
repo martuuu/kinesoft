@@ -19,6 +19,7 @@
  */
 import { useMemo, useRef, useState } from "react";
 import { FormField } from "@/components/ui/form-field";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { useFormDirty } from "@/components/ui/use-form-dirty";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 // VX2-e: del módulo extraído, no de `schedule-editor.tsx` (que traía la semana entera de Configuración al bundle).
@@ -137,12 +138,15 @@ export function StepLocation({ location }: { location: OnboardingLocation | null
             hint="Cómo la ves en la agenda. Ej.: «Palermo»."
             error={fieldErrors.name?.[0]}
           />
-          <FormField
+          {/* GA WA2 · TEL-U-CFG (fila 17): el hidden `phone` lleva el E.164 (C-TEL-3). */}
+          <PhoneInput
             label="Teléfono de la sede"
             name="phone"
-            type="tel"
+            mode="any"
+            optional
+            autoComplete="off"
             defaultValue={location?.phone ?? ""}
-            placeholder="011 4555-1234"
+            placeholder="11 4555-1234"
             hint="Opcional. Solo si es distinto del consultorio."
             error={fieldErrors.phone?.[0]}
           />

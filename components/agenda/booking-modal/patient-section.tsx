@@ -6,10 +6,121 @@
  * social). Los inputs del alta inline son no controlados (`newFirstName`…):
  * los lee `submit` de `index.tsx` del FormData. La obra social es controlada
  * y vive en `index` porque entra en la foto del dirty-guard.
+ *
+ * GA WA2 · TEL-U-PAT1 (C-TEL-3, adopción #1; D-WA2-10):
+ *   - «Teléfono» es el `PhoneInput` en modo `any`: el hidden `newPhone` lleva el E.164 (o el crudo si no parsea, para
+ *     que `createPatient` devuelva su error) y dispara `input` para el dirty-guard de `index`.
+ *   - Con `whatsappConsent.active`, la casilla de avisos por WhatsApp del paciente nuevo (la misma del alta del staff,
+ *     `WhatsAppConsentField`). Con `consentDefault` arranca tildada con el texto legal a la vista; un fijo la
+ *     deshabilita. No es estado de `index`: viaja en el `FormData` (`waConsent=on` y, si fue por defecto sin destildar,
+ *     `waConsentPreset=1`), que es como `index` ya lee el alta inline (`inlineWaConsentFromForm`).
+ *   - Los campos viven en `NewPatientInlineFields`, que se monta con el switch: al apagarlo y prenderlo los inputs no
+ *     controlados vuelven a vacío y la casilla a su estado inicial, juntos.
  */
+import { useState } from "react";
 import { FormField } from "@/components/ui/form-field";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { PatientPicker } from "@/components/patients/patient-picker";
+import {
+  WA_CONSENT_UI_COPY,
+  WhatsAppConsentField,
+  useWaConsentChoice,
+  waConsentBlockedByPhone,
+  waConsentOnSubmit,
+  type WaConsentSubmit,
+  type WaConsentUiFlags,
+} from "@/components/patients/whatsapp-consent-field";
 import type { InsurerOption, PatientOption, PatientRef } from "./types";
+
+/**
+ * Lo que `index` hace con la casilla del paciente nuevo al enviar, leído del `FormData` (pura). `active` = la prop
+ * `whatsappConsent.active` que le pasó a la sección. `preset` sale del hidden `waConsentPreset` que pinta la casilla
+ * solo si arrancó tildada y nadie la destildó.
+ */
+export function inlineWaConsentFromForm(formData: FormData, active: boolean): WaConsentSubmit {
+  return waConsentOnSubmit(
+    {
+      active,
+      checked: formData.get("waConsent") === "on",
+      preset: formData.get("waConsentPreset") === "1",
+    },
+    String(formData.get("newPhone") ?? "")
+  );
+}
+
+function NewPatientInlineFields({
+  inlineErrors,
+  insurers,
+  newCoverage,
+  onNewCoverageChange,
+  newOtherInsurer,
+  onNewOtherInsurerChange,
+  whatsappConsent,
+}: {
+  inlineErrors: Record<string, string>;
+  insurers: InsurerOption[];
+  newCoverage: string;
+  onNewCoverageChange: (v: string) => void;
+  newOtherInsurer: string;
+  onNewOtherInsurerChange: (v: string) => void;
+  whatsappConsent: WaConsentUiFlags | null;
+}) {
+  const waActive = whatsappConsent?.active === true;
+  const waDefault = waActive && whatsappConsent?.consentDefault === true;
+  const wa = useWaConsentChoice(waDefault);
+  const [phoneValue, setPhoneValue] = useState<string | null>(null);
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+      <FormField label="Nombre" name="newFirstName" required error={inlineErrors.newFirstName} />
+      <FormField label="Apellido" name="newLastName" required error={inlineErrors.newLastName} />
+      <FormField label="DNI" name="newDocumentId" required error={inlineErrors.newDocumentId} />
+      <PhoneInput
+        label="Teléfono"
+        name="newPhone"
+        mode="any"
+        defaultValue=""
+        onChange={(v, meta) => setPhoneValue(v ?? meta.raw)}
+        error={inlineErrors.newPhone}
+      />
+      {waActive && (
+        <div style={{ gridColumn: "1 / -1" }}>
+          <WhatsAppConsentField
+            active
+            checked={wa.checked}
+            onChange={wa.onChange}
+            defaultOn={waDefault}
+            preset={wa.preset}
+            blocked={waConsentBlockedByPhone(phoneValue)}
+            note={wa.preset && !phoneValue ? WA_CONSENT_UI_COPY.presetNeedsMobile : null}
+          />
+        </div>
+      )}
+      <div style={{ gridColumn: "1 / -1" }}>
+        <FormField
+          as="select"
+          label="Obra social"
+          value={newCoverage}
+          onChange={(v) => onNewCoverageChange(v)}
+          options={[
+            { value: "particular", label: "Particular (sin cobertura)" },
+            ...insurers.map((i) => ({ value: `ins:${i.id}`, label: i.name })),
+            { value: "other", label: "Otra (escribir manualmente)" },
+          ]}
+        />
+      </div>
+      {newCoverage === "other" && (
+        <div style={{ gridColumn: "1 / -1" }}>
+          <FormField
+            label="Nombre de la obra social"
+            value={newOtherInsurer}
+            onChange={(v) => onNewOtherInsurerChange(v)}
+            placeholder="Ej: PAMI, IOSFA…"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function PatientSection({
   isGuest,
@@ -24,6 +135,7 @@ export function PatientSection({
   selectedPatient,
   patients,
   onPatientChange,
+  whatsappConsent = null,
 }: {
   /** Switch «Nuevo paciente». */
   isGuest: boolean;
@@ -41,6 +153,11 @@ export function PatientSection({
   selectedPatient: PatientRef | null;
   patients: PatientOption[];
   onPatientChange: (p: PatientRef | null) => void;
+  /**
+   * GA WA2 (D-WA2-10): flags de la casilla de WhatsApp del paciente nuevo (`whatsAppPatientUiFlags` del server).
+   * null/ausente = sin casilla (consultorio sin WhatsApp activo).
+   */
+  whatsappConsent?: WaConsentUiFlags | null;
 }) {
   return (
     <div>
@@ -128,35 +245,15 @@ export function PatientSection({
           los datos se corrigen después desde su perfil.
         </div>
       ) : isGuest ? (
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-          <FormField label="Nombre" name="newFirstName" required error={inlineErrors.newFirstName} />
-          <FormField label="Apellido" name="newLastName" required error={inlineErrors.newLastName} />
-          <FormField label="DNI" name="newDocumentId" required error={inlineErrors.newDocumentId} />
-          <FormField label="Teléfono" name="newPhone" error={inlineErrors.newPhone} />
-          <div style={{ gridColumn: "1 / -1" }}>
-            <FormField
-              as="select"
-              label="Obra social"
-              value={newCoverage}
-              onChange={(v) => onNewCoverageChange(v)}
-              options={[
-                { value: "particular", label: "Particular (sin cobertura)" },
-                ...insurers.map((i) => ({ value: `ins:${i.id}`, label: i.name })),
-                { value: "other", label: "Otra (escribir manualmente)" },
-              ]}
-            />
-          </div>
-          {newCoverage === "other" && (
-            <div style={{ gridColumn: "1 / -1" }}>
-              <FormField
-                label="Nombre de la obra social"
-                value={newOtherInsurer}
-                onChange={(v) => onNewOtherInsurerChange(v)}
-                placeholder="Ej: PAMI, IOSFA…"
-              />
-            </div>
-          )}
-        </div>
+        <NewPatientInlineFields
+          inlineErrors={inlineErrors}
+          insurers={insurers}
+          newCoverage={newCoverage}
+          onNewCoverageChange={onNewCoverageChange}
+          newOtherInsurer={newOtherInsurer}
+          onNewOtherInsurerChange={onNewOtherInsurerChange}
+          whatsappConsent={whatsappConsent}
+        />
       ) : (
         <PatientPicker
           name="patientId"

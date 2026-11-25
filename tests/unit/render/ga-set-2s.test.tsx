@@ -131,8 +131,10 @@ describe("[GA-SET-2S] ClinicContactCard («Datos del consultorio» › Contacto)
     expect(html).toContain('data-set-home="contacto"');
     expect(html).toContain("Del consultorio");
     expect(html).toContain(CLINIC_CONTACT_CARD_COPY.lead);
-    expect(html).toContain('value="0341 455-1234"');
-    expect(html).toContain('value="+5493415551234"');
+    // GA WA2 · TEL-U-CFG: el teléfono va con `PhoneInput`, que muestra lo guardado en formato nacional (sin el `0`).
+    expect(html).toContain('value="341 455-1234"');
+    expect(html).toContain('value="341 555-1234"');
+    expect(html).toContain("Se guarda como +54 9 341 555-1234");
     expect(html).toContain('value="hola@movare.test"');
     expect(html).toContain(CLINIC_CONTACT_CARD_COPY.emailHint);
     expect(html).toContain(CLINIC_CONTACT_CARD_COPY.clean);

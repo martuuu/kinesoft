@@ -145,8 +145,9 @@ describe("[IMP-U4-1] «Otros teléfonos / emails»: lógica de la lista", () => 
 
   it("agrega, ignora vacío, avisa repetido (misma clave que el server), principal y tope", () => {
     expect(addContact("phone", [], "   ")).toEqual({ kind: "noop" });
-    expect(addContact("phone", [], " 11 2345-6789 ")).toEqual({ kind: "added", list: ["11 2345-6789"] });
-    // Mismos últimos 8 dígitos = el mismo teléfono escrito de otra forma.
+    // GA WA2 · TEL-U-PAT2: el chip se suma en E.164 (se muestra con `formatPhone`); antes quedaba el texto tal cual.
+    expect(addContact("phone", [], " 11 2345-6789 ")).toEqual({ kind: "added", list: ["+5491123456789"] });
+    // La misma `phoneKey` (antes, mismos últimos 8 dígitos) = el mismo teléfono escrito de otra forma.
     expect(addContact("phone", ["+54 9 11 2345-6789"], "011 15 2345-6789")).toEqual({
       kind: "error",
       message: CONTACT_LIST_COPY.phone.duplicate,
@@ -324,7 +325,8 @@ describe("[IMP-U4-4] formularios", () => {
     const html = wrap(<EditPatientModal mode="admin" patient={adminPatient} insurers={[]} onClose={() => {}} />);
     expect(html).toMatch(/<input type="radio" name="sex"[^>]*checked=""[^>]*value="FEMALE"/);
     expect(html).not.toMatch(/<input type="radio" name="sex"[^>]*checked=""[^>]*value="MALE"/);
-    expect(html).toContain('aria-label="Quitar +5491166667777"');
+    // GA WA2 · TEL-U-PAT2: el chip del teléfono se muestra con `formatPhone` (antes, el E.164 pelado).
+    expect(html).toContain('aria-label="Quitar +54 9 11 6666-7777"');
     expect(html).toContain('aria-label="Quitar familia@example.com"');
   });
 

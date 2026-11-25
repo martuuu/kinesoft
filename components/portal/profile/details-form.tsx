@@ -7,12 +7,16 @@
  *   (otra pestaña que guardó antes → «Cambiaste estos datos en otra pestaña…»).
  * - Al guardar, los switches por consultorio deciden a cuáles se manda el pedido de cambio (solo celular y fecha de
  *   nacimiento; nombre y DNI nunca: `PROPAGATION_FOOT`). La nota dice a cuáles se mandó (`PropagationResult.sentTo`).
+ * - GA WA2 · TEL-U-PUB (C-TEL-3, fila 8; D-TEL-4): el teléfono va con `PhoneInput` (`any`, E.164) y viaja SOLO si
+ *   cambió respecto del inicial (`detailsPayload`): un crudo viejo que no parsea (lectura tolerante, D-TEL-2) no
+ *   bloquea cambiar el nombre, y el server (`phonePatchField`) lee ausente = «no tocar».
  * - `useLightSave`: «Guardando…» al instante, sin doble envío, ningún throw al boundary.
  *   La action revalida `/portal/perfil/datos` (`revalidateAccount`): su respuesta ya trae el árbol nuevo con el
  *   `updatedAt` nuevo del CAS, sin `router.refresh()` (PF-0d: sería un segundo render).
  */
 import { useState } from "react";
 import { useLightSave } from "@/hooks/use-light-save";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { updateMyProfile } from "@/lib/patient-user-profile";
 import { PROFILE_COPY as C } from "./profile-copy";
 import { propagationNote } from "./profile-format";
@@ -26,6 +30,18 @@ export type DetailsFormValues = {
   dateOfBirth: string;
   phone: string;
 };
+
+/**
+ * Puro (testeado): lo que manda «Guardar». Reemplazo completo salvo el teléfono, que va solo si cambió (D-TEL-4). Vacío
+ * cuenta como cambio (el server lo rechaza con «Cargá el teléfono.»: la cuenta lo pide).
+ */
+export function detailsPayload(
+  v: DetailsFormValues,
+  initial: DetailsFormValues
+): Omit<DetailsFormValues, "phone" | "dateOfBirth"> & { dateOfBirth: string | null; phone?: string } {
+  const { phone, ...rest } = v;
+  return { ...rest, dateOfBirth: v.dateOfBirth || null, ...(phone !== initial.phone ? { phone } : {}) };
+}
 
 export function DetailsForm({
   initial,
@@ -55,8 +71,7 @@ export function DetailsForm({
       setError(null);
       setNote(null);
       const r = await updateMyProfile({
-        ...v,
-        dateOfBirth: v.dateOfBirth || null,
+        ...detailsPayload(v, initial),
         propagateToSlugs: slugs,
         ...(updatedAt ? { expectedUpdatedAt: updatedAt } : {}),
       });
@@ -105,13 +120,13 @@ export function DetailsForm({
       </div>
       <div className={s.field}>
         <label htmlFor="pf-phone">{C.phone}</label>
-        <div className={s.group}>
-          <span className={s.pre} aria-hidden="true">
-            +54
-          </span>
-          <input id="pf-phone" className={s.input} type="tel" inputMode="tel" autoComplete="tel-national" value={v.phone} onChange={(e) => set("phone", e.target.value)} {...invalidProps("pf-phone", errors.phone)} />
-        </div>
-        <FieldError id="pf-phone-err" text={errors.phone} />
+        {/* Lo que no sirve viaja tipeado (el server devuelve su error, `PHONE_COPY`); el error lo pinta `PhoneInput`. */}
+        <PhoneInput
+          id="pf-phone"
+          value={v.phone}
+          onChange={(e164, meta) => set("phone", e164 ?? (meta.empty ? "" : meta.raw))}
+          error={errors.phone}
+        />
       </div>
       <PropagateSwitches clinics={clinics} selected={slugs} onChange={setSlugs} foot={propagationFoot} disabled={busy} />
       {err ? (

@@ -27,16 +27,19 @@ const HC: PatientHC = {
   firstName: "", lastName: "", email: "", phone: "", documentId: "", dateOfBirth: "", coverageInsurer: "",
   coveragePlan: "", emergencyName: "", emergencyPhone: "", notes: "", title: "", description: "",
 };
+// GA WA2 (WA2-CONS): desde la W3b la casilla depende del profesional del turno (`whatsappNoticesByPractitioner`), no de
+// todo el consultorio: `whatsappNotices` true arma el mapa con Ana, como lo arma el server (`turneroWhatsAppFlags`).
 const clinic = (whatsappNotices?: boolean): PublicClinic => ({
   slug: "demo", name: "Kine Demo", legalName: null, palette: "sky",
   practitioners: [{ id: "Ana", name: "Lic. Ana", specialty: null, licenseNumber: null, yearsExp: null }],
   services: [],
   ...(whatsappNotices === undefined ? {} : { whatsappNotices }),
+  ...(whatsappNotices ? { whatsappNoticesByPractitioner: { Ana: true as const } } : {}),
 } as PublicClinic);
 
 const step = (c: PublicClinic, waConsent = false) =>
   renderToStaticMarkup(
-    <DataStep clinic={c} session={null} hc={HC} setHc={() => {}} error={null} waConsent={waConsent} onWaConsentChange={() => {}} />,
+    <DataStep clinic={c} session={null} hc={HC} setHc={() => {}} error={null} waConsent={waConsent} onWaConsentChange={() => {}} practitionerId="Ana" />,
   );
 
 describe("[WA-U4] casilla del turnero", () => {
@@ -74,16 +77,16 @@ describe("[WA-U4] casilla del turnero", () => {
 });
 
 describe("[WA-U4] submit", () => {
-  it("[WA-U4] `waConsent` solo viaja con la casilla tildada Y `whatsappNotices === true`", () => {
-    expect(waConsentForSubmit(clinic(true), true)).toBe(true);
-    expect(waConsentForSubmit(clinic(true), false)).toBeUndefined();
-    expect(waConsentForSubmit(clinic(false), true)).toBeUndefined();
-    expect(waConsentForSubmit(clinic(), true)).toBeUndefined();
+  it("[WA-U4] `waConsent` solo viaja con la casilla tildada Y el turno del profesional avisado (GA WA2: por profesional)", () => {
+    expect(waConsentForSubmit(clinic(true), "Ana", true)).toBe(true);
+    expect(waConsentForSubmit(clinic(true), "Ana", false)).toBeUndefined();
+    expect(waConsentForSubmit(clinic(false), "Ana", true)).toBeUndefined();
+    expect(waConsentForSubmit(clinic(), "Ana", true)).toBeUndefined();
   });
 
   it("[WA-U4] el wizard manda `waConsent` en `submitPublicBooking`", () => {
     const src = readFileSync(join(process.cwd(), "components/booking/public-booking-wizard.tsx"), "utf8");
-    expect(src).toMatch(/submitPublicBooking\(\{[\s\S]*waConsent: waConsentForSubmit\(clinic, waConsent\)/);
+    expect(src).toMatch(/submitPublicBooking\(\{[\s\S]*waConsent: waConsentForSubmit\(clinic, practitionerId, waConsent\)/);
     expect(src).toMatch(/rememberWaSaved\(r\.data\.bookingId, r\.data\.whatsappConsent\)/);
   });
 });

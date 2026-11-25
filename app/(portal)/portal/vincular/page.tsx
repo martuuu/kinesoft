@@ -12,7 +12,7 @@ import { visibleOAuthProviders } from "@/lib/oauth-providers-public";
 import { portalAuthMode } from "@/lib/env";
 import { clinicHome, hubHome, hubLink } from "@/lib/portal-paths";
 import { clinicInitials } from "@/lib/portal-branding";
-import { toArMobileE164 } from "@/lib/phone-e164";
+import { toWhatsAppE164, waMeHref } from "@/lib/phone"; // claim-ok: prisma/schema.prisma:58
 import { PortalAuthFrame } from "@/components/portal/auth/auth-frame";
 import { PortalSignInOptions } from "@/components/portal/auth/portal-sign-in";
 import { PortalFormSubmit } from "@/components/portal/ui/form-submit";
@@ -231,7 +231,7 @@ function Invites({ ctx }: { ctx: PortalClinicContext }) {
 
 function Expired({ ctx, code = "invalid" }: { ctx: PortalClinicContext | null; code?: "invalid" | "not_found" }) {
   // claim-ok: prisma/schema.prisma:58
-  const wa = ctx ? toArMobileE164(ctx.contact.whatsapp) : null;
+  const wa = ctx ? toWhatsAppE164(ctx.contact.whatsapp) : null;
   const tel = ctx?.contact.phone?.replace(/[^\d+]/g, "") ?? "";
   const body = (
     <>
@@ -251,7 +251,7 @@ function Expired({ ctx, code = "invalid" }: { ctx: PortalClinicContext | null; c
       {wa && (
         <a
           className={`${s.btn} ${s.primary}`}
-          href={`https://wa.me/${wa.slice(1)}?text=${encodeURIComponent(WA_EXPIRED_TEXT)}`}
+          href={waMeHref(wa, WA_EXPIRED_TEXT)}
           target="_blank"
           rel="noopener noreferrer"
         >

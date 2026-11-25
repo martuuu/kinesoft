@@ -77,6 +77,7 @@ import type { AgendaMonthSummary } from "@/lib/agenda-month-types";
 import { AgendaMonthQuery } from "@/lib/agenda-month-schemas";
 import { loadAgendaMonthSummaryInTx } from "@/lib/agenda-month-internal";
 import { initialPractitionerSelection } from "@/lib/agenda-client-state";
+import { whatsAppPatientUiFlags } from "@/lib/whatsapp-patient-ui-internal";
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -148,6 +149,8 @@ export type AgendaPageData = AgendaBootstrap & {
    * respondió. Con el modo `off`: false sin ninguna query.
    */
   whatsapp: boolean;
+  /** GA WA2 (D-WA2-10): «avisos por WhatsApp activados por defecto»: la casilla del paciente nuevo del modal arranca tildada. */
+  whatsappConsentDefault: boolean;
   /**
    * CF2 (brief A.4): resumen de la vista Mes (conteos y candado por día y profesional), solo si la página pidió el mes
    * (`monthRange`) y el viewer tiene `agenda.viewAll` (la misma puerta que `getAgendaMonthSummary`). En Semana, Día,
@@ -384,8 +387,13 @@ export async function loadAgendaPage(
 
   // WA-U2: cuenta de WhatsApp cacheada, fuera de toda tx (ver `agendaWhatsAppFor`).
   const whatsappP = agendaWhatsAppFor(actor.tenantId);
+  // GA WA2 (D-WA2-10): casilla pretildada del paciente nuevo del modal; sin remitente no se lee el Tenant (y el flag se
+  // cachea bajo `tags.whatsappAccount`, así que en caliente no suma sentencias).
+  const waConsentDefaultP = whatsappP.then((on) =>
+    on ? whatsAppPatientUiFlags(actor.tenantId).then((f) => f.consentDefault) : false
+  );
 
-  const [rows, boot, agendaView, caps, availability, whatsapp, month] = await Promise.all([
+  const [rows, boot, agendaView, caps, availability, whatsapp, month, whatsappConsentDefault] = await Promise.all([
     bookingsP,
     bootP,
     prefsP,
@@ -393,6 +401,7 @@ export async function loadAgendaPage(
     availabilityP,
     whatsappP,
     monthP,
+    waConsentDefaultP,
   ]);
   return {
     ...boot,
@@ -408,6 +417,7 @@ export async function loadAgendaPage(
     availability,
     onlineMoney: agendaOnlineMoneyFor(caps, actor),
     whatsapp,
+    whatsappConsentDefault,
     month,
   };
 }

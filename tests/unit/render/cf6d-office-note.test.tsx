@@ -68,7 +68,11 @@ vi.mock("@/lib/plans-read", () => ({ getPatientPlans: vi.fn(), getPatientPlanBal
 vi.mock("@/lib/insurers", () => ({ listInsurers: data.listInsurers }));
 vi.mock("@/lib/clinical-notes-read", () => ({ getPatientClinicalSummary: vi.fn() }));
 vi.mock("@/lib/rls", () => ({ runWithRls: vi.fn() }));
-vi.mock("@/lib/whatsapp-patient-ui-internal", () => ({ tenantWhatsAppActive: async () => false }));
+// GA WA2 (TEL-U-PAT1): las páginas de pacientes leen `whatsAppPatientUiFlags`.
+vi.mock("@/lib/whatsapp-patient-ui-internal", () => ({
+  tenantWhatsAppActive: async () => false,
+  whatsAppPatientUiFlags: async () => ({ active: false, consentDefault: false }),
+}));
 vi.mock("@/lib/session", () => ({
   getActor: async () => ({
     userId: "u1",

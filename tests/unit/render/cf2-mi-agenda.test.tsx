@@ -212,7 +212,8 @@ describe("[CF2-TU1] pestaña «Mi agenda»", () => {
 
   it("[CF2-TU1-24] contacto: número cargado, switch apagado y sin la casilla (todavía no hay qué aceptar)", () => {
     const html = wrap(<MiAgendaPanel data={DATA} />);
-    expect(html).toContain('value="+54 9 1123456789"');
+    // GA WA2 · TEL-U-CFG: el celular va con `PhoneInput`, que muestra el guardado en formato nacional («11 2345-6789»).
+    expect(html).toContain('value="11 2345-6789"');
     expect(html).toMatch(/type="tel"/);
     expect(html).toMatch(/role="switch"[^>]*aria-checked="false"[^>]*aria-label="Mostrar mi contacto en el turnero"/);
     expect(text(html)).not.toContain(LEAD_CONTACT_CONSENT_COPY);

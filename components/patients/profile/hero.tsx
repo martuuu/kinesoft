@@ -27,6 +27,7 @@ import type { PatientArchivePlansAction } from "@/lib/plans-lifecycle-state";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
 import type { Capability } from "@/lib/capabilities";
 import { formatDateAR } from "@/lib/format";
+import { formatPhone } from "@/lib/phone";
 import { toARDateKey } from "@/lib/datetime-ar";
 import type { ContactPaymentLinkInput } from "@/components/patients/contact-actions-logic";
 import { PATIENT_SEX_LABELS, isPatientSex } from "@/lib/patient-sex";
@@ -140,6 +141,7 @@ export function PatientHero({
   onOpenPlan,
   editRequest = 0,
   whatsappActive = false,
+  whatsappConsentDefault = false,
   canSeeEmailReason = false,
   capabilities = [],
   viewerPractitionerId = null,
@@ -159,6 +161,8 @@ export function PatientHero({
   editRequest?: number;
   /** WA-U3: el consultorio manda avisos por WhatsApp; «Editar paciente» muestra el consentimiento. */
   whatsappActive?: boolean;
+  /** GA WA2 (D-WA2-11): pista de «Editar paciente» con los avisos activados por defecto. */
+  whatsappConsentDefault?: boolean;
   /**
    * CF-MAIL (§28 G): quien administra (OWNER/ADMIN o `tenant.admin`) ve el código técnico de por qué no salió el mail
    * de «Enviar al portal» (`link_*`, `provider_error:…`), que es lo que se busca en Resend. El resto ve solo el copy.
@@ -307,6 +311,7 @@ export function PatientHero({
           practitioners={practitioners}
           canReassign={canReassign}
           whatsappActive={whatsappActive}
+          whatsappConsentDefault={whatsappConsentDefault}
           onClose={() => setEditing(false)}
         />
       )}
@@ -338,6 +343,7 @@ export function PatientAdminHero({
   canEdit = false,
   insurers = [],
   whatsappActive = false,
+  whatsappConsentDefault = false,
   paymentLink = null,
   canEditOfficeNote = false,
 }: {
@@ -348,6 +354,8 @@ export function PatientAdminHero({
   insurers?: InsurerOption[];
   /** WA-U3: la Secretaría registra el consentimiento de WhatsApp desde «Editar datos». */
   whatsappActive?: boolean;
+  /** GA WA2 (D-WA2-11): pista de «Editar paciente» con los avisos activados por defecto. */
+  whatsappConsentDefault?: boolean;
   /**
    * CF3 (SH-U): candidatos del link de pago del menú del teléfono (los profesionales de sus turnos) y el permiso del
    * miembro. null = sin link de pago. El portal no se ofrece: exige `full`.
@@ -461,6 +469,7 @@ export function PatientAdminHero({
           patient={patient}
           insurers={insurers}
           whatsappActive={whatsappActive}
+          whatsappConsentDefault={whatsappConsentDefault}
           onClose={() => setEditing(false)}
         />
       )}
@@ -721,7 +730,9 @@ export function PatientPhoneAction({
   const [armed, setArmed] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuId = useId();
-  const shown = (phone ?? "").trim();
+  // GA WA2 TEL-U-SHOW (D-TEL-2): se muestra como se dicta («+54 9 11 2345-6789»), sea E.164 o el crudo de antes de WA2;
+  // lo que no parsea sale tal cual (lectura tolerante, sin backfill).
+  const shown = formatPhone(phone);
   if (!shown) return <>—</>;
   return (
     <span className={contactStyles.wrap}>
@@ -981,7 +992,7 @@ function HeroExtraFacts({
             <span className={heroStyles.otherList} data-testid="hero-other-phones">
               {otherPhones.map((ph) => (
                 <a key={ph} href={`tel:${ph.replace(/[^\d+]/g, "")}`} className={heroStyles.emailLink}>
-                  {ph}
+                  {formatPhone(ph)}
                 </a>
               ))}
             </span>

@@ -42,7 +42,7 @@ import { DEFAULT_PALETTE, isAppPalette, type AppPalette } from "@/lib/brand-pale
 import type { RenderedEmail } from "@/lib/email/types";
 import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 // CZ (ZG-2 (3)): el WhatsApp del pie del consultorio legible («+54 9 11 2222-3333»), no el E.164 pegado.
-import { formatArPhone } from "@/lib/phone-format";
+import { formatPhone } from "@/lib/phone";
 
 /** Hex de los tokens de `app/globals.css` (paleta base, no la reasignada por `[data-palette]`). */
 export const EMAIL_COLORS = {
@@ -833,7 +833,7 @@ export const CLINIC_MAIL_CREDIT = `Turnos online con ${BRAND_NAME}`;
 /**
  * Marca del consultorio para el mail. `logoUrl` ABSOLUTA y pública (`/<slug>/logo?v=…`, ADR-038 + D-PP-15): el bucket
  * es privado y una URL firmada vence antes de que el paciente abra el mail. `whatsappE164` ya normalizado
- * (`lib/phone-e164.ts`, `+549…`); `phone` tal como lo cargó el consultorio. `address` = la de la sede del turno.
+ * (`toWhatsAppE164` de `lib/phone.ts`: `+549…` o un extranjero, D-TEL-3); `phone` tal como lo cargó el consultorio. `address` = la de la sede del turno.
  */
 export type EmailClinicBrand = {
   name: string;
@@ -881,7 +881,7 @@ function clinicContactText(c: EmailClinicBrand): string {
   return [
     plain(c.name),
     plain(c.address),
-    wa ? `WhatsApp ${formatArPhone(plain(c.whatsappE164))}` : "", // claim-ok: lib/clinic-site-settings-schemas.ts:13
+    wa ? `WhatsApp ${formatPhone(plain(c.whatsappE164))}` : "", // claim-ok: lib/clinic-site-settings-schemas.ts:13
     tel ? `Tel. ${plain(c.phone)}` : "",
   ]
     .filter(Boolean)
@@ -896,7 +896,7 @@ function clinicContactHtml(c: EmailClinicBrand, pal: EmailPalette): string {
   return [
     `<strong style="color:${C.body};">${escapeHtml(plain(c.name))}</strong>`,
     plain(c.address) ? escapeHtml(plain(c.address)) : "",
-    wa ? `WhatsApp ${link(wa, formatArPhone(plain(c.whatsappE164)))}` : "", // claim-ok: lib/clinic-site-settings-schemas.ts:13
+    wa ? `WhatsApp ${link(wa, formatPhone(plain(c.whatsappE164)))}` : "", // claim-ok: lib/clinic-site-settings-schemas.ts:13
     tel ? `Tel. ${link(tel, plain(c.phone))}` : "",
   ]
     .filter(Boolean)

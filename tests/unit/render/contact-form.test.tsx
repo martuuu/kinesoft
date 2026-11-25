@@ -64,7 +64,6 @@ describe("[VX2-c2] LandingContact", () => {
     for (const [id, name] of [
       ["contact-name", "name"],
       ["contact-email", "email"],
-      ["contact-phone", "phone"],
       ["contact-clinic", "clinicName"],
       ["contact-plan", "planInterest"],
       ["contact-message", "message"],
@@ -73,7 +72,11 @@ describe("[VX2-c2] LandingContact", () => {
       expect(h).toMatch(new RegExp(`name="${name}"[^>]*id="${id}"`));
     }
     expect(h).toContain('autoComplete="email"');
-    expect(h).toContain('autoComplete="tel"');
+    // GA WA2 TEL-U-SHOW (adopción #19): el teléfono es un `PhoneInput`: el visible lleva el id (y el label del `Field`)
+    // pero no el `name`; el E.164 viaja en un hidden `name="phone"` (C-TEL-3). Antes era un `<input type="tel" name>`.
+    expect(h).toContain('<label for="contact-phone" class="k-label">');
+    expect(h).toMatch(/<input id="contact-phone" type="tel" inputMode="tel" autoComplete="tel-national"/);
+    expect(h).toMatch(/<input type="hidden" name="phone" value=""\/>/);
     expect(h).toMatch(/<option value="" selected="">Todavía no sé<\/option>/);
     for (const v of ["INDIVIDUAL", "CONSULTORIO", "CLINICA", "LIBRE"]) expect(h).toContain(`<option value="${v}">`);
     expect(text(h)).toContain("No incluyas datos de pacientes.");

@@ -161,7 +161,8 @@ import {
   type ServiceSelectGroups,
 } from "./service-section";
 import { servicesHintViewer } from "./services-hint";
-import { PatientSection } from "./patient-section";
+import { PatientSection, inlineWaConsentFromForm } from "./patient-section";
+import { registerWaConsentAfterCreate, type WaConsentUiFlags } from "@/components/patients/whatsapp-consent-field";
 import { BillingSection } from "./billing-section";
 import { ScheduleSection } from "./schedule-section";
 import { SlotPicker } from "./slot-picker";
@@ -249,6 +250,7 @@ const CREATE_STEP_DONE = { ok: true as const, data: undefined };
 export function BookingModal({
   defaultISO,
   defaultDayKey,
+  whatsappConsent = null,
   defaultPatientId,
   defaultPractitionerId,
   services,
@@ -269,6 +271,8 @@ export function BookingModal({
   defaultISO?: string;
   /** GA WA2: botón «Nuevo turno» o `?new=1`: solo el día que se mira (sin hora; antes la agenda armaba una). */
   defaultDayKey?: string | null;
+  /** GA WA2 (D-WA2-10): flags de la casilla de WhatsApp del paciente nuevo (null = sin remitente: no hay casilla). */
+  whatsappConsent?: WaConsentUiFlags | null;
   defaultPatientId?: string | null;
   /** Filtro de profesional de la agenda, o el profesional del usuario. */
   defaultPractitionerId?: string | null;
@@ -904,6 +908,13 @@ export function BookingModal({
             setError("El DNI es obligatorio (mín. 4 caracteres).");
             return;
           }
+          // GA WA2 (TEL-U-PAT1): la casilla se resuelve ANTES de crear la ficha (un fijo tildado a mano frena acá).
+          const waPlan = inlineWaConsentFromForm(formData, whatsappConsent?.active === true);
+          if (waPlan.kind === "error") {
+            setInlineErrors({ newPhone: waPlan.message });
+            setError(waPlan.message);
+            return;
+          }
           const created = await createPatient({
             firstName,
             lastName,
@@ -932,6 +943,11 @@ export function BookingModal({
           }
           setCreatedPatient({ id: created.data.id, name: `${firstName} ${lastName}` });
           patientId = created.data.id;
+          if (waPlan.kind === "register") {
+            await registerWaConsentAfterCreate(created.data.id, waPlan.preset, (title, description) =>
+              toast.warning(title, { description })
+            );
+          }
         }
       }
 
@@ -1138,6 +1154,7 @@ export function BookingModal({
             selectedPatient={selectedPatient}
             patients={patients}
             onPatientChange={loadPatientBilling}
+            whatsappConsent={whatsappConsent}
           />
 
           {/* Cobertura + copago del paciente seleccionado (editable). */}

@@ -12,12 +12,18 @@
  * `undefined` = «navegando» (`redirectResultView`): sin mensaje, «Guardando…» y el botón apagado hasta que la página
  * cambie (este form se desmonta con ella); un segundo envío en ese rato no sale.
  *
+ * GA WA2 · TEL-U-PUB (C-TEL-3, fila 7): el celular va con `PhoneInput` en `mobile` (la action lo valida con
+ * `phoneField({ mobileOnly: true })` y lo guarda en E.164). Antes era un input de teléfono suelto con «sin 0 ni 15»: quien
+ * cargaba `011 15…` recibía un error; ahora se acepta como se dicta y se ve «Se guarda como …». Lo que no sirve viaja
+ * tipeado para que la action devuelva su error (mismo texto que el campo, `PHONE_COPY`).
+ *
  * Errores por campo con las claves de zod de ACC (`firstName`, `lastName`, `documentId`, `phone`) + `acceptLegal`; con
  * error, lo tipeado queda (inputs controlados). Precarga (la arma el server, `lib/portal-onboarding-prefill-internal.ts`):
  * lo que la cuenta ya tenía → la ficha ya vinculada a la cuenta → el nombre de Google; todo editable.
  */
 import { useState } from "react";
 import { useLightSave } from "@/hooks/use-light-save";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { completePortalOnboarding } from "@/app/(portal)/portal/incorporacion/actions";
 import { redirectResultView } from "./redirect-result";
 import { hubHome } from "@/lib/portal-paths";
@@ -111,14 +117,16 @@ export function OnboardingForm({
       </div>
       <div className={s.field}>
         <label htmlFor="ob-phone">Celular</label>
-        <div className={s.group}>
-          <span className={s.pre} aria-hidden="true">
-            +54
-          </span>
-          <input id="ob-phone" className={s.input} type="tel" inputMode="tel" autoComplete="tel-national" placeholder="11 5023-4417" value={v.phone} onChange={(e) => set("phone", e.target.value)} {...aria("phone")} />
-        </div>
-        <p className={s.hint}>Con código de área, sin 0 ni 15.</p>
-        {err("phone")}
+        {/* El error del server lo pinta `PhoneInput` (con `role="alert"` y `aria-describedby`), no `err("phone")`. */}
+        <PhoneInput
+          id="ob-phone"
+          mode="mobile"
+          value={v.phone}
+          onChange={(e164, meta) => set("phone", e164 ?? (meta.empty ? "" : meta.raw))}
+          hint="Con código de área."
+          error={errs.phone}
+          placeholder="11 5023-4417"
+        />
       </div>
       <label className={s.check}>
         <input type="checkbox" checked={v.acceptLegal} onChange={(e) => set("acceptLegal", e.target.checked)} {...aria("acceptLegal")} />

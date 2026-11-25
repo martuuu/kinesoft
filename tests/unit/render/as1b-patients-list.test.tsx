@@ -139,7 +139,8 @@ describe("[AS-1b] PatientsList · filas admin", () => {
   });
 
   it("patientRowSubline: admin muestra el teléfono si no hay DNI (como full); basic nunca", () => {
-    expect(patientRowSubline({ access: "admin", documentId: null, phone: "1144445555" })).toBe("1144445555");
+    // GA WA2 TEL-U-SHOW (D-TEL-2): el teléfono sale con `formatPhone` (antes, crudo).
+    expect(patientRowSubline({ access: "admin", documentId: null, phone: "1144445555" })).toBe("+54 9 11 4444-5555");
     expect(patientRowSubline({ access: "basic", documentId: null, phone: "1144445555" })).toBe("Sin acceso");
   });
 });

@@ -29,7 +29,7 @@ import { writeWaConsentInTx } from "@/lib/whatsapp/consent-internal";
 import { whatsAppPatientUiFlags } from "@/lib/whatsapp-patient-ui-internal";
 import { clientIp } from "@/lib/client-ip";
 import { rateLimit, rateLimitedMessage } from "@/lib/rate-limit";
-import { normalizeArMobile } from "@/lib/phone-e164";
+import { toWhatsAppE164 } from "@/lib/phone";
 import { logger } from "@/lib/logger";
 import { maskPhone } from "@/lib/whatsapp/crypto";
 import { WA_CONSENT_VERSION, isWaConsentVersionValid, type WaConsentStatus } from "@/lib/whatsapp/types";
@@ -130,7 +130,11 @@ export async function getMyWhatsAppConsent(slug: string): Promise<{
     select: { phone: true, waConsent: true, waPhoneE164: true, waConsentVersion: true },
   });
   if (!p) return null;
-  const n = normalizeArMobile(p.phone);
+  // GA WA2 TEL-U-SHOW (D-TEL-3): apto para WhatsApp = celular AR o extranjero con `+`, el mismo criterio que el envío
+  // (`patientBlock` de `lib/whatsapp/logic.ts`, WA2-K2), el turnero y la casilla del staff. Con el shim
+  // `normalizeArMobile` un paciente del exterior no podía consentir aunque el envío ya lo aceptara.
+  const e164 = toWhatsAppE164(p.phone);
+  const n = e164 ? { ok: true as const, e164 } : { ok: false as const };
   // Solo se mira el default si la ficha nunca respondió (con respuesta no hay nada que pretildar: 0 lecturas).
   const consentDefault = p.waConsent === null && (await whatsAppPatientUiFlags(ref.tenantId)).consentDefault;
   return {

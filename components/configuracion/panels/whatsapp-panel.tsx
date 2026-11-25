@@ -553,7 +553,7 @@ function SettingsCard({ account, disabled }: { account: WaAccountView; disabled:
 
 /**
  * La prueba. GA WA2 (TEL, adopción #21 del diseño): el celular se carga con `PhoneInput` en modo `mobile` (un fijo no
- * sirve para WhatsApp) y viaja en E.164; antes era un `<input type="tel">` suelto que mandaba lo tipeado.
+ * sirve para WhatsApp) y viaja en E.164; antes era un input de teléfono suelto que mandaba lo tipeado.
  */
 function TestCard({ disabled, initialLeft }: { disabled: boolean; initialLeft: number }) {
   const id = useId();

@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import { Drawer } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { useToast } from "@/components/ui/toast";
 import { updatePlatformTenantProfile } from "@/lib/platform-tenant-lifecycle";
 import { usePlatformAction } from "@/components/plataforma/reauth-modal";
@@ -94,8 +95,29 @@ export function TenantProfileForm({
         <FormField label="CUIT" value={form.taxId} onChange={(v) => onChange("taxId", v)} error={fe("taxId")} disabled={pending} />
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(180px, 100%), 1fr))", gap: 12 }}>
-        <FormField type="tel" label="Teléfono" value={form.phone} onChange={(v) => onChange("phone", v)} error={fe("phone")} disabled={pending} />
-        <FormField type="tel" label="WhatsApp" value={form.whatsapp} onChange={(v) => onChange("whatsapp", v)} error={fe("whatsapp")} disabled={pending} />
+        {/* GA WA2 · TEL-U-CFG (fila 18): emite E.164; lo que no parsea viaja crudo para que el server devuelva su error
+            (con `null` quedaría «borrar»). `autoComplete="off"`: es el número de un consultorio, no el de quien edita. Un
+            valor que nadie tocó no se emite, así que `buildProfilePayload` no lo manda (D-TEL-4). */}
+        <PhoneInput
+          label="Teléfono"
+          mode="any"
+          optional
+          autoComplete="off"
+          value={form.phone}
+          onChange={(e164, m) => onChange("phone", e164 ?? (m.empty ? "" : m.raw))}
+          error={fe("phone")}
+          disabled={pending}
+        />
+        <PhoneInput
+          label="WhatsApp"
+          mode="mobile"
+          optional
+          autoComplete="off"
+          value={form.whatsapp}
+          onChange={(e164, m) => onChange("whatsapp", e164 ?? (m.empty ? "" : m.raw))}
+          error={fe("whatsapp")}
+          disabled={pending}
+        />
       </div>
       <FormField
         type="email"

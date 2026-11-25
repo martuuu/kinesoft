@@ -26,6 +26,8 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 import { FormField } from "@/components/ui/form-field";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { formatPhone } from "@/lib/phone";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
 import { Tag } from "@/components/ui/tag";
 import { IconPlus } from "@/components/ui/icons";
@@ -238,7 +240,7 @@ export function LocationsPanel({
                   </div>
                   <div style={{ fontSize: 12, color: "var(--navy-500)", marginTop: 2 }}>
                     {addressLine(l) || "Sin dirección cargada"}
-                    {l.phone ? ` · Tel. ${l.phone}` : ""}
+                    {l.phone ? ` · Tel. ${formatPhone(l.phone)}` : ""}
                   </div>
                   <div style={{ fontSize: 11, color: "var(--navy-300)", marginTop: 2 }}>
                     {l.scheduleCount === 0
@@ -428,6 +430,27 @@ function ArchiveBlockers({
   );
 }
 
+/**
+ * Lo que el Drawer de la sede le manda a `createLocation` / `updateLocation` (exportado para el render test: el submit no
+ * se dispara sin DOM).
+ */
+export function locationPayloadFrom(fd: FormData, location?: Pick<LocationRow, "phone">) {
+  const str = (k: string) => String(fd.get(k) ?? "");
+  // Se mandan TODOS los campos: "" = borrar (updateLocation lo guarda null). Menos `province`: con provincia elegida
+  // el server la escribe con el nombre, y sin elegir el texto viejo se conserva (DIR-3c); ni el teléfono sin tocar (abajo).
+  return {
+    name: str("name"),
+    address: str("address"),
+    addressLine2: str("addressLine2"),
+    city: str("city"),
+    provinceCode: str("provinceCode"),
+    postalCode: str("postalCode"),
+    // GA WA2 · TEL-U-CFG (D-TEL-4): editando, el teléfono que no se tocó no viaja (`updateLocation` es parcial: ausente
+    // = no tocar). Así una sede con un teléfono viejo que `phoneField` ya no acepta se puede guardar sin corregirlo.
+    ...(location && str("phone") === (location.phone ?? "") ? {} : { phone: str("phone") }),
+  };
+}
+
 function LocationDrawer({ location, onClose }: { location?: LocationRow; onClose: () => void }) {
   // CF5-G: `useSaveAction` (antes `useTransition`): «Guardando…» al instante, error y `fieldErrors` inline (el Drawer
   // queda abierto con lo cargado), toast al cerrar. Un throw ya no tira la pantalla.
@@ -441,18 +464,7 @@ function LocationDrawer({ location, onClose }: { location?: LocationRow; onClose
   const submit = (fd: FormData) => {
     // Enter envía igual con el botón ocupado: la guardia va acá (diseño §1b).
     if (save.busy) return;
-    const str = (k: string) => String(fd.get(k) ?? "");
-    // Se mandan TODOS los campos: "" = borrar (updateLocation lo guarda null). Menos `province`: con provincia elegida
-    // el server la escribe con el nombre, y sin elegir el texto viejo se conserva (DIR-3c).
-    const payload = {
-      name: str("name"),
-      address: str("address"),
-      addressLine2: str("addressLine2"),
-      city: str("city"),
-      provinceCode: str("provinceCode"),
-      postalCode: str("postalCode"),
-      phone: str("phone"),
-    };
+    const payload = locationPayloadFrom(fd, location);
     void save
       .run<unknown>(() => (location ? updateLocation(location.id, payload) : createLocation(payload)), {
         success: location ? "Sede guardada" : "Sede creada",
@@ -519,10 +531,13 @@ function LocationDrawer({ location, onClose }: { location?: LocationRow; onClose
             }
           />
         </div>
-        <FormField
+        {/* GA WA2 · TEL-U-CFG (fila 13): el hidden `phone` lleva el E.164 y avisa a `useFormDirty` (C-TEL-3). */}
+        <PhoneInput
           label="Teléfono"
           name="phone"
-          type="tel"
+          mode="any"
+          optional
+          autoComplete="off"
           defaultValue={location?.phone ?? ""}
           error={fe("phone")}
         />

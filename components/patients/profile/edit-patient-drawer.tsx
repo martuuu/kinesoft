@@ -8,6 +8,7 @@ import { useFormDirty } from "@/components/ui/use-form-dirty";
 import { FormField } from "@/components/ui/form-field";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { MoneyInput } from "@/components/ui/money-input";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { formatARS } from "@/lib/format";
 import {
   assignPatientToPractitioner,
@@ -47,6 +48,15 @@ import type { PatientWithRelations, InsurerOption, PractitionerOption } from "./
  * Lo fija `tests/unit/server-action-dynamic-imports.test.ts`.
  */
 const loadWhatsAppPatientUi = () => import("@/lib/whatsapp-patient-ui");
+
+/**
+ * GA WA2 · TEL-U-PAT2 · copy propia de «Editar paciente». D-WA2-11: con el consentimiento por defecto del consultorio
+ * (D-WA2-10), el alta arranca con la casilla tildada; acá NO (un paciente existente sin respuesta no se da por aceptado
+ * al guardar otra cosa): se avisa y la tilda quien edita si el paciente acepta.
+ */
+export const EDIT_PATIENT_COPY = {
+  waDefaultHint: "El consultorio tiene los avisos activados por defecto: tildala si el paciente acepta.",
+} as const;
 
 /**
  * T3d-1u: lo que «Editar datos» necesita de la ficha `admin` (se le pasa `PatientAdminCore` tal cual). T3e-2p (H-1u-1):
@@ -210,6 +220,8 @@ type EditPatientModalProps =
       canReassign: boolean;
       /** WA-U3: el consultorio manda avisos por WhatsApp (lo calcula la página; con `off`, false sin queries). */
       whatsappActive?: boolean;
+      /** D-WA2-11: el consultorio prendió el consentimiento por defecto (`whatsAppPatientUiFlags().consentDefault`). */
+      whatsappConsentDefault?: boolean;
       onClose: () => void;
     }
   | {
@@ -223,6 +235,8 @@ type EditPatientModalProps =
       insurers: InsurerOption[];
       /** WA-U3: la Secretaría registra el consentimiento (dato administrativo, `patients.editAdmin`). */
       whatsappActive?: boolean;
+      /** D-WA2-11: ídem modo `full`. */
+      whatsappConsentDefault?: boolean;
       onClose: () => void;
     };
 
@@ -282,6 +296,7 @@ export function EditPatientModal(props: EditPatientModalProps) {
   // Revocar es inmediato (con `useConfirm`); otorgar se aplica al guardar, DESPUÉS de los datos, porque se ancla al
   // teléfono que quede guardado (WA-D17) y el staff puede estar corrigiéndolo en este mismo formulario.
   const whatsappActive = props.whatsappActive === true;
+  const whatsappConsentDefault = props.whatsappConsentDefault === true;
   const [waState, setWaState] = useState<PatientWaConsentState | null | undefined>(undefined);
   const [waError, setWaError] = useState<string | null>(null);
   const [waGrant, setWaGrant] = useState(false);
@@ -477,8 +492,13 @@ export function EditPatientModal(props: EditPatientModalProps) {
       // T3d-1u: en modo admin el payload sale SIN claves clínicas (`patientUpdatePayload`).
       // BC1 M30 (IMP-UI4): las listas REEMPLAZAN las guardadas; solo viajan si la proyección las trajo (`extras`).
       const updateResult = await updatePatient({
-        ...patientUpdatePayload(mode, patient.id, expectedUpdatedAt.current, formData),
-        ...patientExtrasPayload(patient.extras ? { otherPhones: otherPhones.toSubmit(), otherEmails: otherEmails.toSubmit() } : undefined),
+        // GA WA2 · TEL-U-PAT2 (D-TEL-4): el teléfono y «Otros teléfonos» que no se tocaron no viajan (un crudo viejo que
+        // no parsea no bloquea guardar otro dato).
+        ...patientUpdatePayload(mode, patient.id, expectedUpdatedAt.current, formData, { phone: patient.phone }),
+        ...patientExtrasPayload(
+          patient.extras ? { otherPhones: otherPhones.toSubmit(), otherEmails: otherEmails.toSubmit() } : undefined,
+          patient.extras ? { otherPhones: patient.extras.otherPhones } : undefined
+        ),
       });
       if (!updateResult.ok) {
         return { ok: false as const, error: updateResult.error };
@@ -627,7 +647,9 @@ export function EditPatientModal(props: EditPatientModalProps) {
             {/* T3-Y (decisión de Martin 19-oct): la recepción carga y corrige el email (se revirtió el bloqueo de
                 T3-Z A1). La red del portal es PD-15: auto-vínculo solo con email verificado y una sola ficha. */}
             <FormField label="Email" name="email" type="email" defaultValue={patient.email ?? ""} />
-            <FormField label="Teléfono" name="phone" defaultValue={patient.phone ?? ""} />
+            {/* GA WA2 · TEL-U-PAT2 (C-TEL-3, «Adopción» fila 4): modo `any` (fijo, celular o del exterior). Un valor viejo
+                que no parsea se muestra con un aviso (no un error) y, si nadie lo toca, no viaja (D-TEL-4). */}
+            <PhoneInput label="Teléfono" name="phone" mode="any" optional defaultValue={patient.phone ?? ""} />
           </Grid2>
           {patient.extras && (
             <>
@@ -652,6 +674,13 @@ export function EditPatientModal(props: EditPatientModalProps) {
               revoking={waRevoking}
               disabled={pending}
             />
+            {/* D-WA2-11: sin respuesta del paciente (estado NULL) la casilla NO se pretilda aunque el consultorio tenga el
+                consentimiento por defecto, y el guardado nunca manda `preset`: solo se avisa. */}
+            {whatsappConsentDefault && waState?.status === null && (
+              <p data-wa-default-hint style={{ margin: 0, fontSize: 12, color: "var(--navy-500)" }}>
+                {EDIT_PATIENT_COPY.waDefaultHint}
+              </p>
+            )}
           </Section>
         )}
 

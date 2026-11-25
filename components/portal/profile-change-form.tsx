@@ -96,6 +96,7 @@ export function ProfileChangeForm({ slug, tenantName }: { slug: string; tenantNa
 
         <h3 style={groupTitle}>Contacto</h3>
         <Field id={id("phone")} label="Teléfono nuevo" optional error={fe("phone")}>
+          {/* phone-input-ok: componente muerto (QF-GRD-H4), sin montaje */}
           <input className="k-input" name="phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={30} defaultValue={v.phone} />
         </Field>
         <Field id={id("email")} label="Email nuevo" optional error={fe("email")}>
@@ -110,6 +111,7 @@ export function ProfileChangeForm({ slug, tenantName }: { slug: string; tenantNa
           <input className="k-input" name="ecRelation" autoComplete="off" maxLength={40} defaultValue={v.ecRelation} />
         </Field>
         <Field id={id("ecPhone")} label="Teléfono" optional error={fe("emergencyContact")}>
+          {/* phone-input-ok: componente muerto (QF-GRD-H4), sin montaje */}
           <input className="k-input" name="ecPhone" type="tel" inputMode="tel" autoComplete="off" maxLength={30} defaultValue={v.ecPhone} />
         </Field>
 

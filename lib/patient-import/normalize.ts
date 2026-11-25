@@ -14,7 +14,7 @@
  */
 import { z } from "zod";
 import { normalizeDocumentId } from "@/lib/public-booking-types";
-import { normalizeArMobile } from "@/lib/phone-e164";
+import { parsePhone } from "@/lib/phone";
 import { normalizeEmail } from "@/lib/email-match";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { parsePatientSex, type PatientSex } from "@/lib/patient-sex";
@@ -86,7 +86,11 @@ export function phoneMatchKey(raw: string | null | undefined): string | null {
 /** Separadores de varios valores en una celda (C-IMP3: `;` `,` `/`; `|` y salto de línea por las planillas). */
 const MULTI_SPLIT = /[;,/|\n\r]+/;
 
-/** Split + `normalizeArMobile` → E.164; si no, crudo con aviso; deduplicado por clave, en el orden del archivo. */
+/**
+ * Split + celular AR → E.164; si no, crudo con aviso; deduplicado por clave, en el orden del archivo. GA WA2 TEL-U-SHOW:
+ * `parsePhone` con `kind === "mobile"` es exactamente el `normalizeArMobile` del shim (un fijo o un extranjero quedan
+ * crudos con `PHONE_NOT_MOBILE`). Pasar a D-TEL-3 / E.164 de fijos cambia lo que el import guarda: no se hace acá.
+ */
 export function normalizeImportPhones(raw: string | null | undefined): {
   phones: ImportPhone[];
   warnings: ImportWarning[];
@@ -102,7 +106,8 @@ export function normalizeImportPhones(raw: string | null | undefined): {
       warnings.push("PHONE_INVALID");
       continue;
     }
-    const m = normalizeArMobile(text);
+    const parsed = parsePhone(text);
+    const m = parsed.ok && parsed.kind === "mobile" ? { ok: true as const, e164: parsed.e164 } : { ok: false as const };
     const phone: ImportPhone = m.ok ? { value: m.e164, key, e164: true } : { value: text, key, e164: false };
     if (seen.has(key)) continue;
     seen.add(key);

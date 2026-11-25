@@ -8,6 +8,7 @@
 import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
 import { FormField } from "@/components/ui/form-field";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { IconCheck } from "@/components/ui/icons";
 import { useFormDirty } from "@/components/ui/use-form-dirty";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -198,20 +199,25 @@ export function StepClinic({
             </div>
           )}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
-            <FormField
+            {/* GA WA2 · TEL-U-CFG (filas 15-16): los hidden `phone` y `whatsapp` llevan el E.164 (C-TEL-3); el WhatsApp
+                tiene que ser un celular (el server lo exige con `mobileOnly`). Autocompletar queda prendido: en el alta suele
+                ser el número de quien se registra. */}
+            <PhoneInput
               label="Teléfono"
               name="phone"
-              type="tel"
+              mode="any"
+              optional
               defaultValue={tenant?.phone ?? ""}
-              placeholder="011 4555-1234"
+              placeholder="11 4555-1234"
               error={fieldErrors.phone?.[0]}
             />
-            <FormField
+            <PhoneInput
               label="WhatsApp"
               name="whatsapp"
-              type="tel"
+              mode="mobile"
+              optional
               defaultValue={tenant?.whatsapp ?? ""}
-              placeholder="+54 9 11 5555-1234"
+              placeholder="11 5555-1234"
               error={fieldErrors.whatsapp?.[0]}
             />
           </div>

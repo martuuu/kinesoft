@@ -130,7 +130,9 @@ describe("VX2-d1 · turnero", () => {
     expect(input("firstName")).toContain('autoComplete="given-name"');
     expect(input("lastName")).toContain('autoComplete="family-name"');
     expect(input("email")).toMatch(/type="email"[^>]*autoComplete="email"|autoComplete="email"[^>]*type="email"/);
-    expect(input("phone")).toContain('autoComplete="tel"');
+    // GA WA2 · TEL-U-PUB: el celular va con `PhoneInput` (C-TEL-3), que pide `tel-national`: el campo muestra el número
+    // sin el país (el «+54» es un adorno aparte).
+    expect(input("phone")).toContain('autoComplete="tel-national"');
     expect(input("phone")).toContain('type="tel"');
     expect(input("dateOfBirth")).toContain('autoComplete="bday"');
     expect(input("emergencyPhone")).toContain('autoComplete="off"');
@@ -258,7 +260,8 @@ describe("VX-Z · turnero", () => {
     const src = readFileSync("components/booking/public-booking-wizard.tsx", "utf8");
     // PP (H-CLAIM-6): después del campo de la vertical, el contacto (teléfono O email) con el mismo texto del server.
     expect(src).toMatch(
-      /const reasonMissing =\s*step === 3\s*\?\s*missingTurneroReason\(hc, clinic\.vertical\)\?\.error \?\?\s*\(isTurneroContactComplete\(contactHc\) \? null : TURNERO_CONTACT_MISSING\)\s*: null;/
+      // GA WA2 · TEL-U-PUB: y al final, un teléfono que no sirve (`TURNERO_PHONE_BLOCKER`, [GA-TEL-UPUB-2f]).
+      /const reasonMissing =\s*step === 3\s*\?\s*missingTurneroReason\(hc, clinic\.vertical\)\?\.error \?\?\s*\(isTurneroContactComplete\(contactHc\) \? null : TURNERO_CONTACT_MISSING\) \?\?\s*\(phoneBlocked \? TURNERO_PHONE_BLOCKER : null\)\s*: null;/
     );
     expect(src).toMatch(/\{!interstitial && step === 3 && \(\s*<p\s+data-turnero-confirm-blocker\s+aria-live="polite"[\s\S]*?\{reasonMissing\}\s*<\/p>/);
   });

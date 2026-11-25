@@ -43,7 +43,7 @@ import { Button, buttonClassName } from "@/components/ui/button";
 import { SaveButton } from "@/components/ui/save-button";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { EyebrowLabel } from "@/components/ui/eyebrow";
-import { FormField } from "@/components/ui/form-field";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Switch } from "@/components/ui/switch";
 import { SkelForm } from "@/components/ui/skeleton";
 import { WhatsAppIcon } from "@/components/ui/brand-icons";
@@ -724,15 +724,17 @@ export function LeadContactForm({
       noValidate
     >
       <div style={{ maxWidth: 360 }}>
-        <FormField
+        {/* GA WA2 · TEL-U-CFG (fila 14): celular de Argentina (CHECK `^\+549…`, D-TEL-3). Emite E.164; lo que no sirve
+            queda crudo en el borrador para que `validateLeadContactDraft` diga por qué (con `null` sería «borrar»). */}
+        <PhoneInput
           label={COPY.phoneLabel}
-          name="contactWhatsapp"
-          type="tel"
+          mode="mobile"
+          arOnly
+          optional
           value={draft.phone}
-          onChange={(phone) => edit({ phone })}
+          onChange={(e164, m) => edit({ phone: e164 ?? (m.empty ? "" : m.raw) })}
           hint={COPY.phoneHint}
           error={errors.contactWhatsapp}
-          autoComplete="tel"
           disabled={readOnly}
         />
       </div>

@@ -31,7 +31,11 @@ const authz = vi.hoisted(() => ({ getCapabilities: vi.fn(), getTenantModules: vi
 vi.mock("@/lib/authz", () => authz);
 vi.mock("@/lib/session", () => ({ getActor: vi.fn(async () => ({ tenantId: "t1", userId: "u1", support: null })) }));
 vi.mock("@/lib/bookings", () => ({ listPractitioners: vi.fn(async () => []) }));
-vi.mock("@/lib/whatsapp-patient-ui-internal", () => ({ tenantWhatsAppActive: vi.fn(async () => false) }));
+// GA WA2 (TEL-U-PAT1): las páginas de pacientes leen `whatsAppPatientUiFlags`.
+vi.mock("@/lib/whatsapp-patient-ui-internal", () => ({
+  tenantWhatsAppActive: vi.fn(async () => false),
+  whatsAppPatientUiFlags: vi.fn(async () => ({ active: false, consentDefault: false })),
+}));
 // CF2: nombres de la columna de profesionales (lectura cacheada; se mockea como el resto de las lecturas de la página).
 vi.mock("@/lib/practitioner-names-internal", () => ({
   listPractitionerNames: vi.fn(async () => [{ id: "pr-ana", name: "Ana López", status: "active" }]),

@@ -9,6 +9,7 @@
  */
 import { useState } from "react";
 import { Field } from "@/components/ui/field";
+import { PhoneInput, type PhoneChangeMeta } from "@/components/ui/phone-input";
 import { GoogleIcon } from "@/components/ui/brand-icons";
 import { IconAlert } from "@/components/ui/icons";
 import type { PublicClinic } from "@/lib/public-booking-types";
@@ -67,6 +68,23 @@ export const CONTACT_COPY = {
   hint: "Completá al menos uno. Con el email te llega el link para cambiar o cancelar el turno.",
 } as const;
 
+/** GA WA2 · TEL-U-PUB: los dos teléfonos del paso (Celular y emergencia), los que pasan por `PhoneInput`. */
+export type TurneroPhoneField = "phone" | "emergencyPhone";
+
+/**
+ * GA WA2 · TEL-U-PUB (C-TEL-3): lo que el paso guarda en `hc` cuando cambia un teléfono. Puro (testeado).
+ *   - Sirve → el E.164 (`+5491123456789`): el server lo vuelve a validar con `phoneField` (fila 5: celular; fila 6:
+ *     cualquiera) y lo guarda tal cual.
+ *   - Vacío → `""` (el contacto «teléfono O email» lo decide `isTurneroContactComplete`).
+ *   - No sirve (incompleto, inválido, fijo en «Celular») → lo tipeado: el wizard lo marca y apaga «Confirmar» con
+ *     `TURNERO_PHONE_BLOCKER` (el server, si igual llegara, lo rechaza). Antes se mandaba el texto libre y la ficha
+ *     nueva quedaba con el número como se tipeó (`011 15…`).
+ */
+export function turneroPhoneValue(e164: string | null, meta: Pick<PhoneChangeMeta, "empty" | "raw">): string {
+  if (e164) return e164;
+  return meta.empty ? "" : meta.raw;
+}
+
 /** Campos que van plegados en «Más datos» (todos opcionales): con alguno cargado, el bloque arranca abierto. */
 const OPTIONAL_KEYS = ["dateOfBirth", "coverageInsurer", "coveragePlan", "emergencyName", "emergencyPhone", "description"] as const;
 
@@ -83,6 +101,8 @@ export function DataStep({
   forWhom = null,
   onForWhomChange,
   identityLocked = false,
+  practitionerId = null,
+  onPhoneValidity,
 }: {
   clinic: WizardClinic;
   session: DataStepSession | null;
@@ -92,7 +112,10 @@ export function DataStep({
   error: string | null;
   /** TP-3h: elección/aviso de pago (`PaymentChoice`), arriba del error para que el error de MP quede cerca. */
   payment?: React.ReactNode;
-  /** WA-U4: la casilla de WhatsApp (estado en el wizard, que lo manda en el submit). Arranca destildada. */
+  /**
+   * WA-U4: la casilla de WhatsApp (estado en el wizard, que lo manda en el submit). GA WA2 (D-WA2-10): arranca tildada
+   * solo con `whatsappConsentDefault` (lo decide el wizard, `turneroWaConsentBox`); si no, destildada.
+   */
   waConsent?: boolean;
   onWaConsentChange?: (next: boolean) => void;
   /** PP: «Para mí / Para otra persona» (solo con `session.canBookForSelf`); null = turnero anónimo de siempre. */
@@ -103,6 +126,14 @@ export function DataStep({
    * server usa la ficha vinculada e ignora lo tipeado). El wizard lo prende solo si la ficha precargada está completa.
    */
   identityLocked?: boolean;
+  /**
+   * GA WA2 (WA2-CONS, C-WA2-1): el profesional del turno. La casilla de WhatsApp se muestra solo si SU turno sale avisado
+   * (`whatsappNoticesByPractitioner[practitionerId]`): el remitente es el número del consultorio o el suyo, y con otro
+   * profesional puede no haber ninguno.
+   */
+  practitionerId?: string | null;
+  /** GA WA2 · TEL-U-PUB: cada cambio de un teléfono, con el valor guardado en `hc` y si sirve (para bloquear «Confirmar»). */
+  onPhoneValidity?: (field: TurneroPhoneField, value: string, valid: boolean) => void;
 }) {
   const upd = <K extends keyof PatientHC>(k: K, v: PatientHC[K]) => setHc({ ...hc, [k]: v });
   const isGeneral = clinic.vertical === "GENERAL";
@@ -130,6 +161,26 @@ export function DataStep({
     />
   );
   const own = forWhom !== "other";
+  // GA WA2 · TEL-U-PUB (C-TEL-3, filas 5-6): los teléfonos pasan por `PhoneInput` (controlado, sin `name`: el turnero
+  // no envía un form). «Celular» = `mobile` (tiene que servir para WhatsApp, `PatientHCSchema.phone`); emergencia =
+  // `any` y `off` (es el teléfono de OTRA persona: que el navegador no sugiera el propio). `Field` pone el label y el id.
+  const phone = (k: TurneroPhoneField, o: { mode: "mobile" | "any"; autoComplete: "tel-national" | "off" }) => (
+    <PhoneInput
+      value={hc[k]}
+      mode={o.mode}
+      optional
+      autoComplete={o.autoComplete}
+      onChange={(e164, meta) => {
+        const value = turneroPhoneValue(e164, meta);
+        upd(k, value);
+        onPhoneValidity?.(k, value, meta.valid);
+      }}
+    />
+  );
+  // GA WA2 (WA2-CONS + D-WA2-10): casilla solo si el turno de ESTE profesional sale avisado; tildada de entrada (y con el
+  // texto legal a la vista, no plegado) si el consultorio activó los avisos por defecto.
+  const waShown = !!practitionerId && clinic.whatsappNoticesByPractitioner?.[practitionerId] === true; // claim-ok: lib/public-booking-types.ts:92
+  const waPreset = waShown && clinic.whatsappConsentDefault === true;
   return (
     <>
       <StepHeader
@@ -205,7 +256,7 @@ export function DataStep({
         <legend className={s.forWhomLegend}>{CONTACT_COPY.legend}</legend>
         <div className={s.grid2}>
           <Field id="booking-phone" label="Celular">
-            {text("phone", { type: "tel", autoComplete: own ? "tel" : "off", inputMode: "tel", placeholder: "11 2345-6789" })}
+            {phone("phone", { mode: "mobile", autoComplete: own ? "tel-national" : "off" })}
           </Field>
           {self && session ? (
             <p className={s.help} data-account-email="" style={{ alignSelf: "end" }}>
@@ -272,7 +323,7 @@ export function DataStep({
               {text("emergencyName", { placeholder: "Nombre y vínculo", autoComplete: "off" })}
             </Field>
             <Field id="booking-emergencyPhone" label="Teléfono de emergencia" optional>
-              {text("emergencyPhone", { type: "tel", inputMode: "tel", autoComplete: "off" })}
+              {phone("emergencyPhone", { mode: "any", autoComplete: "off" })}
             </Field>
           </div>
           {!isGeneral && (
@@ -302,12 +353,14 @@ export function DataStep({
         </div>
       </details>
 
-      {/* WA-U4 (§26.5): solo si el consultorio avisa por WhatsApp (`whatsappNotices`, cuenta ACTIVE en el modo del env).
-          Destildada: el consentimiento tiene que ser un acto del paciente (Ley 25.326). Label real envolviendo el input
-          y 44 px de alto (tap target a 390); el texto legal en un `<details>` (anda sin JS) y referido por
-          `aria-describedby`, así el lector de pantalla lo lee aunque esté plegado. */}
+      {/* WA-U4 (§26.5): solo si el turno de ESTE profesional sale avisado por WhatsApp (GA WA2: `whatsappNoticesByPractitioner`,
+          cuenta del consultorio o del profesional ACTIVE en el modo del env). Destildada salvo que el consultorio haya
+          activado los avisos por defecto (D-WA2-10, decisión de Martin): ahí arranca tildada y el texto legal va A LA
+          VISTA, no plegado (quien no lo quiere tiene que poder leer a qué dice que sí antes de confirmar). Label real
+          envolviendo el input y 44 px de alto (tap target a 390); el texto legal referido por `aria-describedby`, así el
+          lector de pantalla lo lee aunque esté plegado (`<details>`, anda sin JS). */}
       {/* // claim-ok: lib/public-booking-types.ts:92 */}
-      {clinic.whatsappNotices === true && onWaConsentChange && (
+      {waShown && onWaConsentChange && (
         <div style={{ display: "grid", gap: 2 }}>
           <label
             htmlFor="booking-waConsent"
@@ -324,16 +377,22 @@ export function DataStep({
             />
             <span>{TURNERO_WA_CONSENT_LABEL}</span>
           </label>
-          <details>
-            <summary
-              style={{ minHeight: 44, display: "flex", alignItems: "center", cursor: "pointer", fontSize: 13, color: "var(--sky-700)" }}
-            >
-              Qué significa
-            </summary>
-            <p id="booking-waConsent-legal" className={s.consent} style={{ lineHeight: 1.5 }}>
+          {waPreset ? (
+            <p id="booking-waConsent-legal" className={s.consent} data-wa-legal-visible="" style={{ lineHeight: 1.5 }}>
               {TURNERO_WA_CONSENT_TEXT}
             </p>
-          </details>
+          ) : (
+            <details>
+              <summary
+                style={{ minHeight: 44, display: "flex", alignItems: "center", cursor: "pointer", fontSize: 13, color: "var(--sky-700)" }}
+              >
+                Qué significa
+              </summary>
+              <p id="booking-waConsent-legal" className={s.consent} style={{ lineHeight: 1.5 }}>
+                {TURNERO_WA_CONSENT_TEXT}
+              </p>
+            </details>
+          )}
         </div>
       )}
 

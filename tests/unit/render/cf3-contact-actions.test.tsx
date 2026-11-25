@@ -105,7 +105,8 @@ describe("[CF3-SHU] el teléfono por rol", () => {
     expect(count(html, 'data-testid="patient-phone-action"')).toBe(1);
     expect(html).toContain('aria-haspopup="menu"');
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('aria-label="Contactar al paciente: 11 5555-0001"');
+    // GA WA2 TEL-U-SHOW (D-TEL-2): el número se muestra con `formatPhone` («11 5555-0001» → «+54 9 11 5555-0001»).
+    expect(html).toContain('aria-label="Contactar al paciente: +54 9 11 5555-0001"');
     expect(html).toContain("#25D366");
     // Cerrado: nada del menú (ni la lectura) en el HTML.
     expect(html).not.toContain('data-testid="contact-menu"');

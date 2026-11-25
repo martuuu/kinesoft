@@ -10,6 +10,7 @@
  */
 
 import type { PatientSex } from "@/lib/patient-sex";
+import { parsePhone } from "@/lib/phone";
 import { CLINICAL_SUMMARY_MAX } from "@/lib/patient-clinical-summary-types";
 
 /** Lo único que se lee del form: `FormData` en el navegador, un objeto simple en el test. */
@@ -95,35 +96,75 @@ function clinicalFields(fd: FormLike) {
 }
 
 /**
+ * GA WA2 · TEL-U-PAT2 (D-TEL-4): ¿el teléfono del formulario es el MISMO que tenía la ficha al abrir? El `PhoneInput`
+ * manda en su hidden el E.164 (o el crudo si no parsea), así que «no lo tocó» es: igual al crudo guardado (un viejo que
+ * no parsea queda tal cual) o igual al E.164 que sale de parsearlo (un viejo «011 15 2345-6789» se ve normalizado pero
+ * nadie lo cambió). Vacío y null son lo mismo. El interruptor Celular / Fijo cambia el E.164: eso sí es un cambio.
+ */
+export function samePhoneAsInitial(submitted: string, initial: string | null | undefined): boolean {
+  const s = submitted.trim();
+  const i = (initial ?? "").trim();
+  if (s === i) return true;
+  if (i === "") return false;
+  const p = parsePhone(i);
+  return p.ok && p.e164 === s;
+}
+
+/** Lo que tenía la ficha al abrir el formulario (para no mandar lo que no se tocó, D-TEL-4). */
+export type PatientFormInitial = { phone?: string | null };
+
+/**
  * Payload de `updatePatient`. `expectedUpdatedAt` sale solo si se conoce (el optimistic lock es opcional en el server):
  * desde T3e-2p la proyección `admin` también trae `updatedAt`.
+ *
+ * GA WA2 · TEL-U-PAT2 (D-TEL-4): con `initial.phone`, un teléfono igual al de la ficha NO viaja. El server lo valida con
+ * `phonePatchField` (`undefined` = no tocar): sin esto, una ficha con un crudo viejo que no parsea («4321-5678», sin
+ * código de área; hay filas así en prod, D-TEL-2 sin backfill) no dejaba guardar ni un cambio de nombre («Falta el código
+ * de área»). Sin `initial` (llamadores viejos) el teléfono viaja siempre, como antes.
  */
 export function patientUpdatePayload(
   mode: PatientFormMode,
   id: string,
   expectedUpdatedAt: string | null,
-  fd: FormLike
+  fd: FormLike,
+  initial?: PatientFormInitial
 ) {
   const contact = contactFields(fd);
   // T3-Z A1: un email que no viaja en el form (un control `disabled` o ausente no entra en el FormData) es «no tocar»,
   // no «vaciar»: con `""` el server lo lee como borrarlo. Nació con el email bloqueado de la recepción, que T3-Y
   // revirtió (decisión de Martin 19-oct); se queda porque «ausente = no tocar» sigue siendo lo correcto.
-  const { email, ...rest } = contact;
+  const { email, phone, ...rest } = contact;
+  const keepPhone = initial !== undefined && "phone" in initial && samePhoneAsInitial(phone, initial.phone);
   return {
     id,
     ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
     ...rest,
+    ...(keepPhone ? {} : { phone }),
     ...(fd.get("email") === null ? {} : { email }),
     ...(mode === "full" ? clinicalFields(fd) : {}),
   };
 }
 
+const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+
 /**
  * BC1 M30 (IMP-UI4): las listas de la EDICIÓN, aparte de `patientUpdatePayload` (que solo lee el FormData). `undefined` =
  * el formulario no las muestra → sin claves (no se tocan); una lista, aunque vacía, viaja y reemplaza la guardada.
+ *
+ * GA WA2 · TEL-U-PAT2 (D-TEL-4): con `initial`, «Otros teléfonos» viaja solo si la lista CAMBIÓ (otro orden también es
+ * un cambio). El server valida cada uno con `phoneField`: un crudo viejo de la lista que no parsea rechazaba el pedido
+ * entero aunque nadie hubiera tocado los teléfonos. Los emails viajan como siempre.
  */
-export function patientExtrasPayload(extras: PatientExtraContacts | undefined): Partial<PatientExtraContacts> {
-  return extras ? { otherPhones: [...extras.otherPhones], otherEmails: [...extras.otherEmails] } : {};
+export function patientExtrasPayload(
+  extras: PatientExtraContacts | undefined,
+  initial?: Pick<PatientExtraContacts, "otherPhones">
+): Partial<PatientExtraContacts> {
+  if (!extras) return {};
+  const phonesSame = initial !== undefined && sameList(extras.otherPhones, initial.otherPhones);
+  return {
+    ...(phonesSame ? {} : { otherPhones: [...extras.otherPhones] }),
+    otherEmails: [...extras.otherEmails],
+  };
 }
 
 /** Cobertura elegida en el alta: "particular" | "ins:<id>" | "other" (+ el nombre libre). */

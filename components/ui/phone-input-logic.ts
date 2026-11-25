@@ -22,7 +22,7 @@
  *     devuelve su error en vez de guardar vacío en silencio); `""` si está vacío.
  */
 import { formatPhone, formatPhoneNational, parsePhone, type PhoneKind } from "@/lib/phone";
-import { PHONE_COPY } from "@/lib/phone-schema";
+import { PHONE_COPY } from "@/lib/phone-copy";
 
 export type PhoneInputMode = "any" | "mobile";
 /** Lo que eligió la persona con el interruptor (o lo que se dedujo de un número no ambiguo). */

@@ -4,8 +4,7 @@ import { z } from "zod";
 import { getActor, writableError } from "@/lib/session";
 import { runWithRls } from "@/lib/rls";
 import { patientAccessFor } from "@/lib/visibility";
-import { normalizeArMobile } from "@/lib/phone-e164";
-import { phoneActionsFor, UPCOMING_SHARE_MAX, type ShareContact } from "@/lib/booking-share";
+import { phoneActionsFor, UPCOMING_SHARE_MAX, visibleShareContact, type ShareContact } from "@/lib/booking-share";
 import { memberCapabilitiesForActor } from "@/lib/authz";
 import { canCollectCopago } from "@/lib/capabilities";
 import { env, mpConnectMode, tenantAccessEnforcement } from "@/lib/env";
@@ -46,8 +45,7 @@ export async function getPatientShareContact(patientId: string): Promise<ShareCo
     if (access !== "full" && access !== "admin") return { status: "hidden" } as const;
     const p = await tx.patient.findFirst({ where: { id, tenantId: actor.tenantId }, select: { phone: true } });
     if (!p) return { status: "hidden" } as const;
-    const r = normalizeArMobile(p.phone);
-    return r.ok ? ({ status: "ok", e164: r.e164 } as const) : ({ status: "invalid", reason: r.reason } as const);
+    return visibleShareContact(p.phone);
   });
 }
 

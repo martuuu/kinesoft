@@ -11,7 +11,7 @@ import { PatientProfile, PatientAdminProfile } from "@/components/patients/patie
 import { PatientBasicView } from "@/components/patients/patient-basic-view";
 import { PatientBreadcrumbs } from "@/components/patients/profile/breadcrumbs";
 import { mpConnectMode } from "@/lib/env";
-import { tenantWhatsAppActive } from "@/lib/whatsapp-patient-ui-internal";
+import { whatsAppPatientUiFlags } from "@/lib/whatsapp-patient-ui-internal";
 
 export const dynamic = "force-dynamic";
 
@@ -71,9 +71,11 @@ export default async function PatientPage({
     const caps = await memberCapabilitiesForActor(actor);
     const canEditAdmin = caps.has("patients.editAdmin");
     // WA-U3: el consentimiento de WhatsApp vive en «Editar datos»: solo se mira con `editAdmin` (0 sentencias con `off`).
-    const [insurers, whatsappActive] = await Promise.all([
+    // GA WA2 (D-WA2-11): `consentDefault` acá NO pretilda: es la pista «El consultorio tiene los avisos activados por
+    // defecto» de «Editar paciente» (la pinta `edit-patient-drawer.tsx`; el pase de la prop, ver el TODO de abajo).
+    const [insurers, waFlags] = await Promise.all([
       canEditAdmin ? listInsurers({ onlyActive: true }) : Promise.resolve([]),
-      canEditAdmin ? tenantWhatsAppActive(actor.tenantId) : Promise.resolve(false),
+      canEditAdmin ? whatsAppPatientUiFlags(actor.tenantId) : Promise.resolve({ active: false, consentDefault: false }),
     ]);
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -90,7 +92,9 @@ export default async function PatientPage({
             .filter((i) => !i.isParticular)
             .map((i) => ({ id: i.id, name: i.name, payerId: i.payerId }))}
           onlinePayments={mpConnectMode() !== "off"}
-          whatsappActive={whatsappActive}
+          whatsappActive={waFlags.active}
+          // GA WA2 (D-WA2-11): pista de «Editar paciente».
+          whatsappConsentDefault={waFlags.consentDefault}
           canEditOfficeNote={canEditOfficeNote}
         />
       </div>
@@ -118,7 +122,8 @@ export default async function PatientPage({
   // módulo `plantillas` (enmienda EV0, mismo criterio que `gatingForActor().canBuildTemplates`).
   const capabilities = Array.from(await memberCapabilitiesForActor(actor));
   // WA-U3: consentimiento en «Editar paciente». Con `WHATSAPP_MODE=off`, 0 sentencias; con cuenta, cacheada por tag.
-  const whatsappActive = await tenantWhatsAppActive(actor.tenantId);
+  // GA WA2 (D-WA2-11): `consentDefault` es solo la pista de «Editar paciente», nunca pretilda.
+  const waFlags = await whatsAppPatientUiFlags(actor.tenantId);
   // T3-Z M2: reasignar = `tenant.sensitive` del miembro, el mismo criterio que `assignPatientToPractitioner` (antes
   // `tenant.admin`, PL-Z a3#9: por rol,
   // la UI le ofrecía el selector a un ADMIN sin «Configuración» (la action lo rechaza) y se lo escondía a un
@@ -163,7 +168,9 @@ export default async function PatientPage({
         viewerPractitionerId={actor.practitionerId ?? null}
         // TP-3f2/TP-3z: la card «Links de pago» de Facturación, solo con los cobros online prendidos (0 sentencias).
         onlinePayments={mpConnectMode() !== "off"}
-        whatsappActive={whatsappActive}
+        whatsappActive={waFlags.active}
+        // GA WA2 (D-WA2-11): pista de «Editar paciente».
+        whatsappConsentDefault={waFlags.consentDefault}
         // MB2-PAC: el próximo turno que el loader ya trae (CF3, sin sentencias nuevas) para el hero del celular.
         nextBooking={data.nextBooking}
         canEditOfficeNote={canEditOfficeNote}

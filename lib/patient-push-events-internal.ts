@@ -57,7 +57,7 @@ import { isSiteSlugShape } from "@/lib/clinic-site-logic";
 import { RESERVED_SLUGS } from "@/lib/onboarding-logic";
 import { publicSurfacesOpenFor } from "@/lib/public-booking-internal";
 import { TENANT_ACCESS_SELECT } from "@/lib/tenant-access";
-import { toArMobileE164 } from "@/lib/phone-e164";
+import { toWhatsAppE164 } from "@/lib/phone";
 import { publicClinicPhone } from "@/lib/public-insured-contact";
 import { publicPractitionerName } from "@/lib/display-name";
 import type { BookingChangeRef } from "@/lib/booking-events-internal";
@@ -199,7 +199,7 @@ function mailDtoOf(r: BookingNotifyRow, b: Brand): PatientBookingMailDto {
       name: b.name,
       logoUrl: b.logoPath ? `${appUrl}${b.logoPath}` : null,
       palette: b.row.palette,
-      whatsappE164: toArMobileE164(b.row.whatsapp),
+      whatsappE164: toWhatsAppE164(b.row.whatsapp),
       phone: publicClinicPhone(b.row.phone),
       replyTo: b.row.publicEmail,
     },

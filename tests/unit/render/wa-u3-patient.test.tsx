@@ -55,6 +55,7 @@ import { SHARE_FICHA_COPY } from "@/components/fichas/fichas-copy";
 import { WA_CHANNEL_BLOCK_LABEL, WA_CONSENT_TEXT, WA_COPY } from "@/lib/whatsapp/copy";
 import type { PatientWaConsentState } from "@/lib/whatsapp-patient-ui-types";
 import type { PatientAdminCore } from "@/lib/patients-types";
+import { PHONE_COPY } from "@/lib/phone-schema";
 
 const KINE = modulesFor({ vertical: "KINESIOLOGY", plan: "CLINICA", publicBookingEnabled: false, moduleGrants: [], moduleRevokes: [] });
 const wrap = (node: ReactNode) =>
@@ -122,7 +123,8 @@ describe("[WA-U3] casilla de consentimiento", () => {
     expect(consentPhoneError(false, "")).toBeNull();
     expect(consentPhoneError(true, "11 2345 6789")).toBeNull();
     expect(consentPhoneError(true, "")).toBe(WA_CONSENT_UI_COPY.needsMobile);
-    expect(consentPhoneError(true, "011 4321-5678")).toBe(WA_CONSENT_UI_COPY.needsMobile);
+    // GA WA2 · TEL-U-PAT1: un fijo dice que es un fijo (el copy del `PhoneInput` en modo `mobile`), no «falta celular».
+    expect(consentPhoneError(true, "011 4321-5678")).toBe(PHONE_COPY.landlineForWa);
   });
 });
 
@@ -177,9 +179,12 @@ describe("[WA-U3] alta del paciente", () => {
   });
 
   it("[WA-U3] tras crear, llama la action con la versión vigente y un error no pierde el alta", () => {
-    const s = src("components/patients/new-patient-drawer.tsx");
-    expect(s).toMatch(/setPatientWhatsAppConsent\(\{\s*patientId: [^,]+,\s*granted: true,\s*version: WA_CONSENT_VERSION/);
+    // GA WA2 · TEL-U-PAT1: la llamada se mudó a `registerWaConsentAfterCreate` (la comparten el drawer y el modal de
+    // turno, con `preset`); el payload real lo afirma `[GA-TEL-UP1-4]`.
+    const s = src("components/patients/whatsapp-consent-field.tsx");
+    expect(s).toMatch(/setPatientWhatsAppConsent\(\{\s*patientId,\s*granted: true,\s*version: WA_CONSENT_VERSION/);
     expect(s).toContain("WA_CONSENT_UI_COPY.createdWithoutConsent");
+    expect(src("components/patients/new-patient-drawer.tsx")).toContain("await registerWaConsentAfterCreate(");
     // El import es diferido: el drawer de alta no arrastra la action al chunk ni la carga hasta que se tilda.
     expect(s).toMatch(/await import\("@\/lib\/whatsapp-consent-actions"\)/);
   });

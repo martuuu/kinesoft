@@ -23,7 +23,7 @@ import {
   type TicketDetail,
   type TicketStage,
 } from "@/lib/support-threads-types";
-import { toArMobileE164 } from "@/lib/phone-e164";
+import { formatPhone, toWhatsAppE164, waMeHref } from "@/lib/phone";
 import { SAAS_PLAN_LABEL } from "@/lib/tenant-modules";
 import {
   SUPPORT_TICKET_SOURCES,
@@ -261,8 +261,9 @@ function telHref(raw: string): string | null {
 /**
  * Filas de la tarjeta «Contacto» (brief §A): solo las que tienen dato, en el orden del brief. En Plataforma los links
  * directos están bien (decisión de Martin: «Yo me comunico luego con cada cliente»): email con `mailto:`, teléfono con
- * `tel:` y WhatsApp con `wa.me` solo si el número es un celular argentino válido (`toArMobileE164`: un fijo en `wa.me`
- * abre «el número no está en WhatsApp»; ahí va el número como texto).
+ * `tel:` y WhatsApp con `wa.me` solo si el número sirve para WhatsApp (`toWhatsAppE164`: un fijo en `wa.me` abre «el
+ * número no está en WhatsApp»; ahí va el número como texto). GA WA2 TEL-U-SHOW: un extranjero con `+` ahora sí lleva
+ * el link (D-TEL-3; antes, `toArMobileE164` lo dejaba como texto) y los números se muestran con `formatPhone`.
  * WhatsApp: el del consultorio (`Tenant.whatsapp`) o, si no hay, el teléfono del contacto cuando es celular. Teléfono:
  * el del contacto (lead) o el del consultorio. «Usuario» linkea a /plataforma/usuarios (quien abrió el ticket); un
  * lead sin usuario lleva «Identidad: Sin verificar (formulario web)» en su lugar.
@@ -276,14 +277,15 @@ export function ticketContactRows(t: TicketDetail): ContactRow[] {
   const phone = c.phone?.trim() || c.tenant?.phone?.trim() || null;
   if (phone) {
     const href = telHref(phone);
-    rows.push(href ? { label: "Teléfono", value: phone, href, external: true } : { label: "Teléfono", value: phone });
+    const value = formatPhone(phone);
+    rows.push(href ? { label: "Teléfono", value, href, external: true } : { label: "Teléfono", value });
   }
   const tenantWa = c.tenant?.whatsapp?.trim() || null;
-  const waE164 = toArMobileE164(tenantWa ?? phone);
+  const waE164 = toWhatsAppE164(tenantWa ?? phone);
   if (waE164) {
-    rows.push({ label: "WhatsApp", value: tenantWa ?? phone ?? waE164, href: `https://wa.me/${waE164.replace(/^\+/, "")}`, external: true });
+    rows.push({ label: "WhatsApp", value: formatPhone(tenantWa ?? phone ?? waE164), href: waMeHref(waE164), external: true });
   } else if (tenantWa) {
-    rows.push({ label: "WhatsApp", value: tenantWa });
+    rows.push({ label: "WhatsApp", value: formatPhone(tenantWa) });
   }
 
   if (c.tenant) {

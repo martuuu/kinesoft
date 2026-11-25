@@ -78,6 +78,7 @@ export default async function AgendaPage({ searchParams }: { searchParams: SP })
     availability,
     onlineMoney,
     whatsapp,
+    whatsappConsentDefault,
     month,
   } = data;
 
@@ -167,6 +168,7 @@ export default async function AgendaPage({ searchParams }: { searchParams: SP })
       // caliente). Solo con esto el drawer baja y monta la sección WhatsApp (`import()`); el badge de la card sale del
       // cable (`rp`).
       whatsapp={whatsapp}
+      whatsappConsentDefault={whatsappConsentDefault}
     />
   );
 }

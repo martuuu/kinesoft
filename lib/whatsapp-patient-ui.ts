@@ -15,7 +15,7 @@ import { runWithRls } from "@/lib/rls";
 import { assertModule, memberCapabilitiesForActor } from "@/lib/authz";
 import { patientAccessFor } from "@/lib/visibility";
 import { clinicalNoteGateInTx } from "@/lib/clinical-notes-internal";
-import { normalizeArMobile } from "@/lib/phone-e164";
+import { toWhatsAppE164 } from "@/lib/phone";
 import { patientChannel } from "@/lib/whatsapp/logic";
 import { WA_CONSENT_VERSION, isWaConsentVersionValid } from "@/lib/whatsapp/types";
 import { tenantWhatsAppActive } from "@/lib/whatsapp-patient-ui-internal";
@@ -51,7 +51,11 @@ export async function getPatientWhatsAppConsentState(input: {
         select: { phone: true, waConsent: true, waConsentAt: true, waConsentSource: true, waConsentVersion: true, waPhoneE164: true },
       });
       if (!p) return { ok: false, error: NOT_FOUND };
-      const n = normalizeArMobile(p.phone);
+      // GA WA2 TEL-U-SHOW (D-TEL-3): apto para WhatsApp = celular AR o extranjero con `+`, el mismo criterio que el envío
+      // (`patientBlock` de `lib/whatsapp/logic.ts`, WA2-K2), el turnero y la casilla del staff. Con el shim
+      // `normalizeArMobile` un paciente del exterior no podía consentir aunque el envío ya lo aceptara.
+      const e164 = toWhatsAppE164(p.phone);
+      const n = e164 ? { ok: true as const, e164 } : { ok: false as const };
       return {
         ok: true,
         data: {

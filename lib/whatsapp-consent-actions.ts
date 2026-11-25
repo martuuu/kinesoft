@@ -12,7 +12,7 @@
  * `patients.editAdmin`; además escribe en solo lectura).
  *
  * Reglas:
- *   - GRANTED exige que el teléfono ACTUAL de la ficha sea un celular válido (`normalizeArMobile`) y ancla
+ *   - GRANTED exige que el teléfono ACTUAL de la ficha sea apto para WhatsApp (`toWhatsAppE164` de `lib/phone.ts`: celular AR o del exterior, D-TEL-3) y ancla
  *     `waPhoneE164` a esa normalización (WA-D17: si después cambia el teléfono, el canal queda `phone_changed` y no se
  *     manda nada hasta volver a consentir). Nunca se toma un número del cliente: el staff consiente lo que está cargado.
  *   - La versión que manda el cliente tiene que ser la vigente (`WA_CONSENT_VERSION`): si el texto legal cambió y el

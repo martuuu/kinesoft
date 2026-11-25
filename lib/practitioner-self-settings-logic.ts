@@ -5,7 +5,7 @@
  * Contacto dentro de la anticipación (D-CF2-9, Ley 25.326): el número es un dato personal que se publica en una
  * superficie pública, así que lo carga y lo PRENDE solo el propio profesional, aceptando el texto de
  * `LEAD_CONTACT_CONSENT_COPY`; el consentimiento se sella con fecha + versión (`LEAD_CONTACT_CONSENT_VERSION`). Reglas:
- *   • Prender exige un celular AR válido (`normalizeArMobile`; el CHECK de M21 es `^\+549…`) y el consentimiento.
+ *   • Prender exige un celular AR válido (`leadContactPhone`; el CHECK de M21 es `^\+549…`) y el consentimiento.
  *   • Seguir prendido con el MISMO número y la versión vigente no lo vuelve a pedir (guardar sin cambios = no-op).
  *     Cambiar el número estando prendido, o una versión vieja del texto, sí: lo aceptado fue mostrar ESE número con
  *     ESE texto.
@@ -14,8 +14,28 @@
  *   • El titular (`hidePractitionerLeadContact`) solo apaga: nunca prende ni toca el número.
  *   • El audit lleva solo los últimos 4 dígitos.
  */
-import { normalizeArMobile, type ArPhoneRejectReason } from "@/lib/phone-e164";
+import { parsePhone, type PhoneRejectReason } from "@/lib/phone";
 import { LEAD_CONTACT_CONSENT_VERSION, consentCoversLeadContact } from "@/lib/public-lead-contact";
+
+/**
+ * GA WA2 TEL-U-SHOW: el número propio del profesional es solo celular AR (CHECK `^\+549…` de M21; D-TEL-3 lo deja
+ * afuera a propósito). Mismos motivos que el `ArPhoneRejectReason` del shim `lib/phone-e164.ts`, al que reemplaza con
+ * el mismo comportamiento (`mi-agenda-logic.ts` indexa `LEAD_CONTACT_PHONE_COPY` con los motivos del shim).
+ */
+export type LeadPhoneRejectReason = PhoneRejectReason | "landline" | "not_ar";
+
+/** Celular AR → E.164; un fijo → `landline`, un extranjero → `not_ar` (= `normalizeArMobile`). */
+export function leadContactPhone(raw: string | null | undefined): { ok: true; e164: string } | { ok: false; reason: LeadPhoneRejectReason } {
+  const p = parsePhone(raw);
+  if (p.ok) return p.kind === "mobile" ? { ok: true, e164: p.e164 } : { ok: false, reason: p.kind === "landline" ? "landline" : "not_ar" };
+  // `parsePhone` da `invalid` a un internacional ajeno de largo imposible; el shim decía `not_ar` para todo `+`/`00` ajeno.
+  const s = (raw ?? "").trim();
+  const d = s.replace(/\D/g, "");
+  const viaZeros = !s.startsWith("+") && d.startsWith("00");
+  const intl = s.startsWith("+") ? d : viaZeros ? d.slice(2) : null;
+  if (intl && !intl.startsWith("54")) return { ok: false, reason: "not_ar" };
+  return { ok: false, reason: p.reason };
+}
 
 export const SELF_SETTINGS_COPY = {
   notFound: "Profesional no encontrado.",
@@ -38,7 +58,7 @@ export const SELF_SETTINGS_COPY = {
 } as const;
 
 /** Copy del número propio (el de `lib/booking-share.ts` habla del teléfono del paciente «en su ficha»). */
-export const LEAD_CONTACT_PHONE_COPY: Record<ArPhoneRejectReason, string> = {
+export const LEAD_CONTACT_PHONE_COPY: Record<LeadPhoneRejectReason, string> = {
   empty: "Cargá tu celular para mostrarlo en el turnero.",
   landline: "Ese número es un fijo: el turnero solo muestra un celular con WhatsApp.",
   missing_area_code: "Al número le falta el código de área (por ejemplo, 11 o 351).",
@@ -76,7 +96,7 @@ export function planLeadContactWrite(prev: LeadContactState, input: LeadContactI
   const raw = (input.contactWhatsapp ?? "").trim();
   let e164: string | null = null;
   if (raw) {
-    const n = normalizeArMobile(raw);
+    const n = leadContactPhone(raw);
     if (!n.ok) return { ok: false, error: LEAD_CONTACT_PHONE_COPY[n.reason], field: "contactWhatsapp" };
     e164 = n.e164;
   } else if (input.show) {
@@ -164,7 +184,7 @@ export function planInsuredContactWrite(
     if (!prev.showContactForInsured) return { ok: true, kind: "same" };
     return { ok: true, kind: "write", next: { ...prev, showContactForInsured: false }, consented: false };
   }
-  const phone = prev.contactWhatsapp ? normalizeArMobile(prev.contactWhatsapp) : null;
+  const phone = prev.contactWhatsapp ? leadContactPhone(prev.contactWhatsapp) : null;
   if (!phone || !phone.ok) return { ok: false, error: SELF_SETTINGS_COPY.insuredNeedsPhone, field: "contactWhatsapp" };
   if (hasCurrentContactConsent(prev)) {
     if (prev.showContactForInsured) return { ok: true, kind: "same" };

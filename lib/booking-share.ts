@@ -8,7 +8,29 @@
  * válido; si no, cae al link de antes (la persona elige el contacto) y, si el problema es el número, se avisa.
  */
 import { formatDateAR } from "@/lib/format";
-import { normalizeArMobile, type ArPhoneRejectReason } from "@/lib/phone-e164";
+import { parsePhone, type PhoneRejectReason } from "@/lib/phone";
+
+/**
+ * GA WA2 TEL-U-SHOW: por qué no sirve el teléfono para abrir el chat. Antes era el `ArPhoneRejectReason` del shim
+ * `lib/phone-e164.ts`, con `not_ar` para un extranjero; desde D-TEL-3 un extranjero con `+` es apto para WhatsApp (el
+ * `PhoneInput` lo acepta en la ficha) y el aviso «no es de Argentina» dejó de ser verdad. Quedan los rechazos de
+ * `parsePhone` y el fijo.
+ */
+export type SharePhoneRejectReason = PhoneRejectReason | "landline";
+
+/** Teléfono de la ficha → E.164 apto para WhatsApp (celular AR o extranjero, D-TEL-3), o el motivo. */
+export function sharePhone(raw: string | null | undefined): { ok: true; e164: string } | { ok: false; reason: SharePhoneRejectReason } {
+  const p = parsePhone(raw);
+  if (!p.ok) return { ok: false, reason: p.reason };
+  if (p.kind === "landline") return { ok: false, reason: "landline" };
+  return { ok: true, e164: p.e164 };
+}
+
+/** `ShareContact` de un actor que SÍ ve el contacto (el acceso lo decide quien llama). */
+export function visibleShareContact(raw: string | null | undefined): ShareContact {
+  const r = sharePhone(raw);
+  return r.ok ? { status: "ok", e164: r.e164 } : { status: "invalid", reason: r.reason };
+}
 
 /**
  * Respuesta de `getPatientShareContact`:
@@ -20,7 +42,7 @@ import { normalizeArMobile, type ArPhoneRejectReason } from "@/lib/phone-e164";
 export type ShareContact =
   | { status: "hidden" }
   | { status: "ok"; e164: string }
-  | { status: "invalid"; reason: ArPhoneRejectReason };
+  | { status: "invalid"; reason: SharePhoneRejectReason };
 
 export type ShareBooking = {
   patientName: string;
@@ -119,8 +141,8 @@ export type PhoneActions = {
   waChatHref: string | null;
   /** Lo cargado, recortado: se muestra tal cual (y es lo que copia «Copiar número»). */
   display: string;
-  /** null si es un celular válido; si no, el motivo de `normalizeArMobile` (para el aviso). */
-  reason: ArPhoneRejectReason | null;
+  /** null si sirve para WhatsApp; si no, el motivo de `sharePhone` (para el aviso). */
+  reason: SharePhoneRejectReason | null;
 };
 
 /**
@@ -132,7 +154,7 @@ export function phoneActionsFor(rawPhone: string | null | undefined): PhoneActio
   const display = clean(rawPhone);
   const digits = display.replace(/\D/g, "");
   const telHref = digits.length >= 6 ? `tel:${display.startsWith("+") ? "+" : ""}${digits}` : null;
-  const r = normalizeArMobile(display);
+  const r = sharePhone(display);
   return r.ok
     ? { e164: r.e164, telHref, waChatHref: `https://wa.me/${r.e164.replace(/^\+/, "")}`, display, reason: null }
     : { e164: null, telHref, waChatHref: null, display, reason: r.reason };
@@ -144,11 +166,10 @@ export function whatsAppShareUrl(text: string, e164: string | null): string {
   return `https://wa.me/${to}?text=${encodeURIComponent(text)}`;
 }
 
-const REASON_DETAIL: Record<ArPhoneRejectReason, string> = {
+const REASON_DETAIL: Record<SharePhoneRejectReason, string> = {
   empty: "No tiene teléfono cargado.",
   landline: "El teléfono cargado es un fijo.",
   missing_area_code: "Al teléfono cargado le falta el código de área.",
-  not_ar: "El teléfono cargado no es de Argentina.",
   invalid: "Revisá el teléfono en su ficha.",
 };
 

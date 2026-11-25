@@ -1,24 +1,5 @@
 {
-  "measuredAt": "2026-11-25, GA WA2 W2b (TEL-UI) sobre 379cc440 con W2b en curso: 23 (los 21 inputs de la tabla «Adopción» del diseño §A, menos contact-list-logic.ts que es .ts, más data-step.tsx x2 por `type: \"tel\"` en props). Lo baja W3 (adopción); meta 0 al cierre de WA2.",
-  "count": 23,
-  "files": {
-    "components/agenda/booking-modal/patient-section.tsx": 1,
-    "components/booking/wizard/data-step.tsx": 2,
-    "components/configuracion/panels/clinic-contact-card.tsx": 2,
-    "components/configuracion/panels/locations-panel.tsx": 1,
-    "components/configuracion/panels/mi-agenda-panel.tsx": 1,
-    "components/configuracion/panels/whatsapp-panel.tsx": 1,
-    "components/contact/session-ticket-form.tsx": 1,
-    "components/landing/contact-form.tsx": 1,
-    "components/onboarding/steps-agenda.tsx": 1,
-    "components/onboarding/steps-basic.tsx": 2,
-    "components/patients/new-patient-drawer.tsx": 1,
-    "components/patients/profile/edit-patient-drawer.tsx": 1,
-    "components/patients/profile/patient-extra-fields.tsx": 1,
-    "components/plataforma/tenants/tenant-profile-drawer.tsx": 2,
-    "components/portal/auth/onboarding-form.tsx": 1,
-    "components/portal/profile-change-form.tsx": 2,
-    "components/portal/profile/clinic-change-request.tsx": 1,
-    "components/portal/profile/details-form.tsx": 1
-  }
+  "measuredAt": "2026-11-25, cierre de GA WA2 W3b (orquestador) sobre a2ca1246 + W3b: 0. Las 21 filas de «Adopción» usan PhoneInput; profile-change-form.tsx (muerto) lleva phone-input-ok. Desde acá es un caso nuevo, no un baseline a regrabar.",
+  "count": 0,
+  "files": {}
 }

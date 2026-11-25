@@ -76,7 +76,7 @@ import {
 } from "@/lib/public-wizard-state";
 import { PractitionerStep } from "./wizard/practitioner-step";
 import { EmptyBox, StepHeader, focusStepHeadingWhenReady, formatWhenAR } from "./wizard/shared";
-import type { DataStepSession, TurneroForWhom } from "./wizard/data-step";
+import type { DataStepSession, TurneroForWhom, TurneroPhoneField } from "./wizard/data-step";
 import { rememberWaSaved } from "./wa-saved-flag";
 import { outcomeFromSubmit, rememberTurneroOutcome } from "./turnero-outcome";
 import { ClinicMark } from "./clinic-mark";
@@ -266,9 +266,19 @@ export function PublicBookingWizard({
   // oculto → `amountHidden` (sin número: el monto real se ve en el interstitial antes de Mercado Pago).
   const payment = wizardOnlinePaymentFor(clinic, practitionerId, service?.priceCents ?? 0, coverage, serviceId);
   const [payChoice, setPayChoice] = useState<PayChoice>(null);
-  // WA-U4 (§26.5): la casilla de WhatsApp de «Tus datos». Destildada; vive acá (no en `DataStep`) para sobrevivir el
-  // «Atrás» y para mandarla en el submit.
-  const [waConsent, setWaConsent] = useState(false);
+  // WA-U4 (§26.5): la casilla de WhatsApp de «Tus datos». Vive acá (no en `DataStep`) para sobrevivir el «Atrás» y para
+  // mandarla en el submit. GA WA2 (D-WA2-10): `null` = el paciente no la tocó → vale lo que diga el profesional elegido
+  // (`turneroWaConsentBox`: tildada solo con los avisos por defecto del consultorio). Lo que tocó a mano manda, aunque
+  // cambie de profesional: destildar es un acto suyo y no se lo volvemos a tildar.
+  const [waChoice, setWaChoice] = useState<boolean | null>(null);
+  const waConsent = waChoice ?? turneroWaConsentBox(clinic, practitionerId).preset;
+  // GA WA2 · TEL-U-PUB: el valor que quedó en `hc` de cada teléfono que no sirve (incompleto, inválido, fijo en
+  // «Celular»). Se guarda EL VALOR y no un booleano: si `hc` cambia por otro lado («Para mí» ↔ «Para otra persona»,
+  // el prefill) la marca deja de aplicar sola, y sobrevive el «Atrás» (al volver, `PhoneInput` no re-avisa).
+  const [phoneFlags, setPhoneFlags] = useState<TurneroPhoneFlags>({});
+  const onPhoneValidity = (field: TurneroPhoneField, value: string, valid: boolean) =>
+    setPhoneFlags((f) => turneroPhoneFlagsNext(f, field, value, valid));
+  const phoneBlocked = turneroPhoneBlocked(phoneFlags, hc);
   // CF3: precio del resumen por profesional; con obra social declarada, sin precio y con el bloque de cobertura
   // (`pricing.insured`, decisión 1 de Martin). Con «cualquier profesional» sin resolver no hay precio (D-CF3-4).
   const pricing = checkoutPricingFor(clinic, practitionerId, serviceId, coverage);
@@ -355,6 +365,7 @@ export function PublicBookingWizard({
     // PP (H-CLAIM-6): teléfono O email (`contact: "either"`, lo que acepta el server desde PP).
     (step === 3 &&
       isTurneroHcComplete(contactHc, clinic.vertical, { contact: "either" }) &&
+      !phoneBlocked &&
       canConfirmPayment(payment, payChoice));
   // CF-ZF4 (M5): «Confirmar turno» apagado sin decir por qué cuando falta el campo obligatorio de la vertical (el
   // diagnóstico en Kinesiología, el motivo en General): se lo dice en texto, no solo con el color del botón.
@@ -362,7 +373,8 @@ export function PublicBookingWizard({
   const reasonMissing =
     step === 3
       ? missingTurneroReason(hc, clinic.vertical)?.error ??
-        (isTurneroContactComplete(contactHc) ? null : TURNERO_CONTACT_MISSING)
+        (isTurneroContactComplete(contactHc) ? null : TURNERO_CONTACT_MISSING) ??
+        (phoneBlocked ? TURNERO_PHONE_BLOCKER : null)
       : null;
 
   const next = () => {
@@ -437,7 +449,7 @@ export function PublicBookingWizard({
       scheduledFor: slotISO,
       patient: contactHc,
       payNow: payNowFor(payment, payChoice),
-      waConsent: waConsentForSubmit(clinic, waConsent),
+      waConsent: waConsentForSubmit(clinic, practitionerId, waConsent),
       // PP (C-PP3): solo con una cuenta de paciente usable; sin ella, ausente (turnero anónimo, no se lee la sesión).
       ...(submitForWhom ? { forWhom: submitForWhom } : {}),
     });
@@ -581,7 +593,9 @@ export function PublicBookingWizard({
               error={error}
               payment={payment && <PaymentChoice payment={payment} choice={payChoice} onChange={setPayChoice} />}
               waConsent={waConsent}
-              onWaConsentChange={setWaConsent}
+              onWaConsentChange={setWaChoice}
+              practitionerId={practitionerId}
+              onPhoneValidity={onPhoneValidity}
               forWhom={forWhom}
               onForWhomChange={setForWhom}
               identityLocked={identityLocked}
@@ -648,13 +662,62 @@ export function PublicBookingWizard({
   );
 }
 
+type WaBoxClinic = Pick<PublicClinic, "whatsappNoticesByPractitioner" | "whatsappConsentDefault">; // claim-ok: lib/public-booking-types.ts:92
+
 /**
- * WA-U4: `waConsent` del submit. Solo con la casilla tildada y el consultorio avisando por WhatsApp; si no, ausente (el
- * server no escribe nada ni devuelve `whatsappConsent`). Nunca `false`: destildada = no se pidió, no es una baja (el
- * turnero anónimo no revoca ni re-otorga nada por un DNI, hallazgo H-1 de WA-S8).
+ * GA WA2 (WA2-CONS, D-WA2-10) · La casilla de WhatsApp para el profesional elegido. Puro (testeado).
+ *   - `shown`: el turno de ESE profesional sale avisado (`whatsappNoticesByPractitioner[practitionerId]`, C-WA2-1: el
+ *     remitente es el número del consultorio o el del profesional). Sin profesional resuelto o sin la clave, no hay
+ *     casilla. Antes miraba `whatsappNotices` (todo el consultorio): con avisos por profesional, prometía avisos que
+ *     con otro profesional no salen.
+ *   - `preset`: arranca tildada (con el texto legal a la vista) solo si además el consultorio activó los avisos por
+ *     defecto (`whatsappConsentDefault`).
  */
-export function waConsentForSubmit(clinic: Pick<PublicClinic, "whatsappNotices">, checked: boolean): true | undefined { // claim-ok: lib/public-booking-types.ts:92
-  return clinic.whatsappNotices === true && checked ? true : undefined; // claim-ok: lib/public-booking-types.ts:92
+export function turneroWaConsentBox(
+  clinic: WaBoxClinic,
+  practitionerId: string | null
+): { shown: boolean; preset: boolean } {
+  const shown = !!practitionerId && clinic.whatsappNoticesByPractitioner?.[practitionerId] === true; // claim-ok: lib/public-booking-types.ts:92
+  return { shown, preset: shown && clinic.whatsappConsentDefault === true };
+}
+
+/**
+ * WA-U4: `waConsent` del submit. Solo con la casilla tildada y a la vista (el turno de ese profesional sale avisado,
+ * `turneroWaConsentBox`); si no, ausente (el server no escribe nada ni devuelve `whatsappConsent`). Nunca `false`:
+ * destildada = no se pidió, no es una baja (el turnero anónimo no revoca ni re-otorga nada por un DNI, hallazgo H-1 de
+ * WA-S8). Sin `preset` (WA2-CONS): el turnero no audita el consentimiento (T6); lo decide Z con el abogado.
+ */
+export function waConsentForSubmit(
+  clinic: WaBoxClinic,
+  practitionerId: string | null,
+  checked: boolean
+): true | undefined {
+  return turneroWaConsentBox(clinic, practitionerId).shown && checked ? true : undefined;
+}
+
+/** GA WA2 · TEL-U-PUB: texto de por qué «Confirmar» está apagado con un teléfono que no sirve (el error va en el campo). */
+export const TURNERO_PHONE_BLOCKER = "Revisá el teléfono antes de confirmar.";
+
+/** Por teléfono, el valor de `hc` que quedó marcado como «no sirve» (ausente = sirve o vacío). */
+export type TurneroPhoneFlags = Partial<Record<TurneroPhoneField, string>>;
+
+/** Puro (testeado): la marca nueva tras un cambio del teléfono. */
+export function turneroPhoneFlagsNext(
+  flags: TurneroPhoneFlags,
+  field: TurneroPhoneField,
+  value: string,
+  valid: boolean
+): TurneroPhoneFlags {
+  if (!valid) return flags[field] === value ? flags : { ...flags, [field]: value };
+  if (!(field in flags)) return flags;
+  const next = { ...flags };
+  delete next[field];
+  return next;
+}
+
+/** Puro (testeado): ¿algún teléfono de `hc` es el que quedó marcado? Bloquea «Confirmar». */
+export function turneroPhoneBlocked(flags: TurneroPhoneFlags, hc: Pick<PatientHC, TurneroPhoneField>): boolean {
+  return (["phone", "emergencyPhone"] as const).some((k) => flags[k] !== undefined && flags[k] === hc[k]);
 }
 
 /**

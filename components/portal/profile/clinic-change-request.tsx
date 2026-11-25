@@ -8,6 +8,8 @@
  * - Solo se manda lo que CAMBIÓ respecto de la ficha (celular, email, obra social) y, si eligió uno, el domicilio de su
  *   cuenta: `accountAddressId` (el server lo lee con `userId`; el cliente nunca arma el domicilio). El nombre y el DNI
  *   no: los cambia el consultorio.
+ * - GA WA2 · TEL-U-PUB (C-TEL-3, fila 10): el celular va con `PhoneInput` (`any`; el pedido lo valida con
+ *   `phonePatchField` y lo guarda en E.164). Sin tocarlo queda igual al de la ficha y no viaja (`changesFrom`).
  * - `requestPortalProfileChange` (ACC): ficha vinculada, consultorio no suspendido, zod, 3 pedidos por hora, pedido
  *   PENDING (nunca la ficha) y aviso al equipo sin valores. Errores por grupo debajo de su campo.
  * - La action revalida `clinicProfile(slug)`: la respuesta trae la nota «Pediste cambiar…» sin `router.refresh()`.
@@ -15,6 +17,7 @@
  */
 import { useState } from "react";
 import { useLightSave } from "@/hooks/use-light-save";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { requestPortalProfileChange } from "@/lib/portal-profile";
 import { PortalSheet } from "@/components/portal/ui/sheet";
 import { CLINIC_PROFILE_COPY as C } from "./profile-copy";
@@ -98,13 +101,13 @@ export function ClinicChangeRequest({
         <form className={s.form} onSubmit={submit} noValidate data-change-form="">
           <div className={s.field}>
             <label htmlFor="cc-phone">{C.phone}</label>
-            <div className={s.group}>
-              <span className={s.pre} aria-hidden="true">
-                +54
-              </span>
-              <input id="cc-phone" className={s.input} type="tel" inputMode="tel" autoComplete="tel-national" value={v.phone} onChange={(e) => set("phone", e.target.value)} {...invalidProps("cc-phone", errors.phone)} />
-            </div>
-            <FieldError id="cc-phone-err" text={errors.phone} />
+            {/* Lo que no sirve viaja tipeado (el server devuelve su error); el error lo pinta `PhoneInput`. */}
+            <PhoneInput
+              id="cc-phone"
+              value={v.phone}
+              onChange={(e164, meta) => set("phone", e164 ?? (meta.empty ? "" : meta.raw))}
+              error={errors.phone}
+            />
           </div>
           <div className={s.field}>
             <label htmlFor="cc-email">{C.email}</label>

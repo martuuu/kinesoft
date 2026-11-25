@@ -31,12 +31,15 @@ export function NewPatientButton({
   insurers = [],
   assignees,
   whatsappActive = false,
+  whatsappConsentDefault = false,
 }: {
   insurers?: InsurerOption[];
   /** T3d-1u: alta de la recepción con «Profesional a cargo» (ver `NewPatientModal`). Ausente = alta del profesional. */
   assignees?: PractitionerOption[];
   /** WA-U3: casilla de consentimiento de WhatsApp en el alta (ver `NewPatientModal`). */
   whatsappActive?: boolean;
+  /** GA WA2 (D-WA2-10): la casilla arranca tildada, con el texto legal a la vista (ver `NewPatientModal`). */
+  whatsappConsentDefault?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -59,7 +62,15 @@ export function NewPatientButton({
           <IconPlus size={24} />
         </button>
       </span>
-      {open && <NewPatientModal insurers={insurers} assignees={assignees} whatsappActive={whatsappActive} onClose={() => setOpen(false)} />}
+      {open && (
+        <NewPatientModal
+          insurers={insurers}
+          assignees={assignees}
+          whatsappActive={whatsappActive}
+          whatsappConsentDefault={whatsappConsentDefault}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </>
   );
 }

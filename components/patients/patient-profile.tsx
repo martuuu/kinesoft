@@ -46,6 +46,7 @@ import {
   type PlanEditorRequest,
   type PlanEditorSaved,
 } from "@/components/planes/plan-editor-types";
+import { formatPhone } from "@/lib/phone";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Detail, Grid2, Section } from "@/components/patients/profile/ui";
@@ -268,6 +269,8 @@ export type PatientProfileProps = {
   onlinePayments?: boolean;
   /** WA-U3: el consultorio manda avisos por WhatsApp (la página, sin sentencias con `off`). */
   whatsappActive?: boolean;
+  /** GA WA2 (D-WA2-11): pista de «Editar paciente» con los avisos activados por defecto. */
+  whatsappConsentDefault?: boolean;
   /**
    * MB2-PAC (C-MB2-SCR): el próximo turno real que ya carga el loader (`nextBooking`, CF3); lo pinta el hero del
    * celular. Opcional: sin él el hero no muestra la fila.
@@ -299,6 +302,7 @@ export function PatientProfile({
   viewerPractitionerId = null,
   onlinePayments = false,
   whatsappActive = false,
+  whatsappConsentDefault = false,
   nextBooking = null,
   canEditOfficeNote = false,
 }: PatientProfileProps) {
@@ -649,6 +653,7 @@ export function PatientProfile({
         canReassign={canReassign}
         editRequest={editPatientRequest}
         whatsappActive={whatsappActive}
+        whatsappConsentDefault={whatsappConsentDefault}
         // Handoff de CF-MAIL. Pedía `role === "OWNER" || role === "ADMIN" || caps.has("tenant.admin")`, pero el guard
         // PL-1b congela las comparaciones de rol (el rol solo ya no dice qué puede alguien): mismo corte por capabilities
         // del MIEMBRO (`account.owner` = Titular; `tenant.admin` = Admin con «Configuración» o delegado).
@@ -900,6 +905,7 @@ export function PatientAdminProfile({
   insurers = [],
   onlinePayments = false,
   whatsappActive = false,
+  whatsappConsentDefault = false,
   canEditOfficeNote = false,
 }: {
   patient: PatientAdminCore;
@@ -921,6 +927,8 @@ export function PatientAdminProfile({
   onlinePayments?: boolean;
   /** WA-U3: consentimiento de WhatsApp en «Editar datos». */
   whatsappActive?: boolean;
+  /** GA WA2 (D-WA2-11): pista de «Editar paciente» con los avisos activados por defecto. */
+  whatsappConsentDefault?: boolean;
   /** CF6d (C-QF-NOTE5): la nota la edita todo el que abre el perfil (no es `patients.editAdmin`); lo calcula la página. */
   canEditOfficeNote?: boolean;
 }) {
@@ -1006,6 +1014,7 @@ export function PatientAdminProfile({
         canEdit={canEdit}
         insurers={insurers}
         whatsappActive={whatsappActive}
+        whatsappConsentDefault={whatsappConsentDefault}
         paymentLink={phonePaymentLink}
         canEditOfficeNote={canEditOfficeNote}
       />
@@ -1142,7 +1151,7 @@ function AdminDatosView({
             {patient.otherPhones.length > 0 && (
               <Detail label="Otros teléfonos">
                 {patient.otherPhones.map((ph) => (
-                  <div key={ph}>{ph}</div>
+                  <div key={ph}>{formatPhone(ph)}</div>
                 ))}
               </Detail>
             )}

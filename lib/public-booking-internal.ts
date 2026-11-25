@@ -17,7 +17,7 @@ import { isPublicBookingOpen, type TenantEntitlements } from "@/lib/tenant-modul
 import { tenantAccessEnforcement, whatsappMode, type WhatsappMode } from "@/lib/env";
 import { isWhatsAppActive, pickWaSender, whatsAppActiveFor } from "@/lib/whatsapp/active-internal";
 import { getLiveAccountsCached } from "@/lib/whatsapp/account-internal";
-import { phoneKey } from "@/lib/phone";
+import { phoneKey, toWhatsAppE164 } from "@/lib/phone";
 import { logger } from "@/lib/logger";
 import {
   TENANT_ACCESS_SELECT,
@@ -41,7 +41,6 @@ import { bookingManageLinkPath, signBookingIcsToken, signBookingManageToken } fr
 import { makePortalClaimMailToken } from "@/lib/portal-claim-token";
 import { portalClaimEntry, portalSignIn } from "@/lib/portal-paths";
 import { publicPractitionerName } from "@/lib/display-name";
-import { toArMobileE164 } from "@/lib/phone-e164";
 import { isSiteSlugShape, siteLogoUrl } from "@/lib/clinic-site-logic";
 import { RESERVED_SLUGS } from "@/lib/onboarding-logic";
 import {
@@ -1079,7 +1078,7 @@ async function sendPatientConfirmation(
         name: t.name,
         logoUrl: logoPath ? `${appUrl}${logoPath}` : null,
         palette: t.palette,
-        whatsappE164: toArMobileE164(t.whatsapp),
+        whatsappE164: toWhatsAppE164(t.whatsapp),
         phone: t.phone,
         replyTo: t.publicEmail,
       },

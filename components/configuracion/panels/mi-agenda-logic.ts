@@ -14,7 +14,7 @@
  *   • CF3b PH-U1: copy y switch de «Tu foto» (`PHOTO_COPY`, `photoSwitchUiOf`); la reducción con canvas vive en
  *     `lib/photo-resize.ts` (test `tests/unit/ph-u1-photo-resize.test.ts`).
  */
-import { normalizeArMobile } from "@/lib/phone-e164";
+import { parsePhone } from "@/lib/phone";
 import { LEAD_CONTACT_PHONE_COPY, SELF_SETTINGS_COPY } from "@/lib/practitioner-self-settings-logic";
 import { toARDateKey } from "@/lib/datetime-ar";
 import {
@@ -207,8 +207,28 @@ export function leadContactSavedOf(d: ConfiguracionMiAgendaData): LeadContactSav
 }
 
 /**
+ * GA WA2 · TEL-U-CFG (shim → `lib/phone`): el celular de contacto del profesional, con el mismo criterio que tenía
+ * `normalizeArMobile` (`lib/phone-e164.ts`, deprecado) porque la columna tiene CHECK `^\+549…` (D-TEL-3: acá un número
+ * del exterior NO sirve) y los mensajes de `LEAD_CONTACT_PHONE_COPY` van por motivo. Un `+`/`00` de otro país es
+ * `not_ar` aunque no parsee: el mensaje útil es «tiene que ser de Argentina», no «revisá el número».
+ */
+function arMobileOf(
+  raw: string | null | undefined
+): { ok: true; e164: string } | { ok: false; reason: keyof typeof LEAD_CONTACT_PHONE_COPY } {
+  const t = (raw ?? "").trim();
+  const digits = t.replace(/\D/g, "");
+  const plus = t.startsWith("+");
+  const intl = plus || t.startsWith("00");
+  if (intl && digits && !(plus ? digits : digits.slice(2)).startsWith("54")) return { ok: false, reason: "not_ar" };
+  const r = parsePhone(t);
+  if (!r.ok) return { ok: false, reason: r.reason };
+  if (r.kind === "mobile") return { ok: true, e164: r.e164 };
+  return { ok: false, reason: r.kind === "landline" ? "landline" : "not_ar" };
+}
+
+/**
  * `+5491123456789` → `+54 9 1123456789`: legible sin adivinar dónde termina el código de área (2, 3 o 4 dígitos), y
- * `normalizeArMobile` lo vuelve a leer como el mismo E.164 (abrir y guardar sin tocar no cambia nada).
+ * `arMobileOf` lo vuelve a leer como el mismo E.164 (abrir y guardar sin tocar no cambia nada).
  */
 export function displayArMobile(e164: string | null): string {
   if (!e164) return "";
@@ -223,7 +243,7 @@ export function leadContactDraftOf(saved: LeadContactSaved): LeadContactDraft {
 function phoneValue(phone: string): string | null {
   const raw = phone.trim();
   if (!raw) return null;
-  const n = normalizeArMobile(raw);
+  const n = arMobileOf(raw);
   return n.ok ? n.e164 : raw;
 }
 
@@ -249,7 +269,7 @@ export function validateLeadContactDraft(
   const raw = draft.phone.trim();
   let e164: string | null = null;
   if (raw) {
-    const n = normalizeArMobile(raw);
+    const n = arMobileOf(raw);
     if (!n.ok) return { ok: false, errors: { contactWhatsapp: LEAD_CONTACT_PHONE_COPY[n.reason] } };
     e164 = n.e164;
   } else if (draft.show) {
@@ -494,7 +514,7 @@ export type InsuredContactUi = {
 };
 
 export function insuredContactUiOf(d: Pick<ConfiguracionMiAgendaData, "contactWhatsapp" | "contactConsentAt">): InsuredContactUi {
-  const phone = d.contactWhatsapp ? normalizeArMobile(d.contactWhatsapp) : null;
+  const phone = d.contactWhatsapp ? arMobileOf(d.contactWhatsapp) : null;
   return { canEnable: !!phone && phone.ok, needsConsentUpfront: d.contactConsentAt == null };
 }
 
