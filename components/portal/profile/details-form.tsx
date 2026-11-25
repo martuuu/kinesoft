@@ -123,6 +123,7 @@ export function DetailsForm({
         {/* Lo que no sirve viaja tipeado (el server devuelve su error, `PHONE_COPY`); el error lo pinta `PhoneInput`. */}
         <PhoneInput
           id="pf-phone"
+          inputClassName={s.input}
           value={v.phone}
           onChange={(e164, meta) => set("phone", e164 ?? (meta.empty ? "" : meta.raw))}
           error={errors.phone}

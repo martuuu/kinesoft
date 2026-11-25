@@ -256,7 +256,14 @@ export function ContactForm({
             (`lib/leads.ts` lo valida con `phoneField({ optional: true })`). El error del server va al control (no al
             `Field`) para no repetirlo debajo del que el control ya pinta. */}
         <Field id="contact-phone" label="Teléfono" optional>
-          <PhoneInput key={phoneResetKey} id="contact-phone" name="phone" mode="any" optional error={err("phone")} />
+          <PhoneInput key={phoneResetKey}
+            id="contact-phone"
+            name="phone"
+            mode="any"
+            optional
+            error={err("phone")}
+            inputClassName="k-input k-input-lg"
+          />
         </Field>
         <Field id="contact-clinic" label="Consultorio" optional error={err("clinicName")}>
           <input

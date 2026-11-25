@@ -538,6 +538,7 @@ function TestCard({ disabled, initialLeft }: { disabled: boolean; initialLeft: n
           mode="mobile"
           label={MY_WA_COPY.testLabel}
           hint={`${MY_WA_COPY.testHint} ${testsLeftCopy(left)}`}
+          showSavedAs={false}
           disabled={off || sending}
         />
         <div>

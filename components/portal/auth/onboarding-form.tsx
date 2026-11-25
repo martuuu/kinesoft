@@ -120,6 +120,7 @@ export function OnboardingForm({
         {/* El error del server lo pinta `PhoneInput` (con `role="alert"` y `aria-describedby`), no `err("phone")`. */}
         <PhoneInput
           id="ob-phone"
+          inputClassName={s.input}
           mode="mobile"
           value={v.phone}
           onChange={(e164, meta) => set("phone", e164 ?? (meta.empty ? "" : meta.raw))}

@@ -131,6 +131,9 @@ function revalidateTeam(tenantId: string, practitioners: boolean) {
     revalidateTag(tags.practitioners(tenantId));
     // DIR-2b (C-DIR4): suspender/reactivar/sacar un miembro cambia quién es reservable → quién aparece en el directorio.
     revalidateTag(tags.directory());
+    // GA WA2 ZF1 (ZA-2): y quién es remitente de WhatsApp: la cuenta propia de un profesional suspendido o archivado sale
+    // de `getLiveAccountsCached(...).byPractitioner` en el acto, no al vencer el TTL ([GA-WA2-ZF1-4]).
+    revalidateTag(tags.whatsappAccount(tenantId));
   }
 }
 

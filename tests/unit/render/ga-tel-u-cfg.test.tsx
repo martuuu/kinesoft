@@ -95,8 +95,8 @@ describe("[GA-TEL-UCFG] Configuración › Contacto (filas 11-12)", () => {
     const wa = phoneBlock(h, "WhatsApp");
     expect(attr(tel(phone), "value")).toBe("341 455-1234");
     expect(phone).toContain("Es un fijo: no sirve para WhatsApp");
-    // Teléfono `any`: el fijo guardado muestra el interruptor arrancando en «Fijo».
-    expect(phone).toMatch(/aria-pressed="true"[^>]*>Fijo</);
+    // Teléfono `any`: el fijo guardado ya no muestra el interruptor (GA WA2 · ZF2, ZB-2: el tipo lo dice el número).
+    expect(phone).not.toContain("data-phone-kind");
     expect(attr(tel(wa), "value")).toBe("341 555-1234");
     expect(wa).toContain("Se guarda como +54 9 341 555-1234");
     expect(wa).toMatch(/data-phone-chip[^>]*>WhatsApp ✓</);
@@ -246,7 +246,8 @@ describe("[GA-TEL-UCFG] Plataforma › Editar datos (fila 18)", () => {
     expect(attr(tel(phone), "value")).toBe("341 455-1234");
     expect(attr(tel(phone), "autoComplete") ?? attr(tel(phone), "autocomplete")).toBe("off");
     expect(attr(tel(wa), "autoComplete") ?? attr(tel(wa), "autocomplete")).toBe("off");
-    expect(phone).toContain("data-phone-kind");
+    // GA WA2 · ZF2 (ZB-2): el fijo guardado no muestra el interruptor; aparece solo si se tipea un ambiguo.
+    expect(phone).not.toContain("data-phone-kind");
     expect(wa).not.toContain("data-phone-kind");
   });
 

@@ -59,6 +59,12 @@ import {
 export const WA_REMINDERS_PER_TENANT = 2000;
 /** Plantillas PENDING «viejas» (C-WA9): Meta suele resolver en minutos; pasada 1 h se pregunta. */
 export const WA_TEMPLATE_STALE_MS = 60 * 60_000;
+/**
+ * GA WA2 ZF1 (ZA-4): una plantilla NOT_SUBMITTED (Meta rechazó el alta con un error definitivo) se vuelve a intentar a
+ * lo sumo una vez por este plazo (`statusAt` = el último intento): sin tope, una plantilla que Meta rechaza siempre
+ * haría un alta fallida por cuenta en cada corrida del cron.
+ */
+export const WA_TEMPLATE_RETRY_MS = 24 * 60 * 60_000;
 const DRAIN_CONCURRENCY = 4;
 /** Lo que se reserva del presupuesto para vencer y sincronizar después del drain. */
 const TAIL_RESERVE_MS = 6_000;
@@ -313,6 +319,7 @@ async function syncAccounts(now: Date, mode: Exclude<WaMode, "off">, deadline: n
     s.truncated = true;
     return;
   }
+  const retryBefore = new Date(now.getTime() - WA_TEMPLATE_RETRY_MS);
   const accounts = await prismaService.whatsAppAccount.findMany({
     where: { status: "ACTIVE", mode },
     select: {
@@ -322,7 +329,13 @@ async function syncAccounts(now: Date, mode: Exclude<WaMode, "off">, deadline: n
       phoneNumberId: true,
       qualityRating: true,
       messagingLimit: true,
-      _count: { select: { templates: true } },
+      // ZA-4: cuenta las plantillas «resueltas»; una NOT_SUBMITTED sin intento en el último día no cuenta, así que la
+      // cuenta queda por debajo de `WA_TEMPLATE_KEYS.length` y `syncAccount` vuelve a llamar `ensureTemplates`. Antes
+      // contaba todas las filas: con las 7 (una NOT_SUBMITTED), el cron no la reintentaba nunca y la cancelación quedaba
+      // sin plantilla para siempre. Misma sentencia (conteo filtrado de la relación).
+      _count: {
+        select: { templates: { where: { OR: [{ status: { not: "NOT_SUBMITTED" } }, { statusAt: { gte: retryBefore } }] } } },
+      },
     },
     // El que hace más que no se toca primero: si un día corta por presupuesto, mañana empieza por los que faltaron.
     orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
@@ -355,6 +368,7 @@ async function syncAccount(a: SyncAccount, staleBefore: Date, timeoutMs: number,
   // faltan). Va ANTES del barrido de PENDING: las recién creadas nacen PENDING con `statusAt` de ahora y no se
   // consultan hasta pasada la hora. Un error de Graph marca ESTA cuenta y corta su sync (con el token caído, las
   // demás llamadas fallarían igual).
+  // ZA-4: `_count.templates` no cuenta las NOT_SUBMITTED sin intento en el último día (ver `syncAccounts`).
   if (a._count.templates < WA_TEMPLATE_KEYS.length) {
     const e = await ensureTemplates(a.id, { tenantId: a.tenantId, timeoutMs });
     if (e.ok) s.templatesEnsured += 1;

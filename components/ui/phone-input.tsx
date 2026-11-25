@@ -26,7 +26,9 @@ import {
   derivePhoneInput,
   initialPhoneInput,
   kindAfterEdit,
+  kindKnownAfterEdit,
   notifyHiddenInput,
+  phoneHelpText,
   phoneChangeMeta,
   settlePhoneText,
   type PhoneChangeMeta,
@@ -66,6 +68,17 @@ export type PhoneInputProps = {
   placeholder?: string;
   id?: string;
   width?: number | string;
+  /**
+   * GA WA2 · ZF2 (ZB-4): la clase del campo en el variant `field` (default `k-input`, 44 px). Para que el teléfono quede
+   * parejo con los otros campos de la superficie: el portal pasa su `s.input` (52 px, borde 1.5) y la landing y el
+   * ticket `k-input k-input-lg` (48 px). Siempre se le suma `k-mono`.
+   */
+  inputClassName?: string;
+  /**
+   * GA WA2 · ZF2 (ZB-5): `false` donde no se guarda nada (la prueba de envío de WhatsApp): el «Se guarda como …» no
+   * pisa la `hint` (`phoneHelpText`).
+   */
+  showSavedAs?: boolean;
 };
 
 export function PhoneInput({
@@ -88,6 +101,8 @@ export function PhoneInput({
   placeholder = "11 2345-6789",
   id: idProp,
   width,
+  inputClassName,
+  showSavedAs = true,
 }: PhoneInputProps) {
   const autoId = useId();
   const id = idProp ?? autoId;
@@ -97,14 +112,15 @@ export function PhoneInput({
   const [text, setText] = useState(init.text);
   const [kindChoice, setKindChoice] = useState<PhoneKindChoice>(init.kindChoice);
   const [legacy, setLegacy] = useState(init.legacy);
+  const [kindKnown, setKindKnown] = useState(init.kindKnown);
   const [settled, setSettled] = useState(true);
   const focused = useRef(false);
   /** Lo último que se le mandó al padre: si `value` vuelve igual, es el eco y no se pisa lo que se está escribiendo. */
   const lastEmitted = useRef<string | null | undefined>(controlled ? value : undefined);
 
   const view = useMemo(
-    () => derivePhoneInput(text, { mode, arOnly, kindChoice, settled, legacyUntouched: legacy }),
-    [text, mode, arOnly, kindChoice, settled, legacy]
+    () => derivePhoneInput(text, { mode, arOnly, kindChoice, settled, legacyUntouched: legacy, kindKnown }),
+    [text, mode, arOnly, kindChoice, settled, legacy, kindKnown]
   );
 
   // Controlado: un `value` nuevo que no es el eco de lo que se emitió (reset del padre, otro paciente) se refleja.
@@ -117,6 +133,7 @@ export function PhoneInput({
     setText(next.text);
     setKindChoice(next.kindChoice);
     setLegacy(next.legacy);
+    setKindKnown(next.kindKnown);
     setSettled(true);
   }, [controlled, value]);
 
@@ -150,6 +167,7 @@ export function PhoneInput({
     setText(raw);
     setKindChoice(nextKind);
     setLegacy(false);
+    setKindKnown(kindKnownAfterEdit(raw, nextKind));
     setSettled(false);
     emit(raw, nextKind, false);
   };
@@ -157,9 +175,10 @@ export function PhoneInput({
   const handleBlur = () => {
     focused.current = false;
     if (legacy) return; // el viejo intacto queda como está, con su aviso
-    const s = settlePhoneText(text, kindChoice);
+    const s = settlePhoneText(text, kindChoice, kindKnown);
     setText(s.text);
     setKindChoice(s.kindChoice);
+    setKindKnown(s.kindKnown);
     setSettled(true);
   };
 
@@ -174,7 +193,7 @@ export function PhoneInput({
   const baseId = id.replace(/:/g, "");
   const errorId = `${baseId}-error`;
   const helpId = `${baseId}-help`;
-  const helpText = view.help ?? (hint ? { tone: "hint" as const, text: hint, chip: null } : null);
+  const helpText = phoneHelpText(view, hint, showSavedAs);
   const describedBy = hasError ? errorId : helpText ? helpId : undefined;
   const compact = variant === "compact";
 
@@ -217,7 +236,7 @@ export function PhoneInput({
       }}
       onChange={(e) => handleChange(e.target.value)}
       onBlur={handleBlur}
-      className={compact ? "k-mono" : "k-input k-mono"}
+      className={compact ? "k-mono" : `${inputClassName ?? "k-input"} k-mono`}
       style={{
         paddingLeft: view.showPrefix ? (compact ? 40 : 48) : undefined,
         ...(compact
@@ -287,7 +306,7 @@ export function PhoneInput({
         color: helpText.tone === "warn" ? "var(--warn-fg)" : undefined,
       }}
     >
-      <span>{helpText.text}</span>
+      {helpText.text && <span>{helpText.text}</span>}
       {helpText.chip && (
         <span
           data-phone-chip

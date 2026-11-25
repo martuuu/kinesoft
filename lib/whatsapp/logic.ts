@@ -186,7 +186,11 @@ export type WaCancelInput = {
   createdAt: Date;
   patientId: string | null;
   patient: WaPatientConsentInput | null;
-  /** Hay algún aviso de WhatsApp de ESTE turno en SENT/DELIVERED/READ (`WA_NOTICE_SENT_STATUSES`). */
+  /**
+   * Hay algún aviso de WhatsApp de ESTE turno en SENT/DELIVERED/READ (`WA_NOTICE_SENT_STATUSES`), o el «tenés N turnos»
+   * (`bs:`) de su serie o plan, que cuelga del primer turno pero lo conocen todos (GA WA2 ZF1, ZA-1; lo calcula el SQL
+   * del hook).
+   */
   noticeSent: boolean;
   /** `connectedAt` de la cuenta elegida (`resolveWaSender`). */
   connectedAt: Date;

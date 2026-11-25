@@ -323,15 +323,28 @@ export type ManualEntryView = {
 /** ZB B14: «Cargalo» (no «Escribilo»): es el verbo del resto del modal. */
 export const OTHER_TIME_CTA = "¿Otro horario? Cargalo a mano";
 
-export function manualEntryView(s: ManualEntryState, hasPicker: boolean): ManualEntryView {
+/**
+ * GA WA2 · ZF2 (ZB-7, ZB-8 del cierre):
+ *   - `allowManual: false` = no se invita a cargar a mano. Es el par profesional–servicio inválido (`gate === "notOffered"`)
+ *     con el selector «cualquiera» limitado a quienes lo atienden: una hora a mano igual la frena `scheduleSubmitError`,
+ *     así que «¿Otro horario?» prometía algo que no se puede guardar.
+ *   - Con la hora manual ABIERTA el botón no se muestra: antes quedaba con `aria-expanded="true"` y tocarlo no plegaba
+ *     nada (solo volvía a llevar el foco), un desplegable que no se pliega. Se pliega sola al elegir un horario de la
+ *     lista sin haber editado (`picked`).
+ */
+export function manualEntryView(
+  s: ManualEntryState,
+  hasPicker: boolean,
+  o: { allowManual?: boolean } = {}
+): ManualEntryView {
   const collapsed = hasPicker && !s.manual;
   if (!hasPicker) return { cta: null, label: "Fecha y hora", hint: null, highlighted: false, collapsed };
   if (!s.manual) {
     // ZB B14: el rótulo vuelve a «Fecha y hora»; «(o cargá a mano)» repetía el botón de arriba.
-    return { cta: OTHER_TIME_CTA, label: "Fecha y hora", hint: null, highlighted: false, collapsed };
+    return { cta: o.allowManual === false ? null : OTHER_TIME_CTA, label: "Fecha y hora", hint: null, highlighted: false, collapsed };
   }
   return {
-    cta: OTHER_TIME_CTA,
+    cta: null,
     label: "Fecha y hora exacta",
     hint: "Podés cargar cualquier hora, también fuera de la grilla o en el pasado: si choca con algo, te lo avisamos antes de guardar.",
     highlighted: true,
@@ -604,4 +617,40 @@ export function intervalCapLiveNotice(c: InstantCheck, iso: string, practitioner
   if (Number.isNaN(d.getTime())) return null;
   const { from, to } = arIntervalLabels(d, use.cap.intervalMin);
   return intervalCapNoticeText({ practitionerName, used: use.used, from, to, intervalMin: use.cap.intervalMin });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Tira de días: foco por teclado (GA WA2 · ZF2, ZB-1 del cierre)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Lo mínimo de un chip de la tira para decidir el foco: su día y la mitad del escritorio donde se ve. */
+export type StripFocusChip = { key: string; desk: 0 | 1 | "all" };
+
+/** ¿El chip se ve en el escritorio con la mitad `page` a la vista? («all» = el «Hoy» antepuesto, siempre). */
+export function stripChipVisible(c: StripFocusChip, page: 0 | 1): boolean {
+  return c.desk === "all" || c.desk === page;
+}
+
+/**
+ * El índice del ÚNICO chip con `tabIndex=0` (roving tabindex). El elegido si se ve; si quedó en la otra mitad (se
+ * paginó con ‹ › sin elegir), el primero visible de la mitad a la vista: antes el elegido oculto se quedaba con el 0 y
+ * Tab saltaba la tira entera (`display: none` no recibe foco). En el celular se ven los 14 y nunca se pagina, así que
+ * la mitad siempre es la del elegido.
+ */
+export function dayStripTabStop(chips: ReadonlyArray<StripFocusChip>, day: string, page: 0 | 1): number {
+  const cur = chips.findIndex((c) => c.key === day);
+  if (cur >= 0 && stripChipVisible(chips[cur], page)) return cur;
+  const first = chips.findIndex((c) => stripChipVisible(c, page));
+  return first >= 0 ? first : 0;
+}
+
+/**
+ * A qué chip va el foco después de ←/→ (o ↑/↓) sobre el chip `i`: el vecino, acotado a la tira. Puede caer en la otra
+ * mitad del escritorio (oculta en ese momento): el foco lo pone un efecto DESPUÉS de que la tira cambia de mitad
+ * (`focusPending` en `DayChips`); con `.focus()` en el acto el chip seguía en `display: none` y el foco se perdía.
+ */
+export function dayStripArrowTarget(key: string, i: number, count: number): number | null {
+  const delta = key === "ArrowRight" || key === "ArrowDown" ? 1 : key === "ArrowLeft" || key === "ArrowUp" ? -1 : 0;
+  if (!delta || count <= 0) return null;
+  return Math.max(0, Math.min(count - 1, i + delta));
 }

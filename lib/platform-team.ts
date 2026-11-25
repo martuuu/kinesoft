@@ -119,7 +119,12 @@ async function platformCtx(
 function revalidateTeam(tenantId: string, practitioners: boolean) {
   revalidatePath("/plataforma", "layout");
   revalidatePath("/configuracion");
-  if (practitioners) revalidateTag(tags.practitioners(tenantId));
+  if (practitioners) {
+    revalidateTag(tags.practitioners(tenantId));
+    // GA WA2 ZF1 (ZA-2): cambia quién es remitente de WhatsApp (la cuenta propia de un profesional suspendido o
+    // archivado deja de serlo en el acto; espejo de `revalidateTeam` de `lib/invitations.ts`).
+    revalidateTag(tags.whatsappAccount(tenantId));
+  }
 }
 
 export async function platformInviteTeamMember(raw: unknown): Promise<ActionResult<InvitationSendResult>> {

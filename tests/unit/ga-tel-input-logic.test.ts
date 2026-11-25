@@ -94,7 +94,7 @@ describe("[GA-TEL-UI] PhoneInput · lógica", () => {
 
   it("[GA-TEL-UI8] valor viejo que no parsea: aviso (no error ni bloqueo) hasta editarlo; viaja tal cual", () => {
     const init = initialPhoneInput("int. 204");
-    expect(init).toEqual({ text: "int. 204", kindChoice: "mobile", legacy: true });
+    expect(init).toEqual({ text: "int. 204", kindChoice: "mobile", legacy: true, kindKnown: false });
     const v = derivePhoneInput(init.text, any({ legacyUntouched: true }));
     expect(v.invalid).toBe(false);
     expect(v.error).toBeNull();
@@ -114,24 +114,24 @@ describe("[GA-TEL-UI] PhoneInput · lógica", () => {
   });
 
   it("[GA-TEL-UI10] estado inicial: nacional formateado y el tipo del guardado (un fijo arranca en «Fijo»)", () => {
-    expect(initialPhoneInput("+5491123456789")).toEqual({ text: "11 2345-6789", kindChoice: "mobile", legacy: false });
+    expect(initialPhoneInput("+5491123456789")).toEqual({ text: "11 2345-6789", kindChoice: "mobile", legacy: false, kindKnown: true });
     const fijo = initialPhoneInput("+541143215678");
-    expect(fijo).toEqual({ text: "11 4321-5678", kindChoice: "landline", legacy: false });
+    expect(fijo).toEqual({ text: "11 4321-5678", kindChoice: "landline", legacy: false, kindKnown: true });
     // Releído con ese tipo, sigue siendo el mismo fijo (no se convierte en celular al abrir el formulario).
     expect(derivePhoneInput(fijo.text, any({ kindChoice: fijo.kindChoice })).e164).toBe("+541143215678");
     expect(initialPhoneInput("+59899123456").text).toBe("+59899123456");
-    expect(initialPhoneInput(null)).toEqual({ text: "", kindChoice: "mobile", legacy: false });
+    expect(initialPhoneInput(null)).toEqual({ text: "", kindChoice: "mobile", legacy: false, kindKnown: false });
     // Un crudo viejo que SÍ parsea entra normalizado, sin aviso.
-    expect(initialPhoneInput("011 15 2345-6789")).toEqual({ text: "11 2345-6789", kindChoice: "mobile", legacy: false });
+    expect(initialPhoneInput("011 15 2345-6789")).toEqual({ text: "11 2345-6789", kindChoice: "mobile", legacy: false, kindKnown: true });
   });
 
   it("[GA-TEL-UI11] al salir: formato nacional y el tipo fijado por lo cargado (`+54 11 …` sigue fijo)", () => {
     const s = settlePhoneText("+54 11 4321 5678", "mobile");
-    expect(s).toEqual({ text: "11 4321-5678", kindChoice: "landline" });
+    expect(s).toEqual({ text: "11 4321-5678", kindChoice: "landline", kindKnown: true });
     expect(derivePhoneInput(s.text, any({ kindChoice: s.kindChoice })).e164).toBe("+541143215678");
-    expect(settlePhoneText("0351 15 123-4567", "mobile")).toEqual({ text: "351 123-4567", kindChoice: "mobile" });
-    expect(settlePhoneText("+598 99 123 456", "landline")).toEqual({ text: "+59899123456", kindChoice: "landline" });
-    expect(settlePhoneText("4321", "mobile")).toEqual({ text: "4321", kindChoice: "mobile" });
+    expect(settlePhoneText("0351 15 123-4567", "mobile")).toEqual({ text: "351 123-4567", kindChoice: "mobile", kindKnown: true });
+    expect(settlePhoneText("+598 99 123 456", "landline")).toEqual({ text: "+59899123456", kindChoice: "landline", kindKnown: true });
+    expect(settlePhoneText("4321", "mobile")).toEqual({ text: "4321", kindChoice: "mobile", kindKnown: false });
   });
 
   it("[GA-TEL-UI12] al escribir: un número no ambiguo alinea el interruptor; uno ambiguo respeta la elección", () => {

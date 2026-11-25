@@ -956,8 +956,11 @@ async function readLiveAccounts(tenantId: string): Promise<LiveWaAccounts> {
  * C-WA2-1 · Las cuentas vivas (no DISCONNECTED) del consultorio, cacheadas con el tag `whatsappAccount(tenantId)`: 0
  * sentencias en caliente para el hook de cada turno, la agenda y el turnero. NO mira el modo: el caller compara
  * `mode === whatsappMode()` (con `off` el hook ni siquiera llama acá: cero queries, C-WA8). TTL corto como red: todo
- * escritor de este módulo revalida el tag después del commit (una membresía que se deshabilita no lo revalida: la
- * cuenta del profesional deja de estar en `byPractitioner` al vencer el TTL, y el remitente re-chequea al despachar).
+ * escritor de este módulo revalida el tag después del commit, y GA WA2 ZF1 (ZA-2) también los cambios de equipo que
+ * cambian quién atiende (`revalidateTeam` de `lib/invitations.ts` y de `lib/platform-team.ts`: suspender, reactivar,
+ * archivar, restaurar, cambio de rol o de «Atiendo pacientes»). Lo que no pasa por ahí (deshabilitar la cuenta de
+ * usuario en Plataforma, restaurar desde Archivados) espera el TTL; para lo ya encolado o encolado en ese rato, la cola
+ * re-chequea al despachar que el profesional dueño de la cuenta siga activo (`loadContext` de `outbox-internal.ts`).
  */
 export async function getLiveAccountsCached(tenantId: string): Promise<LiveWaAccounts> {
   if (typeof tenantId !== "string" || !tenantId) return { clinic: null, byPractitioner: {} };

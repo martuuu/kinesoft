@@ -75,6 +75,8 @@ import {
   anyRows,
   chipView,
   createSequencer,
+  dayStripArrowTarget,
+  dayStripTabStop,
   firstFreeView,
   groupByHour,
   offGridPickTime,
@@ -404,12 +406,33 @@ export function DayChips({
   const chips = stripChips(s.start, today);
   const byKey = new Map((days ?? []).map((d) => [d.dayKey, d]));
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const current = chips.findIndex((c) => c.key === day);
+  // GA WA2 · ZF2 (ZB-1): un solo chip tabbable, y visible (`dayStripTabStop`): el elegido, o el primero de la mitad a la
+  // vista si se paginó con ‹ › sin elegir.
+  const tabStop = dayStripTabStop(chips, day, s.page);
+  // ←/→ que cruzan a la otra mitad del escritorio: el chip destino está en `display: none` hasta que el padre corre
+  // la mitad (un render después de `onGo`), así que `.focus()` en el acto no hacía nada y el foco se perdía. Se anota el
+  // día pendiente y el efecto lo enfoca cuando el chip ya se ve (se reintenta en cada render hasta lograrlo).
+  const focusPending = useRef<string | null>(null);
+  const groupRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const want = focusPending.current;
+    if (!want) return;
+    const el = refs.current[chips.findIndex((c) => c.key === want)];
+    // Si la persona ya se fue a otro lado (el foco no está en la tira ni perdido en el body), no se le roba.
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    const lost = !active || active === document.body || !!groupRef.current?.contains(active);
+    if (!el || !lost) {
+      focusPending.current = null;
+      return;
+    }
+    el.focus();
+    if (typeof document !== "undefined" && document.activeElement === el) focusPending.current = null;
+  });
   const onKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
-    const delta = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-    if (!delta) return;
+    const next = dayStripArrowTarget(e.key, i, chips.length);
+    if (next === null) return;
     e.preventDefault();
-    const next = Math.max(0, Math.min(chips.length - 1, i + delta));
+    focusPending.current = chips[next].key;
     refs.current[next]?.focus();
     onGo(chips[next].key);
   };
@@ -420,7 +443,7 @@ export function DayChips({
           <Chevron dir={-1} />
         </button>
       )}
-      <div role="radiogroup" aria-label="Día" className={styles.dayChips} data-page={s.page}>
+      <div ref={groupRef} role="radiogroup" aria-label="Día" className={styles.dayChips} data-page={s.page}>
         {chips.map((c, i) => {
           const on = c.key === day;
           const avail = dayAvailabilityView(byKey.get(c.key));
@@ -434,7 +457,7 @@ export function DayChips({
               role="radio"
               aria-checked={on}
               aria-label={avail ? `${c.label}, ${avail.aria}` : c.label}
-              tabIndex={on || (current < 0 && i === 0) ? 0 : -1}
+              tabIndex={i === tabStop ? 0 : -1}
               className={styles.dayChip}
               data-desk={c.desk}
               onClick={() => onGo(c.key)}

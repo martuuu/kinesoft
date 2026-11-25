@@ -49,6 +49,14 @@ export type PhoneInputOptions = {
   settled: boolean;
   /** true = el texto sigue siendo el valor viejo que no parsea y nadie lo tocó. */
   legacyUntouched?: boolean;
+  /**
+   * GA WA2 · ZF2 (ZB-2): true = el tipo ya se sabe por el número, aunque el texto visible releído sea ambiguo. Es el
+   * caso del valor guardado (`+5491123456789` se muestra «11 2345-6789») y del que se tipeó sin ambigüedad y se
+   * normalizó al salir (`011 15 2345-6789` → «11 2345-6789»): sin esto el interruptor «Celular / Fijo» aparecía en
+   * toda ficha con celular y al salir del campo, preguntando algo que el número ya contestó. Solo un texto que la
+   * persona TIPEA ambiguo lo muestra (`kindKnownAfter`).
+   */
+  kindKnown?: boolean;
 };
 
 export type PhoneInputView = {
@@ -110,7 +118,7 @@ export function derivePhoneInput(text: string, o: PhoneInputOptions): PhoneInput
     return { ...base, e164: null, submitValue: raw, kind: null, whatsApp: false, empty: false, invalid: true, error, help: null, showKindToggle: false };
   }
 
-  const showKindToggle = p.ambiguous && o.mode === "any";
+  const showKindToggle = p.ambiguous && o.mode === "any" && !o.kindKnown;
   const view = { ...base, kind: p.kind, whatsApp: p.whatsApp, empty: false, showKindToggle };
 
   if (p.kind === "foreign") {
@@ -152,12 +160,19 @@ export function initialPhoneInput(value: string | null | undefined): {
   text: string;
   kindChoice: PhoneKindChoice;
   legacy: boolean;
+  /** ZB-2: el guardado decide el tipo (no se ofrece el interruptor hasta que la persona tipee un ambiguo). */
+  kindKnown: boolean;
 } {
   const v = (value ?? "").trim();
-  if (!v) return { text: "", kindChoice: "mobile", legacy: false };
+  if (!v) return { text: "", kindChoice: "mobile", legacy: false, kindKnown: false };
   const p = parsePhone(v);
-  if (!p.ok) return { text: v, kindChoice: "mobile", legacy: true };
-  return { text: formatPhoneNational(p.e164), kindChoice: p.kind === "landline" ? "landline" : "mobile", legacy: false };
+  if (!p.ok) return { text: v, kindChoice: "mobile", legacy: true, kindKnown: false };
+  return {
+    text: formatPhoneNational(p.e164),
+    kindChoice: p.kind === "landline" ? "landline" : "mobile",
+    legacy: false,
+    kindKnown: !p.ambiguous,
+  };
 }
 
 /**
@@ -167,12 +182,41 @@ export function initialPhoneInput(value: string | null | undefined): {
  */
 export function settlePhoneText(
   text: string,
-  kindChoice: PhoneKindChoice
-): { text: string; kindChoice: PhoneKindChoice } {
+  kindChoice: PhoneKindChoice,
+  kindKnown: boolean = false
+): { text: string; kindChoice: PhoneKindChoice; kindKnown: boolean } {
   const p = parsePhone(text, { assume: kindChoice });
-  if (!p.ok) return { text, kindChoice };
+  if (!p.ok) return { text, kindChoice, kindKnown };
   const nextKind: PhoneKindChoice = p.kind === "landline" ? "landline" : p.kind === "mobile" ? "mobile" : kindChoice;
-  return { text: formatPhoneNational(p.e164), kindChoice: nextKind };
+  // ZB-2: lo que se cargó sin ambigüedad (`011 15 …`, `+54 9 …`) fija el tipo aunque el texto nacional que queda sea
+  // ambiguo; si se tipeó ambiguo, el interruptor sigue (la persona eligió o tiene que elegir).
+  return { text: formatPhoneNational(p.e164), kindChoice: nextKind, kindKnown: kindKnown || !p.ambiguous };
+}
+
+/**
+ * ZB-2: tras escribir, ¿el tipo lo sabe el número? Sí si lo tipeado no es ambiguo (`011 15 …`, `+54 9 …`, un fijo con
+ * `0`); un texto ambiguo tipeado por la persona (`11 2345 6789`) vuelve a ofrecer el interruptor.
+ */
+export function kindKnownAfterEdit(text: string, kindChoice: PhoneKindChoice): boolean {
+  const p = parsePhone(text, { assume: kindChoice });
+  return p.ok && !p.ambiguous;
+}
+
+/**
+ * GA WA2 · ZF2 (ZB-5): la ayuda que se ve. Con `showSavedAs: false` (la prueba de envío de WhatsApp, donde no se
+ * guarda nada) el «Se guarda como …» de un número que sirve no pisa la ayuda de quien lo usa (el «te quedan N pruebas»):
+ * queda la ayuda propia con el «WhatsApp ✓». Lo demás (fijo, exterior, viejo) sigue igual: son avisos, no un «se
+ * guarda».
+ */
+export function phoneHelpText(
+  view: Pick<PhoneInputView, "help">,
+  hint: string | undefined,
+  showSavedAs: boolean = true
+): { tone: PhoneHelpTone; text: string; chip: string | null } | null {
+  const own = hint ? { tone: "hint" as const, text: hint, chip: null } : null;
+  if (!view.help) return own;
+  if (!showSavedAs && view.help.tone === "ok") return own ? { ...own, chip: view.help.chip } : { tone: "ok", text: "", chip: view.help.chip };
+  return view.help;
 }
 
 /**

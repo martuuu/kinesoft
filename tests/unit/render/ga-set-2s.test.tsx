@@ -172,12 +172,12 @@ describe("[GA-SET-2S] ClinicContactCard («Datos del consultorio» › Contacto)
     expect(bad).toMatchObject({ ok: false, stale: false, fieldErrors: { whatsapp: PHONE_COPY.landlineForWa, publicEmail: SITE_SETTINGS_COPY.email } }); // GA WA2 TEL-S2 (C-TEL-2)
 
     const ok = await saveClinicContactForm({ ...base, whatsapp: "341 555-9999", publicEmail: " Hola@Movare.TEST " }, base, VERSION, update);
-    expect(update).toHaveBeenCalledWith({ ...base, whatsapp: "341 555-9999", publicEmail: " Hola@Movare.TEST " }, VERSION);
+    // GA WA2 · ZF2 (ZB-3, D-TEL-4): el teléfono que no se tocó no viaja; queda en la base tal cual estaba guardado.
+    expect(update).toHaveBeenCalledWith({ whatsapp: "341 555-9999", publicEmail: " Hola@Movare.TEST " }, VERSION);
     expect(ok).toEqual({
       ok: true,
       updatedAt: "2026-11-20T12:01:00.000Z",
-      // GA WA2 TEL-S2: el teléfono (fijo) también vuelve en E.164.
-      saved: { ...base, phone: "+543414551234", whatsapp: "+5493415559999", publicEmail: "hola@movare.test" },
+      saved: { ...base, phone: "0341 455-1234", whatsapp: "+5493415559999", publicEmail: "hola@movare.test" },
     });
     expect(contactFormDirty(base, { ...base, phone: `${base.phone} ` })).toBe(false);
     expect(contactFormDirty(base, { ...base, phone: "" })).toBe(true);

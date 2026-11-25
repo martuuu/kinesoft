@@ -402,3 +402,15 @@
     max-height: 156px;
   }
 }
+
+/*
+ * GA WA2 · ZF2 (ZB-9): el texto legal de la casilla de WhatsApp en el alta en línea («Nuevo paciente»), con el default
+ * del consultorio prendido, va a la vista pero topado a 3 renglones (12 px × 1.5) con scroll propio: el alta en línea
+ * ya empuja los horarios y «Crear turno» en la PC de recepción. No se pliega (D-WA2-10: tildada por defecto ⇒ a la vista).
+ */
+.inlineConsent [data-wa-consent-text] {
+  max-height: 4.5em;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}

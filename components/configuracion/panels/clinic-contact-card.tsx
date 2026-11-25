@@ -38,6 +38,7 @@ import {
   type ClinicContactKey,
 } from "@/lib/clinic-site-settings-schemas";
 import type { ActionResult } from "@/lib/validation";
+import { samePhoneAsInitial } from "@/components/patients/patient-form-payload";
 import { ScopeTag } from "../scope-tag";
 import styles from "../configuracion.module.css";
 
@@ -84,8 +85,25 @@ export function pickContactErrors(fe: Record<string, string[] | undefined> | und
   return out;
 }
 
+/** Lo que viaja: `phone` / `whatsapp` ausentes = no se tocan (D-TEL-4, `clinicContactPayload`). */
+export type ClinicContactPayload = { phone?: string; whatsapp?: string; publicEmail: string };
+
+/**
+ * GA WA2 · ZF2 (ZB-3, D-TEL-4): el teléfono o el WhatsApp que no se tocaron NO viajan (ni se validan), como en las sedes
+ * (`locationPayloadFrom`) y en la ficha (`patientUpdatePayload`). Antes iban siempre: un número viejo que el zod nuevo
+ * ya no acepta (un fijo en el WhatsApp, un texto suelto) impedía guardar el email. «No tocado» = `samePhoneAsInitial`
+ * contra la base (el crudo guardado o el E.164 que sale de parsearlo).
+ */
+export function clinicContactPayload(form: ClinicContactForm, baseline: ClinicContactForm): ClinicContactPayload {
+  return {
+    ...(samePhoneAsInitial(form.phone, baseline.phone) ? {} : { phone: form.phone }),
+    ...(samePhoneAsInitial(form.whatsapp, baseline.whatsapp) ? {} : { whatsapp: form.whatsapp }),
+    publicEmail: form.publicEmail,
+  };
+}
+
 type UpdateFn = (
-  input: ClinicContactForm,
+  input: ClinicContactPayload,
   expectedUpdatedAt: string
 ) => Promise<ActionResult<{ updatedAt: string; changed: ClinicContactKey[] }>>;
 type LoadFn = () => Promise<ActionResult<ClinicContact>>;
@@ -106,16 +124,22 @@ export async function saveClinicContactForm(
   update: UpdateFn = updateClinicContact,
   load: LoadFn = getClinicContact
 ): Promise<ClinicContactSaveOutcome> {
-  const parsed = ClinicContactInput.safeParse(form);
+  const payload = clinicContactPayload(form, baseline);
+  const parsed = ClinicContactInput.safeParse(payload);
   if (!parsed.success) {
     const fieldErrors = pickContactErrors(parsed.error.flatten().fieldErrors as Record<string, string[]>);
     return { ok: false, error: Object.values(fieldErrors)[0] ?? CLINIC_CONTACT_COPY.invalid, fieldErrors, stale: false };
   }
-  const saved = contactFormFrom(parsed.data);
+  // Lo que no viajó queda como estaba en la base (no se lo «normaliza» a vacío).
+  const saved: ClinicContactForm = {
+    phone: "phone" in payload ? parsed.data.phone ?? "" : baseline.phone,
+    whatsapp: "whatsapp" in payload ? parsed.data.whatsapp ?? "" : baseline.whatsapp,
+    publicEmail: parsed.data.publicEmail ?? "",
+  };
   const attempt = async (v: string): Promise<ClinicContactSaveOutcome> => {
     let r: Awaited<ReturnType<UpdateFn>>;
     try {
-      r = await update(form, v);
+      r = await update(payload, v);
     } catch {
       return { ok: false, error: CLINIC_CONTACT_CARD_COPY.network, fieldErrors: {}, stale: false };
     }

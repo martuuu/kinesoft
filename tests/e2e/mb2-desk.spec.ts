@@ -251,3 +251,98 @@ test("@desk [MB2-E2E-D6] «Nuevo turno» a 1366×695: horarios y «Crear turno»
     await s.ctx.close();
   }
 });
+
+/**
+ * GA WA2 · ZF2 (ZB-9 del cierre de WA2) · «Nuevo turno» a 1366×695 con el alta en línea abierta («Nuevo paciente») y el
+ * consentimiento de WhatsApp por defecto prendido: el texto legal va a la vista (D-WA2-10) pero topado a 3 renglones con
+ * scroll propio (`.inlineConsent` de `booking-modal.module.css`), la casilla arranca tildada y «Crear turno» sigue en
+ * pantalla. Con el alta en línea abierta los horarios ya no entran sin scrollear (es lo que mide `[MB2-E2E-D6]` con el
+ * paciente elegido): acá se fija que el texto legal no sume más de lo topado.
+ *
+ * Consultorio PROPIO (no el `fx` de arriba): la cuenta viva de WhatsApp se lee con `unstable_cache`
+ * (`getLiveAccountsCached`) y el de arriba ya la tiene cacheada vacía por los otros tests. Cuenta del consultorio
+ * `ACTIVE` en modo `fake` (el server de E2E corre con `WHATSAPP_MODE=fake`) y `waConsentDefault` prendido, sembrados
+ * ANTES de la primera página.
+ */
+test.describe("@desk [GA-WA2-ZF2-9] alta en línea con el consentimiento por defecto", () => {
+  let fw: Mb2Tenant | null = null;
+
+  test.beforeAll(async () => {
+    test.setTimeout(120_000);
+    const db = ownerClient();
+    try {
+      fw = await createMb2Tenant(db);
+      const metaId = () => String(Date.now()) + String(Math.floor(Math.random() * 1e6)).padStart(6, "0");
+      await db.whatsAppAccount.create({
+        data: {
+          tenantId: fw.tenantId,
+          mode: "fake",
+          wabaId: metaId(),
+          phoneNumberId: metaId(),
+          status: "ACTIVE",
+          setupStep: "DONE",
+          connectedByUserId: fw.owner.id,
+          connectedAt: new Date(),
+        },
+      });
+      await db.tenant.update({
+        where: { id: fw.tenantId },
+        data: {
+          waConsentDefault: true,
+          waConsentDefaultAt: new Date(),
+          waConsentDefaultByUserId: fw.owner.id,
+          waConsentDefaultVersion: "wa-default-2026-11-v1",
+        },
+      });
+    } finally {
+      await db.$disconnect();
+    }
+  });
+
+  test.afterAll(async () => {
+    const db = ownerClient();
+    try {
+      if (fw) await db.whatsAppAccount.deleteMany({ where: { tenantId: fw.tenantId } });
+      await deleteMb2Tenant(db, fw);
+    } finally {
+      await db.$disconnect();
+    }
+  });
+
+  test("texto legal a la vista y topado, casilla tildada y «Crear turno» en pantalla", async ({ browser }) => {
+    const size = vp(1366, 695);
+    const s = await mb2Page(browser, fw!.owner, size);
+    try {
+      await gotoSettled(s.page, `/agenda?view=timeline&date=${fw!.today}`);
+      await s.page.locator(AGENDA_HEADER).getByRole("button", { name: "Nuevo turno" }).filter({ visible: true }).first().click();
+      const dialog = s.page.getByRole("dialog", { name: "Nuevo turno" });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole("switch", { name: "Nuevo paciente" }).click();
+      const consent = dialog.locator("[data-wa-consent-default]");
+      await expect(consent).toBeVisible();
+      await expect(consent.locator('input[name="waConsent"]')).toBeChecked();
+      const text = consent.locator("[data-wa-consent-text]");
+      await expect(text).toBeVisible();
+
+      const m = await dialog.evaluate((panel) => {
+        const t = panel.querySelector<HTMLElement>("[data-wa-consent-text]")!;
+        const lineHeight = parseFloat(getComputedStyle(t).lineHeight);
+        const create = Array.from(panel.querySelectorAll("button")).find((b) => /^Crear turno/.test(b.textContent?.trim() ?? ""))!;
+        return {
+          textHeight: t.getBoundingClientRect().height,
+          lineHeight,
+          scrolls: t.scrollHeight > t.clientHeight,
+          createBottom: create.getBoundingClientRect().bottom,
+        };
+      });
+      measured(
+        `Nuevo turno 1366×695 con alta en línea y consentimiento por defecto: texto legal ${Math.round(m.textHeight)} px (renglón ${m.lineHeight} px, scroll propio: ${m.scrolls}), «Crear turno» termina en y=${Math.round(m.createBottom)}`
+      );
+      // Tres renglones como mucho (+1 px de redondeo).
+      expect(m.textHeight).toBeLessThanOrEqual(m.lineHeight * 3 + 1);
+      expect(m.createBottom).toBeLessThanOrEqual(size.height);
+    } finally {
+      await s.ctx.close();
+    }
+  });
+});

@@ -91,6 +91,9 @@ export function NewPatientModal({
   // GA WA2 · TEL-U-PAT1: el E.164 (o el crudo) del `PhoneInput`, para deshabilitar la casilla con un fijo y avisar
   // que el default necesita un celular. El valor que viaja sigue siendo el hidden `phone` del FormData.
   const [phoneValue, setPhoneValue] = useState<string | null>(null);
+  // GA WA2 · ZF2 (ZB-6): el error del teléfono (el de la casilla con un fijo o el del server) se va al editar el
+  // teléfono, como el propio de `PhoneInput`; vuelve con el próximo envío (`submit` lo resetea).
+  const [phoneErrorDismissed, setPhoneErrorDismissed] = useState(false);
   // BC1 M30 (IMP-UI4): «Otros teléfonos / emails» (chips, ≤ 5). No viajan en el FormData: van aparte al payload.
   const otherPhones = useContactList("phone", []);
   const otherEmails = useContactList("email", []);
@@ -118,6 +121,7 @@ export function NewPatientModal({
     if (save.busy || created.current) return;
     setError(null);
     setFieldErrors({});
+    setPhoneErrorDismissed(false);
     if (mode === "admin" && !assignTo) {
       setFieldErrors({ assignTo: ["Elegí el profesional a cargo."] });
       return;
@@ -209,8 +213,11 @@ export function NewPatientModal({
           name="phone"
           mode="any"
           defaultValue=""
-          onChange={(v, meta) => setPhoneValue(v ?? meta.raw)}
-          error={fieldErrors.phone?.[0]}
+          onChange={(v, meta) => {
+            setPhoneValue(v ?? meta.raw);
+            setPhoneErrorDismissed(true);
+          }}
+          error={phoneErrorDismissed ? undefined : fieldErrors.phone?.[0]}
         />
         <ContactListField kind="phone" state={otherPhones} disabled={pending} serverError={fieldErrors.otherPhones?.[0]} />
         <ContactListField kind="email" state={otherEmails} disabled={pending} serverError={fieldErrors.otherEmails?.[0]} />

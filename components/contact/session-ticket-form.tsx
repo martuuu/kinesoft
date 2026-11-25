@@ -127,7 +127,15 @@ export function SessionTicketForm({
           (`lib/tickets.ts`, `phoneField({ optional: true })`). Ayuda y error van al control (con su `aria-describedby`):
           `PhoneInput` no toma el `aria-describedby` que clona el `Field`. */}
       <Field id="ticket-phone" label="Teléfono" optional>
-        <PhoneInput id="ticket-phone" name="phone" mode="any" optional hint="Si preferís que te llamemos." error={err("phone")} />
+        <PhoneInput
+          id="ticket-phone"
+          name="phone"
+          mode="any"
+          optional
+          hint="Si preferís que te llamemos."
+          error={err("phone")}
+          inputClassName="k-input k-input-lg"
+        />
       </Field>
 
       <input type="hidden" name="motivo" value={motivo} />

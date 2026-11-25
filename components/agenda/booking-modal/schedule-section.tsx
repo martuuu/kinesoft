@@ -138,7 +138,8 @@ export function ScheduleSection({
   const localRef = useRef(local);
   localRef.current = local;
   const [manual, dispatchManual] = useReducer(manualEntryReducer, MANUAL_ENTRY_INITIAL);
-  const manualView = manualEntryView(manual, !!slotPicker);
+  // GA WA2 · ZF2 (ZB-7): con el par inválido y el selector «cualquiera» no se invita a cargar a mano (no se puede guardar).
+  const manualView = manualEntryView(manual, !!slotPicker, { allowManual: gate !== "notOffered" });
   const manualId = useId();
   const manualRef = useRef<HTMLDivElement>(null);
 

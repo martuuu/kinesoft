@@ -263,13 +263,38 @@ type Ctx = {
   phoneNumberId: string;
   clinicName: string;
   templateStatus: string | null;
+  /** La cuenta es del consultorio, o su profesional sigue activo en el consultorio (ZA-2). */
+  ownerActive: boolean;
 };
 
+/**
+ * La cuenta de la fila, su plantilla y, si es de un profesional, si ese profesional sigue activo.
+ *
+ * GA WA2 ZF1 (ZA-2): un profesional suspendido o archivado (o con la cuenta de usuario deshabilitada) seguía mandando
+ * por su número lo que ya estaba en la cola (recordatorios de las 18:00, reintentos) y lo que se encolaba durante el TTL
+ * del cache de cuentas (`getLiveAccountsCached`); con coexistencia, el ex miembro veía esos mensajes en su app. Acá se
+ * re-chequea en la MISMA sentencia (0 sentencias extra, también para la cuenta del consultorio) con el criterio de
+ * `bookablePractitionerWhere(tenantId, { includeDisabledFilter: true })` (`lib/practitioner-scope.ts`): usuario no
+ * deshabilitado y membresía ACEPTADA, no deshabilitada (archivar también la deshabilita), que atiende (PRACTITIONER, u
+ * OWNER con `clinical`). Si cambia ese helper, cambia esto: lo fija `[GA-WA2-ZF1-3]`. La cuenta NO se desconecta (sigue
+ * reteniendo su número): eso lo decide el consultorio o Plataforma.
+ */
 async function loadContext(m: Claimed): Promise<Ctx | null> {
   const key = TEMPLATE_KEY_OF[m.kind] ?? null;
   const rows = await prismaService.$queryRaw<Ctx[]>`
     SELECT a."status"::text AS "status", a."mode", a."phoneNumberId", t."name" AS "clinicName",
-           tp."status"::text AS "templateStatus"
+           tp."status"::text AS "templateStatus",
+           (a."practitionerId" IS NULL OR EXISTS (
+             SELECT 1 FROM "Practitioner" pr
+               JOIN "UserProfile" u ON u."id" = pr."userId"
+              WHERE pr."id" = a."practitionerId" AND pr."tenantId" = a."tenantId" AND u."disabledAt" IS NULL
+                AND EXISTS (
+                  SELECT 1 FROM "Membership" mb
+                   WHERE mb."userId" = pr."userId" AND mb."tenantId" = a."tenantId"
+                     AND mb."acceptedAt" IS NOT NULL AND mb."disabledAt" IS NULL
+                     AND (mb."role" = 'PRACTITIONER' OR (mb."role" = 'OWNER' AND mb."clinical"))
+                )
+           )) AS "ownerActive"
       FROM "WhatsAppAccount" a
       JOIN "Tenant" t ON t."id" = a."tenantId"
       LEFT JOIN "WhatsAppTemplate" tp ON tp."accountId" = a."id" AND tp."tenantId" = a."tenantId" AND tp."key"::text = ${key}
@@ -340,7 +365,8 @@ export async function dispatch(id: string, o: DispatchOptions = {}): Promise<Dis
 
   // ── Re-chequeo ──
   const ctx = await loadContext(m);
-  if (!ctx || ctx.status !== "ACTIVE") return skip(m, "no_account");
+  // ZA-2: la cuenta de un profesional que ya no está activo en el consultorio no manda nada (ver `loadContext`).
+  if (!ctx || ctx.status !== "ACTIVE" || !ctx.ownerActive) return skip(m, "no_account");
   if (ctx.mode !== whatsappMode()) return skip(m, "mode_changed");
   const tplKey = TEMPLATE_KEY_OF[m.kind];
   if (tplKey && ctx.templateStatus !== "APPROVED") return skip(m, "template_pending");

@@ -192,8 +192,6 @@ export const WA_CONSENT_DEFAULT_COPY = {
 /** Coexistencia (D-WA2-6): el número sigue en la app WhatsApp Business. */
 export const WA_COEXISTENCE_COPY = {
   optionLabel: "Seguir usando el número en la app WhatsApp Business",
-  optionHint:
-    "Los avisos salen por la API y vos seguís respondiendo desde la app. No se copian tus contactos ni tus conversaciones.",
   badge: "También en la app",
   /** Literal del diseño (§B «Embedded Signup con coexistencia»). */
   disconnectNote: "Para cortarlo también en la app: en WhatsApp Business entrá a Configuración, después a Cuenta y a Plataforma comercial.",

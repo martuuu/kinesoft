@@ -34,8 +34,9 @@ describe("[GA-TEL-UI-R] PhoneInput · render", () => {
     const h = html(<PhoneInput value="+541143215678" onChange={() => {}} label="Teléfono" />);
     expect(hidden(h)).toBe("");
     expect(attr(visible(h), "value")).toBe("11 4321-5678");
-    // Fijo guardado: el interruptor arranca en «Fijo» (aria-pressed) y la ayuda dice que no sirve para WhatsApp.
-    expect(h).toMatch(/aria-pressed="true"[^>]*>Fijo</);
+    // Fijo guardado: la ayuda dice que no sirve para WhatsApp. GA WA2 · ZF2 (ZB-2): sin interruptor Celular / Fijo (el
+    // tipo lo dice el número guardado; aparece solo si la persona tipea un ambiguo, `[GA-WA2-ZF2-2]`).
+    expect(h).not.toContain("data-phone-kind");
     expect(h).toContain("Es un fijo: no sirve para WhatsApp");
   });
 

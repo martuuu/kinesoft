@@ -600,6 +600,7 @@ function TestCard({ disabled, initialLeft }: { disabled: boolean; initialLeft: n
               value={phone}
               onChange={(e164) => setPhone(e164)}
               onInvalidChange={setInvalid}
+              showSavedAs={false}
               disabled={off || sending}
             />
           </div>

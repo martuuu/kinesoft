@@ -31,6 +31,7 @@ import {
   type WaConsentUiFlags,
 } from "@/components/patients/whatsapp-consent-field";
 import type { InsurerOption, PatientOption, PatientRef } from "./types";
+import styles from "./booking-modal.module.css";
 
 /**
  * Lo que `index` hace con la casilla del paciente nuevo al enviar, leído del `FormData` (pura). `active` = la prop
@@ -46,6 +47,20 @@ export function inlineWaConsentFromForm(formData: FormData, active: boolean): Wa
     },
     String(formData.get("newPhone") ?? "")
   );
+}
+
+/**
+ * GA WA2 · ZF2 (ZB-6): el error del teléfono que puso `index` (la casilla tildada con un fijo, el del server) se va
+ * apenas la persona edita el teléfono, como el error propio de `PhoneInput`; antes quedaba en rojo hasta el próximo
+ * envío aunque ya lo hubiera corregido. `dismissedFor` = el objeto de errores que estaba a la vista al editar: `index`
+ * arma uno nuevo en cada intento (`setInlineErrors({...})`), así que el error de un envío nuevo vuelve a verse aunque
+ * diga lo mismo. Pura (sin estado): exportada para el test.
+ */
+export function inlinePhoneError(
+  inlineErrors: Record<string, string>,
+  dismissedFor: Record<string, string> | null
+): string | undefined {
+  return dismissedFor === inlineErrors ? undefined : inlineErrors.newPhone;
 }
 
 function NewPatientInlineFields({
@@ -69,6 +84,7 @@ function NewPatientInlineFields({
   const waDefault = waActive && whatsappConsent?.consentDefault === true;
   const wa = useWaConsentChoice(waDefault);
   const [phoneValue, setPhoneValue] = useState<string | null>(null);
+  const [phoneErrorDismissedFor, setPhoneErrorDismissedFor] = useState<Record<string, string> | null>(null);
   return (
     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
       <FormField label="Nombre" name="newFirstName" required error={inlineErrors.newFirstName} />
@@ -79,11 +95,17 @@ function NewPatientInlineFields({
         name="newPhone"
         mode="any"
         defaultValue=""
-        onChange={(v, meta) => setPhoneValue(v ?? meta.raw)}
-        error={inlineErrors.newPhone}
+        onChange={(v, meta) => {
+          setPhoneValue(v ?? meta.raw);
+          if (inlineErrors.newPhone) setPhoneErrorDismissedFor(inlineErrors);
+        }}
+        error={inlinePhoneError(inlineErrors, phoneErrorDismissedFor)}
       />
       {waActive && (
-        <div style={{ gridColumn: "1 / -1" }}>
+        // GA WA2 · ZF2 (ZB-9): con el default del consultorio el texto legal va a la vista (D-WA2-10) y sumaba ~4
+        // renglones al alta en línea del modal, que en la PC de recepción (1366×695, `[MB2-E2E-D6]`) ya es justo. Se
+        // topa a 3 renglones con scroll propio (`.inlineConsent`): sigue a la vista, sin plegarse en «Ver el texto».
+        <div style={{ gridColumn: "1 / -1" }} className={styles.inlineConsent}>
           <WhatsAppConsentField
             active
             checked={wa.checked}

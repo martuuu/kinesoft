@@ -60,6 +60,7 @@ const BREAKER_OPEN_MS = 60_000;
 /** Por debajo de esto no se intenta otro envío inline. */
 const INLINE_MIN_LEFT_MS = 300;
 const SENT_LIKE = new Set(["SENDING", "SENT", "DELIVERED", "READ"]);
+const CANCEL_KINDS: ReadonlySet<WaMessageKind> = new Set<WaMessageKind>(["BOOKING_CANCELLED", "BOOKINGS_CANCELLED"]);
 
 // Estado del breaker por instancia (lambda). No hace falta compartirlo: cada lambda caliente aprende sola.
 const breaker = { timeouts: 0, openUntil: 0 };
@@ -82,7 +83,10 @@ type Row = {
   seriesId: string | null;
   programId: string | null;
   cancelSource: string | null;
-  /** Algún aviso de WhatsApp de este turno en SENT/DELIVERED/READ. Solo se calcula para los CANCELLED (si no, false). */
+  /**
+   * Algún aviso de WhatsApp de este turno (o el «tenés N turnos» de su serie o plan, ZA-1) en SENT/DELIVERED/READ.
+   * Solo se calcula para los CANCELLED (si no, false).
+   */
   noticeSent: boolean;
   phone: string | null;
   waConsent: WaConsentStatus | null;
@@ -161,15 +165,34 @@ export async function runWhatsAppBookingHook(
     if (!anyOn) return { ...out, reason: "disabled" };
 
     const ids = [...byId.keys()];
-    // `noticeSent` solo para los CANCELLED (el CASE no evalúa el EXISTS en el resto): «¿el paciente conocía el turno?»
+    const sentStatuses = [...WA_NOTICE_SENT_STATUSES];
+    // `noticeSent` solo para los CANCELLED (el CASE no evalúa los EXISTS en el resto): «¿el paciente conocía el turno?»
     // de B3. Índice `[tenantId, bookingId, createdAt]` de WhatsAppMessage.
+    // GA WA2 ZF1 (ZA-1): el «tenés N turnos» (`bs:<serie>:<epoch>`) cuelga SOLO del primer turno de su grupo, así que
+    // mirar por `bookingId` dejaba a los demás en `unknown_to_patient`: una serie creada y cancelada en < 2 h avisaba
+    // «tenés 4 turnos» y después «se canceló tu turno del <primero>». El aviso de la serie cuenta para TODOS sus turnos:
+    // se busca un BOOKINGS_UPDATED enviado de cualquier turno del mismo grupo (misma clave que `groupSeries`: `seriesId`,
+    // o el plan si no tiene serie), por los índices `[tenantId, seriesId]` / `[tenantId, programId]` de Booking y el de
+    // `bookingId` del mensaje (un LIKE por prefijo de `idempotencyKey` no usa el índice único con la collation de la base).
     const rows = await prismaService.$queryRaw<Row[]>`
       SELECT b."id", b."status"::text AS "status", b."practitionerId", b."patientId", b."scheduledFor", b."createdAt",
              b."seriesId", b."programId", b."cancelSource",
-             CASE WHEN b."status" = 'CANCELLED' THEN EXISTS (
-               SELECT 1 FROM "WhatsAppMessage" m
-                WHERE m."tenantId" = b."tenantId" AND m."bookingId" = b."id"
-                  AND m."status"::text = ANY(${[...WA_NOTICE_SENT_STATUSES]}::text[])
+             CASE WHEN b."status" = 'CANCELLED' THEN (
+               EXISTS (
+                 SELECT 1 FROM "WhatsAppMessage" m
+                  WHERE m."tenantId" = b."tenantId" AND m."bookingId" = b."id"
+                    AND m."status"::text = ANY(${sentStatuses}::text[])
+               )
+               OR (COALESCE(b."seriesId", b."programId") IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM "Booking" s
+                   JOIN "WhatsAppMessage" m ON m."tenantId" = s."tenantId" AND m."bookingId" = s."id"
+                  WHERE s."tenantId" = b."tenantId"
+                    AND (CASE WHEN b."seriesId" IS NOT NULL THEN s."seriesId" = b."seriesId"
+                              ELSE s."seriesId" IS NULL AND s."programId" = b."programId" END)
+                    AND m."kind" = 'BOOKINGS_UPDATED'
+                    AND starts_with(m."idempotencyKey", 'bs:' || COALESCE(b."seriesId", 'p.' || b."programId") || ':')
+                    AND m."status"::text = ANY(${sentStatuses}::text[])
+               ))
              ) ELSE false END AS "noticeSent",
              p."phone", p."waConsent"::text AS "waConsent", p."waPhoneE164"
         FROM "Booking" b
@@ -364,6 +387,14 @@ export async function runWhatsAppBookingHook(
       }
     }
     if (rowsToQueue.length === 0) return { ...out, reason: "already_noticed" };
+    // GA WA2 ZF1 (ZA-3): las cancelaciones van PRIMERO. Re-planificar cancela y crea en el mismo commit y, en el orden en
+    // que se arman, el paciente recibía «tenés N turnos» y después «se cancelaron N turnos» (parece que se cayó todo).
+    // Se ordena acá y no en el writer: la cola (`createManyAndReturn`) devuelve los ids en el orden del alta, el envío
+    // inline va en ese orden y el drain desempata por `createdAt` (iguales en un mismo INSERT) → lo encolado primero
+    // sale primero en el camino normal. Se descartó saltear el `bxs:` cuando el commit re-crea la serie: la serie nueva
+    // puede tener otra clave (otro `seriesId`) y el paciente se quedaría sin saber que los horarios viejos no van.
+    // `sort` es estable: dentro de cada grupo queda el orden de siempre.
+    rowsToQueue.sort((a, b) => Number(!CANCEL_KINDS.has(a.kind)) - Number(!CANCEL_KINDS.has(b.kind)));
     out.enqueued = await enqueue(rowsToQueue);
     // B4: el aviso ya está en la cola (el reintento y el cron lo mandan aunque el envío inline falle).
     try {
