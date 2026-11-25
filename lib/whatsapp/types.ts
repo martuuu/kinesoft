@@ -25,6 +25,9 @@ export const WA_TEMPLATE_KEYS = [
   "BOOKINGS_UPDATED",
   "BOOKING_REMINDER",
   "DOCUMENT_SHARED",
+  // GA WA2 (M42c, D-WA2-7): aviso de turno cancelado (uno) y de lote cancelado (serie o plan). Al final, como el enum.
+  "BOOKING_CANCELLED",
+  "BOOKINGS_CANCELLED",
 ] as const;
 export type WaTemplateKey = (typeof WA_TEMPLATE_KEYS)[number];
 
@@ -39,6 +42,9 @@ export const WA_MESSAGE_KINDS = [
   "DOCUMENT_SHARED",
   "TEST",
   "REPLY",
+  // GA WA2 (M42c): CHECK `WhatsAppMessage_cancel_refs_check` (paciente + horario; el lote, con seriesCount 2..500).
+  "BOOKING_CANCELLED",
+  "BOOKINGS_CANCELLED",
 ] as const;
 export type WaMessageKind = (typeof WA_MESSAGE_KINDS)[number];
 
@@ -74,8 +80,31 @@ export type WaAccountMode = Exclude<WaMode, "off">;
 /**
  * Versión del texto de consentimiento (C-WA9). Se guarda en `Patient.waConsentVersion` (CHECK
  * `^[a-z0-9.-]{1,32}$`): si el texto legal cambia, sube la versión y se sabe qué aceptó cada paciente.
+ *
+ * GA WA2 (D-WA2-12): `wa-2026-11-v2` suma «se cancelan» (el aviso de cancelación, D-WA2-7) y «o del profesional que te
+ * atiende» (el remitente puede ser el número del profesional, D-WA2-1). Es la que se graba desde ahora.
  */
-export const WA_CONSENT_VERSION = "wa-2026-10-v1";
+export const WA_CONSENT_VERSION = "wa-2026-11-v2";
+
+/**
+ * Versiones de consentimiento que siguen valiendo (D-WA2-12: «los v1 siguen valiendo»). Un paciente que aceptó la v1
+ * NO queda «desactualizado»: la v2 solo agrega un aviso más del mismo tipo (logístico, sin datos de salud) y otro
+ * remitente del mismo consultorio, y no se le vuelve a pedir el consentimiento a toda la base. Lo que decide si se le
+ * puede escribir es `isWaConsentVersionValid`, no la igualdad con `WA_CONSENT_VERSION`.
+ */
+export const WA_CONSENT_VALID_VERSIONS = ["wa-2026-10-v1", WA_CONSENT_VERSION] as const;
+
+export function isWaConsentVersionValid(v: string | null | undefined): boolean {
+  return typeof v === "string" && (WA_CONSENT_VALID_VERSIONS as readonly string[]).includes(v);
+}
+
+/**
+ * Versión de la declaración del consultorio para el consentimiento por defecto (D-WA2-10): la acepta el Titular o un
+ * co-titular al prender «Avisos por WhatsApp activados por defecto» y se graba en `Tenant.waConsentDefaultVersion`
+ * (CHECK `Tenant_waConsentDefault_check` de M42c: `^[a-z0-9.-]{1,32}$`). El texto es `WA_CONSENT_DEFAULT_DECLARATION`
+ * (`copy.ts`): si cambia, sube esta versión.
+ */
+export const WA_CONSENT_DEFAULT_VERSION = "wa-default-2026-11-v1";
 
 // ── Motivos ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -119,6 +148,8 @@ export const WA_SKIP_REASONS = [
   // WA-S2 (handoff aplicado en WA-S3): el aviso era de otro horario (un «reprogramado», un «actualizados» o un
   // recordatorio quedó viejo porque el turno se volvió a mover; el del horario nuevo tiene su propia clave).
   "rescheduled",
+  // GA WA2 (B3): el aviso de cancelación no sale si al despacharlo el turno ya no está CANCELLED (se reactivó).
+  "reactivated",
 ] as const;
 export type WaSkipReason = (typeof WA_SKIP_REASONS)[number];
 
@@ -155,6 +186,15 @@ export type WaAccountView = {
   lastErrorAt: string | null;
   connectedAt: string;
   templates: WaTemplateView[];
+  /**
+   * GA WA2 (M42c). Opcionales mientras WA2-ACC arma la vista con las columnas nuevas (W1a en paralelo): Z los pasa a
+   * requeridos. `practitionerId` NULL = la cuenta del consultorio; con valor = el número propio de ese profesional.
+   */
+  practitionerId?: string | null;
+  /** El número sigue en la app WhatsApp Business (Embedded Signup con coexistencia, D-WA2-6). */
+  coexistence?: boolean;
+  /** Respuesta automática propia de la cuenta (D-WA2-13); NULL = el texto de siempre (`renderAutoReply(null, …)`). */
+  autoReplyMessage?: string | null;
 };
 
 /** Una fila del historial de envíos del turno. Sin cuerpo y con el número enmascarado. */

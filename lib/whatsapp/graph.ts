@@ -285,9 +285,17 @@ export type GraphPhone = {
   qualityRating: string | null;
   nameStatus: string | null;
   messagingLimit: string | null;
+  /**
+   * GA WA2 (coexistencia, S15): `is_on_biz_app` = el número sigue en la app WhatsApp Business y `platform_type` =
+   * dónde está registrado (`CLOUD_API` tras el alta). Solo los pide `getPhone` (el paso REGISTERED de coexistencia los
+   * verifica en vez de llamar a `/register`); `listPhoneNumbers` no los pide y quedan en null.
+   */
+  isOnBizApp: boolean | null;
+  platformType: string | null;
 };
 
 const PHONE_FIELDS = "id,display_phone_number,verified_name,quality_rating,name_status,messaging_limit_tier";
+const PHONE_FIELDS_FULL = `${PHONE_FIELDS},is_on_biz_app,platform_type`;
 
 function toPhone(p: Record<string, unknown>): GraphPhone | null {
   const id = str(p.id);
@@ -299,6 +307,8 @@ function toPhone(p: Record<string, unknown>): GraphPhone | null {
     qualityRating: str(p.quality_rating),
     nameStatus: str(p.name_status),
     messagingLimit: str(p.messaging_limit_tier),
+    isOnBizApp: typeof p.is_on_biz_app === "boolean" ? p.is_on_biz_app : null,
+    platformType: str(p.platform_type),
   };
 }
 
@@ -312,7 +322,7 @@ export async function listPhoneNumbers(token: string, wabaId: string, o: GraphCa
 
 export async function getPhone(token: string, phoneNumberId: string, o: GraphCallOptions = {}): Promise<GraphResult<GraphPhone>> {
   const path = `/${encodeURIComponent(phoneNumberId)}`;
-  const r = await graphFetch(path, { ...o, token, query: { fields: PHONE_FIELDS } });
+  const r = await graphFetch(path, { ...o, token, query: { fields: PHONE_FIELDS_FULL } });
   return shape(r, path, toPhone);
 }
 

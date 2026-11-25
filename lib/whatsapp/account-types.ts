@@ -18,7 +18,8 @@ import type { WaAccountMode, WaAccountStatus, WaAccountView, WaMode, WaSetupStep
  *   - `scopes`: el WABA elegido no está en los dos permisos (`whatsapp_business_management` y
  *     `whatsapp_business_messaging`): el consultorio destildó algo en la ventana de Meta;
  *   - `phone_not_in_waba`: el número que eligió no es de ese WABA;
- *   - `in_use`: ese número (o ese WABA) ya está conectado en otro consultorio;
+ *   - `in_use`: ese número (o ese WABA) ya está conectado en otra cuenta viva de la plataforma (D-WA2-2: del mismo
+ *     consultorio —el del consultorio y el de un profesional— o de otro);
  *   - `network`: Meta no respondió (red, timeout, 5xx). Se puede reintentar.
  */
 export const WA_SIGNUP_ERRORS = ["expired", "app_mismatch", "scopes", "phone_not_in_waba", "in_use", "network"] as const;
@@ -29,7 +30,7 @@ export const WA_SIGNUP_ERROR_COPY: Record<WaSignupError, string> = {
   app_mismatch: `La autorización no es de ${BRAND_NAME}. Volvé a conectar desde este botón.`,
   scopes: "Faltan permisos sobre la cuenta de WhatsApp Business que elegiste. Volvé a conectar y dejá tildados todos los permisos.",
   phone_not_in_waba: "El número que elegiste no pertenece a esa cuenta de WhatsApp Business. Volvé a conectar y elegí el número de nuevo.",
-  in_use: "Ese número de WhatsApp ya está conectado en otro consultorio. Desconectalo allá o usá otro número.",
+  in_use: "Ese número de WhatsApp ya está conectado en otra cuenta (de este consultorio o de otro). Desconectalo allá o usá otro número.",
   network: "Meta no respondió. Probá de nuevo en unos minutos.",
 };
 
@@ -66,6 +67,53 @@ export type WaSettingsInput = {
   autoReplyText?: boolean;
 };
 
+/**
+ * GA WA2 (D-WA2-13): texto propio de la respuesta automática de UNA cuenta. `null` o vacío = el de siempre; se valida con
+ * `validateAutoReply` (`lib/whatsapp/auto-reply.ts`) en el cliente y de nuevo en el server. Aparte de `WaSettingsInput`
+ * a propósito: el panel tipa los switches como `Record<keyof WaSettingsInput, boolean>` y un texto no es un switch.
+ */
+export type WaAutoReplyInput = { accountId: string; autoReplyMessage: string | null };
+
+// ── GA WA2: cuenta del consultorio o del profesional ───────────────────────────────────────────────────────────
+
+/**
+ * A quién se conecta el número (D-WA2-1): `clinic` = Configuración › WhatsApp (Titular, `account.owner`);
+ * `practitioner` = la pestaña personal «Mi WhatsApp» (`?tab=mi-whatsapp`), el profesional del actor. Va en la cookie del
+ * alta (`k`: «c»|«p») y `readSignupState` exige que coincida con el del complete.
+ */
+export const WA_CONNECT_TARGETS = ["clinic", "practitioner"] as const;
+export type WaConnectTarget = (typeof WA_CONNECT_TARGETS)[number];
+
+/** Entrada de `startWhatsAppConnect` (§B «Embedded Signup con coexistencia»). */
+export type WaConnectInput = { target: WaConnectTarget; coexistence: boolean };
+
+/** Qué cuenta manda los avisos de un turno (C-WA2-1 `resolveWaSender`). */
+export type WaSenderScope = "clinic" | "practitioner";
+
+/** Una fila de «Números de los profesionales» que ve el Titular (D-WA2-4). Sin teléfono completo: `…6789`. */
+export type WaPractitionerAccountRow = {
+  accountId: string;
+  practitionerId: string;
+  practitionerName: string;
+  status: WaAccountStatus;
+  /** Últimos 4 dígitos del número, o null. */
+  phoneLast4: string | null;
+  coexistence: boolean;
+  qualityRating: string | null;
+  templatesApproved: number;
+  templatesTotal: number;
+  connectedAt: string;
+};
+
+/** Estado del consentimiento por defecto del consultorio (D-WA2-10, `Tenant.waConsentDefault*`). */
+export type WaConsentDefaultView = {
+  on: boolean;
+  at: string | null;
+  version: string | null;
+  /** Prender/apagar: Titular o co-titular (`account.owner`). */
+  canManage: boolean;
+};
+
 /** Configuración → WhatsApp (`getWhatsAppPanel`). `null` en la action = el actor no ve la pestaña. */
 export type WaPanel = {
   mode: WaMode;
@@ -75,6 +123,25 @@ export type WaPanel = {
   canManage: boolean;
   /** Switches y prueba: `tenant.sensitive`. */
   canConfigure: boolean;
+  testsLeftToday: number;
+  /**
+   * GA WA2. Opcionales mientras W1a/W2 arman el panel (WA2-ACC y la UI en paralelo); Z los pasa a requeridos.
+   * `coexistenceAvailable` = `WHATSAPP_SIGNUP_FEATURE` habilita ofrecer la coexistencia en la UI.
+   */
+  coexistenceAvailable?: boolean;
+  consentDefault?: WaConsentDefaultView | null;
+  practitionerAccounts?: WaPractitionerAccountRow[];
+};
+
+/** Pestaña «Mi WhatsApp» (`getMyWhatsAppPanel`). `null` en la action = el actor no tiene profesional propio. */
+export type WaMyPanel = {
+  mode: WaMode;
+  account: WaAccountView | null;
+  /** El consultorio tiene una cuenta ACTIVE en el modo vigente: la propia queda de respaldo (copy `clinicHasActive`). */
+  clinicHasActive: boolean;
+  coexistenceAvailable: boolean;
+  /** Conectar/desconectar: no en sesión de soporte; con step-up (D-WA2-5). */
+  canManage: boolean;
   testsLeftToday: number;
 };
 

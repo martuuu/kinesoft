@@ -128,6 +128,14 @@ export const WA_SIGNUP_COOKIE = "kine_wa_signup";
 export const WA_SIGNUP_TTL_S = 10 * 60;
 export const WA_SIGNUP_COOKIE_PATH = "/configuracion";
 
+/**
+ * GA WA2 («Quién conecta»): de quién es el número que se conecta. `clinic` = el número del consultorio (Configuración ›
+ * WhatsApp, Titular); `practitioner` = el número propio del profesional (Configuración › Mi WhatsApp). Viaja firmado en
+ * la cookie del alta (claims `k`/`p`) y `completeSignup` exige que el target del complete sea el mismo: un alta abierta
+ * para el consultorio no puede terminar como cuenta propia (ni al revés, ni para otro profesional).
+ */
+export type WaSignupTarget = { kind: "clinic" } | { kind: "practitioner"; practitionerId: string };
+
 export type WaSignupStateInput = {
   userId: string;
   sessionId: string;
@@ -135,10 +143,33 @@ export type WaSignupStateInput = {
   nonce: string;
   /** Epoch en segundos (`waSignupExp(nowMs)`). */
   exp: number;
+  /** GA WA2. Sin target = el consultorio (lo que emitía la cookie antes de WA2). */
+  target?: WaSignupTarget;
+  /** GA WA2 (D-WA2-6): el alta es de coexistencia (claim `f`). Sin valor = false. */
+  coexistence?: boolean;
 };
-export type WaSignupStateClaims = WaSignupStateInput;
-export type WaSignupStateError = "bad_mac" | "expired" | "other_user" | "other_session" | "other_tenant" | "nonce_mismatch";
-export type WaSignupStateContext = { userId: string; sessionId: string; tenantId: string; nonce: string; nowMs?: number };
+export type WaSignupStateClaims = Required<WaSignupStateInput>;
+export type WaSignupStateError =
+  | "bad_mac"
+  | "expired"
+  | "other_user"
+  | "other_session"
+  | "other_tenant"
+  | "nonce_mismatch"
+  | "other_target";
+export type WaSignupStateContext = {
+  userId: string;
+  sessionId: string;
+  tenantId: string;
+  nonce: string;
+  nowMs?: number;
+  /** GA WA2: el target del complete. Sin valor = el consultorio. */
+  target?: WaSignupTarget;
+  /** GA WA2: si el complete es de coexistencia. Sin valor = false. */
+  coexistence?: boolean;
+};
+
+const CLINIC_TARGET: WaSignupTarget = { kind: "clinic" };
 
 const MAX_COOKIE_LEN = 2048;
 const MAX_ID_LEN = 128;
@@ -149,6 +180,13 @@ function okId(v: unknown): v is string {
   return typeof v === "string" && v.length > 0 && v.length <= MAX_ID_LEN;
 }
 
+function validTarget(t: unknown): t is WaSignupTarget {
+  if (!t || typeof t !== "object") return false;
+  const o = t as Record<string, unknown>;
+  if (o.kind === "clinic") return true;
+  return o.kind === "practitioner" && okId(o.practitionerId);
+}
+
 function validShape(o: WaSignupStateInput): boolean {
   return (
     okId(o.userId) &&
@@ -157,8 +195,16 @@ function validShape(o: WaSignupStateInput): boolean {
     typeof o.nonce === "string" &&
     NONCE_RE.test(o.nonce) &&
     typeof o.exp === "number" &&
-    Number.isInteger(o.exp)
+    Number.isInteger(o.exp) &&
+    (o.target === undefined || validTarget(o.target)) &&
+    (o.coexistence === undefined || typeof o.coexistence === "boolean")
   );
+}
+
+function sameTarget(a: WaSignupTarget, b: WaSignupTarget): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "clinic") return true;
+  return b.kind === "practitioner" && safeEqualStr(a.practitionerId, b.practitionerId);
 }
 
 function signupMac(payload: string): string {
@@ -193,15 +239,39 @@ export function waSignupCookieOptions(): {
 /** Firma la cookie. Tira ante una entrada que nunca debería firmarse (bug del caller). */
 export function makeSignupState(o: WaSignupStateInput): string {
   if (!validShape(o)) throw new Error("[wa-signup] entrada inválida");
+  const target = o.target ?? CLINIC_TARGET;
   const payload = Buffer.from(
-    JSON.stringify({ u: o.userId, s: o.sessionId, t: o.tenantId, n: o.nonce, x: o.exp })
+    JSON.stringify({
+      u: o.userId,
+      s: o.sessionId,
+      t: o.tenantId,
+      n: o.nonce,
+      x: o.exp,
+      // GA WA2: `k` = «c» (consultorio) | «p» (profesional), `p` = el practitionerId o null, `f` = coexistencia 0/1.
+      k: target.kind === "clinic" ? "c" : "p",
+      p: target.kind === "practitioner" ? target.practitionerId : null,
+      f: o.coexistence ? 1 : 0,
+    })
   ).toString("base64url");
   return `${payload}.${signupMac(payload)}`;
 }
 
+/** Los claims `k`/`p`/`f` (GA WA2). Una cookie firmada antes de WA2 no los trae: consultorio y sin coexistencia. */
+function readTargetClaims(r: Record<string, unknown>): { target: WaSignupTarget; coexistence: boolean } | null {
+  let target: WaSignupTarget;
+  if (r.k === undefined || r.k === "c") {
+    if (r.p !== undefined && r.p !== null) return null;
+    target = CLINIC_TARGET;
+  } else if (r.k === "p" && okId(r.p)) {
+    target = { kind: "practitioner", practitionerId: r.p };
+  } else return null;
+  if (r.f !== undefined && r.f !== 0 && r.f !== 1) return null;
+  return { target, coexistence: r.f === 1 };
+}
+
 /**
  * Valida la cookie contra el actor actual. Orden: firma → forma → vencimiento → usuario → sesión → consultorio →
- * nonce. Nunca tira (salvo la falla cerrada de la clave en Vercel sin service key).
+ * nonce → target y coexistencia (GA WA2). Nunca tira (salvo la falla cerrada de la clave en Vercel sin service key).
  */
 export function readSignupState(
   cookie: string | null | undefined,
@@ -223,7 +293,9 @@ export function readSignupState(
   }
   if (!raw || typeof raw !== "object") return { error: "bad_mac" };
   const r = raw as Record<string, unknown>;
-  const claims = { userId: r.u, sessionId: r.s, tenantId: r.t, nonce: r.n, exp: r.x } as WaSignupStateClaims;
+  const tc = readTargetClaims(r);
+  if (!tc) return { error: "bad_mac" };
+  const claims = { userId: r.u, sessionId: r.s, tenantId: r.t, nonce: r.n, exp: r.x, ...tc } as WaSignupStateClaims;
   if (!validShape(claims)) return { error: "bad_mac" };
 
   if (claims.exp * 1000 <= nowMs) return { error: "expired" };
@@ -233,5 +305,10 @@ export function readSignupState(
   if (!okId(ctx.sessionId) || !safeEqualStr(claims.sessionId, ctx.sessionId)) return { error: "other_session" };
   if (!okId(ctx.tenantId) || !safeEqualStr(claims.tenantId, ctx.tenantId)) return { error: "other_tenant" };
   if (typeof ctx.nonce !== "string" || !safeEqualStr(claims.nonce, ctx.nonce)) return { error: "nonce_mismatch" };
+  // GA WA2: el alta se abrió para UN target (y con o sin coexistencia): el complete tiene que pedir lo mismo. Sin esto,
+  // un profesional podría abrir el alta propia y completarla como la del consultorio (o al revés).
+  const want = ctx.target ?? CLINIC_TARGET;
+  if (!validTarget(want) || !sameTarget(claims.target, want)) return { error: "other_target" };
+  if ((ctx.coexistence ?? false) !== claims.coexistence) return { error: "other_target" };
   return claims;
 }

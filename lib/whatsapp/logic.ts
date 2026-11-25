@@ -8,7 +8,8 @@
  * `lib/datetime-ar.ts`: el cron corre en Vercel (UTC) y «mañana» es mañana en Buenos Aires.
  */
 import { toARDateKey } from "@/lib/datetime-ar";
-import { normalizeArMobile } from "@/lib/phone-e164";
+import { toWhatsAppE164 } from "@/lib/phone";
+import type { WaSender } from "@/lib/whatsapp/sender";
 import type {
   WaChannelBlockReason,
   WaConsentStatus,
@@ -17,6 +18,7 @@ import type {
   WaMessageStatus,
   WaPatientChannel,
   WaSkipReason,
+  WaTemplateStatus,
 } from "@/lib/whatsapp/types";
 
 const MIN = 60_000;
@@ -43,12 +45,21 @@ export type WaRefInput = {
   scheduledFor: Date;
   prev?: { scheduledFor: Date; practitionerId?: string; roomId?: string | null } | null;
   kind?: "booking" | "reception" | "called";
+  /**
+   * WA2-K2 (B3): el `notify` de CF4 (`BookingNotifyKind`). Estructural (string) por lo mismo que el resto del tipo:
+   * `lib/push-events-logic.ts` no tiene que entrar al bundle de quien solo quiere clasificar. Solo `"cancelled"` cambia
+   * la clase; los demás valores se ignoran acá.
+   */
+  notify?: string;
 };
 
-export type WaRefClass = "created" | "moved" | null;
+export type WaRefClass = "created" | "moved" | "cancelled" | null;
 
 /**
  * ¿Este cambio de turno se le avisa al paciente, y con qué plantilla?
+ *   - `cancelled` si quien armó el ref dijo que fue una cancelación (`notify === "cancelled"`, WA2-K2 B3). Va antes que
+ *     `created`: un turno creado y cancelado dentro de las 2 h NO es un «agendado» (antes caía en `created` y lo frenaba
+ *     `eligibility` por el estado). Si el aviso de cancelación sale o no lo decide `cancelEligibility`;
  *   - `created` si el turno se creó dentro de la ventana de 2 h Y después de conectar la cuenta: sin el
  *     `connectedAt`, conectar WhatsApp por primera vez y tocar cualquier turno de la última hora mandaría un «agendado»
  *     de un turno que el paciente ya conoce;
@@ -66,6 +77,7 @@ export function classifyRef(
   connectedAt: Date
 ): WaRefClass {
   if (ref.kind && ref.kind !== "booking") return null;
+  if (ref.notify === "cancelled") return "cancelled";
   const threshold = Math.max(now.getTime() - WA_CREATED_WINDOW_MS, connectedAt.getTime());
   if (b.createdAt.getTime() >= threshold) return "created";
   if (ref.prev && ref.prev.scheduledFor.getTime() !== ref.scheduledFor.getTime()) return "moved";
@@ -84,12 +96,14 @@ export type WaPatientConsentInput = {
 function patientBlock(p: WaPatientConsentInput): { ok: true; e164: string } | { ok: false; reason: WaChannelBlockReason } {
   if (p.waConsent === null || p.waConsent === undefined) return { ok: false, reason: "no_consent" };
   if (p.waConsent === "REVOKED") return { ok: false, reason: "revoked" };
-  const n = normalizeArMobile(p.phone);
-  if (!n.ok) return { ok: false, reason: "invalid_phone" };
+  // D-TEL-3 (WA2-K2): un extranjero con `+` es apto para WhatsApp; antes `normalizeArMobile` lo rechazaba
+  // (`invalid_phone`) y un paciente uruguayo con consentimiento nunca recibía nada. Un fijo argentino sigue sin serlo.
+  const e164 = toWhatsAppE164(p.phone);
+  if (!e164) return { ok: false, reason: "invalid_phone" };
   // WA-D17: el consentimiento queda anclado al número con el que se dio. Si el teléfono cargado hoy normaliza a otro
   // celular, no se le escribe a ese número (puede ser de otra persona) hasta que se vuelva a consentir.
-  if (n.e164 !== p.waPhoneE164) return { ok: false, reason: "phone_changed" };
-  return { ok: true, e164: n.e164 };
+  if (e164 !== p.waPhoneE164) return { ok: false, reason: "phone_changed" };
+  return { ok: true, e164 };
 }
 
 export type WaEligibilityInput = {
@@ -135,13 +149,144 @@ export function patientChannel(input: {
   return { state: "ready" };
 }
 
+// ── cancelEligibility (B3) ─────────────────────────────────────────────────────────────────────────────────────
+
+/** `cancelSource` que avisan: las cancelaciones que hizo el equipo (a mano, por un bloqueo o al cerrar un plan). */
+export const WA_CANCEL_NOTIFY_SOURCES = ["STAFF", "BLOCK", "PLAN"] as const;
+const CANCEL_SOURCES = new Set<string>(WA_CANCEL_NOTIFY_SOURCES);
+
+/** Mensajes que cuentan como «el paciente ya se enteró de este turno» (regla de «lo conocía»). */
+export const WA_NOTICE_SENT_STATUSES = ["SENT", "DELIVERED", "READ"] as const;
+
+/**
+ * Por qué no sale el aviso de cancelación. No se persisten (el hook no encola lo que no sale), así que no son
+ * `WaSkipReason` salvo los del paciente:
+ *   - `not_staff`: sin `by` o `by.userId` NULL (lo canceló el paciente o un proceso sin actor);
+ *   - `not_cancelled`: el turno ya no está CANCELLED (se reactivó entre el commit y el hook);
+ *   - `source`: `cancelSource` fuera de STAFF/BLOCK/PLAN (PATIENT_*, ARCHIVE, HOLD_LAPSED, UNKNOWN, NULL);
+ *   - `past`: el turno ya pasó (o es ahora);
+ *   - `unknown_to_patient`: «creado y cancelado» sin que le haya llegado nada: avisarle de un turno que nunca supo que
+ *     tenía lo confunde.
+ */
+export type WaCancelBlockReason =
+  | "not_staff"
+  | "not_cancelled"
+  | "source"
+  | "no_patient"
+  | WaChannelBlockReason
+  | "past"
+  | "unknown_to_patient";
+
+export type WaCancelInput = {
+  /** El `by` de `afterBookingsCommitted`. */
+  by: { userId: string | null } | null | undefined;
+  status: string;
+  cancelSource: string | null;
+  scheduledFor: Date;
+  createdAt: Date;
+  patientId: string | null;
+  patient: WaPatientConsentInput | null;
+  /** Hay algún aviso de WhatsApp de ESTE turno en SENT/DELIVERED/READ (`WA_NOTICE_SENT_STATUSES`). */
+  noticeSent: boolean;
+  /** `connectedAt` de la cuenta elegida (`resolveWaSender`). */
+  connectedAt: Date;
+};
+
+/**
+ * ¿Se le avisa al paciente que el equipo le canceló el turno? (B3, D-WA2-7). Lo de la cuenta (llave
+ * `autoBookingNotice` y plantilla aprobada) lo decide el caller con `senderAllows`, como en `eligibility`.
+ *
+ * Sin el mínimo de 60′ de los otros avisos (WA-D4): saber que un turno de dentro de media hora se canceló le sirve
+ * MÁS al paciente, no menos. El caller pone `expiresAt = scheduledFor`.
+ *
+ * «Lo conocía»: algún aviso de este turno le llegó, o el turno se creó antes de `max(now − 2 h, connectedAt)` (fuera de
+ * la ventana de «recién creado» de `classifyRef` y antes de conectar la cuenta: lo supo por otro lado).
+ */
+export function cancelEligibility(b: WaCancelInput, now: Date): { ok: true; e164: string } | { ok: false; reason: WaCancelBlockReason } {
+  if (!b.by || b.by.userId === null || b.by.userId === undefined) return { ok: false, reason: "not_staff" };
+  if (b.status !== "CANCELLED") return { ok: false, reason: "not_cancelled" };
+  if (b.cancelSource === null || !CANCEL_SOURCES.has(b.cancelSource)) return { ok: false, reason: "source" };
+  if (!b.patientId || !b.patient) return { ok: false, reason: "no_patient" };
+  const p = patientBlock(b.patient);
+  if (!p.ok) return p;
+  if (b.scheduledFor.getTime() <= now.getTime()) return { ok: false, reason: "past" };
+  const threshold = Math.max(now.getTime() - WA_CREATED_WINDOW_MS, b.connectedAt.getTime());
+  if (!b.noticeSent && b.createdAt.getTime() >= threshold) return { ok: false, reason: "unknown_to_patient" };
+  return { ok: true, e164: p.e164 };
+}
+
+// ── senderAllows / reminderWillSend (B4) ───────────────────────────────────────────────────────────────────────
+
+export type WaSenderPurpose = "notice" | "reminder";
+
+/**
+ * Las llaves y la plantilla de la cuenta ELEGIDA (D-WA2-1, sin segunda caída): `notice` = avisos de turno
+ * (agendado, reprogramado, serie, cancelación), `reminder` = el recordatorio de las 18:00.
+ */
+export function senderAllows(
+  sender: WaSender | null,
+  purpose: WaSenderPurpose,
+  templateStatus: WaTemplateStatus | null | undefined
+): { ok: true } | { ok: false; reason: "no_account" | "disabled" | "template_pending" } {
+  if (!sender) return { ok: false, reason: "no_account" };
+  const on = purpose === "reminder" ? sender.account.autoReminder : sender.account.autoBookingNotice;
+  if (!on) return { ok: false, reason: "disabled" };
+  if (templateStatus !== "APPROVED") return { ok: false, reason: "template_pending" };
+  return { ok: true };
+}
+
+export type WaReminderTenantInput = { status: string; subscriptionStatus: string };
+
+export type WaReminderWillSend =
+  | { ok: true; e164: string; accountId: string }
+  | { ok: false; reason: WaSkipReason | "disabled" | "tenant_inactive" };
+
+/**
+ * B4 · ¿Este turno recibe el recordatorio de WhatsApp de las 18:00? Única fuente para el cron que lo encola
+ * (`reminders-internal.ts`) y para la predicción de las 08:00 (`coverage-internal.ts`): si las dos usaran reglas
+ * propias, un turno podría quedarse sin mail (la predicción dijo «sale por WhatsApp») y sin WhatsApp (el cron dijo
+ * que no), que es justo lo que D-WA2-8 no puede permitir.
+ *
+ * Orden: el consultorio (activo y con la suscripción no cancelada, ZF2 de T6) → la cuenta elegida (llave y plantilla
+ * del recordatorio) → el turno y el paciente (`eligibility`, con el mínimo de 60′). `template` = estado de
+ * `BOOKING_REMINDER` en la cuenta de `sender`. La ventana («mañana») la pone el caller con `tomorrowWindowAR`.
+ */
+export function reminderWillSend(i: {
+  sender: WaSender | null;
+  template: WaTemplateStatus | null | undefined;
+  tenant: WaReminderTenantInput;
+  booking: Omit<WaEligibilityInput, "patient">;
+  patient: WaPatientConsentInput | null;
+  now: Date;
+}): WaReminderWillSend {
+  if (i.tenant.status !== "ACTIVE" || i.tenant.subscriptionStatus === "CANCELLED") return { ok: false, reason: "tenant_inactive" };
+  const s = senderAllows(i.sender, "reminder", i.template);
+  if (!s.ok) return s;
+  const e = eligibility({ ...i.booking, patient: i.patient }, i.now);
+  if (!e.ok) return e;
+  return { ok: true, e164: e.e164, accountId: i.sender!.account.id };
+}
+
 // ── groupSeries ────────────────────────────────────────────────────────────────────────────────────────────────
 
-export type WaSeriesItem = { bookingId: string; seriesId: string | null; programId: string | null; scheduledFor: Date };
+export type WaSeriesItem = {
+  bookingId: string;
+  seriesId: string | null;
+  programId: string | null;
+  scheduledFor: Date;
+  /**
+   * WA2-K2: id de la cuenta que lo manda (`resolveWaSender`). Dos turnos de la misma serie con remitentes distintos
+   * (el consultorio reconectó en medio, un plan con dos profesionales) son dos avisos: cada uno sale de su número.
+   * Ausente = un solo remitente (lo de antes de M42c).
+   */
+  senderId?: string | null;
+};
 
 export type WaSeriesGroup<T extends WaSeriesItem> = {
   /** `seriesId`, o `p.<programId>` si se agrupó por plan; null = turno suelto (se avisa con bc/bm). */
   seriesKey: string | null;
+  /** El `senderId` de sus turnos (todos el mismo); null si no lo traían. */
+  senderId: string | null;
   /** Ordenados por horario. */
   bookings: T[];
   /** El primero: su horario va en la plantilla y en la clave `bs:<serie>:<epoch>`. */
@@ -157,12 +302,16 @@ export type WaSeriesGroup<T extends WaSeriesItem> = {
 export function groupSeries<T extends WaSeriesItem>(items: ReadonlyArray<T>): WaSeriesGroup<T>[] {
   const byKey = new Map<string, T[]>();
   const singles: T[] = [];
+  const seriesOf = new Map<string, string>();
   for (const it of items) {
-    const key = it.seriesId ?? (it.programId ? `p.${it.programId}` : null);
-    if (key === null) {
+    const series = it.seriesId ?? (it.programId ? `p.${it.programId}` : null);
+    if (series === null) {
       singles.push(it);
       continue;
     }
+    // Clave compuesta (remitente, serie): `\u0000` no puede aparecer en un id.
+    const key = `${it.senderId ?? ""}\u0000${series}`;
+    seriesOf.set(key, series);
     const arr = byKey.get(key);
     if (arr) arr.push(it);
     else byKey.set(key, [it]);
@@ -175,9 +324,9 @@ export function groupSeries<T extends WaSeriesItem>(items: ReadonlyArray<T>): Wa
       continue;
     }
     const sorted = [...arr].sort(byTime);
-    groups.push({ seriesKey: key, bookings: sorted, first: sorted[0] });
+    groups.push({ seriesKey: seriesOf.get(key)!, senderId: sorted[0].senderId ?? null, bookings: sorted, first: sorted[0] });
   }
-  for (const s of singles) groups.push({ seriesKey: null, bookings: [s], first: s });
+  for (const s of singles) groups.push({ seriesKey: null, senderId: s.senderId ?? null, bookings: [s], first: s });
   return groups.sort((a, b) => byTime(a.first, b.first));
 }
 
@@ -191,7 +340,9 @@ export type WaIdemSpec =
   | { t: "bm"; bookingId: string; scheduledFor: Date }
   | { t: "bs"; seriesKey: string; scheduledFor: Date }
   | { t: "br"; bookingId: string; scheduledFor: Date }
-  | { t: "doc"; documentId: string; key: string };
+  | { t: "doc"; documentId: string; key: string }
+  | { t: "bx"; bookingId: string; scheduledFor: Date }
+  | { t: "bxs"; seriesKey: string; scheduledFor: Date };
 
 const epochS = (d: Date) => Math.floor(d.getTime() / 1000);
 
@@ -201,7 +352,10 @@ const epochS = (d: Date) => Math.floor(d.getTime() / 1000);
  *   - `bm:<id>:<epoch>` / `br:<id>:<epoch>`: uno por horario (si lo mueven de nuevo, es otro aviso; si el hook corre dos
  *     veces por el mismo movimiento, no);
  *   - `bs:<serie>:<epoch>`: uno por serie y primer horario;
- *   - `doc:<id>:<key>`: uno por documento compartido y versión.
+ *   - `doc:<id>:<key>`: uno por documento compartido y versión;
+ *   - `bx:<id>:<epoch>` (WA2-K2, B3): una cancelación por turno y horario (si se reactiva, se mueve y se vuelve a
+ *     cancelar, es otro aviso);
+ *   - `bxs:<serie>:<epoch del primero>`: una cancelación en lote por serie o plan (`seriesCount` en la fila).
  * Tira si la clave no cumple el CHECK: un id raro es un bug del caller, y mejor un error con nombre acá que un 23514
  * de la base en medio del hook.
  */
@@ -222,6 +376,12 @@ export function idemKey(spec: WaIdemSpec): string {
       break;
     case "doc":
       k = `doc:${spec.documentId}:${spec.key}`;
+      break;
+    case "bx":
+      k = `bx:${spec.bookingId}:${epochS(spec.scheduledFor)}`;
+      break;
+    case "bxs":
+      k = `bxs:${spec.seriesKey}:${epochS(spec.scheduledFor)}`;
       break;
   }
   if (!IDEM_KEY_RE.test(k)) throw new RangeError(`idemKey inválida para ${spec.t}`);

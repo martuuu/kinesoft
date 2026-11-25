@@ -16,7 +16,7 @@ import {
 } from "@/lib/whatsapp/graph";
 import { buildTemplateParams, TEST_TEMPLATE } from "@/lib/whatsapp/templates";
 import { buttonPayload, classifyGraphError, eligibility, nextMessageStatus, patientChannel, retryDelayMs } from "@/lib/whatsapp/logic";
-import { loadCredential, markAccountProblem } from "@/lib/whatsapp/account-internal";
+import { loadCredential, markAccountProblemFor } from "@/lib/whatsapp/account-internal";
 import { WA_TEST_DAILY_LIMIT } from "@/lib/whatsapp/account-types";
 import type {
   WaConsentStatus,
@@ -144,8 +144,19 @@ const TEMPLATE_KEY_OF: Partial<Record<WaMessageKind, WaTemplateKey>> = {
   BOOKINGS_UPDATED: "BOOKINGS_UPDATED",
   BOOKING_REMINDER: "BOOKING_REMINDER",
   DOCUMENT_SHARED: "DOCUMENT_SHARED",
+  // GA · WA2 (B3, D-WA2-7): cancelación de un turno (`cs_turno_cancelado_v1`) o de un lote (`cs_turnos_cancelados_v1`).
+  BOOKING_CANCELLED: "BOOKING_CANCELLED",
+  BOOKINGS_CANCELLED: "BOOKINGS_CANCELLED",
 };
 const BOOKING_KINDS = new Set<WaMessageKind>(["BOOKING_CREATED", "BOOKING_MOVED", "BOOKINGS_UPDATED", "BOOKING_REMINDER"]);
+/**
+ * GA · WA2 (B3): avisos de cancelación. Van aparte de `BOOKING_KINDS` porque el re-chequeo es el ESPEJO: el turno tiene
+ * que seguir CANCELLED (`eligibility` exige CONFIRMED y los saltearía a todos como `not_confirmed`). En un lote
+ * (`bxs:`), `bookingId` es el primer turno del lote: es el que se re-chequea y el que pone fecha y hora.
+ */
+const CANCEL_KINDS = new Set<WaMessageKind>(["BOOKING_CANCELLED", "BOOKINGS_CANCELLED"]);
+/** Plantillas con `{{count}}`: el «actualizados» y el lote de cancelados. */
+const COUNT_KINDS = new Set<WaMessageKind>(["BOOKINGS_UPDATED", "BOOKINGS_CANCELLED"]);
 /** El número vive solo en memoria: no se reintenta ni se drena. */
 const IN_MEMORY_KINDS = new Set<WaMessageKind>(["TEST", "REPLY"]);
 
@@ -357,6 +368,26 @@ export async function dispatch(id: string, o: DispatchOptions = {}): Promise<Dis
     to = e.e164;
     firstName = b.firstName ?? "";
     scheduledFor = b.scheduledFor;
+  } else if (CANCEL_KINDS.has(m.kind)) {
+    // GA · WA2 (B3) · re-chequeo de la cancelación, en este orden (el historial muestra el primero que falla):
+    //   1. sigue CANCELLED: si entre el encolado y el envío se reactivó (deshacer, «Restaurar»), avisar «se canceló»
+    //      de un turno vigente sería peor que no avisar → SKIPPED `reactivated`;
+    //   2. mismo horario: la cancelación era del horario de la fila; si el turno se movió después, el aviso es viejo;
+    //   3. el paciente: el mismo de la fila y con el consentimiento y el número de hoy (como el resto de los avisos).
+    // El «turno futuro» lo cuida `expiresAt = scheduledFor` (arriba); la barrera de acá es por si un caller lo encola
+    // con otro vencimiento: avisar la cancelación de un turno que ya pasó no le sirve a nadie.
+    const b = await loadBooking(m);
+    if (!b) return skip(m, "not_confirmed");
+    if (b.status !== "CANCELLED") return skip(m, "reactivated");
+    if (m.bookingScheduledFor?.getTime() !== b.scheduledFor.getTime()) return skip(m, "rescheduled");
+    if (b.scheduledFor.getTime() <= now.getTime()) return skip(m, "too_soon");
+    if (!b.patientId) return skip(m, "no_patient");
+    if (b.patientId !== m.patientId) return skip(m, "phone_changed");
+    const ch = patientChannel({ accountActive: true, templateApproved: true, patient: { phone: b.phone, waConsent: b.waConsent, waPhoneE164: b.waPhoneE164 } });
+    if (ch.state !== "ready" || !b.waPhoneE164) return skip(m, ch.state === "blocked" ? ch.reason : "no_consent");
+    to = b.waPhoneE164;
+    firstName = b.firstName ?? "";
+    scheduledFor = b.scheduledFor;
   } else if (m.kind === "DOCUMENT_SHARED") {
     const p = await loadPatient(m);
     const ch = patientChannel({ accountActive: true, templateApproved: true, patient: p ? { phone: p.phone, waConsent: p.waConsent, waPhoneE164: p.waPhoneE164 } : null });
@@ -406,7 +437,7 @@ export async function dispatch(id: string, o: DispatchOptions = {}): Promise<Dis
       firstName,
       clinicName: ctx.clinicName,
       scheduledFor,
-      count: m.kind === "BOOKINGS_UPDATED" ? m.seriesCount : null,
+      count: COUNT_KINDS.has(m.kind) ? m.seriesCount : null,
     });
     const components = templateSendComponents(built, {
       buttonPayloads: m.kind === "BOOKING_REMINDER" ? [buttonPayload("confirm", m.id), buttonPayload("cancel", m.id)] : [],
@@ -459,7 +490,7 @@ async function graphFailure(m: Claimed, e: GraphErr, now: Date): Promise<Dispatc
   const r = await fail(m, e.errorCode, e.errorClass, now);
   // REAUTH / medio de pago / cuenta: lo marca la cuenta (un aviso por día a los titulares). En su propia tx.
   try {
-    await markAccountProblem(m.tenantId, e.errorClass, okCode(e.errorCode, e.errorClass));
+    await markAccountProblemFor({ accountId: m.accountId, tenantId: m.tenantId }, e.errorClass, okCode(e.errorCode, e.errorClass));
   } catch (err) {
     logger.error("whatsapp.outbox.mark_problem_failed", { tenantId: m.tenantId, error: (err as Error)?.name });
   }
@@ -583,7 +614,7 @@ export async function applyStatus(i: {
 }): Promise<{ applied: boolean; messageId: string | null; status: WaMessageStatus | null }> {
   const incoming = STATUS_OF[i.status];
   if (!incoming || typeof i.wamid !== "string" || !i.wamid) return { applied: false, messageId: null, status: null };
-  const select = { id: true, status: true, wamid: true, sentAt: true, deliveredAt: true } as const;
+  const select = { id: true, accountId: true, status: true, wamid: true, sentAt: true, deliveredAt: true } as const;
   let row = await prismaService.whatsAppMessage.findFirst({ where: { wamid: i.wamid, tenantId: i.tenantId }, select });
   if (!row && i.callbackData) {
     row = await prismaService.whatsAppMessage.findFirst({ where: { id: i.callbackData, tenantId: i.tenantId, wamid: null }, select });
@@ -611,7 +642,7 @@ export async function applyStatus(i: {
   if (n.count === 0) return { applied: false, messageId: row.id, status: row.status };
   if (cls) {
     try {
-      await markAccountProblem(i.tenantId, cls.errorClass, cls.errorCode);
+      await markAccountProblemFor({ accountId: row.accountId, tenantId: i.tenantId }, cls.errorClass, cls.errorCode);
     } catch (err) {
       logger.error("whatsapp.outbox.mark_problem_failed", { tenantId: i.tenantId, error: (err as Error)?.name });
     }
@@ -622,11 +653,20 @@ export async function applyStatus(i: {
 // ── cancelQueued / expireOverdue ───────────────────────────────────────────────────────────────────────────────
 
 /**
- * Alcance: el consultorio, una cuenta, o (ZF2) un DESTINATARIO de una cuenta (`toHash`: la BAJA del paciente cancela lo
- * encolado a ese número, también lo que no tiene paciente). El destinatario exige la cuenta: un hash suelto por
- * consultorio cancelaría también lo de una cuenta vieja reconectada.
+ * Alcance: el consultorio, una cuenta, un DESTINATARIO de una cuenta (ZF2) o un destinatario en TODO el consultorio.
+ *   - `{ tenantId, accountId, toHash }`: lo encolado a ese número por esa cuenta.
+ *   - `{ tenantId, toHash }` (GA · WA2, «Webhook y respuestas»): la BAJA. Desde WA2 un consultorio tiene varias cuentas
+ *     (la suya y las de sus profesionales) y la BAJA que llega por cualquiera revoca el consentimiento en todo el
+ *     tenant: lo encolado al número por las OTRAS cuentas tampoco tiene que salir. Antes (ZF2) se exigía la cuenta por
+ *     miedo a cancelar lo de una cuenta vieja reconectada; con la regla nueva eso es justamente lo buscado (la
+ *     revocación es del paciente, no del número del remitente), y el `tenantId` sigue siendo la barrera: nunca toca
+ *     otro consultorio aunque el hash coincida.
  */
-type Scope = { tenantId: string; accountId: string; toHash: string } | { accountId: string; tenantId: string } | { tenantId: string };
+type Scope =
+  | { tenantId: string; accountId: string; toHash: string }
+  | { tenantId: string; toHash: string }
+  | { accountId: string; tenantId: string }
+  | { tenantId: string };
 
 /**
  * Cancela lo QUEUED (C-WA6 `disconnect`, PARTNER_REMOVED, la BAJA del paciente). Lo SENDING no: un envío en vuelo ya
@@ -688,7 +728,11 @@ export async function enqueueTest(o: {
   }
   return prismaService.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "WhatsAppAccount" WHERE "id" = ${o.accountId} AND "tenantId" = ${o.tenantId} FOR UPDATE`;
-    const used = await tx.whatsAppMessage.count({ where: { tenantId: o.tenantId, kind: "TEST", createdAt: { gte: arDayStart(now) } } });
+    // GA · WA2: el tope es POR CUENTA (cada número tiene su propio límite en Meta y su dueño: el Titular probando el del
+    // consultorio no le gasta las pruebas al profesional que conecta el suyo, y viceversa).
+    const used = await tx.whatsAppMessage.count({
+      where: { tenantId: o.tenantId, accountId: o.accountId, kind: "TEST", createdAt: { gte: arDayStart(now) } },
+    });
     if (used >= WA_TEST_DAILY_LIMIT) return { ok: false as const, error: "limit" as const };
     const [id] = await enqueueInTx(tx, [
       {

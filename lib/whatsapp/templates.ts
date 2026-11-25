@@ -104,6 +104,37 @@ export const TEMPLATE_SPECS: Record<WaTemplateKey, WaTemplateSpec> = {
     params: ["firstName", "clinicName"],
     example: ["Martina", "Consultorio Sur"],
   },
+  // GA WA2 (D-WA2-7, B3): aviso de cancelación. Mismo molde que las otras: solo nombre, consultorio, fecha/hora AR y
+  // conteo (nada del servicio, del profesional ni del motivo, que puede ser clínico). Sin botones: el paciente no
+  // confirma nada; si escribe, le contesta la respuesta automática con el contacto del consultorio.
+  BOOKING_CANCELLED: {
+    key: "BOOKING_CANCELLED",
+    name: "cs_turno_cancelado_v1",
+    language: "es_AR",
+    category: "UTILITY",
+    specVersion: 1,
+    header: null,
+    body: "Hola {{1}}, se canceló tu turno en {{2}} del {{3}} a las {{4}} h. Si querés otro horario, comunicate con el consultorio.",
+    footer: TEMPLATE_FOOTER,
+    buttons: [],
+    params: ["firstName", "clinicName", "date", "time"],
+    example: ["Martina", "Consultorio Sur", "jueves 23/10", "09:30"],
+  },
+  // Lote (serie o plan cancelado entero, `bxs:` con `seriesCount` 2..500): UN mensaje con el conteo y el primer horario,
+  // como `cs_turnos_actualizados_v1`.
+  BOOKINGS_CANCELLED: {
+    key: "BOOKINGS_CANCELLED",
+    name: "cs_turnos_cancelados_v1",
+    language: "es_AR",
+    category: "UTILITY",
+    specVersion: 1,
+    header: null,
+    body: "Hola {{1}}, en {{2}} se cancelaron {{3}} de tus turnos; el primero era el {{4}} a las {{5}} h. Si querés reprogramarlos, comunicate con el consultorio.",
+    footer: TEMPLATE_FOOTER,
+    buttons: [],
+    params: ["firstName", "clinicName", "count", "date", "time"],
+    example: ["Martina", "Consultorio Sur", "4", "lunes 27/10", "10:00"],
+  },
 };
 
 // ── Fecha y hora AR ────────────────────────────────────────────────────────────────────────────────────────────

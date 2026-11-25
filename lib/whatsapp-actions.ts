@@ -59,7 +59,7 @@ const COPY = {
   invalid: "Pedido inválido.",
   noSession: "No pudimos verificar tu sesión. Volvé a iniciar sesión y probá de nuevo.",
   unavailable: "WhatsApp no está disponible en este momento. Probá de nuevo en unos minutos.",
-  noAccount: "El consultorio no tiene WhatsApp conectado.",
+  noAccount: "Ni el consultorio ni el profesional tienen WhatsApp conectado.",
   testNoAccount: "Conectá WhatsApp (y esperá a que quede «Conectado») antes de mandar una prueba.",
   testLimit: `Ya hiciste las ${WA_TEST_DAILY_LIMIT} pruebas de hoy. Probá de nuevo mañana.`,
   badPhone: "Ingresá un celular argentino con código de área (por ejemplo, 11 2345-6789).",

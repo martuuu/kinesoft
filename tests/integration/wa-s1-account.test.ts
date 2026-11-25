@@ -267,7 +267,7 @@ describe.skipIf(!RUN)("[WA-S1] cuenta de WhatsApp del consultorio", () => {
       },
     });
     const r = await completeWhatsAppConnect({ code: signup.code, wabaId: signup.wabaId, phoneNumberId: signup.phoneNumberId, nonce: start.nonce });
-    expect(r).toEqual({ ok: false, error: expect.stringContaining("otro consultorio") });
+    expect(r).toEqual({ ok: false, error: expect.stringContaining("otra cuenta") });
     expect(await liveAccounts()).toHaveLength(0);
     expect(await credentials()).toHaveLength(0);
   });

@@ -31,7 +31,7 @@ import { rateLimit, rateLimitedMessage } from "@/lib/rate-limit";
 import { normalizeArMobile } from "@/lib/phone-e164";
 import { logger } from "@/lib/logger";
 import { maskPhone } from "@/lib/whatsapp/crypto";
-import { WA_CONSENT_VERSION, type WaConsentStatus } from "@/lib/whatsapp/types";
+import { WA_CONSENT_VERSION, isWaConsentVersionValid, type WaConsentStatus } from "@/lib/whatsapp/types";
 import type { ActionResult } from "@/lib/validation";
 
 const Slug = z.string().trim().min(1).max(100);
@@ -123,7 +123,7 @@ export async function getMyWhatsAppConsent(slug: string): Promise<{
     phoneMasked: n.ok ? maskPhone(n.e164) : null,
     phoneValid: n.ok,
     phoneChanged: p.waConsent === "GRANTED" && (!n.ok || n.e164 !== p.waPhoneE164),
-    versionOutdated: p.waConsent === "GRANTED" && p.waConsentVersion !== WA_CONSENT_VERSION,
+    versionOutdated: p.waConsent === "GRANTED" && !isWaConsentVersionValid(p.waConsentVersion),
     currentVersion: WA_CONSENT_VERSION,
   };
 }

@@ -31,7 +31,7 @@ type WizardClinic = PublicClinic & { vertical?: TenantVertical | null };
  * falla hasta que coincidan) y sube `WA_CONSENT_VERSION`.
  */
 export const TURNERO_WA_CONSENT_TEXT = // claim-ok: lib/public-booking-types.ts:92
-  "Vas a recibir por WhatsApp avisos de tus turnos (cuando se agendan, se reprograman y el día anterior) desde el número del consultorio. Los mensajes no incluyen datos de salud. Podés darte de baja cuando quieras respondiendo BAJA.";
+  "Vas a recibir por WhatsApp avisos de tus turnos (cuando se agendan, se reprograman, se cancelan y el día anterior) desde el número del consultorio o del profesional que te atiende. Los mensajes no incluyen datos de salud. Podés darte de baja cuando quieras respondiendo BAJA.";
 export const TURNERO_WA_CONSENT_LABEL = "Quiero recibir avisos de mis turnos por WhatsApp"; // claim-ok: lib/public-booking-types.ts:92
 
 /**

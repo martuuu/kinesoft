@@ -29,7 +29,7 @@ import { WA_MESSAGE_STATUSES } from "@/lib/whatsapp/types";
 const AT = new Date("2026-10-23T12:30:00.000Z");
 
 describe("[WA-P1] TEMPLATE_SPECS", () => {
-  it("[WA-P1] las 5 plantillas: nombres del contrato, es_AR, UTILITY y el pie de baja", () => {
+  it("[WA-P1] las 7 plantillas (5 de T6 + 2 de cancelación de GA WA2): nombres del contrato, es_AR, UTILITY y el pie de baja", () => {
     expect(Object.keys(TEMPLATE_SPECS).sort()).toEqual([...WA_TEMPLATE_KEYS].sort());
     expect(Object.fromEntries(WA_TEMPLATE_KEYS.map((k) => [k, TEMPLATE_SPECS[k].name]))).toEqual({
       BOOKING_CREATED: "cs_turno_agendado_v1",
@@ -37,6 +37,9 @@ describe("[WA-P1] TEMPLATE_SPECS", () => {
       BOOKINGS_UPDATED: "cs_turnos_actualizados_v1",
       BOOKING_REMINDER: "cs_recordatorio_turno_v1",
       DOCUMENT_SHARED: "cs_documento_v1",
+      // GA WA2 (D-WA2-7).
+      BOOKING_CANCELLED: "cs_turno_cancelado_v1",
+      BOOKINGS_CANCELLED: "cs_turnos_cancelados_v1",
     });
     expect(TEMPLATE_FOOTER).toBe("Respondé BAJA para no recibir más avisos.");
     for (const k of WA_TEMPLATE_KEYS) {

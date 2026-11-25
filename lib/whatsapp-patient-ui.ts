@@ -17,7 +17,7 @@ import { patientAccessFor } from "@/lib/visibility";
 import { clinicalNoteGateInTx } from "@/lib/clinical-notes-internal";
 import { normalizeArMobile } from "@/lib/phone-e164";
 import { patientChannel } from "@/lib/whatsapp/logic";
-import { WA_CONSENT_VERSION } from "@/lib/whatsapp/types";
+import { WA_CONSENT_VERSION, isWaConsentVersionValid } from "@/lib/whatsapp/types";
 import { tenantWhatsAppActive } from "@/lib/whatsapp-patient-ui-internal";
 import type { PatientWaConsentState, PatientWaShareInfo } from "@/lib/whatsapp-patient-ui-types";
 
@@ -60,7 +60,7 @@ export async function getPatientWhatsAppConsentState(input: {
           source: p.waConsentSource ?? null,
           phoneValid: n.ok,
           phoneChanged: p.waConsent === "GRANTED" && (!n.ok || n.e164 !== p.waPhoneE164),
-          versionOutdated: p.waConsent === "GRANTED" && p.waConsentVersion !== WA_CONSENT_VERSION,
+          versionOutdated: p.waConsent === "GRANTED" && !isWaConsentVersionValid(p.waConsentVersion),
         },
       };
     });

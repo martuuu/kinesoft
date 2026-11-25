@@ -116,7 +116,7 @@ export async function runWhatsAppBookingHook(
     for (const b of rows) {
       const ref = byId.get(b.id)!;
       const cls = classifyRef(ref, b, now, connectedAt);
-      if (!cls) continue;
+      if (!cls || cls === "cancelled") continue; // WA2-K2: la cancelación la arma WA2-HOOK con cancelEligibility (B3)
       const e = eligibility(
         {
           status: b.status,

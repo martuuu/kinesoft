@@ -12,13 +12,15 @@ import { PATH_HINTS, pathHintText } from "@/lib/path-hints";
 import { AR_OFFSET, toARDateKey } from "@/lib/datetime-ar";
 import { SecretBoxError, openSecret, sealSecret, sealedKid, waCredentialAad } from "@/lib/secret-box";
 import { getSessionUser } from "@/lib/session-user";
-import { WA_SIGNUP_COOKIE, readSignupState, waSignupCookieOptions } from "@/lib/whatsapp/crypto";
+import { WA_SIGNUP_COOKIE, readSignupState, waSignupCookieOptions, type WaSignupTarget } from "@/lib/whatsapp/crypto";
+import { bookablePractitionerWhere } from "@/lib/practitioner-scope";
 import {
   GRAPH_TIMEOUT_MS,
   createTemplate,
   debugToken,
   documentHeaderSamplePdf,
   exchangeCode,
+  getPhone,
   listPhoneNumbers,
   listTemplates,
   registerPhone,
@@ -27,8 +29,10 @@ import {
   unsubscribeApp,
   uploadHeaderSample,
   type GraphErr,
+  type GraphPhone,
 } from "@/lib/whatsapp/graph";
 import { TEMPLATE_SPECS } from "@/lib/whatsapp/templates";
+import { validateAutoReply, type AutoReplyValidation } from "@/lib/whatsapp/auto-reply";
 import { cancelQueuedInTx, sendTest } from "@/lib/whatsapp/outbox-internal";
 import {
   WA_TEMPLATE_KEYS,
@@ -66,6 +70,26 @@ import {
  *   - Cache: todo escritor revalida `tags.whatsappAccount(tenantId)` DESPUÉS del commit (adentro, un rollback dejaría
  *     el cache invalidado contra datos viejos y otro request lo volvería a llenar con el estado previo).
  */
+
+/*
+ * GA WA2 (W1a, WA2-ACC; diseño `wip-20/ga-wa2-design.md` §B, ADR-062) · Desde M42c un consultorio tiene a lo sumo UNA
+ * cuenta viva del consultorio (`practitionerId` NULL) y UNA por profesional (número propio). Todo lo que antes buscaba
+ * «la cuenta viva del tenant» ahora lee/escribe por `accountId` (o por target: consultorio | profesional). Los
+ * wrappers por `tenantId` que quedan (`getLiveAccountCached`, `markAccountProblem`, `disconnect({tenantId})`) apuntan
+ * a la del CONSULTORIO y están deprecados hasta que W2 migre a sus llamadores (Z los borra).
+ */
+
+/**
+ * Target de un alta o de una lectura por dueño de la cuenta (GA WA2). Mismo tipo que viaja en la cookie del alta. No
+ * es `WaConnectTarget` de `account-types.ts` (el «kind» suelto, client-safe): este lleva el `practitionerId`.
+ */
+export type WaAccountTarget = WaSignupTarget;
+const CLINIC: WaAccountTarget = { kind: "clinic" };
+/** `practitionerId` del where para un target: NULL = la cuenta del consultorio. */
+const ownerOf = (t: WaAccountTarget): string | null => (t.kind === "practitioner" ? t.practitionerId : null);
+/** Where de UNA cuenta: por id si viene; si no, por target (default: la del consultorio). El `tenantId` va aparte. */
+const accountWhere = (o: { accountId?: string; target?: WaAccountTarget }): Prisma.WhatsAppAccountWhereInput =>
+  o.accountId ? { id: o.accountId } : { practitionerId: ownerOf(o.target ?? CLINIC) };
 
 /** Presupuesto de los pasos retomables en un request (C-WA6): lo que falte lo sigue `resumeSetup`. */
 export const WA_SETUP_BUDGET_MS = 20_000;
@@ -154,8 +178,16 @@ export type CompleteSignupInput = {
   actor: { userId: string; tenantId: string };
   code: string;
   wabaId: string;
-  phoneNumberId: string;
+  /**
+   * GA WA2: opcional. El `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING` de coexistencia solo trae `waba_id` (hallazgo 2):
+   * sin número, el server toma el ÚNICO número del WABA (0 o más de uno → `phone_not_in_waba`).
+   */
+  phoneNumberId?: string | null;
   nonce: string;
+  /** GA WA2: de quién es el número. Sin valor = el consultorio (compat hasta que W2 migre la action). */
+  target?: WaAccountTarget;
+  /** GA WA2 (D-WA2-6): alta de coexistencia (el número sigue en la app WhatsApp Business). Sin valor = false. */
+  coexistence?: boolean;
 };
 export type CompleteSignupResult = { ok: true; accountId: string; outcome: WaSetupOutcome } | { ok: false; error: WaSignupError };
 
@@ -166,20 +198,28 @@ const graphSignupError = (r: GraphErr, otherwise: WaSignupError): WaSignupError 
 
 /**
  * C-WA6 `completeSignup`, en este orden (cada paso corta antes de escribir nada):
- *   1. La cookie `kine_wa_signup` es de este usuario, esta sesión, este consultorio y este intento (nonce). Se borra
- *      apenas se lee, pase lo que pase: el `code` de Meta también es de un solo uso.
+ *   1. La cookie `kine_wa_signup` es de este usuario, esta sesión, este consultorio, este intento (nonce) y, desde GA
+ *      WA2, este target y esta modalidad (coexistencia o no). Se borra apenas se lee, pase lo que pase: el `code` de
+ *      Meta también es de un solo uso.
+ *   1b. GA WA2: un alta propia exige que el profesional sea de este consultorio, esté activo (membresía sin
+ *      `disabledAt`) y sea el del usuario que conecta (D-WA2-4: el Titular ve y desconecta, no conecta por otro).
  *   2. Canjea el `code` (vive 30 s).
  *   3. `debug_token`: `app_id` = el nuestro, `is_valid`, y el WABA dentro de los `target_ids` de LOS DOS scopes. Sin
  *      esto, un consultorio podría pegar el WABA de otro negocio (el `wabaId` viene del cliente) y el token igual
  *      serviría si el system user tuviera acceso a los dos.
- *   4. El número está en ese WABA (el `phoneNumberId` también viene del cliente).
- *   5. Número o WABA vivo en OTRO consultorio → `in_use` (los índices parciales de M15 lo garantizan igual; el chequeo
- *      previo es para devolver el motivo en vez de un P2002).
+ *   4. El número está en ese WABA (el `phoneNumberId` también viene del cliente). Sin `phoneNumberId` (el FINISH de
+ *      coexistencia solo trae `waba_id`), el WABA tiene que tener UN número: con 0 o con varios no adivinamos.
+ *   5. Número o WABA vivo en OTRA cuenta → `in_use` (D-WA2-2: un número/WABA en una sola cuenta de toda la plataforma;
+ *      un profesional no puede conectar el número del consultorio). Los índices parciales lo garantizan igual: el
+ *      chequeo previo es para devolver el motivo en vez de un P2002. Si el MISMO target tenía otro número vivo, se
+ *      desconecta primero (solo ese: la cuenta del consultorio no toca las de los profesionales ni al revés).
  *   6. Sella token + PIN aleatorio y deja la cuenta en SETUP/TOKEN, en una tx.
  *   7. Corre los pasos retomables con el presupuesto de 20 s.
  */
 export async function completeSignup(i: CompleteSignupInput): Promise<CompleteSignupResult> {
   const { tenantId, userId } = i.actor;
+  const target = i.target ?? CLINIC;
+  const coexistence = i.coexistence === true;
   const mode = whatsappMode();
   if (mode === "off") return { ok: false, error: "expired" };
 
@@ -189,10 +229,22 @@ export async function completeSignup(i: CompleteSignupInput): Promise<CompleteSi
   jar.set(WA_SIGNUP_COOKIE, "", { ...waSignupCookieOptions(), maxAge: 0 });
   const user = await getSessionUser();
   if (!user || user.id !== userId || !user.sessionId) return { ok: false, error: "expired" };
-  const st = readSignupState(raw, { userId, sessionId: user.sessionId, tenantId, nonce: i.nonce });
+  const st = readSignupState(raw, { userId, sessionId: user.sessionId, tenantId, nonce: i.nonce, target, coexistence });
   if ("error" in st) {
     logger.info("whatsapp.signup.state_rejected", { tenantId, reason: st.error });
     return { ok: false, error: "expired" };
+  }
+
+  // 1b. El profesional del alta propia.
+  if (target.kind === "practitioner") {
+    const prac = await prismaService.practitioner.findFirst({
+      where: { id: target.practitionerId, userId, ...bookablePractitionerWhere(tenantId, { includeDisabledFilter: true }) },
+      select: { id: true },
+    });
+    if (!prac) {
+      logger.info("whatsapp.signup.practitioner_rejected", { tenantId });
+      return { ok: false, error: "expired" };
+    }
   }
 
   // 2. Canje del code.
@@ -218,22 +270,30 @@ export async function completeSignup(i: CompleteSignupInput): Promise<CompleteSi
     return { ok: false, error: "scopes" };
   }
 
-  // 4. El número es del WABA.
+  // 4. El número es del WABA (o el único del WABA, si el FINISH no lo trajo).
   const phones = await listPhoneNumbers(token, i.wabaId);
   if (!phones.ok) return { ok: false, error: graphSignupError(phones, "scopes") };
-  const phone = phones.data.find((p) => p.id === i.phoneNumberId);
+  let phone: GraphPhone | undefined;
+  if (i.phoneNumberId) phone = phones.data.find((p) => p.id === i.phoneNumberId);
+  else if (phones.data.length === 1) phone = phones.data[0];
+  else logger.info("whatsapp.signup.phone_ambiguous", { tenantId, count: phones.data.length });
   if (!phone) return { ok: false, error: "phone_not_in_waba" };
+  const phoneNumberId = phone.id;
 
-  // 5. Si este consultorio tenía OTRO número vivo, se desconecta primero (con su unsubscribe, que necesita su token y
-  //    va fuera de la tx). Reconectar el MISMO número reusa la fila (ver `persistConnection`).
+  // 5. Otra cuenta viva con ese número/WABA → in_use. El mismo target con OTRO número → se desconecta primero (con su
+  //    unsubscribe, que necesita su token y va fuera de la tx). Reconectar el MISMO número reusa la fila (ver
+  //    `persistConnection`).
   const current = await prismaService.whatsAppAccount.findFirst({
-    where: { tenantId, status: { not: "DISCONNECTED" } },
+    where: { tenantId, practitionerId: ownerOf(target), status: { not: "DISCONNECTED" } },
     select: { id: true, wabaId: true, phoneNumberId: true },
   });
+  const sameNumber = current !== null && current.wabaId === i.wabaId && current.phoneNumberId === phoneNumberId;
+  if (await isTakenElsewhere(prismaService, i.wabaId, phoneNumberId, current?.id ?? null)) {
+    return { ok: false, error: "in_use" };
+  }
   let replacedAccountId: string | null = null;
-  if (current && (current.wabaId !== i.wabaId || current.phoneNumberId !== i.phoneNumberId)) {
-    if (await isTakenElsewhere(prismaService, tenantId, i.wabaId, i.phoneNumberId)) return { ok: false, error: "in_use" };
-    const d = await disconnect({ tenantId, byUserId: userId });
+  if (current && !sameNumber) {
+    const d = await disconnect({ accountId: current.id, tenantId, byUserId: userId });
     if (d.ok) replacedAccountId = current.id;
   }
 
@@ -245,8 +305,10 @@ export async function completeSignup(i: CompleteSignupInput): Promise<CompleteSi
       tenantId,
       userId,
       mode,
+      target,
+      coexistence,
       wabaId: i.wabaId,
-      phoneNumberId: i.phoneNumberId,
+      phoneNumberId,
       token,
       tokenExpiresAt: expiresAt,
       phone: {
@@ -260,7 +322,7 @@ export async function completeSignup(i: CompleteSignupInput): Promise<CompleteSi
     });
   } catch (err) {
     if (err instanceof InUse) return { ok: false, error: "in_use" };
-    // Dos altas a la vez con el mismo número/WABA (o el mismo consultorio): los parciales de M15 dejan pasar una.
+    // Dos altas a la vez con el mismo número/WABA (o el mismo target): los parciales de M15/M42c dejan pasar una.
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       logger.warn("whatsapp.signup.race", { tenantId });
       return { ok: false, error: "in_use" };
@@ -273,13 +335,22 @@ export async function completeSignup(i: CompleteSignupInput): Promise<CompleteSi
   // 7. Pasos retomables.
   const outcome = await runSetupSteps(tenantId, accountId, Date.now() + WA_SETUP_BUDGET_MS);
   revalidateAccount(tenantId);
-  logger.info("whatsapp.signup.connected", { tenantId, accountId, step: outcome.setupStep, done: outcome.done });
+  logger.info("whatsapp.signup.connected", { tenantId, accountId, target: target.kind, coexistence, step: outcome.setupStep, done: outcome.done });
   return { ok: true, accountId, outcome };
 }
 
-async function isTakenElsewhere(db: Db, tenantId: string, wabaId: string, phoneNumberId: string): Promise<boolean> {
+/**
+ * GA WA2 (D-WA2-2): ¿el número o el WABA están vivos en OTRA cuenta, de este consultorio o de cualquier otro? Antes
+ * miraba solo otros consultorios (había una cuenta por tenant); ahora la cuenta del consultorio y las de sus
+ * profesionales compiten por el mismo número. `exceptAccountId` = la cuenta del MISMO target que se reusa o se reemplaza.
+ */
+async function isTakenElsewhere(db: Db, wabaId: string, phoneNumberId: string, exceptAccountId: string | null): Promise<boolean> {
   const taken = await db.whatsAppAccount.findFirst({
-    where: { tenantId: { not: tenantId }, status: { not: "DISCONNECTED" }, OR: [{ phoneNumberId }, { wabaId }] },
+    where: {
+      ...(exceptAccountId ? { id: { not: exceptAccountId } } : {}),
+      status: { not: "DISCONNECTED" },
+      OR: [{ phoneNumberId }, { wabaId }],
+    },
     select: { id: true },
   });
   return taken !== null;
@@ -289,6 +360,8 @@ type PersistInput = {
   tenantId: string;
   userId: string;
   mode: WaAccountMode;
+  target: WaAccountTarget;
+  coexistence: boolean;
   wabaId: string;
   phoneNumberId: string;
   token: string;
@@ -298,21 +371,28 @@ type PersistInput = {
 };
 
 /**
- * La cuenta queda SETUP/TOKEN con la credencial sellada. Reconectar el MISMO número (cuenta en REAUTH, o el Titular
- * que repite el alta) reusa la fila y CONSERVA el PIN: el número ya está registrado en Meta con ese PIN y uno nuevo
- * daría 133005 en el paso REGISTERED. Una cuenta nueva estrena PIN aleatorio.
+ * La cuenta queda SETUP/TOKEN con la credencial sellada. Reconectar el MISMO número del MISMO target (cuenta en
+ * REAUTH, o quien repite el alta) reusa la fila y CONSERVA el PIN: el número ya está registrado en Meta con ese PIN y
+ * uno nuevo daría 133005 en el paso REGISTERED. Una cuenta nueva estrena PIN aleatorio. En coexistencia el PIN se
+ * sella igual (`pinBox` NOT NULL) y no se usa: el número no pasa por `/register`.
+ *
+ * GA WA2: estampa `practitionerId` (target) y `coexistence`; con coexistencia `autoReplyText = false` (D-WA2-6: el
+ * número sigue en la app y lo atiende una persona: una respuesta automática diciendo que nadie lee sería falsa).
  */
 async function persistConnection(p: PersistInput): Promise<string> {
   const now = new Date();
+  const practitionerId = ownerOf(p.target);
   return prismaService.$transaction(async (tx) => {
-    if (await isTakenElsewhere(tx, p.tenantId, p.wabaId, p.phoneNumberId)) throw new InUse();
     const live = await tx.whatsAppAccount.findFirst({
-      where: { tenantId: p.tenantId, status: { not: "DISCONNECTED" }, wabaId: p.wabaId, phoneNumberId: p.phoneNumberId },
+      where: { tenantId: p.tenantId, practitionerId, status: { not: "DISCONNECTED" }, wabaId: p.wabaId, phoneNumberId: p.phoneNumberId },
       select: { id: true },
     });
+    if (await isTakenElsewhere(tx, p.wabaId, p.phoneNumberId, live?.id ?? null)) throw new InUse();
     const accountData = {
       mode: p.mode,
       ...p.phone,
+      coexistence: p.coexistence,
+      ...(p.coexistence ? { autoReplyText: false } : {}),
       status: "SETUP" as const,
       setupStep: "TOKEN" as const,
       lastErrorCode: null,
@@ -339,7 +419,7 @@ async function persistConnection(p: PersistInput): Promise<string> {
       }
     } else {
       const created = await tx.whatsAppAccount.create({
-        data: { tenantId: p.tenantId, wabaId: p.wabaId, phoneNumberId: p.phoneNumberId, ...accountData },
+        data: { tenantId: p.tenantId, practitionerId, wabaId: p.wabaId, phoneNumberId: p.phoneNumberId, ...accountData },
         select: { id: true },
       });
       accountId = created.id;
@@ -358,14 +438,21 @@ async function persistConnection(p: PersistInput): Promise<string> {
         data: { tenantId: p.tenantId, accountId, ...sealed, tokenExpiresAt: p.tokenExpiresAt },
       });
     }
-    // Sin token, PIN ni teléfono: alcanza con qué cuenta quedó y si reemplazó a otra.
+    // Sin token, PIN ni teléfono: alcanza con qué cuenta quedó, de quién y si reemplazó a otra.
     await auditInTx(tx, {
       tenantId: p.tenantId,
       actorId: p.userId,
       action: WA_ACCOUNT_AUDIT.connect,
       entity: "WhatsAppAccount",
       entityId: accountId,
-      payload: { mode: p.mode, reconnected: live !== null, replacedAccountId: p.replacedAccountId },
+      payload: {
+        mode: p.mode,
+        reconnected: live !== null,
+        replacedAccountId: p.replacedAccountId,
+        target: p.target.kind,
+        practitionerId,
+        coexistence: p.coexistence,
+      },
     });
     return accountId;
   });
@@ -380,10 +467,25 @@ const NEXT_STEP: Record<Exclude<WaSetupStep, "DONE">, WaSetupStep> = {
   TEMPLATES: "DONE",
 };
 
-const STEP_SELECT = { status: true, setupStep: true, wabaId: true, phoneNumberId: true, lastErrorCode: true } as const;
+const STEP_SELECT = { status: true, setupStep: true, wabaId: true, phoneNumberId: true, lastErrorCode: true, coexistence: true } as const;
 
 /**
- * TOKEN → SUBSCRIBED (la app recibe los webhooks del WABA) → REGISTERED (el número entra a la Cloud API con el PIN)
+ * GA WA2 (coexistencia, S15): el número de la app WhatsApp Business ya queda en la Cloud API con el alta de
+ * coexistencia; `/register` no corresponde (Meta lo rechaza y pedirle el PIN al dueño de la app sería otro problema).
+ * El paso REGISTERED se asienta verificando con `GET /{phone}?fields=is_on_biz_app,platform_type`: sigue en la app Y
+ * está en la Cloud API. Si no, el paso queda en SUBSCRIBED con `coexistence_unverified` y «Continuar» lo reintenta.
+ */
+async function verifyCoexistence(token: string, phoneNumberId: string, o: { timeoutMs: number }): Promise<{ ok: true } | GraphErr> {
+  const r = await getPhone(token, phoneNumberId, o);
+  if (!r.ok) return r;
+  if (r.data.isOnBizApp === true && r.data.platformType === "CLOUD_API") return { ok: true };
+  // Sin clase de cuenta («account» marcaría un problema y avisaría): es un paso del alta que se reintenta.
+  return { ok: false, kind: "invalid", status: r.status, code: null, subcode: null, errorClass: "retry", errorCode: "coexistence_unverified", retryable: false };
+}
+
+/**
+ * TOKEN → SUBSCRIBED (la app recibe los webhooks del WABA) → REGISTERED (el número entra a la Cloud API con el PIN;
+ * en coexistencia, se verifica que ya esté: `verifyCoexistence`)
  * → TEMPLATES (las 5 de `TEMPLATE_SPECS` en revisión) → DONE + ACTIVE. Cada paso se asienta con un CAS sobre el paso
  * anterior (dos pestañas que retoman a la vez no saltean ni repiten), y un error deja la cuenta EN el paso que falló con
  * `lastErrorCode`: `resumeSetup` sigue desde ahí. Plantillas en revisión NO frenan el ACTIVE: cada envío exige su
@@ -420,7 +522,11 @@ async function runSetupSteps(tenantId: string, accountId: string, deadline: numb
     const step = acc.setupStep;
     let r: { ok: true } | GraphErr;
     if (step === "TOKEN") r = await subscribeApp(cred.token, acc.wabaId, o);
-    else if (step === "SUBSCRIBED") r = await registerPhone(cred.token, acc.phoneNumberId, cred.pin, o);
+    else if (step === "SUBSCRIBED") {
+      r = acc.coexistence
+        ? await verifyCoexistence(cred.token, acc.phoneNumberId, o)
+        : await registerPhone(cred.token, acc.phoneNumberId, cred.pin, o);
+    }
     else if (step === "REGISTERED") r = await submitTemplates(tenantId, accountId, cred.token, acc.wabaId, o.timeoutMs);
     else r = { ok: true };
 
@@ -564,10 +670,17 @@ async function submitTemplates(
   return { ok: true };
 }
 
-/** Retoma los pasos de la cuenta viva del consultorio (botón «Continuar» de Configuración → WhatsApp). */
-export async function resumeSetup(o: { tenantId: string }): Promise<{ ok: true; outcome: WaSetupOutcome } | { ok: false; error: "not_found" }> {
+/**
+ * Retoma los pasos de una cuenta viva (botón «Continuar»). GA WA2: por `accountId`, o por target (sin ninguno de los
+ * dos = la del consultorio, lo que llamaba la action antes de WA2).
+ */
+export async function resumeSetup(o: {
+  tenantId: string;
+  accountId?: string;
+  target?: WaAccountTarget;
+}): Promise<{ ok: true; outcome: WaSetupOutcome } | { ok: false; error: "not_found" }> {
   const acc = await prismaService.whatsAppAccount.findFirst({
-    where: { tenantId: o.tenantId, status: { not: "DISCONNECTED" } },
+    where: { tenantId: o.tenantId, status: { not: "DISCONNECTED" }, ...accountWhere(o) },
     select: { id: true },
   });
   if (!acc) return { ok: false, error: "not_found" };
@@ -588,49 +701,66 @@ export async function resumeSetup(o: { tenantId: string }): Promise<{ ok: true; 
  *   3. NO desregistra el número: `deregister` lo saca de la Cloud API y volver a conectarlo exigiría registrar de
  *      nuevo (y el PIN). El consultorio puede reconectar el mismo número cuando quiera.
  * Lo SENDING (un envío en vuelo) no se toca: la cola re-chequea que la cuenta esté ACTIVE antes de mandar (C-WA7).
+ * GA WA2: corta UNA cuenta (`accountId`): la del consultorio no arrastra las de los profesionales ni al revés. Con
+ * coexistencia el número sigue en la app (la UI dice cómo cortarlo también ahí).
  */
-export async function disconnect(o: {
-  tenantId: string;
-  byUserId: string;
-}): Promise<{ ok: true; accountId: string; cancelledMessages: number } | { ok: false; error: "not_found" }> {
-  const acc = await prismaService.whatsAppAccount.findFirst({
-    where: { tenantId: o.tenantId, status: { not: "DISCONNECTED" } },
-    select: { id: true, wabaId: true, mode: true },
+export type DisconnectInput =
+  /** GA WA2: UNA cuenta. `tenantId` opcional solo para Plataforma (sin actor de consultorio): si viene, es barrera. */
+  | { accountId: string; tenantId?: string; byUserId: string; reason?: string }
+  /** @deprecated GA WA2: la cuenta del CONSULTORIO del tenant (la action de antes de WA2). Z lo borra. */
+  | { accountId?: undefined; tenantId: string; byUserId: string; reason?: string };
+
+export async function disconnect(o: DisconnectInput): Promise<{ ok: true; accountId: string; cancelledMessages: number } | { ok: false; error: "not_found" }> {
+  if (o.accountId !== undefined && (typeof o.accountId !== "string" || !o.accountId)) return { ok: false, error: "not_found" };
+  const found = await prismaService.whatsAppAccount.findFirst({
+    where: {
+      status: { not: "DISCONNECTED" },
+      ...(o.tenantId ? { tenantId: o.tenantId } : {}),
+      ...(o.accountId ? { id: o.accountId } : { practitionerId: null }),
+    },
+    select: { id: true, tenantId: true, wabaId: true, mode: true, practitionerId: true },
   });
-  if (!acc) return { ok: false, error: "not_found" };
+  if (!found) return { ok: false, error: "not_found" };
+  const acc = found;
+  const { tenantId } = found;
 
   // Con el modo cambiado (cuenta `fake` y env `live`, o al revés) el unsubscribe iría al Graph equivocado: se saltea.
   if (acc.mode === whatsappMode()) {
-    const cred = await loadCredential(acc.id, o.tenantId);
+    const cred = await loadCredential(acc.id, tenantId);
     if (cred) {
       const u = await unsubscribeApp(cred.token, acc.wabaId);
-      if (!u.ok) logger.warn("whatsapp.disconnect.unsubscribe_failed", { tenantId: o.tenantId, accountId: acc.id, errorCode: u.errorCode });
+      if (!u.ok) logger.warn("whatsapp.disconnect.unsubscribe_failed", { tenantId, accountId: acc.id, errorCode: u.errorCode });
     }
   }
 
   const now = new Date();
   const r = await prismaService.$transaction(async (tx) => {
     const n = await tx.whatsAppAccount.updateMany({
-      where: { id: acc.id, tenantId: o.tenantId, status: { not: "DISCONNECTED" } },
+      where: { id: acc.id, tenantId, status: { not: "DISCONNECTED" } },
       data: { status: "DISCONNECTED", disconnectedAt: now, disconnectedByUserId: o.byUserId },
     });
     if (n.count === 0) return null; // otra pestaña ganó: nada que auditar
     // La cola es el escritor único de `WhatsAppMessage` (WA-D24): se cancela con su función, en ESTA tx.
-    const cancelled = { count: await cancelQueuedInTx(tx, { tenantId: o.tenantId, accountId: acc.id }, "disconnected") };
-    await tx.whatsAppCredential.deleteMany({ where: { tenantId: o.tenantId, accountId: acc.id } });
+    const cancelled = { count: await cancelQueuedInTx(tx, { tenantId, accountId: acc.id }, "disconnected") };
+    await tx.whatsAppCredential.deleteMany({ where: { tenantId, accountId: acc.id } });
     await auditInTx(tx, {
-      tenantId: o.tenantId,
+      tenantId,
       actorId: o.byUserId,
       action: WA_ACCOUNT_AUDIT.disconnect,
       entity: "WhatsAppAccount",
       entityId: acc.id,
-      payload: { mode: acc.mode, cancelledMessages: cancelled.count },
+      payload: {
+        mode: acc.mode,
+        cancelledMessages: cancelled.count,
+        practitionerId: acc.practitionerId,
+        ...(o.reason ? { reason: o.reason.slice(0, 200) } : {}),
+      },
     });
     return cancelled.count;
   });
-  revalidateAccount(o.tenantId);
+  revalidateAccount(tenantId);
   if (r === null) return { ok: false, error: "not_found" };
-  logger.info("whatsapp.disconnected", { tenantId: o.tenantId, accountId: acc.id, cancelled: r });
+  logger.info("whatsapp.disconnected", { tenantId, accountId: acc.id, cancelled: r });
   return { ok: true, accountId: acc.id, cancelledMessages: r };
 }
 
@@ -639,6 +769,9 @@ export async function disconnect(o: {
 /** Los 3 switches (WA-D25: `tenant.sensitive`, lo valida la action). Sin cuenta viva → `not_found`. Sin audit (PL-A). */
 export async function updateSettings(o: {
   tenantId: string;
+  /** GA WA2: la cuenta (o el target). Sin ninguno = la del consultorio: nunca todas las del tenant. */
+  accountId?: string;
+  target?: WaAccountTarget;
   patch: WaSettingsInput;
 }): Promise<{ ok: true; changed: boolean } | { ok: false; error: "not_found" }> {
   const data: WaSettingsInput = {};
@@ -646,12 +779,34 @@ export async function updateSettings(o: {
     if (typeof o.patch[k] === "boolean") data[k] = o.patch[k];
   }
   const n = await prismaService.whatsAppAccount.updateMany({
-    where: { tenantId: o.tenantId, status: { not: "DISCONNECTED" } },
+    where: { tenantId: o.tenantId, status: { not: "DISCONNECTED" }, ...accountWhere(o) },
     data,
   });
   if (n.count === 0) return { ok: false, error: "not_found" };
   revalidateAccount(o.tenantId);
   return { ok: true, changed: Object.keys(data).length > 0 };
+}
+
+/**
+ * GA WA2 (D-WA2-13): el texto propio de la respuesta automática de UNA cuenta (`WaAutoReplyInput`). Se valida de nuevo
+ * acá (`validateAutoReply`: ≤ 600, sin controles, variables conocidas); vacío o null = el texto de siempre. El permiso
+ * (`tenant.sensitive` para la del consultorio, el dueño para la propia) lo valida la action.
+ */
+export async function updateAutoReplyMessage(o: {
+  tenantId: string;
+  accountId: string;
+  autoReplyMessage: string | null;
+}): Promise<{ ok: true; value: string | null } | { ok: false; error: "not_found" } | { ok: false; error: "invalid"; validation: Exclude<AutoReplyValidation, { ok: true }> }> {
+  const v = validateAutoReply(o.autoReplyMessage);
+  if (!v.ok) return { ok: false, error: "invalid", validation: v };
+  if (typeof o.accountId !== "string" || !o.accountId) return { ok: false, error: "not_found" };
+  const n = await prismaService.whatsAppAccount.updateMany({
+    where: { id: o.accountId, tenantId: o.tenantId, status: { not: "DISCONNECTED" } },
+    data: { autoReplyMessage: v.value },
+  });
+  if (n.count === 0) return { ok: false, error: "not_found" };
+  revalidateAccount(o.tenantId);
+  return { ok: true, value: v.value };
 }
 
 // ── Vista ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -679,9 +834,10 @@ const VIEW_SELECT = {
  * `WaAccountView` (Configuración → WhatsApp): la cuenta viva, o la última desconectada (para «Desconectado el …»), o
  * null (nunca se conectó). NUNCA el token, el PIN, ni ids de Meta que no hagan falta para la UI.
  */
-export async function loadAccountView(tenantId: string): Promise<WaAccountView | null> {
+export async function loadAccountView(tenantId: string, target: WaAccountTarget = CLINIC): Promise<WaAccountView | null> {
   const rows = await prismaService.whatsAppAccount.findMany({
-    where: { tenantId },
+    // GA WA2: la del target (default el consultorio): sin esto el panel del consultorio mostraría la de un profesional.
+    where: { tenantId, practitionerId: ownerOf(target) },
     orderBy: [{ connectedAt: "desc" }],
     take: 3,
     select: VIEW_SELECT,
@@ -711,12 +867,22 @@ export async function loadAccountView(tenantId: string): Promise<WaAccountView |
   };
 }
 
-// ── Cuenta viva cacheada ───────────────────────────────────────────────────────────────────────────────────────
+// ── Cuentas vivas cacheadas ────────────────────────────────────────────────────────────────────────────────────
 
 /** Lo que necesitan en caliente el hook post-commit (C-WA8), la agenda (WA-S7) y la cola. JSON puro (va al cache). */
 export type LiveWaAccount = {
   id: string;
   tenantId: string;
+  /** GA WA2: NULL = la cuenta del consultorio; con valor = el número propio de ese profesional. */
+  practitionerId: string | null;
+  /** GA WA2 (D-WA2-6): el número sigue en la app WhatsApp Business. */
+  coexistence: boolean;
+  /**
+   * GA WA2 (D-WA2-1, `resolveWaSender` falla cerrado sin esto): el profesional dueño de la cuenta sigue activo en el
+   * consultorio. `readLiveAccounts` solo deja en `byPractitioner` las de profesionales activos, así que ahí siempre es
+   * true; la del consultorio no tiene profesional y va con true (no aplica).
+   */
+  practitionerActive: boolean;
   mode: WaAccountMode;
   status: Exclude<WaAccountStatus, "DISCONNECTED">;
   setupStep: WaSetupStep;
@@ -729,51 +895,93 @@ export type LiveWaAccount = {
   connectedAt: string;
 };
 
-async function readLiveAccount(tenantId: string): Promise<LiveWaAccount | null> {
-  const a = await prismaService.whatsAppAccount.findFirst({
-    where: { tenantId, status: { not: "DISCONNECTED" } },
-    select: {
-      id: true,
-      tenantId: true,
-      mode: true,
-      status: true,
-      setupStep: true,
-      wabaId: true,
-      phoneNumberId: true,
-      autoBookingNotice: true,
-      autoReminder: true,
-      autoReplyText: true,
-      paymentIssueAt: true,
-      connectedAt: true,
+/** C-WA2-1: la del consultorio y las de los profesionales (por `practitionerId`), del mismo consultorio. */
+export type LiveWaAccounts = { clinic: LiveWaAccount | null; byPractitioner: Record<string, LiveWaAccount> };
+
+const LIVE_SELECT = {
+  id: true,
+  tenantId: true,
+  practitionerId: true,
+  coexistence: true,
+  mode: true,
+  status: true,
+  setupStep: true,
+  wabaId: true,
+  phoneNumberId: true,
+  autoBookingNotice: true,
+  autoReminder: true,
+  autoReplyText: true,
+  paymentIssueAt: true,
+  connectedAt: true,
+} as const;
+
+/**
+ * Una sola sentencia: las cuentas vivas del consultorio. Las de profesionales entran solo si el profesional sigue
+ * activo en ESTE consultorio (`bookablePractitionerWhere` con `disabledAt`: membresía clínica aceptada y no
+ * deshabilitada, usuario no deshabilitado). D-WA2-1: un profesional suspendido o quitado del equipo no es remitente.
+ */
+async function readLiveAccounts(tenantId: string): Promise<LiveWaAccounts> {
+  const rows = await prismaService.whatsAppAccount.findMany({
+    where: {
+      tenantId,
+      status: { not: "DISCONNECTED" },
+      OR: [{ practitionerId: null }, { practitioner: { is: bookablePractitionerWhere(tenantId, { includeDisabledFilter: true }) } }],
     },
+    select: LIVE_SELECT,
   });
-  if (!a || a.status === "DISCONNECTED") return null;
-  return {
-    ...a,
-    mode: a.mode as WaAccountMode,
-    status: a.status,
-    paymentIssueAt: a.paymentIssueAt?.toISOString() ?? null,
-    connectedAt: a.connectedAt.toISOString(),
-  };
+  const out: LiveWaAccounts = { clinic: null, byPractitioner: {} };
+  for (const a of rows) {
+    if (a.status === "DISCONNECTED") continue;
+    const live: LiveWaAccount = {
+      ...a,
+      practitionerActive: true,
+      mode: a.mode as WaAccountMode,
+      status: a.status,
+      paymentIssueAt: a.paymentIssueAt?.toISOString() ?? null,
+      connectedAt: a.connectedAt.toISOString(),
+    };
+    if (a.practitionerId === null) out.clinic = live;
+    else out.byPractitioner[a.practitionerId] = live;
+  }
+  return out;
 }
 
 /**
- * La cuenta viva (no DISCONNECTED) del consultorio, cacheada con el tag `whatsappAccount(tenantId)`: 0 sentencias en
- * caliente para el hook de cada turno y la agenda. NO mira el modo: el caller compara `mode === whatsappMode()` (con
- * `off` el hook ni siquiera llama acá: cero queries, C-WA8). TTL corto como red: todo escritor de este módulo
- * revalida el tag después del commit.
+ * C-WA2-1 · Las cuentas vivas (no DISCONNECTED) del consultorio, cacheadas con el tag `whatsappAccount(tenantId)`: 0
+ * sentencias en caliente para el hook de cada turno, la agenda y el turnero. NO mira el modo: el caller compara
+ * `mode === whatsappMode()` (con `off` el hook ni siquiera llama acá: cero queries, C-WA8). TTL corto como red: todo
+ * escritor de este módulo revalida el tag después del commit (una membresía que se deshabilita no lo revalida: la
+ * cuenta del profesional deja de estar en `byPractitioner` al vencer el TTL, y el remitente re-chequea al despachar).
  */
-export async function getLiveAccountCached(tenantId: string): Promise<LiveWaAccount | null> {
-  if (typeof tenantId !== "string" || !tenantId) return null;
-  return unstable_cache((tid: string) => readLiveAccount(tid), ["whatsapp:live-account"], {
+export async function getLiveAccountsCached(tenantId: string): Promise<LiveWaAccounts> {
+  if (typeof tenantId !== "string" || !tenantId) return { clinic: null, byPractitioner: {} };
+  // Clave nueva (v2): la forma cambió; un valor cacheado con la forma vieja no se lee como la nueva.
+  return unstable_cache((tid: string) => readLiveAccounts(tid), ["whatsapp:live-accounts:v2"], {
     tags: [tags.whatsappAccount(tenantId)],
     revalidate: ttl.short,
   })(tenantId);
 }
 
+/**
+ * @deprecated GA WA2: la cuenta viva del CONSULTORIO (`getLiveAccountsCached(tenantId).clinic`). Queda hasta que W2
+ * migre a sus llamadores (`active-internal.ts`, `booking-hook-internal.ts`, `document-internal.ts`,
+ * `whatsapp-booking-actions.ts`); Z lo borra.
+ */
+export async function getLiveAccountCached(tenantId: string): Promise<LiveWaAccount | null> {
+  return (await getLiveAccountsCached(tenantId)).clinic;
+}
+
 // ── Problemas de la cuenta ─────────────────────────────────────────────────────────────────────────────────────
 
-const PROBLEM_COPY: Record<"auth" | "payment" | "account", { title: string; body: string }> = {
+const CLINIC_LINK = "/configuracion?tab=whatsapp";
+/** GA WA2 «Quién conecta»: la pestaña personal de la cuenta propia (la crea W3). */
+const OWN_LINK = "/configuracion?tab=mi-whatsapp";
+/** `PATH_HINTS["mi-whatsapp"]` todavía no existe (la pestaña la suma W3): mismo texto que daría `pathHintText`. */
+const OWN_HINT = pathHintText({ label: "Mi WhatsApp", within: "Configuración" });
+
+type ProblemClass = "auth" | "payment" | "account";
+
+const PROBLEM_COPY: Record<ProblemClass, { title: string; body: string }> = {
   auth: {
     title: "Hay que volver a conectar WhatsApp",
     body: `Meta dejó de aceptar la conexión del número del consultorio. Los avisos por WhatsApp quedan en pausa hasta que el titular lo vuelva a conectar desde ${pathHintText(PATH_HINTS.whatsapp)}.`,
@@ -788,29 +996,52 @@ const PROBLEM_COPY: Record<"auth" | "payment" | "account", { title: string; body
   },
 };
 
+/** D-WA2-14: el aviso de la cuenta propia va al profesional, con su copy (D-WA2-3: quien conecta, paga en Meta). */
+const OWN_PROBLEM_COPY: Record<ProblemClass, { title: string; body: string }> = {
+  auth: {
+    title: "Hay que volver a conectar tu WhatsApp",
+    body: `Meta dejó de aceptar la conexión de tu número. Los avisos que salen por tu número quedan en pausa hasta que lo vuelvas a conectar desde ${OWN_HINT}.`,
+  },
+  payment: {
+    title: "Tu WhatsApp no puede mandar mensajes",
+    body: "Meta avisa un problema con el medio de pago de tu cuenta de WhatsApp Business. Revisalo en el administrador de Meta: mientras tanto, los avisos por tu número pueden no salir.",
+  },
+  account: {
+    title: "Revisá tu cuenta de WhatsApp",
+    body: `Meta informó un problema con tu número. Mirá el estado en ${OWN_HINT}.`,
+  },
+};
+
 /**
- * C-WA6 `markAccountProblem`: lo llaman la cola (error síncrono de Graph), el webhook (status `failed`, PARTNER_REMOVED)
- * y el cron. `auth` → REAUTH_REQUIRED (el token murió: la cola deja de mandar); `payment` → `paymentIssueAt` (Meta no
- * cobra: la cuenta sigue ACTIVE porque se arregla del lado de Meta sin reconectar); `account` → solo el rastro y el
- * aviso. Las otras clases (`retry`, `recipient`, `template`) no son problemas de la cuenta: no hace nada.
+ * C-WA6 `markAccountProblem`, por cuenta (GA WA2): lo llaman la cola (error síncrono de Graph), el webhook (status
+ * `failed`, eventos de cuenta) y el cron. `auth` → REAUTH_REQUIRED (el token murió: la cola deja de mandar por ESA
+ * cuenta); `payment` → `paymentIssueAt` (Meta no cobra: la cuenta sigue ACTIVE porque se arregla del lado de Meta sin
+ * reconectar); `account` → solo el rastro y el aviso. Las otras clases (`retry`, `recipient`, `template`) no son
+ * problemas de la cuenta: no hace nada.
  *
- * Aviso `WHATSAPP_ACCOUNT` a los TITULARES (no a la administración: reconectar es `account.owner` y el medio de pago
- * de Meta es del titular) como máximo UNO por día por consultorio. La fila de la cuenta se toma `FOR UPDATE` y el aviso
- * se inserta en la MISMA tx: dos fallas a la vez (el hook inline y el webhook) se serializan y la segunda ve el aviso de
- * la primera. Fuera de la tx no se podía: el insert de una llegaría después del chequeo de la otra.
+ * Aviso `WHATSAPP_ACCOUNT` (D-WA2-14) al DUEÑO de la cuenta, como máximo UNO por día por cuenta:
+ *   - la del consultorio → a los TITULARES (no a la administración ni a los co-titulares: reconectar es `account.owner`
+ *     y el medio de pago de Meta es del titular), con link a Configuración › WhatsApp;
+ *   - la de un profesional → a ese profesional (si sigue activo en el consultorio), con link a Mi WhatsApp.
+ * `Notification` no tiene referencia a la cuenta: el tope se cuenta por (link, destinatario), que es uno a uno con la
+ * cuenta (una viva por consultorio y una por profesional, parciales de M42c). La fila de la cuenta se toma
+ * `FOR UPDATE` y el aviso se inserta en la MISMA tx: dos fallas a la vez (el hook inline y el webhook) se serializan
+ * y la segunda ve el aviso de la primera.
  */
-export async function markAccountProblem(
-  tenantId: string,
+export async function markAccountProblemFor(
+  ref: { accountId: string; tenantId: string },
   cls: WaErrorClass,
   code: string
 ): Promise<{ marked: boolean; notified: boolean }> {
   if (cls !== "auth" && cls !== "payment" && cls !== "account") return { marked: false, notified: false };
+  const { accountId, tenantId } = ref;
+  if (typeof accountId !== "string" || !accountId || typeof tenantId !== "string" || !tenantId) return { marked: false, notified: false };
   const errorCode = okCode(code, cls);
   const now = new Date();
   const r = await prismaService.$transaction(async (tx) => {
-    const [acc] = await tx.$queryRaw<{ id: string; status: WaAccountStatus; paymentIssueAt: Date | null }[]>`
-      SELECT "id", "status", "paymentIssueAt" FROM "WhatsAppAccount"
-       WHERE "tenantId" = ${tenantId} AND "status" <> 'DISCONNECTED'
+    const [acc] = await tx.$queryRaw<{ id: string; status: WaAccountStatus; paymentIssueAt: Date | null; practitionerId: string | null }[]>`
+      SELECT "id", "status", "paymentIssueAt", "practitionerId" FROM "WhatsAppAccount"
+       WHERE "id" = ${accountId} AND "tenantId" = ${tenantId} AND "status" <> 'DISCONNECTED'
        FOR UPDATE`;
     if (!acc) return null;
     const toReauth = cls === "auth" && acc.status !== "REAUTH_REQUIRED";
@@ -829,30 +1060,42 @@ export async function markAccountProblem(
         action: WA_ACCOUNT_AUDIT.reauthRequired,
         entity: "WhatsAppAccount",
         entityId: acc.id,
-        payload: { errorCode },
+        payload: { errorCode, practitionerId: acc.practitionerId },
       });
     }
-    const recent = await tx.notification.findFirst({
-      where: { tenantId, kind: "WHATSAPP_ACCOUNT", createdAt: { gte: new Date(now.getTime() - DAY_MS) } },
-      select: { id: true },
-    });
-    let notified = false;
-    if (!recent) {
-      const owners = await tx.membership.findMany({
-        where: { tenantId, role: "OWNER", disabledAt: null },
+
+    let recipients: string[];
+    let link: string;
+    let copy: { title: string; body: string };
+    if (acc.practitionerId === null) {
+      link = CLINIC_LINK;
+      copy = PROBLEM_COPY[cls];
+      const owners = await tx.membership.findMany({ where: { tenantId, role: "OWNER", disabledAt: null }, select: { userId: true } });
+      recipients = owners.map((m) => m.userId);
+    } else {
+      link = OWN_LINK;
+      copy = OWN_PROBLEM_COPY[cls];
+      const prac = await tx.practitioner.findFirst({
+        where: { id: acc.practitionerId, ...bookablePractitionerWhere(tenantId, { includeDisabledFilter: true }) },
         select: { userId: true },
       });
-      if (owners.length > 0) {
-        const copy = PROBLEM_COPY[cls];
+      recipients = prac ? [prac.userId] : [];
+    }
+    let notified = false;
+    if (recipients.length > 0) {
+      const recent = await tx.notification.findFirst({
+        where: {
+          tenantId,
+          kind: "WHATSAPP_ACCOUNT",
+          link,
+          ...(acc.practitionerId === null ? {} : { userId: { in: recipients } }),
+          createdAt: { gte: new Date(now.getTime() - DAY_MS) },
+        },
+        select: { id: true },
+      });
+      if (!recent) {
         await tx.notification.createMany({
-          data: owners.map((m) => ({
-            tenantId,
-            userId: m.userId,
-            kind: "WHATSAPP_ACCOUNT" as const,
-            title: copy.title,
-            body: copy.body,
-            link: "/configuracion?tab=whatsapp",
-          })),
+          data: recipients.map((userId) => ({ tenantId, userId, kind: "WHATSAPP_ACCOUNT" as const, title: copy.title, body: copy.body, link })),
         });
         notified = true;
       }
@@ -865,18 +1108,91 @@ export async function markAccountProblem(
   return { marked: true, notified: r.notified };
 }
 
+/**
+ * @deprecated GA WA2: marca la cuenta viva del CONSULTORIO. Queda hasta que W2 migre a sus llamadores (la cola, el
+ * webhook y el cron ya tienen el `accountId` de la fila: `markAccountProblemFor`); Z lo borra.
+ */
+export async function markAccountProblem(tenantId: string, cls: WaErrorClass, code: string): Promise<{ marked: boolean; notified: boolean }> {
+  if (cls !== "auth" && cls !== "payment" && cls !== "account") return { marked: false, notified: false };
+  if (typeof tenantId !== "string" || !tenantId) return { marked: false, notified: false };
+  const acc = await prismaService.whatsAppAccount.findFirst({
+    where: { tenantId, practitionerId: null, status: { not: "DISCONNECTED" } },
+    select: { id: true },
+  });
+  if (!acc) return { marked: false, notified: false };
+  return markAccountProblemFor({ accountId: acc.id, tenantId }, cls, code);
+}
+
+// ── Plantillas nuevas (GA WA2) ─────────────────────────────────────────────────────────────────────────────────
+
+export type EnsureTemplatesResult =
+  | { ok: true; templates: number }
+  | { ok: false; error: "not_found" | "mode" | "no_credential" }
+  | { ok: false; error: "graph"; errorClass: WaErrorClass; errorCode: string };
+
+/**
+ * GA WA2 (D-WA2-7): da de alta en Meta las plantillas de `WA_TEMPLATE_KEYS` que una cuenta ya conectada no tiene (las
+ * de cancelación llegaron después del alta de las cuentas existentes). Reusa `submitTemplates` (idempotente: lista
+ * las del WABA y crea solo las que faltan; las que ya están se asientan con su estado). Lo llaman el sync del cron
+ * (cuentas ACTIVE con menos filas que `WA_TEMPLATE_KEYS.length`) y Plataforma «Resincronizar plantillas» (D-WA2-15).
+ * Solo cuentas con el setup terminado (DONE) en el modo vigente: una a mitad del alta las carga en su paso TEMPLATES.
+ * Un error de Graph vuelve con su clase: quien llama decide si marca el problema de la cuenta.
+ */
+export async function ensureTemplates(
+  accountId: string,
+  o: { tenantId?: string; timeoutMs?: number } = {}
+): Promise<EnsureTemplatesResult> {
+  if (typeof accountId !== "string" || !accountId) return { ok: false, error: "not_found" };
+  const acc = await prismaService.whatsAppAccount.findFirst({
+    where: { id: accountId, ...(o.tenantId ? { tenantId: o.tenantId } : {}), status: { not: "DISCONNECTED" }, setupStep: "DONE" },
+    select: { id: true, tenantId: true, wabaId: true, mode: true },
+  });
+  if (!acc) return { ok: false, error: "not_found" };
+  if (acc.mode !== whatsappMode()) return { ok: false, error: "mode" };
+  const cred = await loadCredential(acc.id, acc.tenantId);
+  if (!cred) return { ok: false, error: "no_credential" };
+  const r = await submitTemplates(acc.tenantId, acc.id, cred.token, acc.wabaId, o.timeoutMs ?? GRAPH_TIMEOUT_MS);
+  if (!r.ok) {
+    logger.warn("whatsapp.templates.ensure_failed", { tenantId: acc.tenantId, accountId: acc.id, errorCode: r.errorCode });
+    return { ok: false, error: "graph", errorClass: r.errorClass, errorCode: okCode(r.errorCode, "unknown") };
+  }
+  const templates = await prismaService.whatsAppTemplate.count({ where: { accountId: acc.id, tenantId: acc.tenantId } });
+  revalidateAccount(acc.tenantId);
+  return { ok: true, templates };
+}
+
 // ── Prueba de envío (WA-D28) ───────────────────────────────────────────────────────────────────────────────────
 
 function arDayStart(now: Date): Date {
   return new Date(`${toARDateKey(now)}T00:00:00.000${AR_OFFSET}`);
 }
 
-async function countTestsToday(db: Db, tenantId: string, now: Date): Promise<number> {
-  return db.whatsAppMessage.count({ where: { tenantId, kind: "TEST", createdAt: { gte: arDayStart(now) } } });
+/** GA WA2 (handoff de WA2-OUT): el tope de pruebas es POR CUENTA (cada número propio tiene sus 5 por día AR). */
+async function countTestsToday(db: Db, tenantId: string, accountId: string | null, now: Date): Promise<number> {
+  return db.whatsAppMessage.count({
+    where: { tenantId, ...(accountId ? { accountId } : {}), kind: "TEST", createdAt: { gte: arDayStart(now) } },
+  });
 }
 
-export async function testsLeftToday(tenantId: string, now = new Date()): Promise<number> {
-  return Math.max(0, WA_TEST_DAILY_LIMIT - (await countTestsToday(prismaService, tenantId, now)));
+/**
+ * Pruebas que le quedan hoy a una cuenta. La forma con `string` (solo el `tenantId`) está deprecada (la usa
+ * `getWhatsAppPanel` hasta que W2 la migre): cuenta las de la cuenta viva del CONSULTORIO; sin cuenta viva, las del
+ * consultorio entero (no hay a qué atarlas y el panel no ofrece la prueba).
+ */
+export async function testsLeftToday(o: { tenantId: string; accountId: string | null } | string, now = new Date()): Promise<number> {
+  let tenantId: string;
+  let accountId: string | null;
+  if (typeof o === "string") {
+    tenantId = o;
+    const clinic = await prismaService.whatsAppAccount.findFirst({
+      where: { tenantId, practitionerId: null, status: { not: "DISCONNECTED" } },
+      select: { id: true },
+    });
+    accountId = clinic?.id ?? null;
+  } else {
+    ({ tenantId, accountId } = o);
+  }
+  return Math.max(0, WA_TEST_DAILY_LIMIT - (await countTestsToday(prismaService, tenantId, accountId, now)));
 }
 
 export type SendTestResult =
@@ -896,9 +1212,12 @@ export async function sendTestMessage(o: {
   userId: string;
   phoneE164: string;
   now?: Date;
+  /** GA WA2: la cuenta (o el target) por la que sale la prueba. Sin ninguno = la del consultorio. */
+  accountId?: string;
+  target?: WaAccountTarget;
 }): Promise<SendTestResult> {
   const acc = await prismaService.whatsAppAccount.findFirst({
-    where: { tenantId: o.tenantId, status: "ACTIVE" },
+    where: { tenantId: o.tenantId, status: "ACTIVE", ...accountWhere(o) },
     select: { id: true, mode: true },
   });
   if (!acc || acc.mode !== whatsappMode()) return { ok: false, error: "no_account" };

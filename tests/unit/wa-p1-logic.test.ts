@@ -102,7 +102,8 @@ describe("[WA-P1] paridad con los enums de M15", () => {
   });
 
   it("[WA-P1] la versión de consentimiento y los motivos cumplen los CHECK de M15", () => {
-    expect(WA_CONSENT_VERSION).toBe("wa-2026-10-v1");
+    // GA WA2 (D-WA2-12): la vigente es la v2; la v1 sigue valiendo (`[GA-WA2-K1-4]`).
+    expect(WA_CONSENT_VERSION).toBe("wa-2026-11-v2");
     expect(WA_CONSENT_VERSION).toMatch(/^[a-z0-9.-]{1,32}$/);
     for (const r of WA_SKIP_REASONS) expect(r).toMatch(/^[a-z_]{1,40}$/);
   });
