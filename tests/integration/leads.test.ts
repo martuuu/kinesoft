@@ -105,7 +105,7 @@ describe.skipIf(!RUN)("[PL-2d] Leads de la web pública", () => {
       tenantId: null,
       status: "OPEN",
       leadName: "Pablo Pérez",
-      leadPhone: "11 5555-5555",
+      leadPhone: "+5491155555555", // GA WA2 TEL-S2: E.164 (10 dígitos sin 0 ni 15 = celular, D-TEL-1)
       leadClinicName: "Kine Norte",
       leadPlanInterest: "CLINICA",
       subject: "Consulta de Pablo Pérez · Kine Norte",

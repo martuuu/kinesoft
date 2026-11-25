@@ -65,7 +65,9 @@ describe("[ZF2] los tres usuarios usan la regla común con su variante", () => {
 
   it("[ZF2] turnero (notices), agenda y paciente (channel) delegan en la regla común: no queda ninguna copia", () => {
     const turnero = src("lib/public-booking-internal.ts");
-    expect(turnero).toMatch(/tenantWhatsAppActiveFor\(tenantId, "notices"/);
+    // GA WA2 (WA2-CONS): el turnero es por profesional (el remitente de un turno de cada uno, C-WA2-1), con la misma regla.
+    expect(turnero).toMatch(/whatsAppActiveFor\(tenantId, practitionerId, "notices"/);
+    expect(turnero).toMatch(/isWhatsAppActive\(pickWaSender\(accounts, pid, mode\)\?\.account \?\? null, mode, "notices"\)/);
     expect(src("lib/agenda-page-loader.ts")).toMatch(/tenantWhatsAppActiveFor\(tenantId, "channel"/);
     expect(src("lib/whatsapp-patient-ui-internal.ts")).toMatch(/tenantWhatsAppActiveFor\(tenantId, "channel"/);
     for (const f of ["lib/public-booking-internal.ts", "lib/agenda-page-loader.ts", "lib/whatsapp-patient-ui-internal.ts"]) {

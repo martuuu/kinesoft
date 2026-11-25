@@ -10,7 +10,8 @@
  *     en una ficha NUEVA; en una ficha existente por DNI, solo si su celular es el mismo número (ZF2): si no, nada se
  *     escribe y el flag dice «not_saved». La ficha existente nunca cambia su teléfono (H4).
  *   - «Avisa por WhatsApp» exige además un aviso automático prendido (ZF2, `lib/whatsapp/active-internal.ts`).
- *   - Sin cuenta ACTIVE o con un fijo → no se guarda y el flag lo dice (la UI no miente).
+ *   - Sin cuenta ACTIVE → no se guarda y el flag lo dice (la UI no miente). Un fijo en el «Celular» ya no llega acá:
+ *     desde GA WA2 · TEL-S1 el server lo rechaza antes de escribir (`PHONE_COPY.landlineForWa`).
  *   - Replay de la misma key → mismo turno, el consentimiento no se reescribe.
  */
 import { vi, describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
@@ -31,6 +32,7 @@ import { listPublicSlots, submitPublicBooking } from "@/lib/public-booking";
 import { getPublicClinic } from "@/lib/public-booking-read-internal";
 import type { SubmitPublicBookingInput } from "@/lib/public-booking-types";
 import { WA_CONSENT_VERSION } from "@/lib/whatsapp/types";
+import { PHONE_COPY } from "@/lib/phone-schema";
 import { localToARIso, toARDateKey, toARDow } from "@/lib/datetime-ar";
 import {
   ownerClient,
@@ -235,16 +237,18 @@ describe.skipIf(!RUN)("[WA-S8] consentimiento de WhatsApp en el turnero", () => 
     expect(c.waPhoneE164).toBeNull();
   });
 
-  it("[WA-S8] número fijo → la reserva entra, el consentimiento no se guarda y el flag dice «invalid_phone»", async () => {
+  // GA WA2 · TEL-S1 (C-TEL-2, «Adopción» fila 5): el «Celular» del turnero tiene que servir para WhatsApp. Antes un fijo
+  // entraba (y el consentimiento salía «invalid_phone»); ahora el server lo rechaza con el copy de `PHONE_COPY` antes de
+  // escribir nada, así la ficha nueva nunca queda con un número al que no se le puede avisar.
+  it("[WA-S8] número fijo → la reserva no entra (el «Celular» tiene que tener WhatsApp) y no se escribe nada", async () => {
     await setStatus("ACTIVE");
     fakeMode();
-    const r = await submitPublicBooking(await input({ documentId: `7${digits8()}`, phone: `011 ${digits8()}`, waConsent: true }));
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.data.whatsappConsent).toBe("invalid_phone");
-    const c = await consentOf(await patientOfBooking(r.data.bookingId));
-    expect(c.waConsent).toBeNull();
-    expect(c.waPhoneE164).toBeNull();
+    const documentId = `7${digits8()}`;
+    const r = await submitPublicBooking(await input({ documentId, phone: `011 4${digits8().slice(1)}`, waConsent: true }));
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(JSON.stringify(r.fieldErrors)).toContain(PHONE_COPY.landlineForWa);
+    expect(await db.patient.count({ where: { tenantId: T.tenantId, documentId } })).toBe(0);
   });
 
   it("[WA-S8] sin la casilla → nada se escribe, sin flag y sin mirar la cuenta", async () => {

@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { AR_PROVINCE_CODES } from "@/lib/ar-provinces";
+import { phoneField } from "@/lib/phone-schema";
 
 /** "" / null / undefined → null; el resto, trim + tope. */
 const optText = (max: number) =>
@@ -40,7 +41,12 @@ export const LocationInput = z.object({
         .nullable()
     ),
   postalCode: optText(16),
-  phone: optText(40),
+  /**
+   * GA WA2 TEL-S2 (C-TEL-2, fila 13 y 17 de «Adopción»): cualquier teléfono, opcional, siempre E.164. Antes era texto
+   * libre de hasta 40 («11-5555» entraba). Ausente = null en el alta, igual que `optText`; en la edición
+   * (`LocationInput.partial()`) y en el onboarding (`.pick`) ausente sigue siendo «no tocar». Lo viejo se lee tal cual.
+   */
+  phone: phoneField({ optional: true }),
   sortOrder: z.coerce.number().int().min(0).max(9999).default(0),
 });
 export type LocationInputRaw = z.input<typeof LocationInput>;

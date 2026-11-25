@@ -20,6 +20,7 @@ import type { SaasPlan, SubscriptionStatus, TenantPlan, TenantStatus, TenantVert
 import { localToARIso } from "@/lib/datetime-ar";
 import { isValidSlug } from "@/lib/onboarding-logic";
 import { ALL_PALETTES } from "@/lib/brand-palettes";
+import { phonePatchField } from "@/lib/phone-schema";
 
 export const TENANT_VERTICAL_VALUES = ["GENERAL", "KINESIOLOGY"] as const satisfies readonly TenantVertical[];
 /**
@@ -192,19 +193,16 @@ export type PlatformTenantVersionedInput = z.input<typeof PlatformTenantVersione
  * Datos del consultorio (BO2-D, revisa EV-D6: ahora el superadmin también los edita, con CAS y audit). Mismas
  * reglas que Configuración (`TenantProfileFields`) + contacto público. Ausente = no tocar; "" = borrar.
  */
-const optionalPhone = z
-  .string()
-  .trim()
-  .max(30)
-  .regex(/^[0-9+()\-\s]*$/, "Solo números, espacios, +, - y paréntesis");
 export const TenantProfileFields = z.object({
   name: z.string().trim().min(1, "El nombre no puede estar vacío.").max(120, "Máximo 120 caracteres").optional(),
   legalName: z.string().trim().max(160, "Máximo 160 caracteres").nullable().optional(),
   // Laxo a propósito: Configuración manda el valor guardado en cada submit y hay CUITs cargados con puntos,
   // espacios o sin guiones. Un formato estricto rebotaría guardar el NOMBRE por un CUIT viejo.
   taxId: z.string().trim().max(40, "Máximo 40 caracteres").nullable().optional(),
-  phone: optionalPhone.nullable().optional(),
-  whatsapp: optionalPhone.nullable().optional(),
+  // GA WA2 TEL-S2 (C-TEL-2, fila 18 de «Adopción»): E.164 al escribir, como Configuración. Antes un regex suelto
+  // guardaba el crudo y un fijo podía quedar como WhatsApp (la sede armaba un `wa.me` que no abre). Ausente = no tocar.
+  phone: phonePatchField({ optional: true }),
+  whatsapp: phonePatchField({ mobileOnly: true, optional: true }),
   publicEmail: z
     .union([z.string().trim().toLowerCase().email("Email inválido").max(120), z.literal("")])
     .nullable()

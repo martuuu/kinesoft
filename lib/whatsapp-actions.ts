@@ -42,6 +42,7 @@ import { revalidateTag } from "next/cache";
 import { z } from "zod";
 import { assertWritable, getActor, type Actor } from "@/lib/session";
 import { capabilitiesForActor } from "@/lib/authz";
+import { isActorPractitioner } from "@/lib/practitioner-scope";
 import { getSessionUser } from "@/lib/session-user";
 import { requireStepUp } from "@/lib/two-factor-step-up";
 import { env, whatsappGraphVersion, whatsappMode } from "@/lib/env";
@@ -170,8 +171,10 @@ async function sensitiveError(actor: Actor): Promise<string | null> {
 /** El número propio: el profesional del actor, nunca en soporte (una sesión de soporte no tiene profesional igual). */
 function ownTarget(actor: Actor): { target: WaAccountTarget } | { error: string } {
   if (actor.support) return { error: COPY.support };
-  if (!actor.practitionerId) return { error: COPY.ownOnly };
-  return { target: { kind: "practitioner", practitionerId: actor.practitionerId } };
+  // IAM-4a: el id se toma ya chequeado (string), nunca `actor.practitionerId` crudo como valor de una clave.
+  const pid = actor.practitionerId;
+  if (!pid) return { error: COPY.ownOnly };
+  return { target: { kind: "practitioner", practitionerId: pid } };
 }
 
 /** Conectar / retomar / desconectar por target: consultorio = Titular; propio = el profesional del actor. */
@@ -339,7 +342,7 @@ export async function disconnectWhatsApp(
     const acc = await liveAccountOwner(actor.tenantId, data.accountId);
     // Inexistente, ajena o ya desconectada: mismo rechazo que sin permiso para quien no es Titular (no confirma ids).
     if (!acc) return { ok: false, error: (await ownerError(actor, caps)) ?? COPY.noAccount };
-    const mine = !actor.support && actor.practitionerId !== null && acc.practitionerId === actor.practitionerId;
+    const mine = !actor.support && isActorPractitioner(actor, acc.practitionerId);
     if (!mine) {
       const denied = await ownerError(actor, caps);
       if (denied) return { ok: false, error: acc.practitionerId === null ? denied : actor.support ? COPY.support : COPY.ownerOnlyOther };
@@ -430,7 +433,7 @@ export async function updateWhatsAppAutoReply(input: {
     const denied = await sensitiveError(actor);
     if (denied) return { ok: false, error: denied };
     if (!acc) return { ok: false, error: COPY.noAccount };
-  } else if (actor.support || actor.practitionerId !== acc.practitionerId) {
+  } else if (actor.support || !isActorPractitioner(actor, acc.practitionerId)) {
     return { ok: false, error: actor.support ? COPY.support : COPY.ownAccountOnly };
   }
   return withReadOnlyResult(async (): Promise<ActionResult<{ autoReplyMessage: string | null }>> => {
@@ -607,9 +610,10 @@ export async function getWhatsAppPanel(): Promise<WaPanel | null> {
  */
 export async function getMyWhatsAppPanel(): Promise<WaMyPanel | null> {
   const actor = await getActor();
-  if (!actor.practitionerId) return null;
+  const pid = actor.practitionerId;
+  if (!pid) return null;
   const mode = whatsappMode();
-  const account = await loadAccountView(actor.tenantId, { kind: "practitioner", practitionerId: actor.practitionerId });
+  const account = await loadAccountView(actor.tenantId, { kind: "practitioner", practitionerId: pid });
   const [left, clinic] = await Promise.all([
     testsLeftFor(actor.tenantId, account),
     mode === "off" ? Promise.resolve(null) : getLiveAccountsCached(actor.tenantId).then((a) => a.clinic),

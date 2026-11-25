@@ -11,6 +11,7 @@
  * handoff del reporte de S24r para unificar las dos en un `applyPatientCoverageInTx` compartido.
  */
 import "server-only";
+import { parsePhone } from "@/lib/phone";
 import { Prisma } from "@prisma/client";
 import { resolveInsurerName } from "@/lib/insurers-internal";
 import { bookingHasPaymentWhere } from "@/lib/plan-predicates";
@@ -259,7 +260,10 @@ function patientPhone(v: string | null): string | null {
   if (v == null) return null;
   const t = v.trim();
   if (t.length < 6 || t.length > 30) throw new PortalRequestInvalid("El teléfono del pedido no es válido.");
-  return t;
+  // GA WA2 (TEL-S1, D-TEL-2): los pedidos nuevos ya llegan en E.164; uno PENDING de antes con el crudo se normaliza si se
+  // puede, así `Patient.phone` no vuelve a recibir formatos mezclados.
+  const r = parsePhone(t);
+  return r.ok ? r.e164 : t;
 }
 
 export type AppliedPortalRequest = {

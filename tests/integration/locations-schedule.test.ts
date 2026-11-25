@@ -104,7 +104,8 @@ describe.skipIf(!RUN)("sedes, franjas y excepciones (B2.4a)", () => {
 
   it("updateLocation: edita campos pedidos, '' borra, lo omitido queda; IDOR → no encontrada", async () => {
     asUser(A.userId);
-    expect((await updateLocation(locA2, { address: "Av. Santa Fe 1234", city: "CABA", phone: "11-5555" })).ok).toBe(true);
+    // GA WA2 TEL-S2: «11-5555» (sin código de área) ya no entra (C-TEL-2).
+    expect((await updateLocation(locA2, { address: "Av. Santa Fe 1234", city: "CABA", phone: "011 4555-5555" })).ok).toBe(true);
     expect((await updateLocation(locA2, { phone: "" })).ok).toBe(true);
     const row = await db.location.findUniqueOrThrow({ where: { id: locA2 } });
     expect([row.name, row.address, row.city, row.phone]).toEqual(["Palermo", "Av. Santa Fe 1234", "CABA", null]);

@@ -1,0 +1,28 @@
+{
+  "measuredAt": "2026-11-25, GA WA2 W2b (TEL-UI) sobre 379cc440 + el árbol con TEL-S1/TEL-S2 en curso: 25 (23 archivos; 2 importan los dos shims). El integrador de W2 lo regraba sobre el árbol integrado; baja con W2/W3.",
+  "count": 24,
+  "files": {
+    "app/(portal)/portal/vincular/page.tsx": 1,
+    "components/booking/clinic-contact.tsx": 1,
+    "components/configuracion/panels/mi-agenda-logic.ts": 1,
+    "components/patients/whatsapp-consent-field.tsx": 1,
+    "components/plataforma/inbox/inbox-logic.ts": 1,
+    "components/portal/clinic/clinic-contact-links.ts": 1,
+    "lib/booking-fee-message-logic.ts": 2,
+    "lib/booking-fees-internal.ts": 1,
+    "lib/booking-share-actions.ts": 1,
+    "lib/booking-share.ts": 1,
+    "lib/email/templates.ts": 1,
+    "lib/patient-import/normalize.ts": 1,
+    "lib/patient-push-events-internal.ts": 1,
+    "lib/payment-links.ts": 1,
+    "lib/portal-booking-cancel-internal.ts": 1,
+    "lib/portal-booking-reschedule-internal.ts": 1,
+    "lib/portal-onboarding-prefill-internal.ts": 2,
+    "lib/portal-whatsapp-consent.ts": 1,
+    "lib/practitioner-self-settings-logic.ts": 1,
+    "lib/public-booking-internal.ts": 1,
+    "lib/whatsapp-patient-ui.ts": 1,
+    "lib/whatsapp/consent-internal.ts": 1
+  }
+}

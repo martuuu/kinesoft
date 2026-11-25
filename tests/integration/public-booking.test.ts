@@ -140,7 +140,7 @@ describe.skipIf(!RUN)("reserva pública · submitPublicBooking (A2b-S-pub)", () 
     const b = await db.booking.findUniqueOrThrow({ where: { id: r.data.bookingId } });
     expect(b.patientId).toBe(victimId);
     expect(b.guestEmail).toBe("atacante@test.local");
-    expect(b.guestPhone).toBe("1199998888");
+    expect(b.guestPhone).toBe("+5491199998888"); // GA WA2 · TEL-S1: el turnero guarda el celular en E.164
     expect(b.guestName).toBe("Ana Pérez");
     expect(b.notes).toContain(PUBLIC_CONTACT_MISMATCH_NOTE);
     expect(b.status).toBe("PENDING");
@@ -209,7 +209,7 @@ describe.skipIf(!RUN)("reserva pública · submitPublicBooking (A2b-S-pub)", () 
     expect(b.patient!.documentId).toBe("45111333");
     expect(b.patient!.firstName).toBe("Hijo");
     expect(b.patient!.email).toBe("familia@test.local");
-    expect(b.patient!.phone).toBe("1140004000");
+    expect(b.patient!.phone).toBe("+5491140004000"); // GA WA2 · TEL-S1: E.164
     // Dueño de la ficha = el profesional del turno (si no, nadie salvo OWNER la operaba).
     expect(b.patient!.assignedPractitionerId).toBe(T.practitionerId);
     expect(b.guestEmail).toBeNull();

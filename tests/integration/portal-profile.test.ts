@@ -103,7 +103,8 @@ describe.skipIf(!RUN)("[P4-S24d] «Mis datos» del portal", () => {
     asAnonymous();
   });
 
-  const PHONE = "+54 9 11 5555-0101";
+  // GA WA2 · TEL-S1 (C-TEL-2): en E.164, que es como se guarda el pedido (antes «+54 9 11 5555-0101» quedaba crudo).
+  const PHONE = "+5491155550101";
   const pending = (patientId: string) =>
     db.patientChangeRequest.findMany({ where: { patientId, status: "PENDING" } });
   const patientRow = (id: string) =>
@@ -227,7 +228,7 @@ describe.skipIf(!RUN)("[P4-S24d] «Mis datos» del portal", () => {
     const [first] = await pending(patientId);
     const r = await requestPortalProfileChange({
       tenantSlug: open.slug,
-      changes: { emergencyContact: { name: "Marta", relation: "madre", phone: "1144443333" } },
+      changes: { emergencyContact: { name: "Marta", relation: "madre", phone: "11 4444-3333" } },
     });
     expect(r).toEqual({ ok: true, data: { fields: ["phone", "emergencyContact"] } });
     const rows = await pending(patientId);
@@ -235,7 +236,7 @@ describe.skipIf(!RUN)("[P4-S24d] «Mis datos» del portal", () => {
     expect(rows[0].id).toBe(first.id);
     expect(rows[0].changes).toEqual({
       phone: PHONE,
-      emergencyContact: { name: "Marta", relation: "madre", phone: "1144443333" },
+      emergencyContact: { name: "Marta", relation: "madre", phone: "+5491144443333" },
     });
     expect(rows[0].updatedAt.getTime()).toBeGreaterThan(first.updatedAt.getTime() - 1);
   });
@@ -306,7 +307,7 @@ describe.skipIf(!RUN)("[P4-S24d] «Mis datos» del portal", () => {
     }
     const r = await requestPortalProfileChange({ tenantSlug: open.slug, changes: { phone: "11-4000-0004" } });
     expect(r.ok).toBe(false);
-    expect((await pending(patientId))[0].changes).toEqual({ phone: "11-4000-0003" });
+    expect((await pending(patientId))[0].changes).toEqual({ phone: "+5491140000003" }); // E.164 (TEL-S1)
     expect((await requestPortalProfileChange({ tenantSlug: closed.slug, changes: { phone: "11-4000-0005" } })).ok).toBe(true);
     expect(await pending(otherPatient)).toHaveLength(1);
   });
@@ -355,13 +356,14 @@ describe.skipIf(!RUN)("[P4-S24d] «Mis datos» del portal", () => {
       changes: { emergencyContact: { name: "Marta", phone: "" } },
     });
     expect(ec.ok === false && ec.fieldErrors?.emergencyContact).toEqual([
-      "Para el contacto de emergencia necesitamos nombre y un teléfono (entre 6 y 30 caracteres).",
+      "Para el contacto de emergencia necesitamos nombre y un teléfono.",
     ]);
-    // ES4-Z B2: teléfono de 6 a 30 caracteres (antes «1» era un pedido válido).
+    // ES4-Z B2: un número corto no es un pedido válido. Desde GA WA2 · TEL-S1 lo decide `phoneField` (C-TEL-2) con su
+    // copy: corto → «Revisá el teléfono.»; sin código de área → lo dice.
     const short = await requestPortalProfileChange({ tenantSlug: open.slug, changes: { phone: "12345" } });
-    expect(short.ok === false && short.fieldErrors?.phone).toEqual([
-      "Revisá el teléfono: tiene que tener entre 6 y 30 caracteres.",
-    ]);
+    expect(short.ok === false && short.fieldErrors?.phone).toEqual(["Revisá el teléfono."]);
+    const noArea = await requestPortalProfileChange({ tenantSlug: open.slug, changes: { phone: "4321-5678" } });
+    expect(noArea.ok === false && noArea.fieldErrors?.phone).toEqual(["Falta el código de área (por ejemplo, 11 o 351)."]);
     const long = await requestPortalProfileChange({ tenantSlug: open.slug, changes: { phone: "1".repeat(31) } });
     expect(long.ok).toBe(false);
     expect(await requestPortalProfileChange({ tenantSlug: open.slug, changes: {} })).toMatchObject({
@@ -393,7 +395,7 @@ describe.skipIf(!RUN)("[P4-S24d] «Mis datos» del portal", () => {
     const err = await submitPortalProfileChange(null, bad);
     expect(err).toMatchObject({
       status: "error",
-      error: "Para el contacto de emergencia necesitamos nombre y un teléfono (entre 6 y 30 caracteres).",
+      error: "Para el contacto de emergencia necesitamos nombre y un teléfono.",
       values: { ecName: "Marta" },
     });
   });

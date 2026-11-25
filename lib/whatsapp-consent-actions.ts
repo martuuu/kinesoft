@@ -42,6 +42,9 @@ const Input = z
     granted: z.boolean(),
     // CHECK `Patient_wa_consent_check`: `^[a-z0-9.-]{1,32}$`.
     version: z.string().regex(/^[a-z0-9.-]{1,32}$/),
+    // GA WA2 (D-WA2-10): la casilla llegó tildada de entrada sin destildar (alta del staff, modal de turno). Solo va al
+    // audit y el server la confirma (`writeWaConsentInTx`); «Editar paciente» nunca la manda (D-WA2-11).
+    preset: z.boolean().optional(),
   })
   .strict();
 
@@ -58,11 +61,12 @@ export async function setPatientWhatsAppConsent(input: {
   patientId: string;
   granted: boolean;
   version: string;
+  preset?: boolean;
 }): Promise<ActionResult<{ status: WaConsentStatus }>> {
   const actor = await getActor();
   const parsed = Input.safeParse(input);
   if (!parsed.success) return { ok: false, error: COPY.invalid };
-  const { patientId, granted, version } = parsed.data;
+  const { patientId, granted, version, preset } = parsed.data;
   if (granted && version !== WA_CONSENT_VERSION) return { ok: false, error: COPY.staleVersion };
   const caps = await memberCapabilitiesForActor(actor);
 
@@ -81,6 +85,7 @@ export async function setPatientWhatsAppConsent(input: {
         source: "STAFF",
         byUserId: actor.userId,
         actorId: actor.userId,
+        preset,
       });
       if (!w.ok) return { ok: false, error: w.reason === "invalid_phone" ? COPY.invalidPhone : COPY.notFound };
       return { ok: true, data: { status: w.status } };

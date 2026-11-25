@@ -39,7 +39,7 @@ import {
   PUBLIC_BOOKING_SWITCH_SELECT,
   PUBLIC_PARTICULAR_CHARGE_NOTE,
   isPublicTurneroOpen,
-  turneroWhatsAppActive,
+  turneroWhatsAppFlags,
 } from "@/lib/public-booking-internal";
 import { bookablePractitionerWhere } from "@/lib/practitioner-scope";
 import { publicPractitionerName } from "@/lib/display-name";
@@ -108,6 +108,10 @@ export async function getPublicClinic(slug: string): Promise<PublicClinic | null
       // de la misma lectura; la clave NO sale de esta función (solo la URL pública con `?v`).
       logoStorageKey: true,
       logoUpdatedAt: true,
+      // GA WA2 (W2b, WA2-CONS; D-WA2-10): «avisos por WhatsApp activados por defecto» para pretildar la casilla. Columna
+      // de la misma lectura (0 sentencias) y fresca: esta lectura no se cachea, así que apagarlo en Configuración se ve
+      // en la próxima visita sin depender de ningún tag.
+      waConsentDefault: true,
       ...PUBLIC_BOOKING_SWITCH_SELECT,
     },
   });
@@ -247,13 +251,14 @@ export async function getPublicClinic(slug: string): Promise<PublicClinic | null
   // ofrece, en UNA sentencia y SIEMPRE (el aviso de plazos y multa no depende de Mercado Pago). Con ella, T5 (C-TP8):
   // cobro online con la cuenta del vendedor; con `MP_CONNECT_MODE=off` o ninguna seña efectiva no lee más.
   // WA-S8: la casilla de WhatsApp, en paralelo; con `WHATSAPP_MODE=off` no lee nada (y con la cuenta cacheada, nada
-  // en caliente).
-  const [{ policySet, policyPayment }, whatsappNotices] = await Promise.all([
+  // en caliente). GA WA2 (WA2-CONS): por profesional (el remitente de un turno de cada uno, C-WA2-1) y con el default
+  // del consultorio, en UNA lectura de cuentas.
+  const [{ policySet, policyPayment }, waFlags] = await Promise.all([
     (async () => {
       const policySet = await loadEffectiveBookingPoliciesInTx(prisma, tenantId, offeringIds);
       return { policySet, policyPayment: await loadPublicOnlinePayment(tenantId, offeringIds, policySet) };
     })(),
-    turneroWhatsAppActive(tenantId),
+    turneroWhatsAppFlags(tenantId, offeringIds, tenant.waConsentDefault),
   ]);
   // CF3 (D-CF3-1/3): qué números de plata salen (`buildPublicPricing`, puro y testeado): la cotización de un particular
   // por profesional SOLO de los que muestran su precio, y los números del consultorio (precio del servicio, copago de
@@ -342,7 +347,9 @@ export async function getPublicClinic(slug: string): Promise<PublicClinic | null
     // `decideOnlineCharge` con el copago real.
     onlinePayment,
     bookingPolicies,
-    whatsappNotices,
+    whatsappNotices: waFlags.whatsappNotices,
+    whatsappNoticesByPractitioner: waFlags.whatsappNoticesByPractitioner,
+    whatsappConsentDefault: waFlags.whatsappConsentDefault,
     particularQuotes: pricing.particularQuotes,
     insuredContactAvailable,
     clinicPhone: publicClinicPhone(tenant.phone),

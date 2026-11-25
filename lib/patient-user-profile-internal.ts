@@ -171,6 +171,9 @@ export async function writeMyProfile(userId: string, input: MyProfileInputT): Pr
       lastName: input.lastName,
       documentId: input.documentId,
       dateOfBirth,
+      // GA WA2 · TEL-S1 (D-TEL-4): `undefined` = el form no lo mandó → Prisma no toca la columna (un crudo viejo queda
+      // como está, lectura tolerante D-TEL-2); si vino, ya es E.164 (`MyProfileInput`). `after.phone` undefined no
+      // propaga nada (`accountPropagationChanges` solo manda lo que cambió y tiene valor).
       phone: input.phone,
     };
     await tx.patientUserProfile.upsert({ where: { userId }, create: { userId, ...data }, update: data });

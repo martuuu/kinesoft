@@ -189,7 +189,7 @@ describe.skipIf(!RUN)("[IMP-UNQ] contacto no único y DNI normalizado (C-IMP8, C
     });
     expect(r).toEqual({ ok: true, data: { unpaidCopagoBookings: 0 } });
     const p = await db.patient.findUniqueOrThrow({ where: { id: patientId } });
-    expect(p.phone).toBe(sharedPhone);
+    expect(p.phone).toBe(`+549${sharedPhone}`); // GA WA2 TEL-S1: el pedido se aplica en E.164
     expect(p.email).toBe(sharedEmail);
     expect((await db.patientChangeRequest.findUniqueOrThrow({ where: { id: req.id } })).status).toBe("APPROVED");
     const o = await db.patient.findUniqueOrThrow({ where: { id: otra } });

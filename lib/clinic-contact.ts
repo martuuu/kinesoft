@@ -71,7 +71,9 @@ export async function getClinicContact(): Promise<ActionResult<ClinicContact>> {
  * leyó la tarjeta (o el que devolvió su último guardado).
  */
 export async function updateClinicContact(
-  input: { phone: string; whatsapp: string; publicEmail: string },
+  // GA WA2 (D-TEL-4): `phone`/`whatsapp` ausentes = no se tocan (la tarjeta los manda siempre; un caller que no los
+  // editó puede omitirlos y un valor viejo que no parsea no bloquea guardar el email).
+  input: { phone?: string; whatsapp?: string; publicEmail: string },
   expectedUpdatedAt: string
 ): Promise<ActionResult<{ updatedAt: string; changed: ("phone" | "whatsapp" | "publicEmail")[] }>> {
   return withReadOnlyResult(() =>

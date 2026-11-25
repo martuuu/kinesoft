@@ -75,7 +75,8 @@ describe.skipIf(!RUN)("PP-UI-AUTH · incorporación", () => {
     const to = await redirectOf(completePortalOnboarding(form({ ...OK, next: "/portal/c/sur" })));
     expect(to).toBe("/portal/bienvenida?next=%2Fportal%2Fc%2Fsur");
     const r = await row(me);
-    expect(r).toMatchObject({ firstName: "Lucía", lastName: "Fernández", documentId: "34567890", phone: "11 5023-4417" });
+    // GA WA2 · TEL-S1 (C-TEL-2): el celular se guarda en E.164.
+    expect(r).toMatchObject({ firstName: "Lucía", lastName: "Fernández", documentId: "34567890", phone: "+5491150234417" });
     expect(r?.termsVersion).toBe(LEGAL_VERSION);
     expect(r?.termsAcceptedAt).toBeInstanceOf(Date);
     // [PP-INT-W4-6] la prueba del consentimiento, como en el resto del repo.

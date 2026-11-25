@@ -18,6 +18,13 @@ import type { WaConsentStatus } from "@/lib/whatsapp/types";
  *   - REVOKED conserva `waPhoneE164` (el CHECK lo admite): es el rastro de a qué número se le dijo que no.
  *   - Mismo estado (y para GRANTED, mismo número y versión) → no escribe ni audita.
  *   - Audit `patient.whatsapp_consent` en la MISMA tx (existe si y solo si el write existe), sin el número.
+ *   - GA WA2 (W2b, WA2-CONS; D-WA2-10): el audit suma `preset` = la casilla llegó TILDADA DE ENTRADA y el paciente no
+ *     la destildó. Es la evidencia de que el «sí» vino del consentimiento por defecto del consultorio y no de un tilde
+ *     propio (pregunta al abogado, §13 del plan). El cliente solo puede AFIRMARLO; el server lo confirma con lo que
+ *     haría que la casilla estuviera pretildada: un GRANTED, la ficha sin respuesta previa (`waConsent` NULL: un
+ *     REVOKED nunca se pretilda) y `Tenant.waConsentDefault` prendido EN ESTA tx (no el cache: el audit es prueba).
+ *     Si algo de eso no se cumple, `preset: false` (la UI pudo quedar vieja o el cliente mentir). Sin columna nueva
+ *     en `Patient`: vive solo en el audit.
  *
  * El caller ya autorizó y elige el canal: `runWithRls` (staff) o `prismaService` (portal, sin Actor). Cada sentencia
  * lleva `tenantId` (y `userId` en el portal) a mano: en prod la conexión tiene BYPASSRLS.
@@ -33,6 +40,8 @@ export type WaConsentWrite = {
   /** Quién lo registró si fue el staff (`waConsentByUserId`); null desde el portal. */
   byUserId: string | null;
   actorId: string;
+  /** GA WA2 (D-WA2-10): la casilla llegó tildada de entrada sin destildar (lo confirma el server, ver arriba). */
+  preset?: boolean;
   ip?: string | null;
   userAgent?: string | null;
 };
@@ -74,6 +83,12 @@ export async function writeWaConsentInTx(tx: Prisma.TransactionClient, w: WaCons
       data: { waConsent: "REVOKED", waConsentAt: now, waConsentSource: w.source, waConsentByUserId: w.byUserId, waConsentVersion: w.version },
     });
   }
+  // Una sentencia más SOLO cuando el cliente afirma `preset` sobre una ficha sin respuesta (el resto no la paga).
+  const preset =
+    w.granted &&
+    w.preset === true &&
+    p.waConsent === null &&
+    (await tx.tenant.findFirst({ where: { id: w.tenantId }, select: { waConsentDefault: true } }))?.waConsentDefault === true;
   await auditInTx(tx, {
     tenantId: w.tenantId,
     actorId: w.actorId,
@@ -82,7 +97,7 @@ export async function writeWaConsentInTx(tx: Prisma.TransactionClient, w: WaCons
     entityId: p.id,
     ip: w.ip,
     userAgent: w.userAgent,
-    payload: { status, from: p.waConsent ?? null, source: w.source, version: w.version },
+    payload: { status, from: p.waConsent ?? null, source: w.source, version: w.version, preset },
   });
   return { ok: true, status, changed: true };
 }

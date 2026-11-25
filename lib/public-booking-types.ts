@@ -9,6 +9,7 @@ import type { ChargeStatus } from "@/lib/online-charge-logic";
 import type { PaymentPolicyInput } from "@/lib/booking-payment-policy-types";
 // PP (CLAIM-TRN): el copy vive en el módulo puro del wizard (que no carga zod) y se reexporta acá para el server.
 import { TURNERO_CONTACT_MISSING } from "@/lib/public-wizard-state";
+import { phoneField } from "@/lib/phone-schema";
 export { TURNERO_CONTACT_MISSING };
 
 /**
@@ -111,6 +112,13 @@ export type PublicClinic = {
    * setea el server; es opcional solo por los fixtures viejos (ausente = false).
    */
   whatsappNotices?: boolean;
+  /**
+   * GA WA2 (WA2-CONS, C-WA2-1): profesionales cuyo turno sale avisado por WhatsApp (su remitente: el número del
+   * consultorio vivo, o si no el suyo). Clave solo si es true; ausente = sin casilla para ese profesional.
+   */
+  whatsappNoticesByPractitioner?: Record<string /* practitionerId */, true>;
+  /** GA WA2 (D-WA2-10): «avisos por WhatsApp activados por defecto» → la casilla arranca tildada con el texto a la vista. */
+  whatsappConsentDefault?: boolean;
   /**
    * CF3 (D-CF3-1/3, contrato PR-T ↔ PR-P): lo que paga un PARTICULAR nuevo con ESE profesional, por servicio:
    * `particularQuotes[practitionerId][serviceId]` = `particularQuoteCents` de `lib/copago.ts` (precio del profesional →
@@ -454,7 +462,11 @@ export const PatientHCSchema = z.object({
   // que haya al menos uno lo exige el `superRefine` de abajo. Quien deja solo el celular no recibe mail: el resultado
   // del turnero le muestra el link de gestión para guardarlo (R7).
   email: z.string().trim().toLowerCase().email().max(120).optional().or(z.literal("")),
-  phone: z.string().trim().min(6).max(30).optional().or(z.literal("")),
+  // GA WA2 · TEL-S1 (C-TEL-2, fila 5): «Celular» = tiene que servir para WhatsApp (un fijo AR se rechaza con
+  // `PHONE_COPY.landlineForWa`; uno del exterior con `+` entra, D-TEL-3) y se guarda en E.164. Antes era texto libre
+  // (6..30) y la ficha nueva quedaba con el número como se tipeó. Vacío → null (lo exige el `superRefine` de abajo si
+  // tampoco hay email).
+  phone: phoneField({ mobileOnly: true, optional: true }).optional(),
   documentId: z.string().trim().min(4).max(20),
   // CF-FORM (§28, decisión 5 de Martin, feedback del cliente): opcional; antes era obligatoria. `""` (el
   // `<input type="date">` vacío), ausente o null → null (`Patient.dateOfBirth` ya es nullable). Si viene, la validación
@@ -474,7 +486,8 @@ export const PatientHCSchema = z.object({
   coverageInsurer: z.string().trim().max(80).optional().or(z.literal("")),
   coveragePlan: z.string().trim().max(80).optional().or(z.literal("")),
   emergencyName: z.string().trim().max(80).optional().or(z.literal("")),
-  emergencyPhone: z.string().trim().max(30).optional().or(z.literal("")),
+  // GA WA2 · TEL-S1 (fila 6): cualquier teléfono, opcional, en E.164 (antes texto libre de hasta 30).
+  emergencyPhone: phoneField({ optional: true }).optional(),
   notes: z.string().trim().max(1000).optional().or(z.literal("")),
   title: z.string().trim().max(80).optional().or(z.literal("")),
   description: z.string().trim().max(2000).optional().or(z.literal("")),

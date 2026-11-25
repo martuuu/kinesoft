@@ -50,6 +50,7 @@ import {
 } from "@/lib/support-ticket-sources";
 import { SAAS_PLAN_LABEL } from "@/lib/tenant-modules";
 import { logger } from "@/lib/logger";
+import { phoneField } from "@/lib/phone-schema";
 import type { ActionResult } from "@/lib/validation";
 import {
   LEAD_CLINIC_MAX,
@@ -59,7 +60,6 @@ import {
   LEAD_GLOBAL_LIMIT_COPY,
   LEAD_IP_LIMIT,
   LEAD_NAME_MAX,
-  LEAD_PHONE_MAX,
   SUPPORT_BODY_MAX,
   SUPPORT_SUBJECT_MAX,
   LEAD_EMAIL_CAP_COPY,
@@ -104,7 +104,9 @@ const LeadInput = z
       .min(3, "Revisá el email.")
       .max(LEAD_EMAIL_MAX, "Revisá el email.")
       .email("Revisá el email."),
-    phone: z.preprocess(blankToUndef, z.string().trim().max(LEAD_PHONE_MAX, `Hasta ${LEAD_PHONE_MAX} caracteres.`).optional()),
+    // GA WA2 TEL-S2 (C-TEL-2): opcional, cualquier teléfono (fijo, celular o extranjero) y siempre E.164. Antes se
+    // guardaba el crudo (hasta LEAD_PHONE_MAX) y Martin recibía «11 5555-5555» sin saber si era fijo o celular.
+    phone: phoneField({ optional: true }),
     clinicName: z.preprocess(blankToUndef, z.string().trim().max(LEAD_CLINIC_MAX, `Hasta ${LEAD_CLINIC_MAX} caracteres.`).optional()),
     planInterest: z.preprocess(blankToUndef, z.enum(PLANS).optional()),
     message: z.string().trim().min(1, "Contanos qué necesitás.").max(SUPPORT_BODY_MAX, `Hasta ${SUPPORT_BODY_MAX} caracteres.`),

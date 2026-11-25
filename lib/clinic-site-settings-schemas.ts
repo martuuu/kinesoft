@@ -10,15 +10,16 @@
  *     el `<title>`/OG de la sede; un salto de línea o un control se rechaza.
  *   • `publicDescription` ≤ 800 (CHECK `Tenant_publicDescription_check`, M11). Reusa la columna del directorio a
  *     propósito (§30.3: un solo texto del consultorio). Saltos de línea sí; otros controles no.
- *   • `whatsapp`: celular argentino normalizado a E.164 (`+549…`, `lib/phone-e164.ts`). La sede arma `wa.me/<número>`
- *     con él: un fijo o un número sin área abre «el número no está en WhatsApp», así que se rechaza al guardar y no
- *     en la cara pública.
- *   • `phone`: celular o fijo argentino (un consultorio suele tener fijo). Se valida con el mismo parser (el motivo
- *     `landline` = fijo válido) y se guarda como lo escribió la persona (recortado): para un fijo no hay forma
- *     canónica en `phone-e164` y `phoneActionsFor` arma el `tel:` de cualquiera de las dos formas.
+ *   • `whatsapp`: apto para WhatsApp en E.164 (`phonePatchField({ mobileOnly })`, GA WA2 TEL-S2). La sede arma
+ *     `wa.me/<número>` con él: un fijo o un número sin área abre «el número no está en WhatsApp», así que se rechaza al
+ *     guardar y no en la cara pública. Un extranjero con «+» pasa (D-TEL-3).
+ *   • `phone`: cualquier teléfono (un consultorio suele tener fijo), en E.164 desde GA WA2 TEL-S2 (antes, como lo
+ *     escribió la persona). Lo viejo se lee tal cual (D-TEL-2, sin backfill): `phoneActionsFor` arma el `tel:` de
+ *     cualquier forma.
  *   • `publicEmail`: email válido, en minúsculas, ≤ 120 (mismo tope que `TenantProfileFields` de /plataforma). Hoy la
  *     sede NO lo publica (D-CF3-9: «nunca el email de nadie»; `clinicSiteSchema` no tiene el campo).
- *   • "" o null = borrar (el form manda vacío). Todos los campos van siempre: es un formulario entero, no un patch.
+ *   • "" o null = borrar (el form manda vacío). Desde GA WA2 TEL-S2 el teléfono y el WhatsApp ausentes no se tocan
+ *     (D-TEL-4); el email sigue: ausente = borrar.
  *
  * GA SET-2S (C-SET8, D-SET-10): el contacto (teléfono, WhatsApp, email) tiene UN solo hogar, «Datos del consultorio» ›
  * Contacto (`lib/clinic-contact.ts`, `ClinicContactInput`). Los tres validadores de arriba son los mismos de CF3 y viven
@@ -35,7 +36,7 @@ import type { SaasPlan } from "@prisma/client";
 import { offerForStage, siteBonusApplies, type MarketingOffer, type PricingStage } from "@/lib/marketing/offer";
 import { PLAN_DEFAULTS, SAAS_PLANS } from "@/lib/saas-plans-logic";
 import { PUBLIC_DESCRIPTION_MAX } from "@/lib/directory-constants";
-import { normalizeArMobile } from "@/lib/phone-e164";
+import { phonePatchField } from "@/lib/phone-schema";
 import { ALL_PALETTES, type AppPalette } from "@/lib/brand-palettes";
 import {
   SITE_BASE_LAYOUTS,
@@ -111,39 +112,16 @@ const description = text
     message: SITE_SETTINGS_COPY.descriptionTooLong,
   });
 
-/** Celular o fijo argentino; se guarda recortado como vino. */
-const phone = z
-  .string()
-  .max(30, SITE_SETTINGS_COPY.phone)
-  .nullable()
-  .optional()
-  .transform(blankToNull)
-  .refine(
-    (v) => {
-      if (v === null) return true;
-      if (!/^[0-9+().\-\s]+$/.test(v)) return false;
-      const r = normalizeArMobile(v);
-      return r.ok || r.reason === "landline";
-    },
-    { message: SITE_SETTINGS_COPY.phone }
-  );
+/**
+ * GA WA2 TEL-S2 (C-TEL-2, D-TEL-2): teléfono del consultorio, cualquiera (fijo, celular o extranjero), siempre en
+ * E.164. Antes se guardaba como lo escribió la persona («0341 455-1234») porque `phone-e164` no tenía forma canónica
+ * para un fijo; `lib/phone.ts` sí (`+54<nsn>`). `phonePatchField` (D-TEL-4): ausente = no tocar (el editor que no
+ * manda el teléfono sin editar no borra ni revalida un valor viejo); "" / null = borrar.
+ */
+const phone = phonePatchField({ optional: true });
 
-/** Celular argentino → E.164. */
-const whatsapp = z
-  .string()
-  .max(30, SITE_SETTINGS_COPY.whatsapp)
-  .nullable()
-  .optional()
-  .transform((v, ctx) => {
-    const t = blankToNull(v);
-    if (t === null) return null;
-    const r = /^[0-9+().\-\s]+$/.test(t) ? normalizeArMobile(t) : null;
-    if (!r?.ok) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: SITE_SETTINGS_COPY.whatsapp });
-      return z.NEVER;
-    }
-    return r.e164;
-  });
+/** WhatsApp del consultorio: apto para WhatsApp (un fijo AR se rechaza; un extranjero con «+» pasa, D-TEL-3), E.164. */
+const whatsapp = phonePatchField({ mobileOnly: true, optional: true });
 
 const email = z
   .string()

@@ -298,8 +298,9 @@ describe.skipIf(!RUN)("BO2-D · ciclo de vida del consultorio", () => {
       name: "Consultorio Renombrado",
       legalName: "Razón Social SRL",
       taxId: "30-12345678-9",
-      phone: "11 4000-1111",
-      whatsapp: "+54 9 11 5000-2222",
+      // GA WA2 TEL-S2 (C-TEL-2): E.164 al escribir (10 dígitos sin 0 ni 15 = celular, D-TEL-1).
+      phone: "+5491140001111",
+      whatsapp: "+5491150002222",
       publicEmail: "turnos@consultorio.test",
     });
     const ev = (await audits(B.tenantId)).slice(n);

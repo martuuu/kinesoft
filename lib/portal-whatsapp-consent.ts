@@ -26,6 +26,7 @@ import { z } from "zod";
 import { prismaService as prisma } from "@/lib/db";
 import { requirePortalPatient } from "@/lib/portal-identity-internal";
 import { writeWaConsentInTx } from "@/lib/whatsapp/consent-internal";
+import { whatsAppPatientUiFlags } from "@/lib/whatsapp-patient-ui-internal";
 import { clientIp } from "@/lib/client-ip";
 import { rateLimit, rateLimitedMessage } from "@/lib/rate-limit";
 import { normalizeArMobile } from "@/lib/phone-e164";
@@ -40,6 +41,9 @@ const Input = z
     slug: Slug,
     granted: z.boolean(),
     version: z.string().regex(/^[a-z0-9.-]{1,32}$/),
+    // GA WA2 (D-WA2-10): la tarjeta arrancó tildada (`consentDefault`) y el paciente confirmó sin destildar. Solo va al
+    // audit; el server la confirma (`writeWaConsentInTx`).
+    preset: z.boolean().optional(),
   })
   .strict();
 
@@ -56,10 +60,11 @@ export async function setMyWhatsAppConsent(input: {
   slug: string;
   granted: boolean;
   version: string;
+  preset?: boolean;
 }): Promise<ActionResult<{ status: WaConsentStatus }>> {
   const parsed = Input.safeParse(input);
   if (!parsed.success) return { ok: false, error: COPY.invalid };
-  const { slug, granted, version } = parsed.data;
+  const { slug, granted, version, preset } = parsed.data;
   const ref = await requirePortalPatient(slug);
   if (!ref) return { ok: false, error: COPY.noRef };
   if (granted && !ref.surfacesOpen) return { ok: false, error: COPY.closed };
@@ -82,6 +87,7 @@ export async function setMyWhatsAppConsent(input: {
       source: "PORTAL",
       byUserId: null,
       actorId: ref.userId,
+      preset,
       ip,
       userAgent,
     });
@@ -107,6 +113,13 @@ export async function getMyWhatsAppConsent(slug: string): Promise<{
   /** Consintió una versión vieja del texto. */
   versionOutdated: boolean;
   currentVersion: string;
+  /**
+   * GA WA2 (D-WA2-10): el consultorio tiene los avisos activados por defecto y el paciente nunca respondió
+   * (`status` null; un REVOKED nunca se pretilda) → la tarjeta arranca tildada con el texto a la vista, y al confirmar
+   * sin destildar manda `preset: true`. False con el canal apagado. Siempre presente; opcional en el tipo solo por los
+   * fixtures de render de antes (`wa-u4-portal`, `zf3-t6t7`): ausente = false.
+   */
+  consentDefault?: boolean;
 } | null> {
   const s = Slug.safeParse(slug);
   if (!s.success) return null;
@@ -118,6 +131,8 @@ export async function getMyWhatsAppConsent(slug: string): Promise<{
   });
   if (!p) return null;
   const n = normalizeArMobile(p.phone);
+  // Solo se mira el default si la ficha nunca respondió (con respuesta no hay nada que pretildar: 0 lecturas).
+  const consentDefault = p.waConsent === null && (await whatsAppPatientUiFlags(ref.tenantId)).consentDefault;
   return {
     status: p.waConsent ?? null,
     phoneMasked: n.ok ? maskPhone(n.e164) : null,
@@ -125,5 +140,6 @@ export async function getMyWhatsAppConsent(slug: string): Promise<{
     phoneChanged: p.waConsent === "GRANTED" && (!n.ok || n.e164 !== p.waPhoneE164),
     versionOutdated: p.waConsent === "GRANTED" && !isWaConsentVersionValid(p.waConsentVersion),
     currentVersion: WA_CONSENT_VERSION,
+    consentDefault,
   };
 }

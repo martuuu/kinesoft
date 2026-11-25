@@ -55,6 +55,7 @@ import {
 } from "@/lib/practitioner-self-settings-logic";
 import { SITE_BIO_COPY, SiteBioInput, parseSiteBio, siteBioLength } from "@/lib/practitioner-self-settings-schemas";
 import type { ActionResult } from "@/lib/validation";
+import { phoneField } from "@/lib/phone-schema";
 
 const PractitionerId = z.string().trim().min(1).max(64);
 
@@ -127,7 +128,9 @@ async function setPractitionerPublicLeadImpl(
 // ─────────────────────────────────────────────────────────────────────────────
 
 const LeadContactInput = z.object({
-  contactWhatsapp: z.string().max(40).nullable(),
+  // GA WA2 TEL-S2 (C-TEL-2, fila 14 de «Adopción»): celular de Argentina (el CHECK `Practitioner_contactWhatsapp`
+  // de M21 es `^\+549…`, D-TEL-3), E.164. Vacío = null: `planLeadContactWrite` decide si hace falta (prender sin número).
+  contactWhatsapp: phoneField({ mobileOnly: true, arOnly: true, optional: true }),
   show: z.boolean(),
   acceptConsent: z.boolean().optional(),
 });
@@ -163,7 +166,12 @@ async function setOwnLeadContactImpl(input: {
   const practitionerId = actor.practitionerId;
   if (!practitionerId) return { ok: false, error: COPY.ownOnly };
   const parsed = LeadContactInput.safeParse(input ?? {});
-  if (!parsed.success) return { ok: false, error: COPY.invalid };
+  if (!parsed.success) {
+    // El teléfono trae su copy (fijo, extranjero, sin área): se devuelve en el campo, como los rechazos del plan.
+    const phoneError = parsed.error.flatten().fieldErrors.contactWhatsapp?.[0];
+    if (phoneError) return { ok: false, error: phoneError, fieldErrors: { contactWhatsapp: [phoneError] } };
+    return { ok: false, error: COPY.invalid };
+  }
   const now = new Date();
   const res = await runWithRls(actor.tenantId, async (tx) => {
     const prev = await lockLeadContact(tx, actor.tenantId, practitionerId);

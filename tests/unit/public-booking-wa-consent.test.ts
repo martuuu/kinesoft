@@ -28,10 +28,19 @@ describe("[WA-S8] decideTurneroWaConsent", () => {
     }
   });
 
-  it("[WA-S8] fijo, sin área o extranjero → invalid_phone", () => {
-    for (const phone of ["011 4321-5678", "4321-5678", "+598 99 123 456"]) {
+  it("[WA-S8] fijo o sin área → invalid_phone", () => {
+    for (const phone of ["011 4321-5678", "4321-5678"]) {
       expect(decideTurneroWaConsent({ requested: true, accountActive: true, phone })).toEqual({ outcome: "invalid_phone" });
     }
+  });
+
+  // GA WA2 (D-TEL-3): el turnero ya acepta extranjeros para reservar y la cola los manda (`lib/whatsapp/logic.ts`); el
+  // consentimiento deja de rechazarlos.
+  it("[GA-WA2-CONS-X] extranjero con «+» → saved con su E.164", () => {
+    expect(decideTurneroWaConsent({ requested: true, accountActive: true, phone: "+598 99 123 456" })).toEqual({
+      outcome: "saved",
+      e164: "+59899123456",
+    });
   });
 
   it("[WA-S8] el schema acepta `waConsent` booleano opcional y rechaza otra cosa", () => {

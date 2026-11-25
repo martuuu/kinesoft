@@ -1,5 +1,5 @@
 import "server-only";
-import { normalizeArMobile } from "@/lib/phone-e164";
+import { toWhatsAppE164 } from "@/lib/phone";
 import type { TurneroWaConsentOutcome } from "@/lib/public-booking-types";
 
 /**
@@ -24,8 +24,10 @@ export function decideTurneroWaConsent(o: {
 }): { outcome: "saved"; e164: string } | { outcome: Exclude<TurneroWaConsentOutcome, "saved" | "not_saved"> } | null {
   if (o.requested !== true) return null;
   if (!o.accountActive) return { outcome: "unavailable" };
-  const n = normalizeArMobile(o.phone);
-  return n.ok ? { outcome: "saved", e164: n.e164 } : { outcome: "invalid_phone" };
+  // GA WA2 (D-TEL-3): `toWhatsAppE164` acepta celulares de AR y extranjeros (el turnero ya los deja reservar); un fijo o
+  // un número que no parsea sigue siendo `invalid_phone`.
+  const e164 = toWhatsAppE164(o.phone);
+  return e164 ? { outcome: "saved", e164 } : { outcome: "invalid_phone" };
 }
 
 /**
@@ -38,6 +40,6 @@ export function decideTurneroWaConsent(o: {
  */
 export function turneroConsentFitsFicha(o: { createdHere: boolean; fichaPhone: string | null; e164: string }): boolean {
   if (o.createdHere) return true;
-  const n = normalizeArMobile(o.fichaPhone);
-  return n.ok && n.e164 === o.e164;
+  const n = toWhatsAppE164(o.fichaPhone);
+  return n !== null && n === o.e164;
 }

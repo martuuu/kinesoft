@@ -57,9 +57,21 @@ function check(v: unknown, o: PhoneFieldOptions, ctx: z.RefinementCtx): string |
 }
 
 /** Teléfono de alta o de reemplazo completo: E.164, o null si `optional` y vino vacío. */
-export function phoneField(o: PhoneFieldOptions = {}): z.ZodType<string | null> {
+/**
+ * Tipo de ENTRADA de los dos campos: `string | null | undefined`. Sin el tercer parámetro, zod toma la entrada igual a la
+ * salida (`string | null`) y la clave pasa a ser obligatoria en `z.input<…>`: los callers que omiten un teléfono opcional
+ * (sedes sin teléfono, contacto sin WhatsApp) dejaban de compilar (cierre de W2b). Lo obligatorio lo sigue cuidando
+ * `check` en runtime («Cargá el teléfono.»).
+ */
+type PhoneInputType = string | null | undefined;
+
+export function phoneField(o: PhoneFieldOptions = {}): z.ZodType<string | null, z.ZodTypeDef, PhoneInputType> {
   // La entrada es `unknown` (FormData, JSON del cliente); el tipo público es el del contrato C-TEL-2.
-  return z.unknown().transform((v, ctx) => check(v, o, ctx)) as unknown as z.ZodType<string | null>;
+  return z.unknown().transform((v, ctx) => check(v, o, ctx)) as unknown as z.ZodType<
+    string | null,
+    z.ZodTypeDef,
+    PhoneInputType
+  >;
 }
 
 /**
@@ -67,10 +79,14 @@ export function phoneField(o: PhoneFieldOptions = {}): z.ZodType<string | null> 
  * que no parsea no bloquea guardar otra cosa); `""` / `null` = borrar (o «Cargá el teléfono.» sin `optional`); lo demás,
  * como `phoneField`.
  */
-export function phonePatchField(o: PhoneFieldOptions = {}): z.ZodType<string | null | undefined> {
+export function phonePatchField(
+  o: PhoneFieldOptions = {}
+): z.ZodType<string | null | undefined, z.ZodTypeDef, PhoneInputType> {
   return z
     .unknown()
     .transform((v, ctx) => (v === undefined ? undefined : check(v, o, ctx))) as unknown as z.ZodType<
-    string | null | undefined
+    string | null | undefined,
+    z.ZodTypeDef,
+    PhoneInputType
   >;
 }

@@ -85,7 +85,7 @@ describe.skipIf(!RUN)("[GA-SET-2S] contacto del consultorio (C-SET8)", () => {
     const r = await updateClinicContact(input, (read as { data: { updatedAt: string } }).data.updatedAt);
     expect(r.ok).toBe(true);
     const t = await row(A);
-    expect(t).toMatchObject({ phone: "0341 455-1234", whatsapp: "+5493415551234", publicEmail: `hola-${s}@consultorio.test` });
+    expect(t).toMatchObject({ phone: "+543414551234", whatsapp: "+5493415551234", publicEmail: `hola-${s}@consultorio.test` }); // GA WA2 TEL-S2: el teléfono también en E.164
     const data = (r as { data: { updatedAt: string; changed: string[] } }).data;
     expect(data.updatedAt).toBe(t.updatedAt.toISOString());
     expect(new Set(data.changed)).toEqual(new Set(["phone", "whatsapp", "publicEmail"]));
@@ -106,20 +106,20 @@ describe.skipIf(!RUN)("[GA-SET-2S] contacto del consultorio (C-SET8)", () => {
     const { getSiteSettings } = await import("@/lib/clinic-site-settings");
     expect(await getSiteSettings()).toMatchObject({
       ok: true,
-      data: { phone: "0341 455-1234", whatsapp: "+5493415551234", publicEmail: `hola-${s}@consultorio.test` },
+      data: { phone: "+543414551234", whatsapp: "+5493415551234", publicEmail: `hola-${s}@consultorio.test` },
     });
     // El turnero: abierto (el del fixture) lo muestra en el wizard; cerrado, en «Turnos online no disponibles».
     const { getPublicClinic } = await import("@/lib/public-booking-read-internal");
-    expect(await getPublicClinic(A.slug)).toMatchObject({ clinicPhone: "0341 455-1234", clinicWhatsapp: "+5493415551234" });
+    expect(await getPublicClinic(A.slug)).toMatchObject({ clinicPhone: "+543414551234", clinicWhatsapp: "+5493415551234" });
     await db.tenant.update({ where: { id: A.tenantId }, data: { publicBookingEnabled: false, updatedAt: t.updatedAt } });
     const { getPublicBookingGate } = await import("@/lib/public-booking-internal");
     expect(await getPublicBookingGate(A.slug)).toMatchObject({
       state: "closed",
-      contact: { phone: "0341 455-1234", whatsapp: "+5493415551234", email: `hola-${s}@consultorio.test` },
+      contact: { phone: "+543414551234", whatsapp: "+5493415551234", email: `hola-${s}@consultorio.test` },
     });
     // El portal del paciente.
     const { loadPortalClinicContext } = await import("@/lib/portal-identity-internal");
-    expect((await loadPortalClinicContext(A.tenantId))?.contact).toEqual({ whatsapp: "+5493415551234", phone: "0341 455-1234" });
+    expect((await loadPortalClinicContext(A.tenantId))?.contact).toEqual({ whatsapp: "+5493415551234", phone: "+543414551234" });
 
     // Mismo contenido (ya normalizado o no) = no-op: sin write, sin audit, sin revalidar, misma versión.
     revalidateTagSpy.mockClear();
@@ -181,11 +181,11 @@ describe.skipIf(!RUN)("[GA-SET-2S] contacto del consultorio (C-SET8)", () => {
     expect(await updateClinicContact({ ...input, phone: "0341 411-1111" }, bBefore.updatedAt.toISOString())).toEqual({ ok: false, error: STALE });
     const r = await updateClinicContact({ ...input, phone: "0341 411-1111" }, await stamp(A));
     expect(r.ok).toBe(true);
-    expect((await row(A)).phone).toBe("0341 411-1111");
+    expect((await row(A)).phone).toBe("+543414111111");
     expect(await row(B)).toEqual(bBefore);
     expect(await audits(B)).toHaveLength(0);
     // Y la lectura de A no trae lo de B.
-    expect(await getClinicContact()).toMatchObject({ ok: true, data: { phone: "0341 411-1111", whatsapp: "+5493415551234" } });
+    expect(await getClinicContact()).toMatchObject({ ok: true, data: { phone: "+543414111111", whatsapp: "+5493415551234" } });
   });
 
   it("[GA-SET-2S-5] «Sitio web» ya no cambia el contacto aunque se lo manden (y lo demás se guarda igual)", async () => {
@@ -230,7 +230,7 @@ describe.skipIf(!RUN)("[GA-SET-2S] contacto del consultorio (C-SET8)", () => {
       expect((await getActor()).support).toBeTruthy();
       const r = await updateClinicContact({ ...input, phone: "0341 422-2222" }, await stamp(A));
       expect(r.ok).toBe(true);
-      expect((await row(A)).phone).toBe("0341 422-2222");
+      expect((await row(A)).phone).toBe("+543414222222");
     } finally {
       cookies().delete(SUPPORT_COOKIE);
       await db.supportSession.deleteMany({ where: { superadminId: H.userId } });

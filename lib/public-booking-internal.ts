@@ -14,8 +14,10 @@ import { Prisma } from "@prisma/client";
 import { PUBLIC_HOLD_CAPACITY_MS, isHoldingCapacity, isPublicReservation } from "@/lib/booking-capacity";
 import { lockCapacityWindow } from "@/lib/booking-cap-lock";
 import { isPublicBookingOpen, type TenantEntitlements } from "@/lib/tenant-modules";
-import { tenantAccessEnforcement, type WhatsappMode } from "@/lib/env";
-import { tenantWhatsAppActiveFor } from "@/lib/whatsapp/active-internal";
+import { tenantAccessEnforcement, whatsappMode, type WhatsappMode } from "@/lib/env";
+import { isWhatsAppActive, pickWaSender, whatsAppActiveFor } from "@/lib/whatsapp/active-internal";
+import { getLiveAccountsCached } from "@/lib/whatsapp/account-internal";
+import { phoneKey } from "@/lib/phone";
 import { logger } from "@/lib/logger";
 import {
   TENANT_ACCESS_SELECT,
@@ -54,21 +56,62 @@ import {
 // ──────────────────────────────────────────────────────────────────────
 
 /**
- * ¿El consultorio avisa por WhatsApp? (`PublicClinic.whatsappNotices` y la condición para guardar el consentimiento
- * del turnero.) Regla común de `lib/whatsapp/active-internal.ts`, variante `notices` (ZF2): canal activo Y al menos un
- * aviso automático prendido. Antes bastaba la cuenta ACTIVE y, con los dos avisos apagados, el turnero prometía «te
- * avisamos por WhatsApp» sin que fuera a salir nada (hallazgo de ZB).
+ * ¿Un turno de ESTE profesional sale avisado por WhatsApp? (condición para guardar el consentimiento del turnero.)
+ * Regla común de `lib/whatsapp/active-internal.ts`, variante `notices` (ZF2): remitente activo Y al menos un aviso
+ * automático prendido. Antes bastaba la cuenta ACTIVE y, con los dos avisos apagados, el turnero prometía «te avisamos
+ * por WhatsApp» sin que fuera a salir nada (hallazgo de ZB).
+ *
+ * GA WA2 (W2b, WA2-CONS; C-WA2-1, D-WA2-1): por profesional. El remitente es el de `resolveWaSender`, la MISMA regla
+ * que el hook usa al mandar: el número del consultorio vivo decide solo (con sus avisos apagados es false aunque el
+ * profesional tenga los suyos prendidos: no hay segunda caída, `[GA-WA2-CONS5]`); si el consultorio no tiene número
+ * vivo, el del profesional (`[GA-WA2-CONS4]`). Antes era «la cuenta del consultorio» y un profesional con su propio
+ * número no podía recibir el consentimiento.
  *
  *   - Con `off` corta ANTES de leer la cuenta: 0 sentencias (regla de T6: el modo apagado no agrega queries).
- *   - La cuenta sale de `getLiveAccountCached`: en caliente 0 sentencias; el turnero es la superficie pública más
+ *   - Las cuentas salen de `getLiveAccountsCached`: en caliente 0 sentencias; el turnero es la superficie pública más
  *     visitada y no paga una lectura por request.
  *   - Si la lectura falla, false (no tira): el turnero sigue reservando sin la casilla. Sin PHI en el log.
- *
- * HANDOFF (ZF2): el portal (`app/(portal)/portal/c/[slug]/cuenta/page.tsx`) también usa esta para «dar el
- * consentimiento»; ahí corresponde la variante `channel` (documentos y avisos manuales también lo usan).
  */
-export async function turneroWhatsAppActive(tenantId: string, mode?: WhatsappMode): Promise<boolean> {
-  return tenantWhatsAppActiveFor(tenantId, "notices", { mode, logEvent: "booking.public.whatsapp_account_failed" });
+export async function turneroWhatsAppActive(tenantId: string, practitionerId: string, mode?: WhatsappMode): Promise<boolean> {
+  return whatsAppActiveFor(tenantId, practitionerId, "notices", { mode, logEvent: "booking.public.whatsapp_account_failed" });
+}
+
+/** Lo que `getPublicClinic` expone de WhatsApp (contrato para el wizard, W3 TEL-U-PUB). */
+export type TurneroWhatsAppFlags = {
+  /** Algún profesional que el turnero ofrece sale avisado (= `PublicClinic.whatsappNotices`, el flag de siempre). */
+  whatsappNotices: boolean;
+  /** Clave = `practitionerId`, SOLO los que salen avisados (clave ausente = sin casilla para ese profesional). */
+  whatsappNoticesByPractitioner: Record<string, true>;
+  /** D-WA2-10: la casilla arranca tildada (con el texto a la vista) para los profesionales del mapa. */
+  whatsappConsentDefault: boolean;
+};
+
+/**
+ * Los flags de la casilla del turnero para todos los profesionales que ofrece, con UNA lectura de cuentas (la misma
+ * que `turneroWhatsAppActive` haría por cada uno). `consentDefaultColumn` = `Tenant.waConsentDefault` de la lectura del
+ * `Tenant` que `getPublicClinic` ya hace (columna de la misma sentencia: 0 sentencias nuevas, y siempre fresca: esa
+ * lectura no se cachea). Con `off`, 0 sentencias; si la lectura falla, todo false y log sin PHI.
+ */
+export async function turneroWhatsAppFlags(
+  tenantId: string,
+  practitionerIds: readonly string[],
+  consentDefaultColumn: boolean,
+  mode: WhatsappMode = whatsappMode()
+): Promise<TurneroWhatsAppFlags> {
+  const none: TurneroWhatsAppFlags = { whatsappNotices: false, whatsappNoticesByPractitioner: {}, whatsappConsentDefault: false };
+  if (mode === "off" || practitionerIds.length === 0) return none;
+  try {
+    const accounts = await getLiveAccountsCached(tenantId);
+    const byPractitioner: Record<string, true> = {};
+    for (const pid of practitionerIds) {
+      if (isWhatsAppActive(pickWaSender(accounts, pid, mode)?.account ?? null, mode, "notices")) byPractitioner[pid] = true;
+    }
+    const any = Object.keys(byPractitioner).length > 0;
+    return { whatsappNotices: any, whatsappNoticesByPractitioner: byPractitioner, whatsappConsentDefault: any && consentDefaultColumn };
+  } catch (e) {
+    logger.warn("booking.public.whatsapp_account_failed", { tenantId, err: e instanceof Error ? e.message : String(e) });
+    return none;
+  }
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -400,6 +443,20 @@ function isP2002(e: unknown): boolean {
   return e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
 }
 
+/**
+ * GA WA2 (W2b, WA2-CONS; diseño §A «Adopción»): mismo teléfono = misma `phoneKey` (`lib/phone.ts`), que ignora el 9
+ * del celular, el 0 y el 15: la ficha con `+54 9 11 2345-6789` (E.164 desde TEL) y el `011 15 2345-6789` tipeado en el
+ * turnero son el mismo número (`[GA-WA2-CONS6]`). Antes se comparaban los dígitos crudos y cada paciente conocido que
+ * tipeaba su celular «a la argentina» caía en «datos de contacto distintos» (nota de revisión y, con cobro online, el
+ * cobro como particular de TP-D22). Si alguno de los dos no da clave (menos de 8 dígitos), dígitos crudos como antes.
+ */
+function samePhone(a: string | null | undefined, b: string | null | undefined): boolean {
+  const ka = phoneKey(a);
+  const kb = phoneKey(b);
+  if (ka !== null && kb !== null) return ka === kb;
+  return normalizePhoneForCompare(a) === normalizePhoneForCompare(b);
+}
+
 const sameText = (a: string | null | undefined, b: string | null | undefined) =>
   (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
 
@@ -506,7 +563,7 @@ export async function resolvePublicPatient(
         // particular de TP-D22 le caían a todo paciente conocido que no completara los dos).
         const contactDiffers =
           (input.email !== null && !sameText(p.email, input.email)) ||
-          (input.phone !== null && normalizePhoneForCompare(p.phone) !== normalizePhoneForCompare(input.phone)) ||
+          (input.phone !== null && !samePhone(p.phone, input.phone)) ||
           !sameText(p.firstName, input.firstName) ||
           !sameText(p.lastName, input.lastName);
         if (contactDiffers) reviewNotes.push(PUBLIC_CONTACT_MISMATCH_NOTE);
@@ -516,9 +573,7 @@ export async function resolvePublicPatient(
           if (!onFile) reviewNotes.push(`Obra social declarada online: ${declared}`);
         }
         if (input.emergencyName && input.emergencyPhone) {
-          const onFile = p.emergency.some(
-            (e) => normalizePhoneForCompare(e.phone) === normalizePhoneForCompare(input.emergencyPhone)
-          );
+          const onFile = p.emergency.some((e) => samePhone(e.phone, input.emergencyPhone));
           if (!onFile) {
             reviewNotes.push(`Contacto de emergencia declarado online: ${input.emergencyName} · ${input.emergencyPhone}`);
           }

@@ -29,6 +29,7 @@
 import { z } from "zod";
 import { provinceName } from "@/lib/ar-provinces";
 import { AddressCoreShape, DateOfBirthField } from "@/lib/patient-user-profile-types";
+import { phoneField, phonePatchField } from "@/lib/phone-schema";
 import type { ProvinceCode } from "@/lib/directory-types";
 
 /** Espejo de `PatientChangeRequest_changes_check` (M1). */
@@ -69,18 +70,31 @@ const req = (max: number) => z.string().trim().min(1).max(max);
 const opt = (max: number) => req(max).nullable().optional();
 
 /**
- * Teléfono: 6 a 30 caracteres (ES4-Z B2). Antes alcanzaba con 1 («1» llegaba a la bandeja del consultorio como pedido
- * válido). Mismo rango que el alta del consultorio; no se valida el formato (fijos, celulares, con o sin +54).
+ * Teléfono GUARDADO: 6 a 30 caracteres (ES4-Z B2; antes alcanzaba con 1). Es la regla de LECTURA (D-TEL-2, lectura
+ * tolerante): los pedidos de antes de GA WA2 tienen el número como se tipeó y siguen siendo pedidos válidos para el
+ * consultorio (`parseStoredChanges`, la fusión de `upsertPendingChangeRequest`, «Mis datos»). Un E.164 también la pasa.
  */
-const phone = () => z.string().trim().min(6).max(30);
+const storedPhone = () => z.string().trim().min(6).max(30);
 
-const EmergencyContact = z
-  .object({
-    name: req(80),
-    relation: opt(40),
-    phone: phone(),
-  })
-  .strict();
+/**
+ * GA WA2 · TEL-S1 (C-TEL-2, «Adopción» filas 9-10): lo que el paciente MANDA se guarda en E.164. Cualquier teléfono
+ * (fijo, celular o del exterior). `phone: null` / `""` sigue siendo «borralo» y ausente, «no lo cambio».
+ */
+type PhoneRules = { phone: () => z.ZodTypeAny; emergencyPhone: () => z.ZodTypeAny };
+const READ_RULES: PhoneRules = { phone: () => storedPhone().nullable().optional(), emergencyPhone: storedPhone };
+const WRITE_RULES: PhoneRules = {
+  phone: () => phonePatchField({ optional: true }).optional(),
+  emergencyPhone: () => phoneField(),
+};
+
+const emergencyContact = (r: PhoneRules) =>
+  z
+    .object({
+      name: req(80),
+      relation: opt(40),
+      phone: r.emergencyPhone(),
+    })
+    .strict();
 
 const Coverage = z
   .object({
@@ -128,24 +142,38 @@ function structuralSeparators(v: unknown): number {
 
 // Input `unknown`: los campos del domicilio vienen de `AddressCoreShape` (preprocess: vacío → null), cuyo input zod tipa
 // como `unknown`. El output (lo que se guarda y lo que leen los consumidores) es `PortalPendingChangesT`.
-export const PortalPendingChanges: z.ZodType<PortalPendingChangesT, z.ZodTypeDef, unknown> = z
-  .object({
-    phone: phone().nullable().optional(),
-    email: z.string().trim().max(120).email().nullable().optional(),
-    emergencyContact: EmergencyContact.nullable().optional(),
-    coverage: Coverage.optional(),
-    dateOfBirth: DateOfBirthField.optional(),
-    address: Address.nullable().optional(),
-  })
-  .strict()
-  .superRefine((v, ctx) => {
-    if (changedFieldNames(v).length === 0) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "La solicitud no tiene ningún cambio." });
-    }
-    if (!fitsPendingChangesBudget(v) || pendingChangesJsonbByteLength(v) > PORTAL_PENDING_CHANGES_MAX_BYTES) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "La solicitud es demasiado grande." });
-    }
-  });
+const pendingChangesSchema = (r: PhoneRules): z.ZodType<PortalPendingChangesT, z.ZodTypeDef, unknown> =>
+  z
+    .object({
+      phone: r.phone(),
+      email: z.string().trim().max(120).email().nullable().optional(),
+      emergencyContact: emergencyContact(r).nullable().optional(),
+      coverage: Coverage.optional(),
+      dateOfBirth: DateOfBirthField.optional(),
+      address: Address.nullable().optional(),
+    })
+    .strict()
+    .superRefine((v, ctx) => {
+      const c = v as PortalPendingChangesT;
+      if (changedFieldNames(c).length === 0) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "La solicitud no tiene ningún cambio." });
+      }
+      if (!fitsPendingChangesBudget(c) || pendingChangesJsonbByteLength(c) > PORTAL_PENDING_CHANGES_MAX_BYTES) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "La solicitud es demasiado grande." });
+      }
+    }) as unknown as z.ZodType<PortalPendingChangesT, z.ZodTypeDef, unknown>;
+
+/**
+ * El contrato de un pedido YA GUARDADO (lectura tolerante, D-TEL-2): lo usan quien lo lee, quien lo fusiona con uno
+ * nuevo y quien lo aplica. Un pedido nuevo entra por `PortalPendingChangesInput`.
+ */
+export const PortalPendingChanges = pendingChangesSchema(READ_RULES);
+
+/**
+ * GA WA2 · TEL-S1: el pedido que MANDA el paciente (`requestPortalProfileChange`). Igual a `PortalPendingChanges` salvo
+ * los teléfonos, que se validan con `phoneField` y salen en E.164; lo que produce siempre pasa `PortalPendingChanges`.
+ */
+export const PortalPendingChangesInput = pendingChangesSchema(WRITE_RULES);
 
 /**
  * Nombres de los campos que la solicitud toca, en orden fijo y SIN valores: es lo que va al audit log y a la bandeja del

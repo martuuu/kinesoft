@@ -168,7 +168,10 @@ describe.skipIf(!RUN)("[PF2-d] /configuracion: presupuesto de tx e igualdad con 
     // ver la cabecera del loader). [CF4-PNU2] +1 DECLARADA (43 → 44, 09-nov): las prefs de avisos de la persona para la
     // pestaña «Avisos» (`UserPreferences.notificationPrefs`; ver la cabecera del loader). [AUS-U3] +1 DECLARADA (44 → 45,
     // 14-nov, BC3 E15): plazos, seña y cargo por ausencia del consultorio y por profesional (`loadBookingPolicyConfigInTx`).
-    expect(m.statements).toBeLessThanOrEqual(45);
+    // GA WA2 (cierre de W2b, 25-nov): 46 medidas. Ninguna sentencia nueva viene de WhatsApp ni de teléfonos (el loader no
+    // llama a ninguno de los módulos de W2); queda +1 DECLARADA y SIN ATRIBUIR: la rastrea el revisor de Z (AUDIT «Ronda
+    // GA · WA2»), con sospecha en las lecturas de plata de PL desde que M42d cargó precios (4 lecturas de SaasPlanConfig).
+    expect(m.statements).toBeLessThanOrEqual(46);
 
     asUser(T.userId);
     const [settings, insurers, services, team, pending, conditions, locations, summary, rooms, support] =

@@ -26,6 +26,7 @@
 import { z } from "zod";
 import { isProvinceCode, provinceName } from "@/lib/ar-provinces";
 import { toARDateKey } from "@/lib/datetime-ar";
+import { phonePatchField } from "@/lib/phone-schema";
 import type { ProvinceCode } from "@/lib/directory-types";
 import type { ActionResult } from "@/lib/validation";
 import type { PortalPendingChangeField } from "@/lib/portal-pending-changes";
@@ -138,10 +139,21 @@ export const DateOfBirthField = z
   .refine((s) => s >= DATE_OF_BIRTH_MIN, "Revisá la fecha.")
   .refine((s) => s <= toARDateKey(new Date()), "La fecha no puede ser futura.");
 
-/** `PatientUserProfile_phone_check`: 6..30 (= el de la ficha y el de P4-C). Sin formato: fijos, celulares, con o sin +54. */
-const PhoneField = checkedText({ min: 6, max: 30, label: "tu celular" });
+/**
+ * GA WA2 · TEL-S1 (C-TEL-2, «Adopción» filas 7-8): el teléfono de la cuenta se guarda en E.164 (`+5491123456789`, que
+ * entra en `PatientUserProfile_phone_check` 6..30). Antes era texto libre de 6 a 30 y la propagación a los consultorios
+ * llevaba el número como se tipeó.
+ * D-TEL-4: `undefined` = no tocar. El form de «Datos personales» manda el resto entero pero el celular solo si se
+ * editó: un crudo viejo que no parsea no bloquea cambiar el nombre. Vacío o null = «Cargá el teléfono.» (la cuenta lo
+ * pide). Acá es «cualquier teléfono»: la incorporación exige celular (`phoneField({ mobileOnly: true })`) en su
+ * action, antes de llamar a `updateMyProfile`.
+ */
+const PhoneField = phonePatchField();
 
-/** Datos personales de la cuenta (pantalla «Datos personales» del hub). Reemplazo completo: el form manda todo. */
+/**
+ * Datos personales de la cuenta (pantalla «Datos personales» del hub). Reemplazo completo: el form manda todo, salvo el
+ * teléfono, que viaja solo si se editó (D-TEL-4, ver `PhoneField`).
+ */
 export const MyProfileInput = z
   .object({
     // `PatientUserProfile_names_check`: 1..80 no-blanco (la base los admite NULL; la cuenta los pide).

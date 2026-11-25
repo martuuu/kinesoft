@@ -38,6 +38,7 @@ import { z } from "zod";
 import { prismaService } from "@/lib/db";
 import { getPortalUser } from "@/lib/portal-identity-internal";
 import { updateMyProfile } from "@/lib/patient-user-profile";
+import { PHONE_COPY, phoneField } from "@/lib/phone-schema";
 import { LEGAL_ACCEPT_ERROR, LEGAL_VERSION, legalAcceptedFromForm } from "@/lib/legal";
 import { recordLegalAcceptanceInTx } from "@/lib/legal-acceptance-internal";
 import { logger } from "@/lib/logger";
@@ -61,12 +62,20 @@ export async function completePortalOnboarding(formData: FormData): Promise<Acti
     return { ok: false, error: LEGAL_ACCEPT_ERROR, fieldErrors: { acceptLegal: [LEGAL_ACCEPT_ERROR] } };
   }
 
+  // GA WA2 (TEL-S1, fila 7): la incorporación pide un CELULAR (es el canal de avisos); `MyProfileInput` acepta cualquier
+  // teléfono porque lo comparte con «Datos personales».
+  const ph = phoneField({ mobileOnly: true }).safeParse(text(formData, "phone"));
+  if (!ph.success) {
+    const m = ph.error.issues[0]?.message ?? PHONE_COPY.invalid;
+    return { ok: false, error: m, fieldErrors: { phone: [m] } };
+  }
+
   const expected = text(formData, "expectedUpdatedAt");
   const saved = await updateMyProfile({
     firstName: text(formData, "firstName"),
     lastName: text(formData, "lastName"),
     documentId: text(formData, "documentId"),
-    phone: text(formData, "phone"),
+    phone: ph.data ?? "",
     dateOfBirth: text(formData, "dateOfBirth") || null,
     propagateToSlugs: [],
     ...(expected ? { expectedUpdatedAt: expected } : {}),

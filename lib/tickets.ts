@@ -53,10 +53,11 @@ import { SESSION_TICKET_LIMIT, TICKET_ERROR_COPY, type SessionTicketState } from
 import {
   LEAD_EMAIL_MAX,
   LEAD_NAME_MAX,
-  LEAD_PHONE_MAX,
   SUPPORT_BODY_MAX,
 } from "@/lib/support-threads-types";
 import { logger } from "@/lib/logger";
+import { phoneField } from "@/lib/phone-schema";
+import { formatPhone } from "@/lib/phone";
 
 /** Rate limit en memoria/Upstash: 5 por hora por usuario (además del tope diario en la base). */
 const TICKET_HOUR_LIMIT = { limit: 5, windowMs: 60 * 60_000 } as const;
@@ -97,7 +98,8 @@ const SessionTicketInput = z
       .trim()
       .min(1, "Contanos qué necesitás.")
       .max(SUPPORT_BODY_MAX, `Hasta ${SUPPORT_BODY_MAX} caracteres.`),
-    phone: z.preprocess(blankToUndef, z.string().trim().max(LEAD_PHONE_MAX, `Hasta ${LEAD_PHONE_MAX} caracteres.`).optional()),
+    // GA WA2 TEL-S2 (C-TEL-2): opcional y siempre E.164 (mismo campo que el lead de la web).
+    phone: phoneField({ optional: true }),
     tenantId: z.preprocess(blankToUndef, z.string().trim().min(1).max(64).optional()),
   })
   .strict();
@@ -179,7 +181,7 @@ export async function submitSessionTicket(_prev: SessionTicketState, formData: F
   const now = new Date();
   if (dest.kind === "TENANT") {
     // Un hilo TENANT no tiene columnas de lead (CHECK de M8): el teléfono va como última línea del mensaje.
-    const body = d.phone ? `${d.message}\n\nTeléfono de contacto: ${d.phone}` : d.message;
+    const body = d.phone ? `${d.message}\n\nTeléfono de contacto: ${formatPhone(d.phone)}` : d.message;
     if (body.length > SUPPORT_BODY_MAX) {
       return { ok: false, error: `Hasta ${SUPPORT_BODY_MAX - (body.length - d.message.length)} caracteres.`, fieldErrors: {} };
     }

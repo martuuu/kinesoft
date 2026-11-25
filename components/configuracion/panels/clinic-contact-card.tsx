@@ -62,7 +62,9 @@ export const CLINIC_CONTACT_CARD_COPY = {
   save: "Guardar contacto",
 } as const;
 
-export function contactFormFrom(c: Pick<ClinicContact, ClinicContactKey>): ClinicContactForm {
+export function contactFormFrom(c: {
+  [K in ClinicContactKey]?: ClinicContact[K] | undefined;
+}): ClinicContactForm {
   return { phone: c.phone ?? "", whatsapp: c.whatsapp ?? "", publicEmail: c.publicEmail ?? "" };
 }
 

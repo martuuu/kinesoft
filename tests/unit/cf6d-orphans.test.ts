@@ -56,6 +56,10 @@ const ORPHAN_MODULES: Record<string, string> = {
   "components/screens/diagnostico-wizard.tsx": DIAG,
   "components/ui/coming-soon.tsx":
     "muerto, ver QF-GRD-H2: su único montaje era el «Próximamente» de /diagnostico (CF, 476bdf5) y CF4 W2 (efcf3e9) lo sacó; cf-nav-layouts fija que no vuelva",
+  "components/ui/phone-input-logic.ts":
+    "GA WA2 TEL-UI (W2b): lógica de PhoneInput; la adoptan TEL-U-* en W3 (inputs de teléfono), que sacan esta entrada",
+  "components/ui/phone-input.tsx":
+    "GA WA2 TEL-UI (W2b): input de teléfono E.164; lo adoptan TEL-U-* en W3 (inputs de teléfono), que sacan esta entrada",
 };
 
 const LOADER = (who: string) =>

@@ -7,7 +7,8 @@ import { DISCIPLINES } from "@/lib/plans-constants";
 import { CatalogId } from "@/lib/catalog-schemas";
 import { LEGAL_ACCEPT_ERROR, legalAcceptedFromForm } from "@/lib/legal";
 import { PATIENT_SEX_VALUES, type PatientSex } from "@/lib/patient-sex";
-import { normalizeArMobile } from "@/lib/phone-e164";
+import { phoneKey } from "@/lib/phone";
+import { phoneField, phonePatchField } from "@/lib/phone-schema";
 
 /**
  * Email de paciente normalizado (A2a-S08): trim + minúsculas ANTES de validar
@@ -45,18 +46,18 @@ const patientSex = z.enum(PATIENT_SEX_VALUES as unknown as [PatientSex, ...Patie
 export const PATIENT_OTHER_CONTACTS_MAX = 5;
 
 /**
- * Un teléfono extra: celular AR → E.164 (`normalizeArMobile`, la misma que usa el import); si no (fijo, exterior), el
- * texto tal cual. Mismo largo que `phone` (6..30).
+ * Un teléfono extra (GA WA2 · TEL-S1, «Adopción» fila 3): cualquier teléfono (celular, fijo o del exterior), siempre en
+ * E.164 (`phoneField`, C-TEL-2). Antes solo el celular AR se normalizaba y el fijo o el del exterior quedaba como texto
+ * tal cual (6..30): el mismo número entraba de dos formas. La celda vacía la saltea `otherContacts` antes de llegar acá.
  */
-function normalizeOtherPhone(v: string): string {
-  const m = normalizeArMobile(v);
-  return m.ok ? m.e164 : v;
-}
+const otherPhone = phoneField() as unknown as z.ZodType<string, z.ZodTypeDef, string>;
 
 /**
  * Lista de contactos extra. Las celdas vacías se ignoran (el formulario manda filas en blanco), los repetidos quedan una
- * vez (en el orden en que llegaron) y el tope se cuenta DESPUÉS de limpiar. Teléfonos: repetido = mismos últimos 8
- * dígitos (`phoneMatchKey` del import), así «+54 9 11 2345-6789» y «011 15 2345-6789» no ocupan dos lugares.
+ * vez (en el orden en que llegaron) y el tope se cuenta DESPUÉS de limpiar. Teléfonos: repetido = la misma `phoneKey`
+ * (`lib/phone.ts`: el número nacional, sin mirar el 9), así «+54 9 11 2345-6789» y «011 15 2345-6789» no ocupan dos
+ * lugares. Hasta TEL-S1 eran los últimos 8 dígitos (`phoneMatchKey` del import); con E.164 la clave exacta alcanza.
+ * Una lista es reemplazo completo: si viaja, se valida entera (D-TEL-4: la UI no la manda si no se editó).
  */
 const otherContacts = (item: z.ZodType<string, z.ZodTypeDef, string>, key: (v: string) => string, label: string) =>
   z
@@ -84,21 +85,16 @@ const otherContacts = (item: z.ZodType<string, z.ZodTypeDef, string>, key: (v: s
       return out;
     });
 
-const patientOtherPhones = otherContacts(
-  z.string().trim().min(6, "Teléfono inválido").max(30, "Teléfono inválido").transform(normalizeOtherPhone),
-  (v) => {
-    const d = v.replace(/\D/g, "");
-    return d.length >= 8 ? d.slice(-8) : v;
-  },
-  "teléfono"
-);
+const patientOtherPhones = otherContacts(otherPhone, (v) => phoneKey(v) ?? v, "teléfono");
 const patientOtherEmails = otherContacts(patientEmail, (v) => v, "email");
 
 export const PatientCreate = z.object({
   firstName: z.string().trim().min(1, "Nombre requerido").max(80),
   lastName: z.string().trim().min(1, "Apellido requerido").max(80),
   email: patientEmail.optional().or(z.literal("").transform(() => undefined)),
-  phone: z.string().trim().min(6).max(30).optional().or(z.literal("").transform(() => undefined)),
+  // GA WA2 · TEL-S1 (C-TEL-2, filas 1-2): cualquier teléfono, en E.164. Ausente = sin teléfono; `""` → null (igual
+  // que antes: la ficha nace sin teléfono). Antes se guardaba el texto tal cual (6..30).
+  phone: phoneField({ optional: true }).optional(),
   // DNI is required on creation (and unique per tenant). `PatientUpdate`
   // relaxes it back to optional via `.partial()` so editing an existing
   // patient never forces a re-entry. BC1 (C-IMP1): se guarda normalizado y el mínimo se mide DESPUÉS de normalizar
@@ -164,7 +160,9 @@ export const PatientUpdate = z.object({
   firstName: z.string().trim().min(1, "Nombre requerido").max(80).optional(),
   lastName: z.string().trim().min(1, "Apellido requerido").max(80).optional(),
   email: clearable(patientEmail),
-  phone: clearable(z.string().min(6).max(30)),
+  // GA WA2 · TEL-S1 (fila 4, D-TEL-4): `undefined` = no tocar (la UI no lo manda si no se editó: un crudo viejo que no
+  // parsea no bloquea guardar otra cosa); `""`/null = borrar; un valor = E.164. Mismas reglas que el alta.
+  phone: phonePatchField({ optional: true }).optional(),
   // DNI: es único por tenant y no se "vacía" desde la edición. `""` = no tocar
   // (fichas viejas o creadas por la reserva online pueden no tenerlo, y antes
   // el `min(4)` bloqueaba guardar cualquier otro cambio de esas fichas).
@@ -313,7 +311,9 @@ export const BookingCreate = z.object({
   notes: z.string().max(1000).optional().or(z.literal("").transform(() => undefined)),
   guestName: z.string().max(120).optional().or(z.literal("").transform(() => undefined)),
   guestEmail: z.string().email().optional().or(z.literal("").transform(() => undefined)),
-  guestPhone: z.string().max(30).optional().or(z.literal("").transform(() => undefined)),
+  // GA WA2 · TEL-S1: el teléfono de un invitado también se guarda en E.164 (ninguna UI lo manda hoy; el turnero arma
+  // el suyo en `lib/public-booking-internal.ts` con el ya normalizado por `PatientHCSchema`).
+  guestPhone: phoneField({ optional: true }).optional(),
   locationId: bookingLocationId,
   roomId: bookingRoomId,
   isTelemedicine: z.boolean().optional(),
@@ -595,19 +595,13 @@ export const ResetPasswordInput = z.object({
 });
 export type ResetPasswordInputType = z.input<typeof ResetPasswordInput>;
 
-/** Teléfono libre pero acotado: dígitos, espacios, +, -, paréntesis. */
-const optionalPhone = z
-  .string()
-  .trim()
-  .max(30)
-  .regex(/^[0-9+()\-\s]*$/, "Solo números, espacios, +, - y paréntesis")
-  .optional()
-  .or(z.literal(""));
-
 export const OnboardingClinicInput = z.object({
   name: z.string().trim().min(2, "Nombre del consultorio requerido").max(80),
-  phone: optionalPhone,
-  whatsapp: optionalPhone,
+  // GA WA2 · TEL-S1 (filas 15-16): el teléfono (cualquiera) y el WhatsApp (celular) del consultorio en E.164. Antes se
+  // guardaban como se tipearon (solo una regex de caracteres) y Configuración era la única puerta que normalizaba
+  // `Tenant.whatsapp`. Vacío → null, como el `|| null` de `saveOnboardingClinic`.
+  phone: phoneField({ optional: true }).optional(),
+  whatsapp: phoneField({ mobileOnly: true, optional: true }).optional(),
   publicEmail: z.string().trim().toLowerCase().email("Email inválido").max(120).optional().or(z.literal("")),
   // EV0 (EV-O): tipo de consultorio (`TenantVertical`, inline como el resto).
   // Opcional: sin valor el alta nace KINESIOLOGY (default de la base) y una

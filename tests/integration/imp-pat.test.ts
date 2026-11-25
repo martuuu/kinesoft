@@ -211,7 +211,8 @@ describe.skipIf(!RUN)("[IMP-PAT] ficha del paciente con M30", () => {
 
   it("[IMP-PAT3] dos fichas con el mismo teléfono y email (familia) se crean y se editan sin choque", async () => {
     asUser(A.userId);
-    const phone = `11${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
+    // GA WA2 · TEL-S1: en E.164, que es como se guarda (C-TEL-2); antes «11xxxxxxxx» quedaba crudo.
+    const phone = `+54911${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
     const email = `familia-${uniqueSuffix()}@test.local`;
     const a = await createPatient({ firstName: "Madre", lastName: "Familia", documentId: dni(), phone, email });
     const b = await createPatient({ firstName: "Hijo", lastName: "Familia", documentId: dni(), phone, email });
@@ -232,14 +233,15 @@ describe.skipIf(!RUN)("[IMP-PAT] ficha del paciente con M30", () => {
       lastName: `Sexo ${uniqueSuffix()}`,
       documentId: dni(),
       sex: "FEMALE",
-      otherPhones: ["+54 9 11 2345-6789", "", "011 15 2345-6789", "4321-5678"],
+      // GA WA2 · TEL-S1 (C-TEL-2): el fijo va con área («011 4321-5678»); sin área («4321-5678») ahora es rechazo.
+      otherPhones: ["+54 9 11 2345-6789", "", "011 15 2345-6789", "011 4321-5678"],
       otherEmails: [" Sara@Mail.COM ", "sara@mail.com", "otra@mail.com"],
     });
     if (!c.ok) throw new Error(c.error);
     const p = await db.patient.findUniqueOrThrow({ where: { id: c.data.id } });
     expect(p.sex).toBe("FEMALE");
-    // El celular repetido en dos formatos queda una vez; el fijo, tal cual (no hay E.164 sin área).
-    expect(p.otherPhones).toEqual(["+5491123456789", "4321-5678"]);
+    // El celular repetido en dos formatos queda una vez; el fijo también en E.164 (sin el 9) desde GA WA2 · TEL-S1.
+    expect(p.otherPhones).toEqual(["+5491123456789", "+541143215678"]);
     expect(p.otherEmails).toEqual(["sara@mail.com", "otra@mail.com"]);
   });
 

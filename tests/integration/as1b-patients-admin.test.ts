@@ -54,7 +54,8 @@ const CLINICAL_COPY = "Las notas y el diagnóstico los edita el profesional a ca
 
 // `Patient.phone` es único por consultorio: cada teléfono del test es distinto.
 let phoneSeq = Math.floor(Math.random() * 1_000_000);
-const ph = () => `11${String(++phoneSeq).padStart(8, "0")}`;
+// GA WA2 · TEL-S1: en E.164 (`+54 9 11…`), que es como se guarda desde C-TEL-2; antes «11xxxxxxxx» se guardaba crudo.
+const ph = () => `+54911${String(++phoneSeq).padStart(8, "0")}`;
 
 type Staff = { userId: string; practitionerId: string };
 

@@ -627,7 +627,8 @@ describe.skipIf(!RUN)("[ES4-S26p] matriz de autorización del portal", () => {
   // ── «Mis datos» ──────────────────────────────────────────────────────────────────────────────────────────────────
 
   describe("«Mis datos»: enviar pedido", () => {
-    const PHONE = "+54 9 11 4444-0000";
+    // GA WA2 · TEL-S1 (C-TEL-2): en E.164, como se guarda el pedido.
+    const PHONE = "+5491144440000";
 
     it.each([
       ["P-otro", () => as(POtro)],

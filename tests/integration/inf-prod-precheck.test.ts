@@ -713,7 +713,7 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
   // [CF3-MIG6], con su propia lista (`WEB_NEW_RESERVED_SLUGS`) y su grupo `WEB`: la de M22 no cambia ni se entera.
   it("[GA-WEB-0A-7] pre.WEB.reservedSlugs: FAIL si un consultorio o un alias usa un slug de las páginas públicas de GA", async () => {
     expect([...WEB_NEW_RESERVED_SLUGS]).toEqual([
-      "funcionalidades", "precios", "seguridad", "ayuda", "para",
+      "funcionalidades", "precios", "seguridad", "ayuda", "para", "condiciones", // «condiciones»: GA WA2 LEGC (W1b)
       "alternativas", "comparar", "blog", "guias", "recursos", "novedades", "demo",
       "clientes", "casos", "kinesiologia", "osteopatia", "turnos", "turnero", "soporte",
     ]);

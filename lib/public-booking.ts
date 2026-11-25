@@ -804,10 +804,11 @@ export async function submitPublicBooking(
     }
 
     // WA-S8 (§26.5): consentimiento de WhatsApp, decidido FUERA de la tx (lectura de configuración, cacheada; sin la
-    // casilla o con modo `off`, 0 sentencias). Se escribe ADENTRO de la tx del alta, más abajo.
+    // casilla o con modo `off`, 0 sentencias). Se escribe ADENTRO de la tx del alta, más abajo. GA WA2 (WA2-CONS): con el
+    // remitente de un turno de ESTE profesional (su número si el consultorio no tiene uno vivo, C-WA2-1).
     waConsent = decideTurneroWaConsent({
       requested: data.waConsent,
-      accountActive: data.waConsent === true && (await turneroWhatsAppActive(tenant.id)),
+      accountActive: data.waConsent === true && (await turneroWhatsAppActive(tenant.id, data.practitionerId)),
       phone: data.patient.phone ?? "",
     });
     waOutcome = waConsent?.outcome ?? null;
@@ -1176,7 +1177,7 @@ export async function submitPublicBooking(
   if (!createdHere && data.waConsent === true) {
     waConsent = decideTurneroWaConsent({
       requested: true,
-      accountActive: await turneroWhatsAppActive(tenant.id),
+      accountActive: await turneroWhatsAppActive(tenant.id, data.practitionerId),
       phone: data.patient.phone ?? "",
     });
     waOutcome = waConsent?.outcome ?? null;

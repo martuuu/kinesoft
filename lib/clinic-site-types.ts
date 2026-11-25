@@ -207,6 +207,7 @@ export const clinicSiteSchema = z
     /** `/<slug>/logo?v=<logoUpdatedAt ms>` (ruta pública de SD-S) o null sin logo. */
     logoUrl: z.string().nullable(),
     /** Del consultorio (`Tenant.phone/whatsapp`). Nunca el email ni datos de un profesional. */
+    // phone-schema-ok: snapshot de lectura tolerante (D-TEL-2), no es una entrada
     contact: z.object({ phone: z.string().nullable(), whatsapp: z.string().nullable() }).strict(),
     locations: z.array(location),
     openingSummary: z.string().nullable(),

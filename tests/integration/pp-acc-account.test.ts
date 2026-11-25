@@ -245,13 +245,13 @@ describe.skipIf(!RUN)("PP-ACC · cuenta del paciente", () => {
     // Domicilio principal nuevo + otro celular: el pedido de A sigue siendo UNO y trae lo último.
     const ad = await addAddress({ ...addr("Thames 1520", { unit: "4.° A", label: "Casa", notes: "Timbre 4A" }), propagateToSlugs: [sa, sb] });
     expect(ad.ok && ad.data.fields).toEqual(["address"]);
-    const r2 = await updateMyProfile({ ...PROFILE, phone: "+54 11 6144-0298", propagateToSlugs: [sa] });
+    const r2 = await updateMyProfile({ ...PROFILE, phone: "+541161440298", propagateToSlugs: [sa] });
     expect(r2.ok && r2.data.fields).toEqual(["phone"]);
 
     const pendA = await db.patientChangeRequest.findMany({ where: { patientId: pa, status: "PENDING" } });
     expect(pendA).toHaveLength(1);
     expect(pendA[0]!.changes).toEqual({
-      phone: "+54 11 6144-0298",
+      phone: "+541161440298",
       dateOfBirth: "1989-03-14",
       address: { line: "Thames 1520", unit: "4.° A", city: "Rosario", provinceCode: "S", postalCode: "S2000" },
     });
@@ -263,7 +263,7 @@ describe.skipIf(!RUN)("PP-ACC · cuenta del paciente", () => {
 
     // Guardar sin cambios en lo que se propaga no crea ni toca pedidos.
     const before = await db.patientChangeRequest.findFirstOrThrow({ where: { patientId: pa, status: "PENDING" } });
-    const r3 = await updateMyProfile({ ...PROFILE, phone: "+54 11 6144-0298", firstName: "Lu", propagateToSlugs: [sa] });
+    const r3 = await updateMyProfile({ ...PROFILE, phone: "+541161440298", firstName: "Lu", propagateToSlugs: [sa] });
     expect(r3.ok && r3.data.sentTo).toEqual([]);
     const after = await db.patientChangeRequest.findFirstOrThrow({ where: { patientId: pa, status: "PENDING" } });
     expect(+after.updatedAt).toBe(+before.updatedAt);
@@ -432,10 +432,11 @@ describe.skipIf(!RUN)("PP-ACC · cuenta del paciente", () => {
     await updateMyProfile(PROFILE);
     const acc = await getMyAccount();
     const stale = acc.ok ? acc.data.profile.updatedAt! : "";
-    await updateMyProfile({ ...PROFILE, phone: "1155556666" });
-    const r = await updateMyProfile({ ...PROFILE, phone: "1177778888", expectedUpdatedAt: stale });
+    // GA WA2 · TEL-S1: en E.164, como se guarda (C-TEL-2).
+    await updateMyProfile({ ...PROFILE, phone: "+5491155556666" });
+    const r = await updateMyProfile({ ...PROFILE, phone: "+5491177778888", expectedUpdatedAt: stale });
     expect(r.ok).toBe(false);
-    expect((await db.patientUserProfile.findUniqueOrThrow({ where: { userId: me } })).phone).toBe("1155556666");
+    expect((await db.patientUserProfile.findUniqueOrThrow({ where: { userId: me } })).phone).toBe("+5491155556666");
 
     const ad = await addAddress(addr("Cas 100"));
     const row = (await allAddresses(me))[0]!;

@@ -83,7 +83,7 @@ describe.skipIf(!RUN)("[GA-SIT-TK] tema del ticket contra Postgres", () => {
 
   it("[GA-SIT-TK2] motivo=sitio-pro → LEAD + PRICING + SITE_PRO, asunto y mail con «Sitio PRO»", async () => {
     const input = lead({ source: "PRICING", topic: "SITE_PRO" });
-    expect(await submitLead(input)).toEqual({ ok: true, data: { received: true } });
+    expect(await submitLead(input)).toMatchObject({ ok: true, data: { received: true } });
     const t = await threadOf(input.email as string);
     expect(t).toEqual({ kind: "LEAD", source: "PRICING", topic: "SITE_PRO", subject: "Sitio PRO · Consulta de Ana Gómez · Kine Sur", tenantId: null });
     expect(mail.sent).toHaveLength(1);
@@ -96,7 +96,7 @@ describe.skipIf(!RUN)("[GA-SIT-TK] tema del ticket contra Postgres", () => {
     for (const [k, v] of Object.entries({ name: "Beto", email: e, message: "Presupuesto", website: "", startedAt: String(Date.now() - 8_000), source: "PRICING", topic: "SITE_PRO" })) {
       fd.set(k, v);
     }
-    expect(await submitLeadForm(null, fd)).toEqual({ ok: true, data: { received: true } });
+    expect(await submitLeadForm(null, fd)).toMatchObject({ ok: true, data: { received: true } });
     expect(await threadOf(e)).toMatchObject({ source: "PRICING", topic: "SITE_PRO" });
   });
 
@@ -109,7 +109,7 @@ describe.skipIf(!RUN)("[GA-SIT-TK] tema del ticket contra Postgres", () => {
     ];
     for (const c of cases) {
       const input = lead(c);
-      expect(await submitLead(input), JSON.stringify(c)).toEqual({ ok: true, data: { received: true } });
+      expect(await submitLead(input), JSON.stringify(c)).toMatchObject({ ok: true, data: { received: true } });
       expect((await threadOf(input.email as string)).topic, JSON.stringify(c)).toBeNull();
     }
   });

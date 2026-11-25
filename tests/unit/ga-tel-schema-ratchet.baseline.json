@@ -1,0 +1,5 @@
+{
+  "measuredAt": "2026-11-25, GA WA2 W2b (TEL-UI) sobre 379cc440 + el árbol con TEL-S1/TEL-S2 en curso (sus schemas ya en phoneField). Queda lib/clinic-site-types.ts:210 (contact del snapshot del sitio, lectura: candidato a `// phone-schema-ok:`). El integrador de W2 lo regraba sobre el árbol integrado; meta 0.",
+  "count": 0,
+  "files": {}
+}

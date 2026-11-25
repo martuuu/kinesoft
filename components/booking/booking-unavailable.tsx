@@ -5,6 +5,7 @@ import { IconClock } from "@/components/ui/icons";
 import { BRAND_NAME } from "@/lib/brand";
 import { LegalLinks } from "@/components/legal/legal-links";
 import { cn } from "@/lib/cn";
+import { formatPhone, isWhatsAppCapable, waMeHref } from "@/lib/phone"; // claim-ok: prisma/schema.prisma:58
 import { paletteAttr } from "@/lib/brand-palettes";
 import type { PublicClinicContact } from "@/lib/public-booking-internal";
 import { ClinicMark } from "./clinic-mark";
@@ -95,8 +96,9 @@ export function BookingUnavailable({ contact }: { contact: PublicClinicContact }
   const channels: { label: string; value: string; href: string }[] = [];
   // Es el WhatsApp DEL CONSULTORIO (canal de contacto que cargó el consultorio), no una función de la app (§3.4).
   if (contact.whatsapp) { // claim-ok: prisma/schema.prisma:58
-    const digits = contact.whatsapp.replace(/\D/g, ""); // claim-ok: prisma/schema.prisma:58
-    if (digits) channels.push({ label: "WhatsApp", value: contact.whatsapp, href: `https://wa.me/${digits}` }); // claim-ok: prisma/schema.prisma:58
+    // GA WA2 TEL-S2: `waMeHref` arma el E.164 sin «+» (antes los dígitos crudos: un «011 15…» viejo abría «el número no
+    // está en WhatsApp»). Un valor que no sirve para WhatsApp (fijo o basura vieja, D-TEL-2) no se ofrece como canal.
+    if (isWhatsAppCapable(contact.whatsapp)) channels.push({ label: "WhatsApp", value: formatPhone(contact.whatsapp), href: waMeHref(contact.whatsapp) }); // claim-ok: prisma/schema.prisma:58
   }
   if (contact.phone) {
     channels.push({ label: "Teléfono", value: contact.phone, href: `tel:${contact.phone.replace(/[^\d+]/g, "")}` });

@@ -8,7 +8,8 @@
  * `requestPortalProfileChange`, en orden:
  *   1. `requirePortalPatient(slug)`: ficha VINCULADA por (tenantId, userId), sin staff ni archivadas;
  *   2. `surfacesOpen`: un consultorio suspendido no recibe escrituras sin Actor (nadie del equipo las atendería);
- *   3. zod del contrato `PortalPendingChanges` (`.strict()`, topes, ≤ 4 KB, al menos un campo);
+ *   3. zod del contrato `PortalPendingChangesInput` (`.strict()`, topes, ≤ 4 KB, al menos un campo; desde GA WA2 ·
+ *      TEL-S1 los teléfonos salen en E.164, C-TEL-2);
  *   4. rate-limit 3/h por (cuenta, consultorio): es una escritura que notifica al equipo; tres pedidos por hora
  *      alcanzan para corregir un error de tipeo y frenan que un loop llene la campana del consultorio;
  *   5. pedido PENDING (INSERT o UPDATE con CAS) — NUNCA la ficha;
@@ -26,7 +27,7 @@ import {
   upsertPendingChangeRequest,
 } from "@/lib/portal-profile-internal";
 import {
-  PortalPendingChanges,
+  PortalPendingChangesInput,
   pendingAddressFromAccount,
   type PortalPendingChangesT,
 } from "@/lib/portal-pending-changes";
@@ -38,6 +39,7 @@ import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { clearActiveTenantCookie } from "@/lib/tenant-choice";
 import { clearTwoFactorCookies } from "@/lib/two-factor-cookie";
 import { logger } from "@/lib/logger";
+import { PHONE_COPY } from "@/lib/phone-schema";
 import type { ActionResult } from "@/lib/validation";
 
 const Slug = z.string().trim().min(1).max(100);
@@ -46,21 +48,36 @@ const AccountAddressId = z.string().trim().min(1).max(64);
 
 const NO_REF = "No encontramos tu ficha en este consultorio. Volvé a Mis consultorios y probá de nuevo.";
 
-/** Mensaje por campo (voseo, sin jerga): el error de zod crudo no le sirve al paciente. */
+/**
+ * Mensaje por campo (voseo, sin jerga): el error de zod crudo no le sirve al paciente. GA WA2 · TEL-S1: un teléfono que
+ * no se entiende muestra el copy de `PHONE_COPY` (falta el área, revisalo), que dice qué corregir; el de abajo queda
+ * para el resto de los errores del grupo.
+ */
 const FIELD_ERRORS: Record<string, string> = {
-  phone: "Revisá el teléfono: tiene que tener entre 6 y 30 caracteres.",
+  phone: PHONE_COPY.invalid,
   email: "Revisá el email: no parece válido.",
-  emergencyContact: "Para el contacto de emergencia necesitamos nombre y un teléfono (entre 6 y 30 caracteres).",
+  emergencyContact: "Para el contacto de emergencia necesitamos nombre y un teléfono.",
   coverage: "Para la obra social necesitamos al menos su nombre.",
   dateOfBirth: "Revisá la fecha de nacimiento.",
   address: "Revisá el domicilio.",
 };
 
+// «Cargá el teléfono.» no entra: el contacto de emergencia sin teléfono muestra el mensaje del grupo, que dice qué falta.
+const PHONE_MESSAGES = new Set<string>([
+  PHONE_COPY.invalid,
+  PHONE_COPY.missingArea,
+  PHONE_COPY.landlineForWa,
+  PHONE_COPY.foreignNotAllowed,
+]);
+
 function fieldErrorsOf(error: z.ZodError): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   for (const issue of error.issues) {
     const key = typeof issue.path[0] === "string" ? issue.path[0] : "";
-    if (FIELD_ERRORS[key] && !out[key]) out[key] = [FIELD_ERRORS[key]];
+    if (!FIELD_ERRORS[key] || out[key]) continue;
+    // El teléfono propio o el del contacto de emergencia: el mensaje de `phoneField` ya es para el paciente.
+    const phoneIssue = issue.path[issue.path.length - 1] === "phone" && PHONE_MESSAGES.has(issue.message);
+    out[key] = [phoneIssue ? issue.message : FIELD_ERRORS[key]];
   }
   return out;
 }
@@ -98,7 +115,7 @@ export async function requestPortalProfileChange(input: {
     rawChanges = { ...base, address: pendingAddressFromAccount(addr) };
   }
 
-  const parsed = PortalPendingChanges.safeParse(rawChanges);
+  const parsed = PortalPendingChangesInput.safeParse(rawChanges);
   if (!parsed.success) {
     const fieldErrors = fieldErrorsOf(parsed.error);
     const first = Object.values(fieldErrors)[0]?.[0];

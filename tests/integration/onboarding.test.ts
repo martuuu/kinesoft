@@ -152,8 +152,9 @@ describe.skipIf(!RUN)("onboarding · alta del consultorio", () => {
     const t = await db.tenant.findUniqueOrThrow({ where: { id: r.data.tenantId } });
     expect(t).toMatchObject({
       name: "Centro Kinésico Onboarding",
-      phone: "011 4555-1234",
-      whatsapp: "+54 9 11 5555-1234",
+      // GA WA2 · TEL-S1 (filas 15-16): se guardan en E.164 (antes, como se tipearon).
+      phone: "+541145551234",
+      whatsapp: "+5491155551234",
       publicEmail: "turnos@onb.test",
       onboardingCompletedAt: null,
     });
@@ -187,7 +188,7 @@ describe.skipIf(!RUN)("onboarding · alta del consultorio", () => {
     expect(s.practitioners).toBe(1);
     expect(s.particulars).toBe(1);
     const t = await db.tenant.findUniqueOrThrow({ where: { id: first.data.tenantId } });
-    expect(t).toMatchObject({ name: "Nombre Corregido", whatsapp: "11 5555 0000" });
+    expect(t).toMatchObject({ name: "Nombre Corregido", whatsapp: "+5491155550000" }); // GA WA2 · TEL-S1: E.164
   });
 
   it("dos pedidos simultáneos del paso 2 dejan un solo consultorio", async () => {

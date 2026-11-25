@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { PHONE_COPY } from "@/lib/phone-schema";
 import { renderToStaticMarkup } from "react-dom/server";
 
 /**
@@ -166,14 +167,15 @@ describe("[GA-SET-2S] ClinicContactCard («Datos del consultorio» › Contacto)
     const base = contactFormFrom(CONTACT);
     const bad = await saveClinicContactForm({ ...base, whatsapp: "0341 455-1234", publicEmail: "no-es-mail" }, base, VERSION, update);
     expect(update).not.toHaveBeenCalled();
-    expect(bad).toMatchObject({ ok: false, stale: false, fieldErrors: { whatsapp: SITE_SETTINGS_COPY.whatsapp, publicEmail: SITE_SETTINGS_COPY.email } });
+    expect(bad).toMatchObject({ ok: false, stale: false, fieldErrors: { whatsapp: PHONE_COPY.landlineForWa, publicEmail: SITE_SETTINGS_COPY.email } }); // GA WA2 TEL-S2 (C-TEL-2)
 
     const ok = await saveClinicContactForm({ ...base, whatsapp: "341 555-9999", publicEmail: " Hola@Movare.TEST " }, base, VERSION, update);
     expect(update).toHaveBeenCalledWith({ ...base, whatsapp: "341 555-9999", publicEmail: " Hola@Movare.TEST " }, VERSION);
     expect(ok).toEqual({
       ok: true,
       updatedAt: "2026-11-20T12:01:00.000Z",
-      saved: { ...base, whatsapp: "+5493415559999", publicEmail: "hola@movare.test" },
+      // GA WA2 TEL-S2: el teléfono (fijo) también vuelve en E.164.
+      saved: { ...base, phone: "+543414551234", whatsapp: "+5493415559999", publicEmail: "hola@movare.test" },
     });
     expect(contactFormDirty(base, { ...base, phone: `${base.phone} ` })).toBe(false);
     expect(contactFormDirty(base, { ...base, phone: "" })).toBe(true);

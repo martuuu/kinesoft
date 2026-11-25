@@ -149,7 +149,7 @@ describe.skipIf(!RUN)("S24r · pedidos de cambio del portal (lado consultorio)",
     expect(r).toEqual({ ok: true, data: { unpaidCopagoBookings: 0 } });
 
     const after = await snapshot(patientId, req.id);
-    expect(after.patient.phone).toBe("1155554444");
+    expect(after.patient.phone).toBe("+5491155554444"); // GA WA2 TEL-S1: el pedido se aplica en E.164
     expect(after.patient.email).toBe("ana.nueva@test.local"); // normalizado como updatePatient
     expect(after.emergency).toEqual([{ name: "Carla", relation: "Hermana", phone: "1166667777" }]);
     expect(after.coverage).toEqual([{ insurer: "Mutual Nueva", planName: "300", memberId: "A-1", copagoCents: null }]);
@@ -168,7 +168,7 @@ describe.skipIf(!RUN)("S24r · pedidos de cambio del portal (lado consultorio)",
     if (list.ok) expect(list.data[0]).toMatchObject({ fields: ["phone"], emailApplies: true, osChanges: false });
     const r = await decide(req);
     expect(r.ok).toBe(true);
-    expect((await db.patient.findUniqueOrThrow({ where: { id: patientId } })).phone).toBe("1177778888");
+    expect((await db.patient.findUniqueOrThrow({ where: { id: patientId } })).phone).toBe("+5491177778888"); // GA WA2 TEL-S1: el pedido se aplica en E.164
   });
 
   it("rechazar → REJECTED con quién y cuándo, sin tocar la ficha; audit con nombres de campo", async () => {
@@ -180,7 +180,7 @@ describe.skipIf(!RUN)("S24r · pedidos de cambio del portal (lado consultorio)",
     const after = await snapshot(patientId, req.id);
     expect(after.request.status).toBe("REJECTED");
     expect(after.request.decidedById).toBe(A.userId);
-    expect(after.patient.phone).toBe("1199990000");
+    expect(after.patient.phone).toBe("1199990000"); // rechazado: la ficha no se toca
     expect(after.audits.map((a) => a.action)).toEqual(["patient.portalRequest.reject"]);
   });
 
@@ -252,10 +252,10 @@ describe.skipIf(!RUN)("S24r · pedidos de cambio del portal (lado consultorio)",
     const r = await decide(req);
     expect(r).toEqual({ ok: true, data: { unpaidCopagoBookings: 0 } });
     const after = await snapshot(patientId, req.id);
-    expect(after.patient.phone).toBe(taken);
+    expect(after.patient.phone).toBe(`+549${taken}`); // GA WA2 TEL-S1: se aplica en E.164
     expect(after.emergency).toEqual([{ name: "Nuevo", relation: null, phone: "555555" }]);
     expect(after.request.status).toBe("APPROVED");
-    expect((await db.patient.findUniqueOrThrow({ where: { id: otra } })).phone).toBe(taken);
+    expect((await db.patient.findUniqueOrThrow({ where: { id: otra } })).phone).toBe(taken); // la otra ficha no se toca
   });
 
   it("[P4-S24r → C-IMP8] email que ya usa otra ficha → se aprueba y se aplica (con la cobertura)", async () => {
@@ -310,7 +310,7 @@ describe.skipIf(!RUN)("S24r · pedidos de cambio del portal (lado consultorio)",
     expect((await decide(fresh)).ok).toBe(true);
     const p = await db.patient.findUniqueOrThrow({ where: { id: patientId } });
     expect(p.email).toBe(original);
-    expect(p.phone).toBe("1102020202");
+    expect(p.phone).toBe("+5491102020202"); // GA WA2 TEL-S1: el pedido se aplica en E.164
     const [audit] = await db.auditEvent.findMany({ where: { entityId: patientId, action: "patient.portalRequest.approve" } });
     expect(audit.payload).toMatchObject({ applied: ["phone"], skipped: ["email"] });
   });

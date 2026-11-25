@@ -24,7 +24,8 @@ import {
   setOwnLeadContact,
   setPractitionerPublicLead,
 } from "@/lib/practitioner-self-settings";
-import { SELF_SETTINGS_COPY as COPY, LEAD_CONTACT_PHONE_COPY } from "@/lib/practitioner-self-settings-logic";
+import { PHONE_COPY } from "@/lib/phone-schema";
+import { SELF_SETTINGS_COPY as COPY } from "@/lib/practitioner-self-settings-logic";
 import { AGENDA_RULES_COPY } from "@/lib/agenda-rules-config";
 import { LEAD_CONTACT_CONSENT_VERSION } from "@/lib/public-lead-contact";
 import { startSupport } from "@/lib/platform-support";
@@ -163,8 +164,9 @@ describe.skipIf(!RUN)("[CF2-TS3] ajustes propios del profesional", () => {
 
     expect(await setOwnLeadContact({ contactWhatsapp: "011 4321-5678", show: true, acceptConsent: true })).toEqual({
       ok: false,
-      error: LEAD_CONTACT_PHONE_COPY.landline,
-      fieldErrors: { contactWhatsapp: [LEAD_CONTACT_PHONE_COPY.landline] },
+      // GA WA2 TEL-S2: el fijo lo rechaza el zod (`phoneField`, C-TEL-2) con su copy, antes que el plan.
+      error: PHONE_COPY.landlineForWa,
+      fieldErrors: { contactWhatsapp: [PHONE_COPY.landlineForWa] },
     });
 
     const before = Date.now();

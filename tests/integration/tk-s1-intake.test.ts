@@ -145,7 +145,7 @@ describe.skipIf(!RUN)("[TK-S1] intake de tickets", () => {
 
   it("[TK-4] lead PRICING persiste; source inválido → LANDING", async () => {
     const priced = validLead({ source: "PRICING" });
-    expect(await submitLead(priced)).toEqual({ ok: true, data: { received: true } });
+    expect(await submitLead(priced)).toMatchObject({ ok: true, data: { received: true } });
     const p = await db.supportThread.findFirstOrThrow({ where: { leadEmail: priced.email } });
     expect(p).toMatchObject({ kind: "LEAD", tenantId: null, source: "PRICING", subject: "Precio · Consulta de Paula Gómez" });
     expect(mail.sent).toHaveLength(1);
@@ -160,7 +160,7 @@ describe.skipIf(!RUN)("[TK-S1] intake de tickets", () => {
         null,
         fd({ name: "Form", email: e, message: "Hola", website: "", startedAt: String(Date.now() - 5_000), source: bad })
       );
-      expect(r).toEqual({ ok: true, data: { received: true } });
+      expect(r).toMatchObject({ ok: true, data: { received: true } });
       expect(await db.supportThread.findFirstOrThrow({ where: { leadEmail: e } })).toMatchObject({
         source: "LANDING",
         subject: "Consulta de Form",
@@ -194,7 +194,7 @@ describe.skipIf(!RUN)("[TK-S1] intake de tickets", () => {
     for (const sessionOnly of ["ACCOUNT_DISABLED", "ONBOARDING"]) {
       __rateLimitInternals.reset();
       const viaJs = validLead({ source: sessionOnly });
-      expect(await submitLead(viaJs)).toEqual({ ok: true, data: { received: true } });
+      expect(await submitLead(viaJs)).toMatchObject({ ok: true, data: { received: true } });
       expect(await db.supportThread.findFirstOrThrow({ where: { leadEmail: viaJs.email } })).toMatchObject({
         kind: "LEAD",
         createdById: null,
@@ -207,7 +207,7 @@ describe.skipIf(!RUN)("[TK-S1] intake de tickets", () => {
         null,
         fd({ name: "Form", email: e, message: "Hola", website: "", startedAt: String(Date.now() - 5_000), source: sessionOnly })
       );
-      expect(r).toEqual({ ok: true, data: { received: true } });
+      expect(r).toMatchObject({ ok: true, data: { received: true } });
       expect(await db.supportThread.findFirstOrThrow({ where: { leadEmail: e } })).toMatchObject({ source: "LANDING" });
     }
     // Los orígenes públicos siguen pasando (PRIVACY incluido: un pedido ARCO puede venir de alguien sin cuenta).
@@ -220,7 +220,7 @@ describe.skipIf(!RUN)("[TK-S1] intake de tickets", () => {
   it("[TK-5] transporte falla → el hilo existe y la action da ok", async () => {
     mail.fail = true;
     const lead = validLead({ source: "PRICING" });
-    expect(await submitLead(lead)).toEqual({ ok: true, data: { received: true } });
+    expect(await submitLead(lead)).toMatchObject({ ok: true, data: { received: true } });
     const t = await db.supportThread.findFirstOrThrow({ where: { leadEmail: lead.email }, include: { messages: true } });
     expect(t.messages).toHaveLength(1);
 
@@ -318,7 +318,7 @@ describe.skipIf(!RUN)("[TK-S1] intake de tickets", () => {
       source: "ACCOUNT_DISABLED",
       leadEmail: `${A.userId}@test.local`,
       leadName: expect.stringMatching(/^Test /),
-      leadPhone: "11 3333-3333",
+      leadPhone: "+5491133333333", // GA WA2 TEL-S2: E.164
     });
     expect(rows[0].subject.startsWith("Cuenta desactivada · ")).toBe(true);
     expect(rows[0].messages.map((m) => [m.authorKind, m.tenantId, m.authorUserId, m.body])).toEqual([

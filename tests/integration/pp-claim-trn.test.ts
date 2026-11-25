@@ -253,7 +253,8 @@ describe.skipIf(!RUN)("[PP-CLAIM-TRN] turnero → reclamo de la ficha creada onl
     const s = await selfCreated("");
     const p = await patientRow(s.patientId);
     expect(p.email).toBeNull();
-    expect(p.phone).toBe(s.req.patient.phone);
+    // GA WA2 · TEL-S1 (C-TEL-2): el celular del turnero (`11xxxxxxxx`) se guarda en E.164.
+    expect(p.phone).toBe(`+549${s.req.patient.phone}`);
     expect(sent.filter((x) => x.kind === "booking_confirmed_patient")).toHaveLength(0);
     expect(s.result.confirmationEmailSent).toBeUndefined();
     expect(s.result.manageLinkPath).toMatch(/\/gestionar\?t=/);

@@ -9,6 +9,7 @@
 import type { Metadata } from "next";
 import { BRAND_NAME } from "@/lib/brand";
 import { provinceName } from "@/lib/ar-provinces";
+import { formatPhone, isWhatsAppCapable, waMeHref } from "@/lib/phone"; // claim-ok: prisma/schema.prisma:58
 import type { DirectoryMode } from "@/lib/directory-mode";
 import type { DirectoryCoverage, DirectoryLicense, ProvinceCode } from "@/lib/directory-types";
 
@@ -47,9 +48,9 @@ export function clinicContactChannels(c: { phone: string | null; whatsapp: strin
   const phone = c.phone?.trim();
   const tel = phone ? phone.replace(/[^\d+]/g, "") : "";
   if (phone && tel) out.push({ label: "Teléfono", value: phone, href: `tel:${tel}`, external: false });
+  // GA WA2 TEL-S2: `waMeHref` (E.164 sin «+»), no los dígitos crudos; lo que no sirve para WhatsApp no se ofrece.
   const wa = c.whatsapp?.trim(); // claim-ok: prisma/schema.prisma:58
-  const digits = wa ? wa.replace(/\D/g, "") : "";
-  if (wa && digits) out.push({ label: "WhatsApp", value: wa, href: `https://wa.me/${digits}`, external: true }); // claim-ok: prisma/schema.prisma:58
+  if (wa && isWhatsAppCapable(wa)) out.push({ label: "WhatsApp", value: formatPhone(wa), href: waMeHref(wa), external: true }); // claim-ok: prisma/schema.prisma:58
   return out;
 }
 

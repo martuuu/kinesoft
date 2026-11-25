@@ -1197,7 +1197,8 @@ describe.skipIf(!RUN)("ES4-S26b · matriz de autorización del staff (brief §5)
       // Teléfono único por celda: el chequeo de duplicados de `updatePatient` mira nombre + contacto y las fixtures se
       // llaman igual; con un número fijo, la segunda celda chocaba con la primera («Ya existe un paciente…»).
       setup: async (fx) => {
-        fx.phone = `11${10_000_000 + Math.floor(Math.random() * 89_999_999)}`;
+        // GA WA2 · TEL-S1: en E.164, que es como se guarda desde C-TEL-2 (el efecto compara la fila con lo mandado).
+        fx.phone = `+54911${10_000_000 + Math.floor(Math.random() * 89_999_999)}`;
       },
       act: (fx) => updatePatient({ id: fx.patientId, phone: fx.phone as string }),
       effect: async (fx, db) => (await db.patient.findUniqueOrThrow({ where: { id: fx.patientId } })).phone === fx.phone,

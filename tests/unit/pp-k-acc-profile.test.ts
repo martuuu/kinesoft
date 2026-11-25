@@ -210,7 +210,7 @@ describe("[PP-KACC7] paridad zod ↔ CHECK de M27", () => {
       const r = MyProfileInput.safeParse({ ...base, ...patch });
       if (!r.success) return void rejected++;
       accepted++;
-      const row = { ...r.data, dateOfBirth: r.data.dateOfBirth ?? null };
+      const row = { ...r.data, phone: r.data.phone ?? null, dateOfBirth: r.data.dateOfBirth ?? null };
       expect(profileCheck(row), JSON.stringify(patch)).toBe(true);
     };
     for (const t of TEXT_EDGES) {

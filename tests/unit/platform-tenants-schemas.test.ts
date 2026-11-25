@@ -172,7 +172,7 @@ describe("BO2-D · schemas del ciclo de vida", () => {
 
   it("datos: campos opcionales, '' borra, strict (slug/sharedPatientView/entitlements rebotan)", () => {
     const ok = UpdatePlatformTenantProfile.parse({ ...base, publicEmail: " A@B.COM ", whatsapp: "" });
-    expect(ok).toMatchObject({ publicEmail: "a@b.com", whatsapp: "" });
+    expect(ok).toMatchObject({ publicEmail: "a@b.com", whatsapp: null }); // GA WA2 TEL-S2: "" borra = null (phonePatchField)
     expect(UpdatePlatformTenantProfile.safeParse({ ...base, name: "  " }).success).toBe(false);
     expect(UpdatePlatformTenantProfile.safeParse({ ...base, phone: "abc" }).success).toBe(false);
     for (const k of ["slug", "sharedPatientView", "plan", "status"]) {
