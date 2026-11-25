@@ -147,6 +147,8 @@ describe("[GA-WEB-0B-2] el mapa del SEO (§5.7) está completo", () => {
         "app/(marketing)/para/[tipo]/page.tsx",
         // GA SIT-WEB (corrida 6): la página de consultorios clientes (su robots depende de cuántos hay: Q-4).
         "app/(marketing)/consultorios/page.tsx",
+        // GA WA2 LEGC-K: condiciones de contratación.
+        "app/(marketing)/condiciones/page.tsx",
         "app/(ayuda)/ayuda/page.tsx",
       ].sort()
     );

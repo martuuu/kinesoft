@@ -196,7 +196,7 @@ export const WA_COEXISTENCE_COPY = {
     "Los avisos salen por la API y vos seguís respondiendo desde la app. No se copian tus contactos ni tus conversaciones.",
   badge: "También en la app",
   /** Literal del diseño (§B «Embedded Signup con coexistencia»). */
-  disconnectNote: "Para cortarlo también en la app: WhatsApp Business › Configuración › Cuenta › Plataforma comercial",
+  disconnectNote: "Para cortarlo también en la app: en WhatsApp Business entrá a Configuración, después a Cuenta y a Plataforma comercial.",
   autoReplyOffNote: "La respuesta automática arranca apagada: los mensajes los leés vos en la app.",
 } as const;
 

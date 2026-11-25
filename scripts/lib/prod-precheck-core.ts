@@ -784,7 +784,7 @@ export const M22_NEW_RESERVED_SLUGS = [
  * `tests/unit/ga-web0a-precheck.test.ts` exige que siga dentro de `RESERVED_SLUGS` y fuera de la de M22.
  */
 export const WEB_NEW_RESERVED_SLUGS = [
-  "funcionalidades", "precios", "seguridad", "ayuda", "para",
+  "funcionalidades", "precios", "seguridad", "ayuda", "para", "condiciones",
   // SEO-0 (plan «GA» §5.7): los slugs de primer nivel del SEO, reservados antes de que existan sus páginas. Mismo riesgo
   // y mismo FAIL: «kinesiologia», «turnos» u «osteopatia» son nombres plausibles de un consultorio dado de alta antes.
   "alternativas", "comparar", "blog", "guias", "recursos", "novedades", "demo",

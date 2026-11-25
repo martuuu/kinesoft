@@ -96,7 +96,7 @@ describe.skipIf(!RUN)("[PL-2d] Leads de la web pública", () => {
 
   it("lead válido: hilo LEAD sin consultorio + mensaje LEAD + un solo mail, a la bandeja (sin respuesta automática)", async () => {
     const input = valid();
-    expect(await submitLead(input)).toEqual({ ok: true, data: { received: true } });
+    expect(await submitLead(input)).toMatchObject({ ok: true, data: { received: true } }) // GA WA2 LEGC: suma ticketRef;
     const rows = (await leadRows()).filter((r) => r.leadEmail === input.email);
     expect(rows).toHaveLength(1);
     const t = rows[0];
@@ -130,14 +130,14 @@ describe.skipIf(!RUN)("[PL-2d] Leads de la web pública", () => {
 
   it("honeypot lleno → OK sin fila ni mail", async () => {
     const input = valid({ website: "https://seo-spam.example" });
-    expect(await submitLead(input)).toEqual({ ok: true, data: { received: true } });
+    expect(await submitLead(input)).toMatchObject({ ok: true, data: { received: true } }) // GA WA2 LEGC: suma ticketRef;
     expect((await leadRows()).some((r) => r.leadEmail === input.email)).toBe(false);
     expect(mail.sent).toEqual([]);
   });
 
   it("enviado en menos de 3 s → OK sin fila ni mail", async () => {
     const input = valid({ startedAt: Date.now() - 500 });
-    expect(await submitLead(input)).toEqual({ ok: true, data: { received: true } });
+    expect(await submitLead(input)).toMatchObject({ ok: true, data: { received: true } }) // GA WA2 LEGC: suma ticketRef;
     expect((await leadRows()).some((r) => r.leadEmail === input.email)).toBe(false);
     expect(mail.sent).toEqual([]);
   });
@@ -173,7 +173,7 @@ describe.skipIf(!RUN)("[PL-2d] Leads de la web pública", () => {
   it("[PL-Z] a4#2: sin startedAt → OK sin fila ni mail", async () => {
     const before = (await leadRows()).length;
     const { startedAt: _drop, ...noStart } = valid();
-    expect(await submitLead(noStart as never)).toEqual({ ok: true, data: { received: true } });
+    expect(await submitLead(noStart as never)).toMatchObject({ ok: true, data: { received: true } }) // GA WA2 LEGC: suma ticketRef;
     expect((await leadRows()).length).toBe(before);
     expect(mail.sent).toEqual([]);
   });
@@ -200,7 +200,7 @@ describe.skipIf(!RUN)("[PL-2d] Leads de la web pública", () => {
     fd.set("website", "");
     fd.set("startedAt", String(Date.now() - 5_000));
     fd.set("planInterest", "");
-    expect(await submitLeadForm(null, fd)).toEqual({ ok: true, data: { received: true } });
+    expect(await submitLeadForm(null, fd)).toMatchObject({ ok: true, data: { received: true } }) // GA WA2 LEGC: suma ticketRef;
     expect((await leadRows()).find((r) => r.leadEmail === e)).toMatchObject({ leadName: "Form Sin JS" });
 
     const bot = new FormData();
@@ -208,7 +208,7 @@ describe.skipIf(!RUN)("[PL-2d] Leads de la web pública", () => {
     bot.set("email", email());
     bot.set("message", "spam");
     bot.set("website", "x");
-    expect(await submitLeadForm(null, bot)).toEqual({ ok: true, data: { received: true } });
+    expect(await submitLeadForm(null, bot)).toMatchObject({ ok: true, data: { received: true } }) // GA WA2 LEGC: suma ticketRef;
   });
 
   it("el consultorio no ve los leads", async () => {

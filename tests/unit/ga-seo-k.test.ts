@@ -138,7 +138,8 @@ describe("[GA-SEO-K1] registro de rutas: únicas, slugs del §5.7, reservadas, m
     });
     // Sin falso verde: el cruce ve las 18 páginas de los dos grupos (índice, 8 módulos, 5 segmentos, precios,
     // seguridad, ayuda y consultorios).
-    expect(covered.length).toBe(1 + MODULE_SLUGS.length + SEGMENT_SLUGS.length + 4);
+    // GA WA2 LEGC-K: + `/condiciones`.
+    expect(covered.length).toBe(1 + MODULE_SLUGS.length + SEGMENT_SLUGS.length + 5);
     for (const { r, f } of covered) {
       // Sin comentarios (las cabeceras cuentan la historia del `noindex`) y sin las líneas del 404 de las dinámicas
       // («Página no encontrada», `noindex` propio): son de otro slug.

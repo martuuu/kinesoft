@@ -27,7 +27,7 @@ import s from "./site-footer.module.css";
  *
  * Lo que el prototipo dibuja y acá NO va todavía (eran marcadores «pendientes a completar», no diseño; ver handoffs):
  *   - «Sitio web» (columna «Para tu consultorio»): no hay ruta registrada; la oferta vive en `/precios` (WEB-2).
- *   - La leyenda de la Res. 446/2025 que dibuja el prototipo: la revisa el abogado (`.docs/LEGALES-ABOGADO.md`, A19).
+ *   - La leyenda de la Res. 446/2025 que dibuja el prototipo: la revisa el abogado (`.docs/LEGALES-ABOGADO.md`, A21).
  * GA WA2 LEGC-K (decisión 7 de Martin, 24-nov): `/condiciones` entra en «Legales», y «Botón de arrepentimiento» y
  * «Darme de baja» van en la base, a la vista en toda página del sitio (no metidos en una columna). Llevan a
  * `/contacto?motivo=arrepentimiento|baja`, que abre el pedido como ticket con su tema y le muestra el número de pedido.
@@ -122,13 +122,14 @@ export function SiteFooter() {
             © 2026 {BRAND_NAME}
             {entity ? ` · ${entity}` : null}
           </span>
-          <nav className={s.requests} aria-label="Pedidos de arrepentimiento y baja">
+          {/* Un `<div>` y no un `<nav>`: son dos links sueltos, y el shell tiene sus tres landmarks con nombre ([GA-WEB-1S-7]). */}
+          <div className={s.requests}>
             {LEGAL_REQUEST_TOPICS.map((t) => (
               <Link key={t} href={LEGAL_REQUEST_HREF[t]} prefetch={false} className={s.request}>
                 {LEGAL_REQUEST_LABEL[t]}
               </Link>
             ))}
-          </nav>
+          </div>
         </div>
       </div>
     </footer>

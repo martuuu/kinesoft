@@ -33,7 +33,7 @@
 1. **Aprobar (o corregir) los dos textos v2**: Términos y condiciones, y Política de privacidad. El borrador vive en el
    repositorio, sin publicar (Anexo B). La versión 1 no se toca hasta que la v2 entre en vigencia.
 2. **Aprobar el mail de aviso** de 15 días a todas las personas con cuenta (Anexo C).
-3. **Responder las preguntas A1–A13** (y las A14–A18 que se suman) de la sección «Preguntas».
+3. **Responder las preguntas A1–A13** (y las A14–A22 que se suman) de la sección «Preguntas».
 4. **Revisar las plantillas de respuesta a pedidos de acceso, rectificación y supresión** (Anexo D).
 5. Confirmarnos qué falta en los **datos del operador** que se muestran en los textos (Anexo E).
 
@@ -387,6 +387,31 @@ aceptan los términos estándar de cada uno). Ver A9.
 
 ---
 
+## 9b. /condiciones y botones de arrepentimiento y baja (25-nov, tanda WA2)
+
+Decisión 7 de Martin (24-nov): para publicar el pago anual, una página `/condiciones` y, en el pie de toda página del
+sitio, «Botón de arrepentimiento» y «Darme de baja».
+
+- **`/condiciones`** («Condiciones de contratación»): precios finales de cada plan **leídos del catálogo** (lo que se
+  carga en Plataforma › Precios; ningún número está escrito en el código), sin IVA discriminado; en la etapa anual, el
+  total del año y su equivalente por mes; los días de prueba del catálogo; la oferta lanzamiento con su vigencia (hoy
+  hasta el 31-03-2027, también del catálogo); cómo se cancela; el derecho de arrepentimiento (10 días corridos, Ley 24.240
+  art. 34, Res. 424/2020) con reintegro por el mismo medio; y quién presta el servicio (los datos del Anexo E apenas se
+  carguen; mientras tanto remite a los Términos). Los párrafos a revisar están marcados en
+  `components/marketing/conditions/content.ts` con `// LEG-ABOGADO:`.
+- **Los dos botones** llevan a un formulario público (`/contacto?motivo=arrepentimiento|baja`) que **no pide iniciar
+  sesión** (tampoco a quien tiene una abierta) ni registrarse: nombre, email, consultorio y un mensaje ya escrito. El
+  pedido entra como ticket a Plataforma con el tema «Arrepentimiento» o «Baja» y en pantalla se muestra el **número de
+  pedido**. Hoy no se le manda un mail de constancia a quien lo pidió (ver A21).
+- **Baja desde la app**: sigue el botón «Dar de baja la suscripción» de Configuración (§7), que solo aparece con el cobro
+  por Mercado Pago prendido; el botón del pie es la vía para todos los demás casos.
+- **Casilla de WhatsApp pretildada** (decisión 2 de Martin, misma tanda): el consultorio puede elegir que la casilla de
+  avisos por WhatsApp aparezca tildada al cargar un paciente, con el texto legal a la vista y destildable; prenderla le
+  pide al consultorio aceptar la declaración «Confirmo que el consultorio le informa a cada paciente, al cargarlo, que va
+  a recibir avisos de sus turnos por WhatsApp y que puede darse de baja respondiendo BAJA». Ver A22.
+
+Preguntas: A19-A22.
+
 ## 10. Anexos
 
 ### Anexo A · Texto v1 (vigente)
@@ -594,6 +619,24 @@ anteriores):
   ¿alcanza con que la v2 los regularice? *(§3, filas 4 y 14)*
 - **A18** ¿desde cuándo corren los plazos de 10 días corridos (acceso) y 5 hábiles (rectificación y supresión): desde el
   pedido o desde que el titular confirma su identidad? *(Hoy el ticket los cuenta desde el pedido, sin feriados: §4.6)*
+
+**Nuevas del 25-nov (tanda WA2): ver la sección «/condiciones y botones de arrepentimiento y baja», abajo.**
+
+- **A19** ¿el texto de `/condiciones` cumple con lo que pide la publicación de un pago anual? En particular: precio final
+  sin IVA discriminado (Martin es monotributista, D-GA-1; ¿hace falta además el «precio sin impuestos nacionales»?), el
+  pago anual que hasta tener el cobro automático se coordina por ticket, y el arrepentimiento: 10 días corridos desde la
+  contratación (Ley 24.240 art. 34, Res. 424/2020). ¿Desde cuándo corre el plazo en una suscripción que arranca con
+  prueba gratis (al crear la cuenta, al elegir el plan o al primer pago)? ¿El reintegro es siempre total y por el mismo
+  medio de pago?
+- **A20** ¿alcanza con decir «si al terminar la prueba no elegís un plan, no se te cobra nada»? *(La cuenta se crea sin
+  tarjeta: al vencer la prueba no hay cobro automático; el consultorio queda como en una baja)*
+- **A21** ¿los dos botones (pie de toda página del sitio y `/condiciones`) cumplen la Res. 424/2020 y la norma del
+  botón de baja (el prototipo nombraba la Disp. 954/2025 y la Res. 446/2025, **sin verificar**)? ¿Alcanza con que el
+  acuse muestre el número de pedido en pantalla, o hay que mandarlo también por mail en 24 h? ¿Hay que sumar la leyenda
+  de la Res. 446/2025 en el pie?
+- **A22** Casilla de avisos por WhatsApp **pretildada** por defecto (decisión 2 de Martin del 24-nov): ¿es válido el
+  consentimiento si la casilla viene tildada, con el texto legal a la vista y la posibilidad de destildarla, más la baja
+  respondiendo BAJA en cualquier momento?
 
 ---
 

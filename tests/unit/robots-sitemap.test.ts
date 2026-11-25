@@ -187,6 +187,8 @@ const SEGMENTS: Record<string, SegmentClass> = {
   para: { kind: "indexable" },
   precios: { kind: "indexable" },
   seguridad: { kind: "indexable" },
+  // GA WA2 LEGC-K: condiciones de contratación (precios, baja y arrepentimiento).
+  condiciones: { kind: "indexable" },
   // Hoy `noindex` por metadata (esqueleto hasta AYU), pero robots no la bloquea: el buscador tiene que leer ese noindex.
   ayuda: { kind: "indexable" },
   contacto: { kind: "indexable" },
@@ -275,6 +277,7 @@ describe("[GA-SEO-1] sitemap desde el registro de rutas", () => {
       "/contacto",
       "/terminos",
       "/privacidad",
+      "/condiciones",
       "/login",
       "/signup",
     ])

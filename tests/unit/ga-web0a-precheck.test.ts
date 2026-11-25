@@ -44,7 +44,7 @@ const PRE_CF3_BASE = [
 describe("[GA-WEB-0A] pre.WEB.reservedSlugs", () => {
   it("[GA-WEB-0A-5] la lista literal son los slugs de GA (WEB-0 A y SEO-0), todos reservados en el código, con forma de slug y fuera de la de M22", () => {
     expect([...WEB_NEW_RESERVED_SLUGS]).toEqual([
-      "funcionalidades", "precios", "seguridad", "ayuda", "para",
+      "funcionalidades", "precios", "seguridad", "ayuda", "para", "condiciones",
       // SEO-0 (plan «GA» §5.7): los del SEO.
       "alternativas", "comparar", "blog", "guias", "recursos", "novedades", "demo",
       "clientes", "casos", "kinesiologia", "osteopatia", "turnos", "turnero", "soporte",

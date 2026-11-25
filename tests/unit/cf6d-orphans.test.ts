@@ -63,6 +63,7 @@ const LOADER = (who: string) =>
 
 /** Exports de `"use server"` que ningún módulo alcanzable importa por nombre. Clave `<archivo>#<export>`. */
 const ORPHAN_ACTIONS: Record<string, string> = {
+  "lib/availability-actions.ts#listAvailableDays": "GA WA2 BK-S (W1b): tira de días del modal «Nuevo turno»; la monta BK-U2 en W3, que saca esta entrada en el mismo cambio",
   "lib/bookings.ts#listBookingsInRange":
     "solo tests: la agenda usa listAgendaBookings desde B4.1; lo usan 8 tests de integración y 3 de perf (= server-surface-guard)",
   "lib/catalog.ts#suggestPayerForInsurer": "muerto, ver QF-GRD-H5: la UI de «Vincular a <Payer>» (M-cat) nunca se construyó",

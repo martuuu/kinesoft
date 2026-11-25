@@ -31,6 +31,7 @@ import ts from "typescript";
  * (b) lo exige). El motivo dice por qué el endpoint queda expuesto igual y qué lo protege.
  */
 const ALLOWLIST: Record<string, string> = {
+  "lib/availability-actions.ts#listAvailableDays": "GA WA2 BK-S (W1b): tira de días del modal «Nuevo turno»; la monta BK-U2 en W3, que saca esta entrada en el mismo cambio",
   "lib/user-license.ts#getOwnLicense":
     "CT-L (M23): «Mi agenda» recibe la matrícula del loader de /configuracion (ownLicenseInTx en su tx); la action queda para tests. Gate getAccessSnapshot (perfil, no deshabilitado, 2FA no pendiente), userId de la sesión, sin input.",
   // BC3 W1 (INT-W1): 5 actions nuevas de W1 sin llamador de producción todavía. Las saca la ola de UI (W3) en el mismo

@@ -44,6 +44,7 @@ import {
   TICKET_SOURCE_LABEL,
   TICKET_TOPIC_LABEL,
   isTicketTopicAllowed,
+  ticketRef,
   type LeadTicketSourceValue,
   type TicketTopicValue,
 } from "@/lib/support-ticket-sources";
@@ -91,7 +92,7 @@ const PUBLIC_LEAD_SOURCES = [
  * `/contacto?motivo=sitio-pro`); `SITE_REQUEST` es del consultorio desde adentro. Va con origen PRICING: con otro
  * origen se descarta en silencio (el ticket entra igual, sin tema), como cualquier otro hidden mal armado.
  */
-const PUBLIC_LEAD_TOPICS = ["SITE_PRO"] as const satisfies readonly TicketTopicValue[];
+const PUBLIC_LEAD_TOPICS = ["SITE_PRO", "WITHDRAWAL", "CANCELLATION"] as const satisfies readonly TicketTopicValue[];
 
 const LeadInput = z
   .object({
@@ -145,7 +146,7 @@ function callerIp(): string {
   }
 }
 
-export async function submitLead(input: SubmitLeadWithSource): Promise<ActionResult<{ received: true }>> {
+export async function submitLead(input: SubmitLeadWithSource): Promise<ActionResult<{ received: true; ticketRef?: string }>> {
   const parsed = LeadInput.safeParse(input ?? {});
   if (!parsed.success) {
     const fieldErrors = parsed.error.flatten().fieldErrors as Record<string, string[]>;
@@ -223,14 +224,15 @@ export async function submitLead(input: SubmitLeadWithSource): Promise<ActionRes
         clinicName: d.clinicName ?? null,
         planLabel: d.planInterest ? SAAS_PLAN_LABEL[d.planInterest] : null,
         message: d.message,
-        sourceLabel: topic ? TICKET_TOPIC_LABEL[topic] : source === "LANDING" ? null : TICKET_SOURCE_LABEL[source],
+        sourceLabel: topic ? `${TICKET_TOPIC_LABEL[topic]} · pedido ${ticketRef(thread.id)}` : source === "LANDING" ? null : TICKET_SOURCE_LABEL[source],
         url: `${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}/plataforma/mensajes/${encodeURIComponent(thread.id)}`,
       }),
     });
   } else {
     logger.info("lead.notify_skipped", { reason: "no_inbox_email", threadId: thread.id });
   }
-  return RECEIVED;
+  // GA WA2 LEGC: el acuse muestra el número de pedido (arrepentimiento / baja; también sirve para cualquier lead).
+  return { ok: true, data: { received: true, ticketRef: ticketRef(thread.id) } };
 }
 
 /**
@@ -239,9 +241,9 @@ export async function submitLead(input: SubmitLeadWithSource): Promise<ActionRes
  * con el estado.
  */
 export async function submitLeadForm(
-  _prev: ActionResult<{ received: true }> | null,
+  _prev: ActionResult<{ received: true; ticketRef?: string }> | null,
   formData: FormData
-): Promise<ActionResult<{ received: true }>> {
+): Promise<ActionResult<{ received: true; ticketRef?: string }>> {
   const str = (k: string) => {
     const v = formData.get(k);
     return typeof v === "string" ? v : undefined;

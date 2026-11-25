@@ -51,7 +51,7 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   // el test derivado del árbol `app/` todavía no las ve, y un alta en el medio tomaría el slug. Ojo: la reserva pega
   // desde el deploy de ESTE código, no desde el de las páginas (el portal, la PWA, el logo y los avisos ya miran
   // `RESERVED_SLUGS`), así que el `pre.WEB.reservedSlugs` del precheck va antes de ese push.
-  "funcionalidades", "precios", "seguridad", "ayuda", "para",
+  "funcionalidades", "precios", "seguridad", "ayuda", "para", "condiciones", // GA WA2 LEGC-K: /condiciones.
   // GA (SEO-0, plan «GA» §5.7): los segmentos de primer nivel que va a usar el SEO (comparativas, contenido, casos de
   // clientes, landings por disciplina y por intención de búsqueda, soporte). Mismo motivo que los de WEB-0 A: se reservan
   // antes de que existan sus carpetas, porque un alta en el medio tomaría el slug. Varios son nombres plausibles de

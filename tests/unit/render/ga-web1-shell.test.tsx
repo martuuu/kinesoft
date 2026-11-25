@@ -133,13 +133,14 @@ describe("[GA-WEB-1S-2] el pie: todo link es una ruta del registro con su rótul
       }
     }
     expect(cols[1].items.map((i) => i.href)).toEqual(segmentRoutes().map((r) => r.path));
-    expect(cols[3].items.map((i) => i.label)).toEqual(["Términos y condiciones", "Política de privacidad"]);
+    expect(cols[3].items.map((i) => i.label)).toEqual(["Términos y condiciones", "Política de privacidad", "Condiciones de contratación"]);
   });
 
   it("el HTML del pie no tiene links fuera del registro, y repite todo lo del menú (sin JS el menú no abre)", () => {
     const html = page();
     const foot = anchors(footer(html));
-    for (const a of foot) expect(findMarketingRoute(a.href), a.href).toBeDefined();
+    // GA WA2 LEGC-K: «Botón de arrepentimiento» y «Darme de baja» van a `/contacto?motivo=…`: la ruta es la registrada.
+    for (const a of foot) expect(findMarketingRoute(a.href.split("?")[0]), a.href).toBeDefined();
     const footHrefs = foot.map((a) => a.href);
     for (const a of anchors(desktopNav(html))) expect(footHrefs, a.href).toContain(a.href);
     expect(footer(html)).toContain(`aria-label="${BRAND_NAME}, inicio"`);
@@ -160,7 +161,8 @@ describe("[GA-WEB-1S-3] ningún link del shell lleva a una página que no existe
   it("cada link del encabezado, del menú y del pie tiene su page.tsx", () => {
     expect(patterns.length).toBeGreaterThan(20);
     const html = page();
-    const hrefs = new Set(anchors(html).map((a) => a.href).filter((h) => h.startsWith("/")));
+    // GA WA2 LEGC-K: los pedidos del pie llevan `?motivo=`; la página es la del path.
+    const hrefs = new Set(anchors(html).map((a) => a.href.split("?")[0]).filter((h) => h.startsWith("/")));
     expect(hrefs.size).toBeGreaterThanOrEqual(12);
     for (const h of hrefs) expect(hasPage(h), `sin página: ${h}`).toBe(true);
   });
