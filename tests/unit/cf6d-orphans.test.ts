@@ -100,6 +100,9 @@ const ORPHAN_ACTIONS: Record<string, string> = {
   "lib/time-blocks.ts#deleteTimeBlock": "muerto, ver QF-GRD-H5: borrar un bloqueo nunca tuvo botón (git log -S vacío en app/ y components/); la agenda usa removeDayLock",
   "lib/time-blocks.ts#listTimeBlocks": "solo tests: la agenda lee los bloqueos por availability-loader",
   "lib/user-license.ts#getOwnLicense": LOADER("configuracion-page-loader («Mi perfil»)"),
+  "lib/whatsapp-actions.ts#getMyWhatsAppPanel": "GA WA2-ACT (W2a): pestaña «Mi WhatsApp»; la monta WA2-U-MINE en W3, que saca esta entrada",
+  "lib/whatsapp-actions.ts#setWhatsAppConsentDefault": "GA WA2-ACT (W2a): tarjeta «Avisos por WhatsApp activados por defecto»; la monta WA2-U-CLINIC en W3, que saca esta entrada",
+  "lib/whatsapp-actions.ts#updateWhatsAppAutoReply": "GA WA2-ACT (W2a): editor de la respuesta automática; lo montan WA2-U-CLINIC/WA2-U-MINE en W3, que sacan esta entrada",
 };
 
 // ─── Analizador (puro) ──────────────────────────────────────────────────────────────────────────────────────────────

@@ -75,7 +75,7 @@ function contactLine(c: AutoReplyContext): string {
 }
 
 /**
- * Textos por defecto (NULL). El solo-API es el de T6 (`WA_REPLY_COPY.autoReply`) carácter por carácter: los
+ * Textos por defecto (NULL). El solo-API es el `WA_REPLY_COPY.autoReply` que tenía `reply-internal.ts` en T6, carácter por carácter: los
  * consultorios que ya lo tienen no ven un cambio. El de coexistencia no dice que nadie lee: lo lee la persona en la app.
  */
 export function defaultAutoReply(c: AutoReplyContext): string {

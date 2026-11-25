@@ -1,15 +1,16 @@
 /**
  * [ZF2] La regla «WhatsApp activo» unificada (`lib/whatsapp/active-internal.ts`) y sus tres usuarios: turnero
  * (`turneroWhatsAppActive`, variante `notices`), agenda (`agendaWhatsAppFor`, `channel`) y pantallas del paciente
- * (`tenantWhatsAppActive`, `channel`). Se reemplaza SOLO la lectura de la cuenta (`getLiveAccountCached`, que es base +
- * cache de Next); las reglas son las reales.
+ * (`tenantWhatsAppActive`, `channel`). Se reemplaza SOLO la lectura de las cuentas (`getLiveAccountsCached`, que es
+ * base + cache de Next; GA WA2: consultorio + números propios); las reglas son las reales.
  */
 import { vi, describe, it, expect, beforeEach } from "vitest";
 
 const live = vi.hoisted(() => ({ fn: vi.fn() }));
-vi.mock("@/lib/whatsapp/account-internal", () => ({ getLiveAccountCached: live.fn }));
+vi.mock("@/lib/whatsapp/account-internal", () => ({ getLiveAccountsCached: live.fn }));
 
-import { isWhatsAppActive, tenantWhatsAppActiveFor, type WaActiveAccount } from "@/lib/whatsapp/active-internal";
+import { anyWhatsAppActive, isWhatsAppActive, tenantWhatsAppActiveFor, whatsAppActiveFor, type WaActiveAccount } from "@/lib/whatsapp/active-internal";
+import type { LiveWaAccount, LiveWaAccounts } from "@/lib/whatsapp/account-internal";
 import { readFileSync } from "node:fs";
 import { tenantWhatsAppActive } from "@/lib/whatsapp-patient-ui-internal";
 
@@ -57,7 +58,7 @@ describe("[ZF2] los tres usuarios usan la regla común con su variante", () => {
   });
 
   it("[ZF2] con los dos avisos apagados: `notices` false; el paciente sigue con el canal", async () => {
-    live.fn.mockResolvedValue({ ...acc({ autoBookingNotice: false, autoReminder: false }), id: "a", tenantId: "t1" });
+    live.fn.mockResolvedValue({ clinic: { ...acc({ autoBookingNotice: false, autoReminder: false }), id: "a", tenantId: "t1" }, byPractitioner: {} });
     expect(await tenantWhatsAppActiveFor("t1", "notices", { mode: "fake", logEvent: "x" })).toBe(false);
     expect(await tenantWhatsAppActive("t1", "fake")).toBe(true);
   });
@@ -76,5 +77,53 @@ describe("[ZF2] los tres usuarios usan la regla común con su variante", () => {
     live.fn.mockRejectedValue(new Error("db down"));
     expect(await tenantWhatsAppActiveFor("t1", "channel", { mode: "fake", logEvent: "x" })).toBe(false);
     expect(await tenantWhatsAppActive("t1", "fake")).toBe(false);
+  });
+});
+
+/** GA WA2 (W2a, WA2-ACT): la regla con cuentas por profesional, sobre la MISMA elección que el envío (`resolveWaSender`). */
+describe("[GA-WA2-ACT] activo con números propios", () => {
+  const full = (o: Partial<LiveWaAccount> = {}): LiveWaAccount => ({
+    id: "x",
+    tenantId: "t1",
+    practitionerId: null,
+    coexistence: false,
+    practitionerActive: true,
+    mode: "fake",
+    status: "ACTIVE",
+    setupStep: "DONE",
+    wabaId: "1",
+    phoneNumberId: "2",
+    autoBookingNotice: true,
+    autoReminder: true,
+    autoReplyText: true,
+    paymentIssueAt: null,
+    connectedAt: "2026-11-25T00:00:00.000Z",
+    ...o,
+  });
+  const accounts = (o: Partial<LiveWaAccounts> = {}): LiveWaAccounts => ({ clinic: null, byPractitioner: {}, ...o });
+
+  it("[GA-WA2-ACT] consultorio vivo decide solo (sin segunda caída); sin él alcanza un número propio", () => {
+    const p = full({ id: "p", practitionerId: "P" });
+    const quietClinic = full({ id: "c", autoBookingNotice: false, autoReminder: false });
+    expect(anyWhatsAppActive(accounts({ byPractitioner: { P: p } }), "fake", "notices")).toBe(true);
+    expect(anyWhatsAppActive(accounts({ clinic: quietClinic, byPractitioner: { P: p } }), "fake", "notices")).toBe(false);
+    expect(anyWhatsAppActive(accounts({ clinic: quietClinic }), "fake", "channel")).toBe(true);
+    // Consultorio reconectando (SETUP): cae a los profesionales.
+    expect(anyWhatsAppActive(accounts({ clinic: full({ status: "SETUP" }), byPractitioner: { P: p } }), "fake", "notices")).toBe(true);
+    expect(anyWhatsAppActive(accounts({ byPractitioner: { P: full({ mode: "live" }) } }), "fake", "channel")).toBe(false);
+    expect(anyWhatsAppActive(accounts({ byPractitioner: { P: p } }), "off", "channel")).toBe(false);
+  });
+
+  it("[GA-WA2-ACT] whatsAppActiveFor: el remitente del turno de ESE profesional", async () => {
+    live.fn.mockReset();
+    live.fn.mockResolvedValue(accounts({ byPractitioner: { P: full({ id: "p", practitionerId: "P" }) } }));
+    expect(await whatsAppActiveFor("t1", "P", "notices", { mode: "fake" })).toBe(true);
+    expect(await whatsAppActiveFor("t1", "Q", "channel", { mode: "fake" })).toBe(false);
+    expect(await whatsAppActiveFor("t1", null, "channel", { mode: "fake" })).toBe(false);
+    live.fn.mockReset();
+    expect(await whatsAppActiveFor("t1", "P", "channel", { mode: "off" })).toBe(false);
+    expect(live.fn).not.toHaveBeenCalled();
+    live.fn.mockRejectedValue(new Error("db down"));
+    expect(await whatsAppActiveFor("t1", "P", "channel", { mode: "fake" })).toBe(false);
   });
 });

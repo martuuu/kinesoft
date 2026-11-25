@@ -5,7 +5,8 @@ import { auditInTx } from "@/lib/audit";
 import { logger } from "@/lib/logger";
 import { tags } from "@/lib/cache-tags";
 import { whatsappMode } from "@/lib/env";
-import { WA_ACCOUNT_AUDIT, markAccountProblem } from "@/lib/whatsapp/account-internal";
+import { WA_ACCOUNT_AUDIT, markAccountProblemFor } from "@/lib/whatsapp/account-internal";
+import { bookablePractitionerWhere } from "@/lib/practitioner-scope";
 import { applyStatus, cancelQueuedInTx, drainAccount, type WaStatusInput } from "@/lib/whatsapp/outbox-internal";
 import { handleInboundMessage, type WaInboundMessage, type WaInboundOutcome, type WaRoutedAccount } from "@/lib/whatsapp/reply-internal";
 import { prepareWhatsAppDocument } from "@/lib/whatsapp/document-internal";
@@ -38,6 +39,14 @@ import { readCappedBody as readCappedBodyHttp } from "@/lib/http/capped-body";
  * BYPASSRLS: el `tenantId` a mano es la única barrera).
  *
  * Nunca se loguea el cuerpo, ni un teléfono, ni un texto: tenant, cuenta, campo y conteos.
+ *
+ * GA WA2 (diseño §B «Webhook y respuestas», D-WA2-6, D-WA2-14): un consultorio puede tener varias cuentas vivas (la
+ * suya y la del número propio de cada profesional). El ruteo ya era por cuenta (`phone_number_id` / WABA); lo que
+ * cambia es que todo efecto de cuenta se queda en LA cuenta ruteada: el problema se marca con
+ * `markAccountProblemFor({ accountId })` y PARTNER_REMOVED desconecta solo esa y le avisa a su dueño (titulares o el
+ * profesional). Los campos de coexistencia (`smb_message_echoes`, `history`, `smb_app_state_sync`) se ignoran con 200
+ * ANTES de rutear: no se suscriben (S17), pero si Meta los manda igual traen mensajes y contactos del consultorio con
+ * sus pacientes, que no son nuestros (sin filas, sin `lastWebhookAt`, sin log de nada del cuerpo).
  */
 
 /** Tope del cuerpo (C-WA9). Meta manda lotes chicos; 1 MB es un margen enorme y corta un POST abusivo antes del HMAC. */
@@ -73,7 +82,23 @@ const isObj = (x: unknown): x is Obj => typeof x === "object" && x !== null && !
 const arr = (x: unknown, max: number): unknown[] => (Array.isArray(x) ? x.slice(0, max) : []);
 const str = (x: unknown): string | null => (typeof x === "string" ? x : typeof x === "number" && Number.isFinite(x) ? String(x) : null);
 
-const ROUTE_SELECT = { id: true, tenantId: true, wabaId: true, phoneNumberId: true, autoReplyText: true } as const;
+const ROUTE_SELECT = {
+  id: true,
+  tenantId: true,
+  wabaId: true,
+  phoneNumberId: true,
+  autoReplyText: true,
+  practitionerId: true,
+  displayPhone: true,
+  coexistence: true,
+  autoReplyMessage: true,
+} as const;
+
+/**
+ * D-WA2-6: campos de la app WhatsApp Business en coexistencia (ecos de lo que el consultorio escribió desde la app,
+ * historial y contactos). No se procesan ni se miran: 200 `ignored`, sin consulta a la base.
+ */
+const COEXISTENCE_FIELDS = new Set(["smb_message_echoes", "history", "smb_app_state_sync"]);
 
 /** Ruteo con memo por request (un lote de 50 estados del mismo número = 1 query). */
 function makeRouter() {
@@ -131,6 +156,10 @@ export async function handleWhatsAppWebhook(body: unknown, now: Date = new Date(
       }
       const field = str(change.field);
       const value = change.value;
+      if (field && COEXISTENCE_FIELDS.has(field)) {
+        out.ignored += 1;
+        continue;
+      }
       try {
         let acc: WaRoutedAccount | null = null;
         if (field === "messages") {
@@ -288,6 +317,20 @@ const PARTNER_REMOVED_COPY = {
   body: `Se quitó el acceso de la plataforma a la cuenta de WhatsApp Business del consultorio desde Meta. Los avisos por WhatsApp quedan apagados hasta que el titular lo vuelva a conectar desde ${pathHintText(PATH_HINTS.whatsapp)}.`,
 } as const;
 
+/** GA WA2: la pestaña personal de la cuenta propia (la crea W3; `PATH_HINTS["mi-whatsapp"]` todavía no existe). */
+const OWN_LINK = "/configuracion?tab=mi-whatsapp";
+const OWN_HINT = pathHintText({ label: "Mi WhatsApp", within: "Configuración" });
+
+/**
+ * D-WA2-14: si la cuenta es el número propio de un profesional, el aviso va a él. Con coexistencia el corte pudo venir
+ * de la app WhatsApp Business (Configuración › Cuenta › Plataforma comercial): el texto lo nombra, sin depender de la
+ * forma de `disconnection_info` (la confirma S19 del diagnose).
+ */
+const OWN_PARTNER_REMOVED_COPY = {
+  title: "Tu WhatsApp se desconectó",
+  body: `Se quitó el acceso de la plataforma a tu número de WhatsApp desde Meta o desde la app WhatsApp Business. Los avisos que salían por tu número quedan apagados hasta que lo vuelvas a conectar desde ${OWN_HINT}.`,
+} as const;
+
 /** Eventos de Meta que son un problema de la cuenta (no la desconectan, pero el titular tiene que mirarlo). */
 const ACCOUNT_PROBLEM_EVENTS = new Set(["ACCOUNT_VIOLATION", "DISABLED_UPDATE", "ACCOUNT_RESTRICTION"]);
 
@@ -295,13 +338,15 @@ const ACCOUNT_PROBLEM_EVENTS = new Set(["ACCOUNT_VIOLATION", "DISABLED_UPDATE", 
  * PARTNER_REMOVED: el consultorio (o alguien con acceso a su Business Manager) sacó nuestra app en Meta. El token ya
  * no sirve y Meta deja de mandar webhooks de ese WABA: lo mismo que `disconnect` (C-WA6) pero sin unsubscribe (no hay
  * token) y sin actor. En UNA tx: DISCONNECTED, cola QUEUED cancelada (con la función de la cola), credencial borrada
- * (WA-D24), audit y el aviso a los titulares (este no pasa por el tope de 1 por día de `markAccountProblem`: es un
- * evento único que cambia el estado de la cuenta).
+ * (WA-D24), audit y el aviso a su dueño (este no pasa por el tope de 1 por día de `markAccountProblemFor`: es un
+ * evento único que cambia el estado de la cuenta). GA WA2: SOLO esa cuenta; las otras del consultorio siguen vivas.
  */
 async function accountChange(acc: WaRoutedAccount, value: Obj, now: Date): Promise<void> {
   const event = str(value.event)?.toUpperCase() ?? "";
   if (ACCOUNT_PROBLEM_EVENTS.has(event)) {
-    await markAccountProblem(acc.tenantId, "account", "account_update");
+    // GA WA2: en ESTA cuenta (antes `markAccountProblem(tenantId)`, que marcaba la del consultorio aunque el aviso
+    // fuera del número de un profesional). El aviso va a su dueño (D-WA2-14), 1 por día por cuenta.
+    await markAccountProblemFor({ accountId: acc.id, tenantId: acc.tenantId }, "account", "account_update");
     return;
   }
   if (event !== "PARTNER_REMOVED") return;
@@ -318,19 +363,26 @@ async function accountChange(acc: WaRoutedAccount, value: Obj, now: Date): Promi
       action: WA_ACCOUNT_AUDIT.disconnect,
       entity: "WhatsAppAccount",
       entityId: acc.id,
-      payload: { source: "partner_removed", cancelledMessages: cancelled },
+      payload: { source: "partner_removed", cancelledMessages: cancelled, practitionerId: acc.practitionerId },
     });
-    const owners = await tx.membership.findMany({ where: { tenantId: acc.tenantId, role: "OWNER", disabledAt: null }, select: { userId: true } });
-    if (owners.length > 0) {
+    // D-WA2-14: la cuenta del consultorio avisa a los titulares; la de un profesional, al profesional (activo en este
+    // consultorio; si ya no lo está, nadie: su cuenta no manda nada igual, `resolveWaSender` lo saltea).
+    let recipients: string[];
+    if (acc.practitionerId === null) {
+      const owners = await tx.membership.findMany({ where: { tenantId: acc.tenantId, role: "OWNER", disabledAt: null }, select: { userId: true } });
+      recipients = owners.map((m) => m.userId);
+    } else {
+      const prac = await tx.practitioner.findFirst({
+        where: { id: acc.practitionerId, ...bookablePractitionerWhere(acc.tenantId, { includeDisabledFilter: true }) },
+        select: { userId: true },
+      });
+      recipients = prac ? [prac.userId] : [];
+    }
+    const copy = acc.practitionerId === null ? PARTNER_REMOVED_COPY : OWN_PARTNER_REMOVED_COPY;
+    const link = acc.practitionerId === null ? "/configuracion?tab=whatsapp" : OWN_LINK;
+    if (recipients.length > 0) {
       await tx.notification.createMany({
-        data: owners.map((m) => ({
-          tenantId: acc.tenantId,
-          userId: m.userId,
-          kind: "WHATSAPP_ACCOUNT" as const,
-          title: PARTNER_REMOVED_COPY.title,
-          body: PARTNER_REMOVED_COPY.body,
-          link: "/configuracion?tab=whatsapp",
-        })),
+        data: recipients.map((userId) => ({ tenantId: acc.tenantId, userId, kind: "WHATSAPP_ACCOUNT" as const, title: copy.title, body: copy.body, link })),
       });
     }
     return cancelled;

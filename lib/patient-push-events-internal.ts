@@ -40,7 +40,7 @@ import "server-only";
  */
 import { Prisma } from "@prisma/client";
 import { prismaService } from "@/lib/db";
-import { env } from "@/lib/env";
+import { env, whatsappMode } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { sendEmail } from "@/lib/email";
 import "@/lib/email/log";
@@ -303,6 +303,11 @@ export type PatientReminderRunResult = {
   notSent: number;
   /** PP-W3F5 (M3): reservados que no salieron (mail fallido o cortado por el presupuesto) y se des-reservaron. */
   unreserved: number;
+  /**
+   * GA WA2-REM (D-WA2-8): turnos del de 24 h que reciben el recordatorio por WhatsApp a las 18:00 y por eso no se
+   * reservan ni se mandan por acá. Siempre 0 en el del mismo día y con `WHATSAPP_MODE=off`.
+   */
+  waCovered: number;
   errors: number;
   truncated: boolean;
 };
@@ -320,6 +325,7 @@ function emptyResult(kind: PatientReminderKind, now: Date): PatientReminderRunRe
     mails: 0,
     notSent: 0,
     unreserved: 0,
+    waCovered: 0,
     errors: 0,
     truncated: false,
   };
@@ -463,11 +469,33 @@ async function runReminders(
     if (g) g.push(r);
     else groups.set(r.tenantId, [r]);
   }
-  for (const [tenantId, list] of groups) {
+  // GA WA2-REM (B4, D-WA2-8): el turno que a las 18:00 recibe el recordatorio por WhatsApp no recibe además el mail ni
+  // el push de las 08:00 (tres avisos del mismo turno es ruido, y el de WhatsApp es el que trae los botones). La
+  // predicción es la MISMA decisión del cron de WhatsApp (`waReminderCoverage` → `reminderWillSend`): si difirieran, un
+  // turno podría quedarse sin ninguno. Los cubiertos NO se reservan: si a las 18:00 algo cambió, la marca sigue libre.
+  // `import()` dinámico y solo con el canal prendido: con `off` (prod hoy) el módulo ni se carga y la etapa no suma
+  // una sentencia. Si la predicción falla, el consultorio sigue por mail/push (mejor un aviso de más que ninguno).
+  const waCoverage =
+    kind === "24h" && whatsappMode() !== "off" ? (await import("@/lib/whatsapp/coverage-internal")).waReminderCoverage : null;
+  for (const [tenantId, all] of groups) {
     if (Date.now() >= deadlineAtMs) {
       out.truncated = true;
       break;
     }
+    let list = all;
+    if (waCoverage) {
+      try {
+        const covered = await waCoverage(tenantId, all, now);
+        if (covered.size > 0) {
+          list = all.filter((r) => !covered.has(r.id));
+          out.waCovered += all.length - list.length;
+        }
+      } catch (err) {
+        out.errors += 1;
+        logger.warn("patient_push.wa_coverage_failed", { kind, tenantId, error: errName(err) });
+      }
+    }
+    if (list.length === 0) continue;
     try {
       const got = await claim(kind, tenantId, list.map((r) => r.id), win, now);
       for (const r of list) if (got.has(r.id)) claimed.push(r);

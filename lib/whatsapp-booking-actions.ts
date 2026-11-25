@@ -38,7 +38,8 @@ import { whatsappMode } from "@/lib/env";
 import { logger } from "@/lib/logger";
 import { withReadOnlyResult } from "@/lib/read-only-result";
 import { afterBookingsCommitted } from "@/lib/booking-events-internal";
-import { getLiveAccountCached } from "@/lib/whatsapp/account-internal";
+import { getLiveAccountsCached } from "@/lib/whatsapp/account-internal";
+import { liveSenderFor, pickWaSender } from "@/lib/whatsapp/active-internal";
 import { dispatch, enqueueInTx } from "@/lib/whatsapp/outbox-internal";
 import { GRAPH_INLINE_TIMEOUT_MS } from "@/lib/whatsapp/graph";
 import { eligibility, IDEM_KEY_RE, patientChannel, WA_MIN_LEAD_MS } from "@/lib/whatsapp/logic";
@@ -110,11 +111,13 @@ function canActOnBooking(actor: Actor, caps: ReadonlySet<Capability>, b: { pract
   return isActorPractitioner(actor, b.practitionerId);
 }
 
-/** La cuenta del consultorio está ACTIVE en el modo del env (una cuenta `fake` no cuenta con el env en `live`). */
-async function liveAccount(tenantId: string, mode: ReturnType<typeof whatsappMode>) {
-  const a = await getLiveAccountCached(tenantId);
-  return a && a.status === "ACTIVE" && a.mode === mode ? a : null;
-}
+/*
+ * GA WA2 (W2a, WA2-ACT; C-WA2-1, D-WA2-1): la cuenta del turno es la del REMITENTE resuelto (`resolveWaSender` vía
+ * `active-internal`): la del consultorio si está ACTIVE en el modo del env; si no, la del profesional del turno; si no,
+ * ninguna. Antes era siempre la del consultorio (`getLiveAccountCached`): con un número propio y el consultorio sin
+ * número, el drawer decía «sin cuenta» y el recordatorio no salía. Sin segunda caída: el panel, el recordatorio a mano y
+ * el hook automático eligen la MISMA cuenta.
+ */
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
@@ -138,7 +141,8 @@ export async function getBookingWhatsAppPanel(bookingId: string): Promise<Bookin
   if (!parsed.success) return null;
   const id = parsed.data;
   const caps = await memberCapabilitiesForActor(actor);
-  const account = await liveAccount(actor.tenantId, mode);
+  // Cache (0 sentencias en caliente); el remitente se elige con el profesional del turno, ya leído.
+  const accounts = await getLiveAccountsCached(actor.tenantId);
 
   const now = new Date();
   const data = await runWithRls(actor.tenantId, async (tx) => {
@@ -146,6 +150,7 @@ export async function getBookingWhatsAppPanel(bookingId: string): Promise<Bookin
     if (!b || !b.patientId) return null;
     const access = await patientAccessFor(actor, b.patientId, tx);
     if (access !== "full" && access !== "admin") return null;
+    const account = pickWaSender(accounts, b.practitionerId, mode)?.account ?? null;
     const [template, history, lastManual] = await Promise.all([
       account
         ? tx.whatsAppTemplate.findFirst({
@@ -181,10 +186,10 @@ export async function getBookingWhatsAppPanel(bookingId: string): Promise<Bookin
         select: { createdAt: true },
       }),
     ]);
-    return { b, template, history, lastManual };
+    return { b, account, template, history, lastManual };
   });
   if (!data) return null;
-  const { b, template, history, lastManual } = data;
+  const { b, account, template, history, lastManual } = data;
 
   const channel = patientChannel({
     accountActive: !!account,
@@ -248,7 +253,7 @@ export async function sendBookingReminderNow(input: { bookingId: string; idempot
     if (!b) return { ok: false, error: COPY.notFound };
     if (!canActOnBooking(actor, caps, b)) return { ok: false, error: COPY.denied };
 
-    const account = await liveAccount(actor.tenantId, mode);
+    const account = (await liveSenderFor(actor.tenantId, b.practitionerId, mode))?.account ?? null;
     if (!account) return { ok: false, error: COPY.noAccount };
     const now = new Date();
     const e = eligibility({ status: b.status, patientId: b.patientId, scheduledFor: b.scheduledFor, patient: b.patient }, now);

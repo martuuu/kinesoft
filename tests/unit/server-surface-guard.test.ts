@@ -87,6 +87,9 @@ const ALLOWLIST: Record<string, string> = {
   "lib/tenant-settings.ts#getTenantSettings": "PF2-d: /configuracion lee estos datos en su tx única (configuracion-page-loader); la action queda para tests. Gate getActor, where id = tenant del actor.",
   "lib/time-blocks.ts#deleteTimeBlock": "Borrado soft de un bloqueo o su grupo: la agenda solo usa createTimeBlock y el bloqueo de día (removeDayLock); sin botón. safeParse + permiso por fila (todas o ninguna), withReadOnlyResult.",
   "lib/time-blocks.ts#listTimeBlocks": "Lista de bloqueos sin UI (la agenda los lee por availability-loader); la usan los tests de time-blocks. Gate requireCapability agenda.viewAll + safeParse.",
+  "lib/whatsapp-actions.ts#getMyWhatsAppPanel": "GA WA2-ACT (W2a): pestaña «Mi WhatsApp»; la monta WA2-U-MINE en W3, que saca esta entrada",
+  "lib/whatsapp-actions.ts#setWhatsAppConsentDefault": "GA WA2-ACT (W2a): tarjeta «Avisos por WhatsApp activados por defecto»; la monta WA2-U-CLINIC en W3, que saca esta entrada",
+  "lib/whatsapp-actions.ts#updateWhatsAppAutoReply": "GA WA2-ACT (W2a): editor de la respuesta automática; lo montan WA2-U-CLINIC/WA2-U-MINE en W3, que sacan esta entrada",
 };
 
 const ROOT = process.cwd();

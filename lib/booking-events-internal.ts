@@ -133,6 +133,8 @@ export async function afterBookingsCommitted(
   //    PP-W3F12 (B4, default del orquestador): los turnos cuyo aviso de WhatsApp quedó ENCOLADO se le pasan al paso 5,
   //    que no les manda el mail del mismo cambio (el push sí). Se resuelve una sola vez: apenas se encoló, o vacío al
   //    terminar (apagado, nada elegible o error) — el paso 5 nunca se queda esperando.
+//    GA WA2 (B3): también avisa la cancelación que hizo el equipo (por eso recibe `by`); el cancelado con aviso encolado
+//    tampoco recibe el mail.
   let resolveWa: (ids: ReadonlySet<string>) => void = () => {};
   const waNoticed = new Promise<ReadonlySet<string>>((resolve) => {
     resolveWa = resolve;
@@ -141,7 +143,8 @@ export async function afterBookingsCommitted(
     try {
       if (whatsappMode() !== "off") {
         const { runWhatsAppBookingHook } = await import("@/lib/whatsapp/booking-hook-internal");
-        await runWhatsAppBookingHook(tenantId, refs, { onNoticed: resolveWa });
+        // GA WA2 (B3): `by` decide si una cancelación se le avisa al paciente (solo la del equipo).
+        await runWhatsAppBookingHook(tenantId, refs, { onNoticed: resolveWa, by: opts?.by });
       }
     } catch (e) {
       safeLog(tenantId, refs.length, "whatsapp", e);

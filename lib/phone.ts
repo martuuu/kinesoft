@@ -213,8 +213,8 @@ export function waMeHref(raw: string | null | undefined, text?: string): string 
 }
 
 /**
- * `from` / `wa_id` de Meta (dígitos, sin `+`) → E.164. Copia literal de `inboundE164`
- * (`lib/whatsapp/reply-internal.ts`): Meta puede mandar un celular de AR sin el 9 móvil (`54 11 …`, 12 dígitos) aunque
+ * `from` / `wa_id` de Meta (dígitos, sin `+`) → E.164. `inboundE164`
+ * (`lib/whatsapp/reply-internal.ts`) ahora delega acá. Meta puede mandar un celular de AR sin el 9 móvil (`54 11 …`, 12 dígitos) aunque
  * se haya dado de alta con el 9; el consentimiento y el `toHash` del recordatorio lo llevan siempre (`+54 9 …`). Sin
  * re-ponerlo, la respuesta no matchea con su recordatorio ni con su BAJA. Cualquier otro país, tal cual.
  */

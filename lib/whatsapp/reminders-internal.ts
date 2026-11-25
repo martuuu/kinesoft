@@ -4,10 +4,17 @@ import { logger } from "@/lib/logger";
 import { whatsappMode } from "@/lib/env";
 import { phoneHash, maskPhone } from "@/lib/whatsapp/crypto";
 import { getPhone, listTemplates, GRAPH_TIMEOUT_MS } from "@/lib/whatsapp/graph";
-import { eligibility, idemKey, tomorrowWindowAR, WA_MIN_LEAD_MS } from "@/lib/whatsapp/logic";
+import { idemKey, tomorrowWindowAR, WA_MIN_LEAD_MS } from "@/lib/whatsapp/logic";
 import { TEMPLATE_SPECS } from "@/lib/whatsapp/templates";
-import type { WaConsentStatus, WaMode, WaTemplateKey } from "@/lib/whatsapp/types";
-import { loadCredential, markAccountProblem, templateStatusOf } from "@/lib/whatsapp/account-internal";
+import { WA_TEMPLATE_KEYS, type WaMode, type WaTemplateKey } from "@/lib/whatsapp/types";
+import {
+  ensureTemplates,
+  getLiveAccountsCached,
+  loadCredential,
+  markAccountProblemFor,
+  templateStatusOf,
+} from "@/lib/whatsapp/account-internal";
+import { decideReminder, loadReminderCandidates } from "@/lib/whatsapp/coverage-internal";
 import {
   drainAll,
   enqueue,
@@ -26,9 +33,11 @@ import {
  * muchos cargos deje sin recordatorios a los pacientes, o al revés.
  *
  * Etapas, en orden, cada una en su try (una que falla no frena a las demás; todo es idempotente y mañana se reintenta):
- *   1. **Recordatorios** de los turnos de MAÑANA en AR (`tomorrowWindowAR`) para las cuentas ACTIVE en el modo vigente,
- *      con `autoReminder` y la plantilla del recordatorio APPROVED. ≤ 2000 turnos por consultorio. Filtra con la misma
- *      `eligibility` que la cola (la cola la RE-chequea al despachar) y encola `br:<id>:<epoch>` con
+ *   1. **Recordatorios** de los turnos de MAÑANA en AR (`tomorrowWindowAR`). GA WA2-REM: por TURNO, con el remitente
+ *      de `resolveWaSender` (cuenta del consultorio ACTIVE → si no, la del profesional del turno) y las llaves y la
+ *      plantilla de ESA cuenta (`reminderWillSend`, D-WA2-1: sin segunda caída). La decisión es la misma función que
+ *      usa la predicción de las 08:00 (`lib/whatsapp/coverage-internal.ts`): un turno que sale por acá no recibe mail
+ *      ni push (D-WA2-8). ≤ 2000 turnos por consultorio. La cola RE-chequea al despachar; se encola `br:<id>:<epoch>` con
  *      `expiresAt` = horario − 60′ (WA-D4). Re-correr no duplica: la clave es UNIQUE y `enqueue` es ON CONFLICT DO
  *      NOTHING; si el turno se movió, la clave nueva lleva el horario nuevo y la vieja queda `rescheduled` en la cola.
  *      Sin la plantilla APPROVED no se encola: una fila encolada así quedaría SKIPPED (`template_pending`) con su clave
@@ -36,9 +45,10 @@ import {
  *   2. **Drain** de la cola de todas las cuentas (`drainAll`, ronda con concurrencia 4): los recordatorios recién
  *      encolados y lo que haya quedado de los avisos del hook o de reintentos.
  *   3. **Vencidos** → EXPIRED (`expireOverdue`).
- *   4. **Sync con Graph** (fuera de toda tx): plantillas PENDING hace más de 1 h (el webhook de aprobación se pudo
- *      perder) y la calidad/límite del número de cada cuenta ACTIVE (el aviso de calidad también llega por webhook; esto
- *      es la red). Un error de auth/pago/cuenta marca la cuenta (`markAccountProblem`).
+ *   4. **Sync con Graph** (fuera de toda tx), por CUENTA: las plantillas que le faltan (`ensureTemplates`, GA WA2: las
+ *      de cancelación llegaron después del alta de las cuentas existentes), las PENDING hace más de 1 h (el webhook de
+ *      aprobación se pudo perder) y la calidad/límite del número (el aviso de calidad también llega por webhook; esto
+ *      es la red). Un error de auth/pago/cuenta marca ESA cuenta (`markAccountProblemFor`), no la del consultorio.
  *
  * Con `WHATSAPP_MODE=off` devuelve `skipped: "off"` sin UNA sentencia. Nunca tira. Corta por presupuesto (reloj REAL
  * de la función, no `now`: el presupuesto es de la ejecución de la lambda) y lo informa con `truncated`. No lee PHI:
@@ -59,7 +69,10 @@ const ACCOUNT_SCAN_LIMIT = 500;
 const SYNC_TIMEOUT_MS = 5_000;
 
 export type WaReminderStage = {
+  /** Cuentas que podrían mandar (ACTIVE, modo vigente, recordatorio prendido, plantilla APPROVED). */
   accounts: number;
+  /** GA WA2-REM: consultorios recorridos (los de esas cuentas). */
+  tenants: number;
   scanned: number;
   eligible: number;
   enqueued: number;
@@ -73,6 +86,8 @@ export type WaReminderStage = {
 
 export type WaSyncStage = {
   accounts: number;
+  /** GA WA2: cuentas a las que se les dieron de alta las plantillas que faltaban (`ensureTemplates` ok). */
+  templatesEnsured: number;
   templatesUpdated: number;
   qualityUpdated: number;
   errors: number;
@@ -93,6 +108,7 @@ export type WhatsAppCronResult = {
 
 const emptyReminders = (): WaReminderStage => ({
   accounts: 0,
+  tenants: 0,
   scanned: 0,
   eligible: 0,
   enqueued: 0,
@@ -102,7 +118,7 @@ const emptyReminders = (): WaReminderStage => ({
   errors: 0,
   truncated: false,
 });
-const emptySync = (): WaSyncStage => ({ accounts: 0, templatesUpdated: 0, qualityUpdated: 0, errors: 0, truncated: false });
+const emptySync = (): WaSyncStage => ({ accounts: 0, templatesEnsured: 0, templatesUpdated: 0, qualityUpdated: 0, errors: 0, truncated: false });
 
 function errName(err: unknown): string {
   return err instanceof Error ? err.name : "unknown";
@@ -193,16 +209,6 @@ export async function runWhatsAppCron(now: Date, budgetMs = 45_000, deps: RunWha
 
 type ReminderAccount = { id: string; tenantId: string };
 
-type ReminderRow = {
-  id: string;
-  status: string;
-  patientId: string | null;
-  scheduledFor: Date;
-  phone: string | null;
-  waConsent: WaConsentStatus | null;
-  waPhoneE164: string | null;
-};
-
 async function enqueueReminders(
   now: Date,
   mode: Exclude<WaMode, "off">,
@@ -214,11 +220,11 @@ async function enqueueReminders(
     r.truncated = true;
     return;
   }
-  // Consultorio ACTIVE (un suspendido o dado de baja no le escribe a nadie), cuenta ACTIVE en el modo vigente con el
-  // recordatorio prendido y la plantilla APPROVED. Orden estable por id: si un día corta, al menos es determinista.
-  // ZF2: y con la suscripción NO cancelada. La baja de la suscripción (MPS) deja `Tenant.status` ACTIVE (el
-  // consultorio sigue pudiendo leer y exportar), pero ya no es cliente: el cron no le manda recordatorios a sus
-  // pacientes en nombre de un servicio que dejó de pagar.
+  // Consultorios con ALGUNA cuenta que podría mandar: ACTIVE en el modo vigente con el recordatorio prendido y la
+  // plantilla APPROVED, y el consultorio ACTIVE con la suscripción no cancelada (ZF2 de T6: la baja de MPS deja
+  // `Tenant.status` ACTIVE, pero ya no es cliente). Es solo el barrido: QUIÉN manda cada turno lo decide
+  // `decideReminder` (WA2-REM, D-WA2-1), y puede ser que ninguna (el consultorio ACTIVE con el recordatorio apagado
+  // tapa la cuenta del profesional: sin segunda caída). Orden estable por id: si un día corta, al menos es determinista.
   const accounts = await prismaService.$queryRaw<ReminderAccount[]>`
     SELECT a."id", a."tenantId" FROM "WhatsAppAccount" a
       JOIN "Tenant" t ON t."id" = a."tenantId"
@@ -226,56 +232,43 @@ async function enqueueReminders(
                                 AND tp."key"::text = ${REMINDER_KEY} AND tp."status" = 'APPROVED'
      WHERE a."status" = 'ACTIVE' AND a."mode" = ${mode} AND a."autoReminder" = true AND t."status" = 'ACTIVE'
        AND t."subscriptionStatus" <> 'CANCELLED'
-     ORDER BY a."id" ASC
+     ORDER BY a."tenantId" ASC, a."id" ASC
      LIMIT ${ACCOUNT_SCAN_LIMIT}`;
   r.accounts = accounts.length;
+  const tenantIds = [...new Set(accounts.map((a) => a.tenantId))];
+  r.tenants = tenantIds.length;
   const templateName = TEMPLATE_SPECS[REMINDER_KEY].name;
 
-  for (const acc of accounts) {
+  for (const tenantId of tenantIds) {
     if (deadline - Date.now() < MIN_STEP_MS) {
       r.truncated = true;
       return;
     }
     try {
-      // Una sentencia por consultorio: turnos CONFIRMED de mañana con el paciente y su consentimiento. El filtro de
-      // consentimiento en SQL es solo para no traer filas de más; la decisión es de `eligibility`.
-      const rows = await prismaService.$queryRaw<ReminderRow[]>`
-        SELECT b."id", b."status"::text AS "status", b."patientId", b."scheduledFor",
-               p."phone", p."waConsent"::text AS "waConsent", p."waPhoneE164"
-          FROM "Booking" b
-          JOIN "Patient" p ON p."id" = b."patientId" AND p."tenantId" = b."tenantId"
-         WHERE b."tenantId" = ${acc.tenantId}
-           AND b."status" = 'CONFIRMED'
-           AND b."scheduledFor" >= ${win.from} AND b."scheduledFor" < ${win.to}
-           AND p."waConsent" = 'GRANTED' AND p."waPhoneE164" IS NOT NULL
-         ORDER BY b."scheduledFor" ASC, b."id" ASC
-         LIMIT ${WA_REMINDERS_PER_TENANT}`;
+      // Las mismas dos piezas que la predicción de las 08:00 (`waReminderCoverage`): las cuentas del cache y UNA
+      // sentencia por consultorio con los turnos de mañana. Si la regla difiriera, un turno se quedaría sin mail y sin
+      // WhatsApp (D-WA2-8).
+      const live = await getLiveAccountsCached(tenantId);
+      const rows = await loadReminderCandidates(tenantId, { window: win, limit: WA_REMINDERS_PER_TENANT });
       r.scanned += rows.length;
       if (rows.length >= WA_REMINDERS_PER_TENANT) {
         r.capped += 1;
-        logger.warn("whatsapp.cron.reminders_capped", { tenantId: acc.tenantId, limit: WA_REMINDERS_PER_TENANT });
+        logger.warn("whatsapp.cron.reminders_capped", { tenantId, limit: WA_REMINDERS_PER_TENANT });
       }
 
       // Hash y máscara fuera de toda tx: `phoneHash` tira en Vercel sin service key (falla cerrada). Si tira, el
       // consultorio entero queda para la re-corrida (se cuenta en `errors`): mejor sin recordatorio que con un hash malo.
       const toQueue: WaEnqueueRow[] = [];
       for (const b of rows) {
-        const e = eligibility(
-          {
-            status: b.status,
-            patientId: b.patientId,
-            scheduledFor: b.scheduledFor,
-            patient: b.patientId ? { phone: b.phone, waConsent: b.waConsent, waPhoneE164: b.waPhoneE164 } : null,
-          },
-          now
-        );
-        if (!e.ok) {
+        const d = decideReminder(b, live, mode, now);
+        if (!d.ok) {
           r.ineligible += 1;
           continue;
         }
         toQueue.push({
-          tenantId: acc.tenantId,
-          accountId: acc.id,
+          tenantId,
+          // La cuenta ELEGIDA (consultorio o profesional del turno): sale de su número, con sus llaves.
+          accountId: d.accountId,
           kind: "BOOKING_REMINDER",
           trigger: "CRON",
           idempotencyKey: idemKey({ t: "br", bookingId: b.id, scheduledFor: b.scheduledFor }),
@@ -283,8 +276,8 @@ async function enqueueReminders(
           bookingId: b.id,
           bookingScheduledFor: b.scheduledFor,
           templateName,
-          toHash: phoneHash(e.e164),
-          toMasked: maskPhone(e.e164),
+          toHash: phoneHash(d.e164),
+          toMasked: maskPhone(d.e164),
           // WA-D4: a menos de 60′ del turno el recordatorio ya no sirve; la cola lo vence.
           expiresAt: new Date(b.scheduledFor.getTime() - WA_MIN_LEAD_MS),
         });
@@ -298,7 +291,7 @@ async function enqueueReminders(
       }
     } catch (err) {
       r.errors += 1;
-      logger.warn("whatsapp.cron.reminders_tenant_failed", { tenantId: acc.tenantId, error: errName(err) });
+      logger.warn("whatsapp.cron.reminders_tenant_failed", { tenantId, error: errName(err) });
     }
   }
 }
@@ -312,6 +305,7 @@ type SyncAccount = {
   phoneNumberId: string;
   qualityRating: string | null;
   messagingLimit: string | null;
+  _count: { templates: number };
 };
 
 async function syncAccounts(now: Date, mode: Exclude<WaMode, "off">, deadline: number, s: WaSyncStage): Promise<void> {
@@ -321,7 +315,15 @@ async function syncAccounts(now: Date, mode: Exclude<WaMode, "off">, deadline: n
   }
   const accounts = await prismaService.whatsAppAccount.findMany({
     where: { status: "ACTIVE", mode },
-    select: { id: true, tenantId: true, wabaId: true, phoneNumberId: true, qualityRating: true, messagingLimit: true },
+    select: {
+      id: true,
+      tenantId: true,
+      wabaId: true,
+      phoneNumberId: true,
+      qualityRating: true,
+      messagingLimit: true,
+      _count: { select: { templates: true } },
+    },
     // El que hace más que no se toca primero: si un día corta por presupuesto, mañana empieza por los que faltaron.
     orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
     take: ACCOUNT_SCAN_LIMIT,
@@ -346,6 +348,22 @@ async function syncAccounts(now: Date, mode: Exclude<WaMode, "off">, deadline: n
 async function syncAccount(a: SyncAccount, staleBefore: Date, timeoutMs: number, s: WaSyncStage): Promise<void> {
   const cred = await loadCredential(a.id, a.tenantId);
   if (!cred) return;
+  const ref = { accountId: a.id, tenantId: a.tenantId };
+
+  // GA WA2 (D-WA2-7, handoff de WA2-ACC): una cuenta conectada antes de que existieran las plantillas de cancelación
+  // tiene menos filas que `WA_TEMPLATE_KEYS`. `ensureTemplates` es idempotente (lista las del WABA y crea solo las que
+  // faltan). Va ANTES del barrido de PENDING: las recién creadas nacen PENDING con `statusAt` de ahora y no se
+  // consultan hasta pasada la hora. Un error de Graph marca ESTA cuenta y corta su sync (con el token caído, las
+  // demás llamadas fallarían igual).
+  if (a._count.templates < WA_TEMPLATE_KEYS.length) {
+    const e = await ensureTemplates(a.id, { tenantId: a.tenantId, timeoutMs });
+    if (e.ok) s.templatesEnsured += 1;
+    else if (e.error === "graph") {
+      s.errors += 1;
+      await markAccountProblemFor(ref, e.errorClass, e.errorCode);
+      return;
+    }
+  }
 
   // Plantillas PENDING enviadas hace más de 1 h (`statusAt` = la última vez que supimos de ella).
   const pending = await prismaService.whatsAppTemplate.findMany({
@@ -356,7 +374,7 @@ async function syncAccount(a: SyncAccount, staleBefore: Date, timeoutMs: number,
     const listed = await listTemplates(cred.token, a.wabaId, { timeoutMs });
     if (!listed.ok) {
       s.errors += 1;
-      await markAccountProblem(a.tenantId, listed.errorClass, listed.errorCode);
+      await markAccountProblemFor(ref, listed.errorClass, listed.errorCode);
       return;
     }
     const inMeta = new Map(listed.data.map((t) => [`${t.name}|${t.language}`, t]));
@@ -384,7 +402,7 @@ async function syncAccount(a: SyncAccount, staleBefore: Date, timeoutMs: number,
   const phone = await getPhone(cred.token, a.phoneNumberId, { timeoutMs });
   if (!phone.ok) {
     s.errors += 1;
-    await markAccountProblem(a.tenantId, phone.errorClass, phone.errorCode);
+    await markAccountProblemFor(ref, phone.errorClass, phone.errorCode);
     return;
   }
   const qualityRating = phone.data.qualityRating?.slice(0, 20) ?? null;

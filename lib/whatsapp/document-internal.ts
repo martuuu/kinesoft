@@ -9,7 +9,8 @@ import { clinicalVisible } from "@/lib/clinical-visibility-logic";
 import type { ClinicalScope } from "@/lib/clinical-visibility-types";
 import { loadPatientDocumentPdfForDelivery, PATIENT_NOTIFY_RATE_LIMIT, patientNotifyRateKey } from "@/lib/patient-documents-delivery-internal";
 import type { DocumentDeliveryOutcome } from "@/lib/patient-documents-types";
-import { getLiveAccountCached } from "@/lib/whatsapp/account-internal";
+import { getLiveAccountsCached } from "@/lib/whatsapp/account-internal";
+import { pickWaSender } from "@/lib/whatsapp/active-internal";
 import { maskPhone, phoneHash } from "@/lib/whatsapp/crypto";
 import { GRAPH_INLINE_TIMEOUT_MS, uploadMedia } from "@/lib/whatsapp/graph";
 import { idemKey, patientChannel } from "@/lib/whatsapp/logic";
@@ -82,8 +83,10 @@ export async function deliverDocumentWhatsApp(i: WaDocumentShareInput): Promise<
   const mode = whatsappMode();
   if (mode === "off") return out("skipped");
 
-  const acc = await getLiveAccountCached(i.tenantId);
-  if (!acc || acc.status !== "ACTIVE" || acc.mode !== mode) return out("skipped");
+  // GA WA2 (C-WA2-1): sale por el remitente resuelto. Primero las cuentas (cache, 0 sentencias en caliente): sin
+  // ninguna viva no se lee el documento. El remitente se elige después, con el autor de la ficha.
+  const accounts = await getLiveAccountsCached(i.tenantId);
+  if (!accounts.clinic && Object.keys(accounts.byPractitioner).length === 0) return out("skipped");
 
   const doc = await prismaService.patientDocument.findFirst({
     where: { id: i.documentId, tenantId: i.tenantId, revokedAt: null },
@@ -102,6 +105,12 @@ export async function deliverDocumentWhatsApp(i: WaDocumentShareInput): Promise<
     logger.info("whatsapp.document.not_queued", { tenantId: i.tenantId, documentId: i.documentId, reason: "not_visible" });
     return out("skipped");
   }
+  // GA WA2 (D-WA2-1, default de WA2-ACT): el «profesional del turno» de una ficha es su AUTOR (quien atiende y la
+  // escribió), no quien la comparte: la Secretaría que la manda no tiene número propio, y el paciente espera el número
+  // de quien lo atiende. Consultorio vivo → el del consultorio, sin segunda caída (como el recordatorio).
+  const sender = pickWaSender(accounts, doc.note.authorPractitionerId, mode);
+  if (!sender) return out("skipped");
+  const acc = sender.account;
   const tpl = await prismaService.whatsAppTemplate.findFirst({
     where: { tenantId: i.tenantId, accountId: acc.id, key: "DOCUMENT_SHARED" },
     select: { status: true },

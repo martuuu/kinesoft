@@ -12,7 +12,7 @@ const actions = vi.hoisted(() => ({
   completeWhatsAppConnect: vi.fn(),
   resumeWhatsAppSetup: vi.fn(),
   disconnectWhatsApp: vi.fn(),
-  updateWhatsAppSettings: vi.fn(async (_i: Record<string, boolean>) => ({ ok: true as const, data: undefined })),
+  updateWhatsAppSettings: vi.fn(async (_i: Record<string, boolean | string>) => ({ ok: true as const, data: undefined })),
   sendWhatsAppTest: vi.fn(),
   getWhatsAppPanel: vi.fn(),
 }));

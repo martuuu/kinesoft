@@ -4,6 +4,11 @@ import { Prisma } from "@prisma/client";
 import { prismaService } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { toARDateKey } from "@/lib/datetime-ar";
+import { env } from "@/lib/env";
+import { fromWaId, phoneKey } from "@/lib/phone";
+import { TENANT_ACCESS_SELECT } from "@/lib/tenant-access";
+import { bookingHref } from "@/lib/public-booking-links";
+import { isPublicTurneroOpen } from "@/lib/public-booking-internal";
 import { afterBookingsCommitted } from "@/lib/booking-events-internal";
 import { notifyTenantOwners } from "@/lib/notifications-internal";
 import { patientReplyOf, type PatientReply } from "@/lib/bookings-types";
@@ -13,6 +18,7 @@ import { IDEM_KEY_RE, parseButtonPayload, parseInboundText } from "@/lib/whatsap
 import { formatWaDateAR, formatWaTimeAR } from "@/lib/whatsapp/templates";
 import { WA_CONSENT_VERSION, type WaInboundKind } from "@/lib/whatsapp/types";
 import { cancelQueuedInTx, dispatch, enqueueInTx } from "@/lib/whatsapp/outbox-internal";
+import { contactForAutoReply, renderAutoReply } from "@/lib/whatsapp/auto-reply";
 
 /**
  * WA-S3 (T6, C-WA9, brief §26.5; WA-D7/D21/D22/D23) · Lo que el paciente le escribe al número del consultorio: los
@@ -37,6 +43,12 @@ import { cancelQueuedInTx, dispatch, enqueueInTx } from "@/lib/whatsapp/outbox-i
  *     moviera `updatedAt`, la Secretaría que tiene el drawer del turno abierto perdería su guardado por el CAS
  *     `expectedUpdatedAt` por algo que no cambió el turno. Mismo criterio para el consentimiento del paciente en
  *     BAJA/ALTA (`Patient.updatedAt` es el CAS de «Editar datos»).
+ *
+ * GA WA2 (diseño §B «Webhook y respuestas», hallazgo 3, D-WA2-6, D-WA2-13): un consultorio puede tener VARIAS cuentas
+ * vivas (la suya y la del número propio de cada profesional, con coexistencia). Lo que es de la CUENTA va por
+ * `accountId`: el botón de un recordatorio (solo vale por el número que lo mandó), el tope de la respuesta automática
+ * y el texto que se responde. Lo que es del PACIENTE va por consultorio: la BAJA por cualquier número revoca en todo
+ * el consultorio y cancela la cola de todas sus cuentas (el paciente no sabe ni le importa qué número le escribió).
  */
 
 /** Cuenta viva a la que ruteó el webhook (por `phone_number_id`). */
@@ -46,6 +58,14 @@ export type WaRoutedAccount = {
   wabaId: string;
   phoneNumberId: string;
   autoReplyText: boolean;
+  /** GA WA2: null = número del consultorio; si no, el profesional dueño del número (D-WA2-14: a quién avisar). */
+  practitionerId: string | null;
+  /** GA WA2: para sacar el número propio de `{telefono}` (`contactForAutoReply`, hallazgo 3). */
+  displayPhone: string | null;
+  /** GA WA2: el número sigue en la app WhatsApp Business (cambia el texto por defecto: alguien SÍ lee). */
+  coexistence: boolean;
+  /** GA WA2 (D-WA2-13): texto propio de la respuesta automática; NULL = el de siempre. */
+  autoReplyMessage: string | null;
 };
 
 /** Lo que importa de `value.messages[i]` (Meta manda más; se ignora). */
@@ -78,12 +98,14 @@ export type WaInboundOutcome =
   | "no_match"
   | "auto_replied"
   | "auto_reply_limited"
+  /** GA WA2: escribió OTRO número vivo del mismo consultorio (dos coexistencias se contestarían en bucle). */
+  | "own_number"
   | "ignored"
   | "duplicate"
   | "invalid"
   | "hash_unavailable";
 
-/** La respuesta automática al texto libre: como máximo una por número y consultorio cada 24 h (WA-D23). */
+/** La respuesta automática al texto libre: como máximo una por número y CUENTA cada 24 h (WA-D23; GA WA2 por cuenta). */
 export const WA_AUTO_REPLY_WINDOW_MS = 24 * 60 * 60_000;
 /** Un REPLY que no salió en 10′ ya no tiene sentido (el paciente escribió hace rato). */
 const REPLY_TTL_MS = 10 * 60_000;
@@ -93,15 +115,13 @@ const MEDIA_TYPES = new Set(["image", "audio", "video", "document", "sticker", "
 /**
  * `from` de Meta (dígitos, sin `+`) → E.164. Celulares de AR: Meta puede mandar el `wa_id` sin el 9 móvil
  * (`54 11 …`, 12 dígitos) aunque el número se haya dado de alta con el 9; el consentimiento (`waPhoneE164`) y el
- * `toHash` del recordatorio se calcularon con `normalizeArMobile`, que siempre lo lleva (`+54 9 …`). Sin re-ponerlo,
- * la respuesta de ese paciente no matchearía con su recordatorio ni con su BAJA. Cualquier otro país, tal cual.
+ * `toHash` del recordatorio se calculan con el 9 (`+54 9 …`). Sin re-ponerlo, la respuesta de ese paciente no
+ * matchearía con su recordatorio ni con su BAJA. Cualquier otro país, tal cual.
+ * GA WA2 (C-TEL-1): la regla vive en `lib/phone.ts` (`fromWaId`), la misma que usa el resto del alta de teléfonos;
+ * acá queda el nombre de siempre para no mover a quien lo importa.
  */
 export function inboundE164(from: unknown): string | null {
-  if (typeof from !== "string") return null;
-  const d = from.trim().replace(/^\+/, "");
-  if (!/^[1-9][0-9]{7,14}$/.test(d)) return null;
-  if (/^54[1-8][0-9]{9}$/.test(d)) return `+549${d.slice(2)}`;
-  return `+${d}`;
+  return fromWaId(from);
 }
 
 /**
@@ -125,21 +145,56 @@ function receivedAtOf(ts: unknown, now: Date): Date {
 
 // ── Copy de las respuestas (voseo; sin PHI: ni nombre del paciente, ni fecha, ni servicio) ─────────────────────────
 
-type ClinicContact = { name: string; phone: string | null; whatsapp: string | null; publicEmail: string | null };
+/**
+ * Contacto que se publica en las respuestas. `phone` ya viene de `contactForAutoReply` (GA WA2, hallazgo 3):
+ * `Tenant.phone ?? Tenant.whatsapp` SIN el número de la cuenta que responde. Antes se publicaba tal cual y, si era el
+ * mismo número de la API, el paciente le escribía ahí y recibía otra respuesta automática (bucle).
+ */
+type ClinicContact = { name: string; phone: string | null; publicEmail: string | null };
 
 function contactLine(c: ClinicContact): string {
-  const parts = [(c.phone ?? c.whatsapp)?.trim(), c.publicEmail?.trim()].filter((x): x is string => !!x);
+  const parts = [c.phone?.trim(), c.publicEmail?.trim()].filter((x): x is string => !!x);
   return parts.length > 0 ? `Para consultas, comunicate con ${c.name}: ${parts.join(" · ")}.` : `Para consultas, comunicate con ${c.name} por los medios de siempre.`;
 }
 
+/**
+ * Agradecimientos de los botones. La respuesta automática al texto libre ya no está acá: es editable por cuenta
+ * (D-WA2-13) y la arma `renderAutoReply` de `lib/whatsapp/auto-reply.ts` (NULL = el texto de T6, literal).
+ */
 export const WA_REPLY_COPY = {
   confirmed: (c: ClinicContact) => `¡Gracias! Le avisamos a ${c.name} que confirmaste tu turno.`,
   cancelRequested: (c: ClinicContact) => `Gracias por avisar. ${c.name} ya sabe que no podés ir; tu turno sigue agendado hasta que el consultorio lo cancele o lo reprograme. ${contactLine(c)}`,
-  autoReply: (c: ClinicContact) => `Hola. Este número de ${c.name} solo manda avisos de turnos y no lee los mensajes. ${contactLine(c)}`,
 } as const;
 
-async function loadContact(tenantId: string): Promise<ClinicContact | null> {
-  return prismaService.tenant.findFirst({ where: { id: tenantId }, select: { name: true, phone: true, whatsapp: true, publicEmail: true } });
+type ReplyContext = { contact: ClinicContact; turneroUrl: string | null };
+
+/**
+ * Lo que necesitan las respuestas de esta cuenta. `{turnero}` = el turnero del consultorio solo si está abierto (misma
+ * regla que «Compartir», `isPublicTurneroOpen`): un link que da «turnos cerrados» no ayuda. Es el del consultorio y no
+ * el `?pro=` del profesional dueño del número: ese profesional puede no estar en el turnero, y el link del consultorio
+ * siempre lleva a algo que funciona.
+ */
+async function loadReplyContext(acc: WaRoutedAccount): Promise<ReplyContext | null> {
+  const t = await prismaService.tenant.findFirst({
+    where: { id: acc.tenantId },
+    select: { name: true, slug: true, phone: true, whatsapp: true, publicEmail: true, publicBookingEnabled: true, ...TENANT_ACCESS_SELECT },
+  });
+  if (!t) return null;
+  return {
+    contact: { name: t.name, phone: contactForAutoReply(t, acc), publicEmail: t.publicEmail },
+    turneroUrl: isPublicTurneroOpen(t) ? `${env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "")}${bookingHref(t.slug)}` : null,
+  };
+}
+
+function replyTextOf(acc: WaRoutedAccount, kind: NonNullable<Effect["replyText"]>, r: ReplyContext): string {
+  if (kind !== "autoReply") return WA_REPLY_COPY[kind](r.contact);
+  return renderAutoReply(acc.autoReplyMessage, {
+    clinicName: r.contact.name,
+    phone: r.contact.phone,
+    email: r.contact.publicEmail,
+    turneroUrl: r.turneroUrl,
+    coexistence: acc.coexistence,
+  });
 }
 
 // ── Entrada ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -282,14 +337,14 @@ async function afterCommit(acc: WaRoutedAccount, e: Effect, to: string): Promise
   }
   if (e.replyId && e.replyText) {
     try {
-      const c = await loadContact(acc.tenantId);
+      const c = await loadReplyContext(acc);
       if (!c) return;
       const r = await dispatch(e.replyId, {
         tenantId: acc.tenantId,
         inline: true,
         budgetMs: GRAPH_INLINE_TIMEOUT_MS,
         to,
-        replyText: WA_REPLY_COPY[e.replyText](c),
+        replyText: replyTextOf(acc, e.replyText, c),
       });
       if (r.outcome !== "sent") logger.info("whatsapp.inbound.reply_not_sent", { tenantId: acc.tenantId, accountId: acc.id, outcome: r.outcome });
     } catch (err) {
@@ -325,8 +380,11 @@ async function buttonInTx(
   fromHash: string,
   now: Date
 ): Promise<Effect> {
+  // GA WA2: también por `accountId`. El recordatorio se responde por el número que lo mandó; el payload de un mensaje
+  // de OTRA cuenta del mismo consultorio (alguien que lo reenvió al número del profesional) no se reconoce. Además el
+  // agradecimiento y el chip salen por la cuenta ruteada, que tiene que ser la del recordatorio.
   const m = await tx.whatsAppMessage.findFirst({
-    where: { id: button.messageId, tenantId: acc.tenantId, kind: "BOOKING_REMINDER" },
+    where: { id: button.messageId, tenantId: acc.tenantId, accountId: acc.id, kind: "BOOKING_REMINDER" },
     select: { id: true, toHash: true, bookingId: true, bookingScheduledFor: true, patientId: true },
   });
   if (!m) return { outcome: "unknown_message" };
@@ -390,6 +448,8 @@ async function buttonInTx(
  * hijos pacientes: una BAJA corta los avisos de los dos), nunca de otro consultorio (el `tenantId` de la cuenta). Se
  * queda el `waPhoneE164` (el CHECK lo permite con REVOKED): así ALTA sabe a quién re-otorgar. En la misma tx cancela lo
  * QUEUED a ese número (por `toHash`, también lo que no tiene paciente): un aviso encolado antes de la BAJA no sale.
+ * GA WA2: la BAJA por CUALQUIER número del consultorio (el suyo o el de un profesional) vale para todo el consultorio:
+ * el consentimiento es por consultorio (`Patient.waConsent`), no por número que escribe.
  */
 async function optOutInTx(tx: Tx, acc: WaRoutedAccount, from: string, fromHash: string, now: Date): Promise<Effect> {
   const revoked = await tx.$queryRaw<{ id: string }[]>`
@@ -398,8 +458,9 @@ async function optOutInTx(tx: Tx, acc: WaRoutedAccount, from: string, fromHash: 
      RETURNING "id"`;
   // La cola es el escritor único (WA-D24): `cancelQueuedInTx` con alcance por destinatario (ZF2; antes era el mismo
   // UPDATE a mano). QUEUED → CANCELLED sin tocar lo SENDING, en la misma tx de la BAJA. El re-chequeo de `dispatch`
-  // igual saltearía estos mensajes (`revoked`).
-  await cancelQueuedInTx(tx, { tenantId: acc.tenantId, accountId: acc.id, toHash: fromHash }, "opt_out");
+  // igual saltearía estos mensajes (`revoked`). GA WA2: SIN `accountId`, en todas las cuentas del consultorio: un
+  // aviso encolado por el número del consultorio no sale porque el paciente pidió la BAJA al del profesional.
+  await cancelQueuedInTx(tx, { tenantId: acc.tenantId, toHash: fromHash }, "opt_out");
   return { outcome: revoked.length > 0 ? "opted_out" : "no_match" };
 }
 
@@ -420,17 +481,37 @@ async function optInInTx(tx: Tx, acc: WaRoutedAccount, from: string, now: Date):
 // ── Texto libre ────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Respuesta automática con el contacto del consultorio (WA-D23): el número de la Cloud API no lo lee nadie, y un
- * paciente que escribe «¿puedo pasar el turno al jueves?» tiene que saber a dónde escribir. Como máximo UNA cada 24 h
- * por número y consultorio (las de clave `ar:`; el agradecimiento de un botón no cuenta). El tope se decide con la fila
- * de la cuenta `FOR UPDATE`: dos mensajes seguidos del paciente (llegan en webhooks paralelos) no hacen dos respuestas.
+ * ¿El que escribe es OTRO número vivo de este consultorio? (GA WA2) Con coexistencia, el consultorio y sus
+ * profesionales usan sus números en la app y se escriben entre ellos: dos cuentas con respuesta automática se
+ * contestarían una a la otra. Se compara por `phoneKey` (ignora el 9 y el formato de `displayPhone`, que es el que
+ * guarda Meta: «+54 9 11 5555-0014»). Solo cuentas NO DISCONNECTED: un número que ya no es nuestro es un número más.
+ */
+async function isOwnNumberInTx(tx: Tx, acc: WaRoutedAccount, from: string): Promise<boolean> {
+  const key = phoneKey(from);
+  if (!key) return false;
+  const others = await tx.whatsAppAccount.findMany({
+    where: { tenantId: acc.tenantId, id: { not: acc.id }, status: { not: "DISCONNECTED" }, displayPhone: { not: null } },
+    select: { displayPhone: true },
+  });
+  return others.some((o) => phoneKey(o.displayPhone) === key);
+}
+
+/**
+ * Respuesta automática con el contacto del consultorio (WA-D23): un paciente que escribe «¿puedo pasar el turno al
+ * jueves?» tiene que saber a dónde escribir. Como máximo UNA cada 24 h por número y CUENTA (las de clave `ar:`; el
+ * agradecimiento de un botón no cuenta): GA WA2 la suma por cuenta porque cada número tiene su texto, y el paciente que
+ * le escribe al profesional no tiene por qué quedarse sin la respuesta porque ayer le escribió al consultorio. El tope
+ * se decide con la fila de la cuenta `FOR UPDATE`: dos mensajes seguidos del paciente (llegan en webhooks paralelos) no
+ * hacen dos respuestas. Con coexistencia nace apagada (D-WA2-6: lo lee la persona en la app) y `autoReplyText` lo dice.
  */
 async function autoReplyInTx(tx: Tx, acc: WaRoutedAccount, wamid: string, from: string, fromHash: string, now: Date): Promise<Effect> {
+  if (await isOwnNumberInTx(tx, acc, from)) return { outcome: "own_number" };
   if (!acc.autoReplyText) return { outcome: "ignored" };
   await tx.$queryRaw`SELECT "id" FROM "WhatsAppAccount" WHERE "id" = ${acc.id} AND "tenantId" = ${acc.tenantId} FOR UPDATE`;
   const recent = await tx.whatsAppMessage.count({
     where: {
       tenantId: acc.tenantId,
+      accountId: acc.id,
       kind: "REPLY",
       toHash: fromHash,
       idempotencyKey: { startsWith: "ar:" },

@@ -11,6 +11,10 @@
  * en la misma corrida, así que el caso a cubrir es justamente el recordatorio que esa corrida NO llegó a mandar
  * (presupuesto agotado y ronda entre cuentas de `drainAll`, o un 429/5xx de Graph que lo deja para el reintento) y que
  * el staff cancela antes del próximo drain. `dispatch`, `eligibility` y `drainAccount` son los reales.
+ *
+ * GA WA2 (B3, revisado por WA2-HOOK): desde la tanda WA2 la cancelación del equipo de un turno cuyo «agendado» ya le
+ * llegó al paciente SÍ le avisa (`bx:<id>:<epoch>`, `cs_turno_cancelado_v1`, enviado inline por el hook). Lo que este
+ * test custodia sigue igual: el RECORDATORIO del turno cancelado no sale, y el drain posterior no le manda nada a Meta.
  */
 import { vi, describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
 
@@ -130,6 +134,10 @@ describe.skipIf(!RUN)("[HD-16] WhatsApp: recordatorio de un turno cancelado", ()
     const cancel = await setBookingStatus(b.id, "CANCELLED", b.updatedAt.toISOString());
     expect(cancel).toMatchObject({ ok: true });
     expect((await db.booking.findUniqueOrThrow({ where: { id: b.id } })).status).toBe("CANCELLED");
+    // B3: el paciente conocía el turno (el «agendado» salió) → el aviso de cancelación sale inline, una sola vez.
+    const bx = await db.whatsAppMessage.findMany({ where: { tenantId: T.tenantId, bookingId: b.id, kind: "BOOKING_CANCELLED" } });
+    expect(bx.map((m) => [m.idempotencyKey, m.status])).toEqual([[`bx:${b.id}:${Math.floor(b.scheduledFor.getTime() / 1000)}`, "SENT"]]);
+    expect(fakeGraphMessages().map((m) => m.templateName)).toEqual(["cs_turno_agendado_v1", "cs_turno_cancelado_v1"]);
 
     const callsBefore = fake.calls.length;
     const sentBefore = fakeGraphMessages().length;

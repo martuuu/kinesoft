@@ -827,6 +827,9 @@ const VIEW_SELECT = {
   lastErrorCode: true,
   lastErrorAt: true,
   connectedAt: true,
+  practitionerId: true,
+  coexistence: true,
+  autoReplyMessage: true,
   templates: { select: { key: true, name: true, status: true, rejectedReason: true } },
 } as const;
 
@@ -861,6 +864,9 @@ export async function loadAccountView(tenantId: string, target: WaAccountTarget 
     lastErrorCode: row.lastErrorCode,
     lastErrorAt: row.lastErrorAt?.toISOString() ?? null,
     connectedAt: row.connectedAt.toISOString(),
+    practitionerId: row.practitionerId,
+    coexistence: row.coexistence,
+    autoReplyMessage: row.autoReplyMessage,
     templates: [...row.templates]
       .sort((a, b) => (order.get(a.key) ?? 99) - (order.get(b.key) ?? 99))
       .map((t) => ({ key: t.key, name: t.name, status: t.status, rejectedReason: t.rejectedReason })),

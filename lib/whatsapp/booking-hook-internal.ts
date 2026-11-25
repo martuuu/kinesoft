@@ -4,12 +4,23 @@ import { prismaService } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { whatsappMode } from "@/lib/env";
 import type { BookingChangeRef } from "@/lib/booking-events-internal";
-import { getLiveAccountCached } from "@/lib/whatsapp/account-internal";
+import { getLiveAccountsCached, type LiveWaAccount } from "@/lib/whatsapp/account-internal";
 import { phoneHash, maskPhone } from "@/lib/whatsapp/crypto";
 import { GRAPH_INLINE_TIMEOUT_MS } from "@/lib/whatsapp/graph";
-import { classifyRef, eligibility, groupSeries, idemKey, WA_MIN_LEAD_MS, type WaSeriesItem } from "@/lib/whatsapp/logic";
+import {
+  cancelEligibility,
+  classifyRef,
+  eligibility,
+  groupSeries,
+  idemKey,
+  senderAllows,
+  WA_MIN_LEAD_MS,
+  WA_NOTICE_SENT_STATUSES,
+  type WaSeriesItem,
+} from "@/lib/whatsapp/logic";
+import { resolveWaSender, type WaSender } from "@/lib/whatsapp/sender";
 import { TEMPLATE_SPECS } from "@/lib/whatsapp/templates";
-import type { WaConsentStatus, WaMessageKind } from "@/lib/whatsapp/types";
+import type { WaConsentStatus, WaMessageKind, WaTemplateStatus } from "@/lib/whatsapp/types";
 import { dispatch, enqueue, type WaEnqueueRow } from "@/lib/whatsapp/outbox-internal";
 
 /**
@@ -25,11 +36,19 @@ import { dispatch, enqueue, type WaEnqueueRow } from "@/lib/whatsapp/outbox-inte
  *     Igual se re-chequea acá (defensa en profundidad).
  *   - NUNCA tira: el turno ya está escrito. Todo va en un try y se loguea sin PHI.
  *   - Solo refs de turno (`kind` booking o sin kind): Recepción y el llamado de la sala no le escriben al paciente.
- *   - Cuenta cacheada (0 sentencias con el cache caliente); si no está ACTIVE en el modo vigente o el consultorio
- *     apagó `autoBookingNotice`, sale.
- *   - UNA sentencia para los turnos + el consentimiento del paciente; otra (solo si hay candidatos a «agendado» o a
- *     serie) para ver qué avisos ya existen; UNA para encolar.
- *   - Claves: `bc:<id>` (agendado), `bm:<id>:<epoch>` (reprogramado), `bs:<serie>:<epoch>` (una por serie o plan).
+ *   - GA WA2 (C-WA2-1, D-WA2-1): el remitente es POR TURNO (`resolveWaSender`): la cuenta del consultorio si está ACTIVE
+ *     en el modo vigente; si no, la del profesional del turno. Sin segunda caída: deciden la llave `autoBookingNotice` y
+ *     las plantillas de la cuenta ELEGIDA. Cuentas cacheadas (`getLiveAccountsCached`, 0 sentencias en caliente); si
+ *     ningún turno del commit tiene remitente con la llave prendida, sale sin leer nada más.
+ *   - UNA sentencia para los turnos + el consentimiento del paciente (+ «¿le llegó algún aviso de este turno?», solo
+ *     para los cancelados, en la misma sentencia); otra (solo si hay candidatos a «agendado» o a serie) para ver qué
+ *     avisos ya existen; otra (solo si hay cancelaciones que salen) para las plantillas de cancelación; UNA para encolar.
+ *   - Claves: `bc:<id>` (agendado), `bm:<id>:<epoch>` (reprogramado), `bs:<serie>:<epoch>` (una por serie o plan),
+ *     `bx:<id>:<epoch>` (cancelado) y `bxs:<serie>:<epoch del primero>` (serie o plan cancelado, con `seriesCount`).
+ *   - GA WA2 (B3, D-WA2-7): la cancelación se avisa solo si la hizo el equipo (`by.userId`), con `cancelSource`
+ *     STAFF/BLOCK/PLAN, de un turno futuro que el paciente conocía (`cancelEligibility`). La del paciente (portal,
+ *     link), el archivado, la reserva vencida o un writer sin `by` no avisan; un commit que solo trae cancelaciones sin
+ *     `by` del equipo sale ANTES de leer las cuentas (0 sentencias).
  *   - Envío inline de hasta 3 mensajes en ≤ 2,5 s, con breaker: 3 timeouts seguidos → 60 s sin inline (Meta caído no
  *     le suma 2,5 s a cada alta de turno). Lo que no salió inline lo drena el webhook de estados o el cron.
  */
@@ -56,11 +75,15 @@ export type WaHookResult = { enqueued: string[]; inline: number; reason?: string
 type Row = {
   id: string;
   status: string;
+  practitionerId: string;
   patientId: string | null;
   scheduledFor: Date;
   createdAt: Date;
   seriesId: string | null;
   programId: string | null;
+  cancelSource: string | null;
+  /** Algún aviso de WhatsApp de este turno en SENT/DELIVERED/READ. Solo se calcula para los CANCELLED (si no, false). */
+  noticeSent: boolean;
   phone: string | null;
   waConsent: WaConsentStatus | null;
   waPhoneE164: string | null;
@@ -72,7 +95,16 @@ type Candidate = WaSeriesItem & {
   cls: "created" | "moved";
   /** El ref trae un cambio de horario (con o sin la ventana de «recién creado»). */
   timeChanged: boolean;
+  /** La cuenta que lo manda (`resolveWaSender`); `senderId` = su id. */
+  sender: WaSender<LiveWaAccount>;
 };
+
+type CancelCandidate = WaSeriesItem & { patientId: string; e164: string; sender: WaSender<LiveWaAccount> };
+
+/** `by` de `afterBookingsCommitted` (estructural: `lib/push-events-logic.ts` no hace falta acá). */
+export type WaHookBy = { userId: string | null } | null | undefined;
+
+const hasStaffActor = (by: WaHookBy): boolean => typeof by?.userId === "string" && by.userId.length > 0;
 
 const seriesKeyOf = (c: { seriesId: string | null; programId: string | null }) => c.seriesId ?? (c.programId ? `p.${c.programId}` : null);
 const likeEscape = (s: string) => s.replace(/[\\%_]/g, (ch) => `\\${ch}`);
@@ -82,30 +114,63 @@ const likeEscape = (s: string) => s.replace(/[\\%_]/g, (ch) => `\\${ch}`);
  * inline, que puede tardar 2,5 s), con los turnos que ese aviso cubre (una serie = todos sus turnos). El paso 5 de
  * `afterBookingsCommitted` lo usa para no mandarle además el mail del mismo cambio al paciente. Una fila que ya existía
  * con la misma clave (`skipDuplicates`) cuenta igual: es el mismo aviso, ya encolado antes. Si el hook corta antes de
- * encolar (apagado, sin cuenta, nada elegible, error), no se llama: el caller resuelve con «ninguno».
+ * encolar (apagado, sin cuenta, nada elegible, error), no se llama: el caller resuelve con «ninguno». GA WA2 (B4 de
+ * B3): los cancelados con aviso encolado también entran (no sale el mail; el push sí).
+ *
+ * `by` (GA WA2, B3): quién hizo el cambio, el mismo de `afterBookingsCommitted`. Sin `by` (o con `userId` NULL: lo hizo
+ * el paciente) no sale ningún aviso de cancelación; los demás avisos no lo miran.
  */
 export async function runWhatsAppBookingHook(
   tenantId: string,
   refs: ReadonlyArray<BookingChangeRef>,
-  opts?: { onNoticed?: (bookingIds: ReadonlySet<string>) => void }
+  opts?: { onNoticed?: (bookingIds: ReadonlySet<string>) => void; by?: WaHookBy }
 ): Promise<WaHookResult> {
   const out: WaHookResult = { enqueued: [], inline: 0 };
   try {
     const mode = whatsappMode();
     if (mode === "off") return { ...out, reason: "off" };
+    const staff = hasStaffActor(opts?.by);
     // El último ref de cada turno manda (un commit puede traer el mismo turno dos veces).
     const byId = new Map<string, BookingChangeRef>();
     for (const r of refs) if (!r.kind || r.kind === "booking") byId.set(r.bookingId, r);
+    // B3: una cancelación sin un `by` del equipo nunca avisa (la del paciente desde el portal, un proceso sin actor).
+    // Se descarta ANTES de leer nada: el portal cancela con el modo prendido sin sumar sentencias.
+    if (!staff) for (const [id, r] of byId) if (r.notify === "cancelled") byId.delete(id);
     if (byId.size === 0) return { ...out, reason: "no_booking_refs" };
 
-    const acc = await getLiveAccountCached(tenantId);
-    if (!acc || acc.status !== "ACTIVE" || acc.mode !== mode) return { ...out, reason: "no_account" };
-    if (!acc.autoBookingNotice) return { ...out, reason: "disabled" };
-    const connectedAt = new Date(acc.connectedAt);
+    // C-WA2-1 (D-WA2-1): remitente por turno. Las cuentas vienen del cache (0 sentencias en caliente).
+    const accs = await getLiveAccountsCached(tenantId);
+    const senderCache = new Map<string, WaSender<LiveWaAccount> | null>();
+    const senderFor = (practitionerId: string): WaSender<LiveWaAccount> | null => {
+      if (senderCache.has(practitionerId)) return senderCache.get(practitionerId)!;
+      const s = resolveWaSender<LiveWaAccount>({ mode, clinic: accs.clinic, practitioner: accs.byPractitioner[practitionerId] ?? null });
+      senderCache.set(practitionerId, s);
+      return s;
+    };
+    // Corte previo con el profesional del REF (el writer lo arma con el de después del cambio, el mismo que se lee
+    // abajo): sin remitente, o con la llave de avisos apagada en la cuenta elegida, no se lee el turno.
+    let anySender = false;
+    let anyOn = false;
+    for (const r of byId.values()) {
+      const s = senderFor(r.practitionerId);
+      if (!s) continue;
+      anySender = true;
+      if (s.account.autoBookingNotice) anyOn = true;
+    }
+    if (!anySender) return { ...out, reason: "no_account" };
+    if (!anyOn) return { ...out, reason: "disabled" };
 
     const ids = [...byId.keys()];
+    // `noticeSent` solo para los CANCELLED (el CASE no evalúa el EXISTS en el resto): «¿el paciente conocía el turno?»
+    // de B3. Índice `[tenantId, bookingId, createdAt]` de WhatsAppMessage.
     const rows = await prismaService.$queryRaw<Row[]>`
-      SELECT b."id", b."status"::text AS "status", b."patientId", b."scheduledFor", b."createdAt", b."seriesId", b."programId",
+      SELECT b."id", b."status"::text AS "status", b."practitionerId", b."patientId", b."scheduledFor", b."createdAt",
+             b."seriesId", b."programId", b."cancelSource",
+             CASE WHEN b."status" = 'CANCELLED' THEN EXISTS (
+               SELECT 1 FROM "WhatsAppMessage" m
+                WHERE m."tenantId" = b."tenantId" AND m."bookingId" = b."id"
+                  AND m."status"::text = ANY(${[...WA_NOTICE_SENT_STATUSES]}::text[])
+             ) ELSE false END AS "noticeSent",
              p."phone", p."waConsent"::text AS "waConsent", p."waPhoneE164"
         FROM "Booking" b
         LEFT JOIN "Patient" p ON p."id" = b."patientId" AND p."tenantId" = b."tenantId"
@@ -113,33 +178,61 @@ export async function runWhatsAppBookingHook(
 
     const now = new Date();
     const cands: Candidate[] = [];
+    const cancels: CancelCandidate[] = [];
     for (const b of rows) {
       const ref = byId.get(b.id)!;
+      const sender = senderFor(b.practitionerId);
+      if (!sender || !sender.account.autoBookingNotice) continue;
+      const connectedAt = new Date(sender.account.connectedAt);
       const cls = classifyRef(ref, b, now, connectedAt);
-      if (!cls || cls === "cancelled") continue; // WA2-K2: la cancelación la arma WA2-HOOK con cancelEligibility (B3)
-      const e = eligibility(
-        {
-          status: b.status,
-          patientId: b.patientId,
+      if (!cls) continue;
+      const patient = b.patientId ? { phone: b.phone, waConsent: b.waConsent, waPhoneE164: b.waPhoneE164 } : null;
+      if (cls === "cancelled") {
+        const x = cancelEligibility(
+          {
+            by: opts?.by,
+            status: b.status,
+            cancelSource: b.cancelSource,
+            scheduledFor: b.scheduledFor,
+            createdAt: b.createdAt,
+            patientId: b.patientId,
+            patient,
+            noticeSent: b.noticeSent === true,
+            connectedAt,
+          },
+          now
+        );
+        if (!x.ok) continue;
+        cancels.push({
+          bookingId: b.id,
+          seriesId: b.seriesId,
+          programId: b.programId,
           scheduledFor: b.scheduledFor,
-          patient: b.patientId ? { phone: b.phone, waConsent: b.waConsent, waPhoneE164: b.waPhoneE164 } : null,
-        },
-        now
-      );
+          senderId: sender.account.id,
+          patientId: b.patientId!,
+          e164: x.e164,
+          sender,
+        });
+        continue;
+      }
+      const e = eligibility({ status: b.status, patientId: b.patientId, scheduledFor: b.scheduledFor, patient }, now);
       if (!e.ok) continue;
       cands.push({
         bookingId: b.id,
         seriesId: b.seriesId,
         programId: b.programId,
         scheduledFor: b.scheduledFor,
+        senderId: sender.account.id,
         patientId: b.patientId!,
         e164: e.e164,
         cls,
         timeChanged: Boolean(ref.prev && ref.prev.scheduledFor.getTime() !== ref.scheduledFor.getTime()),
+        sender,
       });
     }
-    if (cands.length === 0) return { ...out, reason: "nothing_eligible" };
+    if (cands.length === 0 && cancels.length === 0) return { ...out, reason: "nothing_eligible" };
 
+    // Agrupado por (remitente, serie): dos turnos de la misma serie con remitentes distintos son dos avisos.
     const groups = groupSeries(cands);
 
     // Qué avisos ya existen: el «agendado» de los recién creados y cualquier aviso de serie de esas series. Sin esto,
@@ -175,11 +268,17 @@ export async function runWhatsAppBookingHook(
     // Hash y máscara FUERA de toda tx: `phoneHash` tira en Vercel sin service key (falla cerrada, hallazgo 3 de WA-P3).
     const rowsToQueue: WaEnqueueRow[] = [];
     const noticed = new Set<string>();
-    const push = (kind: WaMessageKind, key: string, c: Candidate, extra: Partial<WaEnqueueRow> = {}, covers: readonly string[] = [c.bookingId]) => {
+    const push = (
+      kind: WaMessageKind,
+      key: string,
+      c: { bookingId: string; patientId: string; scheduledFor: Date; e164: string; sender: WaSender<LiveWaAccount> },
+      extra: Partial<WaEnqueueRow> = {},
+      covers: readonly string[] = [c.bookingId]
+    ) => {
       for (const id of covers) noticed.add(id);
       rowsToQueue.push({
         tenantId,
-        accountId: acc.id,
+        accountId: c.sender.account.id,
         kind,
         trigger: "AUTO",
         idempotencyKey: key,
@@ -228,8 +327,43 @@ export async function runWhatsAppBookingHook(
       // El «agendado» ya salió (o está saliendo) con otra hora: avisar la nueva. Si sigue QUEUED, sale con la vigente.
       if (c.timeChanged && SENT_LIKE.has(bc.status) && bc.bookingScheduledFor?.getTime() !== c.scheduledFor.getTime()) moved(c);
     }
-    if (rowsToQueue.length === 0) return { ...out, reason: "already_noticed" };
 
+    // ── Cancelaciones (B3, D-WA2-7) ──
+    // Un plan o una serie cancelada entera = UN mensaje con el conteo (`bxs:`), como el «tenés N turnos»; un turno
+    // suelto = `bx:`. La plantilla tiene que estar APPROVED en la cuenta elegida (`senderAllows`): una cuenta conectada
+    // antes de M42c puede no tener todavía las dos plantillas nuevas, y encolar igual haría que la cola la salteara
+    // (`template_pending`) DESPUÉS de que `onNoticed` le sacó el mail al paciente (B4): se quedaría sin ningún aviso.
+    if (cancels.length > 0) {
+      const xGroups = groupSeries(cancels);
+      const kindOf = (g: { seriesKey: string | null }): "BOOKING_CANCELLED" | "BOOKINGS_CANCELLED" =>
+        g.seriesKey ? "BOOKINGS_CANCELLED" : "BOOKING_CANCELLED";
+      const accountIds = [...new Set(xGroups.map((g) => g.first.sender.account.id))];
+      const keys = [...new Set(xGroups.map(kindOf))];
+      const tpl = await prismaService.$queryRaw<{ accountId: string; key: string; status: string }[]>`
+        SELECT "accountId", "key"::text AS "key", "status"::text AS "status" FROM "WhatsAppTemplate"
+         WHERE "tenantId" = ${tenantId} AND "accountId" = ANY(${accountIds}::text[]) AND "key"::text = ANY(${keys}::text[])`;
+      const tplStatus = new Map<string, WaTemplateStatus>(tpl.map((t): [string, WaTemplateStatus] => [`${t.accountId}\u0000${t.key}`, t.status as WaTemplateStatus]));
+      for (const g of xGroups) {
+        const kind = kindOf(g);
+        const first = g.first;
+        if (!senderAllows(first.sender, "notice", tplStatus.get(`${first.sender.account.id}\u0000${kind}`)).ok) continue;
+        // Sin el mínimo de 60′ (saber que el turno de dentro de media hora se canceló le sirve más): vence a la hora del
+        // primer turno.
+        const extra: Partial<WaEnqueueRow> = { expiresAt: first.scheduledFor };
+        if (g.seriesKey) {
+          push(
+            kind,
+            idemKey({ t: "bxs", seriesKey: g.seriesKey, scheduledFor: first.scheduledFor }),
+            first,
+            { ...extra, seriesCount: Math.min(g.bookings.length, 500) },
+            g.bookings.map((b) => b.bookingId)
+          );
+        } else {
+          push(kind, idemKey({ t: "bx", bookingId: first.bookingId, scheduledFor: first.scheduledFor }), first, extra);
+        }
+      }
+    }
+    if (rowsToQueue.length === 0) return { ...out, reason: "already_noticed" };
     out.enqueued = await enqueue(rowsToQueue);
     // B4: el aviso ya está en la cola (el reintento y el cron lo mandan aunque el envío inline falle).
     try {
