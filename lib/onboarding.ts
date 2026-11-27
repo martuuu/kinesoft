@@ -29,6 +29,7 @@ import { randomBytes } from "node:crypto";
 import { revalidatePath, revalidateTag } from "next/cache";
 import { applyTenantEntitlementsInTx } from "@/lib/tenant-entitlements-internal";
 import { initialSubscriptionFor } from "@/lib/platform-provisioning-schemas";
+import { PLAN_DEFAULTS } from "@/lib/saas-plans-logic";
 import { signupMode } from "@/lib/env";
 import { SLUG_STATUS_MESSAGE, signupAssistedMessage, slugify } from "@/lib/onboarding-logic";
 import { tenantEntitlementTags } from "@/lib/cache-tags";
@@ -301,7 +302,7 @@ export async function saveOnboardingClinic(
           source: "onboarding",
           ownerClinical,
         });
-        // PL-1a (§20.5.8, PL-D10): el alta web nace INDIVIDUAL en prueba (14 días por default; hasta el fin del día AR; mismo
+        // PL-1a (§20.5.8, PL-D10): el alta web nace INDIVIDUAL en prueba (30 días por default desde el 21-nov; hasta el fin del día AR; mismo
         // cálculo que el alta desde Plataforma). Por el escritor único y en la MISMA tx: o nace con la prueba, o no
         // nace. Antes (BO-D1) nacía en prueba PRO. `saasPlan` ya es INDIVIDUAL por default de la columna: va igual en
         // el patch para que el contrato sea explícito (y el escritor espeja `plan` = FREE si hiciera falta).
@@ -310,15 +311,24 @@ export async function saveOnboardingClinic(
         // la pantalla y el consultorio decían cosas distintas.
         // VX-Z (decisión 24, default para Martin): un Titular que NO atiende (`ownerClinical=false`) en Individual
         // (1 lugar) ocupa el único lugar sin agenda y no puede invitar a nadie que atienda: consultorio sin salida.
-        // Esa alta nace en prueba CONSULTORIO, con los días de SU fila del catálogo (o el default del plan).
+        // Esa alta nace en prueba CONSULTORIO, con los días de la fila Individual (GO-A1, abajo).
         // VX-Z (B4): se lee como el signup (`getPublicPlanCatalog`, que filtra `isPublic`): con la fila oculta, el
         // signup promete `PLAN_DEFAULTS` y el alta tiene que dar lo mismo, no los días de una fila que nadie ve.
+        // GA · GO-A1 (decisión de Martin, 26-nov; `[GA-GO-ALTA1..3]`): los días salen SIEMPRE de la fila INDIVIDUAL,
+        // también para el Titular que no atiende y nace en Consultorio. Antes se leía la fila del plan y la de
+        // Consultorio tiene 0 días (`PLAN_DEFAULTS` y la base, hasta BIL): `initialSubscriptionFor` daba ACTIVE sin fin
+        // —un Consultorio gratis para siempre con `SIGNUP_MODE=open`— mientras el paso prometía una prueba. La fila
+        // Individual es la que promete el signup (`app/(auth)/signup/page.tsx`) y la que edita Plataforma › Precios
+        // (M41, TRIAL_DAYS escribe `SaasPlanConfig.trialDays`). Sin fila pública cae al default de Individual (no al
+        // del plan, que es 0); con 0 en la fila no hay prueba para nadie (ACTIVE, como antes). El alta desde
+        // Plataforma no pasa por acá: sigue con los días del plan elegido o los del Drawer.
         const trialPlan = ownerClinical ? "INDIVIDUAL" : "CONSULTORIO";
         const catalog = await tx.saasPlanConfig.findFirst({
-          where: { plan: trialPlan, isPublic: true },
+          where: { plan: "INDIVIDUAL", isPublic: true },
           select: { trialDays: true },
         });
-        const sub = initialSubscriptionFor(trialPlan, catalog?.trialDays, new Date());
+        const trialDays = catalog?.trialDays ?? PLAN_DEFAULTS.INDIVIDUAL.trialDays;
+        const sub = initialSubscriptionFor(trialPlan, trialDays, new Date());
         const ent = await applyTenantEntitlementsInTx(tx, {
           tenantId: created.tenantId,
           source: "onboarding",

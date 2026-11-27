@@ -22,7 +22,7 @@
   `/privacidad/proxima` no existen públicamente, y la supresión borra **solo la cuenta del portal** (ninguna ficha de un
   consultorio).
 - **Pendiente de vos**: aprobar o corregir los textos v2 (Anexo B), el mail (Anexo C) y las plantillas (Anexo D), y
-  responder A1–A18. **Pendiente del operador**: los datos del Anexo E.
+  responder A1–A25 (las A19–A25 son de la tanda GA del 25/26-nov: §9b y «Preguntas»). **Pendiente del operador**: los datos del Anexo E.
 - El Anexo B resume el borrador como quedó; el Anexo C y las plantillas 1, 2, 5 y 6 del Anexo D son el texto **literal**
   que usa el sistema (un test compara las plantillas con este informe letra por letra).
 
@@ -33,7 +33,7 @@
 1. **Aprobar (o corregir) los dos textos v2**: Términos y condiciones, y Política de privacidad. El borrador vive en el
    repositorio, sin publicar (Anexo B). La versión 1 no se toca hasta que la v2 entre en vigencia.
 2. **Aprobar el mail de aviso** de 15 días a todas las personas con cuenta (Anexo C).
-3. **Responder las preguntas A1–A13** (y las A14–A24 que se suman) de la sección «Preguntas».
+3. **Responder las preguntas A1–A13** (y las A14–A25 que se suman) de la sección «Preguntas».
 4. **Revisar las plantillas de respuesta a pedidos de acceso, rectificación y supresión** (Anexo D).
 5. Confirmarnos qué falta en los **datos del operador** que se muestran en los textos (Anexo E).
 
@@ -329,6 +329,7 @@ anotado por si te parece que hay que impedirlo.
 | Mercado Pago | Argentina | Suscripción y cobros online de los consultorios | Sí |
 | Meta WhatsApp Business | EE. UU. | Mensajes, solo si el consultorio conecta su número | Sí |
 | Sentry | EE. UU. | Errores técnicos, con redacción | Sí |
+| **Google Analytics 4** | EE. UU. | Medición del sitio público y del alta (páginas vistas y botones), solo con consentimiento; **apagado hasta la versión 2** (A25) | **No** |
 | Google y Facebook | EE. UU. | Ingreso con esas cuentas (opcional) | Sí (aparte de la lista) |
 | **Servicios de push** de Apple, Google y Mozilla | EE. UU. (según el navegador) | Dirección técnica del dispositivo; el contenido va cifrado | **No** |
 | **YouTube** (modo sin cookies) | EE. UU. | Videos de ejercicios embebidos: el navegador del paciente se conecta a YouTube (IP) | **No** |
@@ -414,7 +415,7 @@ sitio, «Botón de arrepentimiento» y «Darme de baja».
   atiende** (si el consultorio no tiene número propio). Por eso cambió el texto del consentimiento (versión
   `wa-2026-11-v2`; quienes aceptaron la v1 siguen valiendo) y hay dos plantillas nuevas. Los textos, en A23.
 
-Preguntas: A19-A24.
+Preguntas: A19-A24. La analítica del sitio (GA4, apagado hasta la versión 2) va aparte, en A25.
 
 ## 10. Anexos
 
@@ -572,7 +573,7 @@ documentación interna. *(Para el equipo: `LEGAL_ENTITY` en `lib/legal.ts`, cont
 
 ## Preguntas
 
-Las trece del diseño, literales, con el contexto que las motiva.
+Las trece del diseño (A1–A13), literales, con el contexto que las motiva; después las que surgieron (A14–A18) y las de GA (A19–A25).
 
 - **A1** ¿podemos suprimir como encargados una ficha sin HC ni cobros a pedido directo del titular, con instrucción
   permanente y aviso? *(§4.8)*
@@ -653,11 +654,29 @@ anteriores):
     {fecha} a las {hora} h. Si querés reprogramarlos, comunicate con el consultorio.»
   - Las dos llevan el pie «Respondé BAJA para no recibir más avisos.» y ningún dato de salud (ni servicio, ni
     profesional, ni motivo).
+  - Documento compartido (`cs_documento_v1`, plantilla existente desde T6, en la lista de las 7 que Meta aprueba): «Hola
+    {nombre}, {profesional} te compartió un documento. Lo tenés adjunto en este mensaje.» Manda un **PDF que elige el
+    profesional** y puede llevar datos de salud (una ficha, una indicación, un informe). ¿Conviene limitarlo a material no
+    clínico (ejercicios, comprobantes) o dejarlo apagado al principio? *(Ver [EXTERNAL-CONFIG §0.13 «Riesgos»](EXTERNAL-CONFIG.md#whatsapp).)*
 - **A24** ¿Hay que dejar constancia de cada consentimiento dado desde el **turnero online**? Desde el equipo del
   consultorio y el portal del paciente queda registrado quién, cuándo, con qué versión del texto y si la casilla venía
   tildada de entrada; desde el turnero (el paciente que saca turno sin cuenta) se guarda el «sí» con la versión del texto
   y el número, pero no un registro aparte de que la casilla venía tildada. ¿Alcanza, o hace falta el mismo registro que
   en las otras dos vías?
+- **A25** Analítica del sitio público y del alta (Google Analytics 4; decisión de Martin del 26-nov: queda **apagado**
+  hasta que la versión 2 esté vigente, porque la política v1 dice «sin analítica ni publicidad»). Qué mide, cuando se
+  prenda: páginas vistas y botones de la landing, precios, ayuda, contacto y `/signup` (lista blanca de superficies); **no**
+  la app, ni `/onboarding`, ni los datos de consultorios o pacientes. Mecánica: un banner de consentimiento con «Aceptar» y
+  «Rechazar» del mismo peso y sin cruz; es el **modo básico** del consentimiento: sin «Aceptar» no se carga ningún
+  script de Google ni se escribe ninguna cookie (solo la cookie propia `ks_consent`, necesaria, al elegir). Configuración prevista de la propiedad: retención de 14 meses, «Datos
+  proporcionados por el usuario» y Google Signals apagados, Medición mejorada apagada. Preguntas: (a) ¿alcanza esa
+  mecánica (consentimiento previo, rechazo con el mismo peso, modo básico) para la Ley 25.326 y la práctica de la AAIP, o
+  hace falta otra cosa? (b) ¿Google como **encargado** del tratamiento y la **transferencia internacional** a EE. UU. (hoy
+  la tabla de §6 lo marca como proveedor nuevo): qué cláusulas o términos de tratamiento de datos hay que aceptar en la
+  consola de Google y cómo se citan en la política? (c) La política v2 necesita una **sección de cookies** que liste las
+  de GA4 (qué son, cuánto duran, cómo se rechazan o se retiran): ¿qué redacción? (d) ¿Hace falta decirlo también en la
+  casilla de `/signup`? *(Código: `components/analytics/ga-mount.tsx`, `lib/analytics/*`; queda apagado hasta la v2: se
+  prende con `NEXT_PUBLIC_GA_ID` + redeploy, EXTERNAL-CONFIG §0.25)*
 
 ---
 

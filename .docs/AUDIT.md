@@ -1252,13 +1252,21 @@ migraciones solo en local:** M42c `ga_wa2_whatsapp_v2` y M42d `ga_precios_lista_
 M42b). Commits `446ae0cb` (W0) … `b821e5ec` (Z), sin push. ADR-062. Hallazgos ZA-1..4 y ZB-1..9 ✅; defaults, pendientes y
 preguntas en [«Ronda GA · WA2»](#ronda-ga-wa2).
 
-> **Estado en prod (18-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
+**Ronda 61 · GA salida a prod (26-nov-2026):** guía del push único M36 → M42d desde la rama `refactor-landing-social-manual`
+(plan §14 de `…-nifty-flask.md`): runbook, `KINESOFT_CONFIRM_PROD` en todo precheck, tareas de consola de Martin
+([EXTERNAL-CONFIG «Salida a prod GA · 26-nov»](EXTERNAL-CONFIG.md#salida-ga-26nov) y [«GA4, Search Console y Bing»](EXTERNAL-CONFIG.md#ga4-gsc)),
+checklist de QA en prod con consultorios de QA ([QA «Salida a prod GA · 26-nov»](QA.md#salida-ga-26nov)) y pregunta A25 de analítica
+al abogado. El hallazgo del alta (Titular que no atiende con prueba de 0 días, `lib/onboarding.ts`) lo corrige A1 de esa guía (plan §14.3), con `[GA-GO-ALTA1..2]`.
+
+> **Estado en prod (26-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24), y CF4 → CZ desde el 16-nov (push único M25 → M35 + M33b; 63 migraciones en prod,
 > `origin/main` = `f843f84`). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
-> **CF6 + CF6d** (§36 y §37 del plan maestro): CF6a, CF6b, CF6c y CF6d ✅ en `develop` (M36 → M40 solo en local, 68);
-> falta el push único, guiado por chat, y después los pushes A y B de legales con el abogado. **GA** (§38, 19-nov) corre en
-> la rama `refactor-landing-social-manual`, sin push: M41, M42 y M42b escritas y aplicadas solo en local (corrida 6; la 7
-> no suma migraciones), M43-M45 reservadas; todas van después de M36 → M40.
+> **CF6 + CF6d** (§36 y §37 del plan maestro): CF6a, CF6b, CF6c y CF6d ✅ en `develop` (M36 → M40 solo en local). **GA**
+> (§38, 19-nov) corre en la rama `refactor-landing-social-manual` (HEAD `59ebedac`; `develop` es su ancestro): corridas 1-7 y la
+> **tanda WA2** (25-nov) ✅ en local, con M41, M42 y M42b (corridas 6 y 7), **M42c** `ga_wa2_whatsapp_v2` y **M42d**
+> `ga_precios_lista_anual` (WA2); local 73, prod 63. M43-M45 reservadas (BIL y TRF). **Falta el push único M36 → M42d** (diez
+> migraciones, guiado por chat, [RUNBOOK](MIGRACIONES-RUNBOOK.md#push-ga-26nov)), y después los pushes A y B de legales con el
+> abogado.
 
 ## Cómo leer la severidad
 
@@ -5559,11 +5567,11 @@ contesta, queda el default).
 
 | # | ID | Pregunta | Default aplicado | Recomendación |
 |---|---|---|---|---|
-| 1 | **ZA-4** (media, plata; QF-PSM-H2) | Un link del plan (o el de «Seña del plan») que **venció** y Mercado Pago igual cobró (`EXPIRED → PAID`): ¿salda la seña? | **No** (letra de la decisión del 18-nov, que hablaba de pagos **anulados**): la plata entra como crédito del plan y el portal sigue pidiendo la seña a un paciente que pagó. El webhook avisa «Pago de un link vencido» | **Sumar `EXPIRED`** (`o.from === "EXPIRED"` en `lib/plan-deposit-settle-internal.ts`) con `[CF6D-PSM3]`, en la próxima tanda. Si prefiere la letra, anotarlo y ajustar el copy de «Pago de un link vencido» |
+| 1 | **ZA-4** (media, plata; QF-PSM-H2) | Un link del plan (o el de «Seña del plan») que **venció** y Mercado Pago igual cobró (`EXPIRED → PAID`): ¿salda la seña? | ✅ **Hecho antes del push (decidido por Martin el 18-nov: «si cobró, se saldó»):** `EXPIRED → PAID` también salda (`o.from === "EXPIRED"` en `lib/plan-deposit-settle-internal.ts:102`), con `[CF6D-PSM3]`. *(El default original decía que no; quedó superado.)* | Hecho |
 | 2 | ZB (1) | Turnero en la compu, paso 1: hoy 2 profesionales por fila con la foto al costado; §37.1 decía «2 / 4» y C-QF-PUB solo fijó el celular | Así | **Dejarlo así**: al lado del resumen «Tu turno» la columna mide ~800 px y 4 tarjetas verticales cortan el nombre |
 | 3 | ZB (2) · QF-UP-H3 | Una «Nota del consultorio» larga (hasta 2.000) en el hero a 390 empuja las pestañas | Entera | **Entera en CF6d**; recorte a ~6 líneas con «Ver toda» en una tanda de pulido si el cliente carga notas largas (exige una variante por tier) |
 | 4 | ZB-5 · D-VX9 | La barra fija de la sede dejaba ver el texto del hero por debajo; ZB propuso blur, pero D-VX9 prohíbe `backdrop-filter` en superficies públicas | ZF2 la dejó **opaca** (`#f7fafd`, el fondo de la página) | **Dejarla opaca**; pedir una excepción a D-VX9 solo si la quiere translúcida |
-| 5 | **ZF1-H1** (baja, plata) | Repreciar un plan a «sin precio» perdona la seña PENDING pero deja vivo su link (el mismo caso de QF-PSM-H1, que la decisión nombraba solo para cancelar, archivar y finalizar) | Sin cambio | **Arreglarlo en la próxima tanda** con el mismo molde (`cancelPlanDepositLinksOnCloseInTx` + `expireChargeIds` del edit) |
+| 5 | **ZF1-H1** (baja, plata) | Repreciar un plan a «sin precio» perdona la seña PENDING pero dejaba vivo su link (el mismo caso de QF-PSM-H1) | ✅ **Hecho antes del push:** `repricePlanInTx` anula el link vivo con el molde de QF-PSM-H1 (`cancelPlanDepositLinksOnCloseInTx` en `lib/plans-edit-internal.ts:279`), con `[CF6D-ZF1-12]` | Hecho |
 | 6 | QF-GRD-H1..H6 | Diagnóstico dormido (4 componentes + 2 pantallas + `getPatientName`), código muerto de UI (`coming-soon`, `read-only-write-guard`, `portal-tabs`, `profile-change-form`) y 12 endpoints `"use server"` sin UI (cada uno con su gate, sin fuga) | En las allowlists de `cf6d-orphans` con motivo; nada borrado | **Conservar Diagnóstico** (decisión vigente de CF4); el resto en una tanda de limpieza (borrar el muerto, pasar los endpoints a no exportados; `adoptBookingSeries` solo si «adoptar una serie a un plan» sale del planning) |
 
 <a id="cf6d-cierres"></a>**Cierres de filas de rondas anteriores** (además de las decisiones del 18-nov, arriba).
@@ -5588,7 +5596,7 @@ contesta, queda el default).
 | W0-REV-3 | baja | RUNBOOK, reintento de M36..M40 | 🟢 DOC | Antes del `resolve`, `pre.migrations.failed` da FAIL esperado: el procedimiento del push lo dice |
 | W0-REV-4 | info | dueños, `[CF6D-MIG4]` | ⚪ | Cambios previstos fuera de la lista; MIG4 prueba que el índice es elegible, no que el planner lo elija |
 | QF-PSM-H1 · W1-REV (apoyo) | baja | cerrar el plan con link vivo de la seña | 🟢 ZF1 (decisión del orquestador) | Cancelar, finalizar o archivar anula el link de «Seña del plan» (`manual`, la preferencia se vence después del commit; `[CF6D-ZF1-10/11]`) |
-| QF-PSM-H2 → ZA-4 | media | `EXPIRED → PAID` | 🔵 | Arriba |
+| QF-PSM-H2 → ZA-4 | media | `EXPIRED → PAID` | 🟢 hecho antes del push | Arriba |
 | QF-PSM-H3 · QF-PSM-D1 | info | duplicado del plan, lector del portal | ⚪ | Coherentes con la decisión; sin cambio |
 | QF-PORT-D1..D5 | baja | precarga del alta | 🟡 | Celular AR sin 0 ni 15, DNI como lo cargó el consultorio; `slug` ajeno → regla «exactamente una»; campo por campo; «navegando» sin timer; si la lectura falla, sin precarga y log sin PHI |
 | QF-PORT-H1 | baja | `hooks/use-light-save.ts` | 🔴 backlog | El hook no sabe de «navegando»: hoy lo garantizan el ratchet y `tsc` |
@@ -5685,11 +5693,11 @@ contesta, queda el default).
 | ZB-11 | info | revisión de copy | ⚪ | Aceptados QF-UC-D1/D2, QF-UR-D3/D6, QF-UP-D6, QF-PAT-D4, QF-K-D3, QF-PUB-D4, W1-REV-5 y las observaciones de QF-E2E-B |
 | ZB (1) | info | turnero en la compu | 🔵 | Arriba (#2) |
 | ZA-1 | media | DETAIL de Postgres en logs y Sentry | 🟢 ZF1 | `lib/redact.ts` («Failing row contains» hasta el final, «Key (…)=(…)» con paréntesis anidados) y `serializeError().stack` solo frames (`[CF6D-ZF1-1..3]`, errores reales del Docker) |
-| ZA-4 | media | `EXPIRED → PAID` | 🔵 | Arriba (#1) |
+| ZA-4 | media | `EXPIRED → PAID` | 🟢 hecho antes del push | Arriba (#1) |
 | ZA-5 | baja | RUNBOOK «Push único de CF6» | 🟢 DOC | M36 → M40, `pre.M40.activity` / `info`, «las 5», QA «CF6d» |
 | ZA-6 | baja | harness HCR y RSC prefetcheado | 🟢 ZF2 | Desvío de la propuesta: en vez de `allEntries`, `documentEntries` (lo leído desde el último documento de la página) |
 | ZA-9 | info | SUP-ERASE-H3 por contenido | ⚪ | Falso positivo residual: una celda numérica de otra persona igual al DNI de la borrada (costo: re-subir un borrador) |
-| ZF1-H1 | baja | repreciar a «sin precio» | 🔵 | Arriba (#5) |
+| ZF1-H1 | baja | repreciar a «sin precio» | 🟢 hecho antes del push | Arriba (#5) |
 | ZF1-H2 | info | Sentry | ⚪ | El error del tramo del commit ya no va a Sentry; los demás `reportError` sobre `Patient` sí, redactados |
 | ZG-1 | baja | `[CF6D-STG3]` (a) genérico, owner | 🟢 ZG | Falso rojo del matcher: el recorrido por lote dentro del CTE (loops 1) no es por paciente; el lib no cambió |
 | ZG-2 | info | `/pacientes/[id]` 178,1/180 | ⚪ | Con `/agenda` (179,9), lo próximo que entre a su first load resta antes |
@@ -5716,10 +5724,9 @@ contestó el 18-nov (tabla de arriba) **no** van. Si no contesta, queda el defau
   con el abogado (Martin las mira con calma; a priori sin complejidad).
 - **El resto de esta lista (CF6d, CF6a, CF6b y CF6c) queda con la recomendación** salvo que Martin diga otra cosa.
 
-**CF6d · lo que decide Martin** (la tabla [«Lo que decide Martin»](#cf6d-decisiones), arriba): **ZA-4** (`EXPIRED → PAID` y
-la seña; rec. sumar `EXPIRED`) · **turnero en la compu** 2 por fila (rec. dejarlo) · **nota larga** a 390 (rec. entera
-ahora, «Ver toda» después) · **barra de la sede opaca** por D-VX9 (rec. dejarla) · **ZF1-H1** repreciar a «sin precio» (rec.
-próxima tanda) · **QF-GRD** Diagnóstico y código muerto (rec. conservar Diagnóstico, limpiar el resto en otra tanda).
+**CF6d · lo que decide Martin** (la tabla [«Lo que decide Martin»](#cf6d-decisiones), arriba): **ZA-4** ✅ hecho (`EXPIRED → PAID` y
+la seña) · **turnero en la compu** 2 por fila (rec. dejarlo) · **nota larga** a 390 (rec. entera
+ahora, «Ver toda» después) · **barra de la sede opaca** por D-VX9 (rec. dejarla) · **ZF1-H1** ✅ hecho (repreciar a «sin precio») · **QF-GRD** Diagnóstico y código muerto (rec. conservar Diagnóstico, limpiar el resto en otra tanda).
 
 **CF6d · decisiones del orquestador y defaults de sesión con efecto visible.**
 
@@ -6000,7 +6007,7 @@ fixer).
   M41 → M42 → M42b, todas antes del deploy**, con `--pre` / `--post` ([RUNBOOK](MIGRACIONES-RUNBOOK.md) «M41/M42/M42b en
   prod»).
 - **OFE:** la oferta sale de la base (`getPublicOffer`, con fallback a `OFFER_DEFAULTS`) y sus cambios se programan con
-  «rige desde» y los aplica el cron diario (`runOfferChanges`). La etapa nace en **«lista»** (anual apagado). Plataforma ›
+  «rige desde» y los aplica el cron diario (`runOfferChanges`). La etapa nace en **«lista»** (anual apagado; **M42d, 25-nov, la pasa a «anual»**). Plataforma ›
   Precios edita etapa, % anual, oferta lanzamiento, precio del Sitio ($ 149.000) y días de prueba.
 - **SIT:** nivel calculado (`lib/site-tier.ts`, sin columna): Sitio con un otorgamiento vivo (`TenantSiteGrant`); la
   bonificación anual solo cuenta con la suscripción al día y fuera de Individual. Lo publicado antes de M42 recibe LEGACY y
@@ -6182,6 +6189,7 @@ locales, sin push: `446ae0cb` W0 (M42c + M42d) · `6c3177cc` W1a · `7acbd6ce` M
 | Proceso | — | Varias sesiones (REM, HOOK, SHOW, ZF1) escribieron los tests junto al código en vez de `it.fails` primero | Los rojos previos se verificaron contra el código viejo en HOOK y WH. Anotado para las próximas tandas |
 
 <a id="ga-wa2-pendientes"></a>**Pendientes (para después, no frenan el push):**
+- **Copy del bloqueo del día (GO-A3c, 26-nov):** `components/agenda/day-lock/day-lock-dialog.tsx:664` dice «El paciente no recibe aviso: avisale vos», pero con WhatsApp activo y el paciente con avisos aceptados la cancelación por bloqueo (`cancelSource` BLOCK) **sí** manda «Turno cancelado» (`lib/whatsapp/logic.ts:155`). Hoy es verdad (WhatsApp `off`); corregir el texto antes de prender WhatsApp. El manual lo marca con `> ojo`.
 - **Gate (ZG/ZG2, 25-nov):** build aislado OK; E2E del gate 368 ✓ / 14 ✗ → arreglados (ZF3 app: modal a 390 sin desborde, Duración junto a «¿Otro horario?», celular formateado en el portal, copy de `/precios`, bundle bajo el tope en `/`, `/onboarding` y `/pacientes/[id]`; ZF4 specs) y re-corrida final 101 ✓ / 0 ✗. Bundle: `/agenda` 179,3 y `/pacientes/[id]` 179,4 de 180 (menos de 1 kB libre). Vigilar `[MB2-E2E-T6]` (CLS de la vista Lista 0,0496 una vez en la corrida completa, `views_legendRow`; solo pasó 7/7 con 0,0000). `[GA-PRC-MIG2]` se ajustó: la base local compartida con los E2E de Plataforma deja `updatedById` en los planes.
 - Hora del recordatorio configurable (con ENT-1); hoy fija a las 18:00 (D-WA2-9).
 - Backfill de teléfonos viejos, con dry-run (`pre.M42c.phoneShapes` da el tamaño, sin PHI).

@@ -18,7 +18,7 @@
 
 - **GA corrida 6 (21-nov, rama `refactor-landing-social-manual`) suma 3 pendientes al mismo push: M41, M42 y M42b** (ver «M41 en prod», «M42 en prod» y «M42b en prod»; local 71, `--post` local 188 PASS · 0 WARN · 0 FAIL · 3 SKIP). Van después de M40 y antes del deploy del código.
 - **GA tanda WA2 (25-nov, misma rama) suma 2 más: M42c y M42d** (ver [«M42c en prod» y «M42d en prod»](#m42cd); local 73). Van después de M42b y antes del deploy, con `WHATSAPP_MODE=off`: el push único queda **M36 → M42d** (diez migraciones).
-- **Prod: 63 migraciones** (hasta M33b `20261117120000_bc_guardas_import_autor`). **Local: 73. Pendientes en prod: 10 (M36 → M40 de CF6 y M41 → M42d de GA, bullets de arriba). De CF6: 5 (M36 y M37 de CF6a, cerrada el 17-nov; M38 de CF6b y M39 de CF6c, cerradas el 18-nov; M40 de CF6d, cerrada el 18-nov; ver «M36 en prod» … «M40 en prod»). CF6 + CF6d están completas en `develop` (HEAD `2ef86cd` + el árbol de Z de CF6d) y el gate final ZG de CF6d (18-nov) dio verde sobre las 5: `--post` local 174 PASS · 0 WARN · 0 FAIL · 3 SKIP, `migrate diff` = las 41 aceptadas (M40 no suma).** No se aplican sueltas: salen juntas en la ventana del push único de CF6 (abajo).
+- **Prod: 63 migraciones** (hasta M33b `20261117120000_bc_guardas_import_autor`). **Local: 73. Pendientes en prod: 10 (M36 → M40 de CF6 y M41 → M42d de GA, bullets de arriba). De CF6: 5 (M36 y M37 de CF6a, cerrada el 17-nov; M38 de CF6b y M39 de CF6c, cerradas el 18-nov; M40 de CF6d, cerrada el 18-nov; ver «M36 en prod» … «M40 en prod»). CF6 + CF6d están completas en `develop` y, con GA, en la rama `refactor-landing-social-manual` (HEAD `59ebedac` al 26-nov; `develop` es su ancestro por ff) y el gate final ZG de CF6d (18-nov) dio verde sobre las 5: `--post` local 174 PASS · 0 WARN · 0 FAIL · 3 SKIP, `migrate diff` = las 41 aceptadas (M40 no suma).** No se aplican sueltas: salen juntas en la ventana del push único de CF6 (abajo).
   `origin/main` = `f843f84`. El push único del 16-nov (01:30-02:00): `--pre` 103 PASS, backup 1,7 MB, `db:prod:deploy`
   M25 → M33b sin errores, `--post` 147 PASS / 1 SKIP.
 - **Lo que sigue: el push único de CF6** (plan `~/.claude/plans/necesito-que-asumas-el-prancy-rossum.md` §36 y §37).
@@ -85,6 +85,8 @@
   5. **Push (misma ventana):** `git checkout main && git merge --ff-only develop && git push origin main` (si `--ff-only`
      falla, frenar). En el log de Vercel, `[vercel-build]` tiene que decir «No pending migrations»; si intenta aplicar algo,
      frenar y pegarlo. `develop` se pushea **después** de `main` (los Preview usan la base de prod y no migran).
+     **Superado el 26-nov:** el push de CF6 ya no sale solo; sale junto con GA, desde la rama
+     `refactor-landing-social-manual` y con M41 → M42d: ver [«Push de la salida a prod del 26-nov»](#push-ga-26nov).
   6. **Humo post-push** con la lista del plan §36.8 (ítems 1-18) y la de §37.7 (ítems 1-9) en el consultorio de QA, nunca
      en TMP: [QA «CF6a», «CF6b», «CF6c» y «CF6d»](QA.md).
 
@@ -116,6 +118,30 @@
     de la vigencia) y `pre.LEG.portalTerms` informativo (con la versión nueva, toda cuenta va a re-aceptar: es lo buscado).
     Con el flag prendido, el paso 8 de la supresión empieza a borrar fichas: ZA-1 (campanas por link exacto) lo aprobó
     Martin el 18-nov y SUP-ERASE-H3 (el encabezado y el nombre del archivo del lote del import) se hizo en CF6d.
+- <a id="push-ga-26nov"></a>**Push de la salida a prod del 26-nov (CF6 + CF6d + GA + WA2: M36 → M42d, diez migraciones)** (plan
+  `~/.claude/plans/necesito-que-asumas-el-nifty-flask.md` §14.5; lo corre Martin, paso a paso, y el agente lee cada salida).
+  El código está en la rama `refactor-landing-social-manual` (HEAD `59ebedac` al armar esta guía), no en `develop`:
+  `main` es ancestro de `develop` y `develop` lo es de la rama, así que los dos merges son **fast-forward**, sin tags ni PR.
+  Las checklists de consola (Martin) y de QA están en [EXTERNAL-CONFIG «Salida a prod GA · 26-nov»](EXTERNAL-CONFIG.md#salida-ga-26nov)
+  y [QA «Salida a prod GA · 26-nov»](QA.md#salida-ga-26nov). Orden, sin saltear:
+  1. `git fetch origin && git status` (limpio) · `git rev-parse --short main origin/main` (los dos `f843f84`) ·
+     `git merge-base --is-ancestor main develop && git merge-base --is-ancestor develop refactor-landing-social-manual && echo FF-OK`.
+  2. `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre` (todo `pre.M36..M42d.*` y `pre.WEB.*` sin FAIL, y
+     `pre.M42c.liveAccounts` en 0) → `npm run db:prod:backup` (verificar con `pg_restore -l` y `ls -lh`) →
+     `npm run db:prod:deploy` (M36 → … → M42d) → `npm run db:prod:status` («Database schema is up to date!») →
+     `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --post` (cualquier FAIL = no se pushea).
+  3. **Push (misma ventana), desde ESTA rama:** `git checkout main && git merge --ff-only refactor-landing-social-manual &&
+     git push origin main`. En el log de Vercel, `[vercel-build]` tiene que decir «No pending migrations»; si intenta aplicar
+     algo, frenar y pegarlo.
+  4. **`develop` recién después:** `git checkout develop && git merge --ff-only refactor-landing-social-manual && git push origin develop`.
+  5. `--post` otra vez (`post.M42.legacyGap`) y el paso D del plan (`/precios`, `/condiciones`, Plataforma › Precios).
+  > ⚠️ **No pushear la rama `refactor-landing-social-manual` ni `develop` antes de migrar.** Los deploys de Preview usan la
+  > **base de prod** (no migran, `scripts/vercel-build.mjs:29-35`): un Preview con el código de M36 → M42d contra una base
+  > sin esas columnas rompe en vivo y lee datos reales. **Y el build de Production auto-migra sin guarda de rama**: ese
+  > mismo script corre `prisma migrate deploy` cuando `VERCEL_ENV=production`, así que el push a `main` antes de migrar a
+  > mano aplica M36 → M42d sin backup ni precheck. Por eso el orden es migrar, `--post` y recién ahí `main`.
+  > `KINESOFT_CONFIRM_PROD=<ref>` (el ref del proyecto Supabase de prod) va **en todo** `db:prod:precheck`: sin la variable el
+  > script se niega a leer un destino remoto (`scripts/lib/assert-safe-target.ts`).
 - **Pendiente de Martin del push del 16-nov (P6):** `CRON_SECRET` + `CRON_HOURLY_URL` en GitHub Actions
   ([EXTERNAL-CONFIG §0.20](EXTERNAL-CONFIG.md#pp)); el mensaje a TMP con lo que tiene que configurar (plazos del portal,
   modo de cobro de planes, y el plazo, la seña y la multa de cada profesional: la multa nació apagada); el humo de
@@ -3323,18 +3349,22 @@ PL). Volver atrás un precio o la etapa = Plataforma › Precios, que deja su pr
 
 | Paso | Qué | Cuándo |
 |---|---|---|
-| 0 | Antes de la ventana: `diagnose-auth` S20..S28 y «Secure password change» apagado ([EXTERNAL-CONFIG §0.23](EXTERNAL-CONFIG.md#ga-c7)); confirmar `SAAS_BILLING_MODE=off` y que **`WHATSAPP_MODE` no esté seteada o diga `off`** en Vercel › Production; el abogado vio `/condiciones`, la casilla pretildada y las plantillas ([LEGALES-ABOGADO](LEGALES-ABOGADO.md) A19-A24) | Días antes |
-| 1 | `npm run db:prod:precheck -- --pre`: todos los `pre.M36..M42d.*`, `pre.WEB.*` y `pre.SIT.reservedSlugs` sin FAIL; **`pre.M42c.liveAccounts` en 0**. Leer `pre.M42.legacySites` (a quién le queda el Sitio), `pre.M42c.phoneShapes`, `pre.M42d.prices`, `pre.M42d.pending` y `pre.M42d.audience` | Antes de todo |
+| 0 | Antes de la ventana: `diagnose-auth` S20..S28 y «Secure password change» apagado ([EXTERNAL-CONFIG §0.23](EXTERNAL-CONFIG.md#ga-c7)); confirmar `SAAS_BILLING_MODE=off` y que **`WHATSAPP_MODE` no esté seteada o diga `off`** en Vercel › Production; el abogado vio `/condiciones`, la casilla pretildada y las plantillas ([LEGALES-ABOGADO](LEGALES-ABOGADO.md) A19-A25) | Días antes |
+| 1 | `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre`: todos los `pre.M36..M42d.*`, `pre.WEB.*` y `pre.SIT.reservedSlugs` sin FAIL; **`pre.M42c.liveAccounts` en 0**. Leer `pre.M42.legacySites` (a quién le queda el Sitio), `pre.M42c.phoneShapes`, `pre.M42d.prices`, `pre.M42d.pending` y `pre.M42d.audience` | Antes de todo |
 | 2 | `npm run db:prod:backup` | Antes de migrar |
 | 3 | `npm run db:prod:deploy` → M36 → M37 → M38 → M39 → M40 → **M41 → M42 → M42b → M42c → M42d** | Con poca actividad, fuera del horario del turnero (M38), sin importaciones abiertas (M40) |
-| 4 | `npm run db:prod:status` + `npm run db:prod:precheck -- --post`: `post.M36..M42d.*` sin FAIL | Antes del push |
-| 5 | Push del código (lo hace Martin) con `WHATSAPP_MODE=off` → deploy de Vercel | Después del `--post` |
-| 6 | `--post` otra vez: mirar `post.M42.legacyGap`; si lista algo, Plataforma › consultorio › «Sitio web» → Otorgar «Ya lo tenía» | Apenas termina el deploy |
+| 4 | `npm run db:prod:status` + `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --post`: `post.M36..M42d.*` sin FAIL | Antes del push |
+| 5 | Push del código (lo hace Martin) con `WHATSAPP_MODE=off`: `git checkout main && git merge --ff-only refactor-landing-social-manual && git push origin main` (después, `develop` con ff de la rama; nunca antes de migrar: los Preview usan la base de prod). **Mirar el log de Vercel:** `[vercel-build]` tiene que decir «No pending migrations»; si intenta aplicar algo, frenar. El build de Production auto-migra sin guarda de rama (`scripts/vercel-build.mjs:29-35`) | Después del `--post` |
+| 6 | `KINESOFT_CONFIRM_PROD=<ref>` + `--post` otra vez: mirar `post.M42.legacyGap`; si lista algo, Plataforma › consultorio › «Sitio web» → Otorgar «Ya lo tenía» | Apenas termina el deploy |
 | 7 | Mirar `/precios` y la home (precio equivalente grande, 15 %, Sitio bonificado, «hasta el 31 de marzo de 2027»), `/condiciones` y los botones del pie («Botón de arrepentimiento», «Darme de baja»: el pedido llega a Plataforma › Tickets con su tema) y el historial de Plataforma › Precios (las filas de M42d como «Script o cron») | Después del deploy |
 | 8 | Meta, con el código ya en prod: el checklist de [EXTERNAL-CONFIG §0.13](EXTERNAL-CONFIG.md#whatsapp). `live` sin redeploy de código | Cuando Meta apruebe |
 
-Ninguna tarea de consola en Supabase por estas cinco (el bucket `practice-assets` ya existe, EXTERNAL-CONFIG §0.11). La
-variable nueva de WA2, `WHATSAPP_SIGNUP_FEATURE`, se setea recién con el sandbox de Meta en verde (§0.13), no en el push.
+Ninguna tarea de consola en Supabase por estas cinco (el bucket `practice-assets` ya existe, EXTERNAL-CONFIG §0.11).
+`WHATSAPP_SIGNUP_FEATURE` **no es nueva** (ya existía en `main`, T6): lo nuevo de WA2 es que la coexistencia la usa, y se
+setea recién con el sandbox de Meta en verde (§0.13), no en el push. La única variable nueva de GA es `NEXT_PUBLIC_GA_ID`
+(vacía en el push; EXTERNAL-CONFIG §0.25).
+**Superado el 26-nov:** el paso 5 de esta tabla (push) se corre con la guía de [«Push de la salida a prod del 26-nov»](#push-ga-26nov)
+(rama → `main` por ff, `develop` después, y sin pushear la rama antes de migrar).
 
 ### <a id="repetir-supresiones"></a>Repetir supresiones después de un restore
 
@@ -3539,7 +3569,7 @@ npm run db:prod:deploy
 npm run db:prod:status      # → "Database schema is up to date!"
 ```
 
-**6) Postcheck** objeto por objeto (`npm run db:prod:precheck -- --post`, o las queries de cada «Mxx en prod») y
+**6) Postcheck** objeto por objeto (`KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --post`, o las queries de cada «Mxx en prod») y
 recién ahí el push. Para T3-T7 el paso a paso completo es [PUSH-DIA.md](historico/PUSH-DIA.md); para el Bloque C, «Push
 único del Bloque C» en el Apéndice · Histórico (CF6 lo repite, «Estado y orden vigente»).
 
@@ -3733,7 +3763,7 @@ Todo FAIL frena. Tienen que dar 0: `pre.M30.dniDuplicates`, `pre.M35.collisions`
    lock o deadlock: `migrate resolve --rolled-back <nombre>` y se reintenta solo esa (las anteriores quedan; cada
    «Mxx en prod» dice cómo).
 4. `npm run db:prod:status` → «Database schema is up to date!».
-5. **Enseguida:** `npm run db:prod:precheck -- --post --f2-deferred=<n>`. Cualquier FAIL = no se pushea; pegar la salida.
+5. **Enseguida:** `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --post --f2-deferred=<n>`. Cualquier FAIL = no se pushea; pegar la salida.
 
 **P4 · Push (misma ventana):**
 ```

@@ -82,6 +82,7 @@ import { WaSignupPendingButtons, WhatsAppConnectBlock, signupPending, useWhatsAp
 import { WhatsAppAutoReplyEditor } from "./whatsapp-auto-reply-editor";
 import { WhatsAppConsentDefaultCard } from "./whatsapp-consent-default-card";
 import { WhatsAppPractitionerAccounts } from "./whatsapp-practitioner-accounts";
+import { WhatsAppGuide } from "./whatsapp-guide";
 
 // GA WA2 · WA2-U-CLINIC: lo puro se mudó a `whatsapp-panel-logic.ts` (lo reusa «Mi WhatsApp»); se re-exporta para los
 // imports de siempre (tests de WA-U1, ZF3).
@@ -303,6 +304,8 @@ function WhatsAppPanelView({
 
   return (
     <div style={{ display: "grid", gap: 16 }} data-wa-state={state}>
+      {/* GO-A5: instructivo (abierto sin cuenta conectada, plegado con «Conectado»). Con off el panel ya cortó arriba. */}
+      <WhatsAppGuide variant="clinic" connected={state === "connected"} coexistence={coexistenceAvailable || account?.coexistence === true} />
       <Card style={{ padding: 18, display: "grid", gap: 12 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <EyebrowLabel>{WA_COPY.sectionTitle}</EyebrowLabel>

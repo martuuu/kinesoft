@@ -40,7 +40,7 @@ npm run prisma:seed        # → Docker local (lo corre Martin; un agente nunca 
 npm run prisma:studio      # → Docker local
 npm run prisma:reset       # migrate reset → Docker local (¡borra todo! solo Martin)
 npm run db:prod:status     # prisma migrate status   (.env.prod.local) → PROD (lectura)
-npm run db:prod:precheck   # prechecks/postchecks READ ONLY (--pre | --post) → PROD (lectura)
+KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck   # prechecks/postchecks READ ONLY (--pre | --post) → PROD (lectura; sin la variable se niega)
 npm run db:prod:backup     # pg_dump -Fc → ~/kinesoft-backups/ → PROD (lectura; pg_dump ≥ versión del server)
 npm run db:prod:deploy     # prisma migrate deploy   (.env.prod.local) → PROD (solo Martin)
 ```
@@ -53,7 +53,7 @@ parciales escritos a mano.
 ```bash
 npm ci
 docker compose up -d db
-npx dotenv -e .env.local -- npx prisma migrate deploy    # 46 migraciones al 23-oct
+npx dotenv -e .env.local -- npx prisma migrate deploy    # 73 migraciones al 26-nov (`ls prisma/migrations`)
 npx prisma generate
 npm run dev:local                                        # http://localhost:3000
 ```
@@ -85,17 +85,22 @@ cualquier otro        →                          prisma generate && next build
 frena el deploy). Hasta A0b cada Preview migraba también y compartía la base de prod (AUDIT H6).
 
 **Orden para una tanda con migraciones (sin staging, sin reset):**
-1. `npm run db:prod:precheck -- --pre` (solo lectura) → Martin pega la salida;
+1. `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --pre` (solo lectura) → Martin pega la salida;
 2. `npm run db:prod:backup`;
 3. `npm run db:prod:deploy` **antes** del push (todas aditivas y compatibles con el código viejo);
-4. `npm run db:prod:precheck -- --post`;
+4. `KINESOFT_CONFIRM_PROD=<ref> npm run db:prod:precheck -- --post`;
 5. push a `main` → el build de Production migra en vacío (no-op).
+
+> ⚠️ **El build de Production auto-migra sin guarda de rama** (`scripts/vercel-build.mjs:29-35`): cualquier push a `main`
+> corre `prisma migrate deploy`. Si hay migraciones nuevas y se pushea antes de migrar a mano, Vercel las aplica sin backup
+> ni precheck. Y **no se pushea ninguna otra rama antes de migrar**: los Preview usan la base de prod. Guía de la salida del
+> 26-nov (rama `refactor-landing-social-manual` → `main` por ff, después `develop`): [RUNBOOK «Push de la salida a prod del 26-nov»](MIGRACIONES-RUNBOOK.md#push-ga-26nov).
 
 > ⚠️ **Vercel necesita `DIRECT_URL`** (no solo `DATABASE_URL`): `migrate deploy` usa la conexión directa.
 
 ### Estado de las migraciones
 
-63 en el repo, las 63 en prod. Las 15 de base (aplicadas en prod desde el principio):
+73 en el repo (`ls prisma/migrations`, 26-nov), 63 en prod. Las 15 de base (aplicadas en prod desde el principio):
 
 | # | Migración |
 | --- | --- |
@@ -115,13 +120,13 @@ frena el deploy). Hasta A0b cada Preview migraba también y compartía la base d
 | 14 | `20260725120000_rls_policies` |
 | 15 | `20260730120000_service_max_concurrent` |
 
-Las 48 siguientes, con qué hace cada una y su estado en prod: [MIGRACIONES-RUNBOOK §2 «Tabla de migraciones»](MIGRACIONES-RUNBOOK.md).
+Las 58 siguientes (48 aplicadas en prod y las 10 pendientes), con qué hace cada una y su estado en prod: [MIGRACIONES-RUNBOOK §2 «Tabla de migraciones»](MIGRACIONES-RUNBOOK.md).
 Prod tiene **63** (47 desde el reset del 29/30-oct, M20 + M21 el 02-nov, M22-M24 el 05-nov y M25 → M35 + M33b el 16-nov,
-con el push único del Bloque C: `origin/main` = `f843f84`). Local: **68** (M36 → M40 de CF6 y CF6d, solo en el Docker). Lo
-que sigue es el **push único de CF6** (plan §36 y §37): cinco migraciones aditivas **M36 → M40**, juntas, fuera del horario
-del turnero y sin importaciones abiertas ([RUNBOOK «Push único de CF6»](MIGRACIONES-RUNBOOK.md#push-cf6)). **Antes del
-push (Martin, consola):** `PLATFORM_INBOX_EMAIL` en Vercel › Production, el bucket `exercise-media` ampliado (7 tipos, 50 MB)
-y `pg_dump` 17 en el `PATH` ([EXTERNAL-CONFIG](EXTERNAL-CONFIG.md), punto 6).
+con el push único del Bloque C: `origin/main` = `f843f84`). Local y rama `refactor-landing-social-manual`: **73** (las 10
+pendientes: M36 → M40 de CF6 y CF6d, M41 → M42b de GA y M42c, M42d de WA2). Lo que sigue es el **push único M36 → M42d**
+([RUNBOOK «Push de la salida a prod del 26-nov»](MIGRACIONES-RUNBOOK.md#push-ga-26nov)): diez migraciones aditivas, juntas,
+fuera del horario del turnero y sin importaciones abiertas. **Antes del push (Martin, consola):** la lista de
+[EXTERNAL-CONFIG «Salida a prod GA · 26-nov»](EXTERNAL-CONFIG.md#salida-ga-26nov).
 
 ## Variables de entorno
 
@@ -184,7 +189,7 @@ contraseñas.
 | --- | --- | --- | --- | --- | --- |
 | `SENTRY_DSN` | P | sin setear (no-op, aviso al boot) | Martin | no | Errores + reportes de CSP ([EXTERNAL-CONFIG §5](EXTERNAL-CONFIG.md)) |
 | `SENTRY_AUTH_TOKEN` / `SENTRY_ORG` / `SENTRY_PROJECT` | P (build) | sin setear (sin sourcemaps) | Martin | token **sí** | Solo `next.config.mjs`, para subir sourcemaps |
-| `UPSTASH_REDIS_REST_URL` / `_TOKEN` | P | sin setear (memoria por lambda, aviso al boot) | Martin | token **sí** | sa-east-1 ([EXTERNAL-CONFIG §4](EXTERNAL-CONFIG.md)). Recomendadas, no obligatorias: diferido por Martin el 09-nov hasta contratar Upstash |
+| `UPSTASH_REDIS_REST_URL` / `_TOKEN` | P | sin setear (memoria por lambda, aviso al boot) | Martin | token **sí** | sa-east-1 ([EXTERNAL-CONFIG §4](EXTERNAL-CONFIG.md)). Recomendadas, no obligatorias; **cargarlas antes de abrir el alta** (D-GO-3, 26-nov: sin ellas el límite de altas por IP es por lambda) |
 
 ### Interruptores de producto
 
@@ -192,7 +197,8 @@ contraseñas.
 | --- | --- | --- | --- | --- | --- |
 | `TENANT_ACCESS_ENFORCEMENT` | P | `banner` | Martin | no | `off`/`banner`/`enforce`. `enforce` cuando Martin decida |
 | `PLATFORM_MFA_ENFORCEMENT` | P | `off` | Martin | no | Enrolar el TOTP con `off` → `enforce` + redeploy |
-| `SIGNUP_MODE` | P | `open` | Martin | no | `assisted` = alta solo desde /plataforma |
+| `SIGNUP_MODE` | P | `open` (cualquier valor que no sea `assisted` cuenta como `open`) | Martin | no | `assisted` = alta solo desde /plataforma. Con el push del 26-nov queda `open` (decisión 4 de Martin) |
+| `NEXT_PUBLIC_GA_ID` | P | **vacía** (GA4 apagado) | Martin | no (es pública) | `G-XXXXXXXXXX`, forma `^G-[A-Z0-9]{4,20}$` (una forma rara frena el boot). Vacía hasta que los legales v2 estén vigentes. Es `NEXT_PUBLIC_`: cambiarla pide redeploy ([EXTERNAL-CONFIG §0.25](EXTERNAL-CONFIG.md#ga4-gsc)) |
 | `MAINTENANCE_MODE` / `MAINTENANCE_MESSAGE` | P | `off` / sin setear | Martin | no | `on` = 503 a todo salvo webhooks, health y crons. El mensaje es público (280) |
 | `DIRECTORY_MODE` | P | `off` | Martin | no | `off`/`preview`/`public` (directorio público) |
 | `NEXT_PUBLIC_PWA` | P | sin setear (= prendido) | Martin | no | `off` desregistra los service workers (emergencia, MB-D6) y con ellos corta el Web Push (CF2). Dejarla sin setear; el build siempre la define (vacía, ZF4) |
@@ -343,7 +349,7 @@ DATABASE_URL="<owner>" KINESOFT_CONFIRM_PROD=<ref> npx tsx scripts/set-platform-
 
 ```
 local (Docker, .env.local) → gate → commit (Martin) → prod precheck --pre → backup → db:prod:deploy
-  → precheck --post → push develop → main (Martin) → Vercel Production:
+  → precheck --post → push main (Martin; ff desde la rama de trabajo, después develop) → Vercel Production:
      prisma migrate deploy (no-op) → prisma generate → next build → vivo → smoke
 ```
 

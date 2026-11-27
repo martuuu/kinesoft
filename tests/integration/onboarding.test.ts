@@ -772,8 +772,9 @@ describe.skipIf(!RUN)("onboarding · alta del consultorio", () => {
 
     // VX-Z (decisión 24 del orquestador, default para Martin): un Titular que NO atiende (`ownerClinical=false`) en
     // un plan Individual (1 lugar) ocupa ese lugar sin agenda y no puede invitar a nadie que atienda: un consultorio
-    // sin salida. Esa alta nace en prueba CONSULTORIO, con los días de la fila CONSULTORIO del catálogo (o el default).
-    it("[VX-Z] alta web con ownerClinical=false nace en prueba CONSULTORIO (días de su fila del catálogo)", async () => {
+    // sin salida. Esa alta nace en prueba CONSULTORIO; desde GO-A1 (26-nov) con los días de la fila INDIVIDUAL (la de
+    // Consultorio se ignora: con 0 días el alta abierta nacía ACTIVE sin fin, un Consultorio gratis).
+    it("[VX-Z] alta web con ownerClinical=false nace en prueba CONSULTORIO (días de la fila Individual, GO-A1)", async () => {
       const before = await db.saasPlanConfig.findUnique({ where: { plan: "CONSULTORIO" } });
       try {
         if (before) await db.saasPlanConfig.update({ where: { plan: "CONSULTORIO" }, data: { trialDays: 9 } });
@@ -783,7 +784,8 @@ describe.skipIf(!RUN)("onboarding · alta del consultorio", () => {
         if (!r.ok) throw new Error(r.error);
         createdTenants.push(r.data.tenantId);
         const t = await db.tenant.findUniqueOrThrow({ where: { id: r.data.tenantId } });
-        const expected = initialSubscriptionFor("CONSULTORIO", before ? 9 : undefined, now);
+        const ind = await db.saasPlanConfig.findFirst({ where: { plan: "INDIVIDUAL", isPublic: true } });
+        const expected = initialSubscriptionFor("INDIVIDUAL", ind?.trialDays, now); // misma fecha: solo depende de los días
         expect(t.saasPlan).toBe("CONSULTORIO");
         expect(t.plan).toBe("STARTER");
         expect(t.subscriptionStatus).toBe("TRIALING");

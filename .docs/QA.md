@@ -5,15 +5,17 @@
 > lo crítico que sigue valiendo de ellas está resumido en el §2.
 >
 > **Orden:** §1 QA de producción por plan → §2 P0 (lo que no puede fallar) → §3 lo vigente de T3 a PP, F2, BC1, F1, DEC,
-> HCR (BC2), BC3, BC4, CZ, CF6a, CF6b y CF6c. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct
+> HCR (BC2), BC3, BC4, CZ, CF6a, CF6b, CF6c, CF6d, GA C6, GA C7 y GA WA2 → al final, **«Salida a prod GA · 26-nov»**. Marcá cada ítem ✅/❌. **Un 🔴 P0 en ❌ frena el pase a prod.** Desde el reset del 29/30-oct
 > **prod tiene un cliente vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en
 > el del cliente.
 >
-> **Estado (18-nov):** todo hasta CZ está **en prod desde el 16-nov** (push único M25…M33b, 63 migraciones). Falta el
-> humo post-push de «CZ» (abajo) y las listas de MB2 a BC4 en prod, en el consultorio de QA. En curso: **CF6** (§36 del
-> plan maestro, tres tandas con M36 → M39 y un solo push al final): **«CF6a»**, **«CF6b»** y **«CF6c»** (abajo) están
-> completas y listas para correr en local. En prod, CF6 se prueba recién después de su push único (humo §36.8, ítems 1-18,
-> repartidos entre las tres).
+> **Estado (26-nov):** todo hasta CZ está **en prod desde el 16-nov** (push único M25…M33b, 63 migraciones). Lo que sigue es
+> el **push único M36 → M42d** (diez migraciones; guía en [RUNBOOK «Push de la salida a prod del 26-nov»](MIGRACIONES-RUNBOOK.md#push-ga-26nov)):
+> **CF6a, CF6b, CF6c y CF6d** (humo §36.8 y §37.7) y **GA** (corridas 1-7 y la tanda WA2: «GA C6», «GA C7» y «GA WA2», abajo).
+> Todo eso se prueba en prod **recién después del push**, en consultorios de QA propios y **nunca en TMP**: la lista para
+> correr en prod, con la ruta, la acción y el texto esperado, es la de **«Salida a prod GA · 26-nov»** (al final). Falta además
+> el humo de «CZ» y de las listas de MB2 a BC4 en prod. Pendientes de consola que condicionan la QA: Mercado Pago y WhatsApp
+> en sandbox (ventanas acotadas, [EXTERNAL-CONFIG §0.26](EXTERNAL-CONFIG.md#salida-ga-26nov)) y GA4, que sale apagado hasta los legales v2.
 
 ## Cómo se corre
 
@@ -27,7 +29,7 @@
   - **Nunca `npm run dev` pelado** contra algo que no sea el Docker (desde INF-DEV se niega a arrancar contra un
     Supabase remoto) y nunca un Preview que comparta la base de prod (H6).
 - **Fechas siempre con `TZ=UTC`** (`dev:local` ya la fija): en AR-local los bugs de timezone no se ven.
-- **Prod: solo el §1, el «CF», el «CF2», el «CF3», el «CF3b», el «MB2», el «PP», el «BC1», el «F1», el «DEC», el «HCR» y el «BC3»** (dispositivos reales; el «HCR» y el «BC3» con los usuarios de TMP: el «HCR» solo mirando y sobre sus propios pacientes; el «BC3» mirando en TMP y escribiendo en el consultorio de QA), después del push y del postcheck, con los consultorios de `scripts/qa-tenants.ts` (o
+- **Prod: solo el §1, el «CF», el «CF2», el «CF3», el «CF3b», el «MB2», el «PP», el «BC1», el «F1», el «DEC», el «HCR», el «BC3» y la «Salida a prod GA · 26-nov»** (dispositivos reales; el «HCR» y el «BC3» con los usuarios de TMP: el «HCR» solo mirando y sobre sus propios pacientes; el «BC3» mirando en TMP y escribiendo en el consultorio de QA), después del push y del postcheck, con los consultorios de `scripts/qa-tenants.ts` (o
   uno de QA propio). Nada más del QA se corre contra prod, y nada sobre el consultorio del cliente.
 - Antes de marcar algo como manual, mirá la columna de cobertura: si dice **QA-M** (integración
   `tests/integration/plan-routing-matrix.test.ts`) o **QA-E** / **E2E** (Playwright, `tests/e2e/*.spec.ts`), ya corre
@@ -2649,7 +2651,7 @@ con sesión recién en staging (sobre http las cookies `Secure` no quedan). Nunc
 
 Tanda pre-push WA2 de GA (M42c y M42d; ADR-062). Hallazgos, defaults y preguntas en
 [AUDIT «Ronda GA · WA2»](AUDIT.md#ronda-ga-wa2). Cubierto por E2E: `[GA-WA2-E2E1..7]` (`tests/e2e/ga-wa2.spec.ts`) y
-`[GA-BK-E2E1..2]` (`ga-bk-nuevo-turno.spec.ts`), más `npm run diagnose:whatsapp` con el simulador (19 ✓). A mano en Chrome
+`[GA-BK-E2E1..2]` (`ga-bk-nuevo-turno.spec.ts`), más `npm run diagnose:whatsapp` con el simulador (S1..S13 del alta clásica y S14..S19 de la coexistencia, 19 ✓; contra Meta real, `--sandbox` y `--sandbox --coexistence`, §0.13 de EXTERNAL-CONFIG). A mano en Chrome
 con ventana (puerto ≥ 3200), a 390, 1366×695 y 1728; WhatsApp siempre con el Meta falso (`npm run dev:local`), nunca contra
 Meta real. Nunca en TMP; en prod, en el consultorio de QA.
 
@@ -2733,3 +2735,229 @@ Meta real. Nunca en TMP; en prod, en el consultorio de QA.
 - [ ] Pie de toda página pública: «Botón de arrepentimiento» y «Darme de baja» → formulario sin login, mensaje ya escrito,
   número de pedido en pantalla; el ticket llega a Plataforma › Tickets con el tema «Arrepentimiento» o «Baja». Con sesión
   abierta tampoco pide nada.
+
+## <a id="salida-ga-26nov"></a>Salida a prod GA · 26-nov (checklist de QA manual en prod)
+
+Salida a producción del push único **M36 → M42d** (CF6 + CF6d + GA + WA2), plan §14.7 de `…-nifty-flask.md`. Se corre
+**después del push, del `--post` y del paso D** ([RUNBOOK «Push de la salida a prod del 26-nov»](MIGRACIONES-RUNBOOK.md#push-ga-26nov)),
+siempre en **consultorios de QA propios** (el alta abierta permite crearlos; `scripts/qa-tenants.ts` o uno creado a mano con un
+email descartable) y **nunca en TMP**. Reglas del 26-nov: `SIGNUP_MODE=open`; GA4 apagado (`NEXT_PUBLIC_GA_ID` vacía);
+`SAAS_BILLING_MODE=off` siempre; Mercado Pago y WhatsApp en **sandbox**, en ventanas acotadas (D-GO-1 y D-GO-2,
+[EXTERNAL-CONFIG §0.26](EXTERNAL-CONFIG.md#salida-ga-26nov)). Marcá cada casilla con fecha; un ❌ en alta, portal o Caja frena
+abrir el alta a más gente. Texto esperado = literal del código (archivo entre paréntesis); `[verificar en pantalla]` = no se
+pudo sacar del código y hay que leerlo en la pantalla real. Fecha de la corrida: ____ · Quién: ____ · Consultorio de QA: ____
+
+### 1 · Alta del consultorio (`SIGNUP_MODE=open`)
+
+- [ ] **`/signup`, vista:** título «Creá tu consultorio»; bajada «Plan Individual con 30 días gratis. No te pedimos medio de
+  pago.»; primer punto «30 días gratis, sin medio de pago.»; botones «Continuar con Google» (y Facebook si está prendido) y
+  separador «o con tu email»; campos «Nombre y apellido», «Email», «Contraseña»; pie «¿Ya tenés cuenta? Ingresá»
+  (`components/screens/signup-screen.tsx`, `components/screens/auth-feedback.ts:143`).
+- [ ] **Casilla legal obligatoria:** la casilla dice «Acepto los Términos y condiciones y la Política de privacidad.» y viene
+  **sin tildar** (`components/legal/legal-accept.tsx:59`). Con «Crear cuenta» sin tildarla: no envía (el navegador la marca como
+  obligatoria) y, si llega al server, «Para seguir, aceptá los Términos y la Política de privacidad.» (`lib/legal.ts:63`).
+- [ ] **Alta con email:** tildar, «Crear cuenta» (en curso: «Creando tu cuenta…») → pantalla «Revisá tu email» con «Te mandamos
+  un email para confirmar tu cuenta.», «Lo enviamos a <email>…» y el botón «Reenviar el email» (`signup-screen.tsx:262-285`,
+  `lib/auth.ts:70`).
+- [ ] **Mail de confirmación, abierto en el celular:** asunto «Confirmá tu email para Consultorio Online», título «Confirmá
+  tu email», botón «Confirmar mi email» (`lib/email/templates.ts:428-434`). El link abre `/onboarding` logueado, sin pedir
+  contraseña de nuevo.
+- [ ] **Email ya registrado:** repetir el alta con el mismo email → **la misma pantalla** «Revisá tu email» con el mismo
+  mensaje (no revela que la cuenta existe) y, en el buzón, el mail «Ya tenés una cuenta en Consultorio Online» con título
+  «Ya tenés una cuenta» (`templates.ts:481`).
+- [ ] **Alta con Google:** en el paso 1 (junto al botón «Continuar con Google») se lee «Si continuás con Google, aceptás los
+  Términos y la Política de privacidad.» (`components/auth/social-buttons.tsx:70`: el alta social acepta con esta nota, no con
+  la casilla). Termina en `/onboarding` con la cuenta ya verificada.
+- [ ] **`/onboarding`, el recorrido** (pasos con su eyebrow «Paso N · …»; la numeración exacta, [verificar en pantalla]):
+  - **Consultorio:** «Contanos de tu consultorio»; campos «Nombre del consultorio», «Teléfono», «WhatsApp», «Email público»;
+    «Tipo de consultorio» con «Kinesiología y osteopatía» y «Clínica general (otras especialidades)»; «¿Atendés pacientes?» con
+    «Sí, atiendo» y «No, organizo el consultorio»; botón «Crear consultorio» (`steps-basic.tsx:172-322`).
+  - **Sede:** «¿Dónde atendés?» (o «¿Dónde queda el consultorio?» si no atiende), botón «Guardar y seguir».
+  - **Horario:** «¿En qué horario abre el consultorio?».
+  - **Tu horario** (solo si atiende): «¿Qué días atendés vos?».
+  - **Servicios:** «¿Qué servicios ofrecés?»; la duración se elige **de a 15 min** (grilla de `lib/service-durations.ts`), «Seguir».
+  - **Obras sociales:** «¿Con qué obras sociales trabajás?»; «Particular» ya creada, con «Pacientes sin obra social» y el campo
+    «Precio particular»; botón «Seguir» o «Seguir solo con Particular».
+  - **Equipo:** «Equipo (opcional)», «¿Trabajás con más gente?» (o «¿Quiénes atienden?» si no atiende); invitar a un email
+    descartable → fila «<email> · <rol> · pendiente»; botón «Seguir» (sin invitar, «Ahora no»).
+  - **Listo:** «Tu consultorio está listo», con el resumen (Consultorio, Sede, Horario del consultorio, Tu horario, Servicios,
+    Obras sociales, Equipo) y «Editar» / «Completar» por fila; botón «Ir a mi agenda» (o «Ir al panel» si no atiende).
+- [ ] **Dirección pública (paso Consultorio, «Tu dirección»)**, con 3 casos:
+  - **Libre:** «Libre. La página de tu consultorio va a estar en <host>/<slug>».
+  - **Tomada** (probar con el slug de otro consultorio de QA): «<host>/<slug>: Esa dirección ya la usa otro consultorio. Elegí
+    otra.» y chips «Libres:» con 2-3 sugerencias que se pueden tocar.
+  - **Reservada** (probar `precios`, `ayuda`, `kinesiologia`): «Esa dirección está reservada para una página del sitio. Elegí
+    otra.» con sugerencias (`lib/onboarding-logic.ts:141-145`). Una forma inválida: «Usá de 3 a 40 letras, números o guiones.»
+- [ ] **«Tu consultorio está listo» → `/agenda`** (o `/dashboard` si no atiende) con el botón «Ir a mi agenda».
+- [ ] **Plan y uso del Titular que atiende:** Configuración → «Plan y uso»: estado «En prueba» y «Te quedan 30 días de prueba
+  (hasta el <fecha>).» (`lib/tenant-plan-usage-logic.ts:78-135`; puede decir 29 el mismo día según la hora). Plan **Individual**
+  [verificar en pantalla el nombre del plan].
+- [ ] **Repetir el alta con «No, organizo el consultorio»** (otro email descartable): en el paso Consultorio, la ayuda dice
+  «Si no atendés, arrancás con la prueba del plan Consultorio para sumar a quienes atienden.»
+  (`steps-basic.tsx:61-69`). Al terminar: Configuración → «Plan y uso» en **plan Consultorio con la prueba de 30 días** (los días
+  de la fila Individual, A1 del plan §14.3, `[GA-GO-ALTA1..2]`): «En prueba» y «Te quedan 30 días de prueba…». **Un ❌ acá
+  (estado «Activa» sin fin, o 0 días) frena abrir el alta**: es Consultorio gratis sin fin.
+
+### 2 · Primer uso (consultorio de QA, primer día)
+
+- [ ] **Turnero apagado:** una cuenta nueva no atiende turnos online. Configuración → «Turnero y portal» → tarjeta «Turnero del
+  consultorio» → interruptor «Turnos online»: prenderlo (se muestra el link público y el texto «Tus pacientes reservan solos desde
+  un link público.», `general-panel.tsx:1016-1043`). Los profesionales que quieras ofrecer, con «Aparece en el turnero online» en
+  «Profesionales». Abrir el link en una ventana privada: el turnero abre.
+- [ ] **Modal «Nuevo turno»** (agenda → «Nuevo turno»): servicio → días con libres → horas; «¿Otro horario?» despliega la hora manual;
+  probar a **1366 px** y a **390 px** (sin desborde; a 1366×695 con el alta de paciente abierta los horarios piden scroll, conocido).
+  Detalle en «GA WA2 › Modal Nuevo turno (BK)» arriba.
+- [ ] **Teléfonos (`PhoneInput`) en el alta de paciente:** un celular argentino («11 5555-1234» → «Se guarda como +54 9 11 5555-1234»
+  y «WhatsApp ✓»); un fijo («11 4555-1234» → «Es un fijo: no sirve para WhatsApp» donde se pide celular); un extranjero («+598 …» →
+  «Número del exterior»). Detalle en «GA WA2 › PhoneInput en cada superficie (TEL)».
+
+### 3 · Portal del paciente (`PORTAL_AUTH_MODE=link`, el default)
+
+Con un paciente de QA que tenga **un email tuyo descartable**.
+
+- [ ] **Invitar:** perfil del paciente → botón «Enviar al portal» (si ya tiene cuenta, «Reenviar portal»; mientras envía,
+  «Enviando…») (`components/patients/profile/hero.tsx:622`). Mail con asunto «<consultorio> te dio acceso a tu portal de
+  paciente», título «Tu portal de paciente» y botón «Entrar a mi portal» (más el segundo link si venció el primero:
+  `lib/email/templates.ts:355-381`).
+- [ ] **`/portal/vincular`:** la pantalla dice «<consultorio> te invita a su portal de pacientes», con los beneficios («Ver tus
+  turnos, cambiarlos o cancelarlos»…), el botón **«Aceptar invitación»** (en curso «Vinculando…»), «No soy yo · usar otra cuenta» y
+  «La invitación vence el <fecha>» (`app/(portal)/portal/vincular/page.tsx:174-181`). *(El plan lo llamaba «Vincular»: el rótulo
+  real es «Aceptar invitación».)*
+- [ ] **Ingreso por link y incorporación:** primer ingreso sin Términos aceptados → `/portal/incorporacion`: «Completá tus datos»,
+  «Es una sola vez…», campos «Nombre», «Apellido», «Celular» y la casilla «Acepto los Términos y condiciones y la Política de
+  privacidad.» (`app/(portal)/portal/incorporacion/page.tsx:110`, `components/portal/auth/onboarding-form.tsx:103-135`). Los datos
+  vienen precargados tal como los cargó el consultorio. Después → `/portal/bienvenida`: «¡Listo, <nombre>!» y «Encontramos tus
+  turnos en este consultorio. Desde ahora los ves acá.» (`bienvenida/page.tsx:67-75`).
+- [ ] **Hub y consultorio:** `/portal` (hub, marca de la plataforma) y `/portal/c/<slug>` (solo la marca del consultorio). El botón
+  «Sacar turno» abre el turnero con los datos del paciente.
+- [ ] **Sacar turno** respetando los plazos del portal (cargados antes en «Turnero y portal»): el turno aparece en «Mis turnos».
+- [ ] **Cambiar día y horario** (detalle del turno → «Cambiar día y horario»): «Elegí otro día», «Elegí un horario», «Mismo
+  servicio y profesional. Te quedan N cambios para este turno.», «Confirmá el cambio» (Antes / Ahora), «Confirmar cambio» →
+  «Listo, cambiamos tu turno». Al agotar los cambios: «Ya hiciste los cambios que se pueden hacer desde acá. Escribile al
+  consultorio.» (`lib/portal-self-service-copy.ts:113-146`, `:294`).
+- [ ] **Cancelar con plazo:** «Cancelar turno» → «¿Cancelar tu turno?» → «Sí, cancelar turno» / «No, mantener el turno» →
+  «Cancelaste el turno. Le avisamos al consultorio.» (`portal-self-service-copy.ts:44-66`).
+- [ ] **Cancelar sin plazo:** con seña o cargo configurado, «Cancelar igual» → «¿Cancelar igual?» con «Ya pasó el plazo para
+  cancelar sin costo.» y lo que se pierde; sin seña ni cargo, «Escribile al consultorio» con «Copiar mensaje» / «Mensaje copiado»
+  (`portal-self-service-copy.ts:88-102`).
+- [ ] **Documento compartido:** desde la ficha, compartir un documento con el paciente → mail «Tenés un documento nuevo de
+  <consultorio> en tu portal» (botón «Ver mis documentos») → el PDF abre en el portal. **Anular** el documento desde la ficha: desaparece
+  del portal y llega el mail «<consultorio> actualizó un documento de tu portal» (título «Documento no disponible», botón «Ir a mis
+  documentos») (`templates.ts:759`, `:789`).
+- [ ] **Ejercicios y `/e/<code>`:** un ejercicio compartido llega al portal; el link corto `/e/<code>` abre sin sesión
+  [verificar en pantalla el título de la página].
+- [ ] **Pedido de cambio de celular:** «Mis datos» → pedir el cambio: se ve «11 xxxx-xxxx» (formato nacional), nunca el `+549…`
+  crudo.
+- [ ] **Mi cuenta → «Cerrar sesión en todos lados»** (`components/portal/profile/profile-copy.ts:17,116`): cierra también otra
+  pestaña o navegador abierto con la misma cuenta; al volver a entrar pide el link.
+- [ ] **Invitado del turnero → «Creá tu cuenta» → `/portal/reclamar`:** sacar un turno en el turnero **sin** cuenta; en la pantalla
+  del resultado, «Creá tu cuenta» («Podés seguir tus turnos, cancelarlos, modificar datos y tener un seguimiento con tu
+  profesional.») y el botón «Crear mi cuenta» (`components/booking/result-extras.tsx:37-39`). Al terminar, la ficha queda
+  vinculada y el turno aparece en «Mis turnos».
+- [ ] **PWA en un iPhone real:** Safari → Compartir → «Añadir a pantalla de inicio»; abre en pantalla completa con el icono del
+  consultorio (`manifest.webmanifest` del portal); entrar, cerrar y volver a abrir sin perder la sesión.
+
+### 4 · Caja (sin Mercado Pago)
+
+- [ ] **Cobro a mano:** en un turno realizado (drawer del turno o `/sala`), «Registrar cobro» con «Importe» y el medio de pago
+  elegido a mano (sin preselección) → «Marcar pagado · $…» (`components/scenes/cobro.tsx:28`). El cobro entra en `/caja`.
+- [ ] **`/caja`** («Caja»): «Cobrado hoy» por profesional, «Por medio de pago» y «Reparto vigente» (con un reparto cargado en
+  Mi agenda: el profesional que destina ve «Destina» y el que recibe, «Recibe»; `components/caja/caja-view.tsx:33-52`). El total
+  coincide con lo cobrado.
+- [ ] **Cargo por ausencia cobrado a mano:** marcar un turno «Ausente» con la multa prendida → «¿Cobrar cargo por ausencia de $X?» →
+  «Cobrar cargo por ausencia» / «Cobrar $X» (`components/billing/fee-collect-modal.tsx:48-54`); el chip «Debe $X» desaparece y el
+  cobro entra una sola vez en `/caja`.
+
+### 5 · Mercado Pago sandbox (ventana acotada, D-GO-1)
+
+**Ventana:** avisar antes a TMP; el sandbox es **global** (no hay lista de consultorios). Al terminar se vuelve a `off`.
+
+- [ ] **Consola de Mercado Pago** (EXTERNAL-CONFIG §0.12): app con OAuth + PKCE, scopes `offline_access read write`, redirect
+  `/api/mp/oauth/callback`, webhook de Pagos a `/api/webhooks/mercadopago`, 3 usuarios de prueba (cuáles y para qué, en EXTERNAL-CONFIG §0.12).
+- [ ] **Vercel › Production:** `MP_CONNECT_MODE=sandbox`, `MP_OAUTH_CLIENT_ID`, `MP_OAUTH_CLIENT_SECRET`, `MP_CONNECT_WEBHOOK_SECRET`
+  (`SECRET_BOX_KEYS` ya cargada) → **redeploy**. `SAAS_BILLING_MODE` **sigue en `off`**.
+- [ ] **Diagnóstico:** `npm run diagnose:mp-connect -- --sandbox …` S1..S16 en verde (los argumentos, en EXTERNAL-CONFIG §0.12).
+- [ ] **Conectar:** Configuración → «Mi Mercado Pago» (profesional) y «Mercado Pago del consultorio» (Titular) → «Conectar
+  Mercado Pago» (pide la verificación en dos pasos) → autorizar con el usuario vendedor de prueba → cuenta «Conectada» con la
+  insignia «Cuenta de prueba» (`lib/online-payments-copy.ts:225-247`).
+- [ ] **Turnero con cobro Obligatorio** (Configuración → «Cancelaciones, seña y ausencias» o la ficha del profesional → «Seña
+  online» → «Cobro» = «Obligatoria»: «El turno se confirma solo si paga.»):
+  - **Pago aprobado** (comprador de prueba): vuelve a «¡Turno confirmado!» con «Recibimos tu pago. Abajo tenés los detalles y el
+    comprobante.» (`components/booking/booking-result.tsx:130-140`).
+  - **Pago rechazado:** «El pago no se completó» con «Te quedan N min para pagar» y «Intentar de nuevo»
+    (`booking-result.tsx:199-202`).
+  - **A los 15 min sin pagar:** «Se terminó el tiempo para pagar» con «Ya no tenés el horario reservado. Elegí otro para
+    reservar.» y «Elegir otro horario».
+- [ ] **Turnero con cobro Opcional** (con seña): el paso de pago ofrece «Reservar y pagar en el consultorio» y «Pagar ahora con
+  Mercado Pago» **sin preselección** (`components/booking/wizard/payment-choice.tsx:29-30`); «Pagar ahora» rechazado → «El pago no se
+  completó» con «No te preocupes: tu turno quedó reservado y lo pagás en el consultorio.»
+- [ ] **Link de pago desde el turno:** drawer del turno → «Generar link de pago» (luego «Copiar», «WhatsApp», «Enviar link de
+  pago», «Anular») → abrir `/pagar/<token>` en una ventana privada y pagar con el comprador de prueba → `/pagar` dice «¡Pago
+  recibido!» → en la agenda el turno
+  muestra «Pagado por Mercado Pago» (`lib/online-payments-copy.ts:143-153`).
+- [ ] **Reintegrar:** desde `/cobros`, «Reintegrar» → «¿Reintegrar $X?» → «Reintegrar» → el turno pasa a «Reintegrado por Mercado
+  Pago» (`online-payments-copy.ts:336-338`, `:144`).
+- [ ] **Cobros y Caja:** el cobro sale en `/cobros` y **una sola vez** en `/caja`.
+- [ ] **Plataforma › Sistema:** muestra el último webhook recibido.
+- [ ] **Cerrar la ventana:** `MP_CONNECT_MODE=off` + redeploy; Configuración › «Mercado Pago del consultorio» deja de ofrecer
+  conectar y el turnero reserva sin cobro online.
+
+### 6 · WhatsApp sandbox (después de los pasos 1-5 de Meta, EXTERNAL-CONFIG §0.13)
+
+Con la app de Meta en modo desarrollo (solo los testers completan el alta) y en un consultorio de QA (D-GO-2).
+
+- [ ] **Vercel › Production:** `WHATSAPP_MODE=sandbox`, `WHATSAPP_APP_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_CONFIG_ID`,
+  `WHATSAPP_WEBHOOK_VERIFY_TOKEN` (≥ 32 caracteres) y `WHATSAPP_SIGNUP_FEATURE=whatsapp_business_app_onboarding` → **redeploy**.
+- [ ] **Diagnóstico de supuestos S1..S19:** `npm run diagnose:whatsapp -- --sandbox …` (S1..S13: alta clásica, plantillas, envío, webhook
+  firmado y `PARTNER_REMOVED`) y la corrida `--sandbox --coexistence` (S14..S19: popup de coexistencia sin `/register`, número ya en
+  la Cloud API, plantillas con las 7, desconexión desde la app). Todo en verde antes de conectar un número. Los argumentos, en
+  `scripts/diagnose-whatsapp.ts:59-65` y EXTERNAL-CONFIG §0.13.
+- [ ] **Configuración › «WhatsApp»:** «Conectá el WhatsApp del consultorio» → «Conectar» (step-up de 2FA; popup de Meta) →
+  «Conectamos el WhatsApp del consultorio.»; «Plantillas de mensajes» **n/7** aprobadas (con las dos de cancelación; mientras
+  Meta revisa, «En revisión de Meta»); «Enviar un mensaje de prueba» → «Enviar prueba» → «Mandamos el mensaje de prueba…»
+  (`components/configuracion/panels/whatsapp-panel-logic.ts:57-116`).
+- [ ] **«Mi WhatsApp» con coexistencia** (`?tab=mi-whatsapp`): «Conectar mi WhatsApp» con la opción «Usar el número que ya tengo en
+  la app WhatsApp Business» → insignia «También en la app» y la «Respuesta automática» **apagada** («La respuesta automática arranca
+  apagada: los mensajes los leés vos en la app.») (`lib/whatsapp/copy.ts:193-199`, `my-whatsapp-panel.tsx:72-108`).
+- [ ] **«Avisos por WhatsApp activados por defecto»** (Titular o co-titular): «Activar por defecto» pide tildar «Acepto la
+  declaración» — «Confirmo que el consultorio le informa a cada paciente, al cargarlo, que va a recibir avisos de sus turnos por
+  WhatsApp y que puede darse de baja respondiendo BAJA.»; sin tildar, «Para activarlo tenés que aceptar la declaración.»
+  (`lib/whatsapp/copy.ts:171-188`).
+- [ ] **Alta de paciente con la casilla tildada:** la casilla viene tildada con el texto a la vista («Vas a recibir por WhatsApp
+  avisos de tus turnos (cuando se agendan, se reprograman, se cancelan y el día anterior) desde el número del consultorio o del
+  profesional que te atiende. Los mensajes no incluyen datos de salud. Podés darte de baja cuando quieras respondiendo BAJA.») y se
+  puede destildar (`lib/whatsapp/copy.ts` `WA_CONSENT_TEXT`).
+- [ ] **Turnero a 390 px:** la casilla pretildada con el mismo texto; un teléfono fijo da error.
+- [ ] **Turno agendado → aviso:** en el drawer del turno, «Historial de WhatsApp»: «Turno agendado» pasa de «Enviado» a
+  «Entregado» y «Leído» (`WA_MESSAGE_STATUS_LABEL`).
+- [ ] **El equipo cancela un turno que el paciente conocía:** sale «Turno cancelado» en el historial.
+- [ ] **Recordatorio manual:** «Enviar recordatorio por WhatsApp» → el paciente toca «Confirmo» → en la tarjeta del turno el badge
+  «Confirmó». Un segundo envío enseguida: «Ya se mandó un recordatorio hace poco. Probá de nuevo en unos minutos.»
+- [ ] **BAJA:** el paciente responde BAJA → en su ficha «Se dio de baja por WhatsApp» y no sale ningún aviso más
+  (`components/patients/whatsapp-consent-field.tsx:195`).
+- [ ] **Respuesta automática editada:** las variables `{consultorio}`, `{telefono}`, `{email}`, `{turnero}`; «Así la ve el
+  paciente» (vista previa); «Usar el texto de siempre» la restaura (`lib/whatsapp/copy.ts:225-246`).
+- [ ] **El Titular desconecta el número de un profesional:** «Desconectar el número de este profesional» con la confirmación
+  «Se dejan de mandar avisos desde ese número y se cancelan sus mensajes en cola…» (`WA_PRACTITIONER_ACCOUNT_COPY`).
+- [ ] **Plataforma › WhatsApp:** una fila por cuenta (consultorio o profesional) y «Resincronizar plantillas» completa las que
+  falten.
+- [ ] **Recordatorio de las 18:00 por cron:** se mira **al día siguiente** (un turno agendado para pasado mañana con la casilla
+  aceptada recibe el recordatorio a las 18:00 AR del día anterior).
+- [ ] **Si se termina la QA sin Meta en verde:** `WHATSAPP_MODE=off` + redeploy.
+
+### 7 · Suscripción (MPS): no se prueba en prod
+
+- [ ] Con `SAAS_BILLING_MODE=off`, Configuración → «Facturación» muestra «Plan <plan> · …» y, si está en prueba, «Estás en la
+  prueba hasta el <fecha>: hasta entonces no se cobra nada.» y **«Todavía no estamos cobrando desde la app.»**
+  (`components/configuracion/panels/billing-panel.tsx:54,164`). No aparece ningún botón de «Dar de baja la suscripción» ni de débito.
+- [ ] La suscripción con Mercado Pago (`suscripcionMp`) se prueba solo con el E2E del Mercado Pago falso (ya verde), hasta BIL o staging
+  (D-GO-1). Queda documentada en el manual con `requiere: suscripcionMp`.
+
+### Cierre de la checklist
+
+- [ ] Los puntos 1 a 4 en ✅ (alta, primer uso, portal y Caja) y el 7. Los puntos 5 y 6, en ✅ o con `MP_CONNECT_MODE=off` /
+  `WHATSAPP_MODE=off` ya restaurados y anotado por qué.
+- [ ] Hallazgos nuevos → AUDIT («Ronda GA · salida a prod (26-nov)»), con bloque A/B/C/D/E.
+
+> La misma información, para los usuarios, vive en el manual: [`.docs/manual/`](manual/) (un archivo por área; la descarga del
+> completo es `npm run manual:build`).

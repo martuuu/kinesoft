@@ -65,7 +65,9 @@ const CLINICAL_OPTIONS: ReadonlyArray<{ value: boolean; label: string }> = [
 export const OWNER_CLINICAL_HELP =
   "Si no atendés, no vas a tener agenda propia ni ver historias clínicas. Lo podés cambiar después desde Configuración. " +
   // VX-Z (B4): el alta de un Titular que no atiende arranca la prueba de CONSULTORIO (un Individual sin nadie que
-  // atienda no sirve); sin decirlo, el cambio de plan aparecía sin explicación.
+  // atienda no sirve); sin decirlo, el cambio de plan aparecía sin explicación. GA · GO-A1 (26-nov): esa prueba usa los
+  // días de la fila Individual (antes los de Consultorio, 0: nacía sin prueba y la frase mentía). Sin el número a
+  // propósito: los días son del catálogo y este paso no los recibe.
   "Si no atendés, arrancás con la prueba del plan Consultorio para sumar a quienes atienden.";
 
 /**

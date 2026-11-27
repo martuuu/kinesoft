@@ -67,6 +67,7 @@ import {
 } from "./whatsapp-panel-logic";
 import { WaSignupPendingButtons, WhatsAppConnectBlock, signupPending, useWhatsAppSignup } from "./whatsapp-connect-block";
 import { WhatsAppAutoReplyEditor } from "./whatsapp-auto-reply-editor";
+import { WhatsAppGuide } from "./whatsapp-guide";
 
 export const MY_WA_COPY = {
   connect: "Conectar mi WhatsApp",
@@ -307,6 +308,8 @@ function MyWhatsAppView({
 
   return (
     <div style={{ display: "grid", gap: 16 }} data-my-wa-panel data-wa-state={state}>
+      {/* GO-A5: instructivo (abierto sin cuenta conectada, plegado con «Conectado»). Con off el panel ya cortó arriba. */}
+      <WhatsAppGuide variant="own" connected={state === "connected"} coexistence={panel.coexistenceAvailable || live?.coexistence === true} />
       <Card style={{ padding: 18, display: "grid", gap: 12 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <EyebrowLabel>{WA_PRACTITIONER_ACCOUNT_COPY.tabLabel}</EyebrowLabel>
