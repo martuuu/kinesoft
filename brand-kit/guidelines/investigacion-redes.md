@@ -390,6 +390,9 @@ Todos son carruseles 4:5 (1080 × 1350), salvo que se indique. Leyenda legal en 
 - **Objetivo:** que se entienda en 30 segundos qué plan corresponde y cuánto sale. **Requiere** §0.1 puntos 1, 2, 4, 5 y 6.
 - **Formato:** carrusel de 6 piezas.
 
+> **Histórico (29-nov):** esta propuesta tenía montos; las redes salen **sin precios** (decisión 4 de WA2) y los
+> vigentes son $ 23.400 / $ 78.900 / $ 136.900 (BRAND.md §8.1).
+
 | # | Titular | Texto de la imagen |
 |---|---|---|
 | 1 | «Elegí tu plan.» | «Precios finales por mes. Todos con 14 días de prueba, sin tarjeta.» |

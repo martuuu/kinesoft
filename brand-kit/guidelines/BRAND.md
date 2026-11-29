@@ -295,16 +295,16 @@ oferta**.
 
 ### 8.1 Cómo se muestran los precios en la web (regla de §2b y §2c)
 
-Los valores son los de la migración M42d (tanda WA2): Individual $ 29.900, Consultorio $ 79.900, Clínica $ 139.900 por
-mes; pagando el año, **15 % menos**; Sitio $ 149.000 por única vez; prueba de **30 días sin tarjeta** en Individual
+Los valores son los de la migración M42d (tanda WA2, con el ajuste de Martin del 29-nov): Individual $ 23.400, Consultorio
+$ 78.900, Clínica $ 136.900 por mes; pagando el año, **15 % menos**; Sitio $ 149.000 por única vez; prueba de **30 días sin tarjeta** en Individual
 (Consultorio y Clínica en 0 hasta BIL); oferta lanzamiento desde el día del push **hasta el 31-03-2027**. Son datos de
 Plataforma: si cambian ahí, manda Plataforma.
 
 | Plan | En grande: por mes, pagando el año | Más chico, **sin tachar** | Total por año |
 |---|---|---|---|
-| Individual · 1 usuario | **$ 25.415** | Precio regular: $ 29.900 por mes | $ 304.980 |
-| Consultorio · hasta 5 usuarios | **$ 67.915** | Precio regular: $ 79.900 por mes | $ 814.980 |
-| Clínica · hasta 10 usuarios | **$ 118.915** | Precio regular: $ 139.900 por mes | $ 1.426.980 |
+| Individual · 1 usuario | **$ 19.890** | Precio regular: $ 23.400 por mes | $ 238.680 |
+| Consultorio · hasta 5 usuarios | **$ 67.065** | Precio regular: $ 78.900 por mes | $ 804.780 |
+| Clínica · hasta 10 usuarios | **$ 116.365** | Precio regular: $ 136.900 por mes | $ 1.396.380 |
 | Libre | A medida | | |
 
 - El precio grande lleva siempre al lado **«por mes, pagando el año»**. Sin esa aclaración, el número engaña.
@@ -312,7 +312,7 @@ Plataforma: si cambian ahí, manda Plataforma.
 - No decir «en todos los planes» por la prueba.
 - **Sitio web:** con la oferta lanzamiento va **bonificado** (nunca «gratis») pagando el año en Consultorio o Clínica.
   En Individual se muestra el precio.
-- Formato: `$ 67.915` (signo, espacio fino, punto de miles, sin decimales). Nunca «+ IVA»: son precios finales.
+- Formato: `$ 67.065` (signo, espacio fino, punto de miles, sin decimales). Nunca «+ IVA»: son precios finales.
 
 ### 8.2 Lo que lleva toda pieza con prueba gratis u oferta
 

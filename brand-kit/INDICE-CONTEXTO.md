@@ -56,7 +56,7 @@ solo lo que haga falta. Rutas relativas a `kinesoft/`.
 
 Paleta Sky/Navy/Lima, el Sello C y sus animaciones (A1-A6, C1-C2), los patrones (Ondas, Trama, Cadena, Bruma), el elenco
 ficticio (Consultorio Almagro), los textos de cada pieza, los planes (Individual, Consultorio, Clínica, Libre) y sus
-precios ($ 29.900 / 79.900 / 139.900, −15 % anual, Sitio $ 149.000, prueba de 30 días, oferta hasta el 31-03-2027), y el
+precios ($ 23.400 / 78.900 / 136.900 desde el 29-nov, −15 % anual, Sitio $ 149.000, prueba de 30 días, oferta hasta el 31-03-2027), y el
 vocabulario de salud.
 
 ## 4. Si cambia algo acá
