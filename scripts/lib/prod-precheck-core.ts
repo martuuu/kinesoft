@@ -150,9 +150,9 @@ export const PENDING_MIGRATIONS = [
   // `PendingKey` pasa a "M36" | … | "M42c". Va DESPUÉS de M42b en el push único, antes del deploy del código.
   { key: "M42c", name: "20261125130000_ga_wa2_whatsapp_v2", sha256: "699ced5ae0600ce177624d91ca0516ceb9de93d796ac33c9427a2b1fb3ddf78c" },
   // GA WA2 W0b (PRC-MIG, 25-nov): SOLO DATOS. Precios de lista, prueba de Individual de 30 días, vigencia de la oferta
-  // lanzamiento y etapa anual (decisiones 3 y 6 de Martin del 24-nov; SQL de wip-20/ga-wa2-design.md §D). Mismo literal:
+  // lanzamiento y etapa anual (decisiones 3 y 6 de Martin del 24-nov, montos del 29-nov; SQL de ga-wa2-design.md §D). Mismo literal:
   // `PendingKey` pasa a "M36" | … | "M42d". Va DESPUÉS de M42c en el push único, antes del deploy del código.
-  { key: "M42d", name: "20261127120000_ga_precios_lista_anual", sha256: "3e2857bb835851502585c6d98b2cfa0b8c865ed5a202608a2553fd7bdf46abbf" },
+  { key: "M42d", name: "20261127120000_ga_precios_lista_anual", sha256: "c2bb53aa2f897d1473ab6d2be811dd3e3fb89caeca8e6ad3b7ae75c41dd09bc2" },
 ] as const satisfies readonly { key: string; name: string; sha256: string }[];
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
@@ -4742,15 +4742,15 @@ export async function m42cRowsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "
 // push único DESPUÉS de M42c, ANTES del deploy. Los valores de acá son los del SQL: `tests/unit/ga-prc-precheck.test.ts` los
 // compara contra el archivo ([GA-PRC-PRE2]). Ningún detalle trae nombres ni mails: planes, conteos e ids de fila.
 
-/** Precios de lista por mes, en centavos (decisión 3 de Martin del 24-nov). Libre no: es a medida. */
-export const M42D_PRICES = { INDIVIDUAL: 2990000, CONSULTORIO: 7990000, CLINICA: 13990000 } as const;
+/** Precios de lista por mes, en centavos (decisión 3 de Martin del 24-nov; montos ajustados el 29-nov). Libre no: es a medida. */
+export const M42D_PRICES = { INDIVIDUAL: 2340000, CONSULTORIO: 7890000, CLINICA: 13690000 } as const;
 export type M42dPlan = keyof typeof M42D_PRICES;
 export const M42D_PLANS = Object.keys(M42D_PRICES) as M42dPlan[];
 /** Prueba de Individual: de los 14 de M8 a 30 (Consultorio y Clínica siguen en 0 hasta BIL). */
 export const M42D_TRIAL = { plan: "INDIVIDUAL", from: 14, to: 30 } as const;
 /** Fin de la oferta lanzamiento (decisión 6 de Martin): desde el día AR en que corre M42d hasta este, inclusive. */
 export const M42D_LAUNCH_ENDS_ON = "2027-03-31";
-export const M42D_NOTE_PRICE = "Precio de lista inicial (M42d, decisión de Martin del 24-nov)";
+export const M42D_NOTE_PRICE = "Precio de lista inicial (M42d, decisión de Martin del 29-nov)";
 /** Ids deterministas de las filas de historial que escribe (y su auditoría: `'m42d:' || id`). */
 export const M42D_PRICE_IDS = {
   INDIVIDUAL: "m42d_price_INDIVIDUAL",
@@ -7325,7 +7325,7 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   await c.check("post.M42c.rows", "M42c", "M42c (informativo): cuentas por alcance, coexistencia, consentimiento por defecto, avisos de cancelación y tickets de LEGC", () =>
     m42cRowsCheck(tx)
   );
-  // M42d (GA WA2 · PRC-MIG; RUNBOOK «M42d en prod»): lo publicado = lo decidido el 24-nov, con el rastro de Plataforma. Un valor
+  // M42d (GA WA2 · PRC-MIG; RUNBOOK «M42d en prod»): lo publicado = lo decidido (24 y 29-nov), con el rastro de Plataforma. Un valor
   // distinto con historial ajeno (Plataforma lo cambió) es WARN, no FAIL.
   await c.check("post.M42d.prices", "M42d", `M42d: precios de lista ${M42D_PLANS.map((p) => `${p} ${M42D_PRICES[p]}`).join(" · ")} centavos, con su historial`, () =>
     m42dPricesPostCheck(tx)

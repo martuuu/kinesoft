@@ -87,8 +87,8 @@ const OWN_TS = [
 ];
 const OWN_CSS = ["components/marketing/pricing/pricing.module.css", "components/marketing/pricing/blocks.module.css"];
 
-/** Precios de lista de ejemplo (los de la decisión 1 de GA): Libre no lleva precio. */
-const LIST: Record<string, number | null> = { INDIVIDUAL: 2_990_000, CONSULTORIO: 7_990_000, CLINICA: 13_990_000, LIBRE: null };
+/** Precios de lista de ejemplo (los de M42d, ajustados por Martin el 29-nov): Libre no lleva precio. */
+const LIST: Record<string, number | null> = { INDIVIDUAL: 2_340_000, CONSULTORIO: 7_890_000, CLINICA: 13_690_000, LIBRE: null };
 const ROWS = SAAS_PLANS.map((plan) => ({ plan, ...PLAN_DEFAULTS[plan] }));
 type Row = (typeof ROWS)[number];
 const catalog = (patch: (r: Row) => Row = (r) => ({ ...r, priceCents: LIST[r.plan] })): PublicPlan[] => toPublicPlans(ROWS.map(patch));
@@ -143,13 +143,13 @@ const offerWith = (patch: Omit<Partial<MarketingOffer>, "launch"> & { launch?: P
 });
 
 describe("[GA-WEB2-PRE5] montos: el equivalente anual en grande, el de lista con «Pagar mensual»", () => {
-  it("cada plan muestra los tres montos de la decisión 2 de GA, en el modo que corresponde", () => {
+  it("cada plan muestra los tres montos de M42d (29-nov), en el modo que corresponde", () => {
     const h = section(PRICED);
     // [plan, lista, equivalente, total del año]
     const cases: [string, string, string, string][] = [
-      ["INDIVIDUAL", "$ 29.900", "$ 25.415", "$ 304.980"],
-      ["CONSULTORIO", "$ 79.900", "$ 67.915", "$ 814.980"],
-      ["CLINICA", "$ 139.900", "$ 118.915", "$ 1.426.980"],
+      ["INDIVIDUAL", "$ 23.400", "$ 19.890", "$ 238.680"],
+      ["CONSULTORIO", "$ 78.900", "$ 67.065", "$ 804.780"],
+      ["CLINICA", "$ 136.900", "$ 116.365", "$ 1.396.380"],
     ];
     for (const [plan, list, eq, total] of cases) {
       const r = row(h, plan);
@@ -181,7 +181,7 @@ describe("[GA-WEB2-PRE5] montos: el equivalente anual en grande, el de lista con
     const h = section(PRICED, { offer: offerWith({ annualDiscountPct: 0 }) });
     expect(text(h)).not.toContain("Precio regular");
     expect(text(h)).not.toContain("de descuento");
-    expect(withClass(row(h, "CLINICA"), ANNUAL_ONLY_CLASS)[0]).toBe("$ 139.900");
+    expect(withClass(row(h, "CLINICA"), ANNUAL_ONLY_CLASS)[0]).toBe("$ 136.900");
   });
 
   it("Libre no lleva monto: «A medida», «Se consulta» y el contacto", () => {
@@ -218,7 +218,7 @@ describe("[GA-WEB2-PRE6] sin precio cargado (priceCents null) → «Consultá»"
   it("uno con precio y otro sin: cada renglón lo suyo", () => {
     const h = section(catalog((r) => ({ ...r, priceCents: r.plan === "CONSULTORIO" ? LIST.CONSULTORIO : null })));
     expect(text(row(h, "INDIVIDUAL"))).toContain("Consultá");
-    expect(withClass(row(h, "CONSULTORIO"), ANNUAL_ONLY_CLASS)[0]).toBe("$ 67.915");
+    expect(withClass(row(h, "CONSULTORIO"), ANNUAL_ONLY_CLASS)[0]).toBe("$ 67.065");
     expect(h).toContain('role="switch"');
   });
 
@@ -476,7 +476,7 @@ describe("[GA-WEB2-PRE11] variantes: full (la página) y teaser (la home)", () =
     expect(more).toContain('data-ga-event="cta_click"');
     expect(more).toContain('data-ga-cta="ver_precios"');
     // Mismos renglones y mismos montos que la página.
-    expect(withClass(row(h, "CONSULTORIO"), ANNUAL_ONLY_CLASS)[0]).toBe("$ 67.915");
+    expect(withClass(row(h, "CONSULTORIO"), ANNUAL_ONLY_CLASS)[0]).toBe("$ 67.065");
     expect(h.match(/data-plan="/g)).toHaveLength(4);
   });
 

@@ -6,7 +6,7 @@
  *   [GA-PRC-PRE3] forma del SQL: BEGIN + lock_timeout + COMMIT, sin DDL, locks oferta → planes antes de escribir, bloques en
  *                 orden precios → prueba → oferta → etapa (la etapa ÚLTIMA y condicionada a los 3 precios), cada bloque con su
  *                 condición, NULL explícitos en el historial de la oferta, auditoría con ON CONFLICT y fechas en UTC explícito.
- *   [GA-PRC-PRE4] la aritmética pública con el 15 % de M41: 25.415 / 67.915 / 118.915 por mes y 304.980 / 814.980 / 1.426.980
+ *   [GA-PRC-PRE4] la aritmética pública con el 15 % de M41: 19.890 / 67.065 / 116.365 por mes y 238.680 / 804.780 / 1.396.380
  *                 por año (la misma función que `/precios` y la vista previa de Plataforma).
  */
 import { createHash } from "node:crypto";
@@ -45,8 +45,8 @@ describe("[GA-PRC-PRE] precheck y forma de M42d (sin base)", () => {
   });
 
   it("[GA-PRC-PRE2] precios, prueba, fin de la oferta, ids y nota del precheck = los literales del SQL", () => {
-    // Decisión 3 de Martin (24-nov): $ 29.900 / $ 79.900 / $ 139.900; Libre no.
-    expect(M42D_PRICES).toEqual({ INDIVIDUAL: 2990000, CONSULTORIO: 7990000, CLINICA: 13990000 });
+    // Decisión 3 de Martin (24-nov), montos ajustados el 29-nov: $ 23.400 / $ 78.900 / $ 136.900; Libre no.
+    expect(M42D_PRICES).toEqual({ INDIVIDUAL: 2340000, CONSULTORIO: 7890000, CLINICA: 13690000 });
     const values = /JOIN \(VALUES ([^)]*\)(?:, \([^)]*\))*)\) AS v/.exec(sql)?.[1] ?? "";
     const pairs = [...values.matchAll(/\('(\w+)', (\d+)\)/g)].map((m) => [m[1], Number(m[2])]);
     expect(Object.fromEntries(pairs)).toEqual(M42D_PRICES);
@@ -116,20 +116,20 @@ describe("[GA-PRC-PRE] precheck y forma de M42d (sin base)", () => {
     expect(sql.match(/now\(\)/g)).toHaveLength(2);
   });
 
-  it("[GA-PRC-PRE4] con el 15 % de M41: 25.415 / 67.915 / 118.915 por mes y 304.980 / 814.980 / 1.426.980 por año", () => {
+  it("[GA-PRC-PRE4] con el 15 % de M41: 19.890 / 67.065 / 116.365 por mes y 238.680 / 804.780 / 1.396.380 por año", () => {
     expect(M41_SEED.annualDiscountPct).toBe(15);
     const pct = M41_SEED.annualDiscountPct;
-    expect(M42D_PLANS.map((p) => annualMonthlyEquivalentCents(M42D_PRICES[p], pct))).toEqual([2541500, 6791500, 11891500]);
-    expect(M42D_PLANS.map((p) => annualTotalCents(M42D_PRICES[p], pct))).toEqual([30498000, 81498000, 142698000]);
+    expect(M42D_PLANS.map((p) => annualMonthlyEquivalentCents(M42D_PRICES[p], pct))).toEqual([1989000, 6706500, 11636500]);
+    expect(M42D_PLANS.map((p) => annualTotalCents(M42D_PRICES[p], pct))).toEqual([23868000, 80478000, 139638000]);
     // La vista previa de Plataforma (C-OFE10, misma aritmética que `/precios`) con la fila de Libre sin precio: la saltea.
     const rows = offerPreviewRows(
       [...M42D_PLANS.map((plan) => ({ plan, label: plan, priceCents: M42D_PRICES[plan] })), { plan: "LIBRE" as const, label: "Libre", priceCents: null }],
       pct
     );
     expect(rows.map((r) => [r.plan, r.monthlyEquivalentCents, r.annualTotalCents])).toEqual([
-      ["INDIVIDUAL", 2541500, 30498000],
-      ["CONSULTORIO", 6791500, 81498000],
-      ["CLINICA", 11891500, 142698000],
+      ["INDIVIDUAL", 1989000, 23868000],
+      ["CONSULTORIO", 6706500, 80478000],
+      ["CLINICA", 11636500, 139638000],
     ]);
   });
 });

@@ -16,7 +16,7 @@
  *   [GA-PRC-MIG7] la etapa anual solo con los TRES precios: con uno sin cargar no se prende; con los tres ya cargados por
  *                 Plataforma se prende aunque M42d no cargue ninguno.
  *   [GA-PRC-MIG8] lecturas reales: `getPublicOffer` → «anual» con la oferta hasta el 31-03-2027; el catálogo y `buildPricing`
- *                 publican 25.415 / 67.915 / 118.915 por mes y 304.980 / 814.980 / 1.426.980 por año, Sitio bonificado en
+ *                 publican 19.890 / 67.065 / 116.365 por mes y 238.680 / 804.780 / 1.396.380 por año, Sitio bonificado en
  *                 Consultorio y Clínica.
  *   [GA-PRC-MIG9] con `SAAS_BILLING_MODE=off`, ni cargos ni mails; con `manual`, el cargo sale al precio de M42d y el mail
  *                 «Nuevo precio del plan» también (paridad con la carga manual, D-PRC-3: lo decide BIL).
@@ -111,9 +111,9 @@ async function snapshot(tx: Tx | PrismaClient) {
 const todayAr = async (tx: Tx) =>
   (await tx.$queryRawUnsafe<{ d: string }[]>(`SELECT (((now() AT TIME ZONE 'UTC') - INTERVAL '3 hours')::date)::text AS d`))[0].d;
 const AFTER_PLANS = [
-  { plan: "INDIVIDUAL", price: 2990000, trial: 30 },
-  { plan: "CONSULTORIO", price: 7990000, trial: 0 },
-  { plan: "CLINICA", price: 13990000, trial: 0 },
+  { plan: "INDIVIDUAL", price: 2340000, trial: 30 },
+  { plan: "CONSULTORIO", price: 7890000, trial: 0 },
+  { plan: "CLINICA", price: 13690000, trial: 0 },
   { plan: "LIBRE", price: null, trial: 0 },
 ];
 /** Qué columnas quedaron en NULL (la «forma» de una fila, sin sus valores). */
@@ -171,7 +171,7 @@ describe.skipIf(!RUN)("[GA-PRC-MIG] M42d: precios de lista, prueba de 30 días, 
     for (const id of ["pre.M42d.targets", "pre.M42d.pending", "pre.M42d.prices", "pre.M42d.trial", "pre.M42d.audience"]) {
       expect(f[id].status, `${id}: ${f[id].detail}`).toBe("PASS");
     }
-    expect(f["pre.M42d.prices"].detail).toMatch(/^INDIVIDUAL: 2990000 centavos, NO lo toca \(precio ya cargado\)/);
+    expect(f["pre.M42d.prices"].detail).toMatch(/^INDIVIDUAL: 2340000 centavos, NO lo toca \(precio ya cargado\)/);
     expect(f["pre.M42d.audience"].detail).toMatch(/^con precio de lista: INDIVIDUAL \d+ · CONSULTORIO \d+ · CLINICA \d+; con precio a medida/);
   });
 
@@ -369,7 +369,7 @@ describe.skipIf(!RUN)("[GA-PRC-MIG] M42d: precios de lista, prueba de 30 días, 
       await runM42d(tx);
       return { missingOne, allLoaded: await snapshot(tx), prices: await m42dPricesPostCheck(tx) };
     });
-    expect(out.missingOne.plans.slice(0, 3).map((p) => p.price)).toEqual([2990000, 7990000, null]);
+    expect(out.missingOne.plans.slice(0, 3).map((p) => p.price)).toEqual([2340000, 7890000, null]);
     expect(out.missingOne.offer.pub).toBe(false);
     expect(out.missingOne.m42d).toEqual(["m42d_launch", "m42d_price_CONSULTORIO", "m42d_price_INDIVIDUAL", "m42d_trial_INDIVIDUAL"]);
     expect(out.allLoaded.plans.slice(0, 3).map((p) => p.price)).toEqual([100000, 100000, 100000]);
@@ -389,9 +389,9 @@ describe.skipIf(!RUN)("[GA-PRC-MIG] M42d: precios de lista, prueba de 30 días, 
     });
     const catalog = await getPublicPlanCatalog();
     expect(catalog.map((p) => [p.plan, p.priceCents, p.trialDays])).toEqual([
-      ["INDIVIDUAL", 2990000, 30],
-      ["CONSULTORIO", 7990000, 0],
-      ["CLINICA", 13990000, 0],
+      ["INDIVIDUAL", 2340000, 30],
+      ["CONSULTORIO", 7890000, 0],
+      ["CLINICA", 13690000, 0],
       ["LIBRE", null, 0],
     ]);
     const model = buildPricing(catalog, pub.offer, NO_PRICING_FLAGS, toARDateKey(new Date()), pub.stage);
@@ -399,11 +399,11 @@ describe.skipIf(!RUN)("[GA-PRC-MIG] M42d: precios de lista, prueba de 30 días, 
     expect(
       model.rows.map((r) => [r.plan, r.price.kind === "priced" ? [r.price.list, r.price.equivalent, r.price.annualTotal, r.price.discounted] : r.price.kind, r.siteBonus])
     ).toEqual([
-      ["INDIVIDUAL", [formatARS(2990000), formatARS(2541500), formatARS(30498000), true], false],
-      ["CONSULTORIO", [formatARS(7990000), formatARS(6791500), formatARS(81498000), true], true],
-      ["CLINICA", [formatARS(13990000), formatARS(11891500), formatARS(142698000), true], true],
+      ["INDIVIDUAL", [formatARS(2340000), formatARS(1989000), formatARS(23868000), true], false],
+      ["CONSULTORIO", [formatARS(7890000), formatARS(6706500), formatARS(80478000), true], true],
+      ["CLINICA", [formatARS(13690000), formatARS(11636500), formatARS(139638000), true], true],
     ]);
-    expect([formatARS(2541500), formatARS(30498000)].join(" ")).toMatch(/25\.415.*304\.980/);
+    expect([formatARS(1989000), formatARS(23868000)].join(" ")).toMatch(/19\.890.*238\.680/);
   });
 
   it("[GA-PRC-MIG9] con SAAS_BILLING_MODE=off ni cargos ni mails; con manual, el cargo al precio de M42d y el mail de precio nuevo", async () => {

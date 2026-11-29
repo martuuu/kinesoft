@@ -1079,7 +1079,7 @@ con Meta (§0.13). La única variable nueva de la rama GA es `NEXT_PUBLIC_GA_ID`
 | **`WHATSAPP_MODE` sin setear o `off`** | Vercel › Production | Antes del push. WhatsApp sale apagado (decisión 8) y se prende sin redeploy de código cuando Meta apruebe |
 | **`SAAS_BILLING_MODE=off`** | Vercel › Production | Antes del push. Con `off` los precios de M42d no generan cargos ni mails (RUNBOOK «M42d en prod») |
 | **Abogado** | [LEGALES-ABOGADO](LEGALES-ABOGADO.md) §9b, A19-A25 | Antes del push: `/condiciones`, los botones del pie, la casilla de WhatsApp pretildada y los textos de las plantillas (las de cancelación son nuevas) |
-| Mirar la cara pública | `/precios`, la home, `/condiciones` y el pie | Después del deploy: precios de lista, 15 %, Sitio bonificado, vigencia de la oferta; los dos botones del pie abren el pedido con número y entra a Plataforma › Tickets con el tema «Arrepentimiento» o «Baja» |
+| Mirar la cara pública | `/precios`, la home, `/condiciones` y el pie | Después del deploy: precios de lista ($23.400 / $78.900 / $136.900, 29-nov), 15 %, Sitio bonificado, vigencia de la oferta; los dos botones del pie abren el pedido con número y entra a Plataforma › Tickets con el tema «Arrepentimiento» o «Baja» |
 | **Meta** | §0.13 | Después del push, en el orden del checklist (verificación del negocio primero: es lo que más tarda) |
 
 ### <a id="ga4-gsc"></a>0.25 GA4, Search Console y Bing (26-nov-2026) 🔴 después de los legales v2
@@ -1162,7 +1162,8 @@ solo con el E2E del Mercado Pago falso (ya verde). La consola y el checklist de 
 [QA «Salida a prod GA · 26-nov»](QA.md#salida-ga-26nov).
 
 **Después del deploy (el paso D del plan §14.6):**
-- `/precios` y la home: $29.900 / $79.900 / $139.900; 15 % pagando el año ($25.415 / $67.915 / $118.915 por mes); Sitio $149.000,
+- `/precios` y la home: $23.400 / $78.900 / $136.900 (montos del 29-nov); 15 % pagando el año ($19.890 / $67.065 / $116.365 por mes;
+  $238.680 / $804.780 / $1.396.380 por año); Sitio $149.000,
   bonificado en Consultorio y Clínica; vigencia de la oferta del día de M42d al 31/03/2027.
 - `/condiciones` y el pie con «Botón de arrepentimiento» y «Darme de baja»: cada uno crea un ticket con tema «Arrepentimiento» /
   «Baja» en `/plataforma/mensajes`.

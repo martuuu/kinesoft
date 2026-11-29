@@ -2727,8 +2727,8 @@ Meta real. Nunca en TMP; en prod, en el consultorio de QA.
   teléfonos completos. «Forzar desconexión» pide motivo; «Resincronizar plantillas» completa las que falten.
 
 ### Precios, `/condiciones` y botones del pie (PRC, LEGC)
-- [ ] `/precios` y la home: Individual $ 29.900, Consultorio $ 79.900, Clínica $ 139.900; etapa anual con el precio
-  equivalente grande y el 15 %, Sitio bonificado y «hasta el 31 de marzo de 2027»; «Pagar mensual» muestra los de lista.
+- [ ] `/precios` y la home: Individual $ 23.400, Consultorio $ 78.900, Clínica $ 136.900 (montos del 29-nov); etapa anual con el
+  precio equivalente grande ($ 19.890 / $ 67.065 / $ 116.365) y el 15 %, Sitio bonificado y «hasta el 31 de marzo de 2027»; «Pagar mensual» muestra los de lista.
 - [ ] `/signup` y `/condiciones` dicen 30 días de prueba en Individual. Plataforma › Precios › historial: las filas de M42d
   como «Script o cron».
 - [ ] `/condiciones` (precios leídos del catálogo, arrepentimiento, baja) a 390 y a 1728.
@@ -2746,6 +2746,14 @@ email descartable) y **nunca en TMP**. Reglas del 26-nov: `SIGNUP_MODE=open`; GA
 [EXTERNAL-CONFIG §0.26](EXTERNAL-CONFIG.md#salida-ga-26nov)). Marcá cada casilla con fecha; un ❌ en alta, portal o Caja frena
 abrir el alta a más gente. Texto esperado = literal del código (archivo entre paréntesis); `[verificar en pantalla]` = no se
 pudo sacar del código y hay que leerlo en la pantalla real. Fecha de la corrida: ____ · Quién: ____ · Consultorio de QA: ____
+
+### 0 · Precios en `/precios` y la home (M42d, montos del 29-nov)
+
+- [ ] **Pagando el año (el modo por defecto):** en grande Individual $ 19.890, Consultorio $ 67.065 y Clínica $ 116.365 por mes;
+  «Pagando el año: $ 238.680 / $ 804.780 / $ 1.396.380 en un pago» y «Precio regular: $ 23.400 / $ 78.900 / $ 136.900 por mes»;
+  Sitio bonificado en Consultorio y Clínica, «hasta el 31 de marzo de 2027». «Pagar mensual» muestra $ 23.400 / $ 78.900 /
+  $ 136.900. La home (teaser) con los mismos montos. Plataforma › Precios › historial: las 3 filas de precio de M42d como
+  «Script o cron», con la nota «Precio de lista inicial (M42d, decisión de Martin del 29-nov)».
 
 ### 1 · Alta del consultorio (`SIGNUP_MODE=open`)
 

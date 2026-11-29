@@ -3306,7 +3306,9 @@ consultorio; no sin decisión de Martin.
 
 **Qué hace (solo datos, sin DDL):** publica los precios. Con **el mismo rastro que Plataforma** (historial + auditoría
 `platform.billing.plan_price` / `platform.offer.change` con `source: 'M42d'`, actor «Script o cron»), en este orden:
-1. Precios de lista: Individual **$ 29.900**, Consultorio **$ 79.900** y Clínica **$ 139.900** por mes, solo donde
+1. Precios de lista: Individual **$ 23.400**, Consultorio **$ 78.900** y Clínica **$ 136.900** por mes (montos ajustados por
+   Martin el 29-nov, editados en el mismo archivo porque M42d todavía no corrió en prod; con el 15 %: $ 19.890 / $ 67.065 /
+   $ 116.365 por mes y $ 238.680 / $ 804.780 / $ 1.396.380 por año), solo donde
    `priceCents` es NULL **y** el plan no tiene ninguna fila en su historial (un «Consultá» puesto a mano es una decisión).
    Libre no se toca.
 2. Prueba de Individual **14 → 30 días**, solo si hoy es 14 y sin historial `TRIAL_DAYS`. Consultorio y Clínica quedan en 0
@@ -3331,7 +3333,9 @@ directo, con `appliedAt` = ahora.
 **Verificada en PRC-MIG (25-nov):** `[GA-PRC-MIG*]` (`tests/integration/ga-prc-mig.test.ts`, dos corridas seguidas sin filas
 de más) y `tests/unit/ga-prc-precheck.test.ts` (los valores del SQL = los `M42D_*` del precheck). Los tests que fijaban precios
 NULL (`pl-m8`, `saas-billing-cron`, `saas-plan-change`, `ga-c6-mig`, `ga-c6-precheck`, `inf-prod-precheck`) se ajustaron.
-sha256 = checksum = `PENDING_MIGRATIONS`: `3e2857bb835851502585c6d98b2cfa0b8c865ed5a202608a2553fd7bdf46abbf`.
+sha256 = checksum = `PENDING_MIGRATIONS`: `c2bb53aa2f897d1473ab6d2be811dd3e3fb89caeca8e6ad3b7ae75c41dd09bc2` (29-nov, montos nuevos;
+en el Docker local se deshizo lo de M42d, se corrió el SQL nuevo y se actualizó el checksum de su fila: `--post` local 200 PASS ·
+0 WARN · 0 FAIL · 3 SKIP).
 **Precheck:** `pre.M42d.lastMigration` («última = M42c», o M33b en el push único), `pre.M42d.targets` (gate: los 3 planes,
 historial, auditoría con su único de idempotencia y la oferta de M41), y los informativos **`pre.M42d.prices`** (precio de hoy y
 cuáles carga), **`pre.M42d.pending`** (aviso: cambios programados sin aplicar; M42d no los pisa), `pre.M42d.trial` y

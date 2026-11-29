@@ -2,8 +2,8 @@
 --   M42c: … M41 → M42 → M42b → M42c → M42d, todas ANTES del deploy del código. Plan «GA» §13.2 (decisiones 3 y 6 de Martin del
 --   24-nov); diseño `wip-20/ga-wa2-design.md` §D.
 -- Por qué: los precios de lista nacieron NULL en M8 (PL-D19, «Consultá») y la etapa anual nació apagada en M41. Martin decidió
---   publicar el 24-nov: Individual $ 29.900, Consultorio $ 79.900 y Clínica $ 139.900 por mes; prueba de Individual de 30 días
---   (Consultorio y Clínica siguen en 0 hasta BIL); oferta lanzamiento desde el día en que corre esta migración hasta el
+--   publicar el 24-nov y ajustó los montos el 29-nov: Individual $ 23.400, Consultorio $ 78.900 y Clínica $ 136.900 por mes;
+--   prueba de 30 días en Individual (los otros en 0 hasta BIL); oferta lanzamiento desde el día en que corre esta migración hasta el
 --   31-03-2027; y la etapa «anual» prendida (15 % y Sitio bonificado: ya son la siembra de M41, acá no se escriben).
 --   Cargarlos a mano desde Plataforma › Precios después del deploy dejaba la cara pública en «Consultá» entre el deploy y la
 --   carga (y dependía de no equivocarse en 6 formularios). Por eso van en la migración, con EL MISMO RASTRO que deja Plataforma:
@@ -48,7 +48,7 @@ DECLARE
   v_from     TIMESTAMP(3);
   v_from_key TEXT;
   v_end      CONSTANT DATE := DATE '2027-03-31';
-  v_note_price  CONSTANT TEXT := 'Precio de lista inicial (M42d, decisión de Martin del 24-nov)';
+  v_note_price  CONSTANT TEXT := 'Precio de lista inicial (M42d, decisión de Martin del 29-nov)';
   v_note_trial  CONSTANT TEXT := 'Prueba de 30 días en Individual (M42d, decisión de Martin del 24-nov)';
   v_note_launch CONSTANT TEXT := 'Vigencia de la oferta lanzamiento hasta el 31-03-2027 (M42d, decisión de Martin del 24-nov)';
   v_note_annual CONSTANT TEXT := 'Etapa anual prendida con los precios de lista (M42d, decisión de Martin del 24-nov)';
@@ -79,7 +79,7 @@ BEGIN
   FOR r IN
     SELECT c."plan", v."cents"
       FROM "SaasPlanConfig" c
-      JOIN (VALUES ('INDIVIDUAL', 2990000), ('CONSULTORIO', 7990000), ('CLINICA', 13990000)) AS v("plan", "cents")
+      JOIN (VALUES ('INDIVIDUAL', 2340000), ('CONSULTORIO', 7890000), ('CLINICA', 13690000)) AS v("plan", "cents")
         ON v."plan" = c."plan"::text
      WHERE c."priceCents" IS NULL
        AND NOT EXISTS (SELECT 1 FROM "SaasPlanPriceChange" h WHERE h."plan" = c."plan")

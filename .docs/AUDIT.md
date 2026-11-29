@@ -5848,7 +5848,7 @@ confirman al aprobar el brief de cada tanda).
 
 | # | Decisión |
 |---|---|
-| 1 | Precios de lista por mes: Individual **$29.900** · Consultorio **$79.900** · Clínica **$139.900** · Libre a medida |
+| 1 | Precios de lista por mes: Individual **$29.900** · Consultorio **$79.900** · Clínica **$139.900** · Libre a medida (**el 29-nov, $23.400 · $78.900 · $136.900**, en M42d) |
 | 2 | Pago anual adelantado con **10 % off** ($322.920 · $862.920 · $1.510.920 por año) |
 | 3 | **Prueba gratis de 14 días** en todos los planes, sin tarjeta |
 | 4 | Sitio del consultorio en tres niveles: **Base** (incluido) · **Sitio** ($149.000 por única vez) · **Sitio PRO** (a presupuesto: dominio propio, tema dedicado también en el portal, desarrollo a medida) |
@@ -6158,7 +6158,8 @@ locales, sin push: `446ae0cb` W0 (M42c + M42d) · `6c3177cc` W1a · `7acbd6ce` M
 - **Migraciones (solo local, 73 aplicadas):** M42c `ga_wa2_whatsapp_v2` (cuenta por profesional con FK compuesta, coexistencia,
   respuesta propia, dos parciales de cuenta viva y **DROP de `WhatsAppAccount_tenant_live_key`**, excepción aprobada en la
   decisión 5; CHECK de cancelaciones; temas WITHDRAWAL / CANCELLATION; `Tenant.waConsentDefault*`) y M42d
-  `ga_precios_lista_anual` (solo datos: $ 29.900 / $ 79.900 / $ 139.900, Individual 30 días, oferta hasta el 31-03-2027 y
+  `ga_precios_lista_anual` (solo datos: $ 23.400 / $ 78.900 / $ 136.900 desde el ajuste de Martin del 29-nov, editado en el
+  mismo archivo porque no corrió en prod —antes $ 29.900 / $ 79.900 / $ 139.900—; Individual 30 días, oferta hasta el 31-03-2027 y
   etapa anual, con el rastro de Plataforma; idempotente). Van en el push único **M36 → … → M42b → M42c → M42d**, todas antes del
   deploy, con `WHATSAPP_MODE=off` ([RUNBOOK «M42c/M42d en prod»](MIGRACIONES-RUNBOOK.md#m42cd)).
 - **WA2:** remitente por turno (consultorio → profesional, C-WA2-1), «Mi WhatsApp» con coexistencia, aviso de cancelación
