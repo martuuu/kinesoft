@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -19,11 +20,13 @@ const SLUG = { P1: 'p1-planes', P2: 'p2-oferta-lanzamiento', P3: 'p3-sitio-web',
 
 fs.rmSync(OUT, { recursive: true, force: true });
 const b = await chromium.launch();
-const p = await b.newPage({ viewport: { width: 1400, height: 1600 }, deviceScaleFactor: 1 });
+const p = await b.newPage({ viewport: { width: 2800, height: 1600 }, deviceScaleFactor: 1 });
 await p.goto('file://' + SRC);
 await p.evaluate(() => document.fonts.ready);
+// La ventana es ancha a propósito: en los carruseles el marco arranca a ~390 px del borde y con 1400 px de ventana se
+// cortaban ~66 px a la derecha (un screenshot de elemento no captura lo que cae fuera del viewport).
 // Cada marco a 1080 px de ancho: el lienzo queda a escala 1 (el script de la página recalcula --z con el ResizeObserver).
-await p.addStyleTag({ content: '.fr:not(.crop){width:1080px!important;max-width:none!important;border-radius:0!important}.loose,.pc{display:block!important}.loose figure,.pc figure{margin:0 0 40px}' });
+await p.addStyleTag({ content: '.fr:not(.crop){width:1080px!important;max-width:none!important;border-radius:0!important;border:0!important;box-sizing:border-box}.loose,.pc{display:block!important}.loose figure,.pc figure{margin:0 0 40px}' });
 await p.waitForTimeout(400);
 
 const jobs = await p.evaluate((v) => {
@@ -45,8 +48,11 @@ for (const j of jobs) {
   const fr = frames.nth(j.idx);
   await fr.scrollIntoViewIfNeeded();
   const box = await fr.boundingBox();
-  if (Math.round(box.width) !== 1080 || Math.round(box.height) !== 1350) throw new Error(`${j.dir}/${j.file}: mide ${box.width}×${box.height}, no 1080×1350`);
-  await fr.screenshot({ path: path.join(dir, j.file) });
+  if (Math.abs(box.width - 1080) > 1.5 || Math.abs(box.height - 1350) > 1.5) throw new Error(`${j.dir}/${j.file}: mide ${box.width}×${box.height}, no 1080×1350`);
+  const out = path.join(dir, j.file);
+  await fr.screenshot({ path: out });
+  // el marco mide 1080 × 1350,x; si la captura trae 1 px de más, se recorta a exactamente 1080 × 1350 (sips: macOS)
+  execFileSync('sips', ['-c', '1350', '1080', out], { stdio: 'ignore' });
   if (await fr.locator('.todo').count()) pend.push(`${SLUG[j.dir] || j.dir}/${j.file}`);
 }
 await b.close();
