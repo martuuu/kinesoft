@@ -45,6 +45,8 @@ export type PortalRequestRow = {
     dateOfBirth?: string | null;
     /** PP (D-PP-13): domicilio actual de la ficha. */
     address?: import("@/lib/portal-pending-changes").PortalPendingAddressT | null;
+    /** HF-PASS (M42e): pasaporte actual de la ficha (opcional en el tipo por el mismo motivo que `dateOfBirth`). */
+    passport?: string | null;
   };
   /** false = el email del pedido no se va a aplicar (ficha sin cuenta vinculada, o vinculada a otra cuenta). */
   emailApplies: boolean;
@@ -299,6 +301,7 @@ export async function applyPortalRequestInTx(
     phone?: string | null;
     email?: string | null;
     dateOfBirth?: Date;
+    passport?: string;
   } & Partial<ReturnType<typeof patientAddressColumns>> = {};
   if (changes.phone !== undefined) {
     data.phone = patientPhone(changes.phone);
@@ -322,6 +325,11 @@ export async function applyPortalRequestInTx(
     // PP (D-PP-13): las 6 columnas juntas, escribir o limpiar todo (`Patient_address_check`, M27).
     Object.assign(data, patientAddressColumns(changes.address, new Date()));
     applied.push("address");
+  }
+  if (changes.passport !== undefined) {
+    // HF-PASS (M42e): ya normalizado y con la regla del CHECK (`PortalPendingChanges`): aprobarlo nunca da 23514.
+    data.passport = changes.passport;
+    applied.push("passport");
   }
   if (Object.keys(data).length > 0) {
     const res = await tx.patient.updateMany({ where: { id: ref.patientId, tenantId: ref.tenantId }, data });

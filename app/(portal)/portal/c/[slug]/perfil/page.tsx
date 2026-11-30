@@ -90,6 +90,10 @@ export default async function ClinicProfilePage({ params }: { params: { slug: st
             <PortalList>
               <PortalListRow labelFirst subtitle={P.name} title={`${pt.firstName} ${pt.lastName}`.trim()} />
               {pt.documentId ? <PortalListRow labelFirst subtitle={P.documentId} title={formatDocumentId(pt.documentId)} /> : null}
+              {/* HF-PASS (M42e): el pasaporte de la ficha, solo si está cargado o pedido (casi nadie lo tiene). */}
+              {pt.passport || asked.has("passport") ? (
+                <PortalListRow labelFirst subtitle={P.passport} title={pt.passport || P.empty} trailing={changed("passport")} />
+              ) : null}
               {pt.dateOfBirth || asked.has("dateOfBirth") ? (
                 <PortalListRow labelFirst subtitle={P.dateOfBirth} title={formatBirthDate(pt.dateOfBirth) || P.empty} trailing={changed("dateOfBirth")} />
               ) : null}

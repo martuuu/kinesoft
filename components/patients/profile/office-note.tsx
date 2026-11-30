@@ -4,6 +4,8 @@
  * CF6d · QF-UP (C-QF-NOTE5, ADR-055): la «Nota del consultorio» (`Patient.officeNote`) en el perfil del paciente.
  *
  * Decisiones de Martin (18-nov) que esto pinta:
+ *  - HF-NOTE (29-nov): en el hero, recuadro discreto con la nota recortada a dos renglones («Ver todo») y «Editar»; sin nota
+ *    no ocupa lugar y «Agregar nota» va con las acciones, al lado de «Agregar turno» (`OfficeNoteAddButton`).
  *  - Se ve SOLO acá (perfil), debajo de los datos del hero, en los tres niveles: `full` (`PatientHero`), `admin`
  *    (`PatientAdminHero`, Secretaria y Facturación) y `basic` (`PatientBasicView`). La edita todo el que abre el perfil;
  *    soporte (y un consultorio en solo lectura) la ve sin «Editar»: `canEdit` lo calcula la página
@@ -23,8 +25,9 @@
  * resuelto), nunca las columnas crudas; y solo en los 4 componentes del perfil. El Drawer recibe `current`.
  */
 import dynamic from "next/dynamic";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { IconPlus } from "@/components/ui/icons";
 import type { ConfirmOptions } from "@/components/ui/confirm-dialog";
 import type { SaveAction } from "@/hooks/use-save-action";
 import type { PatientOfficeNoteView, SetPatientOfficeNoteInputRaw } from "@/lib/patients-types";
@@ -50,8 +53,11 @@ export function thousands(n: number): string {
 export const OFFICE_NOTE_UI_COPY = {
   add: "Agregar nota",
   edit: "Editar",
+  more: "Ver todo",
+  less: "Ver menos",
   // ZB-2: «Nota del consultorio» en los dos Drawers (el del import ya lo dice); un lector anuncia el campo fuera de
-  // contexto y «Nota» sola no dice cuál.
+  // contexto y «Nota» sola no dice cuál. HF-NOTE: en el Drawer del perfil el rótulo es solo para el lector (`k-sr-only`):
+  // visible repetía el título del Drawer.
   label: "Nota del consultorio",
   placeholder: "Ej.: prefiere turnos a la mañana; avisarle por WhatsApp el día anterior.",
   save: "Guardar",
@@ -181,10 +187,153 @@ const OfficeNoteDrawer = dynamic(() => loadOfficeNoteDrawer().then((m) => m.Offi
 });
 
 /**
- * El bloque de la nota. `officeNoteView` es la del server (`patientCoreInTx`); se copia en estado para pintar la nota
- * nueva apenas guarda (la action devuelve la vista con el nombre resuelto) y se re-sincroniza cuando la revalidación
- * trae otra (por sello y texto: el objeto cambia de identidad en cada render del padre).
+ * HF-NOTE (29-nov, decisión de Martin; reemplaza el «texto entero, sin recorte» de ZB-2 de CF6d): en el hero la nota va
+ * recortada a dos renglones. Desde este largo (o con un salto de línea) se ofrece «Ver todo», que la despliega ahí mismo:
+ * soporte y el modo lectura no abren el Drawer y tienen que poder leerla entera igual.
  */
+export const OFFICE_NOTE_CLAMP_CHARS = 140;
+export function officeNoteNeedsMore(text: string): boolean {
+  return text.includes("\n") || [...text].length > OFFICE_NOTE_CLAMP_CHARS;
+}
+
+/** Estado compartido de la nota: el bloque (en los datos del hero) y «Agregar nota» (en las acciones) son hermanos lejanos. */
+export type OfficeNoteState = {
+  display: OfficeNoteDisplay;
+  canEdit: boolean;
+  open: () => void;
+  /** El Drawer (porta a `body`): el que usa el hook lo monta en cualquier lado, fuera del Card glass por prolijidad. */
+  drawer: ReactNode;
+};
+
+/**
+ * `officeNoteView` es la del server (`patientCoreInTx`); se copia en estado para pintar la nota nueva apenas guarda (la
+ * action devuelve la vista con el nombre resuelto) y se re-sincroniza cuando la revalidación trae otra (por sello y
+ * texto: el objeto cambia de identidad en cada render del padre).
+ */
+export function useOfficeNote({
+  patientId,
+  officeNoteView = null,
+  canEdit,
+}: {
+  patientId: string;
+  officeNoteView?: PatientOfficeNoteView | null;
+  canEdit: boolean;
+}): OfficeNoteState {
+  const [view, setView] = useState<PatientOfficeNoteView | null>(officeNoteView);
+  const syncKey = officeNoteView ? `${officeNoteView.stamp}|${officeNoteView.text ?? ""}` : "";
+  useEffect(() => {
+    setView(officeNoteView);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- se sincroniza por contenido (`syncKey`), no por identidad
+  }, [syncKey]);
+  const [editing, setEditing] = useState(false);
+  const drawer =
+    editing && canEdit ? (
+      <OfficeNoteDrawer
+        patientId={patientId}
+        current={view}
+        onClose={() => setEditing(false)}
+        onSaved={(d) => {
+          setView(d.officeNoteView);
+          setEditing(false);
+        }}
+      />
+    ) : null;
+  return { display: officeNoteDisplay(view, canEdit), canEdit, open: () => setEditing(true), drawer };
+}
+
+/**
+ * HF-NOTE: «Agregar nota» al lado de «Agregar turno» (antes quedaba suelto en el medio del hero). Solo sin nota y sin
+ * sello: con nota (o con el «Borrada por…») el bloque trae su propio «Editar» / «Agregar nota». Mismo aspecto que los
+ * secundarios del hero (`className`/`style` los pasa el hero); en el celular, fila entera al final (C-QF-NOTE5).
+ */
+export function OfficeNoteAddButton({
+  note,
+  className,
+  style,
+}: {
+  note: OfficeNoteState;
+  className?: string;
+  style?: CSSProperties;
+}) {
+  if (!note.canEdit || note.display.kind !== "empty") return null;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      className={[className, styles.addAction].filter(Boolean).join(" ")}
+      style={style}
+      onClick={note.open}
+      onPointerEnter={preloadOfficeNoteDrawer}
+      onFocus={preloadOfficeNoteDrawer}
+      data-testid="office-note-add"
+    >
+      <IconPlus size={12} /> {OFFICE_NOTE_UI_COPY.add}
+    </Button>
+  );
+}
+
+/**
+ * El bloque de la nota. `hero` = recuadro discreto debajo de los datos (dos renglones, «Ver todo»); sin nota no ocupa
+ * lugar (el «Agregar nota» está en las acciones). `card` = vista `basic`: también muestra el vacío con su «Agregar nota»
+ * (ahí no hay fila de acciones).
+ */
+export function OfficeNoteBlock({ note, placement = "hero" }: { note: OfficeNoteState; placement?: "hero" | "card" }) {
+  const titleId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const { display } = note;
+  if (display.kind === "none") return null;
+  if (display.kind === "empty" && placement === "hero") return null;
+
+  const editButton = note.canEdit ? (
+    <button
+      type="button"
+      className={styles.edit}
+      onClick={note.open}
+      onPointerEnter={preloadOfficeNoteDrawer}
+      onFocus={preloadOfficeNoteDrawer}
+    >
+      {display.kind === "note" ? OFFICE_NOTE_UI_COPY.edit : OFFICE_NOTE_UI_COPY.add}
+    </button>
+  ) : null;
+  const more = display.kind === "note" && officeNoteNeedsMore(display.text);
+
+  return (
+    <section
+      className={[styles.note, placement === "card" && styles.noteCard, display.kind === "empty" && styles.noteEmpty]
+        .filter(Boolean)
+        .join(" ")}
+      aria-labelledby={titleId}
+      data-testid="office-note"
+    >
+      <div className={styles.head}>
+        <h2 id={titleId} className={styles.title}>
+          {OFFICE_NOTE_COPY.title}
+        </h2>
+        {(display.kind === "note" || display.kind === "cleared") && (
+          <p className={styles.stamp} data-testid="office-note-stamp">
+            {display.stamp}
+          </p>
+        )}
+        {editButton}
+      </div>
+      {display.kind === "note" && (
+        <p
+          className={[styles.text, more && !expanded && styles.clamp].filter(Boolean).join(" ")}
+          data-testid="office-note-text"
+        >
+          {display.text}
+        </p>
+      )}
+      {more && (
+        <button type="button" className={styles.more} aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+          {expanded ? OFFICE_NOTE_UI_COPY.less : OFFICE_NOTE_UI_COPY.more}
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** Bloque + Drawer juntos (vista `basic`, donde no hay fila de acciones aparte). */
 export function OfficeNote({
   patientId,
   officeNoteView = null,
@@ -194,76 +343,13 @@ export function OfficeNote({
   patientId: string;
   officeNoteView?: PatientOfficeNoteView | null;
   canEdit: boolean;
-  /**
-   * `hero` = debajo de los datos del hero (`full` y `admin`; en el celular, fila entera de su grilla). `card` = adentro
-   * de la tarjeta de la vista `basic`, con el aire de abajo que separa el «Próximo turno».
-   */
   placement?: "hero" | "card";
 }) {
-  const [view, setView] = useState<PatientOfficeNoteView | null>(officeNoteView);
-  const syncKey = officeNoteView ? `${officeNoteView.stamp}|${officeNoteView.text ?? ""}` : "";
-  useEffect(() => {
-    setView(officeNoteView);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- se sincroniza por contenido (`syncKey`), no por identidad
-  }, [syncKey]);
-  const [editing, setEditing] = useState(false);
-  const titleId = useId();
-  const display = officeNoteDisplay(view, canEdit);
-  if (display.kind === "none") return null;
-
-  const openLabel = display.kind === "note" ? OFFICE_NOTE_UI_COPY.edit : OFFICE_NOTE_UI_COPY.add;
-  const openButton = canEdit ? (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      className={styles.action}
-      onClick={() => setEditing(true)}
-      onPointerEnter={preloadOfficeNoteDrawer}
-      onFocus={preloadOfficeNoteDrawer}
-    >
-      {openLabel}
-    </Button>
-  ) : null;
-
+  const note = useOfficeNote({ patientId, officeNoteView, canEdit });
   return (
     <>
-      <section
-        className={[styles.note, placement === "card" && styles.noteCard, display.kind === "empty" && styles.noteEmpty]
-          .filter(Boolean)
-          .join(" ")}
-        aria-labelledby={titleId}
-        data-testid="office-note"
-      >
-        <div className={styles.head}>
-          <h2 id={titleId} className={styles.title}>
-            {OFFICE_NOTE_COPY.title}
-          </h2>
-          {openButton}
-        </div>
-        {display.kind === "note" && (
-          <p className={styles.text} data-testid="office-note-text">
-            {display.text}
-          </p>
-        )}
-        {(display.kind === "note" || display.kind === "cleared") && (
-          <p className={styles.stamp} data-testid="office-note-stamp">
-            {display.stamp}
-          </p>
-        )}
-      </section>
-      {/* El Drawer porta a `body` (`OverlayPortal`): montarlo adentro del Card glass del hero no lo atrapa. */}
-      {editing && canEdit && (
-        <OfficeNoteDrawer
-          patientId={patientId}
-          current={view}
-          onClose={() => setEditing(false)}
-          onSaved={(d) => {
-            setView(d.officeNoteView);
-            setEditing(false);
-          }}
-        />
-      )}
+      <OfficeNoteBlock note={note} placement={placement} />
+      {note.drawer}
     </>
   );
 }

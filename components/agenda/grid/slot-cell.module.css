@@ -1,0 +1,108 @@
+/*
+ * [HF-AG] Celda de «Por profesional» / «Por sala» (`slot-cell.tsx`). Hotfix del 29-nov (captura de Martin en prod):
+ * con UN profesional en pantalla la columna mide ~1700 px y la card del turno ocupaba todo el ancho, con el rótulo
+ * «1 de 1» arriba en su propia línea (le sumaba ~18 px a cada fila y corría la card hacia abajo respecto de la hora).
+ *
+ * Lo resuelve una container query sobre el ANCHO DE LA CELDA (no del viewport: la misma celda vive en una grilla de
+ * 6 profesionales a 172 px y en una de 1 profesional a 1700 px, a cualquier ancho de pantalla):
+ *   - angosta (< 480 px: varias columnas, tablet o celular): igual que siempre, cards apiladas al ancho completo y el
+ *     rótulo de cupo en su línea (solo cuando aporta, ver `showOccupancy` en el .tsx);
+ *   - ancha (≥ 480 px): el rótulo pasa a un canal fijo a la derecha, superpuesto (no suma alto) y las cards se reparten
+ *     en columnas iguales: 1 → la mitad, 2 → 50/50, más de 2 → 2 por fila;
+ *   - muy ancha (≥ 760 px): 1 → un tercio, 2 → 50/50, 3 → 33/33/33, 4 o más → 25 % c/u y se envuelven de a 4 (el
+ *     «+N más» / «Ver menos» de siempre sigue limitando cuántas se ven).
+ * El canal de la derecha se reserva SIEMPRE en modo ancho (haya rótulo o no), así las cards de todas las filas
+ * arrancan y miden lo mismo y la columna se lee alineada.
+ * CSS puro a propósito: /agenda está a < 1 kB del tope del bundle.
+ */
+
+.cell {
+  container-type: inline-size;
+}
+
+.occ {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+  min-height: 14px;
+}
+
+.cards,
+.cont {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cont {
+  pointer-events: none;
+  gap: 0;
+}
+
+.contItem,
+.contSum {
+  font-size: 10px;
+  font-style: italic;
+  color: var(--navy-300);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* Angosta: con varios turnos que siguen se resume («continúan 3 turnos»), como antes. */
+.cont[data-n="2"] .contItem,
+.cont[data-n="3"] .contItem,
+.cont[data-n="4"] .contItem {
+  display: none;
+}
+
+@container (min-width: 480px) {
+  .occ {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    min-height: 0;
+  }
+
+  .cards,
+  .cont {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 6px;
+    margin-right: 84px;
+  }
+
+  .cont[data-n="2"] .contItem,
+  .cont[data-n="3"] .contItem,
+  .cont[data-n="4"] .contItem {
+    display: block;
+  }
+
+  .cont:not([data-n="many"]) .contSum {
+    display: none;
+  }
+}
+
+@container (min-width: 760px) {
+  .cards[data-n="1"],
+  .cards[data-n="3"],
+  .cont[data-n="1"],
+  .cont[data-n="3"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .cards[data-n="4"],
+  .cont[data-n="4"] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

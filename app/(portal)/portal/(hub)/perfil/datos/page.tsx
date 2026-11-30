@@ -1,7 +1,7 @@
 /**
  * [PP-UI-PERFIL] `/portal/perfil/datos`: «Datos personales» de la cuenta (prototipo `hub.html#perfil-datos`, D-PP-12).
  * El form (isla) guarda con `updateMyProfile` y, por consultorio elegido, manda el pedido de cambio del celular y la
- * fecha de nacimiento (`PROPAGATION_FOOT`: nombre y DNI nunca). Los switches salen de `MyAccountDTO.clinics` (fichas
+ * fecha de nacimiento (y el pasaporte, HF-PASS) (`PROPAGATION_FOOT`: nombre y DNI nunca). Los switches salen de `MyAccountDTO.clinics` (fichas
  * vinculadas de consultorios no suspendidos: los únicos que pueden recibir el pedido).
  */
 import { BackLink, loadAccountPage } from "@/components/portal/profile/account-page";
@@ -28,6 +28,7 @@ export default async function PortalProfileDetails() {
           firstName: p.firstName ?? "",
           lastName: p.lastName ?? "",
           documentId: p.documentId ?? "",
+          passport: p.passport ?? "",
           dateOfBirth: p.dateOfBirth ?? "",
           phone: p.phone ?? "",
         }}

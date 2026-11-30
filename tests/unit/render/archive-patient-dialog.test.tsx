@@ -32,11 +32,11 @@ describe("[P3-S22h] L9: diálogo de archivar paciente", () => {
 
   it("[P3-S22h] copy: uno, varios y sin el dato", () => {
     const one = archivePatientDialogCopy({ patientName: "Lucía Gómez", livePlanCount: 1 });
-    expect(one.title).toBe("Archivar paciente");
+    expect(one.title).toBe("¿Eliminar este paciente?"); // HF-ARC: «Eliminar» como el botón
     expect(one.message).toContain("Lucía Gómez deja de aparecer");
     expect(one.message).toContain("Tiene 1 plan activo.");
     const bulk = archivePatientDialogCopy({ count: 3, livePlanCount: null });
-    expect(bulk.title).toBe("Archivar 3 pacientes");
+    expect(bulk.title).toBe("¿Eliminar 3 pacientes?");
     expect(bulk.message).toContain("3 pacientes dejan de aparecer");
     expect(bulk.message).toContain("los podés reactivar");
     expect(bulk.message).toContain("se desvinculan sus cuentas");
@@ -56,7 +56,7 @@ describe("[P3-S22h] L9: diálogo de archivar paciente", () => {
       </ToastProvider>,
     );
     expect(html).toContain('role="dialog"');
-    expect(html).toContain("Archivar paciente");
+    expect(html).toContain("¿Eliminar este paciente?"); // HF-ARC
     expect(html.match(/type="radio"/g)?.length).toBe(2);
     const inputs = html.match(/<input[^>]*>/g) ?? [];
     const radio = (v: string) => inputs.find((i) => i.includes(`value="${v}"`)) ?? "";

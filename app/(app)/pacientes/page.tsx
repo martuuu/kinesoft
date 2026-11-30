@@ -342,7 +342,14 @@ export default async function PacientesPage({ searchParams }: { searchParams: SP
         <Card style={{ padding: 0, overflow: "hidden" }}>
           {/* CF2: el encabezado vive junto a las filas (mismo rótulo por vertical y misma grilla). */}
           <PatientsListHead selectableIds={patients.filter((p) => p.access === "full").map((p) => p.id)} />
-          <PatientsList rows={patients} archived={filter === "archived"} practitionerNames={practitionerNames} />
+          {/* HF-ARC: «Eliminar paciente» en las filas `admin` para quien edita los datos (Secretaría, Titular sin
+              agenda); `caps` de soporte no trae `patients.editAdmin` y además va en solo lectura. */}
+          <PatientsList
+            rows={patients}
+            archived={filter === "archived"}
+            practitionerNames={practitionerNames}
+            canEditAdmin={caps.has("patients.editAdmin") && !actor.support}
+          />
         </Card>
         <BulkActionBar archivedView={filter === "archived"} assignTo={filter === "archived" ? undefined : assignTargets} />
         </BulkSelectProvider>

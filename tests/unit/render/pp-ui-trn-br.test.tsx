@@ -56,6 +56,7 @@ const HC: PatientHC = {
   notes: "",
   title: "",
   description: "",
+  passport: "",
 };
 
 const clinic = (over: Partial<PublicClinic> & { vertical?: "GENERAL" | "KINESIOLOGY"; clinicWhatsapp?: string | null } = {}) =>
@@ -160,7 +161,8 @@ describe("[PP-UI-TRN-BR2] diagnóstico obligatorio por vertical (PP0-e) y opcion
     expect(visible).toContain(`>${TURNERO_KINE_REASON_LABEL}<`);
     expect(control(visible, "title")).toMatch(/\brequired\b/);
     const more = details(html);
-    expect(more).toMatch(/<summary[^>]*>Más datos/);
+    // HF-TRN: el pliegue dice qué hay adentro («Más datos: obra social, afiliado, etc.»), envuelto en un `<span>`.
+    expect(more).toMatch(/<summary[^>]*><span>Más datos: obra social, afiliado, etc\./);
     for (const id of ["dateOfBirth", "coverageInsurer", "coveragePlan", "emergencyName", "emergencyPhone", "notes", "description"]) {
       expect(control(more, id), id).not.toBe("");
       expect(control(more, id), id).not.toMatch(/\brequired\b/);

@@ -28,7 +28,7 @@ import c from "@/components/portal/clinic/clinic.module.css";
 import { GuestFrame } from "@/components/booking/manage/guest-frame";
 import { GuestExpired } from "@/components/booking/manage/guest-expired";
 import { guestExpiredClinic } from "@/components/booking/manage/guest-manage-internal";
-import { GUEST_COPY } from "@/components/booking/manage/manage-copy";
+import { GUEST_COPY, bookingManageRescheduled } from "@/components/booking/manage/manage-copy";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -92,7 +92,14 @@ export default async function GuestReschedulePage({ params }: { params: { id: st
         remaining={r.data.remaining}
         initialWindow={r.data.window}
         nowIso={new Date().toISOString()}
-        links={{ detail, list: detail, calendar: `${detail}#calendario`, listLabel: GUEST_COPY.backToBooking }}
+        // HF-TRN: después del cambio, «Volver a tu turno» y «Agregar al calendario» llevan `?reprogramado=1`: «Tu turno»
+        // abre con la tarjeta de estado «Turno reprogramado» (antes no decía nada y el cambio pasaba desapercibido).
+        links={{
+          detail,
+          list: bookingManageRescheduled(detail),
+          calendar: `${bookingManageRescheduled(detail)}#calendario`,
+          listLabel: GUEST_COPY.backToBooking,
+        }}
         guest
       />
     </GuestFrame>

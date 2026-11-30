@@ -1174,6 +1174,8 @@ function AdminDatosView({
               </Detail>
             )}
             <Detail label="DNI">{patient.documentId ?? HERO_FLAG_COPY.missingDni}</Detail>
+            {/* HF-PASS (M42e): el pasaporte es opcional y casi nadie lo tiene: solo se muestra cargado (sin «—» de más). */}
+            {patient.passport && <Detail label="Pasaporte">{patient.passport}</Detail>}
             <Detail label="Nacimiento">{patient.dateOfBirth ? formatDob(patient.dateOfBirth) : "—"}</Detail>
             <Detail label="Sexo">{heroSexText(patient.sex) ?? "—"}</Detail>
           </Grid2>

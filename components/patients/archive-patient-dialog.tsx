@@ -94,9 +94,10 @@ export function archivePatientDialogCopy(input: {
         : "Si tiene planes activos, elegí qué hacer con ellos."
       : `${many ? "Tienen" : "Tiene"} ${n} ${n === 1 ? "plan activo" : "planes activos"}. Elegí qué hacer con ${n === 1 ? "él" : "ellos"}.`;
   return {
-    title: many ? `Archivar ${count} pacientes` : "Archivar paciente",
+    // HF-ARC (30-nov): mismo rótulo que el botón («Eliminar paciente»); sigue yendo a archivados y se reactiva.
+    title: many ? `¿Eliminar ${count} pacientes?` : "¿Eliminar este paciente?",
     message: `${who} ${many ? "dejan" : "deja"} de aparecer en el listado. Sus datos, los turnos, la historia clínica y el historial se conservan, y ${many ? "los" : "lo"} podés reactivar cuando quieras. ${many ? "Si usaban el portal, se desvinculan sus cuentas." : "Si usaba el portal, se desvincula su cuenta."} ${plans}`,
-    confirmLabel: "Archivar",
+    confirmLabel: "Eliminar",
   };
 }
 

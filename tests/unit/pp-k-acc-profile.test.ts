@@ -438,7 +438,8 @@ describe("[PP-KACC10] DTO por allow-list (C-PP6)", () => {
     expect(Object.keys(dto).sort()).toEqual([...MY_PROFILE_DTO_KEYS].sort());
     expect(dto.dateOfBirth).toBe("1989-03-14");
     expect(JSON.stringify(dto)).not.toContain("u_secreto");
-    expect(toMyProfileDTO(null)).toEqual({ firstName: null, lastName: null, documentId: null, dateOfBirth: null, phone: null, updatedAt: null });
+    // HF-PASS (M42e): el DTO suma el pasaporte opcional de la cuenta.
+    expect(toMyProfileDTO(null)).toEqual({ firstName: null, lastName: null, documentId: null, passport: null, dateOfBirth: null, phone: null, updatedAt: null });
   });
 
   it("[PP-KACC10] facturación: solo las claves permitidas; una condición fuera de la lista no se inventa", () => {

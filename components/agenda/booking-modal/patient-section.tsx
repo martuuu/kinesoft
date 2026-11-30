@@ -2,7 +2,7 @@
 
 /**
  * Paciente del turno nuevo: picker de pacientes existentes o, con el switch
- * «Nuevo paciente», el alta inline (nombre, apellido, DNI, teléfono, obra
+ * «Nuevo paciente», el alta inline (nombre, apellido, DNI, pasaporte opcional, teléfono, obra
  * social). Los inputs del alta inline son no controlados (`newFirstName`…):
  * los lee `submit` de `index.tsx` del FormData. La obra social es controlada
  * y vive en `index` porque entra en la foto del dirty-guard.
@@ -20,6 +20,7 @@
 import { useState } from "react";
 import { FormField } from "@/components/ui/form-field";
 import { PhoneInput } from "@/components/ui/phone-input";
+import { PASSPORT_LABEL } from "@/lib/passport";
 import { PatientPicker } from "@/components/patients/patient-picker";
 import {
   WA_CONSENT_UI_COPY,
@@ -90,6 +91,14 @@ function NewPatientInlineFields({
       <FormField label="Nombre" name="newFirstName" required error={inlineErrors.newFirstName} />
       <FormField label="Apellido" name="newLastName" required error={inlineErrors.newLastName} />
       <FormField label="DNI" name="newDocumentId" required error={inlineErrors.newDocumentId} />
+      {/* HF-PASS (M42e): aparte del DNI y opcional. Para no sumar un renglón al alta en línea (la PC de recepción es justa,
+          `[MB2-E2E-D6]`), va al lado del DNI y la obra social pasa al lado del teléfono. */}
+      <FormField
+        label={PASSPORT_LABEL}
+        name="newPassport"
+        autoComplete="off"
+        error={inlineErrors.newPassport}
+      />
       <PhoneInput
         label="Teléfono"
         name="newPhone"
@@ -101,6 +110,19 @@ function NewPatientInlineFields({
         }}
         error={inlinePhoneError(inlineErrors, phoneErrorDismissedFor)}
       />
+      <div>
+        <FormField
+          as="select"
+          label="Obra social"
+          value={newCoverage}
+          onChange={(v) => onNewCoverageChange(v)}
+          options={[
+            { value: "particular", label: "Particular (sin cobertura)" },
+            ...insurers.map((i) => ({ value: `ins:${i.id}`, label: i.name })),
+            { value: "other", label: "Otra (escribir manualmente)" },
+          ]}
+        />
+      </div>
       {waActive && (
         // GA WA2 · ZF2 (ZB-9): con el default del consultorio el texto legal va a la vista (D-WA2-10) y sumaba ~4
         // renglones al alta en línea del modal, que en la PC de recepción (1366×695, `[MB2-E2E-D6]`) ya es justo. Se
@@ -117,19 +139,6 @@ function NewPatientInlineFields({
           />
         </div>
       )}
-      <div style={{ gridColumn: "1 / -1" }}>
-        <FormField
-          as="select"
-          label="Obra social"
-          value={newCoverage}
-          onChange={(v) => onNewCoverageChange(v)}
-          options={[
-            { value: "particular", label: "Particular (sin cobertura)" },
-            ...insurers.map((i) => ({ value: `ins:${i.id}`, label: i.name })),
-            { value: "other", label: "Otra (escribir manualmente)" },
-          ]}
-        />
-      </div>
       {newCoverage === "other" && (
         <div style={{ gridColumn: "1 / -1" }}>
           <FormField

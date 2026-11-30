@@ -46,6 +46,7 @@ const FIELD_LABEL: Record<PortalPendingChangeField, string> = {
   coverage: "Cobertura",
   dateOfBirth: "Fecha de nacimiento",
   address: "Domicilio",
+  passport: "Pasaporte",
 };
 
 const AR_DATE: Intl.DateTimeFormatOptions = {
@@ -91,6 +92,8 @@ function diffOf(row: PortalRequestRow, field: PortalPendingChangeField): [string
         row.current.address ? pendingAddressText(row.current.address) : "(sin dato)",
         c.address ? pendingAddressText(c.address) : "Borrar",
       ];
+    case "passport":
+      return [row.current.passport ?? "(sin dato)", c.passport ?? "(sin dato)"];
   }
 }
 

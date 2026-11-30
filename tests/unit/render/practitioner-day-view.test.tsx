@@ -139,7 +139,9 @@ describe("B4.2 PractitionerDayView — render 6 profesionales × día completo",
     expect(html).toMatch(/data-count="3"[^>]*>3 turnos/);
     // Ocupación y estados de celda
     expect(html).toContain('data-occupancy="5/∞"');
-    expect(html).toContain('data-occupancy="1/1"');
+    // [HF-AG] con cupo 1 el rótulo «1 de 1» ya no se dibuja (redundante: card + fondo + aria de la celda, que sigue
+    // diciendo «lleno, 1 de 1» abajo); el sobreturno «2/1» sí.
+    expect(html).not.toContain('data-occupancy="1/1"');
     expect(html).toContain('data-occupancy="2/3"');
     expect(html).toContain('data-occupancy="2/1"');
     expect(count(html, 'data-badge="sobreturno"')).toBeGreaterThanOrEqual(1);

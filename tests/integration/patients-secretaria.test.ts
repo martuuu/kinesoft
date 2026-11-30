@@ -54,6 +54,8 @@ const ADMIN_CORE_KEYS = [
   "coverage",
   "dateOfBirth",
   "documentId",
+  // HF-PASS (M42e, 29-nov): pasaporte opcional, administrativo como el DNI (la Secretaria lo carga).
+  "passport",
   "email",
   "emergency",
   "firstName",

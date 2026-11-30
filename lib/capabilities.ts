@@ -455,6 +455,21 @@ export function canWriteClinical(caps: ReadonlySet<Capability>, access: PatientA
 }
 
 /**
+ * ¿Puede archivar (o reactivar) a ESTE paciente? `full` (el profesional que lo atiende, el Titular y el co-titular que
+ * atienden), o `admin` con `patients.editAdmin` (Titular sin agenda, Administrador/a, Secretaría). Facturación es
+ * `admin` sin `editAdmin`: no archiva. Soporte tampoco (`memberCapabilitiesForActor` le saca `editAdmin`).
+ *
+ * HF-ARC (29-nov, reporte de Martin en prod: «como Secretaría no encuentro cómo eliminar un paciente»): hasta acá era
+ * `full` a secas (A2b-S-vis, 30-sep), con la premisa de que «OWNER/ADMIN siempre tienen `full`». PD-13 (la Secretaría
+ * es `admin`) y PL-1b (el Titular que no atiende también) la volvieron falsa y nadie administrativo podía archivar.
+ * Archivar no toca HC (la conserva entera; ADR-050), así que es el mismo nivel que editar los datos del paciente.
+ * Lo usan `setPatientArchived` / `bulkArchivePatients` y la UI (menú de la fila de Pacientes), así no divergen.
+ */
+export function canArchivePatient(caps: ReadonlySet<Capability>, access: PatientAccessLevel): boolean {
+  return access === "full" || (access === "admin" && caps.has("patients.editAdmin"));
+}
+
+/**
  * ¿Puede registrar (o deshacer) el cobro del copago de ESTE turno? T3 (C-AS2, §23.4): `billing.collect` cobra
  * cualquiera (guest incluido); `billing.collectOwn`, solo los turnos del profesional del actor. Lo usan el server
  * (`toggleBilling` con gate «copago», en lugar del `hasFullAccess` de antes) y la UI de /sala y del drawer

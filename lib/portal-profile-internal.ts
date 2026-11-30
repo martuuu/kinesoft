@@ -238,6 +238,7 @@ export async function loadPortalClinicProfile(slug: string): Promise<PortalClini
         firstName: true,
         lastName: true,
         documentId: true,
+        passport: true,
         phone: true,
         email: true,
         dateOfBirth: true,
@@ -268,6 +269,7 @@ export async function loadPortalClinicProfile(slug: string): Promise<PortalClini
       firstName: patient.firstName,
       lastName: patient.lastName,
       documentId: patient.documentId,
+      passport: patient.passport,
       phone: patient.phone,
       email: patient.email,
       // Fecha de calendario (medianoche UTC, AUDIT §5.11): slice, sin zona.

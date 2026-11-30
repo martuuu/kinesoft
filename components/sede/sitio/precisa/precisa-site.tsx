@@ -350,43 +350,56 @@ export function PrecisaSite({ site }: SiteDesignProps) {
 
         {pros.length > 0 && (
           <Section id="profesionales" label={solo ? C.prosSolo : C.pros} title={solo ? C.prosTitleSolo : C.prosTitle}>
-            <div className={s.secBody}>
+            {/* [HF-WEB3] Prod, 29-nov (Martin): tarjeta por profesional con el tercio de arriba para la foto (o las
+                iniciales) y la info abajo, como en el clásico. Antes eran renglones con un cuadrado de iniciales al
+                costado. La foto llega solo si el DTO la trae (hoy «Precisa» no la recibe: handoff de HF-WEB a
+                `lib/clinic-site-logic.ts`); sin ella, las iniciales en mono sobre el tono claro. */}
+            <ul className={`${s.secBody} ${s.pros}`} data-solo={solo ? "" : undefined} role="list">
               {pros.map((p) => {
                 const lic = licenseText(p.license);
                 const sched = proSchedule(p);
                 return (
-                  <article key={p.id} className={s.prow} aria-labelledby={`pro-${p.id}`}>
-                    <span className={s.ini} aria-hidden="true">
-                      {personInitials(p.name)}
-                    </span>
-                    <div>
-                      <h3 id={`pro-${p.id}`} className={s.h3}>
-                        {p.name}
-                      </h3>
-                      {p.specialty && <p className={s.pSpec}>{p.specialty}</p>}
-                      {p.bio && <p className={s.pBio}>{p.bio}</p>}
-                    </div>
-                    {(lic || sched.length > 0) && (
-                      <div className={s.pMeta}>
-                        {lic && (
-                          <p className={s.m}>
-                            <b>{lic}</b>
-                          </p>
+                  <li key={p.id}>
+                    <article className={s.pcard} aria-labelledby={`pro-${p.id}`}>
+                      <div className={s.pMedia} aria-hidden="true">
+                        {p.photoUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element -- server component sin JS; la ruta pública sirve la foto.
+                          <img className={s.pImg} src={p.photoUrl} alt="" loading="lazy" decoding="async" />
+                        ) : (
+                          <span className={s.ini}>{personInitials(p.name)}</span>
                         )}
-                        {sched.map((x) => (
-                          <p key={x.days} className={s.m}>
-                            <span>{x.days}</span> <b>{x.label}</b>
-                          </p>
-                        ))}
                       </div>
-                    )}
-                    <BookWithCta practitioner={p} className={`${s.btn} ${s.btnO} ${s.btnSm} ${s.proBook}`}>
-                      <Arrow />
-                    </BookWithCta>
-                  </article>
+                      <div className={s.pBody}>
+                        <div>
+                          <h3 id={`pro-${p.id}`} className={s.h3}>
+                            {p.name}
+                          </h3>
+                          {p.specialty && <p className={s.pSpec}>{p.specialty}</p>}
+                          {p.bio && <p className={s.pBio}>{p.bio}</p>}
+                        </div>
+                        {(lic || sched.length > 0) && (
+                          <div className={s.pMeta}>
+                            {lic && (
+                              <p className={s.m}>
+                                <b>{lic}</b>
+                              </p>
+                            )}
+                            {sched.map((x) => (
+                              <p key={x.days} className={s.m}>
+                                <span>{x.days}</span> <b>{x.label}</b>
+                              </p>
+                            ))}
+                          </div>
+                        )}
+                        <BookWithCta practitioner={p} className={`${s.btn} ${s.btnO} ${s.btnSm} ${s.proBook}`}>
+                          <Arrow />
+                        </BookWithCta>
+                      </div>
+                    </article>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           </Section>
         )}
 

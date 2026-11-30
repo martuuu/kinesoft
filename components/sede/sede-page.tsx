@@ -8,6 +8,8 @@
  * consultorio con el logo grande (`sede-hero.tsx`) y las secciones toman la paleta (barra de acento en las tarjetas,
  * «Semana» sobre un fondo teñido, contacto en el color del consultorio en vez de navy fijo). PH-U2 (05-nov): cada
  * tarjeta de profesional lleva su foto (o sus iniciales) en el marco de `PractitionerPhoto`, con el logo de la sede.
+ * HF-WEB (29-nov): la tarjeta pasó a foto a sangre en el tercio de arriba + info abajo, sin barra de degradé ni sombra, y
+ * las franjas de «Semana» sin borde de color (ver `ProMedia` y la sección «Profesionales» de `sede.module.css`).
  *
  * Accesibilidad: una sola h1 (el nombre), landmarks header/nav/main/footer, skip link, cada sección con su h2
  * (`aria-labelledby`), tabla de horarios con `th scope`, links externos avisan «se abre en otra pestaña», targets ≥ 40 px.
@@ -16,7 +18,6 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { PlatformCredit } from "@/components/booking/platform-credit";
 import { buttonClassName } from "@/components/ui/button";
-import { PractitionerPhoto } from "@/components/ui/practitioner-photo";
 import {
   personInitials,
   siteClosedDays,
@@ -106,6 +107,23 @@ function SectionHead({ id, eyebrow, title }: { id: string; eyebrow: string; titl
  */
 const PRO_SERVICES_SHOWN = 3;
 
+/**
+ * [HF-WEB2] Tercio de arriba de la tarjeta: la foto (solo la de la ruta pública, que el server resolvió con el opt-in
+ * `showPhotoPublic`) o las iniciales. `<img>` plano y no `next/image`: la ruta ya sirve el tamaño y la sede no suma JS.
+ */
+function ProMedia({ name, photoUrl }: { name: string; photoUrl: string | null }) {
+  return (
+    <div className={s.proMedia} aria-hidden="true">
+      {photoUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element -- server component sin JS; la ruta pública sirve la foto.
+        <img className={s.proImg} src={photoUrl} alt="" loading="lazy" decoding="async" />
+      ) : (
+        <span className={s.proIni}>{personInitials(name)}</span>
+      )}
+    </div>
+  );
+}
+
 function ProsSection({ site }: { site: ClinicSite }) {
   return (
     <section className={s.section} id="profesionales" aria-labelledby="sede-pros-title">
@@ -122,22 +140,14 @@ function ProsSection({ site }: { site: ClinicSite }) {
               const shownServices = p.services.slice(0, PRO_SERVICES_SHOWN);
               const moreServices = p.services.length - shownServices.length;
               return (
-                <article key={p.id} className={`${s.card} ${s.pro}`} aria-labelledby={titleId}>
-                  {/* CF6d (C-QF-PUB, feedback del cliente del 18-nov): tarjeta vertical, foto arriba y el nombre abajo,
-                      para que entren 2 por fila en el celular y 4 en desktop. Antes la foto iba al lado del nombre y la
-                      grilla era de 1 columna en celular. */}
-                  <div className={s.proHead}>
-                    {/* PH-U2: foto (opt-in del profesional, `showPhotoPublic`) o iniciales en el marco de la primitiva,
-                        con el logo de la sede en la insignia. Decorativa: el nombre es el h3 de abajo. CF6d: el marco
-                        sigue de 96 y en celular el CSS lo lleva a 72 (`.proPhoto`), sin un segundo tamaño en el markup. */}
-                    <PractitionerPhoto
-                      src={p.photoUrl}
-                      name={p.name}
-                      logoUrl={site.logoUrl}
-                      size={96}
-                      nameShown
-                      className={s.proPhoto}
-                    />
+                <article key={p.id} className={s.pro} aria-labelledby={titleId}>
+                  {/* [HF-WEB2] Prod, 29-nov (Martin): la tarjeta tenía la barra de degradé arriba, sombra y el retrato en
+                      el marco con anillo e insignia (`PractitionerPhoto`): se leía como plantilla «de IA». Ahora el
+                      tercio de arriba es la foto a sangre, centrada y recortada (`object-fit: cover`), y los dos tercios
+                      de abajo la info. Sin `showPhotoPublic` (o sin foto subida) el DTO trae `photoUrl` null y el
+                      tercio lleva las iniciales sobre el tono claro del consultorio. Decorativo: el nombre es el h3. */}
+                  <ProMedia name={p.name} photoUrl={p.photoUrl} />
+                  <div className={s.proBody}>
                     <div className={s.proId}>
                       <h3 className={s.proName} id={titleId}>
                         {p.name}
@@ -145,25 +155,25 @@ function ProsSection({ site }: { site: ClinicSite }) {
                       {p.specialty && <p className={s.proSpec}>{p.specialty}</p>}
                       {lic && <p className={s.proLic}>{lic}</p>}
                     </div>
+                    {p.services.length > 0 && (
+                      <ul className={`${s.list} ${s.svc}`} role="list" aria-label={`Servicios de ${p.name}`}>
+                        {/* Martin (05-nov): la sede no muestra precios. El valor aparece recién en el turnero, en el
+                            resumen, cuando el paciente eligió servicio y horario. */}
+                        {shownServices.map((svc) => (
+                          <li key={svc.id}>
+                            <span className={s.svcName}>
+                              {svc.name}
+                              <span className={s.svcDur}>{svc.durationMin} min</span>
+                            </span>
+                          </li>
+                        ))}
+                        {moreServices > 0 && <li className={s.svcMore}>{`y ${moreServices} más`}</li>}
+                      </ul>
+                    )}
+                    <BookLink href={p.bookingUrl} size="md" className={s.proCta} label={`Sacar turno con ${p.name}`}>
+                      Sacar turno con {firstNameOf(p.name)}
+                    </BookLink>
                   </div>
-                  {p.services.length > 0 && (
-                    <ul className={`${s.list} ${s.svc}`} role="list" aria-label={`Servicios de ${p.name}`}>
-                      {/* Martin (05-nov): la sede no muestra precios. El valor aparece recién en el turnero, en el resumen,
-                          cuando el paciente eligió servicio y horario. */}
-                      {shownServices.map((svc) => (
-                        <li key={svc.id}>
-                          <span className={s.svcName}>
-                            {svc.name}
-                            <span className={s.svcDur}>{svc.durationMin} min</span>
-                          </span>
-                        </li>
-                      ))}
-                      {moreServices > 0 && <li className={s.svcMore}>{`y ${moreServices} más`}</li>}
-                    </ul>
-                  )}
-                  <BookLink href={p.bookingUrl} size="md" className={s.proCta} label={`Sacar turno con ${p.name}`}>
-                    Sacar turno con {firstNameOf(p.name)}
-                  </BookLink>
                 </article>
               );
             })}

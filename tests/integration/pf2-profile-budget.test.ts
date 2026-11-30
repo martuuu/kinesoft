@@ -97,6 +97,9 @@ const ADMIN_CORE_KEYS = [
   "archivedAt", "archivedReason",
   // CF6d (C-QF-NOTE2): «Nota del consultorio» (interna, no clínica), en las tres ramas.
   "officeNoteView",
+  // M42e (HF-PASS, 29-nov): pasaporte opcional, dato administrativo como `documentId`, en el MISMO select (sin sentencias
+  // de más). No entra en `basic`: ahí solo va lo que identifica en la agenda.
+  "passport",
 ].sort();
 const BASIC_CORE_KEYS = ["access", "documentId", "firstName", "id", "lastName", "nextBookingAt", "officeNoteView"].sort();
 

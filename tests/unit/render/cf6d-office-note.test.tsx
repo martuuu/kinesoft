@@ -286,12 +286,15 @@ describe("[CF6D-UP1] «Nota del consultorio»: se ve en los tres niveles, con su
     expect(ro).not.toContain(OFFICE_NOTE_UI_COPY.add);
   });
 
-  it("sin nota y sin sello: vacío discreto con «Agregar nota» si puede; nada si no puede", () => {
-    const can = noteBlock(heroFull(null, true));
-    expect(can).toContain("Nota del consultorio");
-    expect(can).toMatch(/<button[^>]*>Agregar nota<\/button>/);
-    expect(can).not.toContain("Editada");
+  it("sin nota y sin sello: «Agregar nota» si puede; nada si no puede", () => {
+    // HF-NOTE (29-nov, decisión de Martin): en el hero el vacío ya no es un bloque en el medio de los datos; es el botón
+    // «Agregar nota» de las acciones (al lado de «Agregar turno»), que cubre `[HF-NOTE*]`. Acá: sin bloque y con botón.
+    const out = heroFull(null, true);
+    expect(out).not.toContain('data-testid="office-note"');
+    expect(out).toMatch(/<button[^>]*data-testid="office-note-add"[^>]*>[\s\S]*?Agregar nota<\/button>/);
+    expect(out).not.toContain("Editada");
     expect(heroFull(null, false)).not.toContain('data-testid="office-note"');
+    expect(heroFull(null, false)).not.toContain('data-testid="office-note-add"');
     expect(officeNoteDisplay(null, false)).toEqual({ kind: "none" });
     expect(officeNoteDisplay(null, true)).toEqual({ kind: "empty" });
   });

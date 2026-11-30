@@ -316,6 +316,8 @@ export async function patientCoreInTx(
         firstName: true,
         lastName: true,
         documentId: true,
+        // HF-PASS (M42e): administrativo como el DNI (lo edita la recepción). Misma sentencia.
+        passport: true,
         email: true,
         phone: true,
         dateOfBirth: true,
@@ -386,6 +388,7 @@ export async function patientCoreInTx(
       firstName: patient.firstName,
       lastName: patient.lastName,
       documentId: patient.documentId,
+      passport: patient.passport,
       email: patient.email,
       phone: patient.phone,
       dateOfBirth: patient.dateOfBirth,

@@ -89,7 +89,7 @@ describe("B5.6 render", () => {
 
 const HC: PatientHC = {
   firstName: "", lastName: "", email: "", phone: "", documentId: "", dateOfBirth: "", coverageInsurer: "",
-  coveragePlan: "", emergencyName: "", emergencyPhone: "", notes: "", title: "", description: "",
+  coveragePlan: "", emergencyName: "", emergencyPhone: "", notes: "", title: "", description: "", passport: "",
 };
 
 describe("VX2-d1 · turnero", () => {
@@ -260,8 +260,9 @@ describe("VX-Z · turnero", () => {
     const src = readFileSync("components/booking/public-booking-wizard.tsx", "utf8");
     // PP (H-CLAIM-6): después del campo de la vertical, el contacto (teléfono O email) con el mismo texto del server.
     expect(src).toMatch(
-      // GA WA2 · TEL-U-PUB: y al final, un teléfono que no sirve (`TURNERO_PHONE_BLOCKER`, [GA-TEL-UPUB-2f]).
-      /const reasonMissing =\s*step === 3\s*\?\s*missingTurneroReason\(hc, clinic\.vertical\)\?\.error \?\?\s*\(isTurneroContactComplete\(contactHc\) \? null : TURNERO_CONTACT_MISSING\) \?\?\s*\(phoneBlocked \? TURNERO_PHONE_BLOCKER : null\)\s*: null;/
+      // GA WA2 · TEL-U-PUB: y al final, un teléfono que no sirve (`TURNERO_PHONE_BLOCKER`, [GA-TEL-UPUB-2f]); HF-TRN: y un
+      // pasaporte fuera del CHECK de M42e.
+      /const reasonMissing =\s*step === 3\s*\?\s*missingTurneroReason\(hc, clinic\.vertical\)\?\.error \?\?\s*\(isTurneroContactComplete\(contactHc\) \? null : TURNERO_CONTACT_MISSING\) \?\?\s*\(phoneBlocked \? TURNERO_PHONE_BLOCKER : null\) \?\?\s*\(passportBad \? PASSPORT_INVALID_COPY : null\)\s*: null;/
     );
     expect(src).toMatch(/\{!interstitial && step === 3 && \(\s*<p\s+data-turnero-confirm-blocker\s+aria-live="polite"[\s\S]*?\{reasonMissing\}\s*<\/p>/);
   });

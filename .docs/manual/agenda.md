@@ -27,7 +27,7 @@ Cargás el turno en un solo modal: servicio, profesional, paciente y horario. Si
 
 > info: ¿Querés un horario que no está en la grilla? Tocá [[ui:¿Otro horario? Cargalo a mano]]: aparece [[ui:Fecha y hora exacta]], donde podés cargar cualquier hora, también fuera de la grilla o en el pasado. Si choca con algo, te lo avisamos antes de guardar. Al plegarlo, el modal muestra «Elegido: lun 05/10 · 09:00». Si no elegís ningún horario, al guardar te lo pide: «Elegí un horario de la lista o cargalo a mano con «¿Otro horario?»». <!-- verif: lib/slot-picker-state.ts:324,344-352 ; lib/booking-modal-state.ts:322-324,380 -->
 
-> info: Paciente nuevo en el momento. En [[ui:Paciente]] activá [[ui:Nuevo paciente]] y completá [[ui:Nombre]], [[ui:Apellido]], [[ui:DNI]] (los tres son obligatorios) y el [[ui:Teléfono]]. El teléfono acepta celular, fijo o del exterior y debajo dice cómo se guarda (mirá [[art:pacientes/alta-de-paciente]]). La [[ui:Obra social]] arranca en «Particular (sin cobertura)». Los datos que falten los corregís después en el perfil del paciente. <!-- verif: components/agenda/booking-modal/patient-section.tsx:90-130 ; components/agenda/booking-modal/patient-section.tsx:5 -->
+> info: Paciente nuevo en el momento. En [[ui:Paciente]] activá [[ui:Nuevo paciente]] y completá [[ui:Nombre]], [[ui:Apellido]], [[ui:DNI]] (los tres son obligatorios), el [[ui:Pasaporte (opcional)]] si es extranjero y el [[ui:Teléfono]]. El teléfono acepta celular, fijo o del exterior y debajo dice cómo se guarda (mirá [[art:pacientes/alta-de-paciente]]). La [[ui:Obra social]] arranca en «Particular (sin cobertura)». Los datos que falten los corregís después en el perfil del paciente. <!-- verif: components/agenda/booking-modal/patient-section.tsx:90-130 ; components/agenda/booking-modal/patient-section.tsx:5,94-101 -->
 
 > info: Con WhatsApp activo, si cargás un paciente nuevo en el modal aparece la casilla «El paciente acepta recibir avisos de sus turnos por WhatsApp». Viene destildada, salvo que el consultorio haya prendido «Avisos por WhatsApp activados por defecto»: en ese caso viene tildada y con el texto a la vista, para que lo leas con el paciente. Si el teléfono es un fijo, la casilla se deshabilita; si la dejás tildada por defecto y no cargás celular, no se registra nada. Mirá [[art:agenda/whatsapp-en-el-turno]]. <!-- verif: lib/whatsapp/copy.ts:149 ; components/patients/whatsapp-consent-field.tsx:229-285 ; components/agenda/booking-modal/patient-section.tsx:96-115 ; lib/whatsapp/copy.ts:179-190 -->
 
@@ -68,7 +68,7 @@ captura: agenda-cambiar-un-turno-2 — El panel Nueva fecha y hora con la opció
 captura: agenda-cambiar-un-turno-3 — La vista previa de los turnos de un plan al moverlos.
 
 ## cancelar-un-turno · Cancelar un turno
-<!-- meta: roles=Titular,Profesional,Secretaría; donde=app:agenda; requiere=-; modulo=-; vertical=-; buscar=cancelar,anular turno,liberar horario,reactivar -->
+<!-- meta: roles=Titular,Profesional,Secretaría; donde=app:agenda; requiere=-; modulo=-; vertical=-; buscar=cancelar,anular turno,liberar horario,reactivar,eliminar turno,no mostrar,ocultar cancelado,sacar de la agenda -->
 
 Cancelás el turno y el horario queda libre. No se borra: queda en el historial del paciente y lo podés reactivar.
 
@@ -84,11 +84,15 @@ Cancelás el turno y el horario queda libre. No se borra: queda en el historial 
 
 > info: Cancelar a tiempo o tarde puede tener un cargo por ausencia, según cómo lo haya configurado el Titular. Mirá [[art:cobros/configurar-el-cargo-por-ausencia]]. <!-- verif: lib/booking-fees-types.ts:250 -->
 
-> info: [[ui:Archivar turno]] es otra cosa: cancela el turno y lo mueve a Archivados, en Configuración, desde donde lo podés restaurar (vuelve cancelado). <!-- verif: components/agenda/booking-drawer/status-actions.tsx:79-90,183 -->
+> info: Un turno cancelado queda en la agenda como «Cancelado». Para sacarlo de la vista, tocá la × de su tarjeta ([[ui:No mostrar]]) y confirmá con [[ui:Ocultar]]: el aviso dice «Listo, ya no aparece en la agenda.». Sigue en la ficha del paciente; si lo reactivás, o lo cancelás de nuevo, vuelve a la agenda. Lo puede hacer quien puede cancelar el turno. La × está en la vista Día, por profesional, por sala, Semana y Lista. <!-- verif: components/agenda/grid/hide-cancelled.tsx:19 ; components/agenda/grid/hide-cancelled-run.tsx:10-16 ; lib/agenda-hidden.ts:5-24 -->
+
+> info: [[ui:Eliminar turno]] es otra cosa: tocá el turno y, en el detalle, [[ui:Eliminar turno]]. Pide confirmar «¿Eliminar este turno?» con [[ui:Eliminar]]. Si el turno estaba vivo, se cancela con los mismos avisos que al cancelarlo; en todos los casos se mueve a Archivados, en Configuración, desde donde lo podés restaurar (vuelve cancelado). Lo hace el Titular, la Secretaría o el profesional del turno. No está en un turno de un plan (ahí se cancela) y la app no deja eliminar uno con cobro, cargo o evolución. <!-- verif: components/agenda/booking-drawer/status-actions.tsx:78-90,149-160,192 -->
 
 captura: agenda-cancelar-un-turno-1 — El panel Cambiar estado con la opción Cancelar turno.
 captura: agenda-cancelar-un-turno-2 — El cuadro de confirmación de la cancelación.
 captura: agenda-cancelar-un-turno-3 — El turno cancelado y la opción Confirmar para reactivarlo.
+captura: agenda-cancelar-un-turno-4 — La tarjeta de un turno cancelado con la × de «No mostrar».
+captura: agenda-cancelar-un-turno-5 — El botón Eliminar turno en el detalle y su confirmación.
 
 ## cargar-varias-sesiones · Cargar varias sesiones de una vez
 <!-- meta: roles=Titular,Profesional,Secretaría; donde=app:agenda; requiere=-; modulo=-; vertical=-; buscar=serie,sesiones,repetir turnos,turnos semanales,varios turnos -->
@@ -160,6 +164,8 @@ La agenda tiene varias vistas y filtros para ver lo que te importa: un día, una
 3. Elegí el modo de la agenda: [[ui:Por día]] (todos los turnos del día en una sola línea de tiempo), [[ui:Por profesional]] (una columna por profesional) o [[ui:Por sala]] (una columna por sala). <!-- verif: components/agenda/mode-toggle.tsx:33-35,54 -->
 4. Para ver solo a uno, elegí un profesional en el selector («Todos los profesionales») o tocá su chip en [[ui:Profesionales]]. También hay filtros de sede y de obra social. <!-- verif: components/agenda/agenda-toolbar.tsx:342-345,323-331 -->
 5. Para llevarte la semana a tu calendario, tocá [[ui:.ics]]. <!-- verif: components/agenda/agenda-toolbar.tsx:367 -->
+
+> info: En «Por profesional» y «Por sala» las tarjetas de una franja se reparten en columnas según el ancho de la celda: con un solo profesional (celda ancha) un turno ocupa un tercio, dos van mitad y mitad, tres en tercios y cuatro o más en cuartos; con varias columnas angostas se apilan. El rótulo de cupo («2 de 3») solo aparece cuando la franja admite más de un turno o hay sobreturno: con cupo 1 no se muestra «1 de 1». <!-- verif: components/agenda/grid/slot-cell.tsx:105-119 ; components/agenda/grid/slot-cell.module.css:1-20,66-110 -->
 
 > info: «Por profesional» aparece cuando el consultorio tiene más de un profesional con agenda. «Por sala» necesita salas cargadas. <!-- verif: lib/agenda-client-state.ts:99-104,112-120 -->
 

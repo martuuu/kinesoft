@@ -177,6 +177,8 @@
   align-items: start;
 }
 .card {
+  /* HF-TRN: `.actionsSticky` repite este padding (en negativo) para llegar a los bordes; si cambia, cambian los dos.
+     HF-ZF: sin variable local `--card-pad` (`[P0-S04a]` pide que cada variable usada exista en globals.css). */
   padding: var(--space-4);
   display: flex;
   flex-direction: column;
@@ -190,6 +192,49 @@
   gap: var(--space-3);
   margin-top: auto;
   padding-top: var(--space-1);
+}
+/* HF-TRN (pedido de Martin del 29-nov): en los pasos de elegir, «Continuar» queda pegado al pie de la pantalla mientras
+   la tarjeta sigue más abajo (en «Fecha y hora» la ventana de 5 días lo mandaba al fondo y no se veía). Pegada a la
+   tarjeta: cuando la tarjeta termina, la barra vuelve a su lugar. A sangre (márgenes negativos del padding de la tarjeta)
+   y con fondo propio. Solo tokens. */
+.actionsSticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+  /* Opaco a propósito: sin desenfoque (D-VX9, `[VX2-d1]`) y que los horarios no se lean por debajo. */
+  background: var(--card-bg);
+  border-top: 1px solid color-mix(in srgb, var(--navy-900) 10%, transparent);
+  border-radius: 0 0 var(--r-lg) var(--r-lg);
+  box-shadow: 0 -10px 18px -14px color-mix(in srgb, var(--navy-900) 35%, transparent);
+}
+/* El horario elegido en la barra (celular y tablet: a ≥ 1025 lo dice el resumen del costado). */
+.actionsPick {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--navy-700);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.actionsPick::first-letter {
+  text-transform: uppercase;
+}
+/* A 390 «Atrás» + «Continuar» no dejan lugar: el horario elegido va en su propia línea, arriba de los botones. */
+@media (max-width: 560px) {
+  .actionsSticky {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
+  }
+  .actionsPick {
+    order: -1;
+    flex: 1 1 100%;
+    text-align: center;
+  }
 }
 
 /* ── Pasos ──────────────────────────────────────────────────── */
@@ -236,6 +281,10 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
+  /* HF-TRN (captura de Martin del 29-nov): con `stretch` (el default) cada `.k-field` (grid) se estiraba al alto de la
+     fila y repartía el sobrante entre sus filas `auto`: al lado del Celular (que suma «Se guarda como …» abajo), el input
+     del Email bajaba. Arriba: labels e inputs alineados y cada ayuda debajo de su campo. */
+  align-items: start;
 }
 /* CF6d (C-QF-PUB): grilla de profesionales del paso 1, 2 columnas en todo ancho (desde 561 es lo que ya daba `.grid2`;
    en celular era 1). Clase propia para no cambiar `.grid2`, que usan «Tus datos» y el filtro de sedes. */
@@ -782,6 +831,10 @@
   .card {
     padding: var(--space-5);
   }
+  .actionsSticky {
+    margin: 0 calc(-1 * var(--space-5)) calc(-1 * var(--space-5));
+    padding: var(--space-3) var(--space-5) calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+  }
 }
 /* [TP-1] 5 columnas, una por día hábil. */
 @media (min-width: 900px) {
@@ -801,6 +854,9 @@
   .summary {
     position: sticky;
     top: var(--space-4);
+  }
+  .actionsPick {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

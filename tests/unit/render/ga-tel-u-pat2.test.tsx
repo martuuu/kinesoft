@@ -131,7 +131,8 @@ describe("[GA-TEL-UP2-2] «Otros teléfonos» con el `PhoneInput` compacto y chi
 
 describe("[GA-TEL-UP2-3] el drawer manda lo inicial para no tocar lo que no se editó (D-TEL-4)", () => {
   it("`patientUpdatePayload` recibe el teléfono inicial y `patientExtrasPayload` la lista inicial", () => {
-    expect(drawerSrc).toMatch(/patientUpdatePayload\(mode, patient\.id, expectedUpdatedAt\.current, formData, \{ phone: patient\.phone \}\)/);
+    // HF-PASS (M42e): lo inicial suma el pasaporte (mismo criterio D-TEL-4), así que la llamada se partió en renglones.
+    expect(drawerSrc).toMatch(/patientUpdatePayload\(mode, patient\.id, expectedUpdatedAt\.current, formData, \{\s*phone: patient\.phone,/);
     expect(drawerSrc).toMatch(/patient\.extras \? \{ otherPhones: patient\.extras\.otherPhones \} : undefined/);
   });
 });

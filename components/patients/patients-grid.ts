@@ -31,7 +31,7 @@ export type PractitionerCellView = {
   visible: { name: string; assigned: boolean }[];
   /** Cuántos quedan fuera de `visible` (el «+N»). */
   extra: number;
-  /** Todos, en orden, para el `title` y el texto de lectores: «Ana López (a cargo), Beto Ruiz». */
+  /** Todos, en orden, para el `title` y el texto de lectores: «Ana López, Beto Ruiz» (HF-ARC: sin «(a cargo)»). */
   full: string;
 };
 
@@ -59,6 +59,8 @@ export function practitionerCellView(
     empty: false,
     visible: all.slice(0, VISIBLE_PRACTITIONERS),
     extra: Math.max(0, all.length - VISIBLE_PRACTITIONERS),
-    full: all.map((p) => (p.assigned ? `${p.name} (a cargo)` : p.name)).join(", "),
+    // HF-ARC (29-nov, pedido de Martin): sin la marca «a cargo» en la lista (ni el chip ni el «(a cargo)» del title);
+    // el orden (a cargo primero) se mantiene. `assigned` queda en el view por si otra vista lo necesita.
+    full: all.map((p) => p.name).join(", "),
   };
 }

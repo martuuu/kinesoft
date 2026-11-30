@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useContext, useMemo, useState, type ReactNode } from "react";
 import { Card } from "@/components/ui/card";
 import { Avatar } from "@/components/ui/avatar";
 import { Modal } from "@/components/ui/modal";
@@ -14,6 +14,7 @@ import { anyHighlightMatch, type AgendaHighlight } from "@/lib/agenda-highlight"
 import { PractitionerBadge } from "../grid/practitioner-badge";
 import { MoneyBadge, PlanMarks, WaitingDot, bookingStatusTone, planLooseSplit, planLooseSplitText, waitingHostProps } from "../grid/booking-card";
 import { BLOCKED_STRIPES } from "../grid/unavailable-overlay";
+import { AgendaHideContext, HideCancelledHost, hideFor } from "../grid/hide-cancelled";
 import { normalizeSlotMinutes, type AgendaSlotMinutes } from "@/lib/tenant-settings-constants";
 import { WeekStrip } from "./week-strip";
 import { shortPatientName } from "@/lib/patient-short-name";
@@ -49,6 +50,8 @@ function WeekSlotModal({
   practitionerById: ReadonlyMap<string, WeekPractitioner> | null;
   roomById: Readonly<Record<string, { name: string }>> | null;
 }) {
+  // [HF-HIDE] Un contexto para toda la lista (no un hook por fila).
+  const hideCtx = useContext(AgendaHideContext);
   return (
     <Modal onClose={onClose} title={label} width={560}>
       <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -57,14 +60,15 @@ function WeekSlotModal({
           const isCancelled = b.status === "CANCELLED";
           const prac = practitionerById?.get(b.practitionerId) ?? null;
           const roomName = roomNameOf(roomById, b);
-          return (
+          const hide = hideFor(hideCtx, b);
+          const row = (
             <button
               key={b.id}
               type="button"
               onClick={() => { onEdit(b); onClose(); }}
               style={{
                 display: "flex", alignItems: "center", gap: 10,
-                padding: "10px 12px", borderRadius: 12, border: "none",
+                padding: hide ? "10px 38px 10px 12px" : "10px 12px", borderRadius: 12, border: "none",
                 background: isCancelled ? "var(--danger-bg)" : "rgba(255,255,255,0.7)",
                 cursor: "pointer", textAlign: "left", width: "100%",
                 opacity: isCancelled ? 0.6 : 1,
@@ -102,6 +106,13 @@ function WeekSlotModal({
               {prac && <PractitionerBadge initials={prac.initials} name={prac.name} size={24} />}
               <StatusTag s={b.status} hold={paymentHoldState(b, new Date())} />
             </button>
+          );
+          return hide ? (
+            <HideCancelledHost key={b.id} b={b} hide={hide} place="end">
+              {row}
+            </HideCancelledHost>
+          ) : (
+            row
           );
         })}
       </div>
@@ -153,6 +164,8 @@ function WeekBookingLine({
   const date = new Date(b.scheduledFor);
   const tone = bookingStatusTone(b.status, paymentHoldState(b, now) === "vencida");
   const isCancelled = b.status === "CANCELLED";
+  // [HF-HIDE] X chica al costado de la línea (22 px), con lugar reservado a la derecha.
+  const hide = hideFor(useContext(AgendaHideContext), b);
   // [HF-2a] (H-LL2): la Semana no mostraba la recepción. En la línea de 22 px entra solo el punto (6 px, en línea);
   // los minutos van en el aria/tooltip.
   const pulse = waitingPulse(b, now);
@@ -166,7 +179,7 @@ function WeekBookingLine({
   ]
     .filter(Boolean)
     .join(" · ");
-  return (
+  const line = (
     <button
       type="button"
       onClick={() => onEdit(b)}
@@ -181,7 +194,7 @@ function WeekBookingLine({
         height: WEEK_LINE_H,
         minWidth: 0,
         width: "100%",
-        padding: "0 6px 0 0",
+        padding: hide ? "0 20px 0 0" : "0 6px 0 0",
         borderRadius: 6,
         background: tone.background,
         border: tone.border,
@@ -222,6 +235,13 @@ function WeekBookingLine({
         </span>
       )}
     </button>
+  );
+  return hide ? (
+    <HideCancelledHost b={b} hide={hide} place="end" size="sm" style={{ flexShrink: 0, width: "100%", height: WEEK_LINE_H }}>
+      {line}
+    </HideCancelledHost>
+  ) : (
+    line
   );
 }
 
@@ -602,7 +622,8 @@ export function WeekGridView({
 
       {overflow && (
         <WeekSlotModal
-          bookings={overflow.bookings}
+          // [HF-HIDE] La lista se arma al abrir; un turno que se ocultó desde el modal (o que dejó la semana) sale ya.
+          bookings={overflow.bookings.filter((o) => bookings.some((x) => x.id === o.id))}
           label={overflow.label}
           onEdit={onEdit}
           onClose={() => setOverflow(null)}

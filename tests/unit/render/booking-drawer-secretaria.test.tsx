@@ -122,7 +122,7 @@ describe("[P0-S07u] drawer: la Secretaria opera pero no ve clínica", () => {
     expect(html).toContain("Realizado");
     expect(html).toContain("Ausente");
     expect(html).toContain("Cancelar");
-    expect(html).toContain("Archivar turno");
+    expect(html).toContain("Eliminar turno");
     expect(html).not.toMatch(/cobrad|marcar como pagado/i);
     expect(html).not.toContain("Últimos turnos");
     expect(html).not.toContain("acceso básico");
@@ -142,8 +142,7 @@ describe("[P0-S07u] drawer: la Secretaria opera pero no ve clínica", () => {
     );
     expect(html).toContain("Consultorio 2");
     expect(html).toContain('aria-label="Cambiar la sala"');
-    // Sigue sin clínica (Archivar sí desde BC4: lo cubre el test de arriba).
-    expect(html).not.toContain("Eliminar turno");
+    // Sigue sin clínica («Eliminar turno» sí, desde BC4 como «Archivar» y desde HF-ARC con ese rótulo: lo cubre el test de arriba).
     expect(html).not.toContain("Últimos turnos");
   });
 
@@ -194,7 +193,7 @@ describe("[P0-S07u] drawer: PRACTITIONER en básico no ve nada operable", () => 
     expect(html).not.toContain("Cambiar estado");
     expect(html).not.toContain("Confirmar");
     expect(html).not.toContain("Cancelar");
-    expect(html).not.toContain("Archivar turno");
+    expect(html).not.toContain("Eliminar turno");
     expect(html).toContain("acceso básico");
     expect(html).toContain("Ver datos básicos");
   });
@@ -203,7 +202,7 @@ describe("[P0-S07u] drawer: PRACTITIONER en básico no ve nada operable", () => 
     const html = renderDrawer(booking({ canOperate: true, clinicalWritable: true }), PRACTITIONER);
     expect(html).toContain("Reprogramar");
     expect(html).toContain("Cambiar estado");
-    expect(html).toContain("Archivar turno");
+    expect(html).toContain("Eliminar turno");
     expect(html).toContain("Abrir historia clínica");
   });
 });

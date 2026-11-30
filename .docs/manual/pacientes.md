@@ -6,17 +6,19 @@ estado: relevado
 # Pacientes e historia clínica
 
 ## alta-de-paciente · Dar de alta un paciente
-<!-- meta: roles=Titular,Profesional,Secretaría; donde=app:pacientes; requiere=-; modulo=-; vertical=-; buscar=nuevo paciente,cargar paciente,teléfono,celular,fijo,+54,whatsapp,otros teléfonos,obra social,dni -->
+<!-- meta: roles=Titular,Profesional,Secretaría; donde=app:pacientes; requiere=-; modulo=-; vertical=-; buscar=nuevo paciente,cargar paciente,teléfono,celular,fijo,+54,whatsapp,otros teléfonos,obra social,dni,pasaporte,extranjero -->
 
 Cargás un paciente nuevo con sus datos de contacto y su cobertura. El teléfono se guarda siempre en un formato único, así los avisos y los links llegan al número correcto.
 
 1. En [[lugar:app:pacientes]] tocá [[ui:Nuevo paciente]]. Se abre el cajón [[ui:Cargar paciente]]. <!-- verif: components/patients/new-patient-button.tsx:49 ; components/patients/new-patient-drawer.tsx:194 -->
-2. Completá [[ui:Nombre]], [[ui:Apellido]] y [[ui:DNI]], que son obligatorios. Si querés, sumá [[ui:Nacimiento]] y [[ui:Email]]. <!-- verif: components/patients/new-patient-drawer.tsx:203-208 -->
+2. Completá [[ui:Nombre]], [[ui:Apellido]] y [[ui:DNI]], que son obligatorios. Si el paciente es extranjero, cargá también su [[ui:Pasaporte (opcional)]]: es un dato aparte del DNI. Si querés, sumá [[ui:Nacimiento]] y [[ui:Email]]. <!-- verif: components/patients/new-patient-drawer.tsx:203-210 ; lib/passport.ts:28 -->
 3. Escribí el [[ui:Teléfono]] como lo tengas: sin el +54 adelante (ya está puesto). Mirá la nota «Cómo se guarda el teléfono», más abajo. <!-- verif: components/patients/new-patient-drawer.tsx:212-221 ; components/ui/phone-input-logic.ts:33-41 -->
 4. Si tiene otro número, tocá [[ui:Agregar teléfono]] en [[ui:Otros teléfonos]] (por ejemplo, el de un familiar). Se pueden cargar varios; no acepta uno repetido ni el principal. <!-- verif: components/patients/profile/contact-list-logic.ts:31-40,52 -->
 5. Elegí la [[ui:Obra social]]: queda en «Particular (sin cobertura)» salvo que elijas una de la lista o «Otra (escribir manualmente)». <!-- verif: components/patients/new-patient-drawer.tsx:226-243 -->
 6. Si hay varios profesionales, elegí el [[ui:Profesional a cargo]]: es quien atiende al paciente y carga su historia clínica. <!-- verif: components/patients/new-patient-drawer.tsx:260-268 -->
 7. Tocá [[ui:Crear paciente]]. <!-- verif: components/patients/new-patient-drawer.tsx:329 -->
+
+> info: El pasaporte es opcional y no reemplaza al DNI, que sigue siendo obligatorio. Tiene de 3 a 30 letras o números (en el medio admite punto, guion y espacio) y se guarda en mayúsculas: «ab 123456» queda «AB 123456». Si no sirve, el campo dice «Revisá el pasaporte: de 3 a 30 letras o números.» y el paciente no se crea. Se ve en el encabezado del perfil y también se pide en el turnero, el modal de turno y el portal. <!-- verif: lib/passport.ts:25,28 ; lib/validation.ts:99-105 ; components/patients/profile/hero.tsx:1122-1128 -->
 
 > info: Cómo se guarda el teléfono. Debajo del campo siempre dice «Se guarda como …» con el número ya ordenado. Un celular argentino se guarda como +54 9 y el código de área, y muestra «WhatsApp ✓». Un fijo se guarda como +54 y el código de área, y avisa «Es un fijo: no sirve para WhatsApp». Un número del exterior se escribe con su código de país (por ejemplo, +598 …) y dice «Número del exterior: se guarda como …». Si tu texto puede ser celular o fijo, aparece el selector [[ui:Celular]] / [[ui:Fijo]] para que elijas. Si falta el código de área, dice «Falta el código de área (por ejemplo, 11 o 351).». <!-- verif: components/ui/phone-input-logic.ts:33-42 ; lib/phone-copy.ts:7-9 -->
 
@@ -40,7 +42,7 @@ Corregís el contacto y la cobertura de un paciente desde su perfil. Los datos p
 
 1. Abrí el perfil del paciente desde [[lugar:app:pacientes]]. <!-- verif: components/patients/patients-list.tsx -->
 2. Tocá [[ui:Editar]] si atendés al paciente (se abre «Editar paciente»), o [[ui:Editar datos]] si sos Secretaría o Facturación (se abre «Editar datos»). <!-- verif: components/patients/profile/hero.tsx:632 ; components/patients/profile/hero.tsx:453 ; components/patients/profile/edit-patient-drawer.tsx:615 -->
-3. En [[ui:Datos personales]] corregí nombre, DNI, [[ui:Fecha de nacimiento]], email y teléfono. El teléfono se escribe como en el alta: mirá [[art:pacientes/alta-de-paciente]]. En [[ui:Otros teléfonos]] y «Otros emails» agregás contactos extra. <!-- verif: components/patients/profile/edit-patient-drawer.tsx:636-652 ; components/patients/profile/contact-list-logic.ts:31,41 -->
+3. En [[ui:Datos personales]] corregí nombre, DNI, [[ui:Pasaporte (opcional)]], [[ui:Fecha de nacimiento]], email y teléfono. Si no tocás el pasaporte no se cambia; si lo vaciás, se borra. El teléfono se escribe como en el alta: mirá [[art:pacientes/alta-de-paciente]]. En [[ui:Otros teléfonos]] y «Otros emails» agregás contactos extra. <!-- verif: components/patients/profile/edit-patient-drawer.tsx:636-652,673-679 ; components/patients/profile/contact-list-logic.ts:31,41 -->
 4. En [[ui:Cobertura - Obra social]] elegí la obra social, el plan, el [[ui:N° de afiliado]] y, si hace falta, un [[ui:Copago propio (opcional)]], que reemplaza al de la cobertura en los turnos próximos. Si cambiás la obra social, el sistema avisa que se borra el copago propio. <!-- verif: components/patients/profile/edit-patient-drawer.tsx:687,731,748 ; components/patients/profile/edit-patient-drawer.tsx:105-107 -->
 5. Si el consultorio tiene WhatsApp, en [[ui:Avisos por WhatsApp]] ves si el paciente aceptó (y desde cuándo): podés [[ui:Revocar]] o registrar el consentimiento con la casilla. El consentimiento se guarda después de los datos y queda atado al teléfono que quede cargado. <!-- verif: components/patients/profile/edit-patient-drawer.tsx:667 ; components/patients/whatsapp-consent-field.tsx:40-42 ; components/patients/whatsapp-consent-field.tsx:177-197 -->
 6. Tocá el botón de guardar. El aviso dice «Datos guardados». <!-- verif: components/patients/profile/edit-patient-drawer.tsx:145,834 -->
@@ -194,9 +196,11 @@ captura: pacientes-adjuntar-archivos-2 — El formulario de subida con la catego
 
 La nota del consultorio es una nota interna del equipo sobre el paciente: por ejemplo, «prefiere turnos a la mañana». El paciente no la ve y no es historia clínica.
 
-1. Abrí el perfil del paciente. La nota se ve debajo de sus datos, en el encabezado. <!-- verif: components/patients/profile/office-note.tsx:7-9 -->
-2. Tocá [[ui:Agregar nota]] (o [[ui:Editar]] si ya hay una). Escribí la nota y tocá [[ui:Guardar]]. Admite hasta 2.000 caracteres. <!-- verif: components/patients/profile/office-note.tsx:51-53,55 ; lib/patient-office-note-logic.ts:37 -->
+1. Abrí el perfil del paciente. Si todavía no tiene nota, tocá [[ui:Agregar nota]] en la fila de botones, al lado de [[ui:Agregar turno]]. Si ya tiene, se ve en un recuadro debajo de sus datos, en el encabezado. <!-- verif: components/patients/profile/office-note.tsx:7-9,245-250 ; components/patients/profile/hero.tsx:295,461 -->
+2. Escribí la nota y tocá [[ui:Guardar]]. Admite hasta 2.000 caracteres. Para cambiarla después, tocá [[ui:Editar]] en el recuadro. <!-- verif: components/patients/profile/office-note.tsx:51-53,55 ; lib/patient-office-note-logic.ts:37 -->
 3. Para sacarla, abrí la nota y tocá [[ui:Borrar nota]]; confirmá «¿Borrar la nota del consultorio?». <!-- verif: components/patients/profile/office-note.tsx:58,64-66 -->
+
+> info: En el recuadro la nota se corta a dos renglones. Si es larga (140 caracteres o más) o tiene varios renglones, tocá [[ui:Ver todo]] para leerla entera y [[ui:Ver menos]] para plegarla. <!-- verif: components/patients/profile/office-note.tsx:56-57,191-196 -->
 
 > info: La ve y la edita todo el equipo que abre el perfil: Titular, Profesional, Secretaría y Facturación. Soporte la ve pero no la edita. Debajo queda «Editada por <nombre>» o «Borrada por <nombre>», con la fecha. <!-- verif: components/patients/profile/office-note.tsx:7-14 ; lib/patient-office-note-logic.ts:39,42-43 -->
 
@@ -208,25 +212,30 @@ captura: pacientes-nota-del-consultorio-1 — La nota del consultorio debajo de 
 captura: pacientes-nota-del-consultorio-2 — El cajón para escribir la nota.
 
 ## archivar-y-restaurar · Archivar y restaurar
-<!-- meta: roles=Titular,Profesional,Secretaría; donde=archivados; requiere=-; modulo=-; vertical=-; buscar=archivar,restaurar,reactivar,borrar,eliminar,papelera,archivados -->
+<!-- meta: roles=Titular,Profesional,Secretaría; donde=archivados; requiere=-; modulo=-; vertical=-; buscar=archivar,restaurar,reactivar,borrar,eliminar,eliminar paciente,eliminar turno,papelera,archivados -->
 
-En el consultorio nada se borra: lo que sacás de la vista se archiva y lo restaurás cuando quieras. Un paciente archivado conserva sus datos, sus turnos y su historia clínica.
+En el consultorio nada se borra: lo que sacás de la vista se archiva y lo restaurás cuando quieras. En turnos y pacientes el botón dice «Eliminar», pero hace lo mismo que archivar: lo mueve a Archivados. Un paciente archivado conserva sus datos, sus turnos y su historia clínica.
 
-1. Para archivar un paciente, abrí su perfil y tocá [[ui:Archivar]]. Confirmá en «Archivar paciente»: deja de aparecer en el listado, y si usaba el portal se desvincula su cuenta. El aviso dice «Paciente archivado». <!-- verif: components/patients/profile/hero.tsx:545-547,89,589 -->
-2. Para volver a mostrarlo, en el perfil de un paciente archivado tocá [[ui:Reactivar]] y confirmá «Reactivar paciente». <!-- verif: components/patients/profile/hero.tsx:540-543,590 -->
-3. Para restaurar cualquier otra cosa (turnos, archivos, servicios, profesionales), abrí [[lugar:archivados]]: elegí el tipo con los botones de arriba y tocá [[ui:Restaurar]] en la fila. <!-- verif: components/configuracion/panels/archivados-logic.ts:26-28,39 ; components/configuracion/panels/archivados-panel.tsx:12-19 -->
+1. Para eliminar (archivar) un paciente, abrí su perfil y tocá [[ui:Eliminar paciente]]. También podés hacerlo desde [[lugar:app:pacientes]]: en el menú «⋯» de la fila, elegí [[ui:Eliminar paciente]]. <!-- verif: components/patients/profile/hero.tsx:623 ; components/patients/patient-archive-flow.tsx:27,143 ; components/patients/patient-row-actions.tsx:94,143 -->
+2. Confirmá en «¿Eliminar este paciente?» con [[ui:Eliminar]]: el paciente va a los archivados, deja de aparecer en el listado y, si usaba el portal, se desvincula su cuenta. El aviso dice «Paciente archivado». <!-- verif: components/patients/patient-archive-flow.tsx:29-33 ; components/patients/profile/hero.tsx:89 -->
+3. Si el consultorio tiene el módulo de planes, antes te pregunta qué hacer con los planes activos del paciente: el cuadro se llama «Archivar paciente». <!-- verif: components/patients/archive-patient-dialog.tsx:97-100 -->
+4. Para volver a mostrarlo, en el perfil del paciente archivado tocá [[ui:Reactivar]] y confirmá «Reactivar paciente». En Pacientes los ves con [[ui:Ver archivados]]. <!-- verif: components/patients/profile/hero.tsx:574-576,623 ; components/patients/patient-archive-flow.tsx:34-36 ; app/(app)/pacientes/page.tsx:311 -->
+5. Para restaurar cualquier otra cosa (turnos, archivos, servicios, profesionales), abrí [[lugar:archivados]]: elegí el tipo con los botones de arriba y tocá [[ui:Restaurar]] en la fila. <!-- verif: components/configuracion/panels/archivados-logic.ts:26-28,39 ; components/configuracion/panels/archivados-panel.tsx:12-19 -->
 
-> info: En Archivados ves solo los tipos que tu rol puede restaurar. Al restaurar un turno, vuelve cancelado. Restaurar a alguien del equipo le devuelve el acceso y ocupa un lugar del plan: pide confirmación. <!-- verif: components/configuracion/panels/archivados-logic.ts:44-55 ; app/(app)/configuracion/page.tsx:153 ; components/agenda/booking-drawer/status-actions.tsx:87-89 -->
+> info: Para eliminar un turno, mirá [[art:agenda/cancelar-un-turno]]: el botón [[ui:Eliminar turno]] también lo mueve a Archivados. Los demás tipos (archivos, servicios, obras sociales, equipo, sedes) siguen diciendo [[ui:Archivar]]. <!-- verif: components/agenda/booking-drawer/status-actions.tsx:149 ; lib/archive-copy.ts:10 -->
 
-> info: Los pacientes archivados por deshacer una importación se ven como «Import deshecho» y se reactivan igual. <!-- verif: components/patients/profile/hero.tsx:920-922 -->
+> info: En Archivados ves solo los tipos que tu rol puede restaurar. Al restaurar un turno, vuelve cancelado. Restaurar a alguien del equipo le devuelve el acceso y ocupa un lugar del plan: pide confirmación. <!-- verif: components/configuracion/panels/archivados-logic.ts:44-55 ; app/(app)/configuracion/page.tsx:153 ; components/agenda/booking-drawer/status-actions.tsx:83-90 -->
 
-> ojo: Archivar no es borrar: nada se borra desde la app. Si un paciente pide que se borren sus datos, es otro trámite (supresión) y lo gestiona el consultorio con soporte. <!-- verif: lib/legal.ts:33 -->
+> info: Pueden eliminar pacientes el Titular, el co-titular, el Administrador/a, la Secretaría y el profesional que atiende al paciente. Facturación no: si lo intenta, la app dice «Tu rol no archiva pacientes.». Un profesional que no atiende al paciente tampoco: «No tenés acceso completo a este paciente.». <!-- verif: lib/capabilities.ts:459-469 ; lib/patients.ts:192-204 -->
 
-> pedir: Si no ves el botón [[ui:Archivar]] en el perfil, tu rol no archiva pacientes: pedíselo al profesional a cargo o al Titular. <!-- verif: components/patients/profile/hero.tsx:574-590,606-625 ; components/patients/profile/hero.tsx:375-460 -->
+> info: Los pacientes archivados por deshacer una importación se ven como «Import deshecho» y se reactivan igual. <!-- verif: components/patients/profile/hero.tsx:945-955 -->
 
-captura: pacientes-archivar-y-restaurar-1 — El cuadro Archivar paciente.
+> ojo: Eliminar no es borrar: nada se borra desde la app. Si un paciente pide que se borren sus datos, es otro trámite (supresión) y lo gestiona el consultorio con soporte. <!-- verif: lib/legal.ts:33 -->
+
+captura: pacientes-archivar-y-restaurar-1 — El cuadro «¿Eliminar este paciente?».
 captura: pacientes-archivar-y-restaurar-2 — La pestaña Archivados con los tipos y el botón Restaurar.
 captura: pacientes-archivar-y-restaurar-3 — El perfil de un paciente archivado con el botón Reactivar.
+captura: pacientes-archivar-y-restaurar-4 — El menú de la fila de Pacientes con «Eliminar paciente».
 
 ## quien-ve-los-datos-de-cada-paciente · Quién ve los datos de cada paciente
 <!-- meta: roles=Titular; donde=acceso-hc; requiere=-; modulo=-; vertical=-; buscar=quién ve,visibilidad,datos del paciente,todo el consultorio,cada profesional,historia clínica,custodia,transferir -->

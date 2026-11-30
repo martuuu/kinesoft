@@ -25,7 +25,7 @@ import type { PublicBookingStatus, PublicClinic } from "@/lib/public-booking-typ
 
 const HC: PatientHC = {
   firstName: "", lastName: "", email: "", phone: "", documentId: "", dateOfBirth: "", coverageInsurer: "",
-  coveragePlan: "", emergencyName: "", emergencyPhone: "", notes: "", title: "", description: "",
+  coveragePlan: "", emergencyName: "", emergencyPhone: "", notes: "", title: "", description: "", passport: "",
 };
 // GA WA2 (WA2-CONS): desde la W3b la casilla depende del profesional del turno (`whatsappNoticesByPractitioner`), no de
 // todo el consultorio: `whatsappNotices` true arma el mapa con Ana, como lo arma el server (`turneroWhatsAppFlags`).

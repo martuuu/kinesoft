@@ -356,7 +356,8 @@ describe("[GA-SIT-K5] showBios", () => {
 });
 
 describe("[GA-C6-ZF-11] la foto del profesional viaja solo si el estilo la pinta (C-SIT3)", () => {
-  it("«Precisa» no la lleva; el clásico (template NULL) sí, igual que antes", () => {
+  // Hotfix del 29-nov: «Precisa» pasó a pintar la foto del profesional (tarjeta con la foto en el tercio superior).
+  it("«Precisa» y el clásico (template NULL) la llevan", () => {
     const withPhoto = (over: Partial<ClinicSiteInput>) => {
       const base = input(over);
       const pros = base.clinic!.practitioners.map((p) => ({ ...p, photoUrl: `/api/public/pro-photo/${p.id}?v=1700000000000` }));
@@ -364,7 +365,7 @@ describe("[GA-C6-ZF-11] la foto del profesional viaja solo si el estilo la pinta
     };
     const precisa = assembleClinicSite(withPhoto({ tier: "SITIO", site: PRECISA }));
     expect(precisa.practitioners.length).toBeGreaterThan(0);
-    expect(precisa.practitioners.every((p) => p.photoUrl === null)).toBe(true);
+    expect(precisa.practitioners[0].photoUrl).toBe("/api/public/pro-photo/pro-a?v=1700000000000");
     const classic = assembleClinicSite(withPhoto({ tier: "SITIO", site: site({ template: null }) }));
     expect(classic.practitioners[0].photoUrl).toBe("/api/public/pro-photo/pro-a?v=1700000000000");
   });

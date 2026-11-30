@@ -19,7 +19,7 @@ import { bookablePractitionerWhere, isActorPractitioner } from "@/lib/practition
 import { getActor, writableError, type Actor } from "@/lib/session";
 import { memberCapabilitiesForActor } from "@/lib/authz";
 import { MODULE_DENIED_COPY, modulesFor } from "@/lib/tenant-modules";
-import { canWriteClinical, type Capability, type PatientAccessLevel } from "@/lib/capabilities";
+import { canArchivePatient, canWriteClinical, type Capability, type PatientAccessLevel } from "@/lib/capabilities";
 import { findUsablePayerPlan } from "@/lib/catalog-validate";
 import { auditInTx } from "@/lib/audit";
 import { restoreConflictCopy } from "@/lib/archive-logic";
@@ -186,7 +186,23 @@ async function expireArchivedPlanCharges(tenantId: string, chargeIds: readonly s
  * básico (solo ver) no puede hacerlo sobre un paciente ajeno. OWNER/ADMIN
  * siempre tienen `full`, así que la parte administrativa queda cubierta sin
  * un caso aparte; el profesional asignado o con share también puede.
+ *
+ * HF-ARC (29-nov, reporte de Martin en prod): esa premisa dejó de ser cierta con PD-13 (la Secretaría es `admin`) y
+ * PL-1b (el Titular que no atiende también): nadie administrativo podía archivar un paciente. El gate pasó a
+ * `canArchivePatient` (lib/capabilities.ts): `full`, o `admin` con `patients.editAdmin`. Facturación (`admin` sin
+ * `editAdmin`) sigue afuera y el `basic` también, con los mismos mensajes de siempre para `none`/`basic`.
  */
+const PATIENT_NOT_FOUND_COPY = "Paciente no encontrado.";
+const PATIENT_ARCHIVE_BASIC_COPY = "No tenés acceso completo a este paciente.";
+/** HF-ARC: `admin` sin `patients.editAdmin` (Facturación). */
+const PATIENT_ARCHIVE_ROLE_COPY = "Tu rol no archiva pacientes.";
+
+function patientArchiveDenied(access: PatientAccessLevel, caps: ReadonlySet<Capability>): string | null {
+  if (access === "none") return PATIENT_NOT_FOUND_COPY;
+  if (canArchivePatient(caps, access)) return null;
+  return access === "admin" ? PATIENT_ARCHIVE_ROLE_COPY : PATIENT_ARCHIVE_BASIC_COPY;
+}
+
 // BO3-F: el cuerpo va en `setPatientArchivedImpl`; el wrapper convierte el ReadOnlyModeError (modo lectura / soporte)
 // en `{ ok:false, error }` para que en prod Next no redacte el mensaje (lib/read-only-result.ts).
 export async function setPatientArchived(
@@ -208,10 +224,12 @@ async function setPatientArchivedImpl(input: {
   const actor = await getActor();
   const plansAction = parsePlansAction(input.plansAction);
   if (!plansAction) return { ok: false, error: "Acción sobre los planes inválida." };
+  // HF-ARC: capacidades antes de la tx (lectura de la membresía, cacheada por request); el nivel, dentro.
+  const caps = await memberCapabilitiesForActor(actor);
   let outcome: { denied: string | null; refs: BookingChangeRef[]; plans: PatientArchivePlansResult | null };
   try {
     outcome = await runWithRls(actor.tenantId, async (tx) => {
-      const err = await hcAccessError(actor, input.id, tx);
+      const err = patientArchiveDenied(await patientAccessFor(actor, input.id, tx), caps);
       if (err) return { denied: err, refs: [], plans: null };
       // L9 antes del UPDATE del paciente: `lockPlanPatient` va primero (C2 (0)).
       const plans = input.archived
@@ -618,6 +636,8 @@ const PATIENT_EDITABLE_FIELDS = [
   "email",
   "phone",
   "documentId",
+  // HF-PASS (M42e): pasaporte opcional, administrativo como el DNI (también en la rama `admin`).
+  "passport",
   "dateOfBirth",
   // BC1 M30 (IMP-PAT): administrativos; las listas se reemplazan enteras.
   "sex",
@@ -699,6 +719,7 @@ async function updatePatientImpl(
           email: true,
           phone: true,
           documentId: true,
+          passport: true,
           dateOfBirth: true,
           sex: true,
           otherPhones: true,
@@ -1718,22 +1739,25 @@ async function bulkArchivePatientsImpl(input: {
   if (input.ids.length > 200) {
     return { ok: false, error: "Demasiados pacientes a la vez (máx 200)." };
   }
-  // A2b-S-vis: todo-o-nada. Mismo gate `full` que `setPatientArchived`; si
-  // algún id es ajeno (otro tenant / inexistente) o de acceso básico, no se
-  // archiva NINGUNO y se dice cuántos fallaron. Antes los ids ajenos se
-  // descartaban en silencio y los básicos se archivaban.
+  // A2b-S-vis: todo-o-nada. Mismo gate que `setPatientArchived` (HF-ARC: `canArchivePatient`, ya no `full` a secas);
+  // si algún id es ajeno (otro tenant / inexistente) o de acceso básico, no se archiva NINGUNO y se dice cuántos
+  // fallaron. Antes los ids ajenos se descartaban en silencio y los básicos se archivaban.
   const ids = Array.from(new Set(input.ids));
+  const caps = await memberCapabilitiesForActor(actor);
   let outcome:
     | { kind: "missing"; n: number }
     | { kind: "basic"; n: number }
+    | { kind: "role" }
     | { kind: "ok"; count: number; refs: BookingChangeRef[]; plans: PatientArchivePlansResult | null };
   try {
     outcome = await runWithRls(actor.tenantId, async (tx) => {
       const access = await bulkPatientAccess(actor, ids, tx);
       const missing = ids.filter((id) => !access.has(id)).length;
-      const basic = ids.filter((id) => access.has(id) && access.get(id) !== "full").length;
+      const blocked = ids.filter((id) => access.has(id) && !canArchivePatient(caps, access.get(id)!));
       if (missing > 0) return { kind: "missing" as const, n: missing };
-      if (basic > 0) return { kind: "basic" as const, n: basic };
+      // HF-ARC: `admin` sin `patients.editAdmin` (Facturación) → el rechazo dice que es el rol, no el paciente.
+      if (blocked.some((id) => access.get(id) === "admin")) return { kind: "role" as const };
+      if (blocked.length > 0) return { kind: "basic" as const, n: blocked.length };
       // L9: todos los `lockPlanPatient` en una sentencia, ordenados, antes de
       // cualquier fila (C2 (0)); todo-o-nada con el archivado.
       const plans = input.archived
@@ -1780,6 +1804,7 @@ async function bulkArchivePatientsImpl(input: {
   if (outcome.kind === "missing") {
     return { ok: false, error: "Algunos pacientes no se encontraron. Recargá la lista." };
   }
+  if (outcome.kind === "role") return { ok: false, error: PATIENT_ARCHIVE_ROLE_COPY };
   if (outcome.kind === "basic") {
     return {
       ok: false,

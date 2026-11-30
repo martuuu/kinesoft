@@ -15,6 +15,7 @@ export const PROFILE_FIELD_NAMES: Record<string, string> = {
   address: "domicilio",
   coverage: "obra social",
   emergencyContact: "contacto de emergencia",
+  passport: "pasaporte",
 };
 
 /** «a», «a y b», «a, b y c». */
@@ -71,6 +72,8 @@ export type PendingChangeLike = {
   dateOfBirth?: string | null;
   coverage?: { insurerName: string; planName?: string | null; memberId?: string | null } | null;
   emergencyContact?: { name: string; phone: string } | null;
+  /** HF-PASS (M42e). */
+  passport?: string | null;
 };
 
 /**
@@ -91,6 +94,8 @@ export function pendingPhrases(
   if (c.coverage) out.push(`tu obra social a ${[c.coverage.insurerName, c.coverage.planName].filter(Boolean).join(" ")}`);
   if (c.emergencyContact) out.push(`tu contacto de emergencia a ${c.emergencyContact.name}`);
   if (addressText) out.push(`tu domicilio a ${addressText}`);
+  // HF-PASS (M42e): al final, como en el orden fijo de los pedidos.
+  if (c.passport) out.push(`tu pasaporte a ${c.passport}`);
   return out;
 }
 

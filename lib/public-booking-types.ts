@@ -10,6 +10,7 @@ import type { PaymentPolicyInput } from "@/lib/booking-payment-policy-types";
 // PP (CLAIM-TRN): el copy vive en el módulo puro del wizard (que no carga zod) y se reexporta acá para el server.
 import { TURNERO_CONTACT_MISSING } from "@/lib/public-wizard-state";
 import { phoneField } from "@/lib/phone-schema";
+import { PASSPORT_INPUT_MAX, PASSPORT_INVALID_COPY, isValidPassport, normalizePassport } from "@/lib/passport";
 export { TURNERO_CONTACT_MISSING };
 
 /**
@@ -450,6 +451,8 @@ export type PrefillPatient = {
   emergencyName: string;
   emergencyPhone: string;
   notes: string;
+  /** HF-TRN (M42e): el pasaporte de la ficha (`""` = sin pasaporte). */
+  passport: string;
 };
 
 const MIN_DOB = new Date("1900-01-01");
@@ -468,6 +471,18 @@ export const PatientHCSchema = z.object({
   // tampoco hay email).
   phone: phoneField({ mobileOnly: true, optional: true }).optional(),
   documentId: z.string().trim().min(4).max(20),
+  // HF-TRN (M42e, pedido de Martin del 29-nov): pasaporte OPCIONAL, aparte del DNI (para un paciente extranjero). Se
+  // normaliza como en todo el resto (`normalizePassport`: recorta y mayúsculas; `""`, ausente o null → null) y se valida
+  // con la MISMA regla del CHECK de la base (`isValidPassport`): uno inválido vuelve como `fieldErrors.passport` antes de
+  // abrir la tx, en vez de un 23514 de la base convertido en el error genérico.
+  passport: z
+    .string()
+    .max(PASSPORT_INPUT_MAX, PASSPORT_INVALID_COPY)
+    .nullish()
+    .transform((s) => normalizePassport(s))
+    .refine((v) => v === null || isValidPassport(v), PASSPORT_INVALID_COPY)
+    // Ausente = no lo dio (la clave queda opcional también en el tipo de salida: los llamadores viejos no la mandan).
+    .optional(),
   // CF-FORM (§28, decisión 5 de Martin, feedback del cliente): opcional; antes era obligatoria. `""` (el
   // `<input type="date">` vacío), ausente o null → null (`Patient.dateOfBirth` ya es nullable). Si viene, la validación
   // 1900..hoy es la de siempre, y `new Date("YYYY-MM-DD")` sigue siendo la medianoche UTC (excepción de `dateOfBirth`,

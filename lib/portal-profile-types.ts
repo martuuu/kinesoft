@@ -52,6 +52,7 @@ export const PORTAL_PROFILE_FIELD_LABELS: Record<string, string> = {
   // PP (H-KACC-3): sin estos rótulos la campana diría «Desde el portal: address».
   dateOfBirth: "fecha de nacimiento",
   address: "domicilio",
+  passport: "pasaporte",
 };
 
 /**
@@ -72,6 +73,8 @@ export type PortalClinicProfileDTO = {
     lastName: string;
     /** El DNI de la ficha (lo cambia el consultorio: D-PP-12). */
     documentId: string | null;
+    /** HF-PASS (M42e): pasaporte de la ficha (llega desde la cuenta con un pedido aprobado). Opcional en el tipo: fixtures viejos. */
+    passport?: string | null;
     phone: string | null;
     email: string | null;
     /** «YYYY-MM-DD» (fecha de calendario). */

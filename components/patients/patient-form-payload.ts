@@ -11,6 +11,7 @@
 
 import type { PatientSex } from "@/lib/patient-sex";
 import { parsePhone } from "@/lib/phone";
+import { samePassport } from "@/lib/passport";
 import { CLINICAL_SUMMARY_MAX } from "@/lib/patient-clinical-summary-types";
 
 /** Lo único que se lee del form: `FormData` en el navegador, un objeto simple en el test. */
@@ -77,6 +78,9 @@ function contactFields(fd: FormLike) {
     // El cast es del tipo, no del dato: el `select` solo ofrece `""` y los valores de `PATIENT_SEX_VALUES`, y el server
     // revalida con `z.enum` (un valor de más es un rechazo, no un sexo inventado).
     ...(fd.get("sex") === null ? {} : { sex: str(fd, "sex") as PatientSex | "" }),
+    // HF-PASS (M42e): «Pasaporte (opcional)», mismo criterio que «Sexo»: ausente = no tocar (un formulario sin el campo
+    // no puede borrarlo con un `""` por defecto). En la edición `""` es BORRAR; en el alta, «sin pasaporte».
+    ...(fd.get("passport") === null ? {} : { passport: str(fd, "passport") }),
   };
 }
 
@@ -111,7 +115,7 @@ export function samePhoneAsInitial(submitted: string, initial: string | null | u
 }
 
 /** Lo que tenía la ficha al abrir el formulario (para no mandar lo que no se tocó, D-TEL-4). */
-export type PatientFormInitial = { phone?: string | null };
+export type PatientFormInitial = { phone?: string | null; passport?: string | null };
 
 /**
  * Payload de `updatePatient`. `expectedUpdatedAt` sale solo si se conoce (el optimistic lock es opcional en el server):
@@ -120,7 +124,8 @@ export type PatientFormInitial = { phone?: string | null };
  * GA WA2 · TEL-U-PAT2 (D-TEL-4): con `initial.phone`, un teléfono igual al de la ficha NO viaja. El server lo valida con
  * `phonePatchField` (`undefined` = no tocar): sin esto, una ficha con un crudo viejo que no parsea («4321-5678», sin
  * código de área; hay filas así en prod, D-TEL-2 sin backfill) no dejaba guardar ni un cambio de nombre («Falta el código
- * de área»). Sin `initial` (llamadores viejos) el teléfono viaja siempre, como antes.
+ * de área»). Sin `initial` (llamadores viejos) el teléfono viaja siempre, como antes. HF-PASS: el pasaporte, igual
+ * (`initial.passport`).
  */
 export function patientUpdatePayload(
   mode: PatientFormMode,
@@ -133,13 +138,18 @@ export function patientUpdatePayload(
   // T3-Z A1: un email que no viaja en el form (un control `disabled` o ausente no entra en el FormData) es «no tocar»,
   // no «vaciar»: con `""` el server lo lee como borrarlo. Nació con el email bloqueado de la recepción, que T3-Y
   // revirtió (decisión de Martin 19-oct); se queda porque «ausente = no tocar» sigue siendo lo correcto.
-  const { email, phone, ...rest } = contact;
+  const { email, phone, passport, ...rest } = contact;
   const keepPhone = initial !== undefined && "phone" in initial && samePhoneAsInitial(phone, initial.phone);
+  // HF-PASS (M42e, D-TEL-4): el pasaporte que no se tocó no viaja (comparado ya normalizado: un viejo en minúsculas que
+  // se ve igual no es un cambio). Sin `initial.passport`, viaja si el formulario tiene el campo.
+  const keepPassport =
+    passport === undefined || (initial !== undefined && "passport" in initial && samePassport(passport, initial.passport));
   return {
     id,
     ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
     ...rest,
     ...(keepPhone ? {} : { phone }),
+    ...(keepPassport ? {} : { passport }),
     ...(fd.get("email") === null ? {} : { email }),
     ...(mode === "full" ? clinicalFields(fd) : {}),
   };

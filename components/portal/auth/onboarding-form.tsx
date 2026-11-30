@@ -2,7 +2,7 @@
 
 /**
  * PP-UI-AUTH (W4, §5.1, PP0-f) · «Completá tus datos»: la incorporación de una cuenta nueva del portal (prototipo
- * `entrada.html#incorporacion`). Nombre, apellido, DNI, celular y la casilla de los Términos; «Crear mi cuenta» corre
+ * `entrada.html#incorporacion`). Nombre, apellido, DNI, pasaporte (opcional, HF-PASS), celular y la casilla de los Términos; «Crear mi cuenta» corre
  * `completePortalOnboarding` con `useLightSave` (un solo envío, «Guardando…», ningún throw al boundary). Si sale bien,
  * la action redirige a la bienvenida.
  *
@@ -27,12 +27,15 @@ import { PhoneInput } from "@/components/ui/phone-input";
 import { completePortalOnboarding } from "@/app/(portal)/portal/incorporacion/actions";
 import { redirectResultView } from "./redirect-result";
 import { hubHome } from "@/lib/portal-paths";
+import { PASSPORT_LABEL } from "@/lib/passport";
 import s from "./auth.module.css";
 
 export type OnboardingInitial = {
   firstName: string;
   lastName: string;
   documentId: string;
+  /** HF-PASS (M42e): pasaporte opcional. Opcional en el tipo (fixtures viejos); la precarga del server siempre lo manda. */
+  passport?: string;
   phone: string;
   /** Fecha de nacimiento que ya tenía la cuenta (viaja oculta: el schema de ACC es reemplazo completo). */
   dateOfBirth: string | null;
@@ -40,8 +43,8 @@ export type OnboardingInitial = {
   expectedUpdatedAt: string | null;
 };
 
-type Field = "firstName" | "lastName" | "documentId" | "phone" | "acceptLegal";
-const FIELDS = ["firstName", "lastName", "documentId", "phone", "acceptLegal"] as const satisfies readonly Field[];
+type Field = "firstName" | "lastName" | "documentId" | "passport" | "phone" | "acceptLegal";
+const FIELDS = ["firstName", "lastName", "documentId", "passport", "phone", "acceptLegal"] as const satisfies readonly Field[];
 
 export function OnboardingForm({
   initial,
@@ -58,7 +61,7 @@ export function OnboardingForm({
   privacyHref: string;
 }) {
   const save = useLightSave();
-  const [v, setV] = useState({ ...initial, acceptLegal: false });
+  const [v, setV] = useState({ ...initial, passport: initial.passport ?? "", acceptLegal: false });
   const [errs, setErrs] = useState<Partial<Record<Field | "_", string>>>({});
   // La action redirigió y Next está navegando a la bienvenida (QF-PORT): botón apagado hasta que la página cambie.
   const [navigating, setNavigating] = useState(false);
@@ -75,6 +78,7 @@ export function OnboardingForm({
       fd.set("firstName", v.firstName);
       fd.set("lastName", v.lastName);
       fd.set("documentId", v.documentId);
+      fd.set("passport", v.passport);
       fd.set("phone", v.phone);
       if (v.dateOfBirth) fd.set("dateOfBirth", v.dateOfBirth);
       if (v.expectedUpdatedAt) fd.set("expectedUpdatedAt", v.expectedUpdatedAt);
@@ -110,10 +114,18 @@ export function OnboardingForm({
           {err("lastName")}
         </div>
       </div>
-      <div className={s.field}>
-        <label htmlFor="ob-documentId">DNI</label>
-        <input id="ob-documentId" className={s.input} inputMode="numeric" autoComplete="off" placeholder="Sin puntos" value={v.documentId} onChange={(e) => set("documentId", e.target.value)} {...aria("documentId")} />
-        {err("documentId")}
+      {/* HF-PASS (M42e): el pasaporte, opcional y aparte del DNI, en la misma fila (como nombre y apellido). */}
+      <div className={s.row2}>
+        <div className={s.field}>
+          <label htmlFor="ob-documentId">DNI</label>
+          <input id="ob-documentId" className={s.input} inputMode="numeric" autoComplete="off" placeholder="Sin puntos" value={v.documentId} onChange={(e) => set("documentId", e.target.value)} {...aria("documentId")} />
+          {err("documentId")}
+        </div>
+        <div className={s.field}>
+          <label htmlFor="ob-passport">{PASSPORT_LABEL}</label>
+          <input id="ob-passport" className={s.input} autoComplete="off" autoCapitalize="characters" value={v.passport} onChange={(e) => set("passport", e.target.value)} {...aria("passport")} />
+          {err("passport")}
+        </div>
       </div>
       <div className={s.field}>
         <label htmlFor="ob-phone">Celular</label>

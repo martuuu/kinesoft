@@ -6,7 +6,7 @@
  * - Reemplazo completo: el form manda todo (`MyProfileInput` de ACC) con el CAS `expectedUpdatedAt` que vio la página
  *   (otra pestaña que guardó antes → «Cambiaste estos datos en otra pestaña…»).
  * - Al guardar, los switches por consultorio deciden a cuáles se manda el pedido de cambio (solo celular y fecha de
- *   nacimiento; nombre y DNI nunca: `PROPAGATION_FOOT`). La nota dice a cuáles se mandó (`PropagationResult.sentTo`).
+ *   nacimiento, y el pasaporte desde HF-PASS; nombre y DNI nunca: `PROPAGATION_FOOT`). La nota dice a cuáles se mandó (`PropagationResult.sentTo`).
  * - GA WA2 · TEL-U-PUB (C-TEL-3, fila 8; D-TEL-4): el teléfono va con `PhoneInput` (`any`, E.164) y viaja SOLO si
  *   cambió respecto del inicial (`detailsPayload`): un crudo viejo que no parsea (lectura tolerante, D-TEL-2) no
  *   bloquea cambiar el nombre, y el server (`phonePatchField`) lee ausente = «no tocar».
@@ -27,6 +27,8 @@ export type DetailsFormValues = {
   firstName: string;
   lastName: string;
   documentId: string;
+  /** HF-PASS (M42e): pasaporte opcional. Opcional en el tipo: sin la clave, el form no lo muestra ni lo manda. */
+  passport?: string;
   dateOfBirth: string;
   phone: string;
 };
@@ -38,9 +40,17 @@ export type DetailsFormValues = {
 export function detailsPayload(
   v: DetailsFormValues,
   initial: DetailsFormValues
-): Omit<DetailsFormValues, "phone" | "dateOfBirth"> & { dateOfBirth: string | null; phone?: string } {
-  const { phone, ...rest } = v;
-  return { ...rest, dateOfBirth: v.dateOfBirth || null, ...(phone !== initial.phone ? { phone } : {}) };
+): Omit<DetailsFormValues, "phone" | "dateOfBirth" | "passport"> & { dateOfBirth: string | null; phone?: string; passport?: string } {
+  const { phone, passport, ...rest } = v;
+  // HF-PASS (M42e): el pasaporte, igual que el teléfono: solo si cambió (ausente = «no tocar» en `MyProfileInput`); vacío
+  // = borrarlo.
+  const passportChanged = passport !== undefined && passport !== (initial.passport ?? "");
+  return {
+    ...rest,
+    dateOfBirth: v.dateOfBirth || null,
+    ...(phone !== initial.phone ? { phone } : {}),
+    ...(passportChanged ? { passport } : {}),
+  };
 }
 
 export function DetailsForm({
@@ -110,6 +120,15 @@ export function DetailsForm({
         <input id="pf-doc" className={s.input} inputMode="numeric" autoComplete="off" value={v.documentId} onChange={(e) => set("documentId", e.target.value)} {...invalidProps("pf-doc", errors.documentId)} />
         <FieldError id="pf-doc-err" text={errors.documentId} />
       </div>
+      {v.passport !== undefined ? (
+        <div className={s.field}>
+          <label htmlFor="pf-passport">
+            {C.passport} <span className={s.opt}>{C.optional}</span>
+          </label>
+          <input id="pf-passport" className={s.input} autoComplete="off" autoCapitalize="characters" value={v.passport} onChange={(e) => set("passport", e.target.value)} {...invalidProps("pf-passport", errors.passport)} />
+          <FieldError id="pf-passport-err" text={errors.passport} />
+        </div>
+      ) : null}
       <div className={s.field}>
         <label htmlFor="pf-dob">
           {C.dateOfBirth} <span className={s.opt}>{C.optional}</span>

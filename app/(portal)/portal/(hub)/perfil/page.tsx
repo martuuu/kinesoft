@@ -133,6 +133,8 @@ export default async function PortalHubMyAccount() {
           <PortalList title={C.personal}>
             <PortalListRow href={hubProfileDetails()} labelFirst subtitle={C.name} title={name || C.empty} />
             <PortalListRow href={hubProfileDetails()} labelFirst subtitle={C.documentId} title={formatDocumentId(p.documentId) || C.empty} />
+            {/* HF-PASS (M42e): opcional; solo cargado (se carga y se borra en «Datos personales»). */}
+            {p.passport ? <PortalListRow href={hubProfileDetails()} labelFirst subtitle={C.passport} title={p.passport} /> : null}
             <PortalListRow href={hubProfileDetails()} labelFirst subtitle={C.dateOfBirth} title={formatBirthDate(p.dateOfBirth) || C.empty} />
             <PortalListRow href={hubProfileDetails()} labelFirst subtitle={C.phone} title={p.phone || C.empty} />
           </PortalList>

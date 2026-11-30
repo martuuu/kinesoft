@@ -124,27 +124,30 @@
   .secBody { margin-top: 44px; }
 }
 
-/* Profesionales: renglones */
-.prow { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 6px 16px; padding: 20px 0; border-top: 1px solid var(--navy-100); align-items: start; transition: background-color 0.2s; }
-.prow:last-child { border-bottom: 1px solid var(--navy-100); }
-.ini { width: 56px; height: 56px; background: var(--sky-100); color: var(--sky-800); display: grid; place-items: center; font: 700 17px var(--font-mono); border-radius: 6px; transition: background-color 0.2s, color 0.2s; }
-.prow:hover .ini { background: var(--sky-700); color: white; }
-.prow .h3 { font-size: 24px; }
+/* Profesionales: tarjetas. [HF-WEB3] Prod, 29-nov (Martin): el tercio de arriba es la foto (o las iniciales) y los dos
+   de abajo la info. Antes: renglones con un cuadrado de iniciales al costado. Superficie blanca, un filete fino neutro
+   (el mismo --navy-100 de las demás filas) y el radio chico del estilo; sin sombra ni color en el borde. */
+.pros { list-style: none; padding: 0; margin-inline: 0; margin-bottom: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.pros[data-solo] { max-width: 420px; }
+.pcard { height: 100%; display: flex; flex-direction: column; background: white; border: 1px solid var(--navy-100); border-radius: 6px; overflow: hidden; }
+.pMedia { aspect-ratio: 3 / 2; display: grid; place-items: center; overflow: hidden; background: var(--sky-50); border-bottom: 1px solid var(--navy-100); }
+.pImg { width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; display: block; }
+.ini { color: var(--sky-800); font: 700 clamp(28px, 2vw + 16px, 40px) var(--font-mono); letter-spacing: 0.02em; }
+.pBody { flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 20px; }
+.pcard .h3 { font-size: 24px; }
 .pSpec { font-weight: 500; color: var(--navy-700); margin-top: 4px; line-height: 1.35; }
-.pBio { font-size: 15.5px; color: var(--navy-500); margin-top: 8px; max-width: 48ch; }
-.pMeta { grid-column: 2; display: grid; gap: 2px; }
+.pBio { font-size: 15.5px; color: var(--navy-500); margin-top: 8px; }
+.pMeta { display: grid; gap: 2px; }
 .pMeta .m { display: flex; flex-wrap: wrap; gap: 2px 10px; }
 .pMeta .m span,
 .pMeta .m b { white-space: nowrap; }
 .pMeta .m b { color: var(--navy-900); font-weight: 500; }
-.proBook { grid-column: 1 / -1; margin-top: 10px; }
+.proBook { margin-top: auto; align-self: stretch; }
+@media (min-width: 600px) {
+  .pros:not([data-solo]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+}
 @media (min-width: 1000px) {
-  .prow { grid-template-columns: 64px minmax(0, 1.25fr) minmax(0, 0.9fr) auto; gap: 24px; padding: 26px 12px; margin-inline: -12px; align-items: center; }
-  .prow:hover { background: var(--sky-50); }
-  .ini { width: 64px; height: 64px; }
-  .prow .h3 { font-size: 28px; }
-  .pMeta { grid-column: auto; }
-  .proBook { grid-column: auto; margin: 0; width: 252px; }
+  .pros:not([data-solo]) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
 }
 
 /* Servicios: tabla */

@@ -518,6 +518,7 @@
       en la app WhatsApp Business; **«avisos activados por defecto»** = `Tenant.waConsentDefault` (casilla pretildada);
       **«preset»** = el consentimiento se dio con la casilla pretildada sin destildar; **«E.164»** = la forma guardada de
       todo teléfono (`+549…` celular, `+54…` fijo, `+cc…` extranjero).
+    - **Salida a prod (29-nov) y hotfix HF (29/30-nov).** IDs de test `[HF-<sesión><n>]` con sesiones MIG, MAIL, AG, WEB, NOTE, ARC, TRN, PASS y HIDE (`[HF-PASS1]`, `[HF-ARC-U3]`, `[HF-HIDE-B1]`): **no** son los HF-1a/1b/2a/2c/3 de la Tanda A ni los H1-H6. «M42e» = `hf_pasaporte` (pasaporte opcional + «No mostrar» un cancelado; pendiente en prod). «GO-A1..A5» y «GO-PRC» = sesiones del paso A de la salida a prod; «D-GO-1..3» = defaults de la salida (Mercado Pago sandbox global en ventana, WhatsApp sandbox en modo desarrollo, Upstash antes de abrir el alta). «D-HF-1..7» = defaults del hotfix (AUDIT «Ronda GA · hotfix post-deploy»).
     - **IDs de test** `[GA-<BLOQUE>-<sesión>-<n>]`: `[GA-WEB-0A-1..7]`, `[GA-WEB-0C-1..6]`, `[GA-WEB-0E-1..9]` y
       `[GA-WEB-ZF-1..2]` (fixer), más `[GA-LOAD-<sesión><n>]`, `[GA-TRX-A1..3]` / `[GA-TRX-W1..2]`, `[GA-SEO-…]`,
       `[GA-GA4-…]` y los de la corrida 6 (arriba). Chequeos

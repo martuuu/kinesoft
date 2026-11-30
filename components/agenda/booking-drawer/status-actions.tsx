@@ -66,20 +66,25 @@ export const NOTE_TOAST_DURATION_MS = 10_000;
  * EV2-Z bajo: «Archivar turno» deshabilitado si el turno tiene evolución (viva o anulada: el server lo rechaza con
  * `BOOKING_HAS_CLINICAL_NOTE_ERROR`, mismo sentido). BC4 (ARC-U-AG): era «…en vez de eliminarlo.».
  */
-export const ARCHIVE_BLOCKED_BY_NOTE_HINT = "Tiene una ficha: cancelalo en vez de archivarlo.";
+export const ARCHIVE_BLOCKED_BY_NOTE_HINT = "Tiene una ficha: cancelalo en vez de eliminarlo.";
 
 /**
  * BC4 (ARC-U-AG, C-ARC10): copy de «Archivar turno» del drawer. Son los textos de `ARCHIVE_COPY` (`lib/archive-types`)
  * COPIADOS a propósito: ese módulo trae zod y los schemas de Archivados, y el drawer es un chunk de `/agenda` (179,4/180,
  * §G-5). La paridad la fija `[ARC-U-AG4]`. Sin [Deshacer] en `/agenda` (D-ARC-22, §H-12): se restaura desde
  * Configuración → Archivados.
+ *
+ * HF-ARC (29-nov, reporte de Martin en prod: «No encuentro, como admin/Secretaría, cómo eliminar un turno»): el
+ * disparador, el título y el botón del confirm vuelven a decir «Eliminar» (es la palabra que se busca); el mensaje
+ * sigue siendo el de Archivados (`ARCHIVE_COPY.confirmArchive`, `[ARC-U-AG4]`), que aclara que se restaura. Nada se
+ * borra en duro: la action sigue siendo `archiveBooking` y Archivados sigue diciendo «archivar» / «restaurar».
  */
 export const ARCHIVE_BOOKING_COPY = {
-  confirmTitle: "¿Archivar este turno?",
+  confirmTitle: "¿Eliminar este turno?",
   confirmMessage: "Se mueve a Archivados, en Configuración. Lo podés restaurar.",
-  confirmLabel: "Archivar",
+  confirmLabel: "Eliminar",
   success: "Movido a Archivados.",
-  errorTitle: "No pudimos archivar el turno",
+  errorTitle: "No pudimos eliminar el turno",
   // BC4 ZB-1: archivar un turno que no estaba cancelado lo CANCELA (`lib/archived/booking.ts`: PENDING/CONFIRMED con el
   // aviso de cancelación al paciente; COMPLETED/NO_SHOW también pasan a CANCELLED) y restaurarlo lo devuelve cancelado.
   // El confirm de siempre («Lo podés restaurar») hacía creer que el turno volvía como estaba.
@@ -134,15 +139,19 @@ export function statusToastPayload(
   return Object.keys(options).length > 0 ? { title, options } : { title };
 }
 
-/** CF5-T: texto de «Archivar turno» mientras archiva (BC4: era «Eliminando…»). */
-export const ARCHIVE_BUSY_TEXT = "Archivando…";
+/** CF5-T: texto de «Eliminar turno» mientras archiva (BC4 lo pasó a «Archivando…»; HF-ARC lo volvió a «Eliminando…»). */
+export const ARCHIVE_BUSY_TEXT = "Eliminando…";
 
 /** CF5-T: texto del botón de estado que se clickeó mientras guarda (el resto queda apagado, sin texto nuevo). */
 export const STATUS_BUSY_TEXT = "Guardando…";
 
+/** HF-ARC: el rótulo del disparador (ver `ARCHIVE_BOOKING_COPY`). */
+export const ARCHIVE_BOOKING_LABEL = "Eliminar turno";
+
 /**
- * «Archivar turno» (turno suelto; el de plan ofrece «Cancelalo»). BC4 (C-ARC10): era «Eliminar turno»; ahora el turno
- * queda CANCELLED y en Archivados (nada se borra en duro, C-ARC6). EV2-Z bajo: con una evolución (viva o anulada) el
+ * «Eliminar turno» (turno suelto; el de plan ofrece «Cancelalo»). BC4 (C-ARC10): pasó de «Eliminar turno» a «Archivar
+ * turno» y HF-ARC lo volvió a «Eliminar turno» (Martin no lo encontraba); igual que desde BC4, el turno queda CANCELLED
+ * y en Archivados (nada se borra en duro, C-ARC6). EV2-Z bajo: con una evolución (viva o anulada) el
  * server rechaza archivarlo (la HC nunca se esconde, D-ARC-2): se deshabilita con el porqué en vez de dejar apretar y
  * fallar. `blockedByNote` solo lo puede saber quien lee la fila «Evolución»; para la Secretaria queda habilitado y la
  * barrera sigue siendo el server (`BOOKING_ARCHIVE_CLINICAL_ERROR`).
@@ -180,7 +189,7 @@ export function ArchiveBookingButton({
           padding: 0,
         }}
       >
-        {busy ? ARCHIVE_BUSY_TEXT : "Archivar turno"}
+        {busy ? ARCHIVE_BUSY_TEXT : ARCHIVE_BOOKING_LABEL}
       </button>
       {blockedByNote && (
         <span id="booking-archive-hint" style={{ fontSize: 12, color: "var(--navy-500)" }}>

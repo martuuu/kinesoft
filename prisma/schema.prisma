@@ -500,6 +500,9 @@ model PatientUserProfile {
   firstName           String?
   lastName            String?
   documentId          String?
+  // HF M42e (29-nov): pasaporte de la persona, OPCIONAL y aparte del DNI (`documentId`). NULL o 3..30 [0-9A-Za-z. -] con
+  // letra o dígito en las puntas (CHECK PatientUserProfile_passport_check en la base, drift aceptado). Sin único a propósito.
+  passport            String?
   dateOfBirth         DateTime? @db.Date
   phone               String?
   billingName         String?
@@ -811,6 +814,9 @@ model Patient {
   phone         String?
   dateOfBirth   DateTime?
   documentId    String?  // DNI
+  // HF M42e (29-nov): pasaporte, OPCIONAL y aparte del DNI. NULL o 3..30 [0-9A-Za-z. -] con letra o dígito en las puntas
+  // (CHECK Patient_passport_check en la base, drift aceptado). SIN índice único a propósito: un duplicado no frena un alta.
+  passport      String?
   // BC2 M32 (ADR-046): `notes`, `diagnosisTitle` y `diagnosisNote` quedan CONGELADAS desde M32 — las lee solo el export
   // completo del consultorio (C-HCR8). El texto clínico pasó a PatientClinicalSummary, uno por AUTOR (backfill G2: al a
   // cargo). Se borran en una tanda contract futura; nada nuevo las escribe ni las lee.
@@ -2876,6 +2882,14 @@ model Booking {
   // Sin índice propio (D-ARC-21): la lista de archivados usa Booking_tenantId_scheduledFor_idx.
   archivedAt         DateTime?
   archivedByUserId   String?
+  // HF M42e (HF-HIDE, 29-nov): la X «No mostrar» de un turno CANCELADO en la agenda. Cuándo (hora de la base) y quién
+  // (UserProfile.id, rastro SIN FK, índice ni back-relation: Booking es la tabla caliente). Las escribe SOLO
+  // `hideCancelledBookingFromAgenda` (`lib/agenda-hide-actions.ts`); la regla de lectura es `agendaNotHiddenWhere`
+  // (`lib/agenda-hidden.ts`): oculto = CANCELLED y escondido después de su última cancelación. Reactivar no las limpia
+  // (el estado deja de ser CANCELLED y vuelve solo). CHECK Booking_agenda_hidden_check (las dos juntas; drift aceptado).
+  // No es archivar: la ficha, Archivados, Reportes, Caja y los exports lo siguen mostrando.
+  agendaHiddenAt       DateTime?
+  agendaHiddenByUserId String?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
@@ -4837,3 +4851,11 @@ model PatientErasureRequest {
 //   • Índice PARCIAL PatientImportRow_tenantId_resultPatientId_applied_idx (tenantId, resultPatientId) WHERE
 //       resultPatientId IS NOT NULL AND status = 'APPLIED' («¿a este paciente ya lo importó un lote confirmado?»).
 //   • Sin FK: officeNoteUpdatedByUserId es un rastro (molde archivedByUserId).
+
+// HF M42e: DRIFT ACEPTADO (`hf_pasaporte`, 29-nov; NO borrar si `migrate diff` / `migrate dev` lo propone; migrate dev
+// prohibido, AGENTS §4.3). Las 2 columnas SÍ están arriba (Patient.passport y PatientUserProfile.passport):
+//   • CHECKs Patient_passport_check y PatientUserProfile_passport_check (NULL, o 3..30 caracteres
+//       '^[0-9A-Za-z][0-9A-Za-z. -]{1,28}[0-9A-Za-z]$').
+//   • Sin índice ni único sobre ellas (a propósito: un pasaporte repetido no frena un alta).
+//   • HF-HIDE (mismo M42e): CHECK Booking_agenda_hidden_check (Booking.agendaHiddenAt y agendaHiddenByUserId juntas o
+//       ninguna; NO atado al estado: reactivar no limpia las columnas). Sin FK ni índice.

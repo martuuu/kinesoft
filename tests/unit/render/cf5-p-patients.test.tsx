@@ -93,7 +93,9 @@ describe("[CF5-P3] copy de los toasts de pacientes", () => {
     expect(HERO_ARCHIVE_COPY.archived).toBe("Paciente archivado");
     expect(HERO_ARCHIVE_COPY.restored).toBe("Paciente reactivado");
     expect(src("components/patients/profile/hero.tsx")).toContain("successToast={HERO_ARCHIVE_COPY.archived}");
-    expect(src("components/patients/patient-row-actions.tsx")).toContain('successToast="Paciente archivado"');
+    // HF-ARC: la fila usa el flujo compartido (`usePatientArchiveFlow`), con el mismo toast.
+    expect(src("components/patients/patient-archive-flow.tsx")).toContain("successToast={PATIENT_ARCHIVE_UI_COPY.archived}");
+    expect(src("components/patients/patient-archive-flow.tsx")).toContain('archived: "Paciente archivado"');
   });
 
   it("cambio de estado en Turnos: el título de la agenda (`statusToastPayload`) y el aviso como descripción", () => {

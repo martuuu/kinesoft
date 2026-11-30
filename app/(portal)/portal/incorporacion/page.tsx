@@ -69,6 +69,7 @@ export default async function PortalOnboardingPage({ searchParams }: { searchPar
       firstName: true,
       lastName: true,
       documentId: true,
+      passport: true,
       phone: true,
       dateOfBirth: true,
       termsAcceptedAt: true,

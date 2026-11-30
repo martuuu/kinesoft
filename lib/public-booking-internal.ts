@@ -29,6 +29,8 @@ import {
 import { getVerifiedSessionUser } from "@/lib/session-user";
 import { emailEqualsFilter, sameEmail } from "@/lib/email-match";
 import { auditInTx } from "@/lib/audit";
+import { normalizePassport } from "@/lib/passport";
+import { patientMailRecipient } from "@/lib/booking-guest-mail";
 import { linkPatientCasInTx, portalAccountEligibility } from "@/lib/portal-link-internal";
 import { env } from "@/lib/env";
 import { sendEmail } from "@/lib/email";
@@ -360,6 +362,7 @@ export async function findPatientByEmailForPrefill(
     emergencyName: row.emergency[0]?.name ?? "",
     emergencyPhone: row.emergency[0]?.phone ?? "",
     notes: "",
+    passport: row.passport ?? "",
   };
 }
 
@@ -401,6 +404,11 @@ export type PublicPatientInput = {
   coveragePlan?: string;
   emergencyName?: string;
   emergencyPhone?: string;
+  /**
+   * HF-TRN (M42e): ya normalizado por el schema (`normalizePassport`: recortado y en mayúsculas). null = no lo dio. Solo
+   * se escribe en una ficha NUEVA; con una ficha existente va a la nota (criterio H4, como la obra social).
+   */
+  passport?: string | null;
 };
 
 export type PublicPatientResolution = {
@@ -577,6 +585,13 @@ export async function resolvePublicPatient(
             reviewNotes.push(`Contacto de emergencia declarado online: ${input.emergencyName} · ${input.emergencyPhone}`);
           }
         }
+        // HF-TRN (M42e): el pasaporte tampoco se escribe en una ficha existente (H4: quien reserva con un DNI ajeno no
+        // completa ni pisa datos de identidad de esa ficha). Si no es el de la ficha —o la ficha no tiene—, va a la nota
+        // para que el consultorio lo cargue si corresponde. Comparación sobre la forma normalizada de los dos lados (una
+        // ficha cargada a mano antes de M42e podría estar en minúsculas).
+        if (input.passport && normalizePassport(p.passport) !== input.passport) {
+          reviewNotes.push(`Pasaporte declarado online: ${input.passport}`);
+        }
         // PP (C-PP3): ¿es el reintento del alta online que perdió el horario? Solo entonces la ficha existente sigue
         // siendo «de este flujo» (ver `claimable`). La lectura de turnos solo corre si lo demás ya se cumple.
         const claimable =
@@ -610,6 +625,8 @@ export async function resolvePublicPatient(
             // import: antes quedaba crudo («30.123.456») y convivían dos formatos (el único normalizado ya lo cubría).
             documentId: dni,
             dateOfBirth: input.dateOfBirth,
+            // HF-TRN (M42e): opcional; ya normalizado y validado contra la regla del CHECK por el schema.
+            passport: input.passport ?? null,
             // Dueño = el profesional elegido. Sin esto la ficha quedaba sin
             // dueño y, con la regla "acceso básico = solo ver" (A2), el propio
             // kine del turno no podía confirmarlo ni cobrarlo.
@@ -931,7 +948,8 @@ export type PatientNotifyOutcome = {
  * el webhook de Mercado Pago, cuando un REQUIRED se confirma con el pago (mismo criterio que el aviso al profesional;
  * handoff a su dueño). Solo turnos CONFIRMED con key `pub:`: uno de la agenda nunca recibe este mail.
  *
- *   - `to`: `Patient.email`; si no tiene y la reserva fue «Para mí», el email de la cuenta (`fallbackTo`). Sin
+ *   - `to`: `Patient.email`; si no tiene y la reserva fue «Para mí», el email de la cuenta (`fallbackTo`); HF-TRN: si
+ *     tampoco, el email tipeado del snapshot del turno (`guestEmail`, ficha existente sin email; sin CTA de cuenta). Sin
  *     ninguno, no hay mail (el resultado del turnero muestra el link de gestión para guardar, R7).
  *   - `manageUrl`: `bookingManageLinkPath(id, signBookingManageToken(...))` (C-PP4); `icsToken`: el token de SOLO
  *     LECTURA del `.ics` (M5); el link lo arma `buildPatientBookingMail`.
@@ -998,6 +1016,9 @@ async function sendPatientConfirmation(
       patientId: true,
       practitionerId: true,
       patient: { select: { firstName: true, email: true, userId: true } },
+      // HF-TRN: el snapshot del turnero, para la ficha existente SIN email (`patientMailRecipient`).
+      guestEmail: true,
+      guestName: true,
       practitioner: { select: { user: { select: { fullName: true } } } },
       location: { select: { name: true, address: true, addressLine2: true, city: true, province: true } },
       // Con la fila del consultorio en el hint, la relación no se lee (Prisma 5 la trae con un SELECT aparte).
@@ -1008,7 +1029,16 @@ async function sendPatientConfirmation(
   const tenantRow: PatientMailTenant | undefined = opts.hint?.tenant ?? (b as { tenant?: PatientMailTenant }).tenant;
   if (!tenantRow) return { status: "skipped", reason: "not-found" };
   if (b.status !== "CONFIRMED" || !b.idempotencyKey.startsWith("pub:")) return { status: "skipped", reason: "not-online" };
-  const to = b.patient.email ?? opts.fallbackTo ?? null;
+  // HF-TRN (decisión de Martin del 29-nov): la ficha (o la cuenta de «Para mí»); si la ficha existente no tiene email, el
+  // email TIPEADO del snapshot del turno (`guestEmail`), sin escribirlo en la ficha (H4), saludando con el nombre tipeado
+  // y sin link de reclamo. Antes esa reserva no mandaba nada y el resultado no prometía el mail.
+  const recipient = patientMailRecipient({
+    patientEmail: b.patient.email ?? opts.fallbackTo,
+    patientFirstName: b.patient.firstName,
+    guestEmail: b.guestEmail,
+    guestName: b.guestName,
+  });
+  const to = recipient.to;
   if (!to) return { status: "skipped", reason: "no-recipient" };
 
   // Seña PAGADA imputada a este turno (turno efectivo = COALESCE(imputedBookingId, bookingId), M26) y, en paralelo, los
@@ -1036,7 +1066,7 @@ async function sendPatientConfirmation(
   const manageUrl = `${appUrl}${bookingManageLinkPath(bookingId, signBookingManageToken(ids))}`;
   const icsToken = signBookingIcsToken(ids);
   let signupUrl: string | null = null;
-  if (opts.signup === "auto" && b.patient.userId === null) {
+  if (opts.signup === "auto" && b.patient.userId === null && !recipient.viaGuest) {
     const claimToken = opts.claim ? makePortalClaimMailToken(ids) : null;
     signupUrl = `${appUrl}${claimToken ? portalClaimEntry(claimToken) : portalSignIn({ slug: tenantRow.slug })}`;
   }
@@ -1073,7 +1103,7 @@ async function sendPatientConfirmation(
       tenantId,
       bookingId,
       to,
-      patientFirstName: b.patient.firstName,
+      patientFirstName: recipient.firstName,
       clinic: {
         name: t.name,
         logoUrl: logoPath ? `${appUrl}${logoPath}` : null,

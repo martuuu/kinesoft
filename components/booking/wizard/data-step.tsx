@@ -10,12 +10,15 @@
 import { useState } from "react";
 import { Field } from "@/components/ui/field";
 import { PhoneInput, type PhoneChangeMeta } from "@/components/ui/phone-input";
+import { PHONE_INPUT_COPY } from "@/components/ui/phone-input-logic";
 import { GoogleIcon } from "@/components/ui/brand-icons";
 import { IconAlert } from "@/components/ui/icons";
 import type { PublicClinic } from "@/lib/public-booking-types";
 import { turneroReasonField } from "@/lib/public-wizard-state";
+import { PASSPORT_INPUT_MAX, PASSPORT_INVALID_COPY } from "@/lib/passport";
 import type { TenantVertical } from "@prisma/client";
 import type { PatientHC } from "../public-booking-wizard";
+import { turneroPassportInvalid } from "./passport";
 import { StepHeader } from "./shared";
 import s from "../public-booking.module.css";
 
@@ -67,6 +70,15 @@ export const CONTACT_COPY = {
   legend: "¿Cómo te contactamos?",
   hint: "Completá al menos uno. Con el email te llega el link para cambiar o cancelar el turno.",
 } as const;
+
+/**
+ * HF-TRN (pedido de Martin del 29-nov): el pliegue de los opcionales dice QUÉ hay adentro. Antes era «Más datos
+ * (opcional)» y quien tenía obra social no sabía que ahí se cargaba.
+ */
+export const MORE_DATA_COPY = { title: "Más datos: obra social, afiliado, etc.", optional: "(opcional)" } as const;
+
+/** HF-TRN (M42e): ayuda del pasaporte (opcional, para extranjeros). */
+export const TURNERO_PASSPORT_HINT = "Si sos de otro país.";
 
 /** GA WA2 · TEL-U-PUB: los dos teléfonos del paso (Celular y emergencia), los que pasan por `PhoneInput`. */
 export type TurneroPhoneField = "phone" | "emergencyPhone";
@@ -161,14 +173,20 @@ export function DataStep({
     />
   );
   const own = forWhom !== "other";
+  const [passportTouched, setPassportTouched] = useState(false);
+  const passportError = passportTouched && turneroPassportInvalid(hc.passport) ? PASSPORT_INVALID_COPY : null;
   // GA WA2 · TEL-U-PUB (C-TEL-3, filas 5-6): los teléfonos pasan por `PhoneInput` (controlado, sin `name`: el turnero
   // no envía un form). «Celular» = `mobile` (tiene que servir para WhatsApp, `PatientHCSchema.phone`); emergencia =
   // `any` y `off` (es el teléfono de OTRA persona: que el navegador no sugiera el propio). `Field` pone el label y el id.
-  const phone = (k: TurneroPhoneField, o: { mode: "mobile" | "any"; autoComplete: "tel-national" | "off" }) => (
+  // HF-TRN (pedido de Martin del 29-nov, «queda trabado en +54 y puede ser un extranjero»): el «+54» es un botón que pasa
+  // a un número del exterior (`foreignSwitch`) y el Celular lo dice en la ayuda. Un fijo AR en «Celular» sigue siendo error.
+  const phone = (k: TurneroPhoneField, o: { mode: "mobile" | "any"; autoComplete: "tel-national" | "off"; hint?: string }) => (
     <PhoneInput
       value={hc[k]}
       mode={o.mode}
       optional
+      foreignSwitch
+      hint={o.hint}
       autoComplete={o.autoComplete}
       onChange={(e164, meta) => {
         const value = turneroPhoneValue(e164, meta);
@@ -247,6 +265,24 @@ export function DataStep({
           <Field id="booking-documentId" label="DNI">
             {text("documentId", { inputMode: "numeric", autoComplete: "off", required: true })}
           </Field>
+          {/* HF-TRN (M42e, pedido de Martin): pasaporte opcional para un paciente extranjero. Se valida con la regla del
+              CHECK (`turneroPassportInvalid`); el error se muestra al salir del campo (no mientras tipea) y, mientras no
+              sirva, «Confirmar» queda apagado con el motivo en texto (el wizard). Se guarda en mayúsculas. */}
+          <Field
+            id="booking-passport"
+            label="Pasaporte"
+            optional
+            hint={passportError ? undefined : TURNERO_PASSPORT_HINT}
+            error={passportError ?? undefined}
+          >
+            {text("passport", {
+              autoComplete: "off",
+              autoCapitalize: "characters",
+              spellCheck: false,
+              maxLength: PASSPORT_INPUT_MAX,
+              onBlur: () => setPassportTouched(true),
+            })}
+          </Field>
         </div>
       )}
 
@@ -256,7 +292,7 @@ export function DataStep({
         <legend className={s.forWhomLegend}>{CONTACT_COPY.legend}</legend>
         <div className={s.grid2}>
           <Field id="booking-phone" label="Celular">
-            {phone("phone", { mode: "mobile", autoComplete: own ? "tel-national" : "off" })}
+            {phone("phone", { mode: "mobile", autoComplete: own ? "tel-national" : "off", hint: PHONE_INPUT_COPY.foreignHint })}
           </Field>
           {self && session ? (
             <p className={s.help} data-account-email="" style={{ alignSelf: "end" }}>
@@ -305,7 +341,10 @@ export function DataStep({
           «contraído / expandido»). */}
       <details className={s.more} open={moreOpen}>
         <summary className={s.moreSummary}>
-          Más datos <span className="k-hint">(opcional)</span>
+          {/* Un solo hijo del flex: a 390 el texto parte en dos líneas y «(opcional)» sigue al lado, no en otra columna. */}
+          <span>
+            {MORE_DATA_COPY.title} <span className="k-hint">{MORE_DATA_COPY.optional}</span>
+          </span>
         </summary>
         <div className={s.moreBody}>
           <div className={s.grid2}>

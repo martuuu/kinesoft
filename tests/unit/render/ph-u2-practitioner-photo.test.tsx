@@ -204,25 +204,23 @@ function prosOf(html: string): string {
 }
 
 describe("[PH-U2] sede · tarjetas de profesionales", () => {
-  it("[PH-U2-6] foto con el logo de la sede en la insignia; sin foto, iniciales en el mismo marco; alt vacío (el h3 dice el nombre)", () => {
+  // [HF-WEB2] (prod, 29-nov, Martin): la tarjeta de la sede dejó el marco de `PractitionerPhoto` (anillo, sombra e
+  // insignia con el logo) por la foto a sangre en el tercio de arriba; sin foto, las iniciales en ese tercio. El
+  // turnero sigue con la primitiva (abajo). Lo de la tarjeta nueva lo cubre `hf-web.test.tsx`.
+  it("[PH-U2-6] foto en el tercio de arriba, alt vacío (el h3 dice el nombre), antes del nombre; sin foto, iniciales", () => {
     const pros = prosOf(renderToStaticMarkup(<SedePage site={site()} />));
     const all = imgs(pros);
-    // p1: foto + logo; p2: solo logo (iniciales).
-    expect(all).toHaveLength(3);
+    expect(all).toHaveLength(1);
     expect(all[0]).toContain(`src="${PHOTO}"`);
     expect(all[0]).toContain('alt=""');
-    expect(all[0]).toContain('width="96"');
     expect(all[0]).toContain('loading="lazy"');
-    expect(all.filter((i) => i.includes(`src="${LOGO}"`))).toHaveLength(2);
     expect(pros).toContain(">BG<");
-    // La foto va antes del nombre (orden de lectura: marco decorativo → h3).
     expect(pros.indexOf(PHOTO)).toBeLessThan(pros.indexOf("Lic. Ana Pérez</h3>"));
-    // El avatar viejo de iniciales (degradé) se fue: el marco es el de la primitiva.
     expect(pros).not.toMatch(/class="[^"]*\bavatar/);
     expect(read("components/sede/sede.module.css")).not.toMatch(/^\.avatar\s*\{/m);
   });
 
-  it("[PH-U2-6b] sede sin logo: sin insignias; sin profesionales con foto: ninguna <img> en la sección", () => {
+  it("[PH-U2-6b] sin profesionales con foto: ninguna <img> en la sección, sin insignias", () => {
     const pros = prosOf(renderToStaticMarkup(<SedePage site={site({ logoUrl: null, practitioners: [pro("p2", "Lic. Beto Gómez", null)] })} />));
     expect(imgs(pros)).toEqual([]);
     expect(pros).not.toMatch(/badge/);

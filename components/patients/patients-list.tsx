@@ -11,6 +11,7 @@ import {
   PRACTITIONER_COLUMN_LABEL,
 } from "@/components/patients/patients-grid";
 import type { PatientRow } from "@/lib/patients-types";
+import { canArchivePatient, type Capability } from "@/lib/capabilities";
 import { IMPORT_BADGES } from "@/lib/patient-import/badges";
 import { formatPhone } from "@/lib/phone";
 import styles from "./patients-directory.module.css";
@@ -29,6 +30,9 @@ export type PatientRowFlag = {
   tone: "sky" | "soft";
   hint: string;
 };
+
+const NO_CAPS: ReadonlySet<Capability> = new Set();
+const EDIT_ADMIN_CAPS: ReadonlySet<Capability> = new Set<Capability>(["patients.editAdmin"]);
 
 /** Ficha manual sin DNI (vieja, de antes de que el alta lo exigiera): el aviso no dice «se importó». */
 const MISSING_DNI_MANUAL_HINT = "Completá el DNI cuando puedas para evitar duplicados.";
@@ -99,8 +103,9 @@ export function PatientsListHead({ selectableIds }: { selectableIds: string[] })
 }
 
 /**
- * Celda «Profesional» (CF2, decisión 2 de Martin). Dos líneas como mucho (a cargo primero con la marca
- * «a cargo», un segundo nombre) y «+N» para el resto. El `title` los dice todos (mouse) y el texto `k-sr-only` también
+ * Celda «Profesional» (CF2, decisión 2 de Martin). Dos líneas como mucho (el a cargo primero, un segundo nombre) y
+ * «+N» para el resto. HF-ARC (29-nov, pedido de Martin): sin la marca «a cargo» (irrelevante en la lista; el a cargo
+ * sigue yendo primero y se ve en la ficha). El `title` los dice todos (mouse) y el texto `k-sr-only` también
  * (lectores): un `aria-label` en un `div` genérico lo ignoran los lectores (ARIA lo prohíbe en `generic`), así que la
  * lista visible va `aria-hidden` y el nombre completo se lee una sola vez.
  */
@@ -126,7 +131,6 @@ function PractitionersCell({
             {view.visible.map((v, i) => (
               <span key={`${v.name}-${i}`} className={styles.pro}>
                 <span className={styles.ellipsis}>{v.name}</span>
-                {v.assigned && <span className={styles.proAssigned}>a cargo</span>}
                 {i === view.visible.length - 1 && view.extra > 0 && (
                   <span className={styles.proMore}>+{view.extra}</span>
                 )}
@@ -164,11 +168,19 @@ export function PatientsList({
   rows,
   archived,
   practitionerNames,
+  canEditAdmin = false,
 }: {
   rows: DirectoryPatientRow[];
   archived: boolean;
   practitionerNames: Readonly<Record<string, string>>;
+  /**
+   * HF-ARC: el viewer tiene `patients.editAdmin` (la Secretaría, el Titular sin agenda, el Administrador/a; nunca
+   * soporte). Habilita «Eliminar paciente» en una fila `admin` (`canArchivePatient`). Un booleano y no el Set de
+   * capacidades: cruza la frontera server → client. Sin él, solo las filas `full`.
+   */
+  canEditAdmin?: boolean;
 }) {
+  const caps = canEditAdmin ? EDIT_ADMIN_CAPS : NO_CAPS;
   const signature = rows.map((r) => r.id).join(",");
   const prosLabel = PRACTITIONER_COLUMN_LABEL;
   const cols: React.CSSProperties = { gridTemplateColumns: patientsGridColumns() };
@@ -178,10 +190,11 @@ export function PatientsList({
       {rows.map((p, i) => {
         const fullName = `${p.firstName} ${p.lastName}`;
         const isBasic = p.access === "basic";
-        // T3c-1b (§23.5): las acciones que mutan la ficha (selección masiva, archivar: exigen `full` en el server) van
-        // con `=== "full"`. Una fila `admin` (Secretaria, Admin, Facturación) muestra contacto, obra social, estado y
-        // última visita (CF2: datos de turnos, no HC), pero no archiva.
+        // T3c-1b (§23.5): la selección masiva va con `=== "full"`. Una fila `admin` (Secretaria, Admin, Facturación)
+        // muestra contacto, obra social, estado y última visita (CF2: datos de turnos, no HC). HF-ARC: «Eliminar
+        // paciente» (archivar) sigue al server (`canArchivePatient`): `full`, o `admin` con `patients.editAdmin`.
         const isFull = p.access === "full";
+        const canArchive = canArchivePatient(caps, p.access);
         // CF2: el tono lima del avatar acompaña a «Activo» (antes era «tiene plan»); el texto del estado es el canal
         // principal, el color solo lo refuerza (AGENTS §5).
         const tone: "sky" | "lime" = !isBasic && p.activity === "active" ? "lime" : "sky";
@@ -261,7 +274,7 @@ export function PatientsList({
             <div className={styles.cellState} style={{ display: "flex", justifyContent: "flex-end" }}>
               {isBasic ? <Tag tone="soft">—</Tag> : <StateTag activity={p.activity} archived={archived} />}
             </div>
-            {!isFull ? (
+            {!canArchive ? (
               <span className={styles.cellActions} />
             ) : (
               // S32a (handoff): el diálogo de archivar nombra al paciente.

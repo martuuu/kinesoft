@@ -87,7 +87,7 @@ TODO(manual): confirmar que el arreglo de alta (A1, `lib/onboarding.ts`) está a
 
 ### descuento-anual · ¿Hay descuento si pago el año?
 <!-- faq: roles=Titular; fuente=nueva; requiere=-; articulo=cuenta/plan-uso-y-suscripcion; si-no-alcanza=- -->
-Sí: pagando el año por adelantado tenés 15 % de descuento sobre el precio mensual. En la página de precios se ve primero el mensual equivalente y, con «Pagar mensual», el precio de lista. <!-- verif: prisma/migrations/20261123120000_ga_planes_oferta/migration.sql:35-37 ; components/marketing/pricing/pricing-section.tsx:24-26 -->
+Sí: pagando el año por adelantado tenés 15 % de descuento sobre el precio mensual. En la página de precios se ve primero el mensual equivalente y, prendiendo el interruptor (que dice «Pago anualizado» y pasa a «Pago mensual»), el precio de lista. <!-- verif: prisma/migrations/20261123120000_ga_planes_oferta/migration.sql:35-37 ; components/marketing/pricing/pricing-section.tsx:24-26,91,93 -->
 Ver el paso a paso: [[art:cuenta/plan-uso-y-suscripcion]]
 
 TODO(manual): el 15 % es el valor de Plataforma › Precios (`annualDiscountPct`) y puede cambiar. Cuando haya lector del catálogo en la ayuda, que el número salga de ahí y no esté escrito.

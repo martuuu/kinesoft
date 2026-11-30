@@ -100,7 +100,8 @@ describe("[ARC-ZF2-1] ZB-1: archivar un turno vivo avisa que se cancela y no ofr
     expect(t).toMatch(/const copy = archiveBookingCopyFor\(b\.status\)/);
     expect(t).toMatch(/copy\.undoable\s*\?\s*\{\s*title: ARCHIVE_COPY\.archivedToast,\s*action: \{ label: ARCHIVE_COPY\.undo/);
     expect(t).toMatch(/: \{ title: copy\.success \}/);
-    for (const v of Object.values(ARCHIVE_BOOKING_COPY)) expect(v).not.toMatch(/elimin|borr|→/i);
+    // HF-ARC (29-nov): el título y el botón dicen «Eliminar» (lo que Martin buscaba); nunca «borrar» ni flecha.
+    for (const v of Object.values(ARCHIVE_BOOKING_COPY)) expect(v).not.toMatch(/borr|→/i);
   });
 });
 

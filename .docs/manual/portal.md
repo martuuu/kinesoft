@@ -109,7 +109,7 @@ Cuando tu consultorio te invita, te llega un mail con un link. Con ese link vinc
 1. Abrí el link del mail. La pantalla dice «<nombre del consultorio> te invita a su portal de pacientes». <!-- verif: app/(portal)/portal/vincular/page.tsx:192 -->
 2. Entrá con el email al que te llegó la invitación, con Google, Facebook o el código. <!-- verif: app/(portal)/portal/vincular/page.tsx:80 --> <!-- requiere: portalCodigo -->
 3. Tocá [[ui:Aceptar invitación]]. Si ya habías vinculado la cuenta, ves «Tu cuenta ya está vinculada» y el botón [[ui:Ir a mi portal]]. <!-- verif: app/(portal)/portal/vincular/page.tsx:176,147 -->
-4. La primera vez que entrás al portal, completá [[ui:Nombre]], [[ui:Apellido]], [[ui:DNI]] y [[ui:Celular]] en [[ui:Completá tus datos]]. Es una sola vez. <!-- verif: components/portal/auth/onboarding-form.tsx:103,109,114,119; app/(portal)/portal/incorporacion/page.tsx:110 -->
+4. La primera vez que entrás al portal, completá [[ui:Nombre]], [[ui:Apellido]], [[ui:DNI]] y [[ui:Celular]] en [[ui:Completá tus datos]]. Si sos extranjero, podés sumar tu [[ui:Pasaporte (opcional)]], que está junto al DNI. Es una sola vez. <!-- verif: components/portal/auth/onboarding-form.tsx:103,109,114,119,124-127 ; lib/passport.ts:28 ; app/(portal)/portal/incorporacion/page.tsx:110 -->
 5. Tildá que aceptás los Términos y condiciones y la Política de privacidad, y tocá [[ui:Crear mi cuenta]]. <!-- verif: components/portal/auth/onboarding-form.tsx:135,153 -->
 6. En la bienvenida ves «¡Listo!» y los consultorios donde ya te encontramos. Tocá [[ui:Ir a mis turnos]]. <!-- verif: app/(portal)/portal/bienvenida/page.tsx:67,115 -->
 
@@ -133,6 +133,8 @@ Si sacaste un turno desde el link del consultorio sin tener cuenta, podés crear
 3. Completá tus datos y aceptá los Términos, como en [[art:portal/aceptar-la-invitacion-del-consultorio]]. Al terminar, el turno ya figura en tu cuenta.
 4. Si no ves tu consultorio, andá a [[ui:Consultorios]] y tocá [[ui:¿No ves tu consultorio? Buscalo con tu email]]. <!-- verif: lib/portal-copy.ts:35 -->
 5. Si lo encuentra, ves «Listo: encontramos y vinculamos tus consultorios nuevos.». <!-- verif: lib/portal-copy.ts:36 -->
+
+> info: Si el DNI que escribiste en el turnero ya estaba cargado en el consultorio sin email, el mail del turno te llega igual al email que escribiste, pero sin el botón «Crear mi cuenta»: pedile al consultorio que te invite. <!-- verif: lib/booking-guest-mail.ts:1-20,53 -->
 
 > ojo: El link «Crear mi cuenta» del mail sirve por unas horas y como máximo hasta el horario del turno. Pasado el turno, hay que pedirle al consultorio que te invite. <!-- verif: app/(portal)/portal/reclamar/route.ts:74 -->
 
@@ -172,6 +174,8 @@ Desde el detalle de un turno, el paciente lo cambia de día u horario, lo cancel
 3. Para cancelarlo, tocá [[ui:Cancelar turno]] y confirmá con [[ui:Sí, cancelar turno]]. Para no cancelar, [[ui:No, mantener el turno]]. <!-- verif: lib/portal-self-service-copy.ts:40,53-55 -->
 4. Si ya pasó el plazo y el consultorio permite cobrar un cargo, ves [[ui:Cancelar igual]] con lo que perdés antes de confirmar. <!-- verif: lib/portal-self-service-copy.ts:92; lib/booking-fees-types.ts:286 -->
 5. Si es un turno de un plan, o ya pasó el plazo, ves [[ui:Avisar que no puedo ir]]. Eso no cancela el turno: le avisa al consultorio y te escriben para reorganizarlo. <!-- verif: lib/portal-self-service-copy.ts:41,83,252 -->
+
+> info: Si cambiás o cancelás con el link del turno (sin cuenta), arriba aparece una tarjeta de estado: «Turno reprogramado» con «Nuevo día y horario: …» o «Turno cancelado». Los mails de reprogramación y de cancelación te llegan al email que tipeaste al sacar el turno si la ficha del consultorio no tiene email. <!-- verif: components/booking/manage/status-card.tsx:17-21 ; lib/portal-booking-reschedule-internal.ts:663 ; lib/portal-booking-cancel-internal.ts:878 -->
 
 > info: Se puede cambiar un turno hasta 2 veces desde el portal. En la pantalla de elegir horario ves «Te quedan N cambios para este turno». <!-- verif: lib/portal-self-service-copy.ts:294,305 -->
 
@@ -228,13 +232,13 @@ captura: portal-ver-mis-documentos-y-mis-ejercicios-3 — Un ejercicio con «Có
 
 Hay dos lugares. En [[ui:Mi cuenta]] cambiás tus datos personales, que valen en todos tus consultorios. En [[ui:Mis datos]] de un consultorio pedís el cambio de lo que ese consultorio tiene cargado.
 
-1. Para tus datos personales, entrá a [[ui:Mi cuenta]] y tocá [[ui:Datos personales]]: nombre, DNI, fecha de nacimiento y celular. Tocá [[ui:Guardar]]. <!-- verif: components/portal/profile/profile-copy.ts:22,25-30,40 -->
+1. Para tus datos personales, entrá a [[ui:Mi cuenta]] y tocá [[ui:Datos personales]]: nombre, DNI, [[ui:Pasaporte]] (opcional), fecha de nacimiento y celular. Tocá [[ui:Guardar]]. Si vaciás el pasaporte, se borra de tu cuenta. <!-- verif: components/portal/profile/profile-copy.ts:22,25-30,33,40 ; components/portal/profile/details-form.tsx:123-129 -->
 2. Para sumar un domicilio, tocá [[ui:Agregar domicilio]]. Podés tener hasta 5. Con [[ui:Quitar domicilio]] lo sacás: queda en «Domicilios quitados» y lo podés [[ui:Restaurar]]. <!-- verif: components/portal/profile/profile-copy.ts:34,57,209,218 -->
 3. Para facturación, tocá [[ui:Datos de facturación]] y cargá nombre o razón social, tipo y número de documento y condición frente al IVA. <!-- verif: components/portal/profile/profile-copy.ts:24,66-69 -->
 4. Para lo que tiene tu consultorio, entrá a ese consultorio, abrí [[ui:Mis datos]] y tocá [[ui:Pedir un cambio]]. Después [[ui:Mandar pedido]]. <!-- verif: lib/portal-nav.ts:160; components/portal/profile/profile-copy.ts:232,236 -->
 5. En «Mis datos» ves la etiqueta «Cambio pedido» hasta que el consultorio lo revisa. <!-- verif: components/portal/profile/profile-copy.ts:231 -->
 
-> info: Para que el cambio llegue a todos tus consultorios, usá [[ui:Mandar el cambio a tus consultorios]]: cada consultorio lo revisa antes de cambiarlo. <!-- verif: components/portal/profile/profile-copy.ts:37,38 -->
+> info: Para que el cambio llegue a todos tus consultorios, usá [[ui:Mandar el cambio a tus consultorios]]: cada consultorio lo revisa antes de cambiarlo. El pasaporte viaja así, como pedido; el DNI no. En «Pedir un cambio» de un consultorio todavía no hay campo de pasaporte. <!-- verif: components/portal/profile/profile-copy.ts:37,38 -->
 
 > ojo: El nombre y el DNI los cambia el consultorio: avisales en tu próximo turno. Tu email de ingreso se muestra pero no se cambia desde acá: para cambiarlo, escribinos. <!-- verif: components/portal/profile/profile-copy.ts:234; components/portal/profile/profile-copy.ts:89 -->
 

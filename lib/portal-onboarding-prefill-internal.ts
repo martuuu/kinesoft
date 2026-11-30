@@ -38,6 +38,8 @@ export type OnboardingProfileRow = {
   firstName: string | null;
   lastName: string | null;
   documentId: string | null;
+  /** HF-PASS (M42e): opcional en el tipo (una lectura sin la columna no precarga el pasaporte). */
+  passport?: string | null;
   phone: string | null;
   dateOfBirth: Date | null;
   updatedAt: Date;
@@ -48,6 +50,8 @@ export type LinkedPatientPrefill = {
   firstName: string;
   lastName: string;
   documentId: string | null;
+  /** HF-PASS (M42e): el pasaporte de la ficha vinculada, como el DNI. */
+  passport: string | null;
   phone: string | null;
 };
 
@@ -81,17 +85,24 @@ export function prefillPhone(raw: string | null): string | null {
 export async function loadLinkedPatientPrefill(userId: string, next: string): Promise<LinkedPatientPrefill | null> {
   if (!userId) return null;
   const slug = clinicPathParts(next)?.slug ?? null;
-  type Row = { firstName: string; lastName: string; documentId: string | null; phone: string | null; inSlug: boolean };
+  type Row = {
+    firstName: string;
+    lastName: string;
+    documentId: string | null;
+    passport: string | null;
+    phone: string | null;
+    inSlug: boolean;
+  };
   let rows: Row[];
   try {
     rows = await prismaService.$queryRaw<Row[]>`
-      SELECT p."firstName", p."lastName", p."documentId", p."phone",
+      SELECT p."firstName", p."lastName", p."documentId", p."passport", p."phone",
              COALESCE(t."slug" = ${slug}, false) AS "inSlug"
         FROM "Patient" p
         JOIN "Tenant" t ON t."id" = p."tenantId"
        WHERE p."userId" = ${userId}
          AND p."archivedAt" IS NULL
-       ORDER BY 5 DESC, p."createdAt" ASC, p."id" ASC
+       ORDER BY 6 DESC, p."createdAt" ASC, p."id" ASC
        LIMIT 2`;
   } catch (e) {
     logger.warn("portal.onboarding.prefill_failed", { name: e instanceof Error ? e.name : typeof e });
@@ -103,6 +114,7 @@ export async function loadLinkedPatientPrefill(userId: string, next: string): Pr
     firstName: pick.firstName.trim(),
     lastName: pick.lastName.trim(),
     documentId: pick.documentId?.trim() || null,
+    passport: pick.passport?.trim() || null,
     phone: prefillPhone(pick.phone),
   };
 }
@@ -123,6 +135,7 @@ export function onboardingInitialFrom(
     firstName: own(profile?.firstName) ?? own(linked?.firstName) ?? google.firstName,
     lastName: own(profile?.lastName) ?? own(linked?.lastName) ?? google.lastName,
     documentId: own(profile?.documentId) ?? linked?.documentId ?? "",
+    passport: own(profile?.passport) ?? linked?.passport ?? "",
     phone: own(profile?.phone) ?? linked?.phone ?? "",
     // `@db.Date`: medianoche UTC, se lee con toISOString (AUDIT §5.11). Solo de la cuenta (ver la cabecera).
     dateOfBirth: profile?.dateOfBirth ? profile.dateOfBirth.toISOString().slice(0, 10) : null,

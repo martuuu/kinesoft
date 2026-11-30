@@ -5480,6 +5480,63 @@ crudos y mezclados (~22 inputs sin componente común, links `wa.me` con dígitos
 - Lo que ya estaba en prod sigue igual: el código viejo escribe cuentas con `practitionerId` NULL, que siguen siendo únicas
   por el parcial del consultorio.
 
+## GA hotfix post-deploy (29/30-nov-2026): enmiendas a ADR-050, ADR-055 y ADR-056 (M42e)
+
+Hotfix con la salida a prod ya hecha (M36 → M42d en prod el 29-nov). Una migración, **M42e** `hf_pasaporte` (solo local,
+pendiente en prod: [RUNBOOK «M42e en prod»](MIGRACIONES-RUNBOOK.md#m42e)): `Patient.passport`, `PatientUserProfile.passport` y
+`Booking.agendaHiddenAt` / `agendaHiddenByUserId`. **Sin ADR nuevo**: el pasaporte y la X «No mostrar» son campos y reglas de
+lectura chicas (AUDIT [«Ronda GA · hotfix post-deploy»](AUDIT.md#ronda-ga-hf)); lo que cambia contratos vigentes son estas tres
+enmiendas.
+
+### Enmienda de HF-NOTE a ADR-055 (C-QF-NOTE5: la nota recortada y «Agregar nota» en las acciones)
+
+- **Antes (C-QF-NOTE5, ZB-2 de CF6d):** `pre-wrap` entero, sin recorte, y «Agregar nota» suelto debajo de los datos del hero.
+- **Ahora (decisión de Martin, 29-nov).** En el hero, la nota cargada es un recuadro discreto **recortado a 2 renglones**
+  (`office-note.module.css:90-92`); con 140 caracteres o más, o con un salto de línea (`officeNoteNeedsMore`,
+  `components/patients/profile/office-note.tsx:191-196`), ofrece «Ver todo» / «Ver menos», que la despliega ahí mismo (soporte
+  y el modo lectura no abren el Drawer y tienen que poder leerla entera). **Sin nota, el hero no ocupa lugar:** «Agregar nota»
+  va en la fila de acciones, junto a «Agregar turno» y fuera del «⋯» del celular (`OfficeNoteAddButton`, `office-note.tsx:245`;
+  `hero.tsx:539`), con el aspecto de los secundarios; el recuadro y ese botón comparten un solo estado. En la vista `basic` la
+  tarjeta sigue mostrando el vacío con su «Agregar nota».
+- **Drawer.** El rótulo «Nota del consultorio» queda solo para el lector (`k-sr-only`, `office-note-drawer.tsx:152`: visible
+  repetía el título), el pie se alinea como el de «Editar paciente» y el textarea mide ~7 renglones y crece; ayuda y contador en
+  la misma línea. Todo lo demás de ADR-055 (modelo, escritores, CAS, audit, barreras C-QF-NOTE1..4 y 6..8) **no cambia**.
+- Test: `tests/unit/render/hf-note.test.tsx` (`[HF-NOTE1..3]`).
+
+### Enmienda de HF-ARC a ADR-050 (C-ARC2: quién archiva pacientes; C-ARC10: copy «Eliminar» para turnos y pacientes)
+
+- **C-ARC2, fila de pacientes.** El gate de archivar (y reactivar) un paciente deja de ser `full` a secas (A2b-S-vis) y pasa a
+  `canArchivePatient(caps, access)` (`lib/capabilities.ts:468`): `full`, **o `admin` con `patients.editAdmin`**. Entran la
+  Secretaría, el Administrador/a y el Titular que no atiende (`admin`, PD-13 y PL-1b); el co-titular ya estaba (`full`).
+  Siguen afuera Facturación (`admin` sin `editAdmin`), soporte (`memberCapabilitiesForActor` le saca `editAdmin`) y el
+  profesional con acceso `basic`. Lo usan `setPatientArchived` y `bulkArchivePatients` (`lib/patients.ts:192-204,1742-1756`,
+  todo-o-nada con la misma regla en lote) y la UI, así el menú y la action no divergen. Archivar no toca HC (se conserva
+  entera), por eso es el mismo nivel que editar los datos administrativos. Rechazos con copy: «Tu rol no archiva pacientes.»
+  (`admin` sin `editAdmin`), «No tenés acceso completo a este paciente.» (`basic`). Ratifica la fila de turnos de C-ARC2
+  (la Secretaría ya archivaba cualquier turno con `agenda.operateAll`, ARC-BK-H3).
+- **C-ARC10, copy.** En **turnos y pacientes** la UI vuelve a decir «Eliminar» (es la palabra que busca quien administra): el
+  disparador «Eliminar turno» (`booking-drawer/status-actions.tsx:83-85,149`; «Eliminando…» mientras guarda), el menú «Eliminar»
+  de la fila del perfil › Turnos (`views/turnos-view.tsx:177-181`), «Eliminar paciente» en el menú de la fila de Pacientes y en
+  el perfil (`patient-archive-flow.tsx:26-30`, `profile/hero.tsx:623`) y los confirms «¿Eliminar este turno?» / «¿Eliminar este
+  paciente?». **El resto de los tipos sigue «Archivar»** (archivos, servicios, obras sociales, ejercicios, equipo, sedes). La
+  acción no cambia: sigue siendo `archiveBooking` / `setPatientArchived`; los mensajes dicen que va a Archivados / a los
+  pacientes archivados y que se restaura, y **Archivados y el vocabulario del server siguen diciendo «archivar» / «restaurar»**
+  (nada se borra en duro, C-ARC6). El perfil admin trae `PatientArchiveButton` (`patient-archive-flow.tsx:127`), la fila de
+  Pacientes pregunta antes de archivar (con el módulo `planes`, la pregunta L9) y la lista ya no muestra el chip «a cargo».
+- Tests: `tests/integration/hf-arc.test.ts` (`[HF-ARC1..7]`, los dos roles de base), `tests/unit/render/hf-arc.test.tsx`.
+
+### Enmienda de HF-WEB a ADR-056 (C-SIT3: la foto del profesional en «Precisa»)
+
+- **Antes (C6-ZA-11, `[GA-C6-ZF-11]`):** en un estilo nuevo la foto del profesional viajaba en el DTO **solo si el estilo pintaba
+  fotos** (`templateUsesPhotos`); «Precisa» no, así que nunca llegaba.
+- **Ahora (29-nov, pedido de Martin).** La foto del **profesional** viaja también en «Precisa» (`lib/clinic-site-logic.ts:474-481`:
+  `!fresh || template === "precisa" || templateUsesPhotos(template)`), siempre solo si el profesional la publicó (opt-in Y foto, ya
+  resueltos en `getPublicClinic`) y solo como URL de la ruta pública (`sitePhotoUrl`). La **portada y la galería** siguen
+  gobernadas por `templateUsesPhotos` y «Precisa» las sigue sin pintar. En la sede clásica y en «Precisa» la tarjeta del
+  profesional es de superficie lisa (sin bordes de color, degradé ni sombra), con la foto a sangre en el tercio superior o las
+  iniciales si no hay o no la publica.
+- Tests: `tests/unit/render/hf-web.test.tsx` (`[HF-WEB2..3]`). Lo no mostrado sigue sin viajar en el DTO (C-SIT3).
+
 ## Cache & cookies (what is implemented — updated 30-sep-2026)
 
 **Data cache** — `unstable_cache` in 9 loaders, **every key carries the

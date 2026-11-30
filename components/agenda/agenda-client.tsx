@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { AnimatePresence } from "framer-motion";
 import { useTweaks } from "@/components/layout/tweaks-context";
 import { useToast } from "@/components/ui/toast";
+import { useOptionalConfirm } from "@/components/ui/confirm-dialog";
 import { useNavigate } from "@/hooks/use-navigate";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { dayWindow, instantAt } from "@/lib/availability/day";
@@ -47,6 +48,7 @@ import { listAgendaBookings } from "@/lib/bookings";
 import { useRealtime } from "@/components/providers/realtime-provider";
 import { LiveIndicator } from "@/components/realtime/live-indicator";
 import { BookingFlashContext } from "./grid/booking-card";
+import { AgendaHideContext } from "./grid/hide-cancelled";
 import { MoneyViewerContext } from "./grid/money-viewer-context";
 import { canCollectCopago } from "@/lib/capabilities";
 import { updateAgendaViewPrefs } from "@/lib/preferences";
@@ -139,6 +141,9 @@ import { agendaViewChunks, agendaViewChunksReady, type AgendaViewChunk } from ".
 // Medido con `npm run perf:bundle` (ver reporte del integrador final).
 const BookingModal = dynamic(() => import("./booking-modal").then((m) => m.BookingModal), { ssr: false });
 const BookingDrawer = dynamic(() => import("./booking-drawer").then((m) => m.BookingDrawer), { ssr: false });
+// [HF-HIDE] La confirmación y la escritura de la X «No mostrar» (`useSaveAction` + la action) fuera del first load. CON SSR (default), a
+// propósito: la action solo la alcanza este chunk y uno `ssr: false` puede no quedar en el manifiesto (lección CF-RT).
+const HideCancelledRun = dynamic(() => import("./grid/hide-cancelled-run").then((m) => m.default));
 const DayLockDialog = dynamic(() => import("./day-lock/day-lock-dialog").then((m) => m.DayLockDialog), {
   ssr: false,
 });
@@ -274,6 +279,7 @@ function prefetchAgendaChunks() {
   void import("./booking-modal");
   void import("./booking-drawer");
   void import("./day-lock/day-lock-dialog");
+  void import("./grid/hide-cancelled-run");
   void import("./views/week-grid-view");
   void import("./views/list-view");
   void import("./views/week-day-list");
@@ -559,6 +565,8 @@ export function AgendaClient(props: Props) {
   // para los `refresh()` del realtime.
   const { navigate } = useNavigate();
   const toast = useToast();
+  // [HF-HIDE] Sin `ConfirmProvider` (render tests sueltos) no hay X: no se esconde nada sin preguntar.
+  const canConfirm = useOptionalConfirm() != null;
   const now = useMinuteClock();
   const { dayKey, weekStartKey } = props;
   // SR-U6: "Por sala" sin catálogo de salas (se archivaron todas con la página
@@ -968,6 +976,10 @@ export function AgendaClient(props: Props) {
   // action (que revalida) re-lista; en "cambió en otra sesión", `router.refresh()`.
   const [overrides, setOverrides] = useState<Readonly<Record<string, BookingDTO>>>({});
   useEffect(() => setOverrides({}), [props.bookings]);
+  // [HF-HIDE] X «No mostrar» de un cancelado: `HideCancelledRun` confirma y escribe; el turno sale con el árbol nuevo
+  // del server (la action revalida /agenda y `listAgendaBookings` ya no lo lista; las otras agendas, por el realtime).
+  // Sin parche optimista a propósito: cada byte del first load cuenta y la respuesta trae la agenda nueva.
+  const [hideReq, setHideReq] = useState<BookingDTO | null>(null);
 
   // ── Agenda en vivo (SV09, plan §18.5) ──────────────────────────────────────
   // Un lote del canal que toca la semana visible → se re-pide la semana con
@@ -1071,6 +1083,8 @@ export function AgendaClient(props: Props) {
     () => mergeBookingOverrides(serverBookings, overrides, (b) => expandPlanFields(b, disciplineByService)),
     [serverBookings, overrides, disciplineByService]
   );
+  // [HF-HIDE] La X monta `HideCancelledRun` con el turno (uno a la vez): confirma, esconde y escribe.
+  const hideCancelled = useMemo(() => (canConfirm ? (b: BookingDTO) => setHideReq((r) => r ?? b) : null), [canConfirm]);
   // SV09: el turno del drawer sale de la lista viva (hora, sala, estado
   // nuevos), pero con el `updatedAt` que el usuario VIO al abrirlo: guardar
   // sobre datos viejos tiene que seguir dando "cambió en otra sesión" (CAS),
@@ -1696,6 +1710,7 @@ export function AgendaClient(props: Props) {
       >
         {/* SV09: las cards leen el flash del contexto (no se pasa por cada vista). */}
         <BookingFlashContext.Provider value={flashIds}>
+          <AgendaHideContext.Provider value={hideCancelled}>
           <MoneyViewerContext.Provider value={canSeeMoney}>
             {/* PF1.1 (C-PF1.2): la entrada de la vista es CSS (`.k-page-in`, 120 ms, sin animación con movimiento
                 reducido). Antes era `motion.div` con `AnimatePresence mode="wait"`: además de meter framer completo en
@@ -1875,7 +1890,11 @@ export function AgendaClient(props: Props) {
               </SsrHold>
             </div>
           </MoneyViewerContext.Provider>
+          </AgendaHideContext.Provider>
         </BookingFlashContext.Provider>
+        {hideReq && (
+          <HideCancelledRun key={hideReq.id} booking={hideReq} onConfirmed={() => markOwn(hideReq.id)} onDone={() => setHideReq(null)} />
+        )}
       </div>
 
       {/* [MB2-AG] < 768 la leyenda va en la hoja de «⋯» (G1): abajo de la grilla quedaba lejos y empujaba la página. */}

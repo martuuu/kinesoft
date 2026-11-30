@@ -175,7 +175,8 @@ test("[PP-UI-RSC-E2E] invitado: link del mail → gestionar → cambiar día y h
   await page.getByRole("button", { name: "Confirmar cambio" }).click();
   await expect(page.getByRole("heading", { name: "Listo, cambiamos tu turno" })).toBeVisible();
   // H-RSC-UI-3 (integrador de W4): el invitado no tiene «Ver mis turnos»; vuelve a SU turno.
-  await expect(page.getByRole("link", { name: "Volver a tu turno" })).toHaveAttribute("href", `/booking/${moveId}/gestionar`);
+  // HF-TRN: vuelve con `?reprogramado=1` (tarjeta «Turno reprogramado»).
+  await expect(page.getByRole("link", { name: "Volver a tu turno" })).toHaveAttribute("href", `/booking/${moveId}/gestionar?reprogramado=1`);
   await expect(page.getByRole("link", { name: "Ver mis turnos" })).toHaveCount(0);
   await shot(page, "390-reprogramar-listo");
   const moved = await db.booking.findUniqueOrThrow({ where: { id: moveId }, select: { scheduledFor: true, status: true } });

@@ -82,6 +82,8 @@ describe.skipIf(!RUN)("CF6d QF-PORT · precarga del alta del portal", () => {
       firstName: "Lucía",
       lastName: "Google",
       documentId: "",
+      // HF-PASS (M42e): la precarga suma el pasaporte (de la cuenta o de la ficha vinculada); sin ninguna, vacío.
+      passport: "",
       phone: "",
       dateOfBirth: null,
       expectedUpdatedAt: null,

@@ -66,6 +66,7 @@ const PROFILE_SELECT = {
   firstName: true,
   lastName: true,
   documentId: true,
+  passport: true,
   dateOfBirth: true,
   phone: true,
   billingName: true,
@@ -151,15 +152,15 @@ export type AccountWrite<T> = { before: AccountPropagationSnapshot; after: Accou
 
 /**
  * Datos personales (reemplazo completo del form). CAS opcional con `expectedUpdatedAt` (otra pestaña guardó en el
- * medio → `stale`). Devuelve el antes y el después del celular y la fecha (lo único de acá que se propaga: nunca nombre
- * ni DNI, D-PP-12).
+ * medio → `stale`). Devuelve el antes y el después del celular, la fecha y (HF-PASS) el pasaporte, lo único de acá que se
+ * propaga: nunca nombre ni DNI, D-PP-12.
  */
 export async function writeMyProfile(userId: string, input: MyProfileInputT): Promise<AccountWrite<null>> {
   return prisma.$transaction(async (tx) => {
     await lockAccountInTx(tx, userId);
     const current = await tx.patientUserProfile.findUnique({
       where: { userId },
-      select: { phone: true, dateOfBirth: true, updatedAt: true },
+      select: { phone: true, dateOfBirth: true, passport: true, updatedAt: true },
     });
     if (input.expectedUpdatedAt && (!current || +current.updatedAt !== +new Date(input.expectedUpdatedAt))) {
       throw new AccountWriteRefused("stale");
@@ -175,11 +176,13 @@ export async function writeMyProfile(userId: string, input: MyProfileInputT): Pr
       // como está, lectura tolerante D-TEL-2); si vino, ya es E.164 (`MyProfileInput`). `after.phone` undefined no
       // propaga nada (`accountPropagationChanges` solo manda lo que cambió y tiene valor).
       phone: input.phone,
+      // HF-PASS (M42e): `undefined` = no tocar (el llamador no conoce el campo); null = borrar; si no, ya normalizado.
+      passport: input.passport,
     };
     await tx.patientUserProfile.upsert({ where: { userId }, create: { userId, ...data }, update: data });
     return {
-      before: { phone: current?.phone ?? null, dateOfBirth: dateOnly(current?.dateOfBirth) },
-      after: { phone: input.phone, dateOfBirth: input.dateOfBirth },
+      before: { phone: current?.phone ?? null, dateOfBirth: dateOnly(current?.dateOfBirth), passport: current?.passport ?? null },
+      after: { phone: input.phone, dateOfBirth: input.dateOfBirth, passport: input.passport },
       data: null,
     };
   });

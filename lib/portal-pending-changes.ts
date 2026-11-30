@@ -25,11 +25,16 @@
  * quedó sin domicilio principal y pide que se borre (el consultorio decide). La fecha no admite `null`: borrarla en la
  * cuenta no le borra un dato a la ficha.
  * - El tope de bytes se mira también con el texto de `jsonb` (`pendingChangesJsonbByteLength`): es el que mide el CHECK.
+ *
+ * HF-PASS (hotfix 29-nov, M42e): se suma `passport`, al final. A diferencia del DNI SÍ viaja como pedido: no es único en la
+ * ficha (no hay choque posible con otra) y es un pedido que el consultorio ve y aprueba, igual que la fecha de nacimiento.
+ * Sin `null` (como la fecha): borrarlo en la cuenta no le borra el dato a la ficha.
  */
 import { z } from "zod";
 import { provinceName } from "@/lib/ar-provinces";
 import { AddressCoreShape, DateOfBirthField } from "@/lib/patient-user-profile-types";
 import { phoneField, phonePatchField } from "@/lib/phone-schema";
+import { PASSPORT_INPUT_MAX, PASSPORT_INVALID_COPY, isValidPassport, normalizePassport } from "@/lib/passport";
 import type { ProvinceCode } from "@/lib/directory-types";
 
 /** Espejo de `PatientChangeRequest_changes_check` (M1). */
@@ -42,6 +47,8 @@ export const PORTAL_PENDING_CHANGE_FIELDS = [
   "coverage",
   "dateOfBirth",
   "address",
+  // HF-PASS (M42e, 29-nov): AL FINAL del orden fijo (los pedidos viejos se leen y auditan igual).
+  "passport",
 ] as const;
 export type PortalPendingChangeField = (typeof PORTAL_PENDING_CHANGE_FIELDS)[number];
 
@@ -62,7 +69,20 @@ export type PortalPendingChangesT = {
   /** «YYYY-MM-DD», fecha de calendario (como `PatientUpdate.dateOfBirth`). */
   dateOfBirth?: string;
   address?: PortalPendingAddressT | null;
+  /** HF-PASS (M42e): pasaporte nuevo, recortado y en mayúsculas. Sin `null`: borrarlo en la cuenta no se lo borra a la ficha. */
+  passport?: string;
 };
+
+/**
+ * HF-PASS (M42e): el pasaporte del pedido, con la regla del CHECK `Patient_passport_check` (aprobarlo nunca da 23514).
+ * Normaliza también acá (un pedido guardado o armado a mano en minúsculas sale igual que el de la cuenta). Vacío = rechazo:
+ * un pedido no borra el pasaporte de la ficha.
+ */
+const PassportChange = z
+  .string()
+  .max(PASSPORT_INPUT_MAX, PASSPORT_INVALID_COPY)
+  .transform((v) => normalizePassport(v) ?? "")
+  .refine(isValidPassport, PASSPORT_INVALID_COPY);
 
 /** Texto obligatorio, recortado, no vacío y con tope (en caracteres). */
 const req = (max: number) => z.string().trim().min(1).max(max);
@@ -151,6 +171,7 @@ const pendingChangesSchema = (r: PhoneRules): z.ZodType<PortalPendingChangesT, z
       coverage: Coverage.optional(),
       dateOfBirth: DateOfBirthField.optional(),
       address: Address.nullable().optional(),
+      passport: PassportChange.optional(),
     })
     .strict()
     .superRefine((v, ctx) => {
@@ -231,6 +252,8 @@ function sameAddress(a: PortalPendingAddressT | null, b: PortalPendingAddressT |
 export type AccountPropagationSnapshot = {
   phone?: string | null;
   dateOfBirth?: string | null;
+  /** HF-PASS: como el celular, solo viaja un valor nuevo (vaciarlo en la cuenta no se lo borra a la ficha). */
+  passport?: string | null;
   primaryAddress?: AccountAddressLike | null;
 };
 
@@ -254,6 +277,8 @@ export function accountPropagationChanges(args: {
     const next = pendingAddressFromAccount(after.primaryAddress);
     if (!sameAddress(prev, next)) out.address = next;
   }
+  // HF-PASS (M42e): el pasaporte, después del domicilio (orden fijo de `PORTAL_PENDING_CHANGE_FIELDS`).
+  if (after.passport != null && after.passport !== (before.passport ?? null)) out.passport = after.passport;
   return Object.keys(out).length > 0 ? out : null;
 }
 

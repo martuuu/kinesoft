@@ -98,7 +98,8 @@ describe("[PP-KACC2] fecha de nacimiento en el pedido", () => {
 
 describe("[PP-KACC3] campos y orden", () => {
   it("[PP-KACC3] los 4 de P4-C siguen primero y en su orden; fecha y domicilio van al final", () => {
-    expect(PORTAL_PENDING_CHANGE_FIELDS).toEqual(["phone", "email", "emergencyContact", "coverage", "dateOfBirth", "address"]);
+    // HF-PASS (M42e, 29-nov): `passport` se suma AL FINAL (lo viejo no se mueve).
+    expect(PORTAL_PENDING_CHANGE_FIELDS).toEqual(["phone", "email", "emergencyContact", "coverage", "dateOfBirth", "address", "passport"]);
     expect(changedFieldNames({ address: addr, phone: "1144445555", dateOfBirth: "1990-01-02" })).toEqual([
       "phone",
       "dateOfBirth",

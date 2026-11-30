@@ -9,6 +9,8 @@
 > **prod tiene un cliente vivo**: lo de prod se prueba en consultorios de QA propios, nunca creando ni moviendo turnos en
 > el del cliente.
 >
+> **Estado (30-nov):** el push único M36 → M42d **salió el 29-nov**. El hotfix post-deploy del 29/30-nov (**M42e** `hf_pasaporte`, pendiente en prod) se prueba con [«Hotfix post-deploy (29/30-nov)»](#hotfix-29nov), abajo, antes de la «Salida a prod GA».
+>
 > **Estado (26-nov):** todo hasta CZ está **en prod desde el 16-nov** (push único M25…M33b, 63 migraciones). Lo que sigue es
 > el **push único M36 → M42d** (diez migraciones; guía en [RUNBOOK «Push de la salida a prod del 26-nov»](MIGRACIONES-RUNBOOK.md#push-ga-26nov)):
 > **CF6a, CF6b, CF6c y CF6d** (humo §36.8 y §37.7) y **GA** (corridas 1-7 y la tanda WA2: «GA C6», «GA C7» y «GA WA2», abajo).
@@ -1992,15 +1994,15 @@ Roles:
 - [ ] A 390: elegir un chip lleva a la lista; sin scroll horizontal. A 1024 con modo tablet, los botones no se cortan.
 
 ### 🔴 P0 · Turnos (consultorio de QA)
-- [ ] Drawer de un turno CONFIRMED → «Archivar turno»: el confirm dice que **se cancela, con los mismos avisos que al
+- [ ] Drawer de un turno CONFIRMED → «Eliminar turno» (antes «Archivar turno», HF-ARC 29-nov): el confirm dice que **se cancela, con los mismos avisos que al
   cancelarlo**, y que si se restaura vuelve cancelado. En `/agenda` el toast **no** trae [Deshacer]. El turno desaparece
   de la agenda, el Mes, la ficha, el portal del paciente y Reportes.
 - [ ] Configuración › Archivados › Turnos › [Restaurar]: «Quedó cancelado: si hace falta, reactivalo desde la agenda.».
   En la agenda aparece **Cancelado**; reactivarlo es la acción de siempre.
-- [ ] Perfil › Turnos de un turno ya **cancelado** → «Archivar» con [Deshacer] en el toast; [Deshacer] lo devuelve. Uno
+- [ ] Perfil › Turnos de un turno ya **cancelado** → «Eliminar» (antes «Archivar», HF-ARC) con [Deshacer] en el toast; [Deshacer] lo devuelve. Uno
   vivo, sin [Deshacer].
 - [ ] Un turno con cobro, cargo, evolución o de plan **no** se archiva (mismo mensaje que antes al eliminar).
-- [ ] La Secretaria archiva turnos de cualquiera. P1 no ve «Archivar turno» en un turno de P2.
+- [ ] La Secretaria elimina (archiva) turnos de cualquiera. P1 no ve «Eliminar turno» en un turno de P2.
 - [ ] Abrir por link o `.ics` un turno archivado: staff «Este turno está en Archivados»; paciente «Este turno fue
   cancelado.».
 
@@ -2735,6 +2737,122 @@ Meta real. Nunca en TMP; en prod, en el consultorio de QA.
 - [ ] Pie de toda página pública: «Botón de arrepentimiento» y «Darme de baja» → formulario sin login, mensaje ya escrito,
   número de pedido en pantalla; el ticket llega a Plataforma › Tickets con el tema «Arrepentimiento» o «Baja». Con sesión
   abierta tampoco pide nada.
+
+## <a id="hotfix-29nov"></a>Hotfix post-deploy (29/30-nov-2026): pasaporte, turnero, mails, agenda, sitio, «Eliminar» y «No mostrar»
+
+Checklist del hotfix de AUDIT [«Ronda GA · hotfix post-deploy»](AUDIT.md#ronda-ga-hf) (sesiones `HF-*`, tests `[HF-*]`). Se corre
+**después de aplicar M42e en prod** ([RUNBOOK «M42e en prod»](MIGRACIONES-RUNBOOK.md#m42e)) y del deploy del código, en un
+**consultorio de QA propio y nunca en TMP**; con dos usuarios de QA (Titular o profesional, y Secretaría) y, para el portal, un
+paciente de QA con cuenta. Texto esperado = literal del código (archivo entre paréntesis). Fecha: ____ · Quién: ____ · Consultorio de QA: ____
+
+### Pasaporte opcional (HF-PASS)
+
+- [ ] **Alta del staff.** Pacientes › «Nuevo paciente» (cajón «Cargar paciente», `components/patients/new-patient-drawer.tsx:194,208`):
+  entre «DNI» y «Nacimiento» hay «Pasaporte (opcional)» (`lib/passport.ts:28`). Cargá `ab 123456` → el paciente se crea y el
+  hero dice «… · Pasaporte AB 123456» (mayúsculas, `components/patients/profile/hero.tsx:1128`). Sin pasaporte: se crea igual, sin esa línea.
+- [ ] **Inválido.** Con `a1` (o 31 caracteres) el campo dice «Revisá el pasaporte: de 3 a 30 letras o números.» y no se crea
+  nada (`lib/passport.ts:25`).
+- [ ] **Editar.** «Editar» (profesional) y «Editar datos» (Secretaría, `edit-patient-drawer.tsx:673-679`) muestran el pasaporte; cambiarlo
+  lo guarda; **vaciarlo lo borra**; abrir y guardar sin tocarlo no lo cambia. El DNI no se toca.
+- [ ] **Modal «Nuevo turno».** Agenda › «Nuevo turno» › Paciente › «Nuevo paciente»: «Pasaporte (opcional)» al lado del DNI
+  (`components/agenda/booking-modal/patient-section.tsx:94-101`); el alta en línea sigue entrando en una pantalla de recepción justa.
+- [ ] **Portal, incorporación.** Una cuenta nueva ve «Pasaporte (opcional)» junto al DNI en «Completá tus datos»
+  (`components/portal/auth/onboarding-form.tsx:124-127`); sin pasaporte avanza igual.
+- [ ] **Portal, «Mi cuenta».** «Datos personales» tiene «Pasaporte (opcional)» (`components/portal/profile/details-form.tsx:123-129`,
+  `profile-copy.ts:30,33`); vacío lo borra; inválido da el mismo copy. No cambia ninguna ficha de un consultorio directo.
+- [ ] **Pedido al consultorio.** «Mandar el cambio a tus consultorios» con un pasaporte nuevo: cada consultorio ve el pedido con
+  «pasaporte» y, al aprobarlo, llega a la ficha (a diferencia del DNI, que no viaja) (`lib/portal-pending-changes.ts:29-77,281`).
+- [ ] **Se ve y se exporta.** El pasaporte de la ficha aparece en «Perfil» del consultorio del paciente en el portal y en el
+  export completo del consultorio (columna `passport`, `lib/tenant-export-logic.ts:123-124`). **No** está en el CSV de pacientes
+  ni en la vista de imprimir (afuera a propósito).
+
+### Turnero y gestión del turno (HF-TRN)
+
+- [ ] **«Continuar» pegado al pie.** En el link del turnero del consultorio de QA (Configuración › Turnero › «Copiar link») a 390 px, en «Profesional», «Servicio» y «Fecha y
+  hora» la barra con «Continuar» queda pegada abajo mientras la tarjeta sigue más abajo; en «Tus datos» no es pegada
+  (`components/booking/public-booking-wizard.tsx:624-628`, `public-booking.module.css:201`).
+- [ ] **Extranjeros.** En «Tus datos», «Celular» muestra «+54» como **botón** con la ayuda «¿Número del exterior? Tocá «+54» o
+  escribilo con + y el código del país.» (`components/ui/phone-input-logic.ts:43-47`); tocarlo pasa a «+» y acepta `+598 …`. En
+  el resto de la app (Pacientes) el «+54» sigue siendo adorno.
+- [ ] **Alineación.** «Celular» y «Email» quedan alineados arriba (la ayuda del celular no baja al email).
+- [ ] **«Más datos».** El pliegue dice «Más datos: obra social, afiliado, etc. (opcional)» (`components/booking/wizard/data-step.tsx:75-78`);
+  con algo precargado arranca abierto.
+- [ ] **Pasaporte en el turnero.** «Pasaporte (opcional)» junto al DNI, con «Si sos de otro país.» (`data-step.tsx:267-283`); el DNI
+  **sigue obligatorio**. Con un valor inválido, al salir del campo dice «Revisá el pasaporte: de 3 a 30 letras o números.» y
+  «Confirmar turno» queda apagado. Reservar con un DNI **nuevo** y pasaporte `ab123` → la ficha nueva lo guarda como `AB123`.
+- [ ] **DNI de una ficha existente.** Reservar con el DNI de un paciente ya cargado y otro pasaporte: **la ficha no cambia** y la
+  nota del turno dice «Pasaporte declarado online: …» (`lib/public-booking-internal.ts:592-593`); con el mismo pasaporte, sin nota.
+- [ ] **Gestión del turno (invitado).** Cancelar desde el link → arriba «Turno cancelado» (`role="status"`, `components/booking/manage/status-card.tsx:18`)
+  con «Cancelaste el turno. Le avisamos al consultorio.» (`components/portal/clinic/clinic-copy.ts:51`) y «Sacar otro turno»; reprogramar → «Turno reprogramado» con «Nuevo día y
+  horario: <día>, <hora>, con <profesional>.» (`status-card.tsx:20`, `components/booking/manage/guest-booking.tsx:113,235`).
+
+### Mails al email tipeado (HF-MAIL)
+
+- [ ] **Ficha sin email.** En el consultorio de QA, cargá un paciente con DNI y **sin email**. En el turnero, sacá un turno con ese
+  DNI, un celular y un email tuyo: el resultado dice «Te mandamos un email con los datos del turno.» (`components/booking/booking-result.tsx:70`)
+  y **llega el mail de turno confirmado a ese email**, saludando con el nombre que tipeaste y **sin** el botón «Crear mi cuenta».
+  La ficha del paciente **sigue sin email** (H4).
+- [ ] **Reprogramar y cancelar.** Desde el link de gestión de ese turno, reprogramar y cancelar mandan sus mails al mismo email tipeado.
+- [ ] **Controles.** Con DNI de una ficha **con** otro email, los mails van al email de la ficha, nunca al tipeado; un paciente con
+  cuenta recibe en el email de su cuenta; un turno hecho por el equipo desde la agenda **no** usa el email tipeado (afuera a propósito).
+
+### Agenda: tarjetas y «No mostrar» (HF-AG, HF-HIDE)
+
+- [ ] **Sin «1 de 1».** Agenda › «Por profesional» con **un solo** profesional: los turnos no muestran «1 de 1» ni suman una línea; en
+  una franja con cupo > 1 sí dice «2 de 3» y en un sobreturno «2 de 1» (`components/agenda/grid/slot-cell.tsx:112`).
+- [ ] **Ancho de las tarjetas.** Con un profesional a pantalla ancha (≥ 760 px de celda): 1 turno ocupa 1/3, 2 van 50/50, 3 van
+  33/33/33 y 4 o más, 25 % c/u (de a 4 por fila); con varias columnas angostas, las cards apiladas de siempre
+  (`slot-cell.module.css:1-20,66-110`). Probar también «Por sala».
+- [ ] **X «No mostrar».** Un turno **cancelado** muestra una «×» en su tarjeta (tooltip «No mostrar», nombre «No mostrar en la
+  agenda», `components/agenda/grid/hide-cancelled.tsx:19`) en Día, Por profesional, Por sala, Semana (y su modal) y Lista; un turno
+  vivo no. Tocarla pregunta «¿Ocultar este turno cancelado de la agenda? Lo seguís viendo en la ficha del paciente.»
+  (`hide-cancelled-run.tsx:10-16`); «Ocultar» → «Listo, ya no aparece en la agenda.» y el turno desaparece de la agenda.
+- [ ] **Sigue en el resto.** El turno oculto sigue en la ficha del paciente › Turnos (como cancelado), en Archivados si estaba, y en
+  Reportes y Caja. Tocar la «×» no abre el detalle del turno.
+- [ ] **Vuelve solo.** Desde la ficha, reactivar el turno → vuelve a la agenda. Cancelarlo **otra vez** → se ve de nuevo (con su «×»).
+  Facturación y un profesional sin relación con el paciente **no** ven la «×» (`lib/agenda-hide-internal.ts:66`).
+
+### Eliminar turno y paciente (HF-ARC)
+
+- [ ] **Turno, Secretaría.** Como Secretaría, abrí el turno de **otro** profesional: el drawer trae «Eliminar turno»
+  (`components/agenda/booking-drawer/status-actions.tsx:149`); el confirm dice «¿Eliminar este turno?» con el botón «Eliminar»
+  (`status-actions.tsx:83-85`), mientras guarda «Eliminando…». Un turno vivo se cancela con los mismos avisos y queda en
+  Configuración › Archivados (se restaura **cancelado**). El perfil › Turnos dice «Eliminar» en el menú de la fila
+  (`components/patients/profile/views/turnos-view.tsx:177-181`).
+- [ ] **Paciente, Secretaría y Titular sin agenda.** En el perfil de un paciente (rama administrativa) está «Eliminar paciente»; en
+  Pacientes, el menú «⋯» de la fila tiene «Eliminar paciente». Confirma «¿Eliminar este paciente?» con «<nombre> va a los pacientes
+  archivados: deja de aparecer en el listado y lo podés reactivar desde Pacientes, en «Ver archivados». Sus datos, los turnos, la
+  historia clínica y el historial se conservan. Si usaba el portal, se desvincula su cuenta.» (`components/patients/patient-archive-flow.tsx:26-38`).
+  Con el módulo `planes` pregunta primero qué hacer con los planes vivos (ese cuadro todavía dice «Archivar paciente» / «Archivar»: pendiente, AUDIT D-HF-3). Aviso «Paciente archivado»; «Reactivar paciente» lo devuelve.
+- [ ] **Quién no.** Facturación **no** ve «Eliminar paciente» y, si lo fuerza, el server dice «Tu rol no archiva pacientes.»; un
+  profesional ve el botón solo en sus pacientes (`lib/patients.ts:192-204`). El co-titular y el profesional que atiende siguen pudiendo.
+- [ ] **Lista de pacientes.** La columna «Profesional» ya no dice «(a cargo)»; el menú de la fila **pregunta antes** de archivar.
+  Nada se borra: el paciente sigue en «Ver archivados» y en Configuración › Archivados.
+- [ ] **Los otros tipos no cambian.** Archivos, servicios, obras sociales, equipo y sedes siguen diciendo «Archivar» / «Restaurar».
+
+### Nota del consultorio (HF-NOTE)
+
+- [ ] **Sin nota.** El hero de un paciente sin nota **no** muestra recuadro: «Agregar nota» está en la fila de acciones, al lado de
+  «Agregar turno» (también en el celular, fuera del «⋯») (`components/patients/profile/office-note.tsx:245`, `hero.tsx:539`).
+- [ ] **Con nota.** Una nota corta se ve en un recuadro discreto con «Editar»; una de 140 caracteres o más, o con un salto de línea,
+  se recorta a **2 renglones** con «Ver todo» (despliega ahí mismo) y «Ver menos» (`office-note.tsx:191-196,54-57`).
+- [ ] **Drawer.** El cajón no repite el título arriba del campo (un lector de pantalla igual lee «Nota del consultorio»), el pie va
+  alineado como el de «Editar paciente» y el campo mide unos 7 renglones y crece. Soporte y el modo lectura ven la nota entera con «Ver todo».
+
+### Precios y sitio (HF-WEB)
+
+- [ ] **Interruptor de precios.** En `/precios` y en la home, el interruptor dice «Pago anualizado» (por defecto, con el mensual
+  equivalente en grande) y, prendido, «Pago mensual» con los precios de lista $ 23.400 / $ 78.900 / $ 136.900
+  (`components/marketing/pricing/pricing-section.tsx:91,93`). Con la etapa «lista» no hay interruptor.
+- [ ] **Tarjetas de profesionales del sitio.** En `/<slug>` de un Sitio **clásico** y de uno «Precisa»: tarjetas de superficie lisa
+  (borde fino neutro, sin degradé ni sombra), con la **foto** a sangre en el tercio de arriba, o las iniciales si el profesional no
+  la tiene o no la publica; «Precisa» sí muestra la foto del profesional (`lib/clinic-site-logic.ts:474-481`), pero **no** pinta
+  portada ni galería. Un profesional solo no se estira a todo el ancho. En «Semana» las franjas son renglones sin fondo teñido.
+
+### Cierre del hotfix
+
+- [ ] Todo en ✅, con M42e aplicada **antes** del deploy y `--post` en PASS (`post.M42e.columns`, `post.M42e.checks`).
+- [ ] Hallazgos nuevos → AUDIT («Ronda GA · hotfix post-deploy»), con bloque A/B/C/D/E.
 
 ## <a id="salida-ga-26nov"></a>Salida a prod GA · 26-nov (checklist de QA manual en prod)
 

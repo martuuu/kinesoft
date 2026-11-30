@@ -420,7 +420,8 @@ describe.skipIf(!RUN)("PP-ACC · cuenta del paciente", () => {
     expect(dto?.accountAddresses.map((a) => a.isPrimary)).toEqual([true]);
     // Allow-list: nada clínico ni de otra ficha.
     expect(Object.keys(dto!.patient).sort()).toEqual(
-      ["address", "coverage", "dateOfBirth", "documentId", "email", "emergencyContact", "firstName", "lastName", "phone"].sort()
+      // HF-PASS (M42e): + el pasaporte de la ficha (administrativo, llega con un pedido aprobado).
+      ["address", "coverage", "dateOfBirth", "documentId", "passport", "email", "emergencyContact", "firstName", "lastName", "phone"].sort()
     );
     // Otro consultorio (sin ficha vinculada) → null.
     expect(await loadPortalClinicProfile(await slugOf(C))).toBeNull();

@@ -174,8 +174,12 @@ export function turnosDepositCancelConfirm(b: { onlineDepositCents?: number | nu
  * éxito según el estado son los del drawer (`archiveBookingCopyFor`, ZB-1) y el resto es `ARCHIVE_COPY`.
  */
 export const TURNO_ARCHIVE_COPY = {
-  confirmTitle: "¿Archivar este turno?",
-  errorTitle: "No pudimos archivar el turno",
+  // HF-ARC (29-nov): «Eliminar» en el menú, el título y el botón (lo que se busca); el mensaje sigue diciendo que va a
+  // Archivados y se restaura (`archiveBookingCopyFor`). Mismo copy que el drawer.
+  menuLabel: "Eliminar",
+  confirmTitle: "¿Eliminar este turno?",
+  confirmLabel: "Eliminar",
+  errorTitle: "No pudimos eliminar el turno",
   undoErrorTitle: "No pudimos restaurar el turno",
 } as const;
 
@@ -396,7 +400,7 @@ export function TurnosView({
     const ok = await confirm({
       title: TURNO_ARCHIVE_COPY.confirmTitle,
       message: copy.message,
-      confirmLabel: ARCHIVE_COPY.archiveAction,
+      confirmLabel: TURNO_ARCHIVE_COPY.confirmLabel,
       tone: "danger",
     });
     if (!ok) return;
@@ -713,7 +717,7 @@ function TurnoActionsMenu({
           {onArchive && (
             <>
               {sep}
-              <Item label={ARCHIVE_COPY.archiveAction} onClick={onArchive} danger />
+              <Item label={TURNO_ARCHIVE_COPY.menuLabel} onClick={onArchive} danger />
             </>
           )}
         </div>

@@ -1216,12 +1216,12 @@ export function BookingDrawer({
           {canArchive &&
             typeof booking.programId === "string" &&
             (booking.status === "PENDING" || booking.status === "CONFIRMED") && (
-            // S19c · C13 "Cancelalo" en lugar de "Archivar". Mismo permiso que
+            // S19c · C13 "Cancelalo" en lugar de "Eliminar" (HF-ARC; BC4 decía "Archivar"). Mismo permiso que
             // Archivar (C-ARC2); sin C9 queda Archivar y decide el server.
             // P3.Z (F3a): solo en un turno activo. En un Realizado o Ausente
             // ofrecía cancelar un turno que ya pasó (y liberar su sesión).
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: 12, color: "var(--navy-500)", marginTop: 4 }}>
-              <span>Es de un plan: no se archiva.</span>
+              <span>Es de un plan: no se elimina.</span>
               <button
                 type="button"
                 onClick={() => void cancelPlanBooking()}

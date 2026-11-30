@@ -27,6 +27,7 @@ import { z } from "zod";
 import { isProvinceCode, provinceName } from "@/lib/ar-provinces";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { phonePatchField } from "@/lib/phone-schema";
+import { PASSPORT_INPUT_MAX, PASSPORT_INVALID_COPY, isValidPassport, normalizePassport } from "@/lib/passport";
 import type { ProvinceCode } from "@/lib/directory-types";
 import type { ActionResult } from "@/lib/validation";
 import type { PortalPendingChangeField } from "@/lib/portal-pending-changes";
@@ -117,6 +118,20 @@ const DocumentIdField = z
   .refine((s) => s.length >= 4, "Completá tu DNI.")
   .refine((s) => PROFILE_DOCUMENT_ID_RE.test(s), "Revisá el DNI: puede tener hasta 20 números o letras.");
 
+/**
+ * Hotfix 29-nov (M42e, HF-PASS): pasaporte OPCIONAL de la cuenta, aparte del DNI (`PatientUserProfile_passport_check` =
+ * `PASSPORT_RE`). Recortado y en mayúsculas (`normalizePassport`). `undefined` = no tocar (un llamador que no conoce el
+ * campo no lo borra); `""`/null = borrar. Mismas reglas que `passportPatchField` de `lib/validation.ts`: copia y no import
+ * a propósito, este archivo lo importan formularios del portal y `validation.ts` arrastra catálogo, planes y legales.
+ */
+export const PassportField = z
+  .string()
+  .max(PASSPORT_INPUT_MAX, PASSPORT_INVALID_COPY)
+  .transform((v) => normalizePassport(v))
+  .refine((v) => v === null || isValidPassport(v), PASSPORT_INVALID_COPY)
+  .nullable()
+  .optional();
+
 /** `PatientUserProfile_dateOfBirth_check`: `>= 1900-01-01`. La app suma «no futura» (hoy en AR, no el día del host). */
 export const DATE_OF_BIRTH_MIN = "1900-01-01";
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -160,6 +175,7 @@ export const MyProfileInput = z
     firstName: checkedText({ max: 80, label: "tu nombre" }),
     lastName: checkedText({ max: 80, label: "tu apellido" }),
     documentId: DocumentIdField,
+    passport: PassportField,
     dateOfBirth: z.preprocess(blankToNull, DateOfBirthField.nullable()),
     phone: PhoneField,
     propagateToSlugs: PropagateToSlugs,
@@ -278,7 +294,8 @@ export const ADDRESSES_MAX_NOTE = "Ya tenés 5 domicilios, el máximo. Quitá un
 export const PRIMARY_ADDRESS_HINT = "Es el que pueden ver tus consultorios";
 /** Pie de «Mandar el cambio a tus consultorios» (prototipo; D-PP-12: nombre y DNI no se propagan). */
 export const PROPAGATION_FOOT =
-  "Se manda el celular y la fecha de nacimiento. El nombre y el DNI no: si cambiaron, avisale al consultorio.";
+  // HF-PASS (M42e): el pasaporte también viaja (no es único en la ficha y el consultorio lo aprueba); el DNI sigue sin viajar.
+  "Se manda el celular, la fecha de nacimiento y el pasaporte. El nombre y el DNI no: si cambiaron, avisale al consultorio.";
 
 /** `PatientUserAddress_postalCode_check` / `Patient_address_check`: `^[A-Za-z0-9]{4,8}$`. Se guarda en mayúsculas (CPA). */
 export const POSTAL_CODE_RE = /^[A-Za-z0-9]{4,8}$/;
@@ -488,11 +505,13 @@ export type MyArchivedAddressDTO = MyAddressDTO & { archivedAt: string };
 
 // ─── DTO (C-PP6: allow-list) ───────────────────────────────────────────────────────────────────────────────────────
 
-export const MY_PROFILE_DTO_KEYS = ["firstName", "lastName", "documentId", "dateOfBirth", "phone", "updatedAt"] as const;
+export const MY_PROFILE_DTO_KEYS = ["firstName", "lastName", "documentId", "passport", "dateOfBirth", "phone", "updatedAt"] as const;
 export type MyProfileDTO = {
   firstName: string | null;
   lastName: string | null;
   documentId: string | null;
+  /** HF-PASS (M42e): pasaporte opcional de la cuenta. Opcional en el tipo (fixtures viejos); `toMyProfileDTO` lo manda. */
+  passport?: string | null;
   /** «YYYY-MM-DD» (fecha de calendario). */
   dateOfBirth: string | null;
   phone: string | null;
@@ -568,6 +587,8 @@ export type ProfileRowLike = {
   firstName: string | null;
   lastName: string | null;
   documentId: string | null;
+  /** HF-PASS: opcional en el tipo (una fila leída sin la columna da `null`). */
+  passport?: string | null;
   dateOfBirth: Date | null;
   phone: string | null;
   billingName: string | null;
@@ -586,6 +607,7 @@ export function toMyProfileDTO(row: ProfileRowLike | null): MyProfileDTO {
     firstName: row?.firstName ?? null,
     lastName: row?.lastName ?? null,
     documentId: row?.documentId ?? null,
+    passport: row?.passport ?? null,
     dateOfBirth: dateOnly(row?.dateOfBirth ?? null),
     phone: row?.phone ?? null,
     updatedAt: row ? row.updatedAt.toISOString() : null,

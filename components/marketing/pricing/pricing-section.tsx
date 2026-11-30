@@ -80,7 +80,17 @@ export const ANNUAL_ONLY_CLASS: string = s.mAnio;
 export const MONTHLY_ONLY_CLASS: string = s.mMes;
 
 const SWITCH_ID = "precios-pagar-mensual";
+/**
+ * [HF-WEB1] Nombre accesible del interruptor: fijo, porque es la acción que prende (apagado = pago anual, el modo por
+ * defecto). El estado lo anuncia el `checked` nativo del checkbox con `role="switch"` (sin JS no hay `aria-checked`
+ * que pueda seguirlo; el nativo sí). Prod, 29-nov: el rótulo visible también decía «Pagar mensual» en los dos modos y,
+ * con el interruptor en el año, parecía que el mensual estaba elegido. Ahora el rótulo visible dice el modo actual.
+ */
 const SWITCH_LABEL = "Pagar mensual";
+/** [HF-WEB1] Rótulo visible con el interruptor apagado (se ve el equivalente pagando el año). */
+export const SWITCH_ANNUAL_TEXT = "Pago anualizado";
+/** [HF-WEB1] Rótulo visible con «Pagar mensual» prendido (precios de lista, mes a mes). */
+export const SWITCH_MONTHLY_TEXT = "Pago mensual";
 
 
 /** Tope de puntos «uno por persona»: más de esto ya no se cuenta de un vistazo (y Libre va con «+»). */
@@ -277,10 +287,10 @@ export function PricingSection({
                   <input id={SWITCH_ID} className={s.bill} type="checkbox" role="switch" aria-label={SWITCH_LABEL} />
                   <span className={s.swTrack} aria-hidden="true" />
                   <label htmlFor={SWITCH_ID} className={cx(s.swLabel, s.mAnio)} {...gaAttrs("pricing_toggle", { period: "mensual", location })}>
-                    {SWITCH_LABEL}
+                    {SWITCH_ANNUAL_TEXT}
                   </label>
                   <label htmlFor={SWITCH_ID} className={cx(s.swLabel, s.mMes)} {...gaAttrs("pricing_toggle", { period: "anual", location })}>
-                    {SWITCH_LABEL}
+                    {SWITCH_MONTHLY_TEXT}
                   </label>
                 </div>
               ) : null}

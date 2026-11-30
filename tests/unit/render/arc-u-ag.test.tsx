@@ -8,6 +8,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 // acceso full). [Deshacer] solo en el perfil (D-ARC-22, §H-12: `/agenda` sin bytes nuevos). IDs `[ARC-U-AG*]`: los
 // `[ARC-U1-8]` de §F se reparten entre seis sesiones de W3 y chocarían (bc4-hallazgos ARC-U-AG-H1).
 //
+// HF-ARC (29-nov, reporte de Martin en prod: «No encuentro, como admin/Secretaría, cómo eliminar un turno»): el
+// disparador, el título y el botón del confirm vuelven a «Eliminar» (la palabra que se busca). Lo que NO cambia y estos
+// tests siguen fijando: la action es `archiveBooking` (nada se borra en duro), el mensaje del confirm es el de Archivados
+// (dice que se restaura) y el toast «Movido a Archivados.».
+//
 // Las piezas importan tipos/constantes de módulos de server (`lib/bookings` → `lib/session`, React `cache`): el render
 // no llama a ninguna action. Mismo stub que `cf5-t-booking-drawer.test.tsx`.
 const { proxy } = vi.hoisted(() => ({
@@ -107,34 +112,39 @@ describe("[ARC-U-AG2] bookingDrawerAccess.canArchive", () => {
   });
 });
 
-describe("[ARC-U-AG3] «Archivar turno» del drawer", () => {
-  it("dice «Archivar turno»; ocupado «Archivando…»; con ficha, apagado con el porqué nuevo", () => {
+describe("[ARC-U-AG3] «Eliminar turno» del drawer (HF-ARC; BC4 decía «Archivar turno»)", () => {
+  it("dice «Eliminar turno»; ocupado «Eliminando…»; con ficha, apagado con el porqué", () => {
     const free = renderToStaticMarkup(<ArchiveBookingButton onArchive={() => {}} pending={false} blockedByNote={false} />);
-    expect(free).toContain("Archivar turno");
-    expect(free).not.toContain("Eliminar");
+    expect(free).toContain("Eliminar turno");
+    expect(free).not.toContain("Archivar turno");
     expect(free).not.toContain("disabled");
 
     const busy = renderToStaticMarkup(<ArchiveBookingButton onArchive={() => {}} pending busy blockedByNote={false} />);
-    expect(ARCHIVE_BUSY_TEXT).toBe("Archivando…");
+    expect(ARCHIVE_BUSY_TEXT).toBe("Eliminando…");
     expect(busy).toContain(ARCHIVE_BUSY_TEXT);
     expect(busy).toContain('aria-busy="true"');
 
     const blocked = renderToStaticMarkup(<ArchiveBookingButton onArchive={() => {}} pending={false} blockedByNote />);
-    expect(ARCHIVE_BLOCKED_BY_NOTE_HINT).toBe("Tiene una ficha: cancelalo en vez de archivarlo.");
+    expect(ARCHIVE_BLOCKED_BY_NOTE_HINT).toBe("Tiene una ficha: cancelalo en vez de eliminarlo.");
     expect(blocked).toContain(ARCHIVE_BLOCKED_BY_NOTE_HINT);
     expect(blocked).toMatch(/<button[^>]*disabled=""/);
   });
 });
 
 describe("[ARC-U-AG4] el copy del drawer es el de ARCHIVE_COPY (copiado para no sumar `lib/archive-types` al chunk)", () => {
-  it("confirm, botón y toast", () => {
+  it("confirm y toast de Archivados; el botón y el título dicen «Eliminar» (HF-ARC)", () => {
     expect(ARCHIVE_BOOKING_COPY.confirmMessage).toBe(ARCHIVE_COPY.confirmArchive);
-    expect(ARCHIVE_BOOKING_COPY.confirmLabel).toBe(ARCHIVE_COPY.archiveAction);
     expect(ARCHIVE_BOOKING_COPY.success).toBe(ARCHIVE_COPY.archivedToast);
-    expect(ARCHIVE_BOOKING_COPY.confirmTitle).toBe("¿Archivar este turno?");
-    expect(ARCHIVE_BOOKING_COPY.errorTitle).toBe("No pudimos archivar el turno");
+    expect(ARCHIVE_BOOKING_COPY.confirmLabel).toBe("Eliminar");
+    expect(ARCHIVE_BOOKING_COPY.confirmTitle).toBe("¿Eliminar este turno?");
+    expect(ARCHIVE_BOOKING_COPY.errorTitle).toBe("No pudimos eliminar el turno");
+    // Los mensajes (lo que se lee antes de confirmar) dicen que va a Archivados y se restaura; nunca «borrar».
+    for (const m of [ARCHIVE_BOOKING_COPY.confirmMessage, ARCHIVE_BOOKING_COPY.confirmMessageLive, ARCHIVE_BOOKING_COPY.confirmMessageClosed]) {
+      expect(m).toMatch(/Archivados/);
+      expect(m).toMatch(/restaurar/);
+    }
     for (const v of Object.values(ARCHIVE_BOOKING_COPY)) {
-      expect(v).not.toMatch(/elimin|borr|→/i);
+      expect(v).not.toMatch(/borr|→/i);
     }
   });
 });
@@ -173,7 +183,9 @@ describe("[ARC-U-AG6] perfil (Turnos): «Archivar» con [Deshacer] (solo si ya e
     // ZB-1 (ZF2): el mensaje sale por estado (`archiveBookingCopyFor`; con uno cancelado es `ARCHIVE_COPY.confirmArchive`,
     // lo fija `[ARC-ZF2-1]`).
     expect(body).toMatch(/message: copy\.message/);
-    expect(src).toMatch(/label=\{ARCHIVE_COPY\.archiveAction\}/);
+    // HF-ARC: el ítem y el botón del confirm dicen «Eliminar» desde una constante (no un literal suelto en el JSX).
+    expect(src).toMatch(/label=\{TURNO_ARCHIVE_COPY\.menuLabel\}/);
+    expect(src).toMatch(/confirmLabel: TURNO_ARCHIVE_COPY\.confirmLabel/);
     expect(src).not.toMatch(/label="Eliminar"/);
   });
 });

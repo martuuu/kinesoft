@@ -36,6 +36,9 @@
  *    `post.M30.checks` exigen la forma acumulada (PatientImportRow con 22 columnas y 8 CHECK). `pre.activity.locks` suma
  *    `PatientImportRow` JUSTO DESPUÉS de `Patient` (la cola «…, Tenant, SupportThread)» no cambia). Sus gates los fija
  *    `cf6d-mig.test.ts`.
+ *  - Hotfix del 29-nov (HF-MIG): M42e `hf_pasaporte` es la última PENDIENTE (prod ya tiene M36 → M42d). Aplicada en el
+ *    Docker: `pre.state.M42e` WARN y sus 2 `pre.M42e.*` salteados; el `--post` corre los `post.M42e.*`. Sus gates los fija
+ *    `hf-mig-pasaporte.test.ts`.
  *  - CF6c INT-W1 (handoff de LEG-K, P0C-6): `pre.LEG.notice` corre siempre; con la versión inicial da PASS («versión
  *    inicial: no hay aviso que exigir»). [CF6-LEG-PRE1] simula el bump del push B con `legNoticeCheck(tx, opts)` (ROLLBACK).
  *  - (B-4) `depositDriftCheck` (la fórmula de M28, la del `--post`) da FAIL con un drift forzado (ROLLBACK).
@@ -99,7 +102,9 @@ const APPLIED_KEYS = [
 /** Las pendientes de CF6 (CF6a W0a suma M36, W0b M37, CF6b W0 M38, CF6c W0 M39) y de CF6d (W0 M40). */
 // GA corrida 6 W0 (C6-MIG, 21-nov): M41, M42 y M42b, en el mismo push único.
 // GA WA2 W0a (WA2-MIG, 25-nov): M42c, detrás de M42b. GA WA2 W0b (PRC-MIG, 25-nov): M42d (solo datos), detrás de M42c.
-const PENDING_KEYS = ["M36", "M37", "M38", "M39", "M40", "M41", "M42", "M42b", "M42c", "M42d"];
+// Hotfix del 29-nov (HF-MIG): M42e `hf_pasaporte`, detrás de M42d. Prod ya tiene M36 → M42d; siguen en PENDING (WARN «ya
+// aplicada») y la de esta salida es solo M42e (`pre.M42e.lastMigration` espera M42d). Sus gates los fija `hf-mig-pasaporte.test.ts`.
+const PENDING_KEYS = ["M36", "M37", "M38", "M39", "M40", "M41", "M42", "M42b", "M42c", "M42d", "M42e"];
 const TRACKED_KEYS = [...APPLIED_KEYS, ...PENDING_KEYS];
 /** Booking con M36 aplicada (lista acumulada: M30 + M33 + M33b + M36). */
 const FOUR = "Booking: Booking_close_stamp, Booking_import_autoassign, Booking_reject_import_undone, Booking_reject_import_undone_reopen";
@@ -360,6 +365,7 @@ describe.skipIf(!RUN)("[INF-S] prod-precheck (núcleo) contra el Docker local", 
       "20261125120000_ga_sesiones_revocadas",
       "20261125130000_ga_wa2_whatsapp_v2",
       "20261127120000_ga_precios_lista_anual",
+      "20261130120000_hf_pasaporte",
     ]);
     expect(TRACKED_MIGRATIONS.map((m) => m.key)).toEqual(TRACKED_KEYS);
     expect(LAST_APPLIED_BEFORE_PENDING).toBe("20261117120000_bc_guardas_import_autor");

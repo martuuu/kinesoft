@@ -9,7 +9,7 @@ import { blockExternal, loginAs } from "./support/plans";
  *  - columnas Nombre y apellido · Obra social · Próx. turno · Última visita · Profesional · Estado, sin «Plan activo»
  *    ni las pastillas «Todos / Con plan / Sin plan»;
  *  - la Secretaria ve «Última visita» y «Estado» (salen de los turnos, no de la HC) y los profesionales del paciente: el
- *    a cargo primero, con la marca «a cargo», y el que lo atendió.
+ *    a cargo primero (HF-ARC: sin la marca «a cargo») y el que lo atendió.
  */
 let fx: Cf2Tenant | null = null;
 
@@ -51,11 +51,12 @@ test("[CF2-E2E] Pacientes (Secretaria): columnas nuevas, sin «Plan activo» ni 
       await expect(s.page.getByRole("tab", { name: pill, exact: true }), pill).toHaveCount(0);
     }
 
-    // Nora: a cargo de Laura, atendida AYER por Martín → los dos, Laura primero con «a cargo»; última visita = ayer; Activo.
+    // Nora: a cargo de Laura, atendida AYER por Martín → los dos, Laura primero (HF-ARC: sin la marca «a cargo»);
+    // última visita = ayer; Activo.
     const row = s.page.getByTestId("patients-row").filter({ hasText: f.visited.patient.lastName });
     await expect(row).toHaveCount(1);
-    await expect(row).toContainText(`${CF2_OWNER_NAME} (a cargo), ${CF2_PRO_NAME}`);
-    await expect(row).toContainText("a cargo");
+    await expect(row).toContainText(`${CF2_OWNER_NAME}, ${CF2_PRO_NAME}`);
+    await expect(row).not.toContainText("a cargo");
     await expect(row).toContainText("Activo");
     const yesterday = new Date(Date.now() - 86400_000).toLocaleDateString("es-AR", {
       day: "2-digit",

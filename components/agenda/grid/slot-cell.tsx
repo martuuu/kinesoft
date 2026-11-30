@@ -15,6 +15,7 @@ import type { BookingDTO } from "../agenda-utils";
 import { BookingCard, type BookingCardSizing } from "./booking-card";
 import { UnavailableOverlay } from "./unavailable-overlay";
 import viewStyles from "../views/views.module.css";
+import styles from "./slot-cell.module.css";
 
 /**
  * Celda (columna × franja) de las vistas "Día por profesional" (B4.2) y
@@ -99,6 +100,22 @@ export function occupancyText(used: number, cap: number | null): { text: string;
     return { text: "Sin tope", title: `${used} ${used === 1 ? "turno" : "turnos"} en esta franja, sin tope de cupo` };
   }
   return { text: `${used} de ${cap}`, title: `${used} de ${cap} lugares ocupados` };
+}
+
+/**
+ * [HF-AG] ¿Se dibuja el rótulo de cupo? El «1 de 1» lo sumó B4.2 (y MB2-AG lo hizo legible) para el gimnasio, donde la
+ * Secretaria necesita saber cuántos lugares quedan en la franja. Con cupo 1 no agrega nada: la card (o el «continúa»)
+ * ya dice que la franja está tomada, el fondo de la celda dice «lleno» y el botón de la celda lo lee en voz alta
+ * («lleno, 1 de 1») y en su `title`. En la captura de Martin del 29-nov ese rótulo redundante sumaba una línea a cada
+ * fila de un osteópata. Se muestra con cupo distinto de 1 («2 de 3», «Sin tope») y en el sobreturno («2 de 1»).
+ */
+export function showOccupancy(used: number, cap: number | null): boolean {
+  return cap !== 1 || used > cap;
+}
+
+/** [HF-AG] Columnas de la grilla de cards en modo ancho (CSS `data-n`): 1..4; con más se envuelven de a 4. */
+export function cardColumns(count: number): "1" | "2" | "3" | "4" {
+  return String(Math.min(4, Math.max(1, count))) as "1" | "2" | "3" | "4";
 }
 
 export type SlotColumnKind = "practitioner" | "room";
@@ -190,6 +207,7 @@ export function SlotCell<B extends PractitionerDayBooking>({
   // Instante de la franja en pared AR (mismo formato que el alta de la vista Día).
   const iso = localToARIso(`${dayKey}T${cell.time}`);
   const continuingNames = cell.continuing.filter((b) => b.status !== "CANCELLED").map((b) => b.patientName);
+  const occupancyLabel = cell.label && showOccupancy(cell.used, cell.cap) ? cell.label : null;
 
   return (
     <div
@@ -199,6 +217,7 @@ export function SlotCell<B extends PractitionerDayBooking>({
       {...{ [columnKind === "room" ? "data-room" : "data-practitioner"]: columnId }}
       data-time={cell.time}
       data-highlight={cellHighlight}
+      className={styles.cell}
       title={blocked ? `Bloqueado${cell.blockReason ? ` · ${cell.blockReason}` : ""}` : undefined}
       style={{
         position: "relative",
@@ -252,20 +271,14 @@ export function SlotCell<B extends PractitionerDayBooking>({
         }}
       />
 
-      {(cell.label || cell.overbooked) && (
+      {/* [HF-AG] En una celda ancha el rótulo va superpuesto en el canal de la derecha (no suma alto); en una angosta,
+          en su línea como siempre (`slot-cell.module.css`). */}
+      {(occupancyLabel || cell.overbooked) && (
         <div
           aria-hidden
-          style={{
-            position: "relative",
-            zIndex: 2,
-            display: "flex",
-            justifyContent: "flex-end",
-            alignItems: "center",
-            gap: 4,
-            pointerEvents: "none",
-            minHeight: 14,
-            opacity: cellHighlight === "dimmed" ? 0.45 : 1,
-          }}
+          className={styles.occ}
+          data-occ-row
+          style={{ opacity: cellHighlight === "dimmed" ? 0.45 : 1 }}
         >
           {cell.overbooked && (
             <span
@@ -284,10 +297,10 @@ export function SlotCell<B extends PractitionerDayBooking>({
               Sobreturno
             </span>
           )}
-          {cell.label && (
+          {occupancyLabel && (
             <span
               className="k-mono"
-              data-occupancy={cell.label}
+              data-occupancy={occupancyLabel}
               title={occupancyText(cell.used, cell.cap).title}
               style={{
                 fontSize: 10,
@@ -305,7 +318,7 @@ export function SlotCell<B extends PractitionerDayBooking>({
       )}
 
       {shown.length > 0 && (
-        <div style={{ position: "relative", zIndex: 2, display: "flex", flexDirection: "column", gap: compact ? 3 : 4 }}>
+        <div className={styles.cards} data-n={cardColumns(shown.length)} style={{ gap: compact ? 3 : 4 }}>
           {shown.map((b) => (
             <BookingCard
               key={b.id}
@@ -353,24 +366,25 @@ export function SlotCell<B extends PractitionerDayBooking>({
         </button>
       )}
 
+      {/* [HF-AG] «continúa» sigue el criterio de las cards: en una celda ancha cada nombre ocupa su columna (debajo de
+          la card que siguen, si el orden coincide); en una angosta se resume como antes. */}
       {continuingNames.length > 0 && (
-        <span
+        <div
           aria-hidden
           title={continuingNames.join(" · ")}
-          style={{
-            position: "relative",
-            zIndex: 2,
-            pointerEvents: "none",
-            fontSize: 10,
-            fontStyle: "italic",
-            color: "var(--navy-300)",
-            whiteSpace: "nowrap",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-          }}
+          className={styles.cont}
+          data-n={continuingNames.length > 4 ? "many" : cardColumns(continuingNames.length)}
         >
-          {continuingNames.length === 1 ? `continúa ${continuingNames[0]}` : `continúan ${continuingNames.length} turnos`}
-        </span>
+          {continuingNames.length <= 4 &&
+            continuingNames.map((name, i) => (
+              <span key={i} className={styles.contItem}>
+                {`continúa ${name}`}
+              </span>
+            ))}
+          {continuingNames.length > 1 && (
+            <span className={styles.contSum}>continúan {continuingNames.length} turnos</span>
+          )}
+        </div>
       )}
     </div>
   );

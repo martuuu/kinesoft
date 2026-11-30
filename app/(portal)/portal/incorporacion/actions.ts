@@ -1,7 +1,8 @@
 "use server";
 
 /**
- * PP-UI-AUTH (W4, §5.1 «incorporación», PP0-f) · «Crear mi cuenta»: nombre, apellido, DNI, celular y los Términos.
+ * PP-UI-AUTH (W4, §5.1 «incorporación», PP0-f) · «Crear mi cuenta»: nombre, apellido, DNI, celular y los Términos (más el
+ * pasaporte opcional desde el hotfix HF-PASS del 29-nov, M42e).
  *
  * Por qué una action propia y no solo `updateMyProfile` desde el cliente: la incorporación tiene que dejar los Términos
  * aceptados (`PatientUserProfile.termsVersion` + `termsAcceptedAt`, el par que M27 creó para esto y que el CHECK
@@ -75,6 +76,9 @@ export async function completePortalOnboarding(formData: FormData): Promise<Acti
     firstName: text(formData, "firstName"),
     lastName: text(formData, "lastName"),
     documentId: text(formData, "documentId"),
+    // HF-PASS (M42e): «Pasaporte (opcional)». Solo si el form trae el campo (ausente = no tocar: un form viejo en caché no
+    // borra el de la cuenta); vacío = sin pasaporte. Lo valida y normaliza `MyProfileInput` (copy en `fieldErrors.passport`).
+    ...(formData.get("passport") === null ? {} : { passport: text(formData, "passport") }),
     phone: ph.data ?? "",
     dateOfBirth: text(formData, "dateOfBirth") || null,
     propagateToSlugs: [],

@@ -472,9 +472,13 @@ export function assembleClinicSite(input: ClinicSiteInput): ClinicSite {
       hours: weeklyHoursOf(input.practitionerHours?.[p.id] ?? [], input.today),
       // CF3b PH-S: solo una URL de la ruta pública (lo que `getPublicClinic` decidió con opt-in Y foto); cualquier otra
       // cosa que llegara por acá (una URL de terceros, un `avatarUrl`) no sale.
-      // C6-ZA-11 (C-SIT3, `[GA-C6-ZF-11]`): en un estilo nuevo solo viaja si el estilo pinta fotos («Precisa» no); el
-      // clásico la pinta como antes del deploy.
-      photoUrl: !fresh || (template !== null && templateUsesPhotos(template)) ? sitePhotoUrl(p.id, p.photoUrl) : null,
+      // C6-ZA-11 (C-SIT3, `[GA-C6-ZF-11]`): en un estilo nuevo solo viaja si el estilo pinta fotos; el clásico la pinta
+      // como antes del deploy. Hotfix del 29-nov (Martin): «Precisa» también pinta la foto del profesional (tercio
+      // superior de la tarjeta); `templateUsesPhotos` sigue gobernando solo la portada y la galería.
+      photoUrl:
+        !fresh || template === "precisa" || (template !== null && templateUsesPhotos(template))
+          ? sitePhotoUrl(p.id, p.photoUrl)
+          : null,
       bio: null as string | null,
     }))
     .filter((p) => p.services.length > 0);

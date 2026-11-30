@@ -11,6 +11,7 @@ import { DisciplineChip } from "@/components/planes/discipline-chip";
 import { fmtHour, type BookingDTO } from "../agenda-utils";
 import { PractitionerBadge } from "./practitioner-badge";
 import { MoneyBadge } from "./money-badge";
+import { AgendaHideContext, HideCancelledHost, hideFor } from "./hide-cancelled";
 
 // ─── Planes en la agenda (S19a, ES3 · V1-D18 · V2 de PLANES C13b) ────────────
 
@@ -332,6 +333,9 @@ export function BookingCard({
   // G3 (VX0-b): la card dice el FIN («08:00–08:45»). Las cards van en fila por franja, no proporcionales a la
   // duración: sin el fin, un 08:45 de 15′ parecía simultáneo al 08:00 de 45′ de al lado.
   const end = new Date(date.getTime() + b.durationMin * 60_000);
+  // [HF-HIDE] Cancelado y operable → la X «No mostrar» va superpuesta arriba a la derecha, en un contenedor que toma el
+  // `sizing` y la clase de la vista; la card lo llena y deja lugar a la derecha para la X. Sin X, el markup de siempre.
+  const hide = hideFor(useContext(AgendaHideContext), b);
 
   // Left bar = the service's colour (identity); state is conveyed by the
   // card's tint / opacity / strike-through.
@@ -357,22 +361,22 @@ export function BookingCard({
     planMarksText(marks),
   ].filter(Boolean);
 
-  return (
+  const card = (
     <button
       type="button"
       onClick={() => onEdit(b)}
-      className={[isFlashing ? "k-flash" : null, pulse ? "k-wait-host" : null, className].filter(Boolean).join(" ") || undefined}
+      className={[isFlashing ? "k-flash" : null, pulse ? "k-wait-host" : null, hide ? null : className].filter(Boolean).join(" ") || undefined}
       data-flash={isFlashing ? "true" : undefined}
       {...waitingHostProps(pulse, pulseAnimated)}
       title={`${fmtHour(date)} · ${b.durationMin} min · ${b.patientName}${hold ? ` · ${PAYMENT_HOLD_LABEL[hold]}` : ""}${extras.length ? ` · ${extras.join(" · ")}` : ""}${cardLabel ? ` · ${cardLabel}` : ""}`}
       style={{
-        ...sizing,
+        ...(hide ? null : sizing),
         // [HF-2a] Contenedor del punto (`.k-wait-dot`, absoluto) y del «Borde que late». Inline además de la clase:
         // el `position` inline gana a cualquier estilo de vista y no depende del orden del CSS. Solo con espera: sin
         // ella el markup es el de siempre.
         ...(pulse ? { position: "relative" as const } : null),
         borderRadius: 12,
-        padding: compact ? "6px 9px" : "8px 10px",
+        padding: hide ? (compact ? "6px 24px 6px 9px" : "8px 26px 8px 10px") : compact ? "6px 9px" : "8px 10px",
         background: tone.background,
         border: tone.border,
         boxShadow: isHighlighted ? "var(--shadow-card-lg)" : "0 2px 6px rgba(15,30,51,0.04)",
@@ -501,6 +505,13 @@ export function BookingCard({
         </div>
       </div>
     </button>
+  );
+  return hide ? (
+    <HideCancelledHost b={b} hide={hide} className={className} style={sizing}>
+      {card}
+    </HideCancelledHost>
+  ) : (
+    card
   );
 }
 

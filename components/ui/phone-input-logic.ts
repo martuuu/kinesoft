@@ -39,6 +39,12 @@ export const PHONE_INPUT_COPY = {
   kindMobile: "Celular",
   kindLandline: "Fijo",
   prefix: "+54",
+  /**
+   * HF-TRN (pedido de Martin del 29-nov, «queda trabado en +54»): el «+54» como botón (`foreignSwitch`) y la ayuda del
+   * turnero. Un número del exterior entraba solo si se tipeaba `+`, y nadie lo adivinaba.
+   */
+  foreignSwitch: "Código de país +54 (Argentina). Tocá para cargar un número del exterior",
+  foreignHint: "¿Número del exterior? Tocá «+54» o escribilo con + y el código del país.",
 } as const;
 
 export type PhoneInputOptions = {

@@ -269,7 +269,8 @@ describe("[CF2-U1] /pacientes: columnas y filtros de CF2 en la página real", ()
     expect(html).not.toContain("Plan activo");
     expect(html).toContain(">Nombre y apellido<");
     expect(html).toContain(">Profesional<"); // CF4-PRO: «Profesional» en todas las verticales
-    expect(html).toContain('title="Ana López (a cargo)"');
+    // HF-ARC (29-nov): sin la marca «a cargo» en la celda.
+    expect(html).toContain('title="Ana López"');
   });
 
   it("[CF2-U1-16] sin clinical.read: «Último diagnóstico» no se ofrece y un `?diagnosisSlug=` de URL no llega al server", async () => {

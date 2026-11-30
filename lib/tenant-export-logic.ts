@@ -120,7 +120,8 @@ export const EXPORT_FIELDS = {
   // auto-asignación pendiente y «Import deshecho»). `importBatchId` es un id opaco: los lotes son staging con PHI que se
   // purga (`PatientImportBatch`/`PatientImportRow` no se exportan); el id alcanza para agrupar «vinieron juntos».
   patients: [
-    "id", "assignedPractitionerId", "firstName", "lastName", "email", "phone", "dateOfBirth", "documentId", "notes",
+    // HF-PASS (M42e): `passport` (opcional, aparte del DNI) va junto a `documentId`.
+    "id", "assignedPractitionerId", "firstName", "lastName", "email", "phone", "dateOfBirth", "documentId", "passport", "notes",
     "diagnosisTitle", "diagnosisNote", "archivedAt", "createdAt", "updatedAt",
     "sex", "otherPhones", "otherEmails", "importBatchId", "externalSource", "externalId", "autoAssignOnFirstBooking",
     "archivedReason",

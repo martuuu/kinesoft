@@ -92,7 +92,7 @@ describe("[ES4-S32a] barra masiva: «Archivar» pregunta L9", () => {
     expect(bulkArchiveStep({ archived: false, plansEnabled: true })).toBe("direct");
     // El copy del diálogo en bulk lo dice en condicional.
     const copy = archivePatientDialogCopy({ count: 3, livePlanCount: null });
-    expect(copy.title).toBe("Archivar 3 pacientes");
+    expect(copy.title).toBe("¿Eliminar 3 pacientes?");
     expect(copy.message).toContain("Si alguno tiene planes activos");
   });
 

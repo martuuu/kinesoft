@@ -75,7 +75,7 @@ Reglas del formato:
 - **`modulo`** y **`vertical`** hacen que el artículo o el paso se publique con el aviso del plan o del tipo de consultorio. No se escribe el precio de ningún plan.
 - **No se promete lo que está apagado.** Si algo depende de un flag, va `requiere=` y una nota `info`.
 - **Sin datos reales.** Ni de pacientes ni del consultorio TMP. Ejemplos solo con datos ficticios.
-- **Vocabulario fijo:** Secretaría, seña, link de pago, reintegro, «Caja» no es «Cobros», archivar y restaurar, «Documentos» del portal no es «Archivos».
+- **Vocabulario fijo:** Secretaría, seña, link de pago, reintegro, «Caja» no es «Cobros», archivar y restaurar, «Documentos» del portal no es «Archivos». **«Eliminar» = archivar** para turnos y pacientes: así se llama el botón en pantalla («Eliminar turno», «Eliminar paciente»), pero nada se borra y se restaura desde Archivados; el resto de los tipos sigue «Archivar». «Pasaporte» es un dato aparte del DNI, siempre opcional. «No mostrar» (la × de un turno cancelado) oculta de la agenda: no es eliminar.
 - **Artículo todavía sin relevar:** queda el `##` con su `meta` y una línea `TODO(manual): <qué falta>`.
 - **Capturas.** `captura: <área>-<slug>-<n>` es la clave de la pantalla a capturar y su texto alternativo. El arnés de capturas las escribe como `<área>/<slug>/<nombre>`.
 - **Comentarios ocultos.** `<!-- meta -->`, `<!-- verif -->`, `<!-- requiere -->` y `<!-- extra -->` los quita el manual completo. `extra` marca un artículo que no está en los 84 del diseño.

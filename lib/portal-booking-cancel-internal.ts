@@ -18,6 +18,7 @@ import { afterBookingsCommitted } from "@/lib/booking-events-internal";
 import { cookies } from "next/headers";
 import { BOOKING_MANAGE_COOKIE, verifyBookingManageCookie } from "@/lib/booking-manage-token";
 import { requirePortalPatient, type PortalPatientRef } from "@/lib/portal-identity-internal";
+import { patientMailRecipient } from "@/lib/booking-guest-mail";
 import { buildPatientBookingMail, type PatientBookingMailDto, type PatientBookingMailEvent } from "@/lib/booking-patient-notify-internal";
 import { bookingWhenAR } from "@/lib/booking-pro-notify-logic";
 import { publicPractitionerName } from "@/lib/display-name";
@@ -863,6 +864,9 @@ async function loadMailContext(tenantId: string, bookingId: string): Promise<Mai
         scheduledFor: true,
         durationMin: true,
         patient: { select: { firstName: true, lastName: true, email: true, user: { select: { email: true } } } },
+        // HF-TRN: el snapshot del turnero (ficha existente sin email → al email tipeado, `patientMailRecipient`).
+        guestEmail: true,
+        guestName: true,
         practitioner: { select: { user: { select: { fullName: true } } } },
         location: { select: { name: true, address: true } },
         tenant: {
@@ -871,6 +875,13 @@ async function loadMailContext(tenantId: string, bookingId: string): Promise<Mai
       },
     });
     if (!b || !b.patient) return null;
+    const recipient = patientMailRecipient({
+      accountEmail: b.patient.user?.email,
+      patientEmail: b.patient.email,
+      patientFirstName: b.patient.firstName,
+      guestEmail: b.guestEmail,
+      guestName: b.guestName,
+    });
     const appUrl = env.NEXT_PUBLIC_APP_URL;
     const t = b.tenant;
     const logoPath =
@@ -889,9 +900,11 @@ async function loadMailContext(tenantId: string, bookingId: string): Promise<Mai
       dto: {
         tenantId,
         bookingId,
-        // La cuenta del portal primero (es el buzón con el que entra); si no, el de la ficha (invitado del turnero).
-        to: b.patient.user?.email ?? b.patient.email,
-        patientFirstName: b.patient.firstName,
+        // La cuenta del portal primero (es el buzón con el que entra); si no, el de la ficha (invitado del turnero). HF-TRN
+        // (decisión de Martin del 29-nov): ficha existente SIN email → el email tipeado en el turnero (`guestEmail`), sin
+        // escribirlo en la ficha (H4) y saludando con el nombre tipeado. La campana (`patientName`) sigue con la ficha.
+        to: recipient.to,
+        patientFirstName: recipient.firstName,
         clinic: {
           name: t.name,
           logoUrl: abs(logoPath),

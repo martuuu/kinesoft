@@ -137,8 +137,8 @@ describe("[CF5-T2] recepción: «Guardando…» solo en la acción que se clicke
   });
 });
 
-describe("[CF5-T3] «Archivar turno» (BC4, era Eliminar) ocupado", () => {
-  it("con `busy`: «Archivando…», aria-busy y apagado", () => {
+describe("[CF5-T3] «Eliminar turno» (HF-ARC; BC4 decía «Archivar turno») ocupado", () => {
+  it("con `busy`: «Eliminando…», aria-busy y apagado", () => {
     const html = renderToStaticMarkup(
       <ArchiveBookingButton onArchive={() => {}} pending busy blockedByNote={false} />
     );
@@ -148,10 +148,10 @@ describe("[CF5-T3] «Archivar turno» (BC4, era Eliminar) ocupado", () => {
     expect(b.tag).toContain('disabled=""');
   });
 
-  it("apagado por otro guardado del drawer (sin `busy`): dice «Archivar turno», sin aria-busy", () => {
+  it("apagado por otro guardado del drawer (sin `busy`): dice «Eliminar turno», sin aria-busy", () => {
     const html = renderToStaticMarkup(<ArchiveBookingButton onArchive={() => {}} pending blockedByNote={false} />);
     const [b] = buttons(html);
-    expect(b.text).toBe("Archivar turno");
+    expect(b.text).toBe("Eliminar turno");
     expect(b.tag).not.toContain("aria-busy");
   });
 

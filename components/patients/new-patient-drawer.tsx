@@ -25,6 +25,7 @@ import {
   waConsentOnSubmit,
 } from "@/components/patients/whatsapp-consent-field";
 import { PhoneInput } from "@/components/ui/phone-input";
+import { PASSPORT_LABEL } from "@/lib/passport";
 import { PatientAddressFields } from "@/components/patients/patient-address-fields";
 import { PATIENT_ADDRESS_COPY, addressFromForm, validateAddressForm } from "@/lib/patient-address";
 import { ContactListField, PatientSexField, useContactList } from "@/components/patients/profile/patient-extra-fields";
@@ -203,6 +204,8 @@ export function NewPatientModal({
         <FormField label="Nombre" name="firstName" required error={fieldErrors.firstName?.[0]} />
         <FormField label="Apellido" name="lastName" required error={fieldErrors.lastName?.[0]} />
         <FormField label="DNI" name="documentId" required error={fieldErrors.documentId?.[0]} />
+        {/* HF-PASS (M42e): aparte del DNI y opcional; el server lo guarda recortado y en mayúsculas. */}
+        <FormField label={PASSPORT_LABEL} name="passport" autoComplete="off" error={fieldErrors.passport?.[0]} />
         <FormField label="Nacimiento" name="dateOfBirth" type="date" error={fieldErrors.dateOfBirth?.[0]} />
         <PatientSexField error={fieldErrors.sex?.[0]} />
         <FormField label="Email" name="email" type="email" error={fieldErrors.email?.[0]} />

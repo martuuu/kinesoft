@@ -26,6 +26,8 @@ export const PROFILE_COPY = {
   firstName: "Nombre",
   lastName: "Apellido",
   documentId: "DNI",
+  // HF-PASS (M42e): con el «(opcional)» de `optional` al lado, como la fecha.
+  passport: "Pasaporte",
   dateOfBirth: "Fecha de nacimiento",
   phone: "Celular",
   optional: "(opcional)",

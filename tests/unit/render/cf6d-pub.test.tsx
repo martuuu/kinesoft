@@ -144,18 +144,18 @@ describe("[CF6D-PUB] sede `/<slug>` · profesionales de 2 en 2 / 4 en 4", () => 
     expect(html).not.toMatch(/destacad/i);
   });
 
-  it("[CF6D-PUB2] tarjeta vertical: foto arriba (96 / 72 en celular), nombre, especialidad, matrícula, hasta 3 servicios + «y N más» y el botón al pie", () => {
+  it("[CF6D-PUB2] tarjeta vertical: foto arriba (tercio superior, HF-WEB2), nombre, especialidad, matrícula, hasta 3 servicios + «y N más» y el botón al pie", () => {
     const html = prosOf(renderToStaticMarkup(<SedePage site={site([pro("a", "Ana Pérez", 5), pro("b", "Beto Gómez", 3)])} />));
     const [ana, beto] = articles(html);
     // Orden de lectura: foto → h3 → especialidad → matrícula → servicios → botón.
     const at = (s: string, needle: string | RegExp) => (typeof needle === "string" ? s.indexOf(needle) : s.search(needle));
-    expect(at(ana, /class="[^"]*_proPhoto_/)).toBeGreaterThan(-1);
-    expect(at(ana, /class="[^"]*_proPhoto_/)).toBeLessThan(at(ana, "Ana Pérez</h3>"));
+    // [HF-WEB2] (29-nov) la foto ya no es el marco de 96 de `PractitionerPhoto`: es el tercio de arriba (`.proMedia`).
+    expect(at(ana, /class="[^"]*_proMedia_/)).toBeGreaterThan(-1);
+    expect(at(ana, /class="[^"]*_proMedia_/)).toBeLessThan(at(ana, "Ana Pérez</h3>"));
     expect(at(ana, "Ana Pérez</h3>")).toBeLessThan(at(ana, "Osteopatía"));
     expect(at(ana, "Osteopatía")).toBeLessThan(at(ana, "Matrícula"));
     expect(at(ana, "Matrícula")).toBeLessThan(at(ana, "Servicio 1 de a"));
     expect(at(ana, "Servicio 1 de a")).toBeLessThan(at(ana, "Sacar turno con"));
-    expect(ana).toContain('style="width:96px;height:96px"');
     // Recorte: 5 servicios → 3 + «y 2 más»; 3 servicios → los 3, sin «más».
     expect(ana).toContain("Servicio 3 de a");
     expect(ana).not.toContain("Servicio 4 de a");
@@ -168,10 +168,10 @@ describe("[CF6D-PUB] sede `/<slug>` · profesionales de 2 en 2 / 4 en 4", () => 
     // (la grilla estira las tarjetas al alto de la fila y `margin-top: auto` empuja el botón abajo).
     expect(rule(top, ".pro")).toMatch(/display:\s*flex/);
     expect(rule(top, ".pro")).toMatch(/flex-direction:\s*column/);
-    expect(rule(top, ".proHead")).toMatch(/flex-direction:\s*column/);
+    expect(rule(top, ".proBody")).toMatch(/flex-direction:\s*column/);
     expect(rule(top, ".proCta")).toMatch(/margin-top:\s*auto/);
-    // 72 px en celular: `zoom` sobre el marco de 96 (escala foto, insignia e iniciales juntas; sin JS ni otro <img>).
-    expect(rule(media(SEDE_CSS, PHONE), ".proPhoto")).toMatch(/zoom:\s*0\.75/);
+    // [HF-WEB2] La foto sigue al ancho de la tarjeta (3:2): sin el `zoom` del marco de 96.
+    expect(rule(top, ".proMedia")).toMatch(/aspect-ratio:\s*3\s*\/\s*2/);
     // Tokens: sin hex de TMP (PH-U2-5b) y sin el `justify-self: start` del botón de la tarjeta horizontal.
     expect(read("components/sede/sede.module.css")).not.toMatch(/1a436c|53a0aa/i);
     expect(SEDE_CSS).not.toMatch(/\.pro \.proCta\s*\{\s*justify-self:\s*start/);
@@ -290,7 +290,11 @@ describe("[CF6D-PUB] turnero en celular (< 561 px)", () => {
     expect(rule(media(BOOKING_CSS, TURNERO_PHONE), ".proChoice")).toMatch(/flex-direction:\s*column/);
     expect(rule(top, ".proChoice")).not.toMatch(/flex-direction/);
     // .grid2 sin tocar: 1 columna y 2 desde 561 (lo usan «Tus datos» y el filtro de sedes).
-    expect(rule(top, ".grid2")).toBe("\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: var(--space-3);\n");
+    // HF-TRN (29-nov, a propósito): `.grid2` suma `align-items: start` para que el input del Email no baje al lado del
+    // Celular (que tiene la ayuda «Se guarda como …»). Columnas y gap siguen iguales; el comentario (y la línea vacía que deja) se saca antes de comparar.
+    expect(rule(top, ".grid2").replace(/\s*\/\*[\s\S]*?\*\//g, "").replace(/\n[ \t]*(?=\n)/g, "")).toBe(
+      "\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: var(--space-3);\n  align-items: start;\n"
+    );
     expect(rule(media(BOOKING_CSS, "(min-width: 561px)"), ".grid2")).toMatch(/^\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);\s*$/);
     expect(media(BOOKING_CSS, TURNERO_PHONE)).not.toMatch(/\.grid2/);
     // Tokens: sin hex de TMP ni rgba celeste nuevo (el conteo de [CF3-ZF4b1] sigue en 11).

@@ -338,9 +338,10 @@ describe("[GA-WEB2-PRE9] el interruptor «Pagar mensual» funciona sin JS de Rea
     expect(input).not.toMatch(/\bchecked\b/);
     const id = input.match(/id="([^"]+)"/)?.[1];
     expect(id).toBeTruthy();
-    // Dos rótulos para el mismo control, uno por modo, con el mismo texto.
+    // Dos rótulos para el mismo control, uno por modo. [HF-WEB1] Antes los dos decían «Pagar mensual» y con el
+    // interruptor en el año parecía elegido el mensual (prod, 29-nov): ahora cada uno dice el modo que se ve.
     const labels = [...h.matchAll(new RegExp(`<label for="${id}"[^>]*>([^<]*)</label>`, "g"))];
-    expect(labels.map((m) => m[1])).toEqual(["Pagar mensual", "Pagar mensual"]);
+    expect(labels.map((m) => m[1])).toEqual(["Pago anualizado", "Pago mensual"]);
   });
 
   it("los dos modos conviven en el HTML y el CSS muestra uno con :has(), dentro del ámbito", () => {

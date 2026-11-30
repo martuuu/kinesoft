@@ -27,7 +27,7 @@ import {
  * BC4 · ARC-E2E (W4) · Archivados de punta a punta (`wip-20/bc-design-arc.md` §A, C-ARC1..12, §F; ADR-050): en la app
  * nada se borra en duro; lo que se archiva desde cada pantalla aparece en Configuración › «Archivados» y se restaura.
  *
- *   [ARC-E2E1] turno: drawer de /agenda › «Archivar turno» de uno CONFIRMED (ZB-1: el confirm avisa que se cancela;
+ *   [ARC-E2E1] turno: drawer de /agenda › «Eliminar turno» (HF-ARC; era «Archivar turno») de uno CONFIRMED (ZB-1: el confirm avisa que se cancela;
  *              toast SIN [Deshacer], D-ARC-22) → sale de la agenda, queda
  *              CANCELLED con `cancelSource = ARCHIVE` (C-ARC10) → Archivados › Turnos › [Restaurar] → sigue CANCELLED.
  *              Perfil › Turnos › «Archivar» de uno vivo → se cancela, toast SIN [Deshacer] (ZB-1); de uno ya cancelado →
@@ -62,7 +62,8 @@ import {
  *  - perfil › Archivos: `ARCHIVO_ARCHIVE_COPY` (`components/patients/archivos-view.tsx`);
  *  - Plataforma: `RESTORE_ACCOUNT_CONFIRM` y `restoreAccountToast` (`components/plataforma/users/user-actions.tsx`).
  */
-const DRAWER = { button: "Archivar turno", confirmTitle: "¿Archivar este turno?", confirmLabel: "Archivar" } as const;
+// HF-ARC (29-nov): el disparador, el título y el botón del confirm de los turnos dicen «Eliminar» (lo que se busca).
+const DRAWER = { button: "Eliminar turno", confirmTitle: "¿Eliminar este turno?", confirmLabel: "Eliminar" } as const;
 /** ZB-1: `ARCHIVE_BOOKING_COPY.confirmMessageLive` / `.successLive` (drawer y perfil, `archiveBookingCopyFor`). */
 const LIVE = {
   confirm: "Se cancela, con los mismos avisos que al cancelarlo.",
@@ -70,7 +71,7 @@ const LIVE = {
 } as const;
 /** ZB-9: confirm de restaurar a alguien del Equipo (`restoreMemberConfirm`, `archivados-logic.ts`). */
 const RESTORE_MEMBER = { confirmLabel: "Restaurar", message: "ocupa un lugar del plan" } as const;
-const TURNO = { confirmTitle: "¿Archivar este turno?", menu: "Acciones del turno" } as const;
+const TURNO = { confirmTitle: "¿Eliminar este turno?", menu: "Acciones del turno", action: "Eliminar" } as const;
 const ARCHIVO = { confirmTitle: "¿Archivar este archivo?" } as const;
 const PLAT = {
   confirmTitle: "¿Restaurar la cuenta?",
@@ -109,7 +110,7 @@ test("[ARC-E2E1] turno: archivar desde la agenda (sin Deshacer) → Archivados �
     const s = await staffLogin(browser, fx.owner);
     try {
       const page = s.page;
-      // ── /agenda › drawer › «Archivar turno» ──
+      // ── /agenda › drawer › «Eliminar turno» ──
       const drawer = await openDrawer(page, at, p.lastName);
       await drawer.getByRole("button", { name: DRAWER.button, exact: true }).click();
       const dlg = confirmDialog(page, DRAWER.confirmTitle);
@@ -150,10 +151,10 @@ test("[ARC-E2E1] turno: archivar desde la agenda (sin Deshacer) → Archivados �
       const rows = page.getByTestId("turno-row");
       await expect(rows).toHaveCount(2);
       await rows.filter({ hasNotText: /cancelad/i }).getByRole("button", { name: TURNO.menu }).click();
-      await page.getByRole("menuitem", { name: ARCHIVE_COPY.archiveAction, exact: true }).click();
+      await page.getByRole("menuitem", { name: TURNO.action, exact: true }).click();
       const dlgLive = confirmDialog(page, TURNO.confirmTitle);
       await expect(dlgLive).toContainText(LIVE.confirm);
-      await dlgLive.getByRole("button", { name: ARCHIVE_COPY.archiveAction, exact: true }).click();
+      await dlgLive.getByRole("button", { name: TURNO.action, exact: true }).click();
       await expect(toastText(page, LIVE.success)).toBeVisible();
       await expect(page.getByRole("button", { name: new RegExp(`^${ARCHIVE_COPY.undo}`) })).toHaveCount(0);
       const live = () =>
@@ -164,10 +165,10 @@ test("[ARC-E2E1] turno: archivar desde la agenda (sin Deshacer) → Archivados �
 
       // ── Perfil › Turnos › «Archivar» de uno YA cancelado → toast con [Deshacer] ──
       await rows.getByRole("button", { name: TURNO.menu }).click();
-      await page.getByRole("menuitem", { name: ARCHIVE_COPY.archiveAction, exact: true }).click();
+      await page.getByRole("menuitem", { name: TURNO.action, exact: true }).click();
       const dlg2 = confirmDialog(page, TURNO.confirmTitle);
       await expect(dlg2).toContainText(ARCHIVE_COPY.confirmArchive);
-      await dlg2.getByRole("button", { name: ARCHIVE_COPY.archiveAction, exact: true }).click();
+      await dlg2.getByRole("button", { name: TURNO.action, exact: true }).click();
       await expect(toastText(page, ARCHIVE_COPY.archivedToast)).toBeVisible();
       // [Deshacer] en el acto: el toast se va solo a los pocos segundos (esperar la base antes del clic lo dejaba ir y el
       // clic colgaba hasta el timeout). Que se archivó Y se restauró lo

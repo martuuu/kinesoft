@@ -79,6 +79,12 @@ export type PhoneInputProps = {
    * pisa la `hint` (`phoneHelpText`).
    */
   showSavedAs?: boolean;
+  /**
+   * HF-TRN (pedido de Martin del 29-nov): el adorno «+54» pasa a ser un BOTÓN que cambia a un número del exterior (pone
+   * `+` adelante de lo tipeado, deja el foco y el cursor después del `+` para escribir el código del país). Opt-in: por
+   * ahora solo el turnero. Sin efecto con `arOnly`, `disabled` o `compact`. Borrar el `+` vuelve a «+54».
+   */
+  foreignSwitch?: boolean;
 };
 
 export function PhoneInput({
@@ -103,6 +109,7 @@ export function PhoneInput({
   width,
   inputClassName,
   showSavedAs = true,
+  foreignSwitch = false,
 }: PhoneInputProps) {
   const autoId = useId();
   const id = idProp ?? autoId;
@@ -197,7 +204,52 @@ export function PhoneInput({
   const describedBy = hasError ? errorId : helpText ? helpId : undefined;
   const compact = variant === "compact";
 
-  const prefix = view.showPrefix ? (
+  const inputRef = useRef<HTMLInputElement>(null);
+  const canSwitch = foreignSwitch && !arOnly && !disabled && !compact;
+  const switchToForeign = () => {
+    const next = `+${text.trimStart()}`;
+    handleChange(next);
+    const el = inputRef.current;
+    if (!el) return;
+    focused.current = true;
+    el.focus();
+    // Después del render con el texto nuevo: el cursor justo después del `+` (el código del país va ahí).
+    requestAnimationFrame(() => el.setSelectionRange(1, 1));
+  };
+
+  const prefix = view.showPrefix && canSwitch ? (
+    <button
+      type="button"
+      data-phone-prefix
+      data-phone-foreign-switch
+      aria-label={PHONE_INPUT_COPY.foreignSwitch}
+      title={PHONE_INPUT_COPY.foreignSwitch}
+      onClick={switchToForeign}
+      className="k-mono"
+      style={{
+        position: "absolute",
+        left: 6,
+        top: "50%",
+        transform: "translateY(-50%)",
+        height: 32,
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 2,
+        padding: "0 4px 0 8px",
+        border: 0,
+        borderRadius: "var(--r-sm)",
+        background: "var(--bg-panel)",
+        fontSize: 16,
+        color: "var(--navy-700)",
+        cursor: "pointer",
+      }}
+    >
+      {PHONE_INPUT_COPY.prefix}
+      <svg aria-hidden width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6">
+        <path d="M3 4.5 6 7.5 9 4.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
+  ) : view.showPrefix ? (
     <span
       aria-hidden
       data-phone-prefix
@@ -218,6 +270,7 @@ export function PhoneInput({
 
   const input = (
     <input
+      ref={inputRef}
       id={id}
       type="tel"
       inputMode="tel"
@@ -238,7 +291,7 @@ export function PhoneInput({
       onBlur={handleBlur}
       className={compact ? "k-mono" : `${inputClassName ?? "k-input"} k-mono`}
       style={{
-        paddingLeft: view.showPrefix ? (compact ? 40 : 48) : undefined,
+        paddingLeft: view.showPrefix ? (compact ? 40 : canSwitch ? 70 : 48) : undefined,
         ...(compact
           ? {
               width: "100%",

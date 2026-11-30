@@ -83,6 +83,8 @@ import { ClinicMark } from "./clinic-mark";
 import { PlatformCredit } from "./platform-credit";
 import { ClinicContact, clinicContactLinks } from "./clinic-contact";
 import { lightThrownMessage } from "@/hooks/use-light-save";
+import { PASSPORT_INVALID_COPY } from "@/lib/passport";
+import { turneroPassportInvalid } from "./wizard/passport";
 import s from "./public-booking.module.css";
 
 // TP-3h: «Tus datos» + cobro online en un chunk diferido (ver cabecera de `wizard/data-step.tsx`). Un solo loader para
@@ -118,6 +120,8 @@ export type PatientHC = {
   notes: string;
   title: string;
   description: string;
+  /** HF-TRN (M42e): pasaporte opcional (para un paciente extranjero); `""` = no lo dio. */
+  passport: string;
 };
 
 const EMPTY_HC: PatientHC = {
@@ -134,6 +138,7 @@ const EMPTY_HC: PatientHC = {
   notes: "",
   title: "",
   description: "",
+  passport: "",
 };
 
 const STEPS = ["Profesional", "Servicio", "Fecha y hora", "Tus datos"] as const;
@@ -357,6 +362,9 @@ export function PublicBookingWizard({
     setSlot(sel.slotISO, sel.slotLocationId);
   };
 
+  // HF-TRN (M42e): un pasaporte tipeado que no pasa la regla del CHECK apaga «Confirmar» (el error va en el campo); vacío
+  // = no lo dio. Misma regla que el server (`PatientHCSchema.passport`).
+  const passportBad = turneroPassportInvalid(hc.passport);
   const canAdvance =
     (step === 0 && (mode === "any" || !!practitionerId)) ||
     (step === 1 && !!serviceId) ||
@@ -366,6 +374,7 @@ export function PublicBookingWizard({
     (step === 3 &&
       isTurneroHcComplete(contactHc, clinic.vertical, { contact: "either" }) &&
       !phoneBlocked &&
+      !passportBad &&
       canConfirmPayment(payment, payChoice));
   // CF-ZF4 (M5): «Confirmar turno» apagado sin decir por qué cuando falta el campo obligatorio de la vertical (el
   // diagnóstico en Kinesiología, el motivo en General): se lo dice en texto, no solo con el color del botón.
@@ -374,7 +383,8 @@ export function PublicBookingWizard({
     step === 3
       ? missingTurneroReason(hc, clinic.vertical)?.error ??
         (isTurneroContactComplete(contactHc) ? null : TURNERO_CONTACT_MISSING) ??
-        (phoneBlocked ? TURNERO_PHONE_BLOCKER : null)
+        (phoneBlocked ? TURNERO_PHONE_BLOCKER : null) ??
+        (passportBad ? PASSPORT_INVALID_COPY : null)
       : null;
 
   const next = () => {
@@ -610,13 +620,23 @@ export function PublicBookingWizard({
           )}
           </div>
 
-          {!interstitial && <footer className={s.actions}>
+          {/* HF-TRN (pedido de Martin del 29-nov): en los pasos de elegir (profesional, servicio y sobre todo «Fecha y
+              hora», cuya ventana de 5 días es larga) «Continuar» quedaba al pie de la tarjeta y casi nunca se veía: la
+              barra va PEGADA abajo (`position: sticky`, solo CSS) mientras la tarjeta sigue más abajo de la pantalla, en
+              todo ancho. En «Tus datos» no: ahí el botón va después del formulario, con el motivo de por qué está apagado.
+              En celular la barra repite el horario elegido (el resumen va debajo de la tarjeta y no se ve). */}
+          {!interstitial && <footer className={step < 3 ? `${s.actions} ${s.actionsSticky}` : s.actions} data-sticky-actions={step < 3 ? "" : undefined}>
             {step > firstStep ? (
               <Button variant="ghost" size="md" onClick={back} disabled={pending}>
                 <IconChevL size={12} /> Atrás
               </Button>
             ) : (
               <span />
+            )}
+            {step === 2 && slotISO && (
+              <span className={s.actionsPick} data-actions-pick="">
+                {formatSlotShortAR(slotISO)}
+              </span>
             )}
             <Button variant="primary" size="md" onClick={next} busy={pending} disabled={!canAdvance}>
               {step === 3
@@ -693,6 +713,24 @@ export function waConsentForSubmit(
   checked: boolean
 ): true | undefined {
   return turneroWaConsentBox(clinic, practitionerId).shown && checked ? true : undefined;
+}
+
+/**
+ * HF-TRN: el horario elegido en la barra pegada de «Fecha y hora» (celular y tablet), corto para que entre entre «Atrás» y
+ * «Continuar» a 390 px («lun 30/11 · 10:00»; con «lun, 30 nov, 10:00» se cortaba). 24 h y hora AR, como `formatWhenAR`.
+ */
+export function formatSlotShortAR(iso: string): string {
+  const parts = new Intl.DateTimeFormat("es-AR", {
+    weekday: "short",
+    day: "numeric",
+    month: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: "America/Argentina/Buenos_Aires",
+  }).formatToParts(new Date(iso));
+  const v = (t: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${v("weekday").replace(/\.$/, "")} ${v("day")}/${v("month")} · ${v("hour")}:${v("minute")}`;
 }
 
 /** GA WA2 · TEL-U-PUB: texto de por qué «Confirmar» está apagado con un teléfono que no sirve (el error va en el campo). */

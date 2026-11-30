@@ -2,13 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { setPatientArchived } from "@/lib/patients";
-import { useSaveAction } from "@/hooks/use-save-action";
-import { useTenantModules } from "@/components/layout/tenant-modules-context";
-import {
-  ArchivePatientDialog,
-  shouldAskArchivePlans,
-  type ArchivePatientResult,
-} from "@/components/patients/archive-patient-dialog";
+import { shouldAskArchivePlans, type ArchivePatientResult } from "@/components/patients/archive-patient-dialog";
+import { PATIENT_ARCHIVE_UI_COPY, usePatientArchiveFlow } from "@/components/patients/patient-archive-flow";
 import type { PatientArchivePlansAction } from "@/lib/plans-lifecycle-state";
 import styles from "./patients-directory.module.css";
 
@@ -44,6 +39,11 @@ export async function archiveRowWithPlans(
  * Per-row "⋯" menu for the Pacientes directory.
  * Archive / unarchive is the only action right now — other power
  * actions (export PDF, send portal invite) plug in here.
+ *
+ * HF-ARC (29-nov): el ítem dice «Eliminar paciente» (Martin lo buscaba con esa palabra; va a los archivados y se
+ * reactiva) y el flujo es el de `usePatientArchiveFlow`: L9 con el módulo `planes`, si no `useConfirm` ANTES de la action
+ * (antes archivaba sin confirmar). Lo ve también una fila `admin` con `patients.editAdmin` (la Secretaría): lo decide
+ * `patients-list` con `canArchivePatient`.
  */
 export function PatientRowActions({
   patientId,
@@ -53,16 +53,14 @@ export function PatientRowActions({
 }: {
   patientId: string;
   archived: boolean;
-  /** Para el título del diálogo L9; sin él dice «El paciente». */
+  /** Para el título del diálogo L9 y la confirmación; sin él dice «El paciente». */
   patientName?: string;
   /** Planes vivos si el caller los conoce; `null` = no se sabe → se pregunta. */
   livePlanCount?: number | null;
 }) {
   const [open, setOpen] = useState(false);
-  const [askPlans, setAskPlans] = useState(false);
-  const save = useSaveAction();
-  const pending = save.busy;
-  const plansEnabled = useTenantModules().has("planes");
+  const flow = usePatientArchiveFlow({ patientId, archived, patientName, livePlanCount });
+  const pending = flow.pending;
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -83,17 +81,8 @@ export function PatientRowActions({
 
   const toggle = () => {
     setOpen(false);
-    if (rowArchiveStep({ archived, plansEnabled, livePlanCount }) === "ask-plans") {
-      setAskPlans(true);
-      return;
-    }
-    // Antes se ignoraba el resultado: un rechazo (acceso básico, paciente ajeno) no mostraba nada. El menú ya no se
-    // renderiza para filas de acceso básico (patients-list), esto cubre el resto. PF-0d: sin `router.refresh()`:
-    // `setPatientArchived` hace `revalidatePath("/pacientes")` en el OK y la respuesta ya trae la lista nueva.
-    void save.run(() => setPatientArchived({ id: patientId, archived: !archived }), {
-      success: archived ? "Paciente reactivado" : "Paciente archivado",
-      errorTitle: archived ? "No pudimos reactivar el paciente" : "No pudimos archivar el paciente",
-    });
+    // Un rechazo del server (acceso básico, Facturación) lo muestra el toast de `useSaveAction`.
+    void flow.start();
   };
 
   return (
@@ -151,22 +140,11 @@ export function PatientRowActions({
               cursor: "pointer",
             }}
           >
-            {archived ? "Reactivar paciente" : "Archivar paciente"}
+            {archived ? PATIENT_ARCHIVE_UI_COPY.restoreAction : PATIENT_ARCHIVE_UI_COPY.archiveAction}
           </button>
         </div>
       )}
-      {/* Montado solo abierto: cada apertura arranca limpia (default pausar). PF1.1: sin `createPortal` propio; el
-          `Modal` ya va por portal a body desde PF1.0-b (C-PF6) y la fila dejó de ser un `motion.div` con transform. */}
-      {askPlans ? (
-        <ArchivePatientDialog
-          open
-          onClose={() => setAskPlans(false)}
-          patientName={patientName}
-          livePlanCount={livePlanCount}
-          successToast="Paciente archivado"
-          onConfirm={(plansAction) => archiveRowWithPlans(patientId, plansAction)}
-        />
-      ) : null}
+      {flow.dialog}
     </div>
   );
 }

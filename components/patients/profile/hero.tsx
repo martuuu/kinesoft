@@ -31,7 +31,7 @@ import { usePhoneLabel } from "./phone-labels";
 import { toARDateKey } from "@/lib/datetime-ar";
 import type { ContactPaymentLinkInput } from "@/components/patients/contact-actions-logic";
 import { PATIENT_SEX_LABELS, isPatientSex } from "@/lib/patient-sex";
-import { OfficeNote } from "./office-note";
+import { OfficeNoteAddButton, OfficeNoteBlock, useOfficeNote } from "./office-note";
 import type { PatientWithRelations, InsurerOption, PractitionerOption } from "./types";
 
 import heroStyles from "./hero.module.css";
@@ -96,6 +96,12 @@ const loadArchiveDialog = () => import("@/components/patients/archive-patient-di
 function preloadArchiveDialog() {
   void loadArchiveDialog().catch(() => {});
 }
+// HF-ARC (29-nov): la Secretaría y el Titular sin agenda (`admin` + `patients.editAdmin`) también eliminan (archivan)
+// pacientes; el flujo compartido vive aparte y entra diferido.
+const PatientArchiveButton = dynamic(
+  () => import("@/components/patients/patient-archive-flow").then((m) => m.PatientArchiveButton),
+  { ssr: false }
+);
 const ArchivePatientDialog = dynamic(() => loadArchiveDialog().then((m) => m.ArchivePatientDialog), {
   ssr: false,
   loading: () => null,
@@ -191,6 +197,8 @@ export function PatientHero({
   // CF3 (SH-U): el estado de «Enviar al portal» sube acá para que el menú del teléfono dispare el MISMO flujo que el
   // botón (mismo aviso, mismo «Enviando…»).
   const portal = usePortalInvite(patient.id);
+  // HF-NOTE: un solo estado para el recuadro (en los datos) y «Agregar nota» (en las acciones, al lado de «Agregar turno»).
+  const note = useOfficeNote({ patientId: patient.id, officeNoteView, canEdit: canEditOfficeNote });
 
   // L9: el diálogo junta la elección; la action va acá (single, no bulk).
   const archiveWithPlans = async (plansAction: PatientArchivePlansAction): Promise<ArchivePatientResult> => {
@@ -227,9 +235,9 @@ export function PatientHero({
               {patient.firstName} {patient.lastName}
             </h1>
             <span className={heroStyles.meta}>
-              {heroMetaLine(age, patient.documentId)}
+              {heroMetaLine(age, patient.documentId, (patient as { passport?: string | null }).passport)}
               <span className={heroStyles.metaCoverage}>
-                {age != null || patient.documentId ? " · " : ""}
+                {age != null || patient.documentId || (patient as { passport?: string | null }).passport ? " · " : ""}
                 {coverageLabel}
               </span>
             </span>
@@ -265,8 +273,9 @@ export function PatientHero({
               }
             />
           </div>
-          {/* CF6d (C-QF-NOTE5): debajo de los datos (domicilio, cobertura, profesional); en el celular, fila entera. */}
-          <OfficeNote patientId={patient.id} officeNoteView={officeNoteView} canEdit={canEditOfficeNote} />
+          {/* CF6d (C-QF-NOTE5): debajo de los datos (domicilio, cobertura, profesional); en el celular, fila entera.
+              HF-NOTE: solo con nota (o su «Borrada por…»); sin nota, «Agregar nota» va en las acciones. */}
+          <OfficeNoteBlock note={note} />
           <HeroNextBooking booking={nextBooking} />
         </div>
         <PatientHeroActions
@@ -282,8 +291,13 @@ export function PatientHero({
           portal={portal}
           capabilities={capabilities}
           viewerPractitionerId={viewerPractitionerId}
+          noteAction={
+            <OfficeNoteAddButton note={note} className={heroStyles.action} style={{ fontSize: 12, padding: "8px 14px" }} />
+          }
         />
       </Card>
+      {/* El Drawer de la nota porta a `body`; hermano del Card glass como los otros modales del hero. */}
+      {note.drawer}
 
       {/* ES4 S24r: pedido de «Mis datos» del portal (se carga solo; sin pedido no renderiza nada). */}
       <PortalRequestBanner patientId={patient.id} />
@@ -329,7 +343,7 @@ export function PatientHero({
  *
  * Qué NO tiene, a propósito:
  *  - chip de plan: el título y el estado del plan son HC;
- *  - Compartir, Archivar y Portal: exigen `full` en el server.
+ *  - Compartir y Portal: exigen `full` en el server (archivar ya no: HF-ARC, `canArchivePatient`).
  * "Agregar turno" solo con `canBook` (`agenda.operateAll`): BILLING no crea turnos.
  *
  * T3d-1u (plan §23.5): «Editar datos» con `canEdit` (= `patients.editAdmin`: Secretaria, Admin, Titular sin agenda;
@@ -368,6 +382,10 @@ export function PatientAdminHero({
   canEditOfficeNote?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  // HF-NOTE: recuadro (datos) y «Agregar nota» (acciones) comparten el estado. Facturación sin `canEdit` igual edita la
+  // nota (C-QF-NOTE3): por eso la fila de acciones también se pinta solo por el botón de la nota.
+  const note = useOfficeNote({ patientId: patient.id, officeNoteView: patient.officeNoteView, canEdit: canEditOfficeNote });
+  const noteAdd = note.canEdit && note.display.kind === "empty";
   const age = patient.dateOfBirth
     ? Math.floor((Date.now() - +new Date(patient.dateOfBirth)) / (365.25 * 86_400_000))
     : null;
@@ -387,9 +405,9 @@ export function PatientAdminHero({
               {patient.firstName} {patient.lastName}
             </h1>
             <span className={heroStyles.meta}>
-              {heroMetaLine(age, patient.documentId)}
+              {heroMetaLine(age, patient.documentId, (patient as { passport?: string | null }).passport)}
               <span className={heroStyles.metaCoverage}>
-                {age != null || patient.documentId ? " · " : ""}
+                {age != null || patient.documentId || (patient as { passport?: string | null }).passport ? " · " : ""}
                 {coverageLabel}
               </span>
             </span>
@@ -424,12 +442,12 @@ export function PatientAdminHero({
             <HeroFact secondary label={PRACTITIONER_FACT_LABEL} value={patient.assignedPractitionerName ?? "Consultorio común"} />
           </div>
           {/* CF6d (C-QF-NOTE5): la proyección `admin` trae la vista de la nota (nunca el texto crudo de la columna). */}
-          <OfficeNote patientId={patient.id} officeNoteView={patient.officeNoteView} canEdit={canEditOfficeNote} />
+          <OfficeNoteBlock note={note} />
           <HeroNextBooking
             booking={patient.nextBookingAt ? { startsAt: new Date(patient.nextBookingAt).toISOString() } : null}
           />
         </div>
-        {(canBook || canEdit) && (
+        {(canBook || canEdit || noteAdd) && (
           <div className={heroStyles.actions}>
             <div className={heroStyles.actionRow}>
               {/* ZB-7: a un archivado (p. ej. cientos de «Import deshecho» tras un deshacer) no se le ofrece «Agregar turno»:
@@ -440,6 +458,7 @@ export function PatientAdminHero({
                   <IconPlus size={12} /> <HeroTurnoLabel />
                 </ButtonLink>
               )}
+              <OfficeNoteAddButton note={note} className={heroStyles.action} style={{ fontSize: 12, padding: "8px 14px" }} />
               {canEdit && (
                 <HeroSecondary>
                   <Button
@@ -454,6 +473,17 @@ export function PatientAdminHero({
                   </Button>
                 </HeroSecondary>
               )}
+              {canEdit && (
+                <HeroSecondary>
+                  <PatientArchiveButton
+                    patientId={patient.id}
+                    patientName={`${patient.firstName} ${patient.lastName}`}
+                    archived={!!(patient as { archivedAt?: Date | string | null }).archivedAt}
+                    className={heroStyles.action}
+                    style={{ fontSize: 12, padding: "8px 14px" }}
+                  />
+                </HeroSecondary>
+              )}
             </div>
           </div>
         )}
@@ -463,6 +493,7 @@ export function PatientAdminHero({
       {/* PP-STAFF2 (fila 64): la Secretaria ve y descarta (`patients.editAdmin`), pero no vincula (pide acceso full). */}
       <PortalLinkRequestsBanner patientId={patient.id} patientEmail={patient.email} canLink={false} canDismiss={canEdit} />
       {/* Hermano del Card glass, como en el hero completo (el backdrop-filter atrapa los position:fixed). */}
+      {note.drawer}
       {editing && canEdit && (
         <EditPatientModal
           mode="admin"
@@ -488,6 +519,7 @@ function PatientHeroActions({
   portal,
   capabilities,
   viewerPractitionerId,
+  noteAction,
 }: {
   patient: PatientWithRelations;
   insurers: InsurerOption[];
@@ -504,6 +536,8 @@ function PatientHeroActions({
   /** BC2 · U-PAT: capabilities del miembro y su profesional, para «Compartir mi historia clínica con…». */
   capabilities: readonly Capability[];
   viewerPractitionerId: string | null;
+  /** HF-NOTE: «Agregar nota» (nota del consultorio), al lado de «Agregar turno» y fuera del «⋯» del celular. */
+  noteAction?: ReactNode;
 }) {
   const confirm = useConfirm();
   const toast = useToast();
@@ -542,9 +576,9 @@ function PatientHeroActions({
             confirmLabel: "Reactivar",
           }
         : {
-            title: "Archivar paciente",
+            title: "¿Eliminar este paciente?",
             message: `${patient.firstName} ${patient.lastName} deja de aparecer en el listado. Sus datos, los turnos, la historia clínica y el historial se conservan, y lo podés reactivar cuando quieras. Si usaba el portal, se desvincula su cuenta.`,
-            confirmLabel: "Archivar",
+            confirmLabel: "Eliminar",
           }
     );
     if (!ok) return;
@@ -586,7 +620,7 @@ function PatientHeroActions({
       }
       style={{ fontSize: 12, padding: "8px 14px", color: "var(--warn-fg)" }}
     >
-      {archiving ? "Guardando…" : isArchived ? "Reactivar" : "Archivar"}
+      {archiving ? "Guardando…" : isArchived ? "Reactivar" : "Eliminar paciente"}
     </Button>
   );
 
@@ -602,6 +636,7 @@ function PatientHeroActions({
             <IconPlus size={12} /> <HeroTurnoLabel />
           </ButtonLink>
         )}
+        {noteAction}
         <HeroSecondary>
         {/* BC2 · U-PAT: «Compartir mi historia clínica con…» (atajo AUTHOR de quien mira; decisión 8). Solo con
             `clinical.read` + profesional propio: lo decide el botón (C-HCR10). */}
@@ -1081,10 +1116,16 @@ function HeroFact({
 }
 
 /** «34 años · DNI 30.111.222» (puro; lo usa el test). Sin ninguno de los dos, vacío. */
-export function heroMetaLine(age: number | null, documentId: string | null | undefined): string {
+export function heroMetaLine(
+  age: number | null,
+  documentId: string | null | undefined,
+  passport?: string | null
+): string {
   const parts: string[] = [];
   if (age != null) parts.push(`${age} años`);
   if (documentId) parts.push(`DNI ${documentId}`);
+  // HF-PASS (29-nov): el pasaporte, solo si está cargado (campo opcional de M42e).
+  if (passport) parts.push(`Pasaporte ${passport}`);
   return parts.join(" · ");
 }
 

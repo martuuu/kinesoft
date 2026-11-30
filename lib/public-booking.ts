@@ -792,6 +792,8 @@ export async function submitPublicBooking(
           coveragePlan: data.patient.coveragePlan || undefined,
           emergencyName: data.patient.emergencyName || undefined,
           emergencyPhone: data.patient.emergencyPhone || undefined,
+          // HF-TRN (M42e): null = no lo dio (el schema ya lo normalizó y validó).
+          passport: data.patient.passport ?? null,
         },
         { practitionerId: data.practitionerId, linkUserId: self?.user.id ?? null }
       );

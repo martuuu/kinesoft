@@ -1,0 +1,77 @@
+/*
+ * [HF-HIDE] La X «No mostrar» de un turno cancelado (`hide-cancelled.tsx`). El turno es un <button> (abre el drawer), así
+ * que la X no puede ir adentro: va de HERMANA, superpuesta, en un contenedor `position: relative` que toma el tamaño que
+ * antes tenía el turno. Solo los cancelados que el viewer opera llevan contenedor: el resto queda con el markup de siempre.
+ * Colores por token (sin literales).
+ */
+
+.host {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+/* El turno llena el contenedor (el `sizing` de la vista pasó al contenedor). */
+.host > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.x {
+  position: absolute;
+  z-index: 3;
+  top: 3px;
+  right: 3px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--danger-border);
+  border-radius: 999px;
+  background: var(--bg-panel);
+  color: var(--navy-500);
+  cursor: pointer;
+  font: 700 13px/1 var(--font-sans);
+  transition: color var(--dur-fast) ease, background var(--dur-fast) ease;
+}
+
+/* Al costado y centrada (líneas de la Semana, filas de las listas). */
+.x[data-place="end"] {
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+}
+
+/* Línea de 22 px de la Semana: más chica. */
+.x[data-size="sm"] {
+  width: 16px;
+  height: 16px;
+  right: 2px;
+  font-size: 12px;
+}
+
+.x:hover {
+  color: var(--danger-fg);
+  background: var(--danger-bg);
+}
+
+.x:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--focus-ring);
+}
+
+/* Con dedo, el blanco de toque crece (el dibujo no): 28 px sin tapar más de la tarjeta de lo que ya tapa. */
+@media (pointer: coarse) {
+  .x::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+  }
+}
+
+/* La Lista: el estado se corre lo que ocupa la X (la columna no cambia de ancho, así las filas siguen alineadas). */
+.host [data-hide-pad] {
+  padding-right: 26px;
+}

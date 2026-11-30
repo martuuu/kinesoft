@@ -56,7 +56,7 @@ const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
 const HC: PatientHC = {
   firstName: "", lastName: "", email: "", phone: "", documentId: "", dateOfBirth: "", coverageInsurer: "",
-  coveragePlan: "", emergencyName: "", emergencyPhone: "", notes: "", title: "", description: "",
+  coveragePlan: "", emergencyName: "", emergencyPhone: "", notes: "", title: "", description: "", passport: "",
 };
 
 const clinic = (over: Partial<PublicClinic> = {}): PublicClinic =>

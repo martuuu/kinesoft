@@ -50,3 +50,11 @@ export const GUEST_COPY = {
 export function bookingManageExchange(bookingId: string, token: string): string {
   return `${bookingManage(bookingId)}/canje?t=${encodeURIComponent(token)}`;
 }
+
+/**
+ * HF-TRN: «Tu turno» recién reprogramado (`?reprogramado=1`): la page muestra la tarjeta «Turno reprogramado». Solo es
+ * copy: no autoriza nada (la identidad sigue siendo la cookie `ks_bm`) y recargar la deja igual, que sigue siendo cierto.
+ */
+export function bookingManageRescheduled(detailPath: string): string {
+  return `${detailPath}?reprogramado=1`;
+}

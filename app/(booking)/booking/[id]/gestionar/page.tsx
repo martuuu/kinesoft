@@ -59,6 +59,8 @@ export default async function GuestManagePage({
         manageLink={guestManageLink(params.id, res.booking.scheduledForIso)}
         now={new Date()}
         userAgent={headers().get("user-agent")}
+        // HF-TRN: el «Listo» de «Cambiar día y horario» vuelve con `?reprogramado=1` → tarjeta «Turno reprogramado».
+        justRescheduled={searchParams?.reprogramado === "1"}
       />
     </GuestFrame>
   );

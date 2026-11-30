@@ -121,7 +121,17 @@ describe("[BO5-C] allowlist de columnas", () => {
     expect(EXPORT_ENTITIES as readonly string[]).not.toContain("patientImportRows");
   });
 
-  it("`userId` (id de Auth) solo en el equipo (para atribuir el audit); nunca en pacientes ni profesionales", () => {
+  it("[HF-PASS10] `patients` exporta el pasaporte (M42e) junto al DNI, y ninguna otra entidad lo trae", () => {
+    const i = EXPORT_FIELDS.patients.indexOf("documentId");
+    expect(EXPORT_FIELDS.patients[i + 1]).toBe("passport");
+    expect(selectOf("patients")).toMatchObject({ documentId: true, passport: true });
+    for (const e of EXPORT_ENTITIES) {
+      if (e === "patients") continue;
+      expect(EXPORT_FIELDS[e] as readonly string[], e).not.toContain("passport");
+    }
+  });
+
+    it("`userId` (id de Auth) solo en el equipo (para atribuir el audit); nunca en pacientes ni profesionales", () => {
     for (const e of EXPORT_ENTITIES) {
       if (e !== "team") expect(EXPORT_FIELDS[e] as readonly string[], e).not.toContain("userId");
     }

@@ -395,7 +395,7 @@ Gate final del Bloque A: `tsc` 0 · unit 252/252 en 19 archivos (TZ=UTC y TZ=AR)
   y 9 mutaciones de HC; dashboard con acceso resuelto fuera del `unstable_cache` y `Date` rehidratadas; export
   CSV con `archived: exclude|include|only`, audit `patient.export`, escape de fórmulas (`lib/csv.ts:24`) y basic
   enmascarado, movido a `lib/patients-export-internal.ts:33` (`server-only`; única puerta
-  `app/api/pacientes/export/route.ts:49`). Decisión: archivar exige `full`.
+  `app/api/pacientes/export/route.ts:49`). Decisión: archivar exige `full`. **Enmendada el 29-nov por HF-ARC** (la premisa «OWNER/ADMIN siempre tienen `full`» dejó de valer con PD-13 y PL-1b): archiva `full`, o `admin` con `patients.editAdmin` (`canArchivePatient`, `lib/capabilities.ts:468`); ver [«Ronda GA · hotfix post-deploy»](#ronda-ga-hf).
 - 🟢 **A2b-S-cfg · montos + equipo:** `MoneyInput` (`components/ui/money-input.tsx`, string math sin float)
   cierra el copago de $50 bloqueado y el error ×100; audit antes/después en servicios y OS; `removeMember`
   rechaza con conteo si hay turnos futuros o pacientes asignados; `listPractitioners` (`lib/bookings.ts:421`)
@@ -1258,6 +1258,15 @@ preguntas en [«Ronda GA · WA2»](#ronda-ga-wa2).
 checklist de QA en prod con consultorios de QA ([QA «Salida a prod GA · 26-nov»](QA.md#salida-ga-26nov)) y pregunta A25 de analítica
 al abogado. El hallazgo del alta (Titular que no atiende con prueba de 0 días, `lib/onboarding.ts`) lo corrige A1 de esa guía (plan §14.3), con `[GA-GO-ALTA1..2]`.
 
+**Ronda 62 · GA hotfix post-deploy (29/30-nov-2026):** reportes de Martin y del cliente con la salida a prod ya hecha: pasaporte
+opcional en todo lo del paciente, turnero (barra «Continuar», «+54» para extranjeros, «Más datos…», tarjeta de estado de la
+gestión), mails al email tipeado, agenda (sin «1 de 1» de más, tarjetas por ancho), precios («Pago anualizado» / «Pago mensual»),
+sitio (tarjetas de profesionales con foto), nota del consultorio recortada, «Eliminar» turno y paciente (también para la
+Secretaría) y la X «No mostrar» de un cancelado. **Una migración, solo en local:** M42e `hf_pasaporte`
+(`20261130120000_hf_pasaporte`, sha `dcb6d079…`), pendiente en prod. Sin commit al escribir esto (working tree). Sesiones
+`HF-MIG/PASS/TRN/MAIL/AG/WEB/NOTE/ARC/HIDE`, tests `[HF-*]`. Tabla, defaults sin confirmar y lo que quedó afuera en
+[«Ronda GA · hotfix post-deploy»](#ronda-ga-hf).
+
 > **Estado en prod (26-nov):** T3..PV desde el reset del 29/30-oct (M12..M19), CF y CF2 desde el 02-nov (M20, M21), CF3 y
 > CF3b desde el 05-nov (M22-M24), y CF4 → CZ desde el 16-nov (push único M25 → M35 + M33b; 63 migraciones en prod,
 > `origin/main` = `f843f84`). Los «solo en local / sin push» de las rondas de arriba son del día en que cerraron.
@@ -1267,6 +1276,11 @@ al abogado. El hallazgo del alta (Titular que no atiende con prueba de 0 días, 
 > `ga_precios_lista_anual` (WA2); local 73, prod 63. M43-M45 reservadas (BIL y TRF). **Falta el push único M36 → M42d** (diez
 > migraciones, guiado por chat, [RUNBOOK](MIGRACIONES-RUNBOOK.md#push-ga-26nov)), y después los pushes A y B de legales con el
 > abogado.
+>
+> **Estado en prod (30-nov), manda sobre el de arriba:** el push único **M36 → M42d** salió el **29-nov** (prod con 73
+> migraciones, `main` = `17473858`; paso A de la salida en `579fbbf3`; precios 23.400 / 78.900 / 136.900 ya en M42d). El hotfix
+> del 29/30-nov vive en el working tree con **M42e** `hf_pasaporte` (local 74, **pendiente en prod**,
+> [RUNBOOK «M42e en prod»](MIGRACIONES-RUNBOOK.md#m42e)). M43-M45 siguen reservadas; los pushes A y B de legales siguen con el abogado.
 
 ## Cómo leer la severidad
 
@@ -1723,7 +1737,7 @@ Evidencia de cada cierre en §Ronda 12.
 | booking-idor-practitioner-patient | alta | A | lib/bookings.ts:565-595,1295-1317 | 🟢 | A2a-S06 |
 | booking-idempotency-key-cross-tenant | alta | A | lib/bookings.ts:712-720 | 🟢 | A2a-S06 (hallado en la sesión) |
 | p2002-target-null-bajo-rls | media | A | lib/bookings.ts:234 | 🟢 | A2a-S06 — prerrequisito del flip de RLS cerrado |
-| basic-access-puede-escribir | alta | A | lib/bookings.ts:64 · lib/sessions.ts · lib/files.ts | 🟢 | A2a-S06/S03/S08, A2b-S-vis (acceso básico = solo ver) |
+| basic-access-puede-escribir | alta | A | lib/bookings.ts:64 · lib/sessions.ts · lib/files.ts | 🟢 | A2a-S06/S03/S08, A2b-S-vis (acceso básico = solo ver) · archivar paciente: `canArchivePatient` desde HF-ARC (29-nov) |
 | ics-export-invocable-como-rpc | media | A | lib/bookings-export-internal.ts:19 | 🟢 | A2a-S06 |
 | csv-export-invocable-como-rpc | media | A | lib/patients-export-internal.ts:33 | 🟢 | A2 (revisión) + escape de fórmulas y audit |
 | reschedule-heuristica-2h | alta | A | lib/sessions.ts:319 | 🟢 | A2a-S03 — mueve solo la sesión |
@@ -6255,6 +6269,67 @@ plan §13.2. Estas otras tienen su default implementado; confirmar o cambiar:
    auditar el consentimiento con `preset` (A24; hoy no audita, desde T6). **Recomendación:** mandarle el informe con las seis
    juntas; si A22 sale negativa, apagar el default no pide código (es un interruptor del consultorio).
 3. **Defaults de arriba**, junto con los de las corridas 6 y 7 ([recap](#ga-c67-recap)).
+
+### <a id="ronda-ga-hf"></a>Ronda GA · hotfix post-deploy (29/30-nov): pasaporte, turnero, mails, agenda, sitio, «Eliminar» y «No mostrar» (M42e)
+
+Con la salida a prod hecha (push único M36 → M42d el 29-nov, `main` = `17473858`), Martin y el cliente reportaron en prod una
+tanda de fallas y pedidos chicos. Se corrieron como sesiones `HF-*` en paralelo (un dueño por archivo; `lib/bookings.ts` solo
+con el handoff de HF-HIDE), cada una con sus tests `[HF-<sesión><n>]`. **Una migración, solo en local: M42e**
+`20261130120000_hf_pasaporte` (sha `dcb6d079…`, sesión HF-MIG, que también abrió HF-HIDE en el mismo archivo porque no corrió en
+prod). Sin commit al escribir esto: el comando lo arma Martin. Los precios (23.400 / 78.900 / 136.900) ya habían salido en prod
+con M42d y no son parte de este hotfix.
+
+- **M42e (aditiva).** 4 `ADD COLUMN` NULL sin DEFAULT y 3 CHECK, sin índice, FK, trigger ni policy nueva (las tres tablas ya
+  tienen RLS): `Patient.passport` y `PatientUserProfile.passport` (NULL o 3..30 caracteres alfanuméricos, `.`, `-` y espacio en
+  el medio; **sin único a propósito**: un duplicado no puede frenar un alta) y `Booking.agendaHiddenAt` /
+  `agendaHiddenByUserId` (las dos juntas o ninguna, `Booking_agenda_hidden_check`; sin atarlo al estado, para que reactivar no
+  dé 23514). Cabecera y locks en `prisma/migrations/20261130120000_hf_pasaporte/migration.sql`; objetos y gates con
+  `[HF-MIG1..5]` (`tests/integration/hf-mig-pasaporte.test.ts`). Orden para prod:
+  [RUNBOOK «M42e en prod»](MIGRACIONES-RUNBOOK.md#m42e) (precheck → backup → `migrate deploy` **antes** del deploy del código;
+  compatible con el código viejo).
+
+<a id="ga-hf-hallazgos"></a>**Reportes y su arreglo** (todo ✅ en el working tree; `[HF-…]` = test que lo custodia):
+
+| ID | Sev. | Qué reportaron | Arreglo | Estado |
+|---|---|---|---|---|
+| HF-PASS | media | Un extranjero con pasaporte quedaba con el pasaporte metido en el DNI (único normalizado de M30) | Campo opcional «Pasaporte (opcional)», aparte del DNI, en el alta del staff (`components/patients/new-patient-drawer.tsx:207-208`), «Editar paciente» / «Editar datos» (`edit-patient-drawer.tsx:673-679`; no viaja si no se tocó, D-TEL-4), el alta en línea del modal «Nuevo turno» (`booking-modal/patient-section.tsx:94-101`), la incorporación del portal (`onboarding-form.tsx:124-127`) y «Datos personales» de «Mi cuenta» (`details-form.tsx:123-129`). Una sola regla para la app y la base: `lib/passport.ts` (`PASSPORT_RE` = el CHECK; guarda recortado y en MAYÚSCULAS; vacío = NULL; copy «Revisá el pasaporte: de 3 a 30 letras o números.»). Schemas `passportCreateField` / `passportPatchField` (`lib/validation.ts:99-105,196`). Se ve en el hero (`profile/hero.tsx:1122-1128`, «Pasaporte AB123»), en «Perfil» del consultorio del portal (`lib/portal-profile-internal.ts:241,272`) y en el export del consultorio (`lib/tenant-export-logic.ts:123-124`) | ✅ `[HF-PASS1..9]`, `[HF-PASS-U1..4]`, `[HF-PASS-F1..5]` |
+| HF-PASS (propagación) | media | «Mi cuenta» → «Mandar el cambio a tus consultorios» no sabía del pasaporte | Viaja como **pedido** que aprueba el consultorio (`lib/portal-pending-changes.ts:29-77,281`; aprobarlo nunca da 23514), a diferencia del DNI, que sigue sin viajar. Vaciarlo no pide nada. **Default de la sesión, sin confirmar** (D-HF-1) | ✅ `[HF-PASS8]`, `[HF-PASS-F4]` |
+| HF-TRN | media | Turnero: «Continuar» quedaba al pie de una tarjeta larga y no se veía; el «+54» trababa a los extranjeros; Celular y Email desalineados; «Más datos (opcional)» no decía qué había adentro; la gestión del turno no decía en qué estado quedó | «Continuar» en una barra pegada al pie en los pasos de elegir (`public-booking-wizard.tsx:624-628`, `public-booking.module.css:201`); el «+54» es un botón que pasa a número del exterior, con ayuda («¿Número del exterior? Tocá «+54» o escribilo con + y el código del país.», `components/ui/phone-input-logic.ts:43-47`, `phone-input.tsx:208`); `.grid2` con `align-items: start`; «Más datos: obra social, afiliado, etc. (opcional)» (`wizard/data-step.tsx:75-78`); Pasaporte opcional junto al DNI (`data-step.tsx:267-283`, ayuda «Si sos de otro país.»); tarjeta de estado «Turno cancelado» / «Turno reprogramado» con `role="status"` (`components/booking/manage/status-card.tsx:17-19`, `guest-booking.tsx:113,235`). En el server (`lib/public-booking-internal.ts:592-593,629`): ficha nueva guarda el pasaporte; ficha existente (matcheó por DNI) no se escribe (H4) y un pasaporte distinto va a la nota del turno («Pasaporte declarado online: …») | ✅ `[HF-TRN1..6]`, `[HF-TRN-U1..6]` |
+| HF-MAIL | alta | «Saqué un turno en el turnero de TMP sin cuenta, con celular y email, y no me llegó el mail; tampoco al reprogramar desde el link de gestión» | **Causa:** la reserva matcheó por DNI una ficha de TMP **sin email**; por H4 el turnero no la escribe y el email tipeado quedó solo en `Booking.guestEmail`, así que no había destinatario. **Decisión de Martin (29-nov):** ese mail va al email tipeado, **sin escribirlo en la ficha**. `patientMailRecipient` (`lib/booking-guest-mail.ts:53`): manda la cuenta, después la ficha; el tipeado **solo** si no hay ninguno de los dos, con el nombre tipeado en el saludo y sin link de reclamo de cuenta (`viaGuest`). Lo usan la confirmación (`public-booking-internal.ts:1035`), la reprogramación (`portal-booking-reschedule-internal.ts:663`) y la cancelación (`portal-booking-cancel-internal.ts:878`) desde el link de gestión | ✅ `[HF-MAIL1..5]`, `[HF-TRN-M1..3]` |
+| HF-AG | media | «Por profesional» con un solo profesional: el «1 de 1» sumaba una línea a cada fila y la card ocupaba todo el ancho | El rótulo solo con cupo ≠ 1 o sobreturno (`showOccupancy`, `components/agenda/grid/slot-cell.tsx:112`); tarjetas con ancho máximo en columnas 1/3, 50/50, 33/33/33 y 25 % según cuántas hay y el ancho **de la celda** (container query, `slot-cell.module.css:1-20,66-110`; `cardColumns`, `slot-cell.tsx:117`); CSS puro por el tope de bundle de `/agenda` | ✅ `[HF-AG1..5]` |
+| HF-WEB | baja | El interruptor de precios decía «Pagar mensual» en los dos modos; las tarjetas de profesionales del sitio tenían bordes, degradé y sombras «de IA» | Rótulo visible «Pago anualizado» / «Pago mensual» según el modo (`components/marketing/pricing/pricing-section.tsx:91,93`; el nombre accesible sigue «Pagar mensual» y el estado lo da el checkbox nativo); sede clásica y «Precisa»: superficie lisa, foto a sangre en el tercio superior o iniciales (`sede-page.tsx`, `sede.module.css`, `precisa-site.tsx`, `precisa.module.css`). **«Precisa» ahora sí recibe la foto del profesional** (`lib/clinic-site-logic.ts:474-481`; enmienda de C6-ZA-11 / C-SIT3, ver ADR-056). **Default sin confirmar** (D-HF-2) | ✅ `[HF-WEB1..3]` |
+| HF-NOTE | baja | «Agregar nota» quedaba suelto en el medio del hero; el Drawer repetía el título, con una banda blanca de pie y un textarea enorme | «Agregar nota» en la fila de acciones, junto a «Agregar turno» (`profile/office-note.tsx:245-250`, `hero.tsx:539`); la nota cargada, en un recuadro recortado a 2 renglones con «Ver todo» desde 140 caracteres o con un salto de línea (`office-note.tsx:191-196`, `office-note.module.css:90-92`); el Drawer sin el título repetido (rótulo solo para el lector, `office-note-drawer.tsx:152`) y con el pie alineado. **Enmienda de ADR-055 / C-QF-NOTE5** (antes: texto entero sin recorte, ZB-2 de CF6d) | ✅ `[HF-NOTE1..3]` |
+| HF-ARC | alta | «Como admin / Secretaría no encuentro cómo eliminar un turno ni un paciente» | **Turno:** el server ya dejaba a la Secretaría (C-ARC2 / ARC-BK-H3, `agenda.operateAll`) y el botón existía, pero se llamaba «Archivar turno» y quedaba abajo de todo. **Paciente:** el server la frenaba: `setPatientArchived` / `bulkArchivePatients` exigían `full` (A2b-S-vis), premisa que PD-13 y PL-1b volvieron falsa. Gate nuevo `canArchivePatient` (`lib/capabilities.ts:468`): `full`, o `admin` con `patients.editAdmin` (Secretaría, Administrador/a, Titular sin agenda; el co-titular ya podía). Facturación y soporte siguen afuera («Tu rol no archiva pacientes.», `lib/patients.ts:192-204,1742-1756`). Copy «Eliminar turno» / «Eliminar paciente» (`status-actions.tsx:83-85,149`, `patient-archive-flow.tsx:26-30`, `hero.tsx:623`); la lista de pacientes sin el chip «a cargo» (`patients-list.tsx:106`) y con confirmación antes de archivar (antes archivaba sin preguntar si no había módulo de planes). Nada se borra en duro: sigue siendo archivar (ADR-050) | ✅ `[HF-ARC1..7]`, `[HF-ARC-U1..6]` |
+| HF-HIDE | media | Los cancelados se acumulan en el día | X «No mostrar» en la tarjeta de un turno cancelado (Día, Por profesional, Por sala, Semana y Lista; `components/agenda/grid/hide-cancelled.tsx:19`): lo oculta de la agenda y sigue en la ficha, Archivados, Reportes, Caja y exports. Action `hideCancelledBookingFromAgenda` (`lib/agenda-hide-actions.ts:30`, `lib/agenda-hide-internal.ts:66-90`): permiso de operar el turno (el de cancelar), CAS, idempotente, auditada `booking.agenda_hidden`, hora de la base. Regla de lectura única en `lib/agenda-hidden.ts` (aplicada en `lib/bookings.ts:510`): oculto = CANCELLED y `agendaHiddenAt` ≥ `cancelledAt`; **vuelve si se reactiva o si se cancela de nuevo** (cancelación nueva = decisión nueva). Confirma con «¿Ocultar este turno cancelado de la agenda? Lo seguís viendo en la ficha del paciente.» (`hide-cancelled-run.tsx:10-16`, en un chunk diferido por el bundle) | ✅ `[HF-HIDE1..8]`, `[HF-HIDE-U1..6]`, `[HF-HIDE-B1..2]` |
+
+**Estado de ejecución.** Prod: M36 → M42d desde el 29-nov (73 migraciones). **M42e pendiente en prod**; local 74. El código del
+hotfix **no puede deployarse antes de M42e**: el cliente de Prisma nuevo lee las columnas nuevas.
+
+<a id="ga-hf-defaults"></a>**Decisiones con default (sin confirmar por Martin).** La del mail es de Martin (29-nov, tabla de arriba); estas son de las sesiones:
+
+| # | Default | Recomendación |
+|---|---|---|
+| D-HF-1 | El pasaporte de la cuenta del portal se propaga a las fichas **como pedido que aprueba el consultorio**, no directo y no bloqueado como el DNI (no es único ni identifica) | Confirmar |
+| D-HF-2 | «Precisa» muestra la foto del profesional en su tarjeta (opt-in y foto ya resueltos en el DTO); la portada y la galería siguen sin fotos | Confirmar |
+| D-HF-3 | «Eliminar turno» / «Eliminar paciente» como rótulo de la UI de turnos y pacientes, aunque la acción y Archivados sigan diciendo «archivar» / «restaurar»; el resto de los tipos (archivos, servicios, obras sociales, equipo) sigue «Archivar» | Confirmar (la palabra que busca la Secretaría; el confirm aclara que se restaura) |
+| D-HF-4 | Archivan pacientes `full` y `admin` con `patients.editAdmin`; Facturación, soporte y el profesional sin relación (`basic`) no | Confirmar (archivar no toca HC) |
+| D-HF-5 | El pasaporte se guarda en MAYÚSCULAS, recortado y sin quitar separadores del medio, **sin único ni índice**: un duplicado no puede frenar un alta | Confirmar |
+| D-HF-6 | «No mostrar» lo hace quien puede operar el turno (el permiso de cancelar); reactivar no limpia las columnas | Confirmar |
+| D-HF-7 | «Ver todo» de la nota desde 140 caracteres o con un salto de línea | Confirmar |
+
+**Lo que quedó afuera (a propósito o para después):**
+- **Pasaporte:** CSV de pacientes, vista de imprimir, «Pedir un cambio» del portal e import. El **DNI sigue obligatorio** en el
+  turnero y en el alta del staff.
+- **Mails:** los avisos de cambios hechos por el **equipo** no usan el `guestEmail`; solo la confirmación del turnero y la
+  reprogramación y cancelación desde el link de gestión.
+- **Pendiente técnico:** `diagnose-auth` S21 contra el Supabase real da `500 unexpected_failure` en vez de `email_exists`
+  (el email no cambia: la app ya chequea antes y lo trata como error reintentable): corregir el fake
+  (`tests/helpers/gotrue-fake.ts`) en otra sesión (supuesto S21 en `scripts/diagnose-auth.ts:60`).
+  `tests/integration/saas-billing-cron.test.ts:230` depende de la fecha (frágil).
+- **Copy que quedó mezclado:** con el módulo `planes`, «Eliminar paciente» abre el cuadro L9 que sigue diciendo «¿Eliminar este paciente?» (alineado el 30-nov); sin planes el confirm dice «¿Eliminar este paciente?». Decidir si el L9 también pasa a «Eliminar» (D-HF-3).
+- **Doc fuera de esta tanda:** `.docs/TESTING.md:1510` («archivar exige acceso completo») quedó vieja con HF-ARC.
+- **Nombre:** «HF» ya era la Tanda A (HF-1a/1b/2a/2c/3); estas son sesiones del hotfix post-deploy, con IDs `[HF-<sesión><n>]`
+  (ver CLAUDE.md).
 
 ### Resumen del checklist (al 2026-09-29)
 

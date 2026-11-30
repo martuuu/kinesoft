@@ -3,21 +3,26 @@
  * (no clínico) debajo de los datos del hero, no una tarjeta más. El texto respeta los saltos que escribió quien la cargó
  * (`pre-wrap`; la normalización ya dejó como mucho una línea en blanco seguida) y el sello va MUY en chico y en el color
  * secundario (decisión de Martin: «Editada por <nombre> · dd/mm»).
+ *
+ * HF-NOTE (29-nov, captura de Martin en prod): el bloque vacío («NOTA DEL CONSULTORIO · Agregar nota») quedaba en el
+ * medio del hero y la nota cargada ocupaba todo su alto. Ahora: sin nota no hay bloque (el botón va con las acciones),
+ * y con nota es un recuadro de una cabecera (título · sello · Editar) y dos renglones de texto («Ver todo» despliega).
  */
 .note {
-  margin-top: 12px;
-  padding: 10px 12px;
+  margin-top: 10px;
+  padding: 8px 12px;
   max-width: 640px;
   border-radius: var(--r-sm);
   background: rgba(246, 249, 253, 0.7);
   border: 1px solid rgba(15, 30, 51, 0.06);
+  border-left: 3px solid var(--sky-200);
   min-width: 0;
 }
 /* Vista `basic`: adentro de la tarjeta, separada del «Próximo turno». */
 .noteCard {
   margin: 0 0 18px;
 }
-/* Sin nota: solo el título y «Agregar nota», sin caja (no compite con los datos del paciente). */
+/* Sin nota (solo en `basic`): el título y «Agregar nota», sin caja. */
 .noteEmpty {
   padding: 0;
   background: none;
@@ -25,32 +30,70 @@
 }
 .head {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 24px;
+  align-items: baseline;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 .title {
   margin: 0;
   font-size: 9.5px;
-  color: var(--navy-300);
+  color: var(--navy-500);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   font-weight: 600;
 }
+.stamp {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--navy-500);
+}
+/* «Editar» / «Agregar nota» del recuadro: un enlace chico a la derecha de la cabecera (un `Button` sm mide 40 de alto y
+   duplicaba el alto del recuadro). En el celular y la tablet llega a 44 de área táctil (abajo). */
+.edit,
+.more {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sky-700);
+  cursor: pointer;
+}
+.edit {
+  margin-left: auto;
+}
+.edit:hover,
+.more:hover {
+  text-decoration: underline;
+}
+/* HF-ZF: foco visible con `outline` (no apagar el outline y usar sombra: ratchet de UI `outlineNone`, y en alto contraste
+   de Windows la sombra no se pinta). */
+.edit:focus-visible,
+.more:focus-visible {
+  outline: 2px solid var(--sky-700);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.more {
+  margin-top: 2px;
+  font-size: 11.5px;
+}
 .text {
-  margin: 4px 0 0;
+  margin: 3px 0 0;
   font-size: 13px;
   line-height: 1.45;
   color: var(--navy-900);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.stamp {
-  margin: 4px 0 0;
-  font-size: 10.5px;
-  line-height: 1.3;
-  color: var(--navy-500);
+.clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 /* Drawer */
@@ -58,11 +101,34 @@
   display: grid;
   gap: 16px;
 }
+/* El rótulo existe para el lector (`k-sr-only`); lo visible es el título del Drawer. */
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+/* ≈ 7 renglones de alto al abrir (globals: `textarea.k-input` = 120 px mínimo, 1.5 de interlínea) y crece con lo que se
+   escribe hasta 16 renglones; de ahí en más scrollea adentro. El alto lo ajusta el Drawer. `.field` delante: sin eso
+   `textarea.k-input` de globals (elemento + clase) ganaba y dejaba la manija de `resize: vertical`. */
+.field .textarea {
+  min-height: calc(7lh + 24px);
+  max-height: calc(16lh + 24px);
+  resize: none;
+  overflow-y: auto;
+}
+/* Ayuda a la izquierda y contador a la derecha, en la misma línea (antes el contador iba solo, abajo). */
+.helpRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
 .counter {
-  margin-top: 4px;
-  font-size: 11px;
+  flex: none;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--navy-500);
-  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .counterOver {
   color: var(--danger-fg);
@@ -94,24 +160,30 @@
   font-size: 12px;
   color: var(--navy-700);
 }
+/* El pie como el de «Editar paciente»: una fila de botones a la derecha, sin caja propia. Antes era `sticky` con fondo
+   `--card-bg` y, sobre el vidrio del Drawer, se veía como una banda blanca que no llegaba a los bordes. El form es corto:
+   no hace falta pegarlo abajo. */
 .footer {
-  position: sticky;
-  bottom: 0;
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  padding-top: 12px;
-  background: var(--card-bg);
+  padding-top: 4px;
 }
 
-/* Celular: el hero es una grilla (`.info` es `display: contents`): la nota ocupa la fila entera, al final. Los botones
-   llegan a 44 de alto como el resto de las acciones del perfil (MB-Z-F3). */
+/* Celular: el hero es una grilla (`.info`, `.actions` y `.actionRow` son `display: contents`): la nota y «Agregar nota»
+   ocupan la fila entera, al final (C-QF-NOTE5). Los controles llegan a 44 de alto como el resto del perfil (MB-Z-F3). */
 @media (max-width: 767px) {
-  .note {
+  .note,
+  .addAction {
     order: 9;
     grid-column: 1 / -1;
+  }
+  .note {
     margin-top: 0;
     max-width: none;
+  }
+  .addAction {
+    justify-content: center;
   }
   .text {
     font-size: 14px;
@@ -119,12 +191,18 @@
   .stamp {
     font-size: 11px;
   }
-  .action {
+  .edit,
+  .more {
     min-height: 44px;
+    font-size: 13px;
+  }
+  .head {
+    align-items: center;
   }
 }
 @media (--k-tablet) {
-  .action {
+  .edit,
+  .more {
     min-height: 44px;
   }
 }

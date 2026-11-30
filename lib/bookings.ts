@@ -199,6 +199,7 @@ import { readOnlyFailure, withReadOnlyResult } from "@/lib/read-only-result";
 // CZ (ZA-5): la regla de «copago cobrado a mano» es UNA (la pregunta del cierre y la sección del cargo, CZ-$).
 import { copagoCollectedByHand } from "@/lib/absence-fee-logic";
 import { notLapsedPublicHoldWhere } from "@/lib/booking-visibility";
+import { agendaNotHiddenWhere } from "@/lib/agenda-hidden";
 import { ARCHIVE_COPY, type ArchiveDone } from "@/lib/archive-types";
 import { releaseLapsedPublicHoldInTx, releaseOwnExpiredPublicHold, type LapsedHoldCandidate } from "@/lib/booking-lapsed-hold-internal";
 
@@ -505,7 +506,8 @@ export async function listAgendaBookings(raw: AgendaBookingsQueryInput): Promise
         // CF4 (E2, decisión 16 de Martin; TPX): «si el pago online no se concretó, no hay ningún tipo de reserva». La
         // reserva temporal del turnero que venció sin pago (`isLapsedPublicHold`, 25 min) no se lista; antes se veía
         // como «Pendiente de pago · vencida». Mismo WHERE: 0 sentencias. Queda en la base.
-        AND: [notLapsedPublicHoldWhere(new Date())],
+        // HF-HIDE (29-nov): el cancelado que el equipo ocultó con «No mostrar» tampoco se lista (sigue en la ficha).
+        AND: [notLapsedPublicHoldWhere(new Date()), agendaNotHiddenWhere(tx.booking.fields.cancelledAt)],
       },
       orderBy: [{ scheduledFor: "asc" }, { id: "asc" }],
       select: {

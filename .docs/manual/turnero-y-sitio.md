@@ -47,16 +47,22 @@ captura: turnero-y-sitio-aparecer-en-el-turnero-1 — La sección Turnero de Mi 
 captura: turnero-y-sitio-aparecer-en-el-turnero-2 — La pestaña Turnero de la ficha de un profesional.
 
 ## que-ve-el-paciente-al-sacar-turno · Qué ve el paciente al sacar turno
-<!-- meta: roles=Titular,Secretaría; donde=publico:turnero; requiere=-; modulo=-; vertical=-; buscar=que ve el paciente,pasos del turnero,sacar turno online,confirmar turno,guardar link,agregar al calendario,gestionar turno,celular -->
+<!-- meta: roles=Titular,Secretaría; donde=publico:turnero; requiere=-; modulo=-; vertical=-; buscar=que ve el paciente,pasos del turnero,sacar turno online,confirmar turno,guardar link,agregar al calendario,gestionar turno,celular,pasaporte,extranjero,+54,mail del turno -->
 
 El paciente entra al link del consultorio y saca turno en cuatro pasos, sin necesidad de tener cuenta. Sirve para explicarle a un paciente cómo hacerlo, o para saber qué le llega al terminar.
 
 1. [[ui:Profesional]]: elige con quién. Puede filtrar por sede («¿En qué sede?») y por cobertura («¿Con qué cobertura venís? (opcional)»), o tocar [[ui:Primer turno disponible]] si le da igual. <!-- verif: components/booking/wizard/practitioner-step.tsx:58,63,96,136 -->
 2. [[ui:Servicio]]: elige qué se va a hacer, entre los servicios públicos de ese profesional. <!-- verif: components/booking/public-booking-wizard.tsx:139 -->
-3. [[ui:Fecha y hora]]: ve los próximos días en que atiende, con sus horarios libres, y elige uno. <!-- verif: components/booking/wizard/slot-window-step.tsx:210 -->
+3. [[ui:Fecha y hora]]: ve los próximos días en que atiende, con sus horarios libres, y elige uno. El botón [[ui:Continuar]] queda pegado al pie de la pantalla en este paso y en los dos anteriores. <!-- verif: components/booking/wizard/slot-window-step.tsx:210 ; components/booking/public-booking-wizard.tsx:624-628 -->
 4. [[ui:Tus datos]]: puede [[ui:Ingresar con Google]] o completar sus datos de contacto. Elige si el turno es [[ui:Para mí]] o [[ui:Para otra persona]]. <!-- verif: components/booking/wizard/data-step.tsx:200,57-59 -->
 5. Toca [[ui:Confirmar turno]] (o [[ui:Pagar y reservar]] si el consultorio cobra una seña online). <!-- verif: lib/public-wizard-state.ts:598,581 --> <!-- requiere: mercadoPago -->
 6. Ve «¡Turno confirmado!» (o «¡Turno reservado!» si paga en el consultorio) con los detalles. <!-- verif: components/booking/booking-result.tsx:130,160 -->
+
+> info: En [[ui:Tus datos]], el [[ui:DNI]] sigue siendo obligatorio. Un paciente extranjero puede cargar además su [[ui:Pasaporte]] (opcional, de 3 a 30 letras o números). En [[ui:Celular]], el «+54» es un botón: tocándolo pasa a un número del exterior (también se puede escribir con + y el código del país). Los datos que no son de contacto (obra social, afiliado, etc.) están en [[ui:Más datos: obra social, afiliado, etc.]] (opcional). <!-- verif: components/booking/wizard/data-step.tsx:75-81,267-283 ; components/ui/phone-input-logic.ts:43-47 -->
+
+> info: Si el DNI que escribe es de una ficha que el consultorio ya tenía cargada, la ficha no se modifica: lo que el paciente tipeó (por ejemplo, un pasaporte distinto) queda en la nota del turno para que el consultorio lo revise. Si esa ficha no tiene email, el mail de confirmación (y los de reprogramar o cancelar desde el link) le llegan igual al email que escribió, sin guardarlo en la ficha. <!-- verif: lib/public-booking-internal.ts:592-593,1035 ; lib/booking-guest-mail.ts:53 -->
+
+> info: Al cancelar o reprogramar desde el link del turno, arriba aparece una tarjeta de estado: [[ui:Turno cancelado]] o [[ui:Turno reprogramado]] (con «Nuevo día y horario: …»). <!-- verif: components/booking/manage/status-card.tsx:17-21 ; components/booking/manage/guest-booking.tsx:113,235 -->
 
 > info: Al terminar, el paciente puede [[ui:Agregar al calendario]] (Google Calendar o un archivo para Apple y Outlook), copiar el link de [[ui:Guardá este link]] (es la forma de cambiar o cancelar el turno) y tocar [[ui:Gestionar turno]]. Si no tiene cuenta, ve «Creá tu cuenta». <!-- verif: components/booking/result-extras.tsx:26,31,36,37 -->
 
@@ -191,6 +197,8 @@ El sitio y el turnero usan los colores y el logo del consultorio, y pueden mostr
 2. Para el logo, abrí [[lugar:general#marca]]. En [[ui:Logo del consultorio]] tocá [[ui:Subir imagen]] (o [[ui:Cambiar imagen]]). <!-- verif: components/configuracion/panels/fichas-settings-copy.ts:12,26,27; lib/path-hints.ts:285 -->
 3. Para tu foto de profesional, abrí [[lugar:mi-perfil]], buscá [[ui:Tu foto]] y tocá [[ui:Subir foto]] (PNG, JPEG o WEBP). <!-- verif: components/configuracion/panels/mi-agenda-logic.ts:535,541,544 -->
 4. Prendé [[ui:Mostrar mi foto en el turnero y en el sitio del consultorio]]. Sin foto cargada, el interruptor queda apagado: «Primero subí una foto.». <!-- verif: components/configuracion/panels/mi-agenda-logic.ts:551,554 -->
+
+> info: En el sitio, cada profesional aparece en una tarjeta lisa con su foto en el tercio de arriba, o con sus iniciales si no cargó foto o no eligió mostrarla. Pasa en el diseño clásico y en «Precisa» (que sí muestra la foto del profesional, pero no pinta portada ni galería). <!-- verif: lib/clinic-site-logic.ts:474-481 ; components/sede/sitio/precisa/precisa-site.tsx:365-367 ; components/sede/sede-page.tsx:114-119 -->
 
 > ojo: Si tu consultorio usa los colores de tu marca y elegís otros, la app pregunta «¿Dejar los colores de tu marca?». Para volver a los de la marca hay que escribir a Soporte. <!-- verif: components/configuracion/panels/site-panel.tsx:129,161 -->
 

@@ -108,6 +108,7 @@ export async function listPatientPortalRequests(input: { patientId: string }): P
         phone: true,
         email: true,
         dateOfBirth: true,
+        passport: true,
         addressLine: true,
         addressUnit: true,
         addressCity: true,
@@ -143,6 +144,7 @@ export async function listPatientPortalRequests(input: { patientId: string }): P
           // `dateOfBirth` es fecha de calendario (medianoche UTC, AUDIT §5.11): se lee con slice, sin zona.
           dateOfBirth: patient.dateOfBirth ? patient.dateOfBirth.toISOString().slice(0, 10) : null,
           address: patientAddressFromColumns(patient),
+          passport: patient.passport,
         },
         emailApplies: emailApplies(patient.userId, r.requestedByUserId),
         osChanges: changes?.coverage

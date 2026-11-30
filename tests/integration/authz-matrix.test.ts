@@ -491,6 +491,12 @@ type BasicRow = {
   name: string;
   act: (c: BasicCtx) => Promise<{ ok: boolean }>;
   untouched: (c: BasicCtx, db: PrismaClient) => Promise<unknown>;
+  /**
+   * HF-ARC (29-nov): la fila vale solo para el profesional en básico. Archivar un paciente pasó a `canArchivePatient`
+   * (`full`, o `admin` con `patients.editAdmin`): la Secretaría SÍ archiva (lo fija `[HF-ARC2/3]` en hf-arc.test.ts) y
+   * Facturación no (`[HF-ARC4]`).
+   */
+  basicOnly?: true;
 };
 
 const BASIC_ROWS: BasicRow[] = [
@@ -543,11 +549,13 @@ const BASIC_ROWS: BasicRow[] = [
     name: "setPatientArchived",
     act: (c) => setPatientArchived({ id: c.pat, archived: true }),
     untouched: (c, db) => db.patient.count({ where: { id: c.pat, archivedAt: { not: null } } }),
+    basicOnly: true,
   },
   {
     name: "bulkArchivePatients",
     act: (c) => bulkArchivePatients({ ids: [c.pat], archived: true }),
     untouched: (c, db) => db.patient.count({ where: { id: c.pat, archivedAt: { not: null } } }),
+    basicOnly: true,
   },
 ];
 
@@ -590,7 +598,7 @@ for (const who of ["PRACTITIONER", "ASSISTANT"] as const) describe.skipIf(!RUN)(
     await db?.$disconnect();
   });
 
-  for (const row of BASIC_ROWS) {
+  for (const row of BASIC_ROWS.filter((r) => who === "PRACTITIONER" || !r.basicOnly)) {
     it(`${row.name} de un paciente con acceso básico → rechaza sin escribir`, async () => {
       const r = await row.act(ctx);
       expect(r.ok).toBe(false);

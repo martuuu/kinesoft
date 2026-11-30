@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { toARDateKey } from "@/lib/datetime-ar";
 import { dowOfDayKey } from "@/lib/availability/day";
 import { paymentHoldState } from "@/lib/agenda-filters";
@@ -13,6 +13,7 @@ import { scrollIntoViewQuietly } from "@/lib/bottom-nav-autohide";
 import { fmtHour, roomNameOf, type BookingDTO } from "../agenda-utils";
 import { PractitionerBadge } from "../grid/practitioner-badge";
 import { PlanMarks, WaitingDot, bookingStatusTone, waitingHostProps } from "../grid/booking-card";
+import { AgendaHideContext, HideCancelledHost, hideFor } from "../grid/hide-cancelled";
 import styles from "./views.module.css";
 
 /** Nombre del día por índice de la semana (0 = lunes). Fijo y no `toLocaleDateString`: el ICU de Node y el del
@@ -70,6 +71,8 @@ export function WeekDayList({
   const clock = now ?? new Date();
   // [HF-2a] D-HF5: tope de puntos que laten (los de más espera).
   const pulseIds = animatedPulseIds(bookings, clock);
+  // [HF-HIDE] La X «No mostrar» de los cancelados (un contexto para toda la lista).
+  const hideCtx = useContext(AgendaHideContext);
   const byDay = useMemo(() => {
     const m = new Map<string, BookingDTO[]>();
     for (const b of bookings) {
@@ -149,8 +152,8 @@ export function WeekDayList({
                   // [HF-2a] (H-LL2): la lista mobile no mostraba la recepción. Punto + «En sala 12′» en texto.
                   const pulse = waitingPulse(b, clock);
                   const pulseAnimated = pulse != null && pulseIds.has(b.id);
-                  return (
-                    <li key={b.id}>
+                  const hide = hideFor(hideCtx, b);
+                  const row = (
                       <button
                         type="button"
                         onClick={() => onEdit(b)}
@@ -163,6 +166,7 @@ export function WeekDayList({
                           border: tone.border,
                           borderLeft: `4px solid ${b.serviceColor ?? SERVICE_COLOR_FALLBACK}`,
                           opacity: isCancelled ? 0.6 : hl === "dimmed" ? 0.45 : 1,
+                          ...(hide ? { paddingRight: 36 } : null),
                         }}
                       >
                         <span className={`k-mono ${styles.wlHour}`}>{fmtHour(new Date(b.scheduledFor))}</span>
@@ -194,6 +198,16 @@ export function WeekDayList({
                         {prac && <PractitionerBadge initials={prac.initials} name={prac.name} size={22} />}
                         <StatusTag s={b.status} hold={paymentHoldState(b, clock)} />
                       </button>
+                  );
+                  return (
+                    <li key={b.id}>
+                      {hide ? (
+                        <HideCancelledHost b={b} hide={hide} place="end">
+                          {row}
+                        </HideCancelledHost>
+                      ) : (
+                        row
+                      )}
                     </li>
                   );
                 })}

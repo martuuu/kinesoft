@@ -40,6 +40,7 @@ import { IconCheck, IconHeart, IconPin, IconUser } from "@/components/portal/cli
 import c from "@/components/portal/clinic/clinic.module.css";
 import { GUEST_COPY } from "./manage-copy";
 import { SaveLink } from "./save-link";
+import { MANAGE_STATUS_COPY, ManageStatusCard } from "./status-card";
 import s from "./manage.module.css";
 
 type Detail = PortalBookingDetailResult["booking"];
@@ -52,8 +53,14 @@ export function GuestBookingView({
   manageLink,
   now,
   userAgent,
+  justRescheduled = false,
 }: {
   res: PortalBookingDetailResult;
+  /**
+   * HF-TRN: vuelve de «Cambiar día y horario» (`?reprogramado=1`, lo pone el «Listo» de `/reprogramar`): tarjeta de
+   * estado «Turno reprogramado» arriba. Un turno cancelado manda sobre esto.
+   */
+  justRescheduled?: boolean;
   /** «Guardá este link»: el link de gestión vigente (`guestManageLink`), o null si no se pudo firmar. */
   manageLink: string | null;
   now: Date;
@@ -102,13 +109,21 @@ export function GuestBookingView({
         </div>
       </section>
 
+      {!cancelled && justRescheduled ? (
+        <ManageStatusCard tone="rescheduled" title={MANAGE_STATUS_COPY.rescheduledTitle}>
+          <p style={{ margin: 0 }}>{MANAGE_STATUS_COPY.rescheduledLead(bookingWhenLabel(b.scheduledForIso, now), b.practitionerName)}</p>
+          <p style={{ margin: "4px 0 0" }}>{SELF_SERVICE_COPY.reschedule.calendarNote}</p>
+        </ManageStatusCard>
+      ) : null}
+
+      {/* HF-TRN: cancelado → la tarjeta de estado va ARRIBA, antes de los datos del turno (antes iba como nota chica). */}
+      {cancelled ? <CancelledBlock b={b} bookAgain={clinic.bookingOpen ? clinicBookingWizard(clinic.slug) : null} /> : null}
+
       {topNotes.map((n) => (
         <Note key={n.text} tone={n.tone} role={n.tone === "ok" ? "status" : undefined}>
           {n.text}
         </Note>
       ))}
-
-      {cancelled ? <CancelledBlock b={b} bookAgain={clinic.bookingOpen ? clinicBookingWizard(clinic.slug) : null} /> : null}
 
       <PortalList>
         {/* PP-ZF3 (ZB-5): filas de DATO → rótulo chico arriba y valor abajo (`labelFirst`), como el prototipo «gestionar». */}
@@ -194,71 +209,74 @@ export function GuestBookingView({
   );
 }
 
-/** Turno cancelado (prototipo `#gestionar~cancelado`): reintegro en curso / hecho / a cargo del consultorio, o sin plata. */
+/**
+ * Turno cancelado (prototipo `#gestionar~cancelado`): reintegro en curso / hecho / a cargo del consultorio, o sin plata.
+ * HF-TRN: siempre abre con la tarjeta de estado «Turno cancelado» (quién lo canceló o lo que quedó debiendo) y «Sacar
+ * otro turno» adentro; el detalle del reintegro (a cargo del consultorio o la línea de tiempo) va debajo.
+ */
 function CancelledBlock({ b, bookAgain }: { b: Detail; bookAgain: string | null }) {
   const again = bookAgain ? (
     <a className={`${c.btn} ${c.block}`} data-variant="primary" href={bookAgain}>
       {DETAIL_COPY.bookAnother}
     </a>
   ) : null;
-  if (b.cancelledBy === "clinic") {
-    return (
-      <>
-        <Note tone="neutral">{DETAIL_COPY.cancelledByClinic}</Note>
-        {again}
-      </>
-    );
-  }
   // [CZ-$U2] El invitado no tiene Pagos: la frase sin cuenta. Perdonado o cobrado: la nota de siempre.
   // `owedCents` (no `amountCents`): con la seña descontada se debe la diferencia, la misma cifra que dijo «Cancelar igual».
   const feeOwedCents = b.fee?.status === "PENDING" && b.fee.owedCents > 0 ? b.fee.owedCents : 0;
-  if (!b.refund) {
-    return (
-      <>
-        <Note tone="ok" role="status">
-          {feeOwedCents > 0 ? SELF_SERVICE_COPY.cancelled.forfeit({ forfeitCents: 0, feeOwedCents }, false) : DETAIL_COPY.cancelledByYou}
-        </Note>
-        {again}
-      </>
-    );
-  }
+  const lead =
+    b.cancelledBy === "clinic"
+      ? DETAIL_COPY.cancelledByClinic
+      : !b.refund && feeOwedCents > 0
+        ? SELF_SERVICE_COPY.cancelled.forfeit({ forfeitCents: 0, feeOwedCents }, false)
+        : DETAIL_COPY.cancelledByYou;
+  // Con la línea de tiempo del reintegro, «Sacar otro turno» sigue al pie de esa tarjeta (como antes).
+  const timeline = b.cancelledBy !== "clinic" && b.refund !== null && b.refund.status !== "pending";
+  const card = (
+    <ManageStatusCard tone="cancelled" title={MANAGE_STATUS_COPY.cancelledTitle} action={timeline ? undefined : again}>
+      <p style={{ margin: 0 }}>{lead}</p>
+    </ManageStatusCard>
+  );
+  if (b.cancelledBy === "clinic" || !b.refund) return card;
   if (b.refund.status === "pending") {
     // El reintegro automático no salió (cron agotado, C-PP-M2): lo hace el consultorio.
     return (
       <>
+        {card}
         <Note tone="warn">{SELF_SERVICE_COPY.cancelled.refundByClinicPayment}</Note>
-        {again}
       </>
     );
   }
   const steps = refundTimeline();
   const done = b.refund.status === "done";
   return (
-    <section className={`${c.card} ${c.cardPad}`} aria-labelledby="guest-refund-h" data-refund={b.refund.status}>
-      <div className={c.payRow} style={{ padding: 0 }}>
-        <b id="guest-refund-h" style={{ fontSize: 17 }}>
-          {done ? DETAIL_COPY.refundDone : DETAIL_COPY.refundTitle}
-        </b>
-        <b>{formatARS(b.refund.cents)}</b>
-      </div>
-      <ol className={c.timeline}>
-        {steps.map((st, i) => {
-          const state = done || i === 0 ? "done" : i === 1 ? "now" : "todo";
-          return (
-            <li key={st.title} className={c.tl} data-state={state}>
-              <span className={c.tlB} aria-hidden="true">
-                {state === "done" ? <IconCheck /> : null}
-              </span>
-              <div>
-                <div className={c.tlT}>{st.title}</div>
-                {st.detail ? <div className={c.tlS}>{st.detail}</div> : null}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-      {done ? <p className={c.tiny}>{DETAIL_COPY.refundDoneDetail}</p> : null}
-      {again}
-    </section>
+    <>
+      {card}
+      <section className={`${c.card} ${c.cardPad}`} aria-labelledby="guest-refund-h" data-refund={b.refund.status}>
+        <div className={c.payRow} style={{ padding: 0 }}>
+          <b id="guest-refund-h" style={{ fontSize: 17 }}>
+            {done ? DETAIL_COPY.refundDone : DETAIL_COPY.refundTitle}
+          </b>
+          <b>{formatARS(b.refund.cents)}</b>
+        </div>
+        <ol className={c.timeline}>
+          {steps.map((st, i) => {
+            const state = done || i === 0 ? "done" : i === 1 ? "now" : "todo";
+            return (
+              <li key={st.title} className={c.tl} data-state={state}>
+                <span className={c.tlB} aria-hidden="true">
+                  {state === "done" ? <IconCheck /> : null}
+                </span>
+                <div>
+                  <div className={c.tlT}>{st.title}</div>
+                  {st.detail ? <div className={c.tlS}>{st.detail}</div> : null}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+        {done ? <p className={c.tiny}>{DETAIL_COPY.refundDoneDetail}</p> : null}
+        {again}
+      </section>
+    </>
   );
 }

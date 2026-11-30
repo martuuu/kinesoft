@@ -26,7 +26,7 @@
  *   `classifyBookingInstant`, sessions-mode → `previewRecurrence`,
  *   block-mode → `createTimeBlock`, que es su propio alta).
  * - Nombres de inputs que lee `submit` del FormData: `patientId`
- *   (PatientPicker), `newFirstName`, `newLastName`, `newDocumentId`,
+ *   (PatientPicker), `newFirstName`, `newLastName`, `newDocumentId`, `newPassport` (HF-PASS),
  *   `newPhone` (patient-section), `scheduledFor` (hidden de schedule-section,
  *   "YYYY-MM-DDTHH:mm" de pared AR), `title`, `description`, `notes` (este
  *   archivo). Profesional, servicio, duración, sede, telemedicina y la serie
@@ -230,6 +230,8 @@ const INLINE_PATIENT_FIELDS = {
   firstName: "newFirstName",
   lastName: "newLastName",
   documentId: "newDocumentId",
+  // HF-PASS (M42e): el error del pasaporte («Revisá el pasaporte…») va debajo de su campo.
+  passport: "newPassport",
   phone: "newPhone",
 } as const;
 
@@ -919,6 +921,8 @@ export function BookingModal({
             firstName,
             lastName,
             documentId,
+            // HF-PASS (M42e): opcional; vacío = sin pasaporte (el server recorta, pasa a mayúsculas y valida).
+            passport: String(formData.get("newPassport") ?? ""),
             phone: String(formData.get("newPhone") ?? "").trim() || undefined,
             // Obra social chosen in the inline form. "particular" → no
             // coverage; "ins:<id>" → tenant insurer; "other" → free-form.

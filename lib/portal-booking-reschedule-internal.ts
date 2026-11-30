@@ -77,6 +77,7 @@ import {
   signBookingManageToken,
   type BookingManageClaims,
 } from "@/lib/booking-manage-token";
+import { patientMailRecipient } from "@/lib/booking-guest-mail";
 import { buildPatientBookingMail, type PatientBookingMailDto } from "@/lib/booking-patient-notify-internal";
 import { publicPractitionerName } from "@/lib/display-name";
 import { publicClinicPhone } from "@/lib/public-insured-contact";
@@ -638,6 +639,9 @@ async function sendRescheduledMail(
       scheduledFor: true,
       durationMin: true,
       patient: { select: { firstName: true, email: true } },
+      // HF-TRN: el snapshot del turnero (ficha existente sin email → al email tipeado, `patientMailRecipient`).
+      guestEmail: true,
+      guestName: true,
       practitioner: { select: { user: { select: { fullName: true } } } },
       location: { select: { name: true, address: true, city: true } },
       tenant: {
@@ -646,14 +650,24 @@ async function sendRescheduledMail(
     },
   });
   if (!b) return "skipped";
-  // La cuenta del portal recibe en su email; el invitado, en el de la ficha (el que dejó en el turnero).
-  let to = b.patient?.email ?? null;
+  // La cuenta del portal recibe en su email; el invitado, en el de la ficha (el que dejó en el turnero). HF-TRN (decisión
+  // de Martin del 29-nov): ficha existente SIN email → el email tipeado en el turnero (`Booking.guestEmail`), sin
+  // escribirlo en la ficha (H4), con el nombre tipeado.
+  let accountEmail: string | null = null;
   if (who.kind === "ref") {
     // Por id del UserProfile (la cuenta), no una ficha por `userId` (eso lo prohíbe `portal-identity-guard`).
     const accountId = who.ref.userId;
     const u = await prismaService.userProfile.findUnique({ where: { id: accountId }, select: { email: true } });
-    to = u?.email ?? to;
+    accountEmail = u?.email ?? null;
   }
+  const recipient = patientMailRecipient({
+    accountEmail,
+    patientEmail: b.patient?.email,
+    patientFirstName: b.patient?.firstName,
+    guestEmail: b.guestEmail,
+    guestName: b.guestName,
+  });
+  const to = recipient.to;
   const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/+$/, "");
   const t = b.tenant;
   // D-PP-15 / `PublicClinic.logoUrl`: la ruta del logo solo sirve con forma de slug de sede y no reservado.
@@ -663,7 +677,7 @@ async function sendRescheduledMail(
     tenantId: out.tenantId,
     bookingId: out.bookingId,
     to,
-    patientFirstName: b.patient?.firstName ?? null,
+    patientFirstName: recipient.firstName,
     clinic: {
       name: t.name,
       logoUrl: logoPath ? `${appUrl}${logoPath}` : null,

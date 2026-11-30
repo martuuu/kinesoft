@@ -393,7 +393,8 @@ describe("[MB2-PAC] perfil: hero compacto en el celular (C-MB2-SCR, R-MB-16)", (
     expect(html).toContain(`<div id="${toggle![1]}" class="`);
     // Cada acción una sola vez (el CSS decide dónde se ve: el server no conoce el ancho).
     // («Compartir con un profesional» no se pinta sin otros profesionales en el consultorio: a lo sumo una vez.)
-    for (const label of ["Enviar al portal", ">Editar<", ">Archivar<"]) {
+    // HF-ARC (29-nov, pedido de Martin): el botón «Archivar» del hero pasa a decir «Eliminar paciente» (sigue archivando).
+    for (const label of ["Enviar al portal", ">Editar<", ">Eliminar paciente<"]) {
       expect(html.split(label).length - 1).toBe(1);
     }
     expect(html.split("Compartir con un profesional").length - 1).toBeLessThanOrEqual(1);

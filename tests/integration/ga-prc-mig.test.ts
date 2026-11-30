@@ -167,7 +167,9 @@ describe.skipIf(!RUN)("[GA-PRC-MIG] M42d: precios de lista, prueba de 30 días, 
     expect(forced.rows.filter((r) => /la consulta falló/.test(r.detail) || (r.group === "M42d" && /no se pudo leer/.test(r.detail)))).toEqual([]);
     const f = Object.fromEntries(forced.rows.map((r) => [r.id, r]));
     expect(f["pre.M42d.lastMigration"]).toMatchObject({ status: "FAIL" });
-    expect(f["pre.M42d.lastMigration"].detail).toMatch(new RegExp(`^última = ${NAME} \\(≠ 20261125130000_ga_wa2_whatsapp_v2\\)`));
+    // Hotfix del 29-nov (HF-MIG): M42e va detrás, así que en el Docker la última aplicada es la última de PENDING (no M42d).
+    const last = PENDING_MIGRATIONS[PENDING_MIGRATIONS.length - 1].name;
+    expect(f["pre.M42d.lastMigration"].detail).toMatch(new RegExp(`^última = ${last} \\(≠ 20261125130000_ga_wa2_whatsapp_v2\\)`));
     for (const id of ["pre.M42d.targets", "pre.M42d.pending", "pre.M42d.prices", "pre.M42d.trial", "pre.M42d.audience"]) {
       expect(f[id].status, `${id}: ${f[id].detail}`).toBe("PASS");
     }

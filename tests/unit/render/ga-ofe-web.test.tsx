@@ -106,7 +106,9 @@ describe("[GA-OFE-WEB1] etapa «anual» vs «lista»", () => {
     db.offer = offerRow({ annualPublic: true });
     const h = await precios();
     const t = text(h);
-    expect(t).toContain("Pagar mensual");
+    // [HF-WEB1] El rótulo visible dice el modo actual («Pago anualizado»); «Pagar mensual» queda como nombre accesible.
+    expect(t).toContain("Pago anualizado");
+    expect(h).toContain('aria-label="Pagar mensual"');
     expect(t).toContain(text(formatARS(annualMonthlyEquivalentCents(7_990_000, 15))));
     expect(t).toContain(`Precio regular: ${text(formatARS(7_990_000))} por mes`);
     expect(h).not.toMatch(/<(s|del)>/);

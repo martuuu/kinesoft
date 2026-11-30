@@ -316,6 +316,12 @@ export type PatientAdminCore = {
   firstName: string;
   lastName: string;
   documentId: string | null;
+  /**
+   * HF-PASS (M42e): pasaporte opcional (administrativo, como el DNI). Opcional en el TIPO a propósito (como
+   * `PortalRequestRow.current.dateOfBirth`, H-KACC-1): los fixtures de los render tests arman un core sin él y siguen
+   * compilando; `patientCoreInTx` siempre lo manda.
+   */
+  passport?: string | null;
   email: string | null;
   phone: string | null;
   dateOfBirth: Date | null;

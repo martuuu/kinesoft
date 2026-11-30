@@ -9,6 +9,7 @@ import { FormField } from "@/components/ui/form-field";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { MoneyInput } from "@/components/ui/money-input";
 import { PhoneInput } from "@/components/ui/phone-input";
+import { PASSPORT_INVALID_COPY, PASSPORT_LABEL, isValidPassport, normalizePassport, samePassport } from "@/lib/passport";
 import { formatARS } from "@/lib/format";
 import {
   assignPatientToPractitioner,
@@ -79,7 +80,7 @@ export type AdminEditablePatient = Pick<
   // BC1 (INT-W3): `PatientAdminCore` ya los trae obligatorios, pero el drawer los sigue aceptando AUSENTES (no muestra el
   // bloque y no los manda): una proyección vieja no puede borrarle los otros contactos a la ficha al guardar
   // (`[IMP-U4]` «proyección vieja»).
-  Partial<Pick<PatientAdminCore, "sex" | "otherPhones" | "otherEmails">> &
+  Partial<Pick<PatientAdminCore, "sex" | "otherPhones" | "otherEmails" | "passport">> &
   Partial<AddressColumns>;
 
 /**
@@ -139,6 +140,11 @@ type EditablePatient = {
    * domicilio): no se muestran ni se mandan, porque arrancar vacío y guardar le borraría a la ficha lo que tenía.
    */
   extras: { sex: string | null; otherPhones: string[]; otherEmails: string[] } | undefined;
+  /**
+   * HF-PASS (M42e): pasaporte opcional. `undefined` = la proyección no lo trae (mismo criterio que `extras`): el campo no
+   * se muestra ni se manda, porque arrancar vacío y guardar le borraría el pasaporte a la ficha.
+   */
+  passport: string | null | undefined;
 };
 
 /** CF5-P (diseño §1d: Drawer que se cierra al guardar → toast). Antes el drawer se cerraba sin confirmar nada. */
@@ -173,6 +179,7 @@ function fromFull(p: PatientWithRelations): EditablePatient {
     notes: p.notes,
     address: patientAddressFromColumns(p),
     extras: { sex: p.sex, otherPhones: p.otherPhones ?? [], otherEmails: p.otherEmails ?? [] },
+    passport: p.passport,
   };
 }
 
@@ -208,6 +215,7 @@ function fromAdmin(p: AdminEditablePatient): EditablePatient {
       p.otherPhones !== undefined && p.otherEmails !== undefined && p.sex !== undefined
         ? { sex: p.sex, otherPhones: p.otherPhones, otherEmails: p.otherEmails }
         : undefined,
+    passport: p.passport,
   };
 }
 
@@ -264,6 +272,8 @@ export function EditPatientModal(props: EditPatientModalProps) {
   const error = clientError ?? save.error;
   // PP-STAFF2: errores del domicilio por campo (validación del cliente con el schema del server, antes de escribir).
   const [addressErrors, setAddressErrors] = useState<Record<string, string[]>>({});
+  // HF-PASS (M42e): error del campo «Pasaporte (opcional)» (local o el que devuelve `updatePatient`).
+  const [passportError, setPassportError] = useState<string | null>(null);
   // BC2 · U-PAT: errores de largo de «Mi diagnóstico» / «Mis notas generales» (topes del resumen por autor, M32).
   const [summaryErrors, setSummaryErrors] = useState<Record<string, string[]>>({});
   const currentCoverage = patient.coverage;
@@ -456,7 +466,18 @@ export function EditPatientModal(props: EditPatientModalProps) {
       setError("Revisá el copago propio: tiene que ser un monto en pesos, por ejemplo 6.000.");
       return;
     }
-    // WA-U3: sin celular válido no se puede registrar el consentimiento; se frena antes de guardar nada.
+    // HF-PASS (M42e): el pasaporte se revisa antes de mandar (misma regla que el CHECK); solo si se tocó (D-TEL-4).
+    const passportRaw = formData.get("passport");
+    if (typeof passportRaw === "string" && !samePassport(passportRaw, patient.passport)) {
+      const pv = normalizePassport(passportRaw);
+      if (pv !== null && !isValidPassport(pv)) {
+        setPassportError(PASSPORT_INVALID_COPY);
+        setError(PASSPORT_INVALID_COPY);
+        return;
+      }
+    }
+    setPassportError(null);
+        // WA-U3: sin celular válido no se puede registrar el consentimiento; se frena antes de guardar nada.
     const wantsWa = whatsappActive && !!waState && waGrant;
     const waPhoneError = consentPhoneError(wantsWa, String(formData.get("phone") ?? ""));
     if (waPhoneError) {
@@ -494,14 +515,21 @@ export function EditPatientModal(props: EditPatientModalProps) {
       const updateResult = await updatePatient({
         // GA WA2 · TEL-U-PAT2 (D-TEL-4): el teléfono y «Otros teléfonos» que no se tocaron no viajan (un crudo viejo que
         // no parsea no bloquea guardar otro dato).
-        ...patientUpdatePayload(mode, patient.id, expectedUpdatedAt.current, formData, { phone: patient.phone }),
+        // HF-PASS (M42e): el pasaporte, igual (`initial.passport`).
+        ...patientUpdatePayload(mode, patient.id, expectedUpdatedAt.current, formData, {
+          phone: patient.phone,
+          ...(patient.passport !== undefined ? { passport: patient.passport } : {}),
+        }),
         ...patientExtrasPayload(
           patient.extras ? { otherPhones: otherPhones.toSubmit(), otherEmails: otherEmails.toSubmit() } : undefined,
           patient.extras ? { otherPhones: patient.extras.otherPhones } : undefined
         ),
       });
       if (!updateResult.ok) {
-        return { ok: false as const, error: updateResult.error };
+        // HF-PASS: el error del pasaporte (si lo hubo) en su campo y en el aviso, en vez del «Datos inválidos» general.
+        const passportMsg = updateResult.fieldErrors?.passport?.[0];
+        if (passportMsg) setPassportError(passportMsg);
+        return { ok: false as const, error: passportMsg ?? updateResult.error };
       }
       expectedUpdatedAt.current = updateResult.data.updatedAt;
 
@@ -642,6 +670,15 @@ export function EditPatientModal(props: EditPatientModalProps) {
             <FormField label="DNI" name="documentId" defaultValue={patient.documentId ?? ""} />
             <FormField label="Fecha de nacimiento" name="dateOfBirth" type="date" defaultValue={dobIso} />
           </Grid2>
+          {patient.passport !== undefined && (
+            <FormField
+              label={PASSPORT_LABEL}
+              name="passport"
+              autoComplete="off"
+              defaultValue={patient.passport ?? ""}
+              error={passportError ?? undefined}
+            />
+          )}
           {patient.extras && <PatientSexField defaultValue={patient.extras.sex} />}
           <Grid2>
             {/* T3-Y (decisión de Martin 19-oct): la recepción carga y corrige el email (se revirtió el bloqueo de

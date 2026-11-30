@@ -2,10 +2,12 @@
 
 /**
  * CF6d · QF-UP (C-QF-NOTE5): Drawer «Nota del consultorio». Lo carga `office-note.tsx` con `next/dynamic` recién al
- * editar (el perfil está cerca de su techo de bundle): acá viven el Drawer, el FormField, `useSaveAction` y la action.
+ * editar (el perfil está cerca de su techo de bundle): acá viven el Drawer, el campo, `useSaveAction` y la action.
  *
  * - Dirty-guard del Drawer con `officeNoteDirty` (la nota NORMALIZADA contra la que se abrió): Esc, el fondo, la X y
  *   «Cancelar» preguntan antes de descartar.
+ * - HF-NOTE (29-nov): rótulo solo para el lector (el título del Drawer ya lo dice), textarea de ≈ 7 renglones que crece,
+ *   ayuda y contador en la misma línea, y el pie como el de «Editar paciente» (fila de botones, sin banda sticky).
  * - Contador en code points contra 2000 (el CHECK de M40); pasado el tope, «Guardar» se apaga y el contador se pone
  *   en rojo (el server igual lo rechaza con `OFFICE_NOTE_COPY.tooLong`).
  * - Guardar = `submitOfficeNote` (CAS con el sello de la vista abierta). Vacío = borrar, con confirmación antes.
@@ -16,11 +18,10 @@
  * C-QF-NOTE8 (LEAK3): este archivo no nombra la vista ni las columnas; recibe `current` y le devuelve a
  * `office-note.tsx` lo que contestó la action tal cual.
  */
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { DRAWER_FOOTER_ATTR, Drawer } from "@/components/ui/drawer";
+import { Drawer } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
-import { FormField } from "@/components/ui/form-field";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useSaveAction } from "@/hooks/use-save-action";
 import { setPatientOfficeNote } from "@/lib/patient-office-note";
@@ -55,6 +56,9 @@ export function OfficeNoteDrawer({
   const save = useSaveAction({ errorTo: "inline" });
   const { clearError } = save;
   const counterId = useId();
+  const fieldId = useId();
+  const hintId = useId();
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState(current?.text ?? "");
   // La base del CAS y del dirty-guard: la nota que se abrió (o la que trajo «Recargar»).
   const [base, setBase] = useState<{ stamp: string | null; text: string | null }>({
@@ -74,6 +78,16 @@ export function OfficeNoteDrawer({
     setStale(false);
     clearError();
   }, [reloading, current, base.stamp, clearError]);
+
+  // HF-NOTE: el textarea crece con lo escrito entre el mínimo y el máximo del CSS (≈ 7 a 16 renglones); antes medía siempre
+  // lo mismo y, con 16 px de letra, ocupaba medio Drawer vacío. `field-sizing: content` todavía no está en todos los
+  // Safari que usan los consultorios: se mide a mano.
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + 2}px`;
+  }, [draft]);
 
   const dirty = officeNoteDirty(draft, base.text);
   const { count, over } = officeNoteCount(draft);
@@ -130,26 +144,39 @@ export function OfficeNoteDrawer({
             <p className={styles.latestBody}>{OFFICE_NOTE_UI_COPY.latestBody}</p>
           </div>
         )}
-        <div>
-          <FormField
-            as="textarea"
+        {/* HF-NOTE (29-nov): el rótulo visible repetía el título del Drawer («Nota del consultorio» dos veces): queda solo
+            para el lector (`k-sr-only`), así el campo sigue anunciándose con su nombre. Markup propio y no `FormField`
+            porque la primitiva no tiene rótulo oculto (con `label=""` el textarea se quedaba sin nombre). Mismas clases
+            (`k-field`, `k-input`, `k-hint`) que el `FormField`, así se ve igual que los otros campos. */}
+        <div className={`k-field ${styles.field}`}>
+          <label htmlFor={fieldId} className="k-sr-only">
+            {OFFICE_NOTE_UI_COPY.label}
+          </label>
+          <textarea
+            ref={textareaRef}
+            id={fieldId}
+            className={`k-input ${styles.textarea}`}
             rows={7}
-            label={OFFICE_NOTE_UI_COPY.label}
             value={draft}
-            onChange={(v) => {
-              setDraft(v);
+            onChange={(e) => {
+              setDraft(e.target.value);
               save.clearError();
             }}
             placeholder={OFFICE_NOTE_UI_COPY.placeholder}
-            hint={OFFICE_NOTE_COPY.hint}
-            describedBy={counterId}
+            aria-describedby={`${hintId} ${counterId}`}
+            aria-invalid={over || undefined}
             autoFocus
           />
-          {/* Sin `aria-live` (anunciaría el contador en cada tecla): describe al campo por `describedBy` (molde CF3). */}
-          <div id={counterId} className={[styles.counter, over && styles.counterOver].filter(Boolean).join(" ")}>
-            {/* ZB-2 (W3-REV-8): «0 / 2.000», con separador de miles, como el Drawer de la nota del import y el copy de
-                «La nota puede tener hasta 2.000 caracteres». */}
-            {thousands(count)} / {thousands(OFFICE_NOTE_MAX_CHARS)}
+          <div className={styles.helpRow}>
+            <span id={hintId} className="k-hint">
+              {OFFICE_NOTE_COPY.hint}
+            </span>
+            {/* Sin `aria-live` (anunciaría el contador en cada tecla): describe al campo por `aria-describedby` (molde CF3). */}
+            <span id={counterId} className={[styles.counter, over && styles.counterOver].filter(Boolean).join(" ")}>
+              {/* ZB-2 (W3-REV-8): «0 / 2.000», con separador de miles, como el Drawer de la nota del import y el copy de
+                  «La nota puede tener hasta 2.000 caracteres». */}
+              {thousands(count)} / {thousands(OFFICE_NOTE_MAX_CHARS)}
+            </span>
           </div>
         </div>
         {save.error && (
@@ -174,7 +201,7 @@ export function OfficeNoteDrawer({
             )}
           </div>
         )}
-        <div {...{ [DRAWER_FOOTER_ATTR]: "" }} className={styles.footer}>
+        <div className={styles.footer}>
           {/* ZB-2 (W3-REV-8): «Cancelar» cierra directo, la convención del `Drawer` (`components/ui/drawer.tsx`): la
               intención de descartar es explícita. La X, Esc y el fondo siguen preguntando por el `dirty` del Drawer. */}
           <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>

@@ -9,6 +9,7 @@ import { LEGAL_ACCEPT_ERROR, legalAcceptedFromForm } from "@/lib/legal";
 import { PATIENT_SEX_VALUES, type PatientSex } from "@/lib/patient-sex";
 import { phoneKey } from "@/lib/phone";
 import { phoneField, phonePatchField } from "@/lib/phone-schema";
+import { PASSPORT_INPUT_MAX, PASSPORT_INVALID_COPY, isValidPassport, normalizePassport } from "@/lib/passport";
 
 /**
  * Email de paciente normalizado (A2a-S08): trim + minúsculas ANTES de validar
@@ -88,6 +89,21 @@ const otherContacts = (item: z.ZodType<string, z.ZodTypeDef, string>, key: (v: s
 const patientOtherPhones = otherContacts(otherPhone, (v) => phoneKey(v) ?? v, "teléfono");
 const patientOtherEmails = otherContacts(patientEmail, (v) => v, "email");
 
+/**
+ * Hotfix 29-nov (M42e, HF-PASS): pasaporte opcional, aparte del DNI. Forma guardada = `normalizePassport` (recortado y en
+ * mayúsculas; vacío → NULL) y la regla del CHECK (`isValidPassport`, = `M42E_PASSPORT_RE`): un valor que la base rechazaría
+ * vuelve como error del campo con la copy, nunca como un 23514. Sin único (a propósito: un duplicado no frena un alta).
+ *   - `passportCreateField`: ausente o vacío = sin pasaporte (`undefined`, la columna nace NULL).
+ *   - `passportPatchField`: `undefined` = no tocar (la UI no lo manda si no se editó, D-TEL-4); `""`/null = borrar (NULL).
+ */
+const passportValue = z
+  .string()
+  .max(PASSPORT_INPUT_MAX, PASSPORT_INVALID_COPY)
+  .transform((v) => normalizePassport(v))
+  .refine((v) => v === null || isValidPassport(v), PASSPORT_INVALID_COPY);
+export const passportCreateField = passportValue.transform((v) => v ?? undefined).optional();
+export const passportPatchField = passportValue.nullable().optional();
+
 export const PatientCreate = z.object({
   firstName: z.string().trim().min(1, "Nombre requerido").max(80),
   lastName: z.string().trim().min(1, "Apellido requerido").max(80),
@@ -100,6 +116,7 @@ export const PatientCreate = z.object({
   // patient never forces a re-entry. BC1 (C-IMP1): se guarda normalizado y el mínimo se mide DESPUÉS de normalizar
   // («1.2.3» son 3 caracteres de DNI, no 5).
   documentId: z.string().trim().max(20).transform(normalizePatientDocumentId).pipe(z.string().min(4, DNI_MIN_COPY)),
+  passport: passportCreateField,
   dateOfBirth: z
     .string()
     .optional()
@@ -175,6 +192,8 @@ export const PatientUpdate = z.object({
     .transform((v) => (v === "" ? undefined : normalizePatientDocumentId(v)))
     .pipe(z.string().min(4, DNI_MIN_COPY).optional())
     .optional(),
+  // HF-PASS (M42e): `undefined` = no tocar; `""`/null = borrar; un valor se guarda recortado y en mayúsculas.
+  passport: passportPatchField,
   // `<input type="date">` → `new Date("YYYY-MM-DD")` = medianoche UTC. Es la
   // excepción documentada de AUDIT §5.11: NO se ancla a AR (se lee siempre
   // con `.toISOString().slice(0, 10)`).
@@ -221,6 +240,8 @@ export const PatientAdminUpdate = PatientUpdate.pick({
   email: true,
   phone: true,
   documentId: true,
+  // HF-PASS (M42e): administrativo como el DNI (lo carga la recepción).
+  passport: true,
   dateOfBirth: true,
   sex: true,
   otherPhones: true,

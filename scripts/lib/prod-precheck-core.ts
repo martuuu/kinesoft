@@ -22,6 +22,9 @@
  * a las tablas de M15 y el CHECK de temas que ensancha).
  * GA WA2 W0b (PRC-MIG, 25-nov) suma M42d `ga_precios_lista_anual` (SOLO DATOS: precios de lista, prueba de 30 días, vigencia
  * de la oferta y etapa anual, con el rastro de Plataforma): `pre.M42d.*` y `post.M42d.*`.
+ * Hotfix del 29-nov (HF-MIG + HF-HIDE), con M36 → M42d YA aplicadas en prod: suma M42e `hf_pasaporte` (pasaporte opcional del
+ * paciente y, en la misma migración, `Booking.agendaHidden*`: la X «No mostrar» de un turno cancelado en la agenda):
+ * `pre.M42e.{absent,lastMigration}` y `post.M42e.{columns,checks}`.
  *  - el `--pre` exige las 23 PRESENTES (aplicadas con su checksum y con sus objetos: `pre.state.*` y `pre.<key>.present`)
  *    y corre lo que no depende de una migración (`pre.M22.reservedSlugs`, `pre.WEB.reservedSlugs` —los slugs de las
  *    páginas públicas de GA, WEB-0 A—, `pre.WEB.dormantRooms` —informativo: las salas que despiertan en un Consultorio
@@ -153,6 +156,10 @@ export const PENDING_MIGRATIONS = [
   // lanzamiento y etapa anual (decisiones 3 y 6 de Martin del 24-nov, montos del 29-nov; SQL de ga-wa2-design.md §D). Mismo literal:
   // `PendingKey` pasa a "M36" | … | "M42d". Va DESPUÉS de M42c en el push único, antes del deploy del código.
   { key: "M42d", name: "20261127120000_ga_precios_lista_anual", sha256: "c2bb53aa2f897d1473ab6d2be811dd3e3fb89caeca8e6ad3b7ae75c41dd09bc2" },
+  // Hotfix post-deploy del 29-nov (HF-MIG): pasaporte opcional del paciente (`Patient.passport` y `PatientUserProfile.passport`
+  // con su CHECK). Prod ya tiene M36 → M42d (push del 27/29-nov): esas siguen acá con `pre.state` WARN «ya aplicada» y sus gates
+  // en SKIP, y `pre.M42e.lastMigration` espera M42d. Mismo literal: `PendingKey` pasa a "M36" | … | "M42e". Sola, ANTES del deploy.
+  { key: "M42e", name: "20261130120000_hf_pasaporte", sha256: "dcb6d0794e5ed8dc0a6ade66d4f3139d1be1c166a3dd6ebdde020367e936af33" },
 ] as const satisfies readonly { key: string; name: string; sha256: string }[];
 /** Todas las que el precheck conoce, en orden de aplicación (checksums del --pre/--post y orden de la tabla impresa). */
 export const TRACKED_MIGRATIONS = [...APPLIED_MIGRATIONS, ...PENDING_MIGRATIONS] as const;
@@ -4977,6 +4984,120 @@ export async function m42dNoPendingPostCheck(tx: Tx): Promise<Pick<CheckRow, "st
   return m42dPendingCheck(tx);
 }
 
+// ─── M42e (hotfix post-deploy del 29-nov · sesiones HF-MIG y HF-HIDE) ──────────────────────────────────────────────────
+// RUNBOOK «M42e en prod». Aditiva: 4 columnas NULL sin DEFAULT (solo catálogo) y 3 CHECK; sin índice (ni único, a
+// propósito: un pasaporte repetido no frena un alta; el filtro de la agenda va sobre las filas que ya trae por rango), FK,
+// trigger ni policy. HF-MIG: `Patient.passport` y `PatientUserProfile.passport` (pasaporte opcional). HF-HIDE:
+// `Booking.agendaHiddenAt` + `agendaHiddenByUserId` (la X «No mostrar» de un turno cancelado; juntas o ninguna, CHECK
+// `Booking_agenda_hidden_check`, sin atarlo al estado). Definiciones EXACTAS = `pg_get_constraintdef` del Docker (29-nov),
+// molde M40. Locks: ACCESS EXCLUSIVE breve sobre PatientUserProfile, Patient y al final Booking. `ACTIVITY_LOCK_TABLES` NO
+// suma PatientUserProfile: Patient ya está y la cuenta del portal solo tiene escrituras cortas (el alta y «Mis datos»);
+// sumarla movería la cola que fijan 6 suites sin ganar nada.
+
+export const M42E_COLUMNS = [
+  "PatientUserProfile.passport",
+  "Patient.passport",
+  "Booking.agendaHiddenAt",
+  "Booking.agendaHiddenByUserId",
+] as const;
+/** «udt NULLABLE default» (information_schema del Docker tras `migrate deploy`). */
+export const M42E_COLUMN_SHAPE: Record<(typeof M42E_COLUMNS)[number], string> = {
+  "PatientUserProfile.passport": "text YES -",
+  "Patient.passport": "text YES -",
+  "Booking.agendaHiddenAt": "timestamp YES -",
+  "Booking.agendaHiddenByUserId": "text YES -",
+};
+/**
+ * Los 3 CHECK con su definición EXACTA. Pasaporte (los 2 primeros), regla del contrato (la usan las sesiones de UI): NULL, o 3..30 caracteres que
+ * empiezan y terminan con letra o dígito ASCII y en el medio admiten también «.», «-» y espacio (mismo estilo que
+ * `PatientUserProfile_documentId_check` de M27, que es 4..20).
+ */
+export const M42E_PASSPORT_RE = "^[0-9A-Za-z][0-9A-Za-z. -]{1,28}[0-9A-Za-z]$";
+export const M42E_CHECK_DEFS = {
+  PatientUserProfile_passport_check: `CHECK (((passport IS NULL) OR (passport ~ '${M42E_PASSPORT_RE}'::text)))`,
+  Patient_passport_check: `CHECK (((passport IS NULL) OR (passport ~ '${M42E_PASSPORT_RE}'::text)))`,
+  // HF-HIDE: cuándo y quién, juntas o ninguna. NO dice nada del estado (reactivar no limpia las columnas).
+  Booking_agenda_hidden_check: `CHECK ((("agendaHiddenAt" IS NULL) = ("agendaHiddenByUserId" IS NULL)))`,
+} as const;
+/** Tabla de cada CHECK de M42e: el prefijo del nombre (`Patient_…`, `PatientUserProfile_…`, `Booking_…`). */
+const m42eCheckTable = (n: string) => `"${n.slice(0, n.indexOf("_"))}"`;
+export const M42E_CHECKS = Object.keys(M42E_CHECK_DEFS) as (keyof typeof M42E_CHECK_DEFS)[];
+
+/**
+ * `pre.M42e.absent`: ni las 4 columnas ni los 3 CHECK (por nombre, en cualquier tabla: el nombre es el contrato). Exportado
+ * para que [HF-MIG6] lo corra con M42e deshecha en ROLLBACK.
+ */
+export async function m42eAbsentCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const cols = await existingColumns(tx, M42E_COLUMNS);
+  const cons = await rows<{ n: string }>(
+    tx,
+    `SELECT conname AS n FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conname = ANY($1::text[]) ORDER BY 1`,
+    [...M42E_CHECKS]
+  );
+  const found = [...cols.map((c) => `columna ${c}`), ...cons.map((c) => `CHECK ${c.n}`)];
+  const total = M42E_COLUMNS.length + M42E_CHECKS.length;
+  return found.length === 0
+    ? pass(`ninguno de los ${total} objetos existe todavía`)
+    : fail(`ya existen (alguien los creó a mano o la migración quedó a medias): ${list(found)}`);
+}
+/**
+ * `post.M42e.columns`: las 4 columnas NULL y sin DEFAULT con su tipo (molde `post.M42b.column`), y ninguna FK, único ni
+ * índice sobre ellas (columna simple por `indkey`; expresión o WHERE por `pg_depend`, como `post.M40.columns` tras
+ * W0-REV-1). HF-HIDE: el recorrido es por par tabla.columna (antes, `passport` en las dos tablas de pasaporte).
+ */
+export async function m42eColumnsCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  const r = await rows<{ n: string; t: string; nullable: string; d: string | null }>(
+    tx,
+    `SELECT table_name || '.' || column_name AS n, udt_name AS t, is_nullable AS nullable, column_default AS d
+       FROM information_schema.columns WHERE table_schema = 'public' AND (table_name || '.' || column_name) = ANY($1::text[])`,
+    [...M42E_COLUMNS]
+  );
+  const shape = (x: (typeof r)[number] | undefined) => (x ? `${x.t} ${x.nullable} ${x.d ?? "-"}` : "no existe");
+  const bad = M42E_COLUMNS.map((col) => [col, shape(r.find((y) => y.n === col))] as const)
+    .filter(([col, got]) => got !== M42E_COLUMN_SHAPE[col])
+    .map(([col, got]) => `${col}: ${got} (≠ ${M42E_COLUMN_SHAPE[col]})`);
+  if (bad.length) return fail(list(bad));
+  const deps = await rows<{ n: string }>(
+    tx,
+    `WITH atts AS (
+       SELECT a.attrelid, a.attnum FROM unnest($1::text[]) AS x
+         JOIN pg_attribute a ON a.attrelid = to_regclass('public.' || quote_ident(split_part(x, '.', 1)))
+                            AND a.attname = split_part(x, '.', 2) AND NOT a.attisdropped
+     )
+     SELECT c.conname AS n FROM pg_constraint c JOIN atts ON atts.attrelid = c.conrelid AND atts.attnum = ANY(c.conkey)
+      WHERE c.contype IN ('f', 'u', 'p')
+     UNION
+     SELECT i.relname FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN atts ON atts.attrelid = x.indrelid
+      WHERE atts.attnum = ANY(x.indkey)
+         OR EXISTS (SELECT 1 FROM pg_depend d
+                     WHERE d.classid = 'pg_class'::regclass AND d.objid = x.indexrelid
+                       AND d.refclassid = 'pg_class'::regclass AND d.refobjid = x.indrelid AND d.refobjsubid = atts.attnum)
+      ORDER BY 1`,
+    [...M42E_COLUMNS]
+  );
+  if (deps.length) return fail(`FK, únicos o índices sobre las columnas de M42e (no crea ninguno): ${list(deps.map((x) => x.n))}`);
+  return pass(`${M42E_COLUMNS.length} columnas NULL, sin DEFAULT (solo catálogo) · sin FK, único ni índice`);
+}
+/** `post.M42e.checks`: los 2 CHECK convalidados, en su tabla y con su definición exacta (molde `post.M40.checks`). */
+export async function m42eChecksCheck(tx: Tx): Promise<Pick<CheckRow, "status" | "detail">> {
+  return allOf(
+    () => constraintsByName(tx, M42E_CHECKS, "c"),
+    async () => {
+      const r = await rows<{ n: string; def: string; t: string }>(
+        tx,
+        `SELECT conname AS n, pg_get_constraintdef(oid) AS def, conrelid::regclass::text AS t FROM pg_constraint
+          WHERE contype = 'c' AND connamespace = 'public'::regnamespace AND conname = ANY($1::text[])`,
+        [...M42E_CHECKS]
+      );
+      const bad = M42E_CHECKS.filter((n) => {
+        const x = r.find((y) => y.n === n);
+        return !x || x.def !== M42E_CHECK_DEFS[n] || x.t !== m42eCheckTable(n);
+      });
+      return bad.length === 0 ? pass("definiciones = las del SQL de M42e") : fail(`definición o tabla distinta a la del repo (¿creado a mano?): ${list(bad)}`);
+    }
+  );
+}
+
 /**
  * `post.M30.columns` (lista ACUMULADA): las 8 columnas de Patient y las de las 2 tablas de M30; con M40 aplicada,
  * `PatientImportRow` con 22 (`m30TableColumnShape`). Exportado para que [CF6D-MIG5] lo haga caer en ROLLBACK y muestre que
@@ -5557,6 +5678,12 @@ async function preChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState)
   await gate("pre.M42d.audience", "M42d", "M42d (informativo, sin nombres): consultorios activos por plan que verían el precio de lista (y su mail si se prende el cobro)", () =>
     m42dAudienceCheck(tx)
   );
+  // M42e (hotfix del 29-nov, HF-MIG + HF-HIDE; RUNBOOK «M42e en prod»): pasaporte opcional y la X «No mostrar» de la
+  // agenda. FAIL frena el deploy. `lastMigration` espera M42d (prod quedó con M36 → M42d aplicadas el 27/29-nov).
+  await gate("pre.M42e.absent", "M42e", "M42e: no existen Patient.passport, PatientUserProfile.passport, Booking.agendaHidden* ni sus 3 CHECK", () =>
+    m42eAbsentCheck(tx)
+  );
+  await gate("pre.M42e.lastMigration", "M42e", "M42e: la última aplicada es M42d", lastMigrationGate("M42e"));
 
   // LEG (P0C-6 de CF6c): no depende de una migración, corre siempre (como `pre.M22.reservedSlugs`). `pre.LEG.notice` lo sumó
   // INT-W1 (handoff de LEG-K).
@@ -7334,6 +7461,11 @@ async function postChecks(c: Collector, tx: Tx, o: PrecheckOptions, ms: MigState
   await c.check("post.M42d.trial", "M42d", `M42d: prueba de Individual de ${M42D_TRIAL.to} días`, () => m42dTrialPostCheck(tx));
   await c.check("post.M42d.audit", "M42d", "M42d: cada cambio con su auditoría de Plataforma (m42d:<id>, source M42d) y ninguna suelta", () => m42dAuditPostCheck(tx));
   await c.check("post.M42d.noPending", "M42d", "M42d (aviso): ningún cambio programado sin aplicar que pise lo publicado", () => m42dNoPendingPostCheck(tx));
+  // M42e (hotfix del 29-nov, HF-MIG; RUNBOOK «M42e en prod»): definiciones EXACTAS, molde M42b (columna) y M40 (CHECK).
+  await c.check("post.M42e.columns", "M42e", "M42e: Patient.passport, PatientUserProfile.passport y Booking.agendaHidden* NULL sin DEFAULT; sin FK, único ni índice", () =>
+    m42eColumnsCheck(tx)
+  );
+  await c.check("post.M42e.checks", "M42e", `M42e: ${M42E_CHECKS.length} CHECK validados con su definición exacta`, () => m42eChecksCheck(tx));
 }
 
 /**

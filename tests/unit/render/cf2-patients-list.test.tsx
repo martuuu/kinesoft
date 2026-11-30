@@ -11,8 +11,8 @@ import type { ReactNode } from "react";
  *
  *  - Mismas columnas para todos los roles y verticales: checkbox · Nombre y apellido · OS · Próx. turno · Última
  *    visita · Profesional (CF4: en todas las verticales) · Estado · acciones. Sin «Plan activo» ni las pastillas «Con plan/Sin plan».
- *  - Celda profesional: el a cargo primero con «a cargo», un segundo nombre y «+N»; `title` con todos; sin a cargo
- *    ni turnos, «Consultorio común».
+ *  - Celda profesional: el a cargo primero, un segundo nombre y «+N»; `title` con todos; sin a cargo ni turnos,
+ *    «Consultorio común». HF-ARC (29-nov, pedido de Martin): sin la marca «a cargo» (ni chip ni «(a cargo)»).
  *  - Estado desde `activity` (Activo/Inactivo/Archivado); la Secretaria (fila `admin`) ve estado y última visita; la
  *    fila `basic`, «—» en los dos.
  */
@@ -142,24 +142,24 @@ describe("[CF2-U1] columnas por vertical", () => {
 });
 
 describe("[CF2-U1] celda de profesionales", () => {
-  it("[CF2-U1-4] uno: el a cargo con la marca «a cargo»", () => {
+  it("[CF2-U1-4] uno: el a cargo, sin la marca «a cargo» (HF-ARC)", () => {
     const html = wrap(KINE, <PatientsList rows={[row()]} archived={false} practitionerNames={NAMES} />);
     const [cell] = prosCells(html);
     expect(cell).toContain("Ana López");
-    expect(cell).toContain(">a cargo<");
-    expect(cell).toContain('title="Ana López (a cargo)"');
+    expect(cell).not.toContain("a cargo");
+    expect(cell).toContain('title="Ana López"');
     expect(cell).not.toMatch(/>\+\d/);
   });
 
-  it("[CF2-U1-5] dos: el a cargo primero y el otro sin marca", () => {
+  it("[CF2-U1-5] dos: el a cargo primero, ninguno con marca (HF-ARC)", () => {
     const html = wrap(
       KINE,
       <PatientsList rows={[row({ practitionerIds: ["pr-ana", "pr-beto"] })]} archived={false} practitionerNames={NAMES} />,
     );
     const [cell] = prosCells(html);
     expect(cell.indexOf("Ana López")).toBeLessThan(cell.indexOf("Beto Ruiz"));
-    expect(cell.match(/>a cargo</g)).toHaveLength(1);
-    expect(cell).toContain('title="Ana López (a cargo), Beto Ruiz"');
+    expect(cell).not.toContain("a cargo");
+    expect(cell).toContain('title="Ana López, Beto Ruiz"');
     expect(cell).not.toMatch(/>\+\d/);
   });
 
@@ -175,7 +175,7 @@ describe("[CF2-U1] celda de profesionales", () => {
     const [cell] = prosCells(html);
     expect(cell).toContain(">+2<");
     // Un id sin nombre (profesional que ya no está en el mapa) cae a «Profesional», nunca al id.
-    expect(cell).toContain('title="Ana López (a cargo), Beto Ruiz, Carolina Díaz, Profesional"');
+    expect(cell).toContain('title="Ana López, Beto Ruiz, Carolina Díaz, Profesional"');
     expect(cell).toContain("k-sr-only");
     expect(cell).not.toContain("pr-x");
   });

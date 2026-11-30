@@ -27,6 +27,7 @@ const HC: PatientHC = {
   notes: "",
   title: "",
   description: "",
+  passport: "",
 };
 
 const clinic = (vertical?: "GENERAL" | "KINESIOLOGY"): PublicClinic & { vertical?: "GENERAL" | "KINESIOLOGY" } => ({

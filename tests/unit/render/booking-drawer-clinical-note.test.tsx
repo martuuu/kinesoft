@@ -232,7 +232,7 @@ describe("[EV2-Z] fixes de UI del drawer del turno", () => {
     expect(statusToastPayload("COMPLETED", { description: "x" }).options?.duration).toBeUndefined();
   });
 
-  it("[EV2-Z] «Archivar turno» (BC4, era Eliminar) deshabilitado con el porqué si hay evolución viva o anulada", () => {
+  it("[EV2-Z] «Eliminar turno» (HF-ARC; BC4 decía «Archivar turno») deshabilitado con el porqué si hay evolución viva o anulada", () => {
     expect(bookingHasClinicalNote(null)).toBe(false);
     expect(bookingHasClinicalNote(view({ canCreate: true }))).toBe(false);
     expect(bookingHasClinicalNote(view({ note: note() }))).toBe(true);
@@ -242,13 +242,13 @@ describe("[EV2-Z] fixes de UI del drawer del turno", () => {
     const blocked = renderToStaticMarkup(<ArchiveBookingButton onArchive={() => {}} pending={false} blockedByNote />);
     expect(blocked).toMatch(/<button[^>]*disabled=""[^>]*aria-describedby="booking-archive-hint"/);
     expect(blocked).toContain(`id="booking-archive-hint"`);
-    expect(blocked).toContain("Tiene una ficha: cancelalo en vez de archivarlo.");
-    expect(ARCHIVE_BLOCKED_BY_NOTE_HINT).toBe("Tiene una ficha: cancelalo en vez de archivarlo.");
+    expect(blocked).toContain("Tiene una ficha: cancelalo en vez de eliminarlo.");
+    expect(ARCHIVE_BLOCKED_BY_NOTE_HINT).toBe("Tiene una ficha: cancelalo en vez de eliminarlo.");
 
     const free = renderToStaticMarkup(<ArchiveBookingButton onArchive={() => {}} pending={false} blockedByNote={false} />);
     expect(free).not.toContain("disabled");
     expect(free).not.toContain(ARCHIVE_BLOCKED_BY_NOTE_HINT);
-    expect(free).toContain("Archivar turno");
+    expect(free).toContain("Eliminar turno");
   });
 
   it("[EV2-Z/PF1.0-b] link a la HC con target de 44 px; la tarjeta del drawer ofrece el menú «⋯» con Versiones (el Modal va por portal)", () => {

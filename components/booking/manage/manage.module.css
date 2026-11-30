@@ -104,3 +104,72 @@
 .page > * {
   min-width: 0;
 }
+
+/*
+ * HF-TRN (pedido de Martin del 29-nov): tarjeta de estado de «Tu turno» (`status-card.tsx`) para cancelado y
+ * reprogramado: antes era una nota chica que pasaba desapercibida. Borde izquierdo grueso + fondo del tono + ícono en
+ * círculo; solo tokens (`--danger-*`, `--success-*`).
+ */
+.status {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  padding: 16px 16px 16px 14px;
+  border-radius: var(--r-lg);
+  border: 1px solid;
+  border-left-width: 5px;
+  color: var(--navy-900);
+}
+/* HF-ZF: el tono va directo con los tokens globales (no con variables locales `--status-*`: `[P0-S04a]` exige que
+   cada variable usada exista en globals.css, y así un typo no cae al heredado en silencio). */
+.status[data-tone="cancelled"] {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+}
+.status[data-tone="rescheduled"] {
+  background: var(--success-bg);
+  border-color: var(--success-border);
+}
+.statusIcon {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--card-bg);
+  border: 1px solid;
+}
+.status[data-tone="cancelled"] .statusIcon,
+.status[data-tone="cancelled"] .statusTitle {
+  color: var(--danger-fg);
+}
+.status[data-tone="cancelled"] .statusIcon {
+  border-color: var(--danger-border);
+}
+.status[data-tone="rescheduled"] .statusIcon,
+.status[data-tone="rescheduled"] .statusTitle {
+  color: var(--success-fg);
+}
+.status[data-tone="rescheduled"] .statusIcon {
+  border-color: var(--success-border);
+}
+.statusBody {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.statusTitle {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.statusText {
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--navy-700);
+}
+.statusAction {
+  margin-top: 8px;
+}

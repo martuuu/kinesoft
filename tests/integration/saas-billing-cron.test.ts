@@ -224,7 +224,11 @@ describe.skipIf(!RUN)("[PL-2b] cron diario: cobros", () => {
 
     // Plataforma extiende la prueba: sin cargos todavía, el primer cobro se corre con ella. Cuando llega la fecha
     // vieja del primer cobro, el cron re-ancla en vez de cobrar.
-    const extended = new Date(Date.now() + 20 * DAY);
+    // HF-ZF (30-nov): la extensión se mide desde la fecha vieja del primer cobro, no desde hoy. Con `Date.now() + 20 días`
+    // el test dependía del día del mes: a fin de mes (prueba que termina el 5, primer cobro anclado al 4 del mes
+    // siguiente) la prueba extendida terminaba ANTES de ese cobro y el cron cobraba con razón. Así la prueba extendida
+    // siempre sigue en curso cuando llega la fecha vieja, cualquiera sea el día en que corre.
+    const extended = new Date(sub.nextChargeAt!.getTime() + 20 * DAY);
     await db.tenant.update({ where: { id: t.tenantId }, data: { trialEndsAt: extended } });
     const r2 = await run([t.tenantId], new Date(sub.nextChargeAt!.getTime() + DAY / 2));
     expect(r2.chargesCreated).toBe(0);

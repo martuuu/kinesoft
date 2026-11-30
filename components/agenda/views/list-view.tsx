@@ -1,5 +1,6 @@
 "use client";
 
+import { useContext } from "react";
 import { Card } from "@/components/ui/card";
 import { Avatar } from "@/components/ui/avatar";
 import { StatusTag } from "@/components/ui/status-tag";
@@ -10,6 +11,7 @@ import { highlightState, type AgendaHighlight } from "@/lib/agenda-highlight";
 import { fmtHour, fmtMoney, osLabel, roomNameOf, type BookingDTO } from "../agenda-utils";
 import { PractitionerBadge } from "../grid/practitioner-badge";
 import { MoneyBadge, PlanMarks } from "../grid/booking-card";
+import { AgendaHideContext, HideCancelledHost, hideFor } from "../grid/hide-cancelled";
 import { isPastUnclosed } from "@/lib/agenda-slot-helpers";
 import styles from "./views.module.css";
 
@@ -56,6 +58,8 @@ export function ListView({
   roomById?: Readonly<Record<string, { name: string }>> | null;
 }) {
   const clock = now ?? new Date();
+  // [HF-HIDE] La X «No mostrar» de los cancelados (un contexto para toda la lista).
+  const hideCtx = useContext(AgendaHideContext);
   if (!bookings.length) {
     return (
       <Card style={{ padding: 28, textAlign: "center", color: "var(--navy-500)" }}>
@@ -107,7 +111,8 @@ export function ListView({
           reception?.label ?? null,
           b.isTelemedicine ? "Telemedicina" : null,
         ].filter(Boolean);
-        return (
+        const hide = hideFor(hideCtx, b);
+        const row = (
           <button
             key={b.id}
             type="button"
@@ -188,7 +193,12 @@ export function ListView({
             <div className={`k-mono ${styles.cellDuration}`} style={{ fontSize: 12, color: "var(--navy-500)" }}>
               {b.durationMin} min
             </div>
-            <div className={styles.cellStatus} style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
+            <div
+              className={styles.cellStatus}
+              // [HF-HIDE] Con la X, el estado se corre lo que ella ocupa (la columna no cambia: las filas siguen alineadas).
+              data-hide-pad={hide ? "" : undefined}
+              style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}
+            >
               <StatusTag s={b.status} hold={paymentHoldState(b, clock)} />
               {isPastUnclosed(b, clock) && (
                 <span
@@ -209,6 +219,13 @@ export function ListView({
               )}
             </div>
           </button>
+        );
+        return hide ? (
+          <HideCancelledHost key={b.id} b={b} hide={hide} place="end">
+            {row}
+          </HideCancelledHost>
+        ) : (
+          row
         );
       })}
     </Card>
